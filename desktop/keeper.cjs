@@ -198,6 +198,9 @@ function trouble(file, last) {
   try { saved(file) } catch (error) { if ([11, 26].includes(error.errcode)) return 'is damaged'; throw error }
   if (last && lost(inCopy(last), file, name => LASTING.includes(name))) return 'is older than the last copy'
 }
+// Whether the updater put other data in place after `last` was made, given the names of what it set aside for that: each
+// starts with its time. The store then lacks what that copy has because somebody went back, and nothing is wrong with it.
+const moved = (last, aside) => { const time = name => name.replace(/\D/g, '').slice(0, 17); return Boolean(last) && aside.some(name => time(name) > time(last.slice(12))) }
 // Which Engine's store it is, by its number for the format.
 const format = file => { const db = new DatabaseSync(file, { readOnly: true }); try { return db.prepare('PRAGMA user_version').get().user_version } catch { return NaN } finally { db.close() } }
 // Whether the live folder is an earlier Marlotte than the newest copy, as after going back to a kept one.
@@ -246,7 +249,7 @@ async function vacate() {
   for (const { holder } of (await asOwner('crew.roles', { scope: { ship: ship } })).roles)
     if (holder) await asOwner('crew.release', { binding: holder.binding, reason: 'The Marlotte it worked in was replaced by a new build.' })
 }
-const asOwner = (op, input) => new Promise((go, stop) => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 10_000,
+const asOwner = (op, input) => new Promise((go, stop) => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 60_000,
   headers: { 'content-type': 'application/json', 'marlotte-owner': text(path.join(home, 'private/owner.token')).trim() } }, async res => {
   try {
     const parts = []; for await (const part of res) parts.push(part)
@@ -254,8 +257,15 @@ const asOwner = (op, input) => new Promise((go, stop) => http.request({ socketPa
     reply.ok ? go(reply.result) : stop(Error(`${op}: ${reply.error?.message}`))
   } catch (error) { stop(error) }
 }).on('error', stop).on('timeout', function () { this.destroy(Error(op + ' took too long')) }).end(JSON.stringify({ op, v: 1, input, idempotency_key: randomUUID() })))
-const answers = () => new Promise(go => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 1000 }, res => { res.resume(); go(true) })
-  .on('error', () => go(false)).end('{}'))
+const answers = () => new Promise(go => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 10_000 }, res => { res.resume(); go(true) })
+  .on('error', () => go(false)).on('timeout', function () { this.destroy() }).end('{}'))
+// Whether an Engine is changing the store, as one that brings an older store up to date does. It is not stopped then.
+// An upgrade is one transaction, so nobody else can begin one.
+function writing() {
+  if (!fs.existsSync(store)) return false
+  const db = new DatabaseSync(store)
+  try { db.exec('BEGIN IMMEDIATE'); db.exec('ROLLBACK'); return false } catch (error) { return error.errcode === 5 } finally { db.close() }
+}
 
 // Owns the Engine from start to finish, copies what is written while the app is open, and says when it can't.
 //
@@ -265,21 +275,36 @@ const answers = () => new Promise(go => http.request({ socketPath: path.join(hom
 //     tell(title, text)   for the owner, over whatever is on screen
 //     gone()          the folder it saves in is not there any more, for the window to say
 //     by              what knows the files in WRITING, for the log
-async function supervise({ engine: file, env, every = 60_000, say, tell, gone, by }) {
-  let engine, ending = false, told = false, lost = false, closed = false, strange = '', often, watch
+//     started(pid)    told of each Engine as it starts
+//     patience        milliseconds an Engine that runs and says nothing is waited for. A busy Mac takes time
+async function supervise({ engine: file, env, every = 60_000, say, tell, gone, by, started = () => {}, patience = 180_000 }) {
+  let engine, answered = false, ends = 0, ending = false, told = false, lost = false, closed = false, strange = '', often, watch
   const begin = () => {
     // Beside its store, where an installed Engine keeps it, so a report can show its last lines.
     const said = fs.openSync(path.join(home, 'fleet.log'), engine ? 'a' : 'w', 0o600)
     engine = spawn(file, { env, stdio: ['ignore', 'ignore', said] })
     fs.closeSync(said)
-    engine.once('error', error => say('The Engine did not run: ' + error.message))
-    engine.once('exit', code => { if (!ending) { say('The Engine stopped, ' + code + '. Starting it again.'); setTimeout(() => { if (!ending) begin() }, 1000) } })
+    if (engine.pid) started(engine.pid)
+    engine.once('error', error => { say('The Engine did not run: ' + error.message); ends = Infinity })
+    // One that refuses its store ends with 0, and would again.
+    engine.once('exit', code => { ends += code === 0 ? Infinity : 1; if (!ending && (answered || ends < 3)) { say('The Engine stopped, ' + code + '. Starting it again.'); setTimeout(() => { if (!ending) begin() }, 1000) } })
   }
   async function up() {
-    ending = false
+    ending = answered = false
+    ends = 0
     begin()
-    for (let i = 0; i < 200 && !(await answers()); i++) await wait(50)
-    if (!(await answers())) { await halt(); throw Error('The Engine did not start') }
+    for (let since = Date.now(); !(await answers()); await wait(50)) {
+      if (ends < 3) {
+        if (Date.now() - since <= patience) continue
+        // Once it has changed the store, it has as long again to answer.
+        if (writing()) { since = Date.now(); continue }
+      }
+      const stopped = ends >= 3
+      await halt()
+      throw Error(`Marlotte’s Engine ${stopped ? 'stopped as it started' : 'is running but doesn’t answer, so it was stopped'}. What you wrote is still there. Its log, ${path.join(home, 'fleet.log')}, says:\n`
+        + (text(path.join(home, 'fleet.log')).trim().split('\n').slice(-10).join('\n') || 'nothing'))
+    }
+    answered = true
   }
   // Stops the Engine, and is done once it has ended.
   async function halt() {
@@ -340,7 +365,7 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     },
   }
 }
-return { sha, wait, names, text, sync, saved, recorded, lost, words, unsent, unknown, attached, digest, write, fill, manifest, inCopy, listed, all, good, newest, trouble, behind, put, copyNow, answers, asOwner, supervise }
+return { sha, wait, names, text, sync, saved, recorded, lost, words, unsent, unknown, attached, digest, write, fill, manifest, inCopy, listed, all, good, newest, trouble, moved, behind, put, copyNow, answers, writing, asOwner, supervise }
 }
 
 module.exports = { keeper }

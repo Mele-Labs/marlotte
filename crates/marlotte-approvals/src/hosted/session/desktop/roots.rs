@@ -14,6 +14,8 @@ use std::{
 };
 
 const MARKER: &str = "desktop-roots-v2";
+/// No record is longer: two paths, and less than 400 bytes beside them.
+const LONGEST: u64 = 16384;
 fn storage<T>(_: T) -> Outcome {
     Outcome::Storage
 }
@@ -21,7 +23,30 @@ fn require(ok: bool) -> Result<(), Outcome> {
     ok.then_some(()).ok_or(Outcome::Storage)
 }
 
-fn identity(path: &Path, private: bool) -> Result<Value, Outcome> {
+/// A directory at a real path: the disk's number, and the file's.
+///
+/// Both are written down, and only the file's is ever compared. macOS hands the disk's out anew at each
+/// start of the Mac, so after one the same folder would look replaced.
+#[derive(Clone)]
+struct Id {
+    disk: String,
+    file: String,
+}
+impl Id {
+    fn of(m: &fs::Metadata) -> Self {
+        Self {
+            disk: m.dev().to_string(),
+            file: m.ino().to_string(),
+        }
+    }
+}
+impl PartialEq for Id {
+    fn eq(&self, other: &Self) -> bool {
+        self.file == other.file
+    }
+}
+
+fn identity(path: &Path, private: bool) -> Result<Id, Outcome> {
     require(path.canonicalize().map_err(storage)?.as_os_str() == path.as_os_str())?;
     let m = path.symlink_metadata().map_err(storage)?;
     require(
@@ -29,13 +54,13 @@ fn identity(path: &Path, private: bool) -> Result<Value, Outcome> {
             && m.uid() == rustix::process::geteuid().as_raw()
             && (!private || m.mode() & 0o7777 == 0o700),
     )?;
-    Ok(json!([m.dev().to_string(), m.ino().to_string()]))
+    Ok(Id::of(&m))
 }
 
 struct Layout {
     host: PathBuf,
     trees: PathBuf,
-    ids: Vec<Value>,
+    ids: Vec<Id>,
 }
 impl Layout {
     fn read(home: &Path, ship: &str, repo: &Path) -> Result<Self, Outcome> {
@@ -66,10 +91,16 @@ impl Layout {
             .map_err(storage)?,
         );
         let m = dir.metadata().map_err(storage)?;
-        require(self.ids[2] == json!([m.dev().to_string(), m.ino().to_string()]))?;
+        require(self.ids[2] == Id::of(&m))?;
         Ok(dir)
     }
-    fn bytes(&self, app: &Approvals, repo: &Path) -> Result<Vec<u8>, Outcome> {
+    /// The record of these folders. `kept` is one already there, whose disk numbers are taken as they are.
+    fn bytes(
+        &self,
+        app: &Approvals,
+        repo: &Path,
+        kept: Option<&[Value]>,
+    ) -> Result<Vec<u8>, Outcome> {
         let mut ids = self.ids.clone();
         for prefix in ["claim-attempts-v1-", "thread-posts-v1-"] {
             ids.push(identity(
@@ -77,12 +108,28 @@ impl Layout {
                 true,
             )?);
         }
-        ids.extend([
+        if let Some(kept) = kept {
+            for (n, id) in ids.iter_mut().enumerate() {
+                let disk = kept
+                    .get(n)
+                    .and_then(|pair| pair.get(0))
+                    .and_then(Value::as_str)
+                    .filter(|disk| {
+                        (1..=20).contains(&disk.len()) && disk.bytes().all(|b| b.is_ascii_digit())
+                    });
+                id.disk = disk.ok_or(Outcome::Storage)?.to_owned();
+            }
+        }
+        let mut record: Vec<Value> = ids
+            .into_iter()
+            .map(|id| json!([id.disk, id.file]))
+            .collect();
+        record.extend([
             json!(app.ship),
             json!(app.client.home().to_str().ok_or(Outcome::Storage)?),
             json!(repo.to_str().ok_or(Outcome::Storage)?),
         ]);
-        serde_json::to_vec(&ids).map_err(storage)
+        serde_json::to_vec(&record).map_err(storage)
     }
     fn verify(&self, app: &Approvals, repo: &Path) -> Result<(), Outcome> {
         let dir = self.directory()?;
@@ -96,20 +143,21 @@ impl Layout {
             .map_err(storage)?,
         );
         let m = f.metadata().map_err(storage)?;
-        let expected = self.bytes(app, repo)?;
         require(
             m.is_file()
                 && m.uid() == rustix::process::geteuid().as_raw()
                 && m.mode() & 0o7777 == 0o600
                 && m.nlink() == 1
-                && m.len() == expected.len() as u64,
+                && m.len() <= LONGEST,
         )?;
         let mut actual = vec![];
         (&mut f)
-            .take(m.len() + 1)
+            .take(LONGEST + 1)
             .read_to_end(&mut actual)
             .map_err(storage)?;
-        require(actual == expected)
+        // Whole, byte for byte, but for the disk numbers.
+        let kept: Vec<Value> = serde_json::from_slice(&actual).map_err(storage)?;
+        require(actual == self.bytes(app, repo, Some(&kept))?)
     }
 }
 
@@ -147,7 +195,7 @@ impl Approvals {
             ship,
         });
         let posts = Store::open(&app, true)?;
-        let bytes = layout.bytes(&app, repo)?;
+        let bytes = layout.bytes(&app, repo, None)?;
         require(Layout::read(app.client.home(), &app.ship, repo)?.ids == layout.ids)?;
         app.attempts.parent()?;
         posts.verify()?;
@@ -246,10 +294,115 @@ mod tests {
         fs::hard_link(&file, host.join("copy")).unwrap();
         assert!(reopen().is_err());
         fs::remove_file(host.join("copy")).unwrap();
+        // As a record is after the Mac was started again: the same folders, on a disk with another number.
+        // It opens, and is left as it was.
+        let written = fs::read(&file).unwrap();
+        let record: Vec<Value> = serde_json::from_slice(&written).unwrap();
+        let with = |change: &dyn Fn(&mut Vec<Value>)| {
+            let mut other = record.clone();
+            change(&mut other);
+            fs::write(&file, serde_json::to_vec(&other).unwrap()).unwrap();
+            reopen().is_ok()
+        };
+        for n in 0..8 {
+            assert!(with(&|r| r[n][0] = json!("7")), "{n}");
+            assert!(!with(&|r| r[n][1] = json!("7")), "{n}");
+            assert!(!with(&|r| r[n][0] = json!("7 ")), "{n}");
+            assert!(!with(&|r| r[n][0] = json!(7)), "{n}");
+        }
+        assert!(with(&|r| (0..8).for_each(|n| r[n][0] = json!("7"))));
+        let other = fs::read(&file).unwrap();
+        service.verify().unwrap();
+        assert_eq!(fs::read(&file).unwrap(), other);
+        assert!(!with(&|r| r[8] = json!("other")));
+        assert!(!with(&|r| r.push(json!("more"))));
+        assert!(with(&|_| ()));
+        // A folder given an old date is the same folder. macOS moves its creation time back with it.
+        for old in [&home, &host, &work, &repo] {
+            let done = std::process::Command::new("/usr/bin/touch")
+                .args(["-t", "200101010000"])
+                .arg(old)
+                .status();
+            assert!(done.unwrap().success());
+        }
+        reopen().unwrap();
+        // One that was replaced by a copy is not.
+        let saved = base.join("saved");
+        fs::rename(&home, &saved).unwrap();
+        let copied = std::process::Command::new("/bin/cp")
+            .arg("-Rp")
+            .args([&saved, &home])
+            .status();
+        assert!(copied.unwrap().success());
+        assert!(reopen().is_err());
+        fs::remove_dir_all(&home).unwrap();
+        fs::rename(&saved, &home).unwrap();
+        reopen().unwrap();
         fs::write(&file, b"short").unwrap();
         assert!(reopen().is_err());
         fs::remove_file(file).unwrap();
         assert!(reopen().is_err());
         assert!(install().is_err());
+    }
+
+    /// macOS numbers a disk as it is attached, so attaching another one first does what a restart does.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_same_disk_under_another_number_reopens() {
+        struct Disk(tempfile::TempDir, PathBuf);
+        fn hdiutil(args: &[&str], at: &Path) -> bool {
+            let mut run = std::process::Command::new("/usr/bin/hdiutil");
+            run.args(args).arg(at).arg("-quiet");
+            run.status().unwrap().success()
+        }
+        impl Disk {
+            fn new() -> Self {
+                let tmp = tempfile::Builder::new()
+                    .prefix("d21-crew-")
+                    .permissions(fs::Permissions::from_mode(0o700))
+                    .tempdir_in(install::TEMP)
+                    .unwrap();
+                let image = tmp.path().with_extension("dmg");
+                let made = Self(tmp, image);
+                let args = ["create", "-size", "20m", "-fs", "APFS"];
+                assert!(hdiutil(&args, &made.1));
+                made
+            }
+            fn attach(&self) {
+                let image = self.1.to_str().unwrap();
+                let args = ["attach", image, "-nobrowse", "-mountpoint"];
+                assert!(hdiutil(&args, self.0.path()));
+            }
+            fn detach(&self) -> bool {
+                hdiutil(&["detach", "-force"], self.0.path())
+            }
+        }
+        impl Drop for Disk {
+            fn drop(&mut self) {
+                self.detach();
+                let _ = fs::remove_file(&self.1);
+            }
+        }
+        let (one, two) = (Disk::new(), Disk::new());
+        one.attach();
+        let base = one.0.path();
+        let (home, repo) = (base.join("fixture"), base.join("repo"));
+        for path in [&home, &repo] {
+            fs::create_dir(path).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let client = || EngineClient::at(&home);
+        drop(Approvals::install_desktop(client(), "demo".into(), &repo).unwrap());
+        let host = base.join("fixture.crew-hosts/demo");
+        let was = (home.metadata().unwrap().dev(), fs::read(host.join(MARKER)).unwrap());
+        assert!(one.detach());
+        two.attach();
+        one.attach();
+        assert_ne!(home.metadata().unwrap().dev(), was.0);
+        let app = Approvals::reopen_desktop(client(), "demo".into(), &repo).unwrap();
+        let trees = base.join("fixture.crew-worktrees/demo");
+        let service = DesktopHost::open_enrolled(Arc::new(app), &host, &repo, &trees).unwrap();
+        service.verify().unwrap();
+        assert_eq!(fs::read(host.join(MARKER)).unwrap(), was.1);
     }
 }

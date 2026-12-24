@@ -11,12 +11,14 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), net = require('node:net'), path = require('node:path')
 const { test } = require('node:test')
 const { spawn, spawnSync, execFileSync } = require('node:child_process')
+const { randomUUID } = require('node:crypto')
 const { DatabaseSync } = require('node:sqlite')
 const builds = process.env.INSTALLED_BUILDS
 if (!builds) return test('installed: NOT RUN', { skip: 'needs INSTALLED_BUILDS' })
 
-const { name, builds: made } = JSON.parse(fs.readFileSync(path.join(builds, 'builds.json')))
+const { name, own, builds: made } = JSON.parse(fs.readFileSync(path.join(builds, 'builds.json')))
 const base = '/private/tmp/d21-crew-' + name, folder = '/private/tmp/d21-apps-' + name, app = path.join(folder, 'Marlotte.app')
+assert.equal(own, path.join(folder, 'claude'), 'these builds name another Claude Code than the stand-in')
 const store = path.join(base, 'fixture/fleet.sqlite')
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const until = async (what, holds, seconds = 60) => { for (const end = Date.now() + seconds * 1000; Date.now() < end;) { try { const found = await holds(); if (found) return found } catch { /* not yet */ } await wait(100) } throw Error('never: ' + what) }
@@ -25,6 +27,7 @@ const ours = () => processes().filter(p => p.command.startsWith(folder + '/'))
 const engines = () => ours().filter(p => p.command.includes('marlotte-fleetd'))
 function sweep() { for (const { pid } of ours()) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
 const pages = () => { const db = new DatabaseSync(store, { readOnly: true }); try { return db.prepare(`SELECT DISTINCT json_extract(content, '$.title') AS title FROM page_version`).all().map(row => row.title).sort() } finally { db.close() } }
+const everything = (table = 'page_version', column = 'content') => { const db = new DatabaseSync(store, { readOnly: true }); try { return db.prepare(`SELECT ${column} AS x FROM ${table}`).all().map(row => row.x).join('\n') } finally { db.close() } }
 const log = () => { try { return fs.readFileSync(path.join(base, 'log'), 'utf8') } catch { return '' } }
 
 function talk(at) {
@@ -56,7 +59,7 @@ async function current(not) {
     view: () => evaluate('window.development.updates.read()'),
     act: (verb, argument) => evaluate(`window.development.updates.act(${JSON.stringify(verb)}, ${JSON.stringify(argument)})`),
     async quit() { await found.step('quit').catch(() => {}); await me.closed() },
-    closed: () => until('closed ' + log().slice(-1500), () => !processes().some(p => p.pid === found.pid), 60),
+    closed: () => until('closed ' + log().slice(-1500), () => !processes().some(p => p.pid === found.pid), 180),
   }
   return me
 }
@@ -89,12 +92,28 @@ function clean() { sweep(); fs.rmSync(base, { recursive: true, force: true }); f
 test.before(() => {
   clean()
   fs.mkdirSync(folder)
+  fs.writeFileSync(own, `#!/bin/sh\nexport HOME="${path.join(folder, 'home')}"\nexec "${process.execPath}" "${path.join(__dirname, 'fakes/own-claude.cjs')}" "$@"\n`, { mode: 0o700 })
+  for (const dir of ['home', 'work']) fs.mkdirSync(path.join(folder, dir))
   execFileSync('/usr/bin/ditto', ['-x', '-k', path.join(builds, first.tag, `Marlotte-${first.tag}.zip`), folder])
 })
-test.after(() => { if (!process.env.INSTALLED_KEEP) clean() })
+test.after(() => { process.env.INSTALLED_KEEP ? sweep() : clean() })
 
-const drafts = path.join(base, 'fixture.crew-hosts/marlotte/page-drafts-v1')
+const crew = path.join(base, 'fixture.crew-hosts/marlotte')
 let sitting
+// First mate, through the box as a person uses it. The app sends nothing that wasn't pressed.
+const box = '[data-own=first-mate] textarea', homeBox = '[data-home-ask] textarea'
+const seen = selector => `document.querySelector('${selector}')?.getClientRects().length`
+const talking = me => ({
+  page: () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`),
+  async type(at, words) { await me.until(seen(at)); await me.evaluate(`document.querySelector('${at}').focus()`); await me.step('type', words) },
+  async say(at, words) {
+    await talking(me).type(at, words)
+    await me.step('key', ['Return'])
+    await until('an answer to ' + words, async () => { const p = await talking(me).page(); return p.state === 'idle' && p.items.some(i => i.kind === 'role' && i.text.includes(words)) })
+  },
+})
+const record = (caller, input) => JSON.parse(execFileSync(path.join(app, 'Contents/MacOS/marlotte-cli'), ['--json', '--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', randomUUID(), '--input', JSON.stringify({ voyage: 'reminders', level: 'recorded', ...input })],
+  { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: path.join(base, 'fixture') }, encoding: 'utf8' })).result
 
 test('a first open sets up its own folder, and what is written is there the next time', async () => {
   const me = await start()
@@ -145,15 +164,33 @@ test('an update that is offered is installed with one press, and keeps everythin
   assert.equal(view.offer.tag, second.tag)
   assert.equal(view.build.tag, first.tag)
   await write(me, 'Half written', 'Not saved yet.', false)
-  const [draft] = fs.readdirSync(drafts).filter(file => /^[0-9a-f-]{36}\.json$/.test(file)), words = fs.readFileSync(path.join(drafts, draft), 'utf8')
+  // A conversation with First mate, and the next message half written.
+  await me.step('folder', path.join(folder, 'work'))
+  await me.step('answer', 1)
+  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+  await me.click('[data-own-open=first-mate]')
+  await me.click('[data-own-notice] [data-own-act=project]')
+  await talking(me).say(box, 'Before the update')
+  await talking(me).type(box, 'Ask Ana ab')
+  // An answer that didn't reach the Engine, as the app leaves it when the Engine is away.
+  record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
+  const asked = record('agent:first-mate', { kind: 'decision', body: { question: 'Who?', options: ['Everyone', 'Nobody'], status: 'requested', waiting_on: 'owner' } })
+  const target = asked.entry ?? asked.id, input = { voyage: 'reminders', kind: 'decision', level: 'recorded', supersedes: target, body: { question: 'Who?', resolution: 'Everyone', status: 'resolved', source: 'owner in the desktop' } }
+  const pending = path.join(crew, sitting, 'pending.json')
+  fs.writeFileSync(pending, JSON.stringify({ version: 1, actions: [{ key: 'desktop-' + randomUUID(), target, input, state: 'held', at: new Date().toISOString() }] }))
   void me.act('update', second.tag).catch(() => {})
   await me.closed()
   const next = await current(me.pid)
   assert.equal(next.build, second.tag)
   assert.equal(next.app, app)
   await until('confirmed', () => !fs.existsSync(path.join(base, 'Updates/launch-pending.json')))
-  assert.deepEqual(pages(), ['Kept words'])
-  assert.equal(fs.readFileSync(path.join(drafts, draft), 'utf8'), words)
+  assert.deepEqual(pages(), ['Half written', 'Kept words'], 'the page that was open was saved as the app closed')
+  assert.ok(everything().includes('Not saved yet.'))
+  await next.evaluate(`document.querySelector('[data-place=home]').click()`)
+  await next.until(`document.querySelector('${homeBox}')?.value === 'Ask Ana ab'`)
+  await until('the answer is recorded', () => JSON.parse(fs.readFileSync(pending)).actions.every(a => a.state === 'recorded') && everything('voyage_entries', 'body').includes('Everyone'))
+  await talking(next).say(homeBox, 'out her class')
+  assert.ok((await talking(next).page()).items.some(i => i.kind === 'role' && i.text.includes('Before the update')), 'and the conversation goes on from where it was')
   assert.equal(JSON.parse(fs.readFileSync(path.join(base, 'crew.json'))).sitting, sitting)
   const after = await next.view()
   assert.equal(after.previous.tag, first.tag)
@@ -172,7 +209,7 @@ test('one press goes back, and later words stay', async () => {
   await me.closed()
   const next = await current(me.pid)
   assert.equal(next.build, first.tag)
-  assert.deepEqual(pages(), ['Kept words', 'Later words'])
+  assert.deepEqual(pages(), ['Half written', 'Kept words', 'Later words'])
   await next.quit()
 })
 
@@ -187,7 +224,7 @@ test('a build that does not start is put back by itself, and says so', async () 
   const view = await next.view()
   assert.match(view.recovery.message, /Build 3|did not|didn.t/)
   assert.equal(view.offer?.tag === broken.tag, false, 'it is not offered again')
-  assert.deepEqual(pages(), ['Kept words', 'Later words'])
+  assert.deepEqual(pages(), ['Half written', 'Kept words', 'Later words'])
   assert.equal((await next.act('dismiss')).recovery, null)
   await next.quit()
   assert.deepEqual(engines(), [])

@@ -43,7 +43,7 @@ const place = (dir) => ['userData', 'sessionData', 'logs', 'crashDumps'].forEach
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND')
-const plan = installed ? installed.begin(pkg, { paths: place, lock: () => app.requestSingleInstanceLock() }) : startup.launch({
+const plan = installed ? installed.begin(pkg, { where, paths: place, lock: () => app.requestSingleInstanceLock() }) : startup.launch({
   pkg,
   where,
   paths: place,
@@ -57,11 +57,13 @@ if (plan.action === 'exit') {
   app.exit(plan.code)
   process.exit(plan.code)
 } else if (plan.action === 'busy') {
-  // Another Marlotte has this folder, from here or from another copy of the app. It comes forward.
+  // Another Marlotte has this folder, from here or from another copy of the app, and it comes forward. Or an update
+  // was put back, and that build is open already.
+  plan.cleanup()
   app.exit(0)
   process.exit(0)
 } else if (plan.action === 'problem') {
-  app.whenReady().then(() => failed(plan.error)).finally(() => app.exit(1))
+  app.whenReady().then(() => failed(plan.error)).finally(() => { plan.cleanup(); app.exit(1) })
 } else if (plan.action === 'open') {
   plan.cleanup()
   if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
@@ -84,13 +86,14 @@ function why(what, error) {
   note(what + ': ' + all.join('\nBecause: '))
   return String(error?.message ?? error)
 }
-// An app opened from the Dock has no Terminal to say it in, so it keeps a file.
+// An app opened from the Dock has no Terminal to say it in, so it keeps a file, once it has a folder to keep it in.
 function note(line) {
   const fs = require('node:fs')
   try {
-    if (installed && logFile === undefined) {
+    if (installed && plan.action === 'open' && logFile === undefined) {
       const file = join(pkg.installed.base, 'log')
-      logFile = fs.openSync(file, (fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) > 1 << 20 ? 'w' : 'a', 0o600)
+      const { O_WRONLY, O_CREAT, O_APPEND, O_TRUNC, O_NOFOLLOW } = fs.constants
+      logFile = fs.openSync(file, O_WRONLY | O_CREAT | O_NOFOLLOW | ((fs.lstatSync(file, { throwIfNoEntry: false })?.size ?? 0) > 1 << 20 ? O_TRUNC : O_APPEND), 0o600)
     }
     fs.writeSync(logFile ?? 2, (installed ? new Date().toISOString() + ' ' : '') + line + '\n')
   } catch { /* nobody reads it */ }
@@ -128,8 +131,6 @@ async function start(root) {
       tell: ({ title, message }) => { note(title + ' ' + message); if (!silent) void dialog.showMessageBox({ type: 'error', buttons: ['OK'], message: title, detail: message }).catch(() => {}) },
       gone: () => { for (const v of views) v.send('menu', 'lost') },
     })
-    // An update was put back, and that build is open already.
-    if (!mine) return app.exit(0)
   }
   const port = desktop(root, model)
   const url = 'development://local/index.html'
@@ -394,7 +395,7 @@ async function start(root) {
   let up
   const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).some(Boolean)
   const update = mine && require('./updates.cjs').updates({ installed: mine, say: note, changed: (view) => broadcast('updates-changed', view),
-    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: await unkept([...views]) }), quit: () => closing.close([...views], true) })
+    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: await unkept([...views]) }), quit: () => closing.close([...views], true), relaunch: () => app.relaunch() })
   if (update) {
     handle('updates-read', () => update.read())
     handle('updates-act', (_, verb, argument) => update.act(verb, argument))

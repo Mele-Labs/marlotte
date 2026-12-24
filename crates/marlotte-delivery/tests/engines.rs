@@ -76,9 +76,8 @@ fn put(engined: &str, app: &Path) {
     fs::copy(engined, app.join(BUNDLED_ENGINED)).unwrap();
 }
 
-#[test]
-#[ignore = "needs OLDER_ENGINE at schema 9 and NEWER_ENGINE at schema 11, both built with crew_messaging"]
-fn the_data_goes_back_through_the_real_engines() {
+/// 60 installed 61, which upgraded the data and wrote the Page `b` and the decision `d`.
+fn updated() -> (tempfile::TempDir, Mac) {
     // A short folder, as a socket's path must fit in 104 bytes.
     let dir = tempfile::Builder::new().prefix("me-").tempdir_in("/private/tmp").unwrap();
     let mut mac = Mac(World::new_in(Dir::Given(dir.path().to_path_buf()), B60));
@@ -106,6 +105,14 @@ fn the_data_goes_back_through_the_real_engines() {
         .execute_batch(r#"INSERT INTO ship_decision (ship, decision, revision, content, saved_by, receipt, saved_at) VALUES ('cafe', 'd', 1, '{"decision":"d","revision":1}', 'owner', 'r', 1)"#)
         .unwrap();
 
+    (dir, mac)
+}
+
+#[test]
+#[ignore = "needs OLDER_ENGINE at schema 9 and NEWER_ENGINE at schema 11, both built with crew_messaging"]
+fn the_data_goes_back_through_the_real_engines() {
+    let (_dir, mac) = updated();
+    let updater = mac.updater(B61);
     let since = updater.going_back().unwrap().since.unwrap();
     assert_eq!((since.written, &since.copied), (Written { decisions: 1, ..Written::default() }, &None), "{:?}", updater.records());
     mac.runs();
@@ -118,4 +125,33 @@ fn the_data_goes_back_through_the_real_engines() {
     mac.runs();
     updater.confirm_healthy().unwrap();
     assert_eq!((mac.schema(), mac.pages(), updater.kept_data().len()), (9, vec!["a".into(), "b".into()], 1));
+}
+
+/// 60, gone back to, starts its Engine and never opens a window. That Engine lives on, as Engines do.
+#[test]
+#[ignore = "needs OLDER_ENGINE at schema 9 and NEWER_ENGINE at schema 11, both built with crew_messaging"]
+fn a_real_engine_that_a_failed_way_back_left_is_stopped() {
+    let (_dir, mac) = updated();
+    let updater = mac.updater(B61);
+    let since = updater.going_back().unwrap().since.unwrap();
+    updater.revert_with_data(Vec::new(), &FakeEngine::default(), &since.state).unwrap();
+    let updater = mac.updater(B60);
+    assert_eq!(updater.on_launch().unwrap(), Launch::Pending);
+    let mut left = mac.engine().stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    updater.engine_started(left.id()).unwrap();
+    let (socket, since) = (mac.home().join("fleet.sock"), Instant::now());
+    while std::os::unix::net::UnixStream::connect(&socket).is_err() {
+        assert!(since.elapsed() < Duration::from_secs(20), "it never answered");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(matches!(mac.updater(B60).on_launch().unwrap(), Launch::RolledBack(_)));
+    let opened = mac.updater(B61).on_launch();
+    let ended = left.try_wait().unwrap();
+    let _ = left.kill();
+    let _ = left.wait();
+    assert_eq!(opened.unwrap(), Launch::Normal);
+    assert!(ended.is_some_and(|status| status.success()), "it was stopped as an Engine is always stopped: {ended:?}");
+    // Either 61 has its own data again, or the start of 60's Engine wrote something and 61 says what is aside.
+    assert!(mac.schema() == 11 || mac.updater(B61).aside().is_some());
+    eprintln!("61 opens schema {}", mac.schema());
 }

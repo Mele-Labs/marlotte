@@ -90,6 +90,11 @@ impl Layout {
         self.updates.join("fleetd-changed")
     }
 
+    /// The Engine that the app started last: see `src/left.rs`.
+    pub fn engine(&self) -> PathBuf {
+        self.updates.join("engine.json")
+    }
+
     pub fn downloads(&self) -> PathBuf {
         self.updates.join("downloads")
     }

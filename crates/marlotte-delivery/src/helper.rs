@@ -3,6 +3,7 @@
 //!
 //!     marlotte-update launch  --data <dir>                  first, before the app opens anything
 //!     marlotte-update confirm --data <dir>                  once its window is up
+//!     marlotte-update engine  --data <dir> --pid <pid>      each time the app has started its Engine
 //!     marlotte-update status  --data <dir> [--channel local]
 //!     marlotte-update dismiss --data <dir>                  the person has read `recovery`
 //!     marlotte-update count   --data <dir> [--name <name>]   with the Engine stopped: what going back would leave
@@ -95,13 +96,14 @@ struct Args {
     from: Option<PathBuf>,
     channel: Channel,
     app_pid: Option<u32>,
+    pid: Option<u32>,
     tag: Option<String>,
     name: Option<String>,
     agreed: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
-    let mut parsed = Args { data: PathBuf::new(), app: None, from: None, channel: Channel::Local, app_pid: None, tag: None, name: None, agreed: None };
+    let mut parsed = Args { data: PathBuf::new(), app: None, from: None, channel: Channel::Local, app_pid: None, pid: None, tag: None, name: None, agreed: None };
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
         let value = rest.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -111,7 +113,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--app" => parsed.app = Some(PathBuf::from(value)),
             "--from" => parsed.from = Some(PathBuf::from(value)),
             "--channel" => parsed.channel = serde_json::from_value(Value::from(value.as_str())).map_err(bad)?,
-            "--app-pid" => parsed.app_pid = Some(value.parse().ok().filter(|pid| *pid > 1).ok_or("--app-pid is not a process")?),
+            "--app-pid" | "--pid" => {
+                let pid = value.parse().ok().filter(|pid| *pid > 1).ok_or_else(|| format!("{flag} is not a process"))?;
+                *(if flag == "--pid" { &mut parsed.pid } else { &mut parsed.app_pid }) = Some(pid);
+            }
             "--tag" => parsed.tag = Some(value.clone()),
             "--name" => parsed.name = Some(value.clone()),
             "--agreed" => parsed.agreed = Some(value.clone()),
@@ -195,6 +200,10 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
         "confirm" => {
             updater.confirm_healthy()?;
             say(out, &json!({ "confirmed": true }));
+        }
+        "engine" => {
+            updater.engine_started(args.pid.ok_or_else(|| needs("--pid"))?)?;
+            say(out, &json!({ "recorded": true }));
         }
         "status" => {
             // What is on this Mac is worth showing even when a channel cannot be read.

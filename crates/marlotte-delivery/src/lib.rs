@@ -12,6 +12,7 @@ mod feed;
 mod engine;
 pub mod helper;
 mod install;
+mod left;
 mod log;
 mod older;
 mod paths;
@@ -189,13 +190,15 @@ impl Updater {
     fn sound(&self) -> Result<(), UpdateError> {
         let refuse = |path: &Path, why: &str| Err(UpdateError::Io { cause: format!("{} {why}; nothing was changed", path.display()) });
         let (live, updates) = (self.live(), &self.layout.updates);
-        for path in [updates, &live] {
+        let home = live.parent().unwrap_or(&self.layout.data).to_path_buf();
+        for path in [updates, &home, &live] {
             if path.symlink_metadata().is_ok_and(|meta| meta.is_symlink()) {
                 return refuse(path, "is a link, and Marlotte's data has to be there itself");
             }
         }
         let disk = |path: &Path| fs::metadata(path).ok().map(|meta| meta.dev());
-        match (disk(updates), disk(&live)) {
+        // One that is not there yet is made on the disk of the folder it goes in.
+        match (disk(updates).or_else(|| disk(&self.layout.data)), disk(&live).or_else(|| disk(&home))) {
             (Some(one), Some(other)) if one != other => refuse(updates, "is on another disk than Marlotte's data"),
             _ => self.one_name(),
         }
@@ -499,11 +502,17 @@ impl Updater {
         }
         // The one step that settles it. What the marker says was set aside is from here on only kept.
         remove(&self.layout.pending())?;
-        if pending.revert {
+        // While the data is still the later build's, its Engine is the one that can take it back: see `candidate`.
+        if pending.revert && self.earlier_data(&self.running).is_ok_and(|copy| copy.is_none()) {
             let _ = fs::remove_dir_all(self.layout.previous());
             step();
         }
         Ok(())
+    }
+
+    /// Writes down that this build has just started its Engine as process `pid`, for a later build to know it by.
+    pub fn engine_started(&self, pid: u32) -> Result<(), UpdateError> {
+        left::record(&self.layout, &self.running, pid)
     }
 
     /// Call after [`confirm_healthy`](Self::confirm_healthy), off the main thread, as it can wait several seconds.
@@ -716,6 +725,8 @@ impl Updater {
 
     /// Once the build gone back to never started and this one is back: takes back the data it had, if what took its place
     /// is still as it was put there. If anything changed meanwhile, [`aside`](Self::aside) names it and the person decides.
+    /// The Engine that build may have left running is stopped first. One that stays, or is not ours, is an error: opening
+    /// beside it would put what is written next in the wrong data.
     fn take_data_back(&self) -> Result<(), UpdateError> {
         let Some(name) = self.aside() else { return Ok(()) };
         let Some(SetAside { aside, .. }) = self.state().aside else { return Ok(()) };
@@ -723,7 +734,12 @@ impl Updater {
         let (copy, live) = (folder.join(KEPT), self.live());
         let now = store::state(&live)?;
         if now == aside.state {
-            self.exchange_data(&copy, &folder, store::lock(&live)?)?;
+            let lock = left::lock(&self.layout, &live)?;
+            // The Engine that was stopped for it may have written up to that moment.
+            if store::state(&live)? != aside.state {
+                return Ok(());
+            }
+            self.exchange_data(&copy, &folder, lock)?;
         } else if now != store::state(&copy)? {
             return Ok(());
         }

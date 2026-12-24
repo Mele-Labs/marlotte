@@ -11,6 +11,8 @@ if (fs.existsSync(path.join(process.resourcesPath, 'broken'))) process.exit(1)
 const asked = []
 let answer = 0
 dialog.showMessageBox = async (...args) => { const { message, detail } = args.at(-1); asked.push({ message, detail }); return { response: answer } }
+let folder
+dialog.showOpenDialog = async () => ({ canceled: !folder, filePaths: folder ? [folder] : [] })
 let win, loaded = false
 const steps = {
   evaluate: text => win.webContents.executeJavaScript(text),
@@ -23,6 +25,7 @@ const steps = {
   async shot(file) { fs.writeFileSync(file, (await win.webContents.capturePage()).toPNG()) },
   state: () => ({ pid: process.pid, build: JSON.parse(fs.readFileSync(path.join(process.resourcesPath, 'build.json'))).build, name: app.name, app: path.dirname(path.dirname(process.resourcesPath)), visible: win.isVisible(), focused: win.isFocused(), data: app.getPath('userData'), asked }),
   answer(n) { answer = n },
+  folder(dir) { folder = dir },
   quit() { setImmediate(() => app.quit()) },
 }
 app.once('browser-window-created', (_, made) => {

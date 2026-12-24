@@ -25,6 +25,9 @@
 //! Confirming ends `Opened`: what it settles is written first, and removing the marker is the last step, so a kill before
 //! that leaves `Opened`, and one after it leaves nothing to do but remove a build nobody goes back to.
 //!
+//! The previous slot can be empty when R is to be put back, as when somebody emptied that folder. Then the start drops the
+//! marker, installs nothing and says that there is no earlier build. N stays, and the start after that opens it.
+//!
 //! **Data.** The stores change places in one exchange of their own, after the builds. `Updates/exchange.json` is written
 //! before it and has the inode of the copy that goes in.
 //!
@@ -45,6 +48,17 @@
 //! **Data set aside by a way back that failed.** [`State::aside`](crate::install::State) names it from `Undone` on. When R
 //! opens and the data in its place is just as it was put there, R takes its own back. If anything was written meanwhile,
 //! nothing moves: the name stays, whatever the person dismisses, until they bring that data back.
+//!
+//! **An Engine still running at that start.** N may have started its Engine and never a window, and that Engine has the data.
+//!
+//! | Engine | The start of R |
+//! |---|---|
+//! | none | takes the data back |
+//! | the one that a build of this app wrote down as it started it | stops it as an Engine is always stopped, waits for it, looks again whether anything was written, and takes the data back |
+//! | that one, and it does not stop | opens nothing, changes nothing, and names it. The next start tries again |
+//! | any other | the same, and does not touch it |
+//!
+//! R never opens beside it. What was written next would be in data that is about to be set aside.
 
 use crate::install::{inode, Pending};
 use crate::paths::Layout;
