@@ -470,6 +470,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await page.waitForTimeout(400)
         const card = await text(page.locator(what === 'plan' ? '[data-own-plan]' : '[data-own-quiz]').last())
         check(`${name}: the press records nothing, and says so`, given() === 0 && (what === 'plan' ? card.includes('The plan changed first, so nothing was approved.') && !card.includes('Look again') : card.includes(`First mate took back this question: “${quiz[0].question}”`) && card.includes(quiz[0].choices[0].choice)), [given(), card])
+        if (what === 'question') check(`${name}: why, and his words, are in view`, await page.locator('[data-own-quiz] [data-kept-words]').evaluate(k => [...k.children].every(x => { const r = x.getBoundingClientRect(); return [r.top + 1, r.bottom - 1].every(y => k.contains(document.elementFromPoint(r.left + 4, y))) })))
         if (what === 'question') check(`${name}: and Next is in view for the one after it`, await page.locator('[data-own-quiz] [data-quiz-answer]').evaluate(b => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b }))
         await s.shot(`replaced-${what}-${width}`)
         check(`${name}: no errors`, !s.errors.length, s.errors)

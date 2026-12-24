@@ -4280,6 +4280,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-quiz] h3 { color: var(--ink-2); font: var(--desk-label); }
 .development [data-own-quiz] :is([data-quiz-form], [data-quiz-foot]) { margin-top: var(--talk-space-16); }
 .development [data-own-quiz] [data-quiz-foot] { position: static; padding-bottom: 0; }
+.development [data-own-quiz]:has([data-kept-words]) [data-quiz-foot] { margin-top: var(--talk-space-8); }
 .development [data-own-plan] ol { display: grid; gap: var(--talk-space-10); counter-reset: step; }
 .development [data-own-plan] li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); counter-increment: step; overflow-wrap: anywhere; }
 .development [data-own-plan] li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }

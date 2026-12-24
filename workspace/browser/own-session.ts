@@ -84,7 +84,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     // The answers settled follow the conversation, as what comes next is under them.
     if (!shown() || (pinned && at.matches('[data-quiz]:not([data-question])'))) return
     const r = at.getBoundingClientRect(), { top, foot } = edge()
-    if (r.top < top || r.bottom > foot) move(r.top < top || r.height > foot - top ? r.top - top : r.bottom - foot)
+    // Words of theirs on a question that is gone stay in view with the next one, if need be nearer the edges.
+    const kept = at.closest('[data-own-quiz]')?.querySelector('[data-kept-words]')?.getBoundingClientRect(), high = top - 12, low = foot + 12
+    if (kept && r.bottom - kept.top <= low - high) move(kept.top - Math.max(high, Math.min(kept.top, low - r.bottom + kept.top)))
+    else if (r.top < top || r.bottom > foot) move(r.top < top || r.height > foot - top ? r.top - top : r.bottom - foot)
     held = at.closest<HTMLElement>('[data-own-item]')?.dataset.id
     pinned = false
     paintBelow()
