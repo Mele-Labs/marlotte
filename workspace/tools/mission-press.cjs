@@ -3029,6 +3029,83 @@ if (require.main === module) (async () => {
       check(`Back sends nothing and raises no errors ${at}`, !(await pressed(page)).sent.length && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, await pressed(page))
       await context.close()
     })
+    // The lights change without the page being drawn again, and nothing is replaced under a press.
+    const E = { role: 'engineer', provider: 'claude' }
+    const inHand = (id, title) => ({ id, title, status: 'running', ...by, assignment: { entry: 've_' + id, step: id, holder: E, ...by, checks: [] } })
+    const engineer = (status, more = {}) => ({ state: 'ready', login: 'shared', roles: [crewRole('engineer', 'Engineer', status, { running: status === 'working', busy: status === 'working', ...more })] })
+    const plan = [inHand('s1', 'Mend the sail'), ...['Coil the rope', 'Oil the winch', 'Paint the hull', 'Stow the oars', 'Trim the lamp', 'Tar the seams'].map((title, i) => ({ id: 's' + (i + 2), title, status: 'waiting', ...by }))]
+    part('Lights under focus', async () => {
+      const { page, context } = await open(browser, { theme: 'midnight', crew: engineer('working'), journal: showing(mixed, 'alpha-one', { decisions: [], steps: plan, omitted: 1, reconciled: true }) })
+      await page.evaluate(() => window.__press.setArt(true))
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
+      const summary = page.locator('[data-home-underway] button').first()
+      // Pressed somewhere on the page first, which leaves nothing to put right.
+      await page.locator('#plan-filter').click(); await page.keyboard.press('Escape')
+      await page.evaluate(() => document.querySelector('[data-plan] [data-open-step=s5]').dispatchEvent(new Event('click')))
+      await summary.focus()
+      await page.evaluate(() => { document.activeElement.dataset.probe = 'same' })
+      const now = () => page.evaluate(() => ({ focus: document.activeElement?.dataset.probe, summary: document.querySelector('[data-home-underway]').innerText.replace(/\s+/g, ' '),
+        step: document.querySelector('[data-step=s1] [data-assignment]').innerText, act: document.querySelectorAll('main [data-act=work]:not([data-home-portrait])').length,
+        moving: [...document.querySelectorAll('[data-home-underway], [data-step=s1], #rail-mission-example-alpha [data-journey-row]')].reduce((n, el) => n + el.getAnimations({ subtree: true }).length, 0) }))
+      const before = await now()
+      check('the summary says who is working, and moves', before.summary.includes('is working on') && before.act > 0 && before.moving > 0, before)
+      await page.evaluate(c => window.__press.setCrew(c), engineer('lost', { notice: 'lost' })); await page.waitForTimeout(250)
+      const after = await now()
+      check('a crash rests the light in the summary holding focus, and says so', !after.summary.includes('is working on') && after.summary.includes('Not working') && !after.act && !after.moving && after.step.includes('Not working'), after)
+      check('and the button keeps focus, the same button', after.focus === 'same', after)
+      await page.evaluate(c => window.__press.setCrew(c), engineer('working')); await page.waitForTimeout(250)
+      const back = await now()
+      // A button left disabled by a press that came to nothing is only put right by drawing the page again.
+      await page.evaluate(() => { const b = document.querySelector('[data-open-step=s4]'); b.addEventListener('click', e => { e.stopPropagation(); b.disabled = true }) })
+      const listed = role => page.evaluate(role => { const p = window.__press; p.change({ ...p.journal, voyages: p.journal.voyages.map(v => v.slug === 'ship-one' ? { ...v, inHand: [{ role }] } : v) }) }, role)
+      await page.locator('[data-plan] [data-open-step=s4]').click(); await listed('lookout'); await page.waitForTimeout(150)
+      check('news after a press that left its button disabled draws the whole page', await page.locator('[data-plan] [data-open-step=s4]').isEnabled())
+      await summary.focus(); await page.evaluate(() => { document.activeElement.dataset.probe = 'same' })
+      await listed('surveyor'); await page.waitForTimeout(150)
+      check('and the next of another Voyage leaves it alone', await page.evaluate(() => document.activeElement?.dataset.probe) === 'same')
+      check('it moves again with the session, focus where it was', back.summary.includes('is working on') && back.act > 0 && back.moving > 0 && back.focus === 'same', back)
+      await page.evaluate(() => { const p = window.__press; p.failRead = true; p.setCrew(p.crew) }); await page.waitForTimeout(250)
+      const blind = await now()
+      check('a crew the page can’t read rests every light and says Activity unknown', blind.summary.includes('Activity unknown') && blind.step.includes('Activity unknown') && !blind.act && !blind.moving && blind.focus === 'same', blind)
+      const row = page.locator('[data-crew-rail=engineer]')
+      check('and on the crew member’s own row', (await row.innerText()).includes('Activity unknown') && !(await row.evaluate(el => el.getAnimations({ subtree: true }).length)), await row.innerText())
+      check('no errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+    part('Pressing while a long list loads', async () => {
+      const many = [mixed[0], ...Array.from({ length: 200 }, (_, i) => v('load-' + i, 'Loading Voyage ' + i, 'ship', { started: true }))]
+      const { page, context } = await open(browser, { crew: engineer('working'), journal: showing(many, 'alpha-one', { decisions: [], steps: plan }) })
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
+      // Each Voyage in turn says who has a step of it, then no one, 35 ms apart.
+      await page.evaluate(() => { let i = 0
+        window.__load = setInterval(() => { const p = window.__press, n = i++, at = 1 + n % 200
+          p.change({ ...p.journal, voyages: p.journal.voyages.map((v, j) => j === at ? { ...v, inHand: Math.floor(n / 200) % 2 ? undefined : [{ role: 'crew-' + n }] } : v) }) }, 35) })
+      const press = async (sel, hold = 70) => { const [x, y] = await page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, sel); await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(hold); await page.mouse.up() }
+      let landed = 0
+      for (let i = 0; i < 20; i++) {
+        await press('[data-open-step=s2]')
+        const opened = await page.waitForSelector('[data-view=step] >> visible=true', { timeout: 400 }).then(() => true, () => false)
+        if (opened) { landed++; await page.evaluate(() => document.querySelector('header [data-crumb]').click()); await page.waitForSelector('[data-open-step=s2] >> visible=true') }
+      }
+      check('every press on a step lands while 200 Voyages load', landed === 20, landed)
+      await page.locator('[data-open-step=s3]').first().focus()
+      await page.keyboard.down('Space'); await page.waitForTimeout(120); await page.keyboard.up('Space')
+      check('and one with the keyboard', await page.waitForSelector('[data-view=step] >> visible=true', { timeout: 400 }).then(() => true, () => false))
+      await goHome(page)
+      let homes = 0
+      for (let i = 0; i < 10; i++) {
+        await press('#home-continue')
+        if (await page.waitForSelector('[data-journal=ready] >> visible=true', { timeout: 400 }).then(() => true, () => false)) { homes++; await goHome(page) }
+      }
+      check('and on a Voyage on Home', homes === 10, homes)
+      const told = () => page.evaluate(() => { const li = [...document.querySelectorAll('[data-voyage-row]')]; return li.filter(x => x.innerText.includes('Activity unknown')).length })
+      await page.mouse.move(700, 700); await page.mouse.down(); await page.waitForTimeout(100)
+      const held = await told(); await page.waitForTimeout(400)
+      const still = await told(); await page.mouse.up(); await page.waitForTimeout(300)
+      check('a held press waits for the news, and has it on release', held === still && await told() !== still, [held, still, await told()])
+      check('no errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
     async function worker() {
       while (scenarios.length) await scenarios.shift()()
     }

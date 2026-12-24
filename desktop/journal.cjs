@@ -911,15 +911,15 @@ async function open(pkg, handle, broadcast, options = {}) {
     return true
   }
   // Voyages never read are read one after another, not one a poll, so a long list isn't still for its
-  // first minute. Each is read once either way. A read that fails leaves the rest to the polls.
+  // first minute. Each is read once either way, and the window is told every half second. A read that fails leaves the rest to the polls.
   async function peek() {
-    let first
+    let first, told = 0
     do {
       const known = new Set(asks.keys())
-      if (view.lost || view.state !== 'ready' || !(await look(view.voyage.slug))) return
-      tell()
+      if (view.lost || view.state !== 'ready' || !(await look(view.voyage.slug))) return tell()
       first = [...asks].some(([slug, kept]) => !known.has(slug) && !kept.failed) &&
         rows.some(v => v.slug !== view.voyage.slug && (v.waiting > 0 || underWay(v)) && !asks.has(v.slug))
+      if (!first || Date.now() - told >= SETTLE) { tell(); told = Date.now() }
     } while (first && !closed)
   }
   function tell() {

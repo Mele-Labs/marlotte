@@ -10,7 +10,7 @@ export type Doing = 'work' | 'rest' | 'unknown'
 export const doingText: Partial<Record<Doing, string>> = { rest: 'Not working', unknown: 'Activity unknown' }
 
 /** The crew as the page last read it. The page sets it before it draws. */
-export const asRead: { crew?: { roles: Session[] } } = {}
+export const asRead: { crew?: { state: string; roles: Session[] } } = {}
 
 // A messaging-only role is a bound inbox, not a running agent: it never reports activity.
 export const working = (r: Session) => !!r.running && !r.messagingOnly && r.status === 'working' && !r.notice && !r.unavailable
@@ -24,7 +24,8 @@ export const ours = (h: Holder) => (!h.alias || h.alias === h.role || h.alias ==
 
 /** `split` when the same session has other work in hand, so a turn may be on that. */
 export function doing(h: Holder, split = false): Doing {
-  const rows = asRead.crew?.roles.filter(r => r.name === h.role) ?? [], [r] = rows
+  // A crew that couldn't be read keeps the roles it last had, and says nothing about now.
+  const rows = asRead.crew?.state === 'ready' ? asRead.crew.roles.filter(r => r.name === h.role) : [], [r] = rows
   if (rows.length !== 1 || r.messagingOnly || !ours(h)) return 'unknown'
   if (working(r)) return split ? 'unknown' : 'work'
   const elsewhere = !r.running && (r.assignment === 'unknown' || (typeof r.assignment === 'object' && r.assignment.label !== HERE))

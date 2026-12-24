@@ -7,7 +7,7 @@ import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { escape as e, icon, roleFace, seatCrew, type Icon } from '../design/ui'
 export { roleArt } from '../design/ui'
 import { when } from './journal'
-import { working } from './at-work'
+import { doingText, working } from './at-work'
 import { emptyPlace } from './life'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
@@ -156,6 +156,8 @@ const glyphs: Record<string, [Icon, Tone, string]> = {
   ended: ['blocked', 'muted', 'No longer holds the role'],
   engine: ['blocked', 'muted', 'Engine not reached'],
   interrupted: ['blocked', 'muted', 'Interrupted'],
+  // The page couldn't read the crew, and this role was in a turn when it last could.
+  unread: ['unknown', 'ink', doingText.unknown!],
 }
 export function crewGlyph(status: string): { icon: Icon; tone: Tone; words: string } {
   const [i, tone, words] = glyphs[status] ?? ['unknown', 'ink', 'Unknown']

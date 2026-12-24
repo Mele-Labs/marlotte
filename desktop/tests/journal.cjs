@@ -553,6 +553,16 @@ test('Voyages never read are read once each, one at a time, before the next poll
   assert(after.length >= 2 && after.every(s => s === 'voyage.list'), after.join())
 })
 
+test('a long list is read through in a few announcements, not one a Voyage, and the last says it all', async t => {
+  const others = Array.from({ length: 60 }, (_, i) => row('v' + i, 0, { started: true }))
+  fixture({ voyages: [summary, ...others], briefs: { 'build-marlotte': brief, ...Object.fromEntries(others.map(v => [v.voyage, going(v, [step('a', 'running')], [held('ve_a', 'a')])])) } }); mode('')
+  const start = Date.now(), { port, read, changes } = await opened()
+  t.after(() => port.close())
+  await until('all of them', () => others.every(v => hands(read, v.voyage)))
+  const most = 3 + (Date.now() - start) / 500
+  assert(changes.length <= most, `${changes.length} announcements, at most ${most}`)
+})
+
 test('a first read that fails leaves the rest to the polls', async t => {
   const others = ['a', 'b'].map(s => row(s, 0, { started: true }))
   fixture({ voyages: [summary, ...others], briefs: { 'build-marlotte': brief, b: going(others[1], [step('a', 'running')], [held('ve_a', 'a')]) }, fail: { a: 'unreachable' } }); mode('')

@@ -17,6 +17,7 @@ import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
 import { asRead } from '../components/at-work'
+import { relight, released } from './patch'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
 import { handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
@@ -2075,6 +2076,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   // Redrawn only when it changes, keeping focus on the row it was on.
   const redraw = (el: HTMLElement, html: string) => {
     if (drawn.get(el) === html) return
+    if (drawn.has(el) && relight(el, drawn.get(el)!, html)) return void drawn.set(el, html)
     const id = el.contains(document.activeElement) ? document.activeElement!.id : ''
     drawn.set(el, html)
     // Pages can stand among the briefing's sections (Customize), and are not drawn with them.
@@ -2783,6 +2785,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const observe = async () => {
       const current = ++generation
       const data = await port.observe().catch(() => null)
+      await released()
       if (generation !== current) return
       if (port.journal) {
         const view = data && 'journal' in data ? data.journal : null
@@ -2796,6 +2799,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           if (!pane.hidden && place.view === 'step' && place.step === prior.step)
             say('Assignment changed. The previous private review is hidden.', { offScreen: true })
         } else if (!next || next.entry !== reassigned?.entry) reassigned = undefined
+        const listOnly = !spent() && !!lastView && bare(lastView) === bare(view)
         lastView = lastRead.view = view
         asRead.crew = crew?.snapshot()
         handsWas = handsNow()
@@ -2843,7 +2847,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           }
         }
         if (news.length) say(news.join(' '), { offScreen: quietly && news.length === 1, failed: bad })
-        render(view)
+        if (!listOnly || onward || message) render(view)
+        else paintLights(view)
         if (onward) document.getElementById(onward)?.focus()
         else if (message) pane.querySelector<HTMLElement>('[data-sitting-card] [data-sitting-state]')?.focus()
         return
@@ -2983,13 +2988,18 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
     // Who is at work, where the page shows it. Nothing else is drawn again, so a place being read, a draft and
     // focus stay as they are.
-    const paintHands = (view: JournalView | null) => {
-      const next = document.createElement('template'), parts = '.phase, [data-holder], [data-home-underway], [data-voyage-state]'
-      next.innerHTML = pageHTML(view)
-      const was = pane.querySelectorAll(parts), now = next.content.querySelectorAll(parts)
-      if (was.length !== now.length) return render(view)
-      was.forEach((el, i) => { if (el.innerHTML !== now[i].innerHTML && !el.contains(document.activeElement)) el.innerHTML = now[i].innerHTML })
+    let drawnPane = ''
+    // A press may disable its button until the page is drawn again.
+    const pressed = new Set<Element>()
+    pane.addEventListener('click', e => { const b = (e.target as Element).closest('button'); if (b) pressed.add(b) }, true)
+    const spent = () => [...pressed].some(b => b.isConnected && b.matches(':disabled, [aria-disabled=true]'))
+    const paintLights = (view: JournalView | null) => {
+      const next = pageHTML(view)
+      if (!spent() && relight(pane, drawnPane, next)) drawnPane = next
+      else render(view)
     }
+    // A view without what a brief adds to the other Voyages in its list.
+    const bare = (view: JournalView | null) => JSON.stringify(view && 'voyages' in view ? { ...view, read: 0, voyages: view.voyages?.map(v => ({ ...v, inHand: 0, oldest: 0 })) } : view)
     const render = (view: JournalView | null) => {
       if (!port.journal) return
       // A step no longer in the plan falls back to the overview; the Sitting keeps a decision chosen.
@@ -3040,7 +3050,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       reviewShown = crewReviewKey(view)
       closePlayer()
       placeTabs(true)
-      pane.innerHTML = pageHTML(view)
+      pane.innerHTML = drawnPane = pageHTML(view)
+      pressed.clear()
       placeTabs()
       placing?.fill(pane.querySelector('[data-place-pages]'), place.view === 'mission' ? { kind: 'mission', id: place.mission } : { kind: 'voyage', id: shownSlug() })
       if (place.view === 'mission') crew?.askAbout(pane, { kind: 'Mission', id: place.mission, name: viewTitle.slice(0, 200) })
@@ -3222,7 +3233,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (now !== handsWas && lastView) {
           handsWas = now
           paintRail(lastView, shownSlug())
-          if (!pane.hidden) paintHands(lastView)
+          paintLights(lastView)
           finder?.changed()
         }
         const view = crew?.snapshot()
@@ -4692,7 +4703,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Asked again while open (someone else got busy before the quit), the
   // sheet lists who a quit would stop now and must be confirmed again.
   async function quit() {
-    const now = await port!.read().catch(() => view)
+    const now = await port!.read().catch(() => unread(view))
     view = now
     paintRail()
     if (!pane.hidden) render()
@@ -4704,10 +4715,13 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
 
   // Reads overlap when changes come quickly; only the latest read is shown.
   let reading = 0
+  // Who was in a turn may not be now.
+  const unread = (v: CrewView): CrewView => ({ state: 'unavailable', roles: v.roles.map(r => working(r) ? { ...r, status: 'unread' } : r) })
   async function refresh() {
     const mine = ++reading, done = [...over]
     let next: CrewView
-    try { next = await port!.read() } catch { next = { state: 'unavailable', roles: view.roles } }
+    try { next = await port!.read() } catch { next = unread(view) }
+    await released()
     if (mine !== reading) return
     // A failed bridge read can leave an old roster in memory. Keep local
     // session controls available, but never present a cached assignment.

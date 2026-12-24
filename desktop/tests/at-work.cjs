@@ -6,6 +6,7 @@ const assert = require('node:assert/strict')
 require('node:module').registerHooks({ resolve: (id, context, next) =>
   next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const { asRead, doing } = require('../../workspace/components/at-work.ts')
+const { crewRailRow } = require('../../workspace/components/crew-conversation.ts')
 const { lastRead, voyageMark, railVoyage, railWork, journalHTML, homeHTML, voyageStands } = require('../../workspace/components/journal.ts')
 
 const at = '2026-12-01T09:00:00Z'
@@ -97,4 +98,25 @@ test('a record that can’t be read now moves nothing, whatever the session does
   const v = show(crew(role('engineer', 'working')), read([], [other('o', ENGINEER)], { lost: 'unreachable' }))
   assert.deepEqual([lamp(v, v.voyages[1]), voyageStands(v, v.voyages[1]).word], ['lit', 'Activity unknown'])
   assert.match(railVoyage(v.voyages[1]), /data-lamp="lit".*, Activity unknown/s)
+})
+
+test('a crew that can’t be read is at work on nothing the page can say', () => {
+  for (const state of ['loading', 'none', 'unreachable', 'unavailable']) {
+    const roles = { state, roles: [role('engineer', 'working')] }
+    const v = show(roles, read([step('a', ENGINEER)], [other('o', { role: 'engineer', provider: 'codex' })]))
+    assert.equal(doing(ENGINEER), 'unknown', state)
+    assert.deepEqual([lamp(v), voyageStands(v, v.voyages[0]).word], ['lit', 'Activity unknown'], state)
+    assert(!moves(journalHTML(v)), state)
+  }
+})
+
+test('a crew member’s own row follows their session, wherever their steps are', () => {
+  const at = r => { const v = show(crew(r), read([step('a', ENGINEER)], [other('o', ENGINEER)])); return [lamp(v), crewRailRow(r)] }
+  const [voyage, row] = at({ title: 'Engineer', thread: [], ...role('engineer', 'working') })
+  assert.equal(voyage, 'lit')
+  assert.match(row, /data-lamp="think"[^]*Working/)
+  // The page couldn't read the crew, so it no longer knows.
+  const [, unread] = at({ title: 'Engineer', thread: [], ...role('engineer', 'unread') })
+  assert.doesNotMatch(unread, /data-lamp=/)
+  assert.match(unread, /Activity unknown/)
 })

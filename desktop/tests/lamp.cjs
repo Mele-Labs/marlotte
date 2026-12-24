@@ -46,7 +46,7 @@ test('every movement is whole and ends where it starts, so it repeats without a 
 test('a Voyage’s light says only what its record says', () => {
   const lamp = (v, ...more) => voyageMark({ slug: 's', ...v }, ...more).match(/data-lamp="(\w+)"/)?.[1]
   // Both are in a turn throughout: at-work.cjs has what a light does when they aren't.
-  asRead.crew = { roles: ['engineer', 'lookout'].map(name => ({ name, status: 'working', running: true })) }
+  asRead.crew = { state: 'ready', roles: ['engineer', 'lookout'].map(name => ({ name, status: 'working', running: true })) }
   // Started, with no word on whether anyone is at it: lit, and still.
   assert.equal(lamp({ status: 'open', started: true }), 'lit')
   assert.equal(lamp({ status: 'open', started: true, activity: { running: 1, done: 0, total: 2, held: 0 } }), 'lit', 'A report is not a session')
