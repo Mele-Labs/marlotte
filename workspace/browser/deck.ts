@@ -332,6 +332,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       away.hidden = true
       box.replaceChildren(head(a), away, body, foot(a))
       for (const d of body.querySelectorAll<HTMLDetailsElement>('[data-record]')) if (unfolded.includes(d.dataset.record)) d.open = true
+      box.removeAttribute('data-more')
       place()
       body.scrollTop = top
       body.onscroll = below
@@ -379,8 +380,18 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     // The ring and the neck follow the thing as he scrolls. The panel stays where it is.
     let tied = ''
     function lines() {
-      const r = seen(), p = box.getBoundingClientRect(), away = box.querySelector<HTMLElement>('[data-deck-act=show]')
-      if (away) away.hidden = !!r || key === ENGINE || !got || nowhere
+      const r = seen(), away = box.querySelector<HTMLElement>('[data-deck-act=show]')
+      const shownIt = !r && key !== ENGINE && got?.state === 'ok' && !nowhere
+      if (away && away.hidden === shownIt) {
+        away.hidden = !shownIt
+        // Its row comes and goes after the panel was measured, so the panel takes that much more or less.
+        if (!narrow() && box.style.height) {
+          const top = box.getBoundingClientRect().top
+          box.style.height = 'auto'
+          box.style.height = Math.min(HIGH, box.offsetHeight, room().bottom - top) + 'px'
+        }
+      }
+      const p = box.getBoundingClientRect()
       let svg = ''
       if (r) {
         const o = 3, L = r.left - o, T = r.top - o, R = r.right + o, B = r.bottom + o

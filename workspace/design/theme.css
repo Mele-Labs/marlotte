@@ -4394,6 +4394,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-deck] > footer { position:relative; flex:none; display:flex; justify-content:space-between; gap:var(--talk-space-12); padding:var(--talk-space-5) var(--talk-space-12); border-top:var(--talk-rule) solid var(--divider); }
 .development [data-deck] [data-deck-act=down] { color:var(--ink); font-weight:600; }
 .development [data-deck] [data-deck-act=down]:disabled { visibility:hidden; }
+.development [data-deck]:not([data-more]) > footer:not(:has(> :not([data-deck-act=down]))) { display:none; }
 .development [data-deck] > footer::before { content:""; position:absolute; inset:auto 0 100%; height:var(--deck-fade); margin-bottom:var(--talk-rule); background:linear-gradient(transparent,var(--elevated)); opacity:0; pointer-events:none; }
 .development [data-deck][data-more] > footer::before { opacity:1; }
 .development [data-deck-raw] li { margin:0; }
