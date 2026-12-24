@@ -58,7 +58,7 @@ Changes required
 | Surface | Conversation block |
 | Issue | With short messages the name, the "…" button and his message sit in 261 of 520 pixels, while the message box is full width. A longer message pushes them all to the right. |
 | Evidence | Staged app, 1440: before and after a long message |
-| Authority | The owner's ruling that things do not move under him; DC-A01 |
+| Authority | The owner's ruling that things do not move under him |
 | User impact | It looks broken from the first message. |
 | Correction | Let the messages fill the block. |
 | Acceptance criteria | The "…" button stays in one place whatever is said. |
@@ -103,7 +103,7 @@ Changes required
 | Surface | The Ship's default |
 | Issue | A plan sized to 328 pixels in one Voyage became the default. In Tide alerts "No plan recorded." then has a large gap under it before Needs you. |
 | Evidence | Staged app: Make this the Ship's default, then open the other Voyage, 1440 |
-| Authority | DC-A03 |
+| Authority | `docs/design/ux-review.md`, I, visual composition |
 | User impact | New Voyages, which have the least in them, look the emptiest. |
 | Correction | Treat a height he set as the most a block may take, except for the conversation. |
 | Acceptance criteria | A short plan takes a short space. |
@@ -149,17 +149,19 @@ Pictures were taken from the staged app in a hidden window at 1440 by 800 and 39
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A01 | fail | Not kept | 1440, 1024, 390 | Both | Voyage overview | The conversation's messages don't share the block's edge. | Finding 3 |
-| DC-A02 | pass | Not kept | 1440, 1024, 390 | Both | Voyage overview | At rest there is one extra control, Add a block. The dots show only under the pointer or the keyboard. |  |
-| DC-A03 | fail | Not kept | 1440, 1024, 390 | Both | Voyage overview | A fixed height leaves a gap in a Voyage with little in it. | Finding 6 |
-| DC-A04 | pass | Not kept | 1440, 1024, 390 | Both | Voyage overview | No sideways scroll at the three widths. Below 1200 the blocks make one column. |  |
+| DC-A01 | not tested | Not kept | 1440, 1024, 390 | Both | Voyage overview | Not looked at on its own. |  |
+| DC-A02 | not tested | Not kept | 1440, 1024, 390 | Both | Voyage overview | Not looked at on its own. |  |
+| DC-A03 | not tested | Not kept | 1440, 1024, 390 | Both | Voyage overview | Not looked at on its own. |  |
+| DC-A04 | not tested | Not kept | 1440, 1024, 390 | Both | Voyage overview | Not looked at on its own. |  |
 | DC-A10 | fail | Not kept | 1440, 1024, 390 | Both | Voyage overview | Focus after Undo. | Finding 8 |
-| DC-A05 | not tested | Not kept | 1440, 1024, 390 | Both | Voyage overview | Not looked at on its own. |  |
+| DC-A05 | pass | Not kept | 1440, 1024, 390 | Both | Voyage overview | No sideways scroll at the three widths. Below 1200 the blocks make one column. |  |
 | DC-A06 | not tested | Not kept | 1440, 1024, 390 | Both | Voyage overview | Not looked at on its own. |  |
-| DC-A07 | not tested | Not kept | 1440, 1024, 390 | Both | Voyage overview | Not looked at on its own. |  |
+| DC-A07 | pass | Not kept | 1440, 1024, 390 | Both | Voyage overview | At rest there is one extra control, Add a block. The dots show only under the pointer or the keyboard. |  |
 | DC-A08 | not tested | Not kept | 1440, 1024, 390 | Both | Voyage overview | Not looked at on its own. |  |
 | DC-A09 | not tested | Not kept | 1440, 1024, 390 | Both | Voyage overview | Not looked at on its own. |  |
-| DC-A11 | not tested | Not kept | 1440, 1024, 390 | Both | Voyage overview | Not looked at on its own. |  |
+| DC-A11 | this review | Not kept | 1440, 1024, 390 | Both | Voyage overview |  |  |
+
+Corrected 2026-12-24. DC-A01 held a remark about alignment, but it checks for decorative capitals and code type. Finding 3 stands, outside this table. DC-A02 held a remark about controls that show when needed, which is DC-A07. DC-A03 failed for a gap in a block, but it checks crew portraits and status. Finding 6 stands, outside this table. DC-A04 held a remark about what fits at 390, which is DC-A05. DC-A04 checks questions and long answers. DC-A11 said not tested, though this review is that check. Findings 3 and 6 cited a wrong check as authority, now corrected. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 

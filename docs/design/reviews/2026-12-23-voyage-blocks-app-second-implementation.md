@@ -59,17 +59,19 @@ Pictures were taken from the staged page in a hidden browser at 1440 by 800 to 1
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A01 | pass | Not kept | 1440, 390 | Both | Voyage overview | Blocks in a column share one edge. |  |
-| DC-A04 | pass | Not kept | 1440, 390 | Both | Voyage overview | Resizing and moving at 390 stay inside the window. |  |
+| DC-A01 | not tested | Not kept | 1440, 390 | Both | Voyage overview | Not looked at on its own. |  |
+| DC-A04 | not tested | Not kept | 1440, 390 | Both | Voyage overview | Not looked at on its own. |  |
 | DC-A10 | pass | Not kept | 1440, 390 | Both | Voyage overview | After each press the keyboard stays on the block, or on one that is left. |  |
 | DC-A02 | not tested | Not kept | 1440, 390 | Both | Voyage overview | Not looked at on its own. |  |
 | DC-A03 | not tested | Not kept | 1440, 390 | Both | Voyage overview | Not looked at on its own. |  |
-| DC-A05 | not tested | Not kept | 1440, 390 | Both | Voyage overview | Not looked at on its own. |  |
+| DC-A05 | pass | Not kept | 1440, 390 | Both | Voyage overview | Resizing and moving at 390 stay inside the window. |  |
 | DC-A06 | not tested | Not kept | 1440, 390 | Both | Voyage overview | Not looked at on its own. |  |
 | DC-A07 | not tested | Not kept | 1440, 390 | Both | Voyage overview | Not looked at on its own. |  |
 | DC-A08 | not tested | Not kept | 1440, 390 | Both | Voyage overview | Not looked at on its own. |  |
 | DC-A09 | not tested | Not kept | 1440, 390 | Both | Voyage overview | Not looked at on its own. |  |
-| DC-A11 | not tested | Not kept | 1440, 390 | Both | Voyage overview | Not looked at on its own. |  |
+| DC-A11 | this review | Not kept | 1440, 390 | Both | Voyage overview |  |  |
+
+Corrected 2026-12-24. DC-A01 held a remark about alignment, but it checks for decorative capitals and code type. DC-A04 held a remark about what fits at 390, which is DC-A05. DC-A04 checks questions and long answers. DC-A11 said not tested, though this review is that check. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 
