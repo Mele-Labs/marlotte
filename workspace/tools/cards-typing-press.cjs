@@ -201,7 +201,7 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
     await s.box.locator('input').first().focus(); await page.waitForTimeout(700); await press(page); await s.said('Your answers')
     check(`${name}: with a change they never sent it isn’t called settled`, (await about(s)).includes('You haven’t sent this change') && (await about(s)).includes('Only on Mondays') && !/That’s settled|You answered/.test(await about(s)), await about(s))
     await page.waitForTimeout(900); await s.shot(`write-on-${at}-${width}-begun`)
-    // The way back opens that question with his words in the box, and leaving it without sending keeps nothing.
+    // The way back opens that question with his words in the box, and what he adds there is kept too.
     await kept(s).click(); await s.said(quiz[1].question)
     check(`${name}: “Go back to it” opens the question with what they wrote`, await s.value() === 'Only on Mondays' && await s.box.locator('[data-quiz-answer]').isEnabled(), await s.value())
     await s.field.fill('Only on Mondays, and Fridays'); await page.waitForTimeout(300); await page.reload(); await page.waitForTimeout(700); await s.talk(); await s.said('Your answers')
