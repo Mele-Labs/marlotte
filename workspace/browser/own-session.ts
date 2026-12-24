@@ -1,6 +1,6 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
-import { copyText, paintRun, time, typedKey, openRest, restOn } from './command'
+import { copyText, paintRun, time, typedKey, openRest, restOn, ANSWER } from './command'
 import { icon, type OwnRun } from '../components/command'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
@@ -83,7 +83,8 @@ export function ownConversation(port: OwnPort, name: string) {
     // The line answered is gone from under the keyboard, so the message box takes it.
     const same = onBlock === undefined ? undefined : next.querySelector<HTMLElement>(`[data-own-block="${onBlock}"]`)
     if (same) restOn(same)
-    else if (on && onBlock === undefined && !next.querySelector('[data-waiting]')) field.focus({ preventScroll: true })
+    // Never from a line he answers on: more of the answer may be coming.
+    else if (on && onBlock === undefined && !next.querySelector('[data-waiting]')) on.matches(ANSWER) ? next.querySelector('summary')?.focus({ preventScroll: true }) : field.focus({ preventScroll: true })
   }
   async function refresh() {
     if (reading) { again = true; return }

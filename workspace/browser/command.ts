@@ -8,15 +8,16 @@ export const restOn = (block: HTMLElement) => block.querySelector('pre')!.focus(
 // Drawing the page again can take the line away as the owner types a password, in more ways than one could
 // list. So this looks at the keyboard and not at the causes: unless the owner left the line, no code moves
 // it to where it would be typed out or sent, and the keys of the next moment go nowhere.
-const ANSWER = '[data-own-type], [data-own-reason], [data-own-other]', MOMENT = 1000
+export const ANSWER = '[data-own-type], [data-own-reason], [data-own-other]'
+const MOMENT = 1000
 let line: HTMLInputElement | undefined, left = false, lost = false, until = 0, home: { id?: string; block?: string } = {}
-// The runs that asked for something hidden and haven't had it. However long he stops in the middle of it,
-// nothing else they ask takes the keyboard by itself.
+// The runs whose answer was cut short, or that asked for something hidden and haven't had it. However long
+// he stops in the middle of it, nothing else they ask takes the keyboard by itself.
 const unanswered = new Set<string>()
 const hushed = () => performance.now() < until
 const hush = () => { until = performance.now() + MOMENT }
 // Half an answer is no use once its other half is gone.
-const lose = (from: HTMLInputElement) => { lost = true; from.value = ''; hush() }
+const lose = (from: HTMLInputElement) => { lost = true; if (from.value && from.dataset.run) unanswered.add(from.dataset.run); from.value = ''; hush() }
 function enter(to: HTMLInputElement) {
   line = to
   left = lost = false
@@ -29,10 +30,10 @@ function calm() {
   const block = home.block !== undefined ? [...document.querySelectorAll<HTMLElement>('[data-own-block]')].find(b => b.dataset.ownBlock === home.block && b.closest<HTMLElement>('[data-id]')?.dataset.id === home.id && b.checkVisibility()) : undefined
   if (block) { if (document.activeElement !== block.querySelector('pre')) restOn(block) } else (document.activeElement as HTMLElement | null)?.blur()
 }
-window.addEventListener('pointerdown', ev => { if (ev.isTrusted) { left = true; until = 0 } }, true)
+window.addEventListener('pointerdown', ev => { if (ev.isTrusted && ev.target !== line) { left = true; until = 0 } }, true)
 window.addEventListener('focusin', ev => {
   const to = ev.target as HTMLElement
-  if (to.matches?.(ANSWER) && !hushed()) return enter(to as HTMLInputElement)
+  if (to.matches?.(ANSWER)) return enter(to as HTMLInputElement)
   if (!line) return
   // A screen reader can move it too, so this holds for the moment and no longer.
   if (left || lost && !hushed()) { line = undefined; return }
@@ -42,10 +43,10 @@ window.addEventListener('focusin', ev => {
 window.addEventListener('keydown', ev => {
   if (!ev.isTrusted) return
   const on = document.activeElement as HTMLInputElement | null
-  if (on !== line && on?.matches(ANSWER) && !on.disabled && !hushed() && (!line || left)) enter(on)
+  if (on !== line && on?.matches(ANSWER) && !on.disabled) enter(on)
   if (!line) return
   if (on === line && !line.disabled) {
-    if (ev.key === 'Enter' && line.dataset.ownType === 'secret') unanswered.delete(line.dataset.run!)
+    if (ev.key === 'Enter' && line.dataset.run) unanswered.delete(line.dataset.run)
     left = ev.key === 'Tab' || ev.key === 'Escape' || shortcut(ev) || ev.key === 'Enter' && line.dataset.ownType !== 'keys'
     return
   }
@@ -86,7 +87,6 @@ export function paintRun(block: HTMLElement, run: OwnRun, { open }: { open: bool
   if (type.dataset.asked !== asked) {
     type.dataset.asked = asked
     type.dataset.run = run.id
-    if (asks === 'secret') unanswered.add(run.id)
     // What was being typed was an answer to that question and no other.
     if (at === type && was !== asks) { if (line === type && !left && !lost) lose(type); rest() }
     if ((was ?? '') !== (asks ?? '')) type.value = ''
@@ -97,8 +97,9 @@ export function paintRun(block: HTMLElement, run: OwnRun, { open }: { open: bool
     type.setAttribute('aria-label', type.placeholder)
     if (asks) type.hidden = false
     // The owner is on this command and it asks them something, so the answer is typed without reaching for it.
-    // Never from Stop, nor after an answer that was to stay hidden was cut short.
-    if (asks && run.sure && here && at !== halt && (asks === 'secret' || !unanswered.has(run.id)) && !hushed()) { type.focus({ preventScroll: true }); enter(type) }
+    // Never from Stop, nor after an answer was cut short.
+    if (asks && run.sure && here && at !== halt && !unanswered.has(run.id)) { type.focus({ preventScroll: true }); enter(type) }
+    if (asks === 'secret') unanswered.add(run.id)
   }
   // Once it has asked, the room for an answer stays until it ends, so nothing moves.
   if (!run.running) type.hidden = true
