@@ -2230,7 +2230,17 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
     })
     await part('two writers, the lists', async () => {
       const s = await shared(['One']), other = s.engine.mateWrites('Hers', 'x'); await s.look()
-      check('the sidebar says who, while a Page is open', await s.page.locator('[data-ship-pages]').getAttribute('data-by-row') === 'First mate'); await s.shoot('shared-rail')
+      // On the Page's own row, at its right, and its title gives way. All Pages says it only for one with no row there.
+      const rail = id => s.page.locator(`nav [data-rail-page][data-page="${id}"]`), all = s.page.locator('[data-ship-pages]')
+      const drawn = id => rail(id).evaluate(li => { const t = li.querySelector('[data-title]'), a = getComputedStyle(li, '::after'), r = li.getBoundingClientRect(), b = t.getBoundingClientRect(); return { says: a.content, high: r.height, room: Math.round(r.right - b.right), mark: Math.ceil(parseFloat(a.width)), cut: t.scrollWidth > t.clientWidth } })
+      const plain = await drawn(s.id), marked = await drawn(other)
+      check('the sidebar says who on the Page\'s own row, while a Page is open', marked.says === '"First mate"' && marked.high === plain.high && marked.room > marked.mark && marked.mark > 0, [plain, marked]); await s.shoot('shared-rail')
+      check('and All Pages doesn\'t repeat it', await all.getAttribute('data-by-row') === null)
+      const long = s.engine.mateWrites('Everything we said about when the reminders go out', 'x'); await s.look(); const cut = await drawn(long)
+      check('a long title is cut short for it, on one line', cut.cut && cut.high === plain.high && cut.room > cut.mark, cut); await s.shoot('shared-rail-long')
+      for (let i = 0; i < 12; i++) s.engine.mateWrites('More ' + i, 'x')
+      await s.look(); check('All Pages says it for those with no row', await all.getAttribute('data-by-row') === 'First mate' && await s.page.locator('nav [data-rail-page]').count() < 12)
+      await later(s, 9); check('for a moment there too', await all.getAttribute('data-by-row') === null)
       await s.pane.locator('[data-back]').click(); await s.idle(); await later(s, 9); s.engine.mate(other, p => ({ title: 'Hers, renamed', paragraphs: p.paragraphs })); const third = s.engine.mateWrites('A third', 'x'); await s.look()
       const rows = await s.pane.locator('[data-by-row]').evaluateAll(a => a.map(x => x.querySelector('strong').textContent + ':' + x.dataset.byRow)); check('new and changed Pages show in the list, with who', rows.sort().join() === 'A third:First mate,Hers, renamed:First mate', rows); await s.shoot('shared-list')
       await later(s, 9); check('for a moment', !await s.pane.locator('[data-by-row]').count() && await s.pane.locator(`[data-page="${third}"]`).count() === 1); await s.close()

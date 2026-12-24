@@ -111,10 +111,10 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     else if (pages) permitted({})
     // First mate's own session, idle, with one reply already in it.
     if (own) {
-      const now = new Date().toISOString(), items = [{ id: 'i1', at: now, rev: 1, kind: 'role', text: 'Ready when you are.' }]
+      const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
       window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, changed: () => () => {}, files: async () => [], act: async r => { p.acts.push(r); return { ok: true } },
         page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
-          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: ['i1'], items }) }
+          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
     }
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, kept, own, feedback: !!feedback, sections })
   const page = await context.newPage()
@@ -2467,6 +2467,26 @@ if (require.main === module) (async () => {
       check(`recorded words are text ${at}`, !(await page.locator('main img[src=x]').count()) && !(await page.evaluate(() => window.__hit)))
       await shoot(page, `inline-discussion-${width}-${theme}`)
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+    // What First mate did stands close together above the answer, and a table's columns fit their words.
+    for (const [width, theme] of [[1440, 'midnight'], [1440, 'fieldnotes'], [390, 'midnight'], [390, 'fieldnotes']]) part(`Steps and a table ${width} ${theme}`, async () => {
+      const tool = (name, input, output) => ({ kind: 'tool', use: name, name, input, output }), at = `at ${width}, ${theme}`
+      const rows = ['| # | Step | Who | Done when |', '| --- | --- | --- | --- |', '| 1 | Agree when tide reminders go out | First mate | You approve the times and they are on the Page |', '| 2 | Put the agreed times in Harbor | Engineer | README.md lists the agreed times |']
+      const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own: [
+        tool('Read', { file_path: '/example/harbor/README.md' }, 'Harbor'), tool('Bash', { command: 'npm test' }, 'ok 12'), tool('Grep', { pattern: '8:30' }, 'README.md'), tool('Glob', { pattern: '*.md' }, 'README.md'), { kind: 'role', text: rows.join('\n') }] })
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('nav').getByText('First mate', { exact: true }).last().click()
+      const steps = page.locator('[data-own-item=tool] summary >> visible=true'); await steps.first().waitFor()
+      const boxes = await steps.evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return [r.top, r.height] })), least = width < 768 ? 44 : 24
+      check(`four steps are all shown, close together, each a full target ${at}`, boxes.length === 4 && boxes.every(([, h]) => h >= least) && boxes.slice(1).every(([top], i) => top - boxes[i][0] >= boxes[i][1] && top - boxes[i][0] <= least + 4), boxes)
+      await steps.nth(1).click()
+      check(`a step still opens to what it did ${at}`, (await page.locator('[data-own-item=tool]').nth(1).innerText()).includes('ok 12'))
+      const cols = await page.locator('.markdown-table th').evaluateAll(a => a.map(x => Math.round(x.getBoundingClientRect().width)))
+      check(`a column of numbers is only as wide as they need ${at}`, cols[0] < 40 && cols[1] >= 100 && cols[3] >= 100, cols)
+      check(`a word or two stays on one line ${at}`, await page.locator('.markdown-table td:nth-child(3)').first().evaluate(x => { const r = document.createRange(); r.selectNodeContents(x); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size }) === 1)
+      check(`nothing is wider than the window ${at}`, await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0)
       await context.close()
     })
     // With First mate in a session of its own, a question or a Voyage is discussed there, named beside the message.

@@ -1071,7 +1071,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       delete el.dataset.byRow
     }
     for (const [page, who] of news) for (const el of root.querySelectorAll<HTMLElement>(`[data-page="${CSS.escape(page)}"]`)) el.dataset.byRow = who
-    const first = [...news].find(([page]) => page !== shown?.page)
+    // The way to them all says it only for a Page with no row of its own in sight.
+    const listed = (page: string) => !!root.querySelector(`nav [data-rail-page][data-page="${CSS.escape(page)}"]`)?.getClientRects().length
+    const first = [...news].find(([page]) => page !== shown?.page && !listed(page))
     if (first && (pane.hidden || shown)) link.dataset.byRow = first[1]
     else delete link.dataset.byRow
   }
