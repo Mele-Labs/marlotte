@@ -164,7 +164,7 @@ const ownSession = () => {
       await s.page.keyboard.press('Escape'); await s.page.locator('[data-home-hero]').waitFor()
       check(at + 'Escape goes back to Home, with First mate’s last words and the box in the same place', (await s.page.locator('[data-home-said]').innerText()).includes('Three steps get us there.') && await place() === was, await place())
       await s.page.locator('#home-crew-first-mate').click()
-      check(at + 'and those words open the conversation again', await s.page.locator('.crew [data-own-thread]').isVisible())
+      check(at + 'and those words open the conversation again, there', await s.page.locator('[data-home-talk] [data-own-thread]').isVisible())
       check(at + 'no page errors', !(await s.errors())[0].length, await s.errors())
       await s.close()
     }

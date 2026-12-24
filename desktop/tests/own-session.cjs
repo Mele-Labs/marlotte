@@ -1217,6 +1217,32 @@ test('the page says only what will help with a sign-in, a subscription or a chan
   assert.equal(half(undefined), 'A change may be half made. Your next message tells First mate to look before doing it again.')
 })
 
+test('what a tool did is one plain line, and never Marlotte’s own field names or JSON', () => {
+  const out = fs.mkdtempSync(path.join(home, 'line-'))
+  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/own-session.ts'], { cwd: path.join(__dirname, '../..'), stdio: 'inherit' })
+  const c = require(path.join(out, 'components/own-session.js')), page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
+  const html = (name, input = {}, more) => c.ownItemHTML({ id: 't', kind: 'tool', use: 't', name, input, output: '{"voyage":"v","saved":true}', ...more }, page, true)
+  const said = (...x) => html(...x).replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), ours = (name, ...x) => said('mcp__marlotte__' + name, ...x)
+  const { TOOLS } = require('../tools-server.cjs')
+  const names = TOOLS?.map(t => t.name) ?? [...fs.readFileSync(path.join(__dirname, '../tools-server.cjs'), 'utf8').matchAll(/^  \{ name: '(\w+)'/gm)].map(m => m[1])
+  assert.ok(names.length > 10)
+  for (const name of names) {
+    const line = ours(name, { voyage: 'v', page: 'pg_1', title: 'Boats', report: 4, state: 'done', step: 's1' }, { card: { voyage: 'v', title: 'Boats', state: 'open', step: 'Draw it' } })
+    assert.ok(line && !/[_{}"]|Worked in Marlotte/.test(line), name + ': ' + line)
+    assert.doesNotMatch(html('mcp__marlotte__' + name), /<details/, name)
+  }
+  assert.equal(ours('voyage_step', { voyage: 'v', step: 's1', state: 'held' }, { card: { voyage: 'v', title: 'Boats', state: 'open', step: 'Draw it' } }), 'Put on hold: Draw it')
+  assert.equal(ours('page_save', { page: 'pg_1', title: 'Boats' }, { output: '{"saved":false}' }), 'Didn’t save, as someone else had changed it: a Page')
+  assert.equal(ours('voyage_plan', { voyage: 'v', steps: [{ title: 'Draw it' }] }, { error: true, output: 'This Voyage isn’t open.' }).includes('This Voyage isn’t open.'), true)
+  assert.doesNotMatch(ours('voyage_plan', { voyage: 'v', steps: [{ title: 'Draw it' }] }, { error: true, output: 'No' }), /Draw it|steps/i)
+  assert.equal(said('ToolSearch', { query: 'x' }), '')
+  assert.notEqual(said('ToolSearch', { query: 'x' }, { ask: { state: 'waiting' } }), '', 'one that waits for a yes is always shown')
+  assert.match(said('Bash', { command: 'git log', description: 'Read the three latest commits' }), /^Read the three latest commits/)
+  const other = said('mcp__tracker__add', { team_name: '<b>Boats</b>', labels: ['a', 'b'] }, { output: '{"ok":true}' })
+  assert.match(other, /^Used tracker · add Team name &lt;b&gt;Boats&lt;\/b&gt; Labels a b Result Ok Yes$/)
+  assert.match(said('mcp__tracker__add', {}, { output: '{"cut short' }), /\{&quot;cut short|\{"cut short/, 'what can’t be read is shown as it came')
+})
+
 const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID',
   ...['BEDROCK', 'VERTEX', 'FOUNDRY', 'MANTLE', 'ANTHROPIC_AWS', 'ANTHROPIC_GOOGLE_CLOUD', 'GATEWAY'].map(name => 'CLAUDE_CODE_USE_' + name)]
 const HANDED = ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR']

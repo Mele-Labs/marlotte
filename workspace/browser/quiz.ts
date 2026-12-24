@@ -8,14 +8,17 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   now: () => { slug: string; quiz?: Quiz; steps: PlanStep[] } | undefined
   draw: () => void
   read: () => Promise<void>
-  open: () => Promise<void>
-  leave: () => void
-  // First mate's conversation, and the quiz of any Voyage.
+  open?: () => Promise<void>
+  leave?: () => void
+  // First mate's conversation.
   converse: () => void
-  openIn: (slug: string, there: () => void, plan?: boolean) => Promise<void>
+  // Only the Voyage pane has it: every card's way there goes through that one.
+  openIn?: (slug: string, there: () => void, plan?: boolean) => Promise<void>
+  // In the conversation, which moves only as far as the next question needs.
+  near?: boolean
 }) {
-  let place: QuizPlace = {}, shown: string | undefined, sending = false, asked: { slug: string; now: Asking } | undefined
-  const title = () => pane.querySelector<HTMLElement>('#quiz-title')
+  let place: QuizPlace = {}, shown: string | undefined, listed: { entry: string; given: boolean }[] = [], sending = false, asked: { slug: string; now: Asking } | undefined
+  const title = () => pane.querySelector<HTMLElement>('[id$=quiz-title]')
   const field = () => pane.querySelector<HTMLTextAreaElement>('[data-quiz-form] textarea')
   const boxes = () => [...pane.querySelectorAll<HTMLInputElement>('[data-quiz-form] input')]
   const current = () => Number(pane.querySelector<HTMLElement>('[data-question]')?.dataset.question)
@@ -25,13 +28,13 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     host.draw()
     const quiz = pane.querySelector<HTMLElement>('[data-quiz]')
     if (quiz) quiz.dataset.step = step
-    pane.querySelector('[data-quiz]')?.scrollIntoView({ block: 'start' })
+    pane.querySelector('[data-quiz]')?.scrollIntoView({ block: host.near ? 'nearest' : 'start' })
     title()?.focus({ preventScroll: true })
   }
   // Said in the place, so the pane drawn again still says it.
   const say = (text: string, problem = false) => {
     Object.assign(place, { said: text, problem })
-    const line = pane.querySelector<HTMLElement>('#quiz-said')
+    const line = pane.querySelector<HTMLElement>('[id$=quiz-said]')
     if (!line) return
     line.toggleAttribute('data-problem', problem)
     line.textContent = text
@@ -56,7 +59,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (place !== was || !pane.querySelector('[data-quiz]')) return
     if (result !== true) {
       say(result === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : 'Not saved. Your answer is still here. Try again.', true)
-      return pane.querySelector<HTMLElement>('#quiz-said')?.focus()
+      return pane.querySelector<HTMLElement>('[id$=quiz-said]')?.focus()
     }
     const fresh = askedQuiz(host.now()?.quiz)
     if (!fresh) return
@@ -95,7 +98,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (d.openQuiz !== undefined) {
       shown = askedQuiz(host.now()?.quiz)?.id
       place = d.openQuiz ? { at: Number(d.openQuiz), from: -1 } : {}
-      return void host.open()
+      return void host.open?.()
     }
     if (d.quizAsk !== undefined) {
       const slug = host.now()?.slug
@@ -121,13 +124,13 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       else at.changing = d.approveChange !== undefined
       at.said = undefined
       host.draw()
-      pane.querySelector<HTMLElement>(at.changing ? '[data-approve-form] textarea' : d.approveSee !== undefined ? '#approve-title' : '[data-approve-change]')?.focus({ preventScroll: true })
+      pane.querySelector<HTMLElement>(at.changing ? '[data-approve-form] textarea' : d.approveSee !== undefined ? '[id$=approve-title]' : '[data-approve-change]')?.focus({ preventScroll: true })
       return pane.querySelector('[data-approve]')?.scrollIntoView({ block: 'nearest' })
     }
     if (!b.closest('[data-quiz]')) return
     if (d.quizAnswer !== undefined) void send('answer')
     else if (d.quizSkip !== undefined) void send('skip')
-    else if (d.quizDone !== undefined) host.leave()
+    else if (d.quizDone !== undefined) host.leave?.()
     else if (d.quizBack !== undefined) show({ at: current() - 1 }, 'back')
     else if (d.quizCancel !== undefined) {
       // What was given before stands, so the form goes back to it.
@@ -138,11 +141,12 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     } else if (d.quizGo !== undefined) show({ at: Number(d.quizGo), from: pane.querySelector('[data-question]') ? current() : -1 })
   })
   // The card where First mate asked, and Home's row for a quiz. The conversation keeps its clicks to itself, so this hears them first.
-  document.addEventListener('click', event => {
+  const { openIn } = host
+  if (openIn) document.addEventListener('click', event => {
     const b = (event.target as Element).closest?.<HTMLButtonElement>('button[data-quiz-open]')
     if (!b) return
     const plan = b.dataset.quizPlanFirst !== undefined
-    void host.openIn(b.dataset.quizOpen!, () => { if (!plan) place = { next: true } }, plan)
+    void openIn(b.dataset.quizOpen!, () => { if (!plan) place = { next: true } }, plan)
   }, true)
   // The ring on a choice is for the keyboard. A pointer's press already shows what it chose.
   pane.addEventListener('keydown', () => pane.toggleAttribute('data-keys', true), true)
@@ -172,6 +176,12 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       // Another quiz took this one's place: from its start.
       if (z?.id !== shown) { shown = z?.id; place = place.next ? place : {} }
       if (place.next) { const i = z ? firstWaiting(z) : -1; place = i < 0 ? {} : z!.answers[i] ? { at: i, from: -1 } : { at: i } }
+      // A question taken back leaves the list, so the one on show is found again by its own name.
+      const on = place.at === undefined || place.at < 0 ? undefined : listed[place.at]
+      if (z && on && z.questions.length !== listed.length) { const at = z.questions.findIndex(x => x.entry === on.entry); place = at < 0 ? {} : { ...place, at, from: undefined } }
+      // Answered in the other place it is open: on to the next, unless they are at work in this one.
+      else if (z && on && !on.given && !sending && z.answers[place.at!] && !pane.querySelector('[data-quiz]')?.contains(document.activeElement)) place = {}
+      listed = z?.questions.map((x, i) => ({ entry: x.entry, given: !!z.answers[i] })) ?? []
       // Kept on the question on show, so an answer arriving doesn't move the page by itself.
       if (z && place.at === undefined && firstOpen(z) >= 0) place = { ...place, at: firstOpen(z) }
       return place

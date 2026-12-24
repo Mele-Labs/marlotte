@@ -604,7 +604,7 @@ export function crewHomeMate(view: CrewView, open?: boolean): string {
   const last = mate?.thread.filter(i => i.kind === 'role' || i.kind === 'you').at(-1) as { kind: string; text: string } | undefined
   const said = mate?.messagingOnly ? '' : last && plainWords(last.text).slice(0, 200)
   if (mate && open !== undefined) return present(mate, monogram(mate.title, 'thread'), said && !open ? `<span data-home-said>${last!.kind === 'you' ? 'You: ' : ''}${e(said)}</span>` : '').replace('<button ', `<button aria-expanded="${open}" `).replace('</button>', `${icon('chevd')}</button>`)
-    + (open ? `<button type="button" data-home-whole aria-label="Open the whole conversation" data-tip="Open the whole conversation">${icon('open')}</button>` : '')
+    + (open ? `<button type="button" data-home-whole aria-label="Open the whole conversation" title="Open the whole conversation">${icon('open')}</button>` : '')
   if (mate) return present(mate, monogram(mate.title, 'thread'), said && `<span data-home-said>${last!.kind === 'you' ? 'You: ' : ''}${e(said)}</span>${icon('chev')}`)
   const why = view.state === 'loading' || noCrew(view) ? '' : crewRailEmpty(view) ?? (view.state === 'ready' ? 'No First mate yet' : '')
   return why ? `<p role="status">${e(why)}</p>` : ''

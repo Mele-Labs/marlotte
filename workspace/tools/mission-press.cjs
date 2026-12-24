@@ -118,9 +118,10 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (own) {
       p.own = []
       const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
-      window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true, ...(r.action === 'may' ? { may: { freely: ['Read Voyages', 'Change Voyages'], asks: ['Release'], never: [] } } : {}) } },
-        page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
-          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
+      window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async (_, draft) => { p.kept = draft; return true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true, ...(r.action === 'may' ? { may: { freely: ['Read Voyages', 'Change Voyages'], asks: ['Release'], never: [] } } : {}) } },
+        page: async () => structuredClone(p.mate) }
+      p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }
     }
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, own, feedback: !!feedback, sections })
   const page = await context.newPage()
@@ -2535,7 +2536,7 @@ if (require.main === module) (async () => {
       const v = await sent('What is left?')
       check(`a Voyage's own way to ask carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
       await page.locator('[data-own-act=more]').click()
-      await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation' }).click()
+      await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation', exact: true }).click()
       check(`New conversation is in the menu ${at}`, (await pressed(page)).own.some(r => r.action === 'new'), (await pressed(page)).own)
       await page.locator('[data-own-act=more]').click()
       await page.locator('[data-module-menu]').getByRole('button', { name: 'What First mate may do' }).click()
@@ -2617,7 +2618,7 @@ if (require.main === module) (async () => {
       check(`a Voyage with no plan offers to ask for one ${at}`, await ask.count() === 1 && (await ask.boundingBox()).height >= (width < 768 ? 44 : 24), await ask.count())
       await shoot(page, `ask-plan-${width}`)
       await page.locator('[data-voyage-views] [data-view=review]').click(); await page.locator('[data-journal][data-view=review]').waitFor()
-      check(`and so does its empty Review, which says there is no plan ${at}`, await ask.count() === 1 && (await page.locator('[data-no-evidence]').innerText()) === 'No plan recorded.', await ask.count())
+      check(`and so does its empty Review, which says there is no plan ${at}`, await ask.count() === 1 && (await page.locator('[data-no-evidence]').innerText()) === 'There’s no plan yet.', await ask.count())
       await shoot(page, `ask-plan-review-${width}`)
       await ask.click(); await talking(page)
       const said = await conversation(page)

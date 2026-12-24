@@ -184,6 +184,15 @@ async function host(s) {
     act: r => handlers['sitting-act'](null, r) }
 }
 
+test('a press in a quiz is taken only for a Voyage that is listed, open and read', async () => {
+  const s = setup(), h = await host(s), act = r => h.handlers['quiz-act'](null, r)
+  for (const r of [undefined, {}, { action: 'answer', voyage: 7 }, { action: 'answer', voyage: 'elsewhere', question: 've_1', pick: 0, words: '' }, { action: 'tell', voyage: '__proto__' }]) await assert.rejects(act(r), JSON.stringify(r))
+  // One it does show, about a question that isn't a quiz's.
+  await assert.rejects(act({ action: 'answer', voyage: h.read().voyage.slug, question: 've_none', pick: 0, words: '' }))
+  await h.settle()
+  assert.deepEqual(s.records(), [])
+})
+
 test('only a resolved decision, an acceptance and a return, field for field, are ever recorded', () => {
   const decision = { voyage: 'v', kind: 'decision', level: 'recorded', supersedes: 've_1',
     body: { question: 'Q?', status: 'resolved', resolution: 'Yes', source: sitting.SOURCE } }

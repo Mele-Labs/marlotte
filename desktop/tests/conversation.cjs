@@ -92,9 +92,10 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.shot('1-first')
   await me.run('folder', path.join(base, 'work'))
   await me.click('[data-own-folder] [data-own-act=project]')
-  await me.until(`document.querySelector('[data-own-pick=project]')?.innerText.trim() === 'work'`, 'the folder')
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.name_of_project === 'work')`, 'the folder')
+  await me.until(`!document.querySelector('[data-own-folder] button')`, 'the question to go')
   // Its mode comes from his settings, so none is claimed before Claude Code says it.
-  assert.equal(await me.evaluate(`document.querySelector('[data-own-pick=mode]').innerText.trim()`), 'Claude Code default')
+  assert.equal(await me.evaluate(`document.querySelector('[data-own-pick=mode]').ariaLabel`), 'As Claude Code is set')
   // A script's Send, just after he pressed something else, gives nobody a role.
   await me.evaluate(`window.offlineVoyage.crew.own.act({ role: 'first-mate', action: 'send', text: 'From a script' })`)
   await me.says('First mate hasn’t started')
@@ -131,7 +132,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
 
   // A change waits, shows itself, and goes ahead when allowed.
   await say('change notes')
-  await me.until(`document.querySelector('[data-waiting] [data-add]')`, 'the change')
+  await me.until(`document.querySelector('[data-own-ask] [data-add]')`, 'the change')
   await me.shot('2-asks')
   await me.click('[data-own-act=allow]')
   await me.says('That is all.')
@@ -148,10 +149,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   // A helper's question stands in the open, and folds under the helper once it's answered.
   await say('send a helper')
   // Allowed from the keyboard, pressed twice, with something half written: that stays where it is.
-  const allow = '[data-own-thread] > [data-own-item=ask] [data-own-act=allow]', typed = '[data-crew-composer=first-mate]'
+  const allow = '[data-own-ask] [data-own-act=allow]', typed = '[data-crew-composer=first-mate]'
   await me.until(`document.querySelector('${allow}')`, 'the helper’s question')
-  await me.click(typed)
-  await me.run('type', 'Not finished')
+  await me.evaluate(`{ const x = document.querySelector('${typed}'); x.value = 'Not finished'; x.dispatchEvent(new Event('input', { bubbles: true })) }`)
   await me.evaluate(`document.querySelector('${allow}').focus()`)
   await me.run('key', ['Return'])
   await new Promise(go => setTimeout(go, 200))
@@ -166,9 +166,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await say('list the work')
   await me.says('1 of 3 done')
   await say('ask me')
-  await me.until(`document.querySelector('[data-own-question]')`, 'the question')
+  await me.until(`document.querySelector('[data-own-ask] [data-own-choice]')`, 'the question')
   await me.shot('3-question')
-  await me.click('[data-own-question] label:first-of-type')
+  await me.click('[data-own-choice]')
   await me.click('[data-own-act=answers]')
   await me.says('"Who gets a reminder?"="Everyone"')
 
@@ -180,9 +180,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   assert.equal(await me.evaluate(`document.querySelector('${box}').value`), '/context ')
   await me.evaluate(`document.querySelector('${box}').value = ''`)
   await me.write(box, 'Look at @not')
-  await me.until(`document.querySelector('[data-own-offers] li')?.innerText === '@notes.txt'`, 'the files')
+  await me.until(`document.querySelector('[data-own-offers] li')?.innerText.includes('notes.txt')`, 'the files')
   await me.run('key', ['Return'])
-  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Look at @notes.txt ')
+  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Look at ')
+  assert.equal(await me.evaluate(`document.querySelector('[data-own-piece]').innerText.trim()`), 'notes.txt')
+  await me.click('[data-own-piece-drop]')
   await me.evaluate(`document.querySelector('${box}').value = ''`)
 
   // Return sends, Shift-Return adds a line, and the box grows.
@@ -195,7 +197,6 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.run('key', ['Return'])
   await idle()
 
-  // One button: Stop, until there are words to send. What waits is last, below the reply being written.
   // A link to something in Marlotte opens it when pressed, and only then. What was being typed is still there after.
   const { page: linkedPage } = await owner('pages.save', { ship: 'marlotte', change: { kind: 'create', title: 'Reminder wording', paragraphs: ['Your class is tomorrow.'] } })
   await say(`Read [the wording](marlotte:page/${linkedPage}) and [the old plan](marlotte:voyage/gone)`)
@@ -214,7 +215,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.evaluate(`document.querySelector('${box}').value = ''`)
   await say('take your time')
   await me.until(`document.querySelector('[data-own-thread] [aria-busy=true]')`, 'writing')
-  assert.equal(await buttons(), 'stop')
+  // Stop is on the line that says what it is doing. What waits to be read is last, below the reply being written.
+  await me.until(`document.querySelector('[data-own-now] [data-own-act=stop]')?.getClientRects().length`, 'Stop')
+  assert.equal(await buttons(), '')
   await say('Hello again')
   await me.says('First mate reads this next')
   assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-thread] > li')].slice(-2).map(e => e.dataset.ownItem)`), ['role', 'you'])
@@ -226,24 +229,30 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.click('[data-own-act=stop]')
   await me.says('You said Hello again')
   await idle()
-  // Where it works, its mode and its model are menus under the box, for the pointer and the keyboard.
-  const picks = what => me.evaluate(`document.querySelector('[data-own-pick=${what}]').innerText.trim()`)
-  assert.deepEqual([await picks('project'), await picks('mode')], ['work', 'Manual'])
-  await me.click('[data-own-pick=project]')
-  await me.until(`document.querySelector('[data-own] [role=menu] [aria-checked=true]')?.innerText.startsWith('Work in a separate copy')`, 'where it works')
-  await me.shot('5a-place')
-  await me.run('key', ['Escape'])
-  assert.equal(await me.evaluate(`document.activeElement.dataset.ownPick`), 'project')
+  // One that waits until it's done goes by itself, once, after the turn it waited for.
+  await say('take your time')
+  await me.until(`document.querySelector('[data-own-thread] [aria-busy=true]')`, 'writing')
+  await me.write(box, 'And then this')
+  assert.equal(await buttons(), 'later,send')
+  await me.run('key', ['Return', 'alt'])
+  await me.until(`document.querySelector('[data-own-later] li')?.innerText.includes('And then this')`, 'what waits')
+  await me.shot('5-later')
+  await me.says('You said And then this')
+  await idle()
+  assert.equal((await said()).filter(([, body]) => body === 'And then this').length, 1)
+  // Its mode and its model are menus under the box, for the pointer and the keyboard.
+  const mode = () => me.evaluate(`document.querySelector('[data-own-pick=mode]').ariaLabel`)
+  const manual = await mode()
   await me.click('[data-own-pick=mode]')
   await me.shot('5a-mode')
   await me.run('key', ['Down'])
   await me.run('key', ['Return'])
-  await me.until(`document.querySelector('[data-own-pick=mode]').innerText.trim() === 'Accept edits' && !document.querySelector('[data-own] [role=menu]')`, 'the mode chosen')
+  await me.until(`document.querySelector('[data-own-pick=mode]').ariaLabel !== '${manual}' && !document.querySelector('[data-own] [role=menu]')`, 'the mode chosen')
   assert.equal((await page()).mode, 'acceptEdits')
   await me.run('size', [390, 800])
   await me.write(box, 'x')
   await me.shot('5a-narrow')
-  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-picks] button')].filter(b => b.scrollWidth > b.clientWidth || b.querySelector('span').scrollWidth > b.querySelector('span').clientWidth).length`), 0)
+  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-picks] button')].filter(b => b.scrollWidth > b.clientWidth || b.querySelector('span')?.scrollWidth > b.querySelector('span')?.clientWidth).length`), 0)
   await me.evaluate(`document.querySelector('${box}').value = ''`)
   await me.run('size', [1280, 900])
 
@@ -264,7 +273,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.items.some(i => i.unrecorded))`, 'all of it kept')
   const paste = async () => {
     await me.evaluate(`{ const c = document.createElement('canvas'), x = c.getContext('2d'); x.fillStyle = '#d97757'; x.fillRect(0, 0, 300, 150); new Promise(go => c.toBlob(go)).then(b => { const d = new DataTransfer(); d.items.add(new File([b], 'sketch.png', { type: 'image/png' })); document.querySelector('${box}').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }) }`)
-    await me.until(`document.querySelector('[data-own-pictures] button')`, 'the picture')
+    await me.until(`document.querySelector('[data-own-picture-drop]')`, 'the picture')
   }
   // Words not sent are there when it opens again.
   await me.write(box, 'And one more thing')
@@ -279,10 +288,10 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.evaluate(`document.querySelector('[data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-ask] textarea')?.value === 'And one more thing'`, 'the unsent words')
   await me.evaluate(`{ const f = document.querySelector('[data-home-ask] textarea'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })) }`)
-  assert.equal(await me.evaluate(`document.querySelector('[data-home-ask] [data-own-pictures] button').getAttribute('aria-label')`), 'Remove sketch.png')
+  assert.equal(await me.evaluate(`document.querySelector('[data-home-ask] [data-own-picture-drop]').getAttribute('aria-label')`), 'Remove sketch.png')
   await me.shot('6a-draft')
-  await me.click('[data-home-ask] [data-own-pictures] button')
-  // Written on Home, it opens the conversation.
+  await me.click('[data-home-ask] [data-own-picture-drop]')
+  // Written on Home, it opens the conversation there.
   await me.evaluate(`document.querySelector('[data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-ask] textarea')?.getClientRects().length`, 'the box on Home')
   await me.shot('6-home')
@@ -321,8 +330,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await linkTo(`decision/${V}/${ask.id}`); await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the question, in its quiz'); await back()
   assert.deepEqual(asked().map(x => [x.caller, x.body.question, x.body.options, x.body.waiting_on]), quiz.map(q => ['agent:first-mate@marlotte', write(q).question, write(q).options, 'owner']))
   assert.equal(waiting(), 3)
-  await me.click('[data-own=first-mate] [data-quiz-open]')
-  const heading = words => me.until(`document.querySelector('#quiz-title')?.textContent === ${JSON.stringify(words)}`, words)
+  // The first is answered right where it was asked, and the rest on the Voyage.
+  const heading = words => me.until(`[...document.querySelectorAll('[id$=quiz-title]')].some(x => x.getClientRects().length && x.textContent === ${JSON.stringify(words)})`, words)
   await heading(quiz[0].question)
   await me.click('[data-quiz-choice]')
   await me.write('[data-quiz-form] textarea', 'Not in August')
@@ -338,10 +347,10 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await voyage()
   await me.click('#open-quiz')
   await heading(quiz[1].question)
-  await me.until(`document.querySelector('[data-quiz-form] textarea').value === 'By post'`, 'the words typed before')
-  await me.click('[data-quiz-answer]')
+  await me.until(`document.querySelector('.journey [data-quiz-form] textarea').value === 'By post'`, 'the words typed before')
+  await me.click('.journey [data-quiz-answer]')
   await heading(quiz[2].question)
-  await me.click('[data-quiz-skip]')
+  await me.click('.journey [data-quiz-skip]')
   await heading('Your answers')
   await me.says('Skipped, still open')
   // Read back by anyone else: both answers replace their questions, and the skipped one still waits.
@@ -353,7 +362,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   // First mate is told, in the owner's own message.
   await me.says('First mate has them')
   await me.shot('12-quiz-answers')
-  await me.click('[data-quiz-talk]')
+  await me.click('.journey [data-quiz-talk]')
   await me.says('My answers for')
   await me.says('Skipped. You recommended')
   // It reads them back with quiz_answers: the choice and the note apart, his own words, and the one still open.
@@ -366,13 +375,13 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await voyage()
   await me.click('[data-voyage-views] [data-view=quiz]')
   await heading('Your answers')
-  await me.click('[data-quiz-go="1"]')
+  await me.click('.journey [data-quiz-go="1"]')
   await heading(quiz[1].question)
-  await me.evaluate(`document.querySelector('[data-quiz-form] textarea').select()`)
-  await me.write('[data-quiz-form] textarea', 'By phone')
-  await me.click('[data-quiz-answer]')
+  await me.evaluate(`document.querySelector('.journey [data-quiz-form] textarea').select()`)
+  await me.write('.journey [data-quiz-form] textarea', 'By phone')
+  await me.click('.journey [data-quiz-answer]')
   await me.says('First mate has them')
-  await me.click('[data-quiz-talk]')
+  await me.click('.journey [data-quiz-talk]')
   await me.says('Before: By post')
   await idle()
   // A plan is made with that answer, then the owner changes it: only the step it affects is held, and says why. Approving
@@ -383,17 +392,17 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await voyage()
   await me.says('Send it By phone')
   await me.click('[data-voyage-views] [data-view=quiz]')
-  await me.click('[data-quiz-go="1"]')
+  await me.click('.journey [data-quiz-go="1"]')
   await heading(quiz[1].question)
-  await me.click('[data-quiz-choice]')
+  await me.click('.journey [data-quiz-choice]')
   await me.says('Your earlier words are left out.')
   await me.says('The plan was made with your old answer.')
-  await me.evaluate(`document.querySelector('[data-quiz-plan]').scrollIntoView({ block: 'end' })`)
+  await me.evaluate(`document.querySelector('.journey [data-quiz-plan]').scrollIntoView({ block: 'end' })`)
   await me.shot('13b-plan-made')
-  await me.click('[data-quiz-answer]')
-  await me.until(`document.querySelector('[data-quiz-talk]')?.getClientRects().length`, 'it to go')
+  await me.click('.journey [data-quiz-answer]')
+  await me.until(`document.querySelector('.journey [data-quiz-talk]')?.getClientRects().length`, 'it to go')
   assert.equal(given().at(-1).body.resolution, quiz[1].choices[0].choice)
-  await me.click('[data-quiz-talk]')
+  await me.click('.journey [data-quiz-talk]')
   await me.says('On hold: Send it By phone. The rest carry on.')
   await idle()
   assert.deepEqual(last('plan').body.steps.map(s => s.status), ['held', 'waiting'])
@@ -502,7 +511,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
     await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading && p.state === 'idle')`, 'what was said')
     const inBox = await me.evaluate(`document.querySelector('${box}').value`), [line, ...more] = (await page()).items.filter(i => i.text === words)
     assert.deepEqual([inBox === words, !!line, more.length], line ? [false, true, 0] : [true, false, 0], ms + ' ms: ' + inBox)
-    assert.equal(await me.evaluate(`document.querySelectorAll('[data-own-pictures] button').length`), pictured && !line ? 1 : 0)
+    assert.equal(await me.evaluate(`document.querySelectorAll('[data-own-picture-drop]').length`), pictured && !line ? 1 : 0)
     if (pictured && line && (line.stuck || line.unsent)) assert.deepEqual([line.images?.length, line.missing], [1, undefined])
     // Claude Code had it, and was killed before it answered.
     if (line && !line.stuck && !line.unsent) assert.equal(line.unanswered === 'no', !(await page()).items.some(i => i.kind === 'role' && i.text.includes(words)), ms + ' ms: ' + line.unanswered)

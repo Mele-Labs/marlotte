@@ -61,7 +61,7 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   const entry = d.decision || d.need || d.openSitting || d.openHandback || d.evidence
   if (v && entry) {
     const asked = v.decisions.find(x => x.entry === entry)
-    if (asked) return { key: `decision:${v.voyage.slug}:${entry}`, kind: 'decision', name: short(asked.question) }
+    if (asked) return { key: `decision:${v.voyage.slug}:${entry}`, kind: 'decision', name: short(asked.question.split('\n', 1)[0]) }
     const from = v.steps.find(s => s.assignment?.handback?.entry === entry)
     if (from) return { key: `handback:${v.voyage.slug}:${entry}`, kind: 'handback', name: 'Work on ' + from.title }
   }
@@ -191,7 +191,8 @@ export function standing(n: { key: string; kind: Kind; name: string; was: string
   }
   if (n.kind === 'decision' && v.voyage.slug === a) {
     const d = v.decisions.find(x => x.entry === b)
-    return d ? renamed(d.question, 'question') : changed('This question isn’t waiting any more.')
+    // A note from before kept the reason in the name too.
+    return d ? renamed(short(d.question) === short(n.name) ? d.question : d.question.split('\n', 1)[0], 'question') : changed('This question isn’t waiting any more.')
   }
   if (n.kind === 'handback' && v.voyage.slug === a)
     return v.steps.some(s => s.assignment?.handback?.entry === b) ? same : gone('Newer work has taken its place.')

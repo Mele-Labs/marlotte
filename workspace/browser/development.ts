@@ -17,7 +17,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
-import { evidenceView, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
+import { evidenceView, freshRead, voyageCard, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { quizHTML, quizName, quizOpen, quizWaits, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -30,6 +30,7 @@ import { frame } from '../components/desktop'
 import { ownListHTML, type OwnPort } from '../components/own-session'
 import type { OwnAbout } from '../components/own-session'
 import { ownConversation } from './own-session'
+import type { CardHost } from './own-cards'
 import { attachBeside } from './beside'
 import { conversation, type Conversation } from '../application/turn'
 import type { Question, Snapshot, ComposerDraft } from '../application/turn'
@@ -2105,11 +2106,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   const drawn = new Map<HTMLElement, string>()
   // The owner's unsent words, by field, kept across redraws and a refused answer.
   const drafts = new Map<string, string | boolean>()
-  const capture = () => {
-    for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]'))
+  const draftOf = (field: HTMLElement) => field.dataset.draft || field.id
+  const capture = (from: HTMLElement = pane) => {
+    for (const field of from.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]'))
       // One the owner hasn't touched keeps following what is drawn, such as words put back in it.
-      if (drafts.has(field.id) || (field instanceof HTMLInputElement ? field.checked !== field.defaultChecked : field.value !== field.defaultValue))
-        drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
+      if (drafts.has(draftOf(field)) || (field instanceof HTMLInputElement ? field.checked !== field.defaultChecked : field.value !== field.defaultValue))
+        drafts.set(draftOf(field), field instanceof HTMLInputElement ? field.checked : field.value)
   }
   const talk: Talk = { dismissed: new Map() }
   // What of it is his own unsent words, kept on this Mac as he writes. Until what was kept before
@@ -2170,6 +2172,16 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     line.innerHTML = says === 'both' ? 'Your words are added as a note. <button type="button" data-words-only>Only my words</button>'
       : says ? 'Your earlier words are left out. <button type="button" data-words-back>Keep them as a note</button>' : ''
   }
+  // Words alone, or the earlier ones back beside a choice.
+  function reword(target: Element): boolean {
+    const alone = target.closest('button[data-words-only]'), text = (alone ?? target.closest('button[data-words-back]')) && answering(target)!.querySelector('textarea')!
+    if (!text) return false
+    if (alone) for (const r of text.form!.querySelectorAll<HTMLInputElement>('input[type=radio]')) r.checked = false
+    else text.value = text.defaultValue
+    text.focus()
+    text.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  }
   const answering = (target: Element) => target.closest<HTMLFormElement>('form')
   // Why an answer wasn't sent, by its text field: said under the field, kept across
   // redraws, and gone once the owner changes the answer.
@@ -2204,8 +2216,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   const clear = (text: HTMLTextAreaElement) => {
     if ([invalid.delete(text.id), failed.delete(text.id)].includes(true)) explain(text)
   }
-  if (port.journal) pane.oninput = event => {
-    const field = event.target as HTMLInputElement | HTMLTextAreaElement
+  const typed = (field: HTMLElement) => {
     const form = answering(field)
     if (!form || !field.hasAttribute('data-draft')) return
     const text = form.querySelector('textarea')!
@@ -2213,6 +2224,26 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // A choice made over an answer that was only words takes their place, and the words are there to put back.
     if (field instanceof HTMLInputElement && form.hasAttribute('data-own-words') && !form.hasAttribute('data-picked') && text.value === text.defaultValue) text.value = ''
     both(text)
+  }
+  if (port.journal) pane.oninput = event => typed(event.target as HTMLElement)
+  type Field = HTMLInputElement | HTMLTextAreaElement
+  // A quiz can be open here and in the conversation. What is written in one is in the other too.
+  const mirror = (from: HTMLElement) => {
+    for (const field of from.querySelectorAll<Field>('[data-draft]')) if (drafts.has(draftOf(field)))
+      for (const other of root.querySelectorAll<Field>(`:is(input, textarea)[data-draft="${CSS.escape(draftOf(field))}"]`)) if (other !== field) put(other)
+  }
+  const put = (field: Field) => {
+    const kept = drafts.get(draftOf(field))
+    if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
+    else if (typeof kept === 'string') field.value = kept
+    if (field.form) both(field.form.querySelector('textarea')!)
+  }
+  const words: CardHost['words'] = {
+    capture,
+    typed(from, field) { typed(field); capture(from); mirror(from); void keep() },
+    restore: to => to.querySelectorAll<Field>('[data-draft]').forEach(put),
+    pressed: reword,
+    drop(entries) { for (const k of [...drafts.keys()]) if (entries.some(x => k.startsWith(`answer-${x}-`))) drafts.delete(k); void keep() },
   }
   if (port.operator) {
     const focusHandback = (entry: string) => pane.querySelector<HTMLElement>(`[data-evidence="${CSS.escape(entry)}"] > h2`)?.focus()
@@ -2454,22 +2485,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         pick(row.dataset.choose!)
         return
       }
-      const alone = (event.target as Element).closest('button[data-words-only]')
-      if (alone) {
-        const form = answering(alone)!, text = form.querySelector('textarea')!
-        for (const r of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) r.checked = false
-        text.focus()
-        text.dispatchEvent(new Event('input', { bubbles: true }))
-        return
-      }
-      const back = (event.target as Element).closest('button[data-words-back]')
-      if (back) {
-        const text = answering(back)!.querySelector('textarea')!
-        text.value = text.defaultValue
-        text.focus()
-        text.dispatchEvent(new Event('input', { bubbles: true }))
-        return
-      }
+      if (reword(event.target as Element)) return
       if ((event.target as Element).closest('button[data-sitting-fold]') && port.journal) {
         unfolded = !unfolded
         render(lastView)
@@ -2824,6 +2840,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         lastView = view
         homeScope = scopeOf(view)
         crew?.home()
+        crew?.voyages()
         voyageTitle = journalTitle(view)
         paintBrief()
         if (port.roster) redraw(duties, homeCrew(view))
@@ -3086,11 +3103,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
         if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!
       for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {
-        const kept = drafts.get(field.id)
+        const kept = drafts.get(draftOf(field))
         if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
         // Words the card already quotes, from a question the plan outran, aren't shown twice.
         else if (typeof kept === 'string' && field.closest('[data-kept]') && view?.state === 'ready' &&
-          ('\n' + view.sitting?.[place.chosen ?? '']?.said).endsWith('\n' + kept.trim())) drafts.delete(field.id)
+          ('\n' + view.sitting?.[place.chosen ?? '']?.said).endsWith('\n' + kept.trim())) drafts.delete(draftOf(field))
         else if (typeof kept === 'string') field.value = kept
       }
       for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) {
@@ -3148,7 +3165,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     unsaved = () => say('Marlotte couldn’t save your unsent words on this Mac. Copy them before you close it.', { failed: true })
     if (port.drafts) {
       // After the pane's own handlers have had their say.
-      main.addEventListener('input', () => { capture(); void keep() })
+      main.addEventListener('input', () => { capture(); mirror(pane); void keep() })
       main.addEventListener('change', () => void keep())
       void port.drafts.read().then(had => {
         for (const [id, words] of Object.entries(had.fields)) if (!drafts.has(id)) drafts.set(id, words)
@@ -3241,6 +3258,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       return { kind: 'Voyage', id: lastView.voyage.slug, name: lastView.voyage.title }
     }
     return { select, leave, menu, open, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
+      // For the cards in a conversation.
+      cards: port.journal ? { quiz: port.quiz, words, open: slug => void openListed(slug),
+        voyage: slug => {
+          const v = lastView?.state === 'ready' ? lastView : null, r = v?.voyages?.find(x => x.slug === slug)
+          return r && voyageCard(v, r, !!v!.sitting && freshRead(v!), `data-voyage-row data-slug="${slug}"`)
+        } } satisfies CardHost : undefined,
       // For the palette and the crew: what is listed, and the ways in.
       finds: !!port.journal,
       view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, relist() { if (lastView) paintRail(lastView, shownSlug()) }, openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
@@ -3502,7 +3525,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     focus: () => pane.focus(),
     inspecting: () => layer.open,
     unkept, close,
-    needsYou: undefined, finds: false, view: () => null, voyages: () => [], shownVoyage: () => '', relist() {}, openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
+    cards: undefined, needsYou: undefined, finds: false, view: () => null, voyages: () => [], shownVoyage: () => '', relist() {}, openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
   }
 }
 
@@ -4134,9 +4157,9 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (home.hidden || !pane.hidden || !mate || (mate.status === 'nobody' && !mate.own)) return ask.replaceChildren()
     // The conversation's own box. What is sent from here is answered there.
     if (mate.own && port!.own) {
-      if (!here) return talk(firstMate).place(ask, 'box', () => void visit(firstMate).then(() => talk(firstMate).start()))
-      here.hidden = !open
-      return open ? talk(firstMate).place(here, 'here', () => opens(false)) : talk(firstMate).place(ask, 'box', () => opens(true))
+      if (here) here.hidden = !open
+      if (here && open) return talk(firstMate).place(here, 'here', () => opens(false))
+      return talk(firstMate).place(ask, 'box', () => void visit(firstMate).then(() => talk(firstMate).start()))
     }
     // A messaging-only First mate takes no unscoped message: the host refuses a send
     // without a work key and conversation. Home offers its Voyage chat instead, only
@@ -4185,7 +4208,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // The owner's own sessions draw themselves. Each keeps its place and unsent words while the app is open.
   const talks = new Map<string, ReturnType<typeof ownConversation>>()
   const talk = (name: string) => {
-    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name, () => shipThings()))
+    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name, () => journey?.cards, () => shipThings()))
     return talks.get(name)!
   }
   page.addEventListener('click', ev => {
@@ -4799,7 +4822,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     open: () => pane.hidden ? pages?.open() ?? journey?.open() : undefined,
     elsewhere: () => void start(),
   })
-  return { beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

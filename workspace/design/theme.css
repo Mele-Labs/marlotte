@@ -2317,13 +2317,13 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] article[data-status=running] .phase { color: var(--ink); }
 .development [data-journal] article:is([data-status=waiting], [data-status=queued], [data-status=held]) .phase > svg { color: var(--muted); }
 .development [data-journal] [data-plan-count] { margin: 0 0 var(--talk-space-8); }
-.development [data-journal] kbd[data-keycap] {
+.development :is([data-journal], [data-own-card]) kbd[data-keycap] {
   padding: 0 var(--talk-space-4); font: var(--desk-keycap); color: var(--muted);
   background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-sm);
 }
-.development [data-journal] button kbd[data-keycap] { margin-inline-start: var(--talk-space-8); }
+.development :is([data-journal], [data-own-card]) button kbd[data-keycap] { margin-inline-start: var(--talk-space-8); }
 @media (max-width: 47.99em) {
-  .development [data-journal] kbd[data-keycap] { display: none; }
+  .development :is([data-journal], [data-own-card]) kbd[data-keycap] { display: none; }
   /* A phone's top row keeps the place; the Voyage's title heads the page below it. */
   .development header :is([data-crumb], [data-crumb-gap], [data-crumb-mission], [data-crumb-mission-gap]) { display: none; }
   /* The step title already heads the page. Keep the way back to its Voyage. */
@@ -3720,7 +3720,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-quiz-choice] input { font: inherit; width: 1.15em; height: 1.15em; min-height: 0; margin: calc((1lh - 1.15em) / 2) 0 0; accent-color: var(--primary); }
 .development [data-quiz-choice] input:focus-visible { outline: 0; }
 .development [data-quiz-name] { font-weight: 600; }
-.development [data-journal] [data-quiz-name] [data-recommended] { color: var(--primary); }
+.development :is([data-journal], [data-own-card]) [data-quiz-name] [data-recommended] { color: var(--primary); }
 .development [data-quiz-about] { display: block; color: var(--ink-2); }
 .development [data-quiz] [data-quiz-reason] { margin: 0; color: var(--ink-2); }
 .development [data-quiz-reason] strong { font-weight: 600; }
@@ -3728,21 +3728,21 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-quiz-form] textarea { width: 100%; min-height: var(--desk-target); max-height: 14em; padding: var(--talk-space-10) var(--talk-space-12); color: var(--ink); background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); font: inherit; resize: none; field-sizing: content; }
 .development [data-quiz-form] textarea:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 .development [data-quiz-foot] { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-8) var(--talk-space-12); margin-top: var(--talk-space-24); padding-block: var(--talk-space-12); background: var(--canvas); border-top: var(--talk-rule) solid var(--divider); }
-.development [data-quiz] #quiz-said { flex-basis: 100%; margin: 0; color: var(--ink-2); }
-.development [data-quiz] #quiz-said:empty { display: none; }
-.development [data-quiz] #quiz-said[data-problem] { color: var(--attention); }
-.development [data-quiz] :is(#quiz-said, [data-quiz-heard]) button { min-height: 0; padding: 0; background: none; border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
+.development [data-quiz] [id$=quiz-said] { flex-basis: 100%; margin: 0; color: var(--ink-2); }
+.development [data-quiz] [id$=quiz-said]:empty { display: none; }
+.development [data-quiz] [id$=quiz-said][data-problem] { color: var(--attention); }
+.development [data-quiz] :is([id$=quiz-said], [data-quiz-heard]) button { min-height: 0; padding: 0; background: none; border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
 .development [data-quiz-foot] button { min-height: calc(2 * var(--talk-space-16)); }
 .development :is([data-quiz-group], [data-quiz-heard]) + [data-quiz-foot] { border: 0; }
-.development [data-journal] [data-quiz-heard] { display: grid; margin: 0; padding: 0; list-style: none; }
-.development [data-journal] [data-quiz-heard] li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 0 var(--talk-space-16); align-items: baseline; margin: 0; padding-block: var(--talk-space-8); border-bottom: var(--talk-rule) solid var(--divider); overflow-wrap: anywhere; }
+.development :is([data-journal], [data-own-card]) [data-quiz-heard] { display: grid; margin: 0; padding: 0; list-style: none; }
+.development :is([data-journal], [data-own-card]) [data-quiz-heard] li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 0 var(--talk-space-16); align-items: baseline; margin: 0; padding-block: var(--talk-space-8); border-bottom: var(--talk-rule) solid var(--divider); overflow-wrap: anywhere; }
 .development [data-quiz-asked] { color: var(--ink-2); }
 .development [data-quiz-said] { white-space: pre-line; }
 .development [data-quiz-state] { display: block; color: var(--ink-2); }
 .development [data-quiz-state=refused] { color: var(--attention); }
 .development [data-quiz-group] { margin-top: var(--talk-space-24); }
 .development [data-quiz] [data-quiz-note] { margin: 0 0 var(--talk-space-16); color: var(--ink-2); }
-.development [data-journal] [data-quiz-settled] li { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto; padding-block: var(--talk-space-12); }
+.development :is([data-journal], [data-own-card]) [data-quiz-settled] li { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto; padding-block: var(--talk-space-12); }
 .development [data-quiz-settled] [data-quiz-said] { font-weight: 600; }
 .development [data-quiz-settled] [data-quiz-state] { font-weight: 400; }
 .development [data-quiz-mark] { display: grid; align-self: start; height: 1lh; place-items: center; color: var(--primary); }
@@ -3750,8 +3750,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-quiz-line] p { margin: 0; overflow-wrap: anywhere; }
 .development [data-quiz-line] #quiz-line { font-weight: 600; }
 .development [data-quiz-line] button { flex: none; }
-.development :is([data-quiz-line], [data-both], [data-ruling]) button:not(.primary) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
-.development :is([data-quiz-line], [data-both], [data-ruling]) button:not(.primary):hover { background: var(--selection); }
+.development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned]) button:not(.primary) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
+.development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned]) button:not(.primary):hover { background: var(--selection); }
 .development [data-journal] article[data-ruling]:has(> button) { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .development [data-quiz] [data-quiz-plan] { flex-basis: 100%; margin: 0; color: var(--ink); }
 .development [data-journal] [data-hold] [data-hold-why] { color: var(--ink); }
@@ -3771,7 +3771,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-approve] button:not(.primary):hover { background: var(--selection); }
 @media (max-width: 47.99em) { .development [data-approve] button:not(.primary) { min-height: var(--desk-target); } }
 @media (max-width: 47.99em) {
-  .development :is([data-quiz-line], [data-both], [data-ruling]) button:not(.primary) { min-height: var(--desk-target); }
+  .development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned]) button:not(.primary) { min-height: var(--desk-target); }
   .development main:has(> .journey:not([hidden]) > [data-quiz]) { --voyage-art: 9em; }
   .development [data-quiz-stage] { grid-template-columns: minmax(0, 1fr); }
   .development [data-quiz-portrait] { margin-top: -3em; }
@@ -3779,8 +3779,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-quiz-step] { padding-top: var(--talk-space-8); }
   .development [data-quiz].journey h1 { font-size: 1.75em; }
   .development [data-quiz-earlier] { grid-column: 1; }
-  .development [data-journal] [data-quiz-heard] li { grid-template-columns: minmax(0, 1fr) auto; }
-  .development [data-journal] [data-quiz-settled] li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .development :is([data-journal], [data-own-card]) [data-quiz-heard] li { grid-template-columns: minmax(0, 1fr) auto; }
+  .development :is([data-journal], [data-own-card]) [data-quiz-settled] li { grid-template-columns: auto minmax(0, 1fr) auto; }
   .development [data-quiz-heard] li > :is([data-quiz-asked], [data-quiz-said]) { grid-column: 1; }
   .development [data-quiz-heard] li > button { grid-area: 1 / 2 / 3; align-self: center; }
   .development [data-quiz-heard][data-quiz-settled] li > :is([data-quiz-asked], [data-quiz-said]) { grid-column: 2; }
@@ -3789,8 +3789,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development :is([data-quiz-foot], [data-quiz-line]) button { min-height: var(--desk-target); }
   .development [data-quiz-foot] .primary { flex: 1 1 auto; justify-content: center; }
 }
-.development [data-quiz-card] { margin-block: var(--talk-space-12) var(--talk-space-4); }
-.development [data-quiz-card][data-open] { border-color: var(--primary); }
 /* A press moves the questions on, or back. A refresh draws them still. */
 @media (prefers-reduced-motion: no-preference) {
   .development:not([data-reduce=on]) [data-quiz-choice] { transition: background var(--t-feedback), scale var(--t-press) var(--ease); }
@@ -3993,10 +3991,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* A card is a card whichever Voyage is open, and its mark takes the state's colour. */
 :root[data-theme] .development .home-brief [data-home-work] [data-home-continue] { margin: 0; outline: 0; box-shadow: none; border: var(--talk-rule) solid var(--divider); justify-content: initial; }
 :root[data-theme] .development .home-brief [data-home-work] [data-home-continue]:hover { border-color: var(--control-border); }
-.development :is(.home-brief, .journey) [data-home-work] li > button > [data-voyage-state] { display: inline-flex; align-items: center; margin: 0; line-height: inherit; }
-.development :is(.home-brief, .journey) [data-home-work] li > button > [data-home-report] { display: flex; margin: 0; }
-.development :is(.home-brief, .journey) [data-home-report] > [data-monogram] { flex: none; align-self: flex-start; height: var(--desk-face); width: var(--desk-face); border-radius: 50%; background: var(--selection); }
-.development :is(.home-brief, .journey) [data-home-work] [data-voyage-state] :is(svg, [data-diamond]) { color: inherit; }
+.development :is(.home-brief, .journey, [data-own-card]) [data-home-work] li > button > [data-voyage-state] { display: inline-flex; align-items: center; margin: 0; line-height: inherit; }
+.development :is(.home-brief, .journey, [data-own-card]) [data-home-work] li > button > [data-home-report] { display: flex; margin: 0; }
+.development :is(.home-brief, .journey, [data-own-card]) [data-home-report] > [data-monogram] { flex: none; align-self: flex-start; height: var(--desk-face); width: var(--desk-face); border-radius: 50%; background: var(--selection); }
+.development :is(.home-brief, .journey, [data-own-card]) [data-home-work] [data-voyage-state] :is(svg, [data-diamond]) { color: inherit; }
 /* Three of what needs the owner, two in a low window, then the rest when asked for. */
 .development [data-home-brief]:not([data-needs-shown]) [data-home-needs] li:nth-child(n+4), .development [data-needs-shown] [data-needs-all] { display: none; }
 @media (min-width: 48em) and (max-height: 52em) { .development [data-home-brief]:not([data-needs-shown]) [data-home-needs] li:nth-child(3) { display: none; } }
@@ -4156,7 +4154,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-home-talk][hidden] { display: none; }
 .development [data-own][data-view=here] { height: auto; max-height: min(34em, var(--own-here)); }
 .development [data-view=here] [data-own-head] { display: none; }
-.development [data-home-whole] { margin-inline-start: auto; }
+.development [data-home-mate]:has(> [data-home-whole]) { display: flex; align-items: center; gap: var(--talk-space-4); }
 .development [data-home-mate] > button[aria-expanded] > svg:last-child { flex: none; }
 .development [data-home-mate] > button[aria-expanded=true] > svg:last-child { transform: rotate(var(--own-over)); }
 /* The same conversation beside what is open. A narrow window has room for one of them. */
@@ -4177,7 +4175,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development main:has(> .crew:not([hidden]) > [data-own]) > section.crew { flex: 1; width: 100%; height: auto; min-height: 0; animation: none; }
 .development .crew [data-own-scroll] > [data-own-head] { position: sticky; top: 0; z-index: 1; padding-block: var(--talk-space-8); background: var(--canvas); }
 .development [data-own] [data-own-head] button { min-height: var(--desk-row); }
-.development .crew [data-own-thread] { padding-top: var(--talk-space-16); }
+/* What scrolls under it fades, so no line is ever cut in half. */
+.development :is(.crew, [data-view=beside]) [data-own-head]::after { content: ''; position: absolute; inset: 100% 0 auto; height: var(--talk-space-16); background: linear-gradient(var(--canvas), transparent); pointer-events: none; }
+.development :is(.crew, [data-view=beside]) [data-own-thread] { padding-top: var(--talk-space-16); }
 .development [data-own-item=role] > .rich-body { max-width: 46em; }
 .development [data-own-box][data-own-box] textarea { min-height: 0; }
 .development [data-own-folder]:not(:empty) { display: flex; align-items: center; gap: var(--talk-space-12); padding-bottom: var(--talk-space-10); }
@@ -4220,7 +4220,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own] :is(summary, [data-own-line]) { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; color: var(--ink-2); }
 .development [data-own] summary { width: fit-content; max-width: 100%; min-height: var(--desk-target); list-style: none; cursor: pointer; border-radius: var(--r-sm); }
 /* Steps stand together, a press apart. Below 768 pt each is a finger's height. */
-@media (min-width: 48em) { .development [data-own-item=tool] > details > summary { min-height: var(--talk-space-24); padding-block: var(--talk-space-2); } }
+@media (min-width: 48em) { .development [data-own-item=tool] :is(p[data-own-line], details > summary) { min-height: var(--talk-space-24); padding-block: var(--talk-space-2); } }
 .development [data-own] summary::-webkit-details-marker { display: none; }
 .development [data-own] summary:hover { color: var(--ink); }
 .development [data-own] :is(summary, [data-own-line]) svg { flex: none; }
@@ -4251,12 +4251,49 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-todos] li { display: flex; gap: var(--talk-space-8); align-items: center; }
 .development [data-own-todos] li[data-state=completed] { color: var(--muted); }
 .development [data-own-notice] { margin-bottom: var(--talk-space-16); }
+.development [data-own] p[data-own-line], .development [data-own] p[data-own-note] { margin: 0; }
+/* What First mate made or asked, where it said so (components/own-cards.ts). */
+.development [data-own-card] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-12); }
+.development [data-own-card]:focus { outline: 0; }
+.development [data-own-card] ul, .development [data-own-card] ol { list-style: none; margin: 0; padding: 0; }
+.development [data-own-note] { color: var(--ink-2); }
+.development :is([data-own-quiz], [data-own-plan]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-12); padding: var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
+.development :is([data-own-quiz], [data-own-plan]) p { margin: 0; }
+.development [data-own-quiz] [data-quiz] { scroll-margin-block: calc(var(--crew-face-sheet) + 2 * var(--talk-space-16)) var(--talk-space-16); }
+.development [data-own-quiz] [data-quiz]:focus { outline: 0; }
+.development [data-own-quiz] [data-quiz-step] { padding-top: 0; }
+.development [data-own-quiz] :is(h2, h3) { margin: 0; overflow-wrap: anywhere; }
+.development [data-own-quiz] h2 { margin-bottom: var(--talk-space-4); font-size: 1.22em; line-height: 1.3; text-wrap: balance; }
+.development [data-own-quiz] h3 { color: var(--ink-2); font: var(--desk-label); }
+.development [data-own-quiz] :is([data-quiz-form], [data-quiz-foot]) { margin-top: var(--talk-space-16); }
+.development [data-own-quiz] [data-quiz-foot] { position: static; padding-bottom: 0; }
+.development [data-own-plan] ol { display: grid; gap: var(--talk-space-10); counter-reset: step; }
+.development [data-own-plan] li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); counter-increment: step; overflow-wrap: anywhere; }
+.development [data-own-plan] li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.development [data-own-plan] li > * { grid-column: 2; }
+.development [data-own-plan] li > span { font-weight: 500; }
+.development [data-own-plan] [data-own-link] { justify-self: start; }
+.development [data-own-plan] [data-approve] { margin: 0; padding: var(--talk-space-12) 0 0; border-width: var(--talk-rule) 0 0; border-radius: 0; }
+.development [data-own-card] > button[data-own-page][data-in-app] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--talk-space-12); justify-self: start; width: 24em; max-width: 100%; padding: var(--talk-space-10) var(--talk-space-14); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); background: none; color: var(--ink); text-align: start; text-decoration: none; }
+.development [data-own-card] > button[data-own-page][data-in-app]:hover { background: var(--selection); }
+.development [data-own-card] [data-own-page] svg { color: var(--ink-2); }
+.development [data-own-card] [data-own-fold] > summary { min-height: 0; padding: 0; color: var(--ink); }
+.development [data-own-card] [data-own-fold] > div { margin: 0; padding: var(--talk-space-12) 0 0; display: grid; gap: var(--talk-space-12); }
+.development [data-own-quiz] [data-lost] { margin-bottom: var(--talk-space-12); }
+.development [data-own-page] strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.development [data-own-page] small { display: block; }
+.development [data-own-item] details > div :is(dl, ul) { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--talk-space-6) var(--talk-space-16); }
+.development [data-own-item] details > div dl { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
+.development [data-own-item] details > div dl > :is(dt, dd) { margin: 0; }
+.development [data-own-item] details > div :is(dd, li) > :is(dl, ul) { padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--divider); }
+.development [data-own-value] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.development [data-own-read] { max-height: 24em; overflow: auto; padding: var(--talk-space-8) var(--talk-space-12); border-radius: var(--r-sm); background: var(--sidebar); }
 .development [data-own-notice] > * { margin: 0; }
 .development [data-own-notice] h2 { font: inherit; font-weight: 600; }
 .development [data-own-notice] > div { display: flex; gap: var(--talk-space-8); }
 .development [data-own-notice][hidden] { display: none; }
 .development [data-own-box] { position: relative; flex: none; padding-bottom: var(--talk-space-12); }
-.development [data-own-frame] { background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); }
+.development [data-own-frame] { outline: 0; background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); }
 .development [data-own-frame]:focus-within { border-color: var(--focus); }
 .development [data-own-box] textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; color: var(--ink); background: none; border: 0; padding: var(--talk-space-12) var(--talk-space-14) var(--talk-space-4); resize: none; outline: 0; field-sizing: content; max-height: 24em; }
 .development [data-own-bar] { display: flex; align-items: center; gap: var(--talk-space-4); padding: var(--talk-space-4) var(--talk-space-6) var(--talk-space-6); }
@@ -4290,6 +4327,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @media (prefers-reduced-motion: no-preference) {
   .development:not([data-reduce=on]):not([data-no-identity]) [data-own] [data-tip]:hover:not([aria-expanded=true])::after { animation: menu-arrival var(--t-fast) var(--ease-enter) var(--t-standard) backwards; }
 }
+.development [data-own] [data-own-box]:has(> [data-own-offers]:not([hidden])) [data-tip]::after { content: none; }
 /* What it is doing, and what waits until it's done, on top of the box. */
 .development :is([data-own-now], [data-own-later]):empty { display: none; }
 .development [data-own-now] { display: flex; align-items: center; gap: var(--talk-space-8); padding: var(--talk-space-4) var(--talk-space-6) var(--talk-space-4) var(--talk-space-14); border-bottom: var(--talk-rule) solid var(--divider); }
@@ -4316,7 +4354,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-choice] small { display: block; }
 .development [data-own-key] { flex: none; width: var(--talk-space-24); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-sm); text-align: center; font: var(--desk-label); line-height: 1.6; }
 .development [data-own-choice][aria-checked=true] > [data-own-key] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-.development [data-own-reply] { display: flex; align-items: end; gap: var(--talk-space-4); margin-inline-end: calc(-1 * var(--talk-space-8)); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-own-reply] { display: flex; align-items: end; gap: var(--talk-space-4); margin-inline-end: calc(-1 * var(--talk-space-8)); border-top: var(--talk-rule) solid var(--divider); padding-top: var(--talk-space-4); }
 .development [data-own-box] [data-own-reply] textarea { flex: 1; width: auto; min-width: 0; padding: var(--talk-space-10) 0; max-height: 8em; }
 .development [data-own-answers] [data-own-act=read] { display: none; }
 .development [data-view=box] [data-own-answers] [data-own-act=read] { display: inline-block; }

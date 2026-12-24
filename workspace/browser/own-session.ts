@@ -1,8 +1,9 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { icon } from '../design/ui'
 import { menuUnder, noteUnder } from './page-list'
+import { ownCards, type CardHost } from './own-cards'
+import { cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { onlyVoyageWords } from '../components/crew-conversation'
-import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMayHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPieceHTML, ownQuestions, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
+import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMayHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
@@ -10,7 +11,7 @@ import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTM
 // is sent; then `then` tells the host, which gives it room. In the `here` view it is
 // opened in place, under a line that already says who this is, and in the `beside` view it stands next to what the owner has
 // open. `then` closes both. `things` are what @ can name besides files.
-export function ownConversation(port: OwnPort, name: string, things: () => Array<{ href: string; name: string; what: string }> = () => []) {
+export function ownConversation(port: OwnPort, name: string, host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => []) {
   const el = document.createElement('article')
   el.dataset.own = name
   el.innerHTML = ownBoxHTML(name)
@@ -23,13 +24,18 @@ export function ownConversation(port: OwnPort, name: string, things: () => Array
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
   // `given` is what was open here when `about` was given, if anything was.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, images: OwnPicture[] = [], pieces: OwnPiece[] = [], pinned = true, reading = false, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, images: OwnPicture[] = [], pieces: OwnPiece[] = [], pinned = true, reading: Promise<void> | undefined, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
+  // The lines that are cards, and what the Pages in them are called.
+  let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
+  const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && document.visibilityState === 'visible' })
 
   // The page follows its newest line until the owner scrolls away from it.
   scroller.addEventListener('scroll', () => { if (shown()) pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24 }, { passive: true })
   const follow = () => {
     if (!pinned || !shown()) return
+    // Nor while they answer a question here, which would move under them.
+    if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
     // Scrolled up since, though its event hasn't come yet.
     if (scroller.scrollTop < Math.min(last, scroller.scrollHeight - scroller.clientHeight) - 1) { pinned = false; return }
     scroller.scrollTop = scroller.scrollHeight
@@ -47,20 +53,35 @@ export function ownConversation(port: OwnPort, name: string, things: () => Array
     const i = items.get(id)
     if (!i || !page) return
     if (elsewhere(i)) { rows.get(id)?.remove(); rows.delete(id); return }
+    const card = i.kind === 'tool' && parts.get(id), old = rows.get(id)
+    if (card) {
+      const el = cards.put(i, card, pageNamed(i, pages))
+      // It stays where it is while what it says changes.
+      if (old?.contains(el)) return
+      const row = document.createElement('li')
+      Object.assign(row.dataset, { ownItem: 'card', id })
+      row.append(el)
+      old?.replaceWith(row)
+      return void rows.set(id, row)
+    }
+    cards.drop(id)
     const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
     const t = document.createElement('template')
-    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' ? page.order.flatMap(id => items.get(id) ?? []) : [])
-    const next = t.content.firstElementChild as HTMLElement, old = rows.get(id)
+    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' ? page.order.flatMap(id => items.get(id) ?? []) : [], x => pageNamed(x, pages))
+    const next = t.content.firstElementChild as HTMLElement | null
+    // What it did for itself isn't shown.
+    if (!next) { old?.remove(); return void rows.delete(id) }
     const held = old?.contains(document.activeElement)
     if (old) old.replaceWith(next)
     rows.set(id, next)
     // The line answered is gone from under the keyboard, so the message box takes it.
     if (held && !next.querySelector('[data-waiting]')) field.focus({ preventScroll: true })
   }
-  async function refresh() {
-    if (reading) { again = true; return }
-    reading = true
-    try {
+  function refresh(): Promise<void> {
+    if (reading) { again = true; return reading }
+    return reading = read().finally(() => { reading = undefined })
+  }
+  async function read() {
       do {
         again = false
         const next = await port.page(name, page?.rev ?? 0)
@@ -78,7 +99,12 @@ export function ownConversation(port: OwnPort, name: string, things: () => Array
         // What to do about a failed sign-in goes by what was sent since.
         if (next.items.some(i => i.kind === 'you' || i.kind === 'event')) for (const i of items.values()) if (i.kind === 'event' && i.event === 'signed-out') dirty.add(i.id)
         const there = new Set(next.order)
-        for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id) }
+        for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id); cards.drop(id) }
+        // A line can become a card, or stop being one, because of another.
+        const all = next.order.flatMap(id => items.get(id) ?? []), was = parts, named = pages
+        parts = cardParts(all)
+        pages = pageNames(all)
+        for (const i of all) if (i.kind === 'tool' && (String(was.get(i.id)) !== String(parts.get(i.id)) || pageNamed(i, named) !== pageNamed(i, pages))) dirty.add(above(i)?.id ?? i.id)
         for (const id of dirty) draw(id)
         let at: Element | null = thread.firstElementChild
         for (const id of next.order) {
@@ -96,7 +122,6 @@ export function ownConversation(port: OwnPort, name: string, things: () => Array
         const on = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-own-pick]')?.dataset.ownPick
         put(picks, ownBarHTML(next))
         if (menu) { picker(menu.what)?.setAttribute('aria-expanded', 'true'); fill() }
-        const all = next.order.flatMap(id => items.get(id) ?? [])
         // The keyboard stays with the box when what it was on goes.
         const on2 = get('[data-own-now]').contains(document.activeElement) || get('[data-own-later]').contains(document.activeElement)
         put(get('[data-own-now]'), ownNowHTML(next, all))
@@ -110,7 +135,6 @@ export function ownConversation(port: OwnPort, name: string, things: () => Array
         controls()
         follow()
       } while (again)
-    } finally { reading = false }
   }
   // ---- The message box ----
   // Main keeps it as it is written, words and pictures, and only main knows what was sent. This shows it.
@@ -241,7 +265,8 @@ export function ownConversation(port: OwnPort, name: string, things: () => Array
     get('[data-own-frame]').toggleAttribute('data-asking', !!i)
     // Return would have sent what he was writing, so the keyboard goes to the question and not into its field.
     if (i && i.id !== had && (typing || here)) askBox.focus({ preventScroll: true })
-    else if (!i && (here || from === askBox)) field.focus({ preventScroll: true })
+    // Never into something half written, which a second Return would send. Tab goes on.
+    else if (!i && here) (field.value || images.length || pieces.length ? get('[data-own-frame]') : field).focus({ preventScroll: true })
   }
   const chosen = () => [...askBox.querySelectorAll<HTMLElement>('[data-own-choice][aria-checked=true]')].map(b => b.dataset.ownChoice!)
   function ready() {
@@ -407,22 +432,7 @@ export function ownConversation(port: OwnPort, name: string, things: () => Array
   let peeked: OwnPiece | undefined
   function paintPieces() {
     if (peeked && !pieces.includes(peeked)) peeked = undefined
-    pieceRow.innerHTML = pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
-    pieceRow.prepend(...images.map(({ src, name, file }) => {
-      const one = document.createElement('span'), b = document.createElement('button'), img = document.createElement('img')
-      one.dataset.ownPiece = 'picture'
-      b.type = 'button'
-      b.setAttribute('aria-label', 'Remove ' + name)
-      b.dataset.tip = 'Remove'
-      b.innerHTML = icon('close')
-      img.src = src
-      img.alt = ''
-      b.onclick = () => { images = images.filter(p => p.src !== src || p.name !== name); paintPieces(); controls(); field.focus() }
-      one.append(img)
-      if (!file) { const s = document.createElement('small'); s.textContent = 'This one can’t be kept. Send it before you quit.'; one.append(s) }
-      one.append(b)
-      return one
-    }))
+    pieceRow.innerHTML = images.map(ownPictureHTML).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
     if (peeked) { const text = document.createElement('pre'); text.tabIndex = 0; text.textContent = peeked.text; pieceRow.append(text) }
   }
   chooser.addEventListener('change', () => { add(chooser.files ?? []); chooser.value = ''; field.focus() })
@@ -499,7 +509,7 @@ export function ownConversation(port: OwnPort, name: string, things: () => Array
     ev.stopPropagation()
     const target = ev.target as Element
     const summary = target.closest('summary'), row = target.closest<HTMLElement>('[data-id]')
-    if (summary && row) {
+    if (summary && row && !summary.closest('[data-own-card]')) {
       ev.preventDefault()
       const id = row.dataset.id!, i = items.get(id)
       opened.has(id) ? opened.delete(id) : opened.add(id)
@@ -508,6 +518,8 @@ export function ownConversation(port: OwnPort, name: string, things: () => Array
     }
     const what = target.closest<HTMLElement>('button[data-own-pick]:enabled')?.dataset.ownPick
     if (what) return choose(what as 'mode' | 'model')
+    const shot = target.closest<HTMLElement>('[data-own-picture-drop]')?.dataset.ownPictureDrop
+    if (shot) { images = images.filter((_, n) => n !== +shot); paintPieces(); controls(); return field.focus() }
     const option = target.closest<HTMLElement>('[data-own-choice]:enabled'), drop = target.closest<HTMLElement>('[data-own-piece-drop]')?.dataset.ownPieceDrop, peek = target.closest<HTMLElement>('[data-own-peek]')?.dataset.ownPeek
     if (option) return pickOne(option)
     if (drop) { pieces = pieces.filter((_, n) => n !== +drop); paintPieces(); controls(); return field.focus() }
@@ -562,6 +574,8 @@ export function ownConversation(port: OwnPort, name: string, things: () => Array
       on?.focus({ preventScroll: true })
       void show()
     },
+    // The Voyages moved, so their cards may have too.
+    voyages: () => cards.redraw(),
     // What the owner has open beside it. Another one brings the tag back.
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''
