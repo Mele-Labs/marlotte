@@ -263,6 +263,28 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
 @container (max-width: 34em) { [data-row] small[data-delta], [data-beside] small { display: none; } [data-now] header { align-items: flex-start; min-height: 3em; } [data-light] { margin-top: .3em; } }
 /* Large letters on a phone: the time goes under the heading, which has three lines. */
 @container (max-width: 20em) { [data-now] header { flex-wrap: wrap; align-content: flex-start; row-gap: 0; height: 6em; } [data-now] header strong { flex: 1 0 calc(100% - 40px); max-height: 4.5em; } [data-now] header time { margin-inline-start: 26px; } }
+
+/* The passage. */
+[data-look=passage] { --sea: color-mix(in srgb, #2f7f95 13%, var(--window)); --depth: color-mix(in srgb, #4fa3b8 34%, var(--sea)); --ink-line: color-mix(in srgb, var(--ink) 55%, var(--canvas)); overflow: clip; } [data-look=passage] [data-light] { display: none; }
+[data-course] { position: relative; overflow: hidden; margin: -12px -14px 10px; cursor: pointer; border-radius: var(--r-md) var(--r-md) 0 0; background: var(--sea); } [data-done] [data-course] { margin: 0 0 8px; background: none; }
+[data-course]:focus-visible { outline: 2px solid var(--focus, var(--lamp-call)); outline-offset: -2px; }
+[data-course] svg[aria-hidden] { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; } [data-course][data-moved] svg[aria-hidden], [data-course][data-moved] [data-legs] { mask-image: linear-gradient(90deg, transparent, #000 90px); }
+[data-cam] { transition: transform .28s linear; } [data-cam] :is(path, circle, ellipse) { fill: none; stroke: none; vector-effect: non-scaling-stroke; }
+[data-spot] { --hue: color-mix(in oklab, var(--lamp-lit) var(--warm, 0%), var(--rest)); } [data-course] { --rest: color-mix(in srgb, #8fc3d2 58%, var(--sea)); --lamp-lit: var(--lamp-warm); } [data-theme=fieldnotes] [data-course] { --rest: color-mix(in srgb, #1f5563 62%, var(--sea)); --lamp-lit: var(--lamp-call-edge); }
+[data-cam] .fill { fill: var(--hue); } [data-cam] .halo { fill: url(#halo); opacity: var(--glow, 0); } #halo stop { stop-color: var(--lamp-lit); } [data-is=run] .halo { opacity: 1; } [data-cam] .glint { stroke: var(--hue); stroke-width: 1.2; stroke-linecap: round; opacity: .38; }
+[data-spot][data-is=run] { --hue: var(--lamp-lit); } [data-spot][data-is=wait] { --hue: var(--attention); } [data-spot][data-is=fail] { --hue: var(--failure); } [data-spot][data-mended] { --hue: color-mix(in oklab, var(--failure) 62%, var(--rest)); }
+[data-spot]:is([data-is=refused], [data-is=cut], [data-is=unknown]) .fill { fill: var(--sea); stroke: var(--ink); stroke-width: 1.4; }
+[data-spot] .fill, [data-spot] .halo, [data-spot] .glint { transition: fill .6s, stroke .6s; }
+[data-cam] [data-crewline] { stroke: var(--rest); stroke-width: 1.2; opacity: .55; } [data-path=lights] [data-crewline] { stroke-dasharray: .1 5; stroke-linecap: round; stroke-width: 1.6; }
+#wake stop:first-child { stop-color: var(--rest); } #wake stop:last-child { stop-color: var(--lamp-lit); } [data-done] #wake stop { stop-color: var(--rest); transition: stop-color 1.4s; } [data-cam] [data-band] { fill: url(#wake); } [data-cam] [data-wide] { opacity: .16; }
+[data-path=ribbon] [data-spot]:not([data-is=fail], [data-is=refused], [data-is=cut], [data-is=unknown], [data-at]) > g { opacity: 0; } [data-path=ribbon] [data-cam] [data-crewline] { stroke-width: 5; opacity: .8; stroke-linecap: round; } [data-path=ribbon] [data-is=fail] .fill { stroke: var(--sea); stroke-width: 2; }
+[data-path=stars] [data-line] { stroke: var(--rest); stroke-width: 1; opacity: .4; } [data-path=stars] [data-crewline] { stroke-dasharray: 1 4; }
+[data-spot][data-dim] { opacity: .2; } [data-spot][data-at] { --hue: var(--ink); } [data-spot][data-at] > g { opacity: 1 !important; }
+[data-legs] { position: absolute; inset: 0; pointer-events: none; } [data-legs] span { position: absolute; left: 0; bottom: 7px; font-size: var(--small); line-height: 1.35; color: var(--ink-2); transition: transform .28s linear; } [data-legs] [data-tight] { visibility: hidden; }
+[data-here], [data-crews] button { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; transition: transform .28s linear; } [data-here][hidden] { display: none; }
+[data-here] > i { flex: none; width: 32px; height: 32px; display: grid; place-items: center; } [data-here] > i > * { transform: scale(1.7); } [data-here] > span, [data-crews] span { overflow: hidden; text-overflow: ellipsis; padding-inline-end: 12px; } [data-here] b { font-weight: 600; } [data-here] > span { white-space: normal; max-height: 3em; line-height: 1.4; } [data-here] small { margin-inline-start: 8px; } [data-here][data-asks] small { color: var(--attention); font-weight: 600; }
+[data-crews] button { color: var(--ink-2); font-size: var(--small); } [data-crews] [data-face] { width: 28px; height: 28px; margin: 0; } [data-crews] b { color: var(--ink); font-weight: 600; }
+[data-look=passage] [data-now] { margin-top: 0; padding-top: 0; } [data-look=passage] [data-stage] { height: calc(var(--row) * 3); } [data-look=passage] [data-peek] { margin: 4px 0 8px; } [data-quiet] { opacity: .55; }
 </style>
 <body class="development">
 <aside aria-label="Prototype">
@@ -270,6 +292,8 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
   <div data-pick="show"><button data-v="long">A long turn</button><button data-v="one">One short call</button><button data-v="kinds">Every kind and state</button></div>
   <section data-for="long"><h2>Go to</h2><div data-pick="go"><button data-v="4">The start</button><button data-v="96">Crew at work</button><button data-v="lookout">Crew inside crew</button><button data-v="test">A long test run</button><button data-v="ask">Waiting on you</button><button data-v="quiet">No words between actions</button><button data-v="end">Done</button><button data-v="stopped">Stopped</button><button data-v="lost">After a restart</button></div>
   <h2>Speed</h2><div class="seg" data-pick="speed"><button data-v="0">Pause</button><button data-v="1">1×</button><button data-v="4">4×</button><button data-v="20">20×</button></div>
+  <h2>Drawn as</h2><div class="seg" data-pick="look"><button data-v="passage">A passage</button><button data-v="log">A log</button></div>
+  <h2>The path</h2><div class="seg" data-pick="path"><button data-v="lights">Lights</button><button data-v="ribbon">Ribbon</button><button data-v="stars">Stars</button></div>
   <h2>Groups</h2><div class="seg" data-pick="by"><button data-v="said">What it was doing</button><button data-v="kind">Kind</button></div></section>
   <h2>Look</h2><div class="seg" data-pick="theme"><button data-v="midnight">Midnight</button><button data-v="fieldnotes">Fieldnotes</button></div>
   <div class="seg" data-pick="reduce"><button data-v="off">Motion</button><button data-v="on">Reduced</button></div>
@@ -620,10 +644,10 @@ class Trail {
   constructor(turn, card) {
     this.turn = turn; this.card = card; this.marks = new Map(); this.at = undefined
     this.el = $('<div data-trail tabindex="0" role="slider" aria-label="Actions in order" aria-valuemin="1"></div>')
-    const which = e => { const m = e.target.closest('[data-call]'); if (m) return m.call; let best, d = 9; for (const x of this.el.children) { const r = x.getBoundingClientRect(), k = Math.abs(e.clientX - (r.left + r.right) / 2); if (k < d) { d = k; best = x.call } } return best }
+    const which = e => { if (this.near) return this.near(e); const m = e.target.closest('[data-call]'); if (m) return m.call; let best, d = 9; for (const x of this.el.children) { const r = x.getBoundingClientRect(), k = Math.abs(e.clientX - (r.left + r.right) / 2); if (k < d) { d = k; best = x.call } } return best }
     this.el.addEventListener('pointermove', e => { this.held = true; this.point(which(e)) })
     this.el.addEventListener('pointerleave', () => { this.held = false; this.point(); this.draw() })
-    this.el.addEventListener('click', e => { const c = which(e); if (c) card.go(c) })
+    this.el.addEventListener('click', e => { const c = !e.target.closest('button') && which(e); if (c) card.go(c) })
     this.el.addEventListener('keydown', e => {
       const all = turn.begun(), i = all.indexOf(this.at), to = { ArrowRight: i + 1, ArrowUp: i + 1, ArrowLeft: i < 0 ? all.length - 1 : i - 1, ArrowDown: i < 0 ? all.length - 1 : i - 1, Home: 0, End: all.length - 1 }[e.key]
       if (to !== undefined) { e.preventDefault(); this.point(all[Math.max(0, Math.min(all.length - 1, to))]) }
@@ -670,13 +694,14 @@ class Trail {
 
 // ---- The card
 class Card {
-  constructor(turn, { by = 'said' } = {}) {
-    this.turn = turn; this.by = by; this.open = new Set(); this.rows = new Map(); this.told_ = 0
+  constructor(turn, { by = 'said', look = 'log', path } = {}) {
+    this.look = look; this.path = path; this.turn = turn; this.by = by; this.open = new Set(); this.rows = new Map(); this.told_ = 0
     this.el = $(`<section data-card aria-label="What First mate did"><div data-now><header><i data-light></i><strong></strong><time></time></header><div data-stage><ol data-log></ol><ul data-beside></ul></div></div>
       <button type="button" data-sum data-do="card" aria-expanded="false"><span></span>${icon('chev')}</button><div data-list hidden></div><div data-after></div><p class="hidden" role="status"></p></section>`)
     const q = s => this.el.querySelector(s)
     Object.assign(this, { now: q('[data-now]'), light: q('[data-light]'), head: q('strong'), time: q('header time'), stage: q('[data-stage]'), log: q('[data-log]'), beside: q('[data-beside]'), sum: q('[data-sum]'), list: q('[data-list]'), after: q('[data-after]'), status: q('[role=status]') })
-    this.trail = new Trail(turn, this); this.sum.after(this.trail.el)
+    if (look === 'passage') { this.el.setAttribute('data-look', 'passage'); this.trail = new Passage(turn, this); this.el.prepend(this.trail.el) }
+    else { this.trail = new Trail(turn, this); this.sum.after(this.trail.el) }
     this.el.addEventListener('click', e => this.press(e))
     this.el.addEventListener('pointerover', e => { const g = e.target.closest('[data-group]'); if (g !== this.over) { this.over = g; this.trail.light(g?.calls) } })
     this.el.addEventListener('pointerleave', () => { this.over = undefined; this.trail.light() })
@@ -700,8 +725,15 @@ class Card {
     if (this.lamp !== lamp) { this.lamp = lamp; this.light.innerHTML = lampHTML(lamp); lampsIn(this.light) }
     this.time.textContent = ask ? 'Waiting on you' : clock(turn.t)
     this.el.toggleAttribute('data-asks', !!ask)
-    this.side(calls); this.logs(calls, first); this.trail.draw(first); this.count()
+    if (this.look === 'passage') this.window(calls); else { this.side(calls); this.logs(calls, first) }
+    this.trail.draw(first); this.count()
     if (this.open.has('card')) this.groups()
+  }
+  // Under the chart: the last command, change or page. It stays, quieter, while First mate only looks around.
+  window(calls) {
+    const { turn } = this, c = calls.findLast(c => c.kind !== 'crew' && this.peek(c, turn.state(c))), s = c && turn.state(c), key = c && c.id + s
+    this.stage.toggleAttribute('data-quiet', !!c && c !== calls.findLast(c => c.kind !== 'crew'))
+    if (this.shows !== key) { this.shows = key; this.stage.innerHTML = c ? this.peek(c, s) : '' }
   }
   // Crew at work, and anything that has outlasted what began after it, keep a place of their own at the foot.
   side(calls) {
@@ -758,7 +790,7 @@ class Card {
     this.done = true
     const { turn, now, el } = this, calls = turn.begun(), lamp = turn.over ? 'off' : 'done'
     this.light.innerHTML = lampHTML(lamp); this.time.textContent = clock(turn.t)
-    el.removeAttribute('data-asks'); this.trail.draw(first); this.side(calls); if (!first) this.logs(calls, true)
+    el.removeAttribute('data-asks'); this.trail.draw(first); if (this.look !== 'passage') { this.side(calls); if (!first) this.logs(calls, true) }
     this.count(); this.status.textContent = this.sum.textContent
     if (this.open.has('card')) this.groups()
     this.said()
@@ -933,9 +965,135 @@ function lampsIn(el) {
   watch.observe(el)
 }
 
+// The passage: a turn drawn as a course on a chart. The same turn always draws the same course.
+//   The line goes on by one action at a time, and turns when First mate says it is on to something else.
+//   Looking around is a sounding under the line, a change is a pennant on it, a command is a ring, wider the longer it took.
+//   Crew leave on a line of their own and come back to it. The lantern is where First mate is now.
+const PITCH = { read: 7, search: 8, web: 11, edit: 11, run: 13, marlotte: 11, crew: 16 }, TACK = 18, LANE = [56, 126, 164], TALL = 208, SMALL = 88
+const svg = html => { const t = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); t.innerHTML = html; return t.firstElementChild }
+const through = ps => ps.length < 2 ? '' : ps.reduce((d, [x, y], i) => i === 0 ? `M${x} ${y}` : i === ps.length - 1 ? d + `L${x} ${y}` : d + `Q${x} ${y} ${((x + ps[i + 1][0]) / 2).toFixed(1)} ${((y + ps[i + 1][1]) / 2).toFixed(1)}`, '')
+// How much an action weighs on the chart: looking is light, changing is heavy, and a command weighs what it took.
+const weigh = (c, secs) => ({ read: 1.5, search: 1.8, web: 2.2, edit: 3.4, marlotte: 2.8, crew: 3.2 })[c.kind] ?? 2.4 + Math.min(4.6, Math.sqrt(secs) * .5)
+// Three ways to draw what the lantern leaves behind it. Each shape is drawn for a weight of 1.
+const PATHS = {
+  lights: c => '<circle class="halo" r="4.4"/><circle class="fill" r="1"/><path class="glint" d="M-1.5 3h3M-.8 4.3h1.6"/>',
+  ribbon: c => '<circle class="fill" r="1.1"/>',
+  stars: c => c.kind === 'edit' || c.kind === 'crew' || c.kind === 'marlotte' ? '<circle class="halo" r="4"/><path class="fill" d="M0-2.1Q.2-.2 2.1 0 .2.2 0 2.1-.2.2-2.1 0-.2-.2 0-2.1z"/>' : '<circle class="fill" r=".7"/>',
+}
+class Passage extends Trail {
+  constructor(turn, card) {
+    super(turn, card)
+    this.path = PATHS[card.path] ? card.path : 'lights'; this.el.dataset.path = this.path
+    this.el.toggleAttribute('data-trail'); this.el.setAttribute('data-course', '')
+    this.el.innerHTML = `<svg aria-hidden="true"><defs><linearGradient id="wake" gradientUnits="userSpaceOnUse" y1="0" y2="0"><stop offset="0"/><stop offset="1"/></linearGradient><radialGradient id="halo"><stop offset="0" stop-opacity=".5"/><stop offset=".45" stop-opacity=".14"/><stop offset="1" stop-opacity="0"/></radialGradient></defs><g data-cam><path data-band data-wide/><path data-band/><path data-line/><g data-sails></g><g data-marks></g></g></svg><div data-legs></div><button type="button" tabindex="-1" data-here><i></i><span></span></button><div data-crews></div>`
+    const q = s => this.el.querySelector(s)
+    Object.assign(this, { cam: q('[data-cam]'), line: q('[data-line]'), bands: this.el.querySelectorAll('[data-band]'), grad: q('#wake'), lines: q('[data-sails]'), all: q('[data-marks]'), here: q('[data-here]'), lantern: q('[data-here] i'), say: q('[data-here] span'), crews: q('[data-crews]'), legs: q('[data-legs]'), z: turn.live ? 0 : 1, own: new Map(), names: new Map() })
+  }
+  near(e) {
+    const box = this.el.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top; let best, d = 20
+    for (const [id, p] of this.spots ?? []) { const k = Math.hypot(p.x - x, (p.y - y) * .6); if (k < d) { d = k; best = p.c } }
+    return best
+  }
+  // Where each action is, before the chart is drawn near or far.
+  plot() {
+    const { turn } = this, all = turn.begun(), at = new Map(); let x = 14, y = 0, ch = all[0]?.ch, to = -1
+    const legs = [{ ch, x }]
+    for (const c of all) {
+      if (c.ch !== ch) { ch = c.ch; to = -to; x += 16; legs.push({ ch, x }) }
+      y += (to * TACK - y) * .17
+      const toss = this.path === 'stars' ? (Math.imul(all.indexOf(c) + 7, 2654435761) >>> 0) / 2 ** 32 * 34 - 17 : 0
+      const w = PITCH[c.kind] + (c.kind === 'crew' ? 0 : Math.min(26, Math.sqrt(turn.secs(c)) * 2.6))
+      at.set(c, { x: x + w / 2, y: y + toss, from: x, to: x + w }); x += w
+    }
+    // A moment in the turn, as a place along the line: crew are placed by when they did things.
+    const when = t => { let p = 14; for (const c of all) { if (c.at > t) break; const a = at.get(c), s = turn.secs(c); p = Math.max(p, c.kind === 'crew' || s <= 0 ? a.to : a.from + (a.to - a.from) * Math.min(1, (t - c.at) / s)) } return p }
+    return { all, at, x, y, legs, when }
+  }
+  draw(first) {
+    if (this.held && !first) return
+    const { turn } = this, W = this.el.clientWidth || 720, p = this.plot(), z = this.z, mix = (a, b) => a + (b - a) * z
+    if (!turn.live && z === 0 && !this.going && !first) this.back()
+    const k = mix(1, Math.min(1, (W - 28) / p.x)), ky = mix(1, .6), lane = n => mix(LANE[n], [28, 60, 77][n]), head = p.x * k + (z ? 0 : 4)
+    const cam = (1 - z) * Math.max(0, head - W * (W < 500 ? .34 : .54)), X = x => +(x * k).toFixed(1), Y = (y, n = 0) => +(lane(n) + y * ky).toFixed(1)
+    const spots = this.spots = new Map(), live = turn.live && !z
+    this.el.style.height = mix(TALL, p.all.some(c => c.kind === 'crew') ? SMALL : 56) + 'px'
+    this.el.style.setProperty('--far', z); this.el.toggleAttribute('data-moved', cam > 0)
+    this.cam.style.transform = `translate(${-cam.toFixed(1)}px, 0)`
+    const d = this.path !== 'stars' ? '' : p.all.filter(c => !['read', 'search', 'web'].includes(c.kind)).map((c, i, all) => { const a = p.at.get(c); return (i && c.ch === all[i - 1].ch ? 'L' : 'M') + X(a.x) + ' ' + Y(a.y) }).join('')
+    this.line.setAttribute('d', d); if (this.path === 'ribbon') this.bands.forEach((b, i) => b.setAttribute('d', this.ribbon(p, X, Y, mix, i ? 1 : 2.3)))
+    this.grad.setAttribute('x1', head - 190); this.grad.setAttribute('x2', head)
+    const put = (c, x, y, small) => {
+      let m = this.marks.get(c.id); const s = turn.state(c)
+      if (!m) { m = svg(`<g data-spot data-kind="${c.kind}"${small ? ' data-small' : ''}><g>${PATHS[this.path](c)}</g></g>`); m.call = c; this.marks.set(c.id, m); this.all.append(m) }
+      m.setAttribute('transform', `translate(${x} ${y})`); spots.set(c.id, { x: x - cam, y, c })
+const w = weigh(c, turn.secs(c)) * (small ? .75 : 1) * mix(1, .72), warm = live ? Math.max(0, 1 - (head - x) / 230) : 0
+      m.firstElementChild.setAttribute('transform', `scale(${w.toFixed(2)})`); if (m.warm !== warm) { m.warm = warm; m.style.setProperty('--warm', (warm * 100).toFixed(0) + '%'); m.style.setProperty('--glow', warm.toFixed(2)) }
+      if (s === 'fail') m.toggleAttribute('data-mended', mended(turn, c))
+      if (m.dataset.is !== s) { const was = m.dataset.is; m.dataset.is = s; if (!first && !on(s) && (was || turn.live)) { m.setAttribute('data-cools', ''); setTimeout(() => m.removeAttribute('data-cools'), 2000) } }
+    }
+    for (const c of p.all) { const a = p.at.get(c); put(c, X(a.x), Y(a.y)) }
+    // Crew, and crew inside crew.
+    const under = [], sail = (c, x0, y0, n) => {
+      const going = turn.state(c) === 'run', end = going ? p.x + 4 : p.when(c.at + turn.secs(c)), y = Y(0, n), x1 = Math.max(X(end), x0 + 30 * k), turnIn = Math.min(26 * mix(1, .4), (x1 - x0) / 2)
+      const down = `M${x0} ${y0}C${x0 + turnIn * .6} ${y0} ${x0 + turnIn * .4} ${y} ${x0 + turnIn} ${y}`
+      const back = p.all.findLast(o => p.at.get(o).x <= end), yb = n > 1 ? Y(0, n - 1) : Y(back ? p.at.get(back).y : p.y)
+      let l = this.own.get(c.id); if (!l) { l = svg('<path data-crewline/>'); this.own.set(c.id, l); this.lines.append(l) }
+      l.setAttribute('d', going ? down + `L${x1} ${y}` : down + `L${x1 - turnIn} ${y}C${x1 - turnIn * .4} ${y} ${x1 - turnIn * .6} ${yb} ${x1} ${yb}`); l.dataset.is = turn.state(c)
+      if (going) under.push({ c, x: x1 - cam, y })
+      for (const x of turn.begun(c)) { const px = Math.max(x0 + turnIn + 2, Math.min(X(p.when(x.at)), going ? x1 - 12 : x1 - turnIn)); put(x, px, y, true); if (x.kind === 'crew') sail(x, px, y, Math.min(2, n + 1)) }
+    }
+    for (const c of p.all) if (c.kind === 'crew') { const a = p.at.get(c); sail(c, X(a.x), Y(a.y), 1) }
+    this.label(p, under, head - cam, Y(p.y), W, first)
+    // The names of the legs already sailed, where there is room to read them whole.
+    p.legs.forEach((g, i) => {
+      let el = this.names.get(g.ch); const next = p.legs[i + 1], said = turn.chapters.find(c => c.n === g.ch)?.said
+      if (!el) { el = $(`<span>${esc(said || '')}</span>`); this.names.set(g.ch, el); this.legs.append(el) }
+      if (!next || z) { el.hidden = true; return }
+      const l = X(g.x) - cam, w = X(next.x) - X(g.x) - 14; el.hidden = false; el.style.width = w + 'px'; el.style.transform = `translateX(${l.toFixed(1)}px)`
+      if (el.w !== w) { el.w = w; el.toggleAttribute('data-tight', w < 90 || el.scrollHeight > 20) }
+    })
+    this.el.setAttribute('aria-valuemax', p.all.length); if (!this.at) { this.el.setAttribute('aria-valuenow', p.all.length); this.el.setAttribute('aria-valuetext', some(p.all.length, 'action')) }
+  }
+  // One band, as thick as the work was heavy.
+  ribbon(p, X, Y, mix, wide) {
+    const up = [[X(4), Y(0)]], down = [[X(4), Y(0)]]; let h = 1
+    for (const c of p.all) { const a = p.at.get(c); h += (weigh(c, this.turn.secs(c)) * 1.8 - h) * .42; const t = h * wide * mix(1, .75); up.push([X(a.x), +(Y(a.y) - t).toFixed(1)]); down.push([X(a.x), +(Y(a.y) + t).toFixed(1)]) }
+    up.push([X(p.x), Y(p.y) - 1.5]); down.push([X(p.x), Y(p.y) + 1.5])
+    return through(up) + through(down.reverse()).replace('M', 'L') + 'z'
+  }
+  label(p, under, x, y, W, first) {
+    const { turn, here } = this, ask = turn.asking, now = ask ?? p.all.findLast(c => turn.state(c) === 'run' && c.kind !== 'crew') ?? p.all.findLast(c => c.kind !== 'crew')
+    here.hidden = !turn.live; if (first) here.style.transition = 'none'
+    here.style.transform = `translate(${(x - 6).toFixed(1)}px, ${(y - 16).toFixed(1)}px)`; here.style.maxWidth = W - x + 6 + 'px'
+    if (first) { here.offsetWidth; here.style.transition = '' }
+    if (now) {
+      const s = turn.state(now), lamp = ask ? 'wait' : s === 'run' ? LAMP[now.kind] : 'think'; here.call = now; here.dataset.do = 'go'
+      if (this.lamp !== lamp) { this.lamp = lamp; this.lantern.innerHTML = lampHTML(lamp); lampsIn(this.lantern) }
+      const html = `<b>${words(now, s)}</b><small>${ask ? 'Waiting on you' : took(turn.secs(now))}</small>`
+      if (this.html !== html) { this.html = html; this.say.innerHTML = html }
+      here.toggleAttribute('data-asks', !!ask)
+    }
+    const ids = new Set(under.map(u => u.c.id)); for (const b of [...this.crews.children]) if (!ids.has(b.dataset.on)) b.remove()
+    for (const u of under) {
+      let b = [...this.crews.children].find(e => e.dataset.on === u.c.id)
+      if (!b) { b = $(`<button type="button" tabindex="-1" data-do="go" data-on="${u.c.id}">${face(u.c.who)}<span></span></button>`); b.call = u.c; this.crews.append(b) }
+      const its = turn.begun(u.c).findLast(c => c.kind !== 'crew'), html = `<b>${u.c.name}</b> ${its ? words(its, turn.state(its)) : esc(u.c.of)}`
+      if (b.html !== html) { b.html = html; b.lastElementChild.innerHTML = html }
+      b.style.transform = `translate(${(u.x - 4).toFixed(1)}px, ${u.y - 14}px)`; b.style.maxWidth = W - u.x + 4 + 'px'
+    }
+  }
+  // The turn is over: the chart draws back until the whole passage is in sight.
+  back() {
+    if (calm()) { this.z = 1; return this.draw(true) }
+    this.going = true; const t0 = performance.now(), go = t => { const u = Math.min(1, Math.max(0, (t - t0) / 900)); this.z = u < .5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2; this.draw(true); if (u < 1) requestAnimationFrame(go); else this.going = false }
+    requestAnimationFrame(go)
+  }
+  fit() { if (this.cam && this.el.clientWidth) this.draw(true) }
+}
+
 // The conversation around the card, and the prototype's own controls.
 const root = document.documentElement, thread = document.querySelector('.thread'), scroll = document.querySelector('.scroll'), box = document.querySelector('.box')
-const set = { show: 'long', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', text: '1', go: '96', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
+const set = { show: 'long', look: 'passage', path: 'lights', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', text: '1', go: '96', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
 let turn, card, stick = true, answered, draft = ''
 const you = t => $(`<p data-you>${esc(t)}</p>`), role = ps => $(`<div data-role>${ps.map(p => `<p>${esc(p)}</p>`).join('')}</div>`)
 const ASKED = 'Make charts open with no signal. Keep what’s been downloaded for thirty days, and show how old a chart is.'
@@ -972,7 +1130,7 @@ function draw(first) {
   // Two calls are two lines. With the third they become the card.
   const few = turn.calls.length < FEW || turn.begun().length < FEW && turn.live
   if (!card || card instanceof Lines !== few) {
-    const next = few ? new Lines(turn) : new Card(turn, { by: set.by })
+    const next = few ? new Lines(turn) : new Card(turn, { by: set.by, look: set.look, path: set.path })
     if (next instanceof Card) { next.reading = () => { stick = false }; next.following = () => stick }
     const was = card?.el, h = was?.offsetHeight; if (was) was.replaceWith(next.el); else thread.append(next.el)
     card = next; card.update(true)
@@ -1018,6 +1176,7 @@ function pick(k, v) {
   if (k === 'theme') root.dataset.theme = v
   if (k === 'reduce') { root.dataset.reduce = v; if (was !== v && turn && card) { const t = turn; card.el.remove(); const open = card.open?.has('card'); card = undefined; answered = true; const next = thread.children[1]; draw(true); if (next) next.before(card.el); if (open) card.whole(true, true) } else if (was !== v && set.show === 'kinds') load() }
   if (k === 'text') document.body.style.setProperty('--scale', v)
+  if ((k === 'look' || k === 'path') && was !== v && turn) load(set.show === 'long' ? set.go : undefined)
   if (k === 'by') card?.regroup?.(v)
   if (k === 'show') { if (v === 'one' && set.speed === '0') pick('speed', '1'); load(v === 'long' ? set.go : undefined) }
   if (k === 'go') load(v)
@@ -1025,7 +1184,7 @@ function pick(k, v) {
   document.querySelector('[data-for=long]').hidden = set.show !== 'long'
 }
 document.querySelector('aside').addEventListener('click', e => { const b = e.target.closest('[data-pick] button'); if (b) pick(b.parentElement.dataset.pick, b.dataset.v) })
-for (const k of ['theme', 'reduce', 'text', 'by', 'speed']) pick(k, set[k])
+for (const k of ['theme', 'reduce', 'text', 'look', 'path', 'by', 'speed']) pick(k, set[k])
 pick('show', set.show)
 
 let last = performance.now()

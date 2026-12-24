@@ -4,7 +4,30 @@ A proposal with a working prototype. Nothing here is built in the app. The owner
 
 Open [index.html](index.html). It uses the app's own theme, lantern, icons and faces, with invented work, and reads nothing from the network. The long turn has 130 actions over nine minutes, and the Engineer and the Lookout do 24 more inside it.
 
-## The idea
+## Where it stands
+
+There are two looks, under Drawn as. The owner found the first, the log, too plain: "i was expecting something a bit more unique to marlotte". The second, the passage, is "on the right track", but its first path, a thin line with flags and ticks, was turned down ([product decisions](../../DECISIONS.md)). Three other paths are there to choose from. **The passage has had no independent review yet.** The review below is of the log.
+
+## The passage
+
+The turn is a course on a chart. The lantern is at its head, with what First mate is doing beside it.
+
+- The course goes on by one action at a time, and turns when First mate says it is on to something else.
+- Crew leave on a course of their own, with their portrait at its head, and come back to it. Crew inside crew leave from theirs.
+- Recent work is warm and older work has cooled. What failed is red.
+- Under the chart are First mate's words, and the last command, change or page.
+- When the turn is done the lantern goes out, and the chart draws back until the whole passage is in sight.
+- Pointing at a place names the action there. A press opens it in the list, which is the same list in both looks.
+
+| Path | What it is |
+|---|---|
+| Lights | Each action leaves a light on the water, larger for heavier work |
+| Ribbon | One band, thicker where the work was heavier. Only what failed, was refused or was cut off is marked on it |
+| Stars | Changes and commands are stars joined in a figure for each part. Looking around is dust between them |
+
+Heavier means a change, or a command that took longer. The principles say the sea should not turn the app into a ship simulator, so nothing on the chart moves unless work does, and no boat or wave is drawn.
+
+## The log
 
 One card for a stretch of work. It improves the work card on `desktop/long-work` and keeps its count, its time and its rule for what failed. A web page that wouldn't open is told in its group only.
 
@@ -67,6 +90,6 @@ Whether the trail stays when a turn is done. Recommended: yes. It is one thin li
 
 ## Checks
 
-`node build.mjs`, then `node check.cjs` presses every control. The review is [here](../reviews/2026-12-24-tool-calls-proposal.md).
+`node build.mjs`, then `node check.cjs` presses every control in the log, and `node passage.cjs` the passage. The review is [here](../reviews/2026-12-24-tool-calls-proposal.md).
 
 Not checked: the app's own window, a screen reader, a trackpad, and real calls from a live session.

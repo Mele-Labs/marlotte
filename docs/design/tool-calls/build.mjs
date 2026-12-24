@@ -17,5 +17,5 @@ for (const who of ['first-mate', 'engineer', 'lookout']) {
   faces[who] = 'data:image/png;base64,' + fs.readFileSync(path.join(dir, who + '.png')).toString('base64')
 }
 fs.rmSync(dir, { recursive: true })
-const parts = { '/*THEME*/': theme + lamps, '/*STYLE*/': read(at('src/style.css')), '/*APP*/': `const P = ${JSON.stringify(icons)}, FACES = ${JSON.stringify(faces)}\nconst { lampArt, lampLoops } = (() => {\n${lamp}\nreturn { lampArt, lampLoops } })()`, '/*DATA*/': read(at('src/data.js')), '/*CARD*/': read(at('src/card.js')), '/*PAGE*/': read(at('src/page.js')) }
+const parts = { '/*THEME*/': theme + lamps, '/*STYLE*/': read(at('src/style.css')), '/*APP*/': `const P = ${JSON.stringify(icons)}, FACES = ${JSON.stringify(faces)}\nconst { lampArt, lampLoops } = (() => {\n${lamp}\nreturn { lampArt, lampLoops } })()`, '/*DATA*/': read(at('src/data.js')), '/*CARD*/': read(at('src/card.js')), '/*PASSAGE*/': read(at('src/passage.js')), '/*PAGE*/': read(at('src/page.js')) }
 fs.writeFileSync(at('index.html'), Object.entries(parts).reduce((html, [mark, text]) => html.replace(mark, () => text), read(at('src/page.html'))))

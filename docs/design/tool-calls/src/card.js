@@ -110,10 +110,10 @@ class Trail {
   constructor(turn, card) {
     this.turn = turn; this.card = card; this.marks = new Map(); this.at = undefined
     this.el = $('<div data-trail tabindex="0" role="slider" aria-label="Actions in order" aria-valuemin="1"></div>')
-    const which = e => { const m = e.target.closest('[data-call]'); if (m) return m.call; let best, d = 9; for (const x of this.el.children) { const r = x.getBoundingClientRect(), k = Math.abs(e.clientX - (r.left + r.right) / 2); if (k < d) { d = k; best = x.call } } return best }
+    const which = e => { if (this.near) return this.near(e); const m = e.target.closest('[data-call]'); if (m) return m.call; let best, d = 9; for (const x of this.el.children) { const r = x.getBoundingClientRect(), k = Math.abs(e.clientX - (r.left + r.right) / 2); if (k < d) { d = k; best = x.call } } return best }
     this.el.addEventListener('pointermove', e => { this.held = true; this.point(which(e)) })
     this.el.addEventListener('pointerleave', () => { this.held = false; this.point(); this.draw() })
-    this.el.addEventListener('click', e => { const c = which(e); if (c) card.go(c) })
+    this.el.addEventListener('click', e => { const c = !e.target.closest('button') && which(e); if (c) card.go(c) })
     this.el.addEventListener('keydown', e => {
       const all = turn.begun(), i = all.indexOf(this.at), to = { ArrowRight: i + 1, ArrowUp: i + 1, ArrowLeft: i < 0 ? all.length - 1 : i - 1, ArrowDown: i < 0 ? all.length - 1 : i - 1, Home: 0, End: all.length - 1 }[e.key]
       if (to !== undefined) { e.preventDefault(); this.point(all[Math.max(0, Math.min(all.length - 1, to))]) }
@@ -160,13 +160,14 @@ class Trail {
 
 // ---- The card
 class Card {
-  constructor(turn, { by = 'said' } = {}) {
-    this.turn = turn; this.by = by; this.open = new Set(); this.rows = new Map(); this.told_ = 0
+  constructor(turn, { by = 'said', look = 'log', path } = {}) {
+    this.look = look; this.path = path; this.turn = turn; this.by = by; this.open = new Set(); this.rows = new Map(); this.told_ = 0
     this.el = $(`<section data-card aria-label="What First mate did"><div data-now><header><i data-light></i><strong></strong><time></time></header><div data-stage><ol data-log></ol><ul data-beside></ul></div></div>
       <button type="button" data-sum data-do="card" aria-expanded="false"><span></span>${icon('chev')}</button><div data-list hidden></div><div data-after></div><p class="hidden" role="status"></p></section>`)
     const q = s => this.el.querySelector(s)
     Object.assign(this, { now: q('[data-now]'), light: q('[data-light]'), head: q('strong'), time: q('header time'), stage: q('[data-stage]'), log: q('[data-log]'), beside: q('[data-beside]'), sum: q('[data-sum]'), list: q('[data-list]'), after: q('[data-after]'), status: q('[role=status]') })
-    this.trail = new Trail(turn, this); this.sum.after(this.trail.el)
+    if (look === 'passage') { this.el.setAttribute('data-look', 'passage'); this.trail = new Passage(turn, this); this.el.prepend(this.trail.el) }
+    else { this.trail = new Trail(turn, this); this.sum.after(this.trail.el) }
     this.el.addEventListener('click', e => this.press(e))
     this.el.addEventListener('pointerover', e => { const g = e.target.closest('[data-group]'); if (g !== this.over) { this.over = g; this.trail.light(g?.calls) } })
     this.el.addEventListener('pointerleave', () => { this.over = undefined; this.trail.light() })
@@ -190,8 +191,15 @@ class Card {
     if (this.lamp !== lamp) { this.lamp = lamp; this.light.innerHTML = lampHTML(lamp); lampsIn(this.light) }
     this.time.textContent = ask ? 'Waiting on you' : clock(turn.t)
     this.el.toggleAttribute('data-asks', !!ask)
-    this.side(calls); this.logs(calls, first); this.trail.draw(first); this.count()
+    if (this.look === 'passage') this.window(calls); else { this.side(calls); this.logs(calls, first) }
+    this.trail.draw(first); this.count()
     if (this.open.has('card')) this.groups()
+  }
+  // Under the chart: the last command, change or page. It stays, quieter, while First mate only looks around.
+  window(calls) {
+    const { turn } = this, c = calls.findLast(c => c.kind !== 'crew' && this.peek(c, turn.state(c))), s = c && turn.state(c), key = c && c.id + s
+    this.stage.toggleAttribute('data-quiet', !!c && c !== calls.findLast(c => c.kind !== 'crew'))
+    if (this.shows !== key) { this.shows = key; this.stage.innerHTML = c ? this.peek(c, s) : '' }
   }
   // Crew at work, and anything that has outlasted what began after it, keep a place of their own at the foot.
   side(calls) {
@@ -248,7 +256,7 @@ class Card {
     this.done = true
     const { turn, now, el } = this, calls = turn.begun(), lamp = turn.over ? 'off' : 'done'
     this.light.innerHTML = lampHTML(lamp); this.time.textContent = clock(turn.t)
-    el.removeAttribute('data-asks'); this.trail.draw(first); this.side(calls); if (!first) this.logs(calls, true)
+    el.removeAttribute('data-asks'); this.trail.draw(first); if (this.look !== 'passage') { this.side(calls); if (!first) this.logs(calls, true) }
     this.count(); this.status.textContent = this.sum.textContent
     if (this.open.has('card')) this.groups()
     this.said()
