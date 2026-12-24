@@ -111,6 +111,8 @@ async function turn(content) {
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   fs.writeFileSync(memory(session), JSON.stringify(heard))
   say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read', ...(servers.marlotte && servers.marlotte.command !== '/usr/bin/false' ? ['mcp__marlotte__quiz_ask', 'mcp__marlotte__quiz_answers'] : [])], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode, apiKeySource: fs.existsSync(join(process.env.HOME, 'own-key')) ? fs.readFileSync(join(process.env.HOME, 'own-key'), 'utf8') : 'none' }))
+  // What it really did something about, for a test that counts.
+  if ((!signedOut || /stay busy$/.test(t) && !again) && fs.existsSync(join(process.env.HOME, 'acted'))) fs.appendFileSync(join(process.env.HOME, 'acted'), JSON.stringify(t) + '\n')
   // Its sign-in is found when it starts, as the real one's is kept.
   const once = /sign out once$/.test(t)
   if (once) await new Promise(go => setTimeout(go, 400))

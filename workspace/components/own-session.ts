@@ -11,7 +11,7 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
+  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
@@ -143,11 +143,14 @@ function todos(i: OwnTool): string {
 }
 
 const SIGN_IN = 'Run <code>claude auth login</code> in Terminal'
-// What is left to do about a sign-in that failed, among all that was said. Nothing, once it was tried again.
+// First mate has it, so the sign-in works. One of Claude Code's own commands needs none.
+const through = (x: OwnItem) => x.kind === 'you' && !x.text.startsWith('/') && !x.sending && !x.queued && !x.unsent && !x.unsure && !x.stuck && x.unanswered !== 'removed'
+// A sign-in that failed is said once, by the newest, and only while it is true.
+const signedIn = (i: OwnItem, all: readonly OwnItem[]) => all.slice(all.indexOf(i) + 1).some(x => through(x) || x.kind === 'event' && x.event === 'signed-out')
+// What is left to do once the owner has signed in, among all that was said.
 function next(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnItem[]): string {
-  const n = all.indexOf(i), since = all.slice(n + 1), mine = all.slice(0, n).filter(x => x.kind === 'you' && x.unanswered !== 'removed').at(-1)
-  if (since.some(x => x.kind === 'event' && x.event === 'signed-out')) return ''
-  if (i.begun) return since.some(x => x.kind === 'you') ? '' : `tell ${e(title)} to carry on`
+  const n = all.indexOf(i), mine = all.slice(0, n).filter(x => x.kind === 'you' && x.unanswered !== 'removed').at(-1)
+  if (i.begun) return all.slice(n + 1).some(x => x.kind === 'you') ? '' : `tell ${e(title)} to carry on`
   return mine?.kind !== 'you' || mine.sending ? '' : mine.refused ? all.slice(0, n).filter(x => x.kind === 'you' && x.unsent).length > 1 ? 'send these again' : 'send this again' : mine.unsent ? 'send your next message' : ''
 }
 // What was being changed when it was cut off, by title where it has one.
@@ -159,7 +162,7 @@ function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly
   const t = e(title)
   if (i.event === 'signed-out') {
     const then = next(i, title, all)
-    return `Claude Code couldn’t sign in${i.text ? `: ${e(i.text)}` : ''}.${then ? ` ${SIGN_IN}, then ${then}.` : ''}`
+    return `Claude Code couldn’t sign in${i.text ? `: ${e(i.text)}` : ''}. ${SIGN_IN}${then ? `, then ${then}` : ''}.`
   }
   if (i.event === 'unfinished') return `${halfMade([i.text ?? ''])}. Your next message tells ${t} to look before doing it again.`
   if (i.event === 'ignored') return `Marlotte uses only your Claude subscription, so ${t} was started without ${e(i.text ?? '')} from your shell.`
@@ -180,6 +183,8 @@ function unread(i: OwnItem & { kind: 'you' }, page: OwnPage, all: readonly OwnIt
   if (more && waits.at(-1)!.id !== i.id) return `<small>${e(page.title)} hasn’t read this.</small><div data-own-stuck>${act('drop', 'Remove')}</div>`
   return `<small>${e(page.title)} hasn’t read ${more ? 'these. They go' : 'this. It goes'} with your next message.</small><div data-own-stuck>${act('again', n > 2 ? `Send all ${n} again` : more ? 'Send both again' : 'Send again')}${act('drop', 'Remove')}</div>`
 }
+// One the owner took back.
+const taken = (i: OwnItem & { kind: 'you' }, title: string) => i.undo ? `<small>Removed. It won’t go with your next message.</small><div data-own-stuck>${act('undo', 'Undo')}</div>` : `<small>Removed.${i.told ? ` ${e(title)} was told to leave it.` : ''}</small>`
 
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
 // it started did, and `all` is the conversation it stands in.
@@ -188,12 +193,12 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   switch (i.kind) {
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
-      + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? unread(i, page, all) : '')
+      + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? unread(i, page, all) : i.unsure ? `<small>Marlotte can’t tell whether ${e(page.title)} has this.</small><div data-own-stuck>${act('again', 'Send again')}${act('drop', 'Remove')}</div>` : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
-      + (i.unanswered === 'removed' ? i.undo ? `<small>Removed. It won’t go with your next message.</small><div data-own-stuck>${act('undo', 'Undo')}</div>` : '<small>You chose not to send this again.</small>' : i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>${i.half ? `${halfMade(i.half)}, and this got no answer. Ask again, and ${e(page.title)} looks at what’s there first.` : `No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
+      + (i.unanswered === 'removed' ? taken(i, page.title) : i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>${i.half ? `${halfMade(i.half)}, and this got no answer. Ask again, and ${e(page.title)} looks at what’s there first.` : `No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
-    case 'event': return li('event', eventWords(i, page.title, all))
+    case 'event': return i.event === 'signed-out' && signedIn(i, all) ? li('event', '', ' hidden') : li('event', eventWords(i, page.title, all))
     case 'tool': {
       const waiting = i.ask?.state === 'waiting'
       if (i.quiz) return li('quiz', quizCard(i.quiz))

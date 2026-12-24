@@ -72,6 +72,22 @@ When a note is wrong or stale, fix or delete it in the change that shows it. A n
 | Revision and environment | `c5bf75c1`, 24 Dec 2026, macOS 27. The packaged app wasn't measured |
 | Recheck when | Electron or the box's wrapping changes, or the limit on a message goes above 32,768 characters |
 
+### What became of a message is recorded, never worked out
+
+| Field | Record |
+|---|---|
+| Applies to | `desktop/own-messages.cjs` and `desktop/own-session.cjs`: whether a crew member has a message, and going back to a build without that file |
+| Observed | Seen at runtime. Whether First mate had read a message was worked out from the Engine's read position and Claude Code's transcript, and each repair left another order of events that got it wrong. It is now one saved entry for each message, with every id it went under and what became of each. The test "whatever the order, no message is lost and none is given twice" plays random orders with kills between any two writes, and `MESSAGES_SEEDS=200` makes it look further. An older build (`main` at 4a346406) was run on the same files: see the list below |
+| Interpretation | Inferred: Claude Code names a message before it begins on it, so once its program has ended and all it said is read, one it didn't name was never read. If the app itself is killed, nobody can tell, and only the owner can send it again |
+| Revision and environment | The change that added `desktop/own-messages.cjs`, 24 Dec 2026, macOS 27, with a stand-in for Claude Code |
+| Recheck when | Claude Code's `command_lifecycle` line changes, or the Engine can mark one message read by itself |
+
+The Engine is still told how far First mate has read, and only what is true: the position stops before a message that was never given, and a slash command doesn't move it past one. An older build goes by that position alone, and it leaves a removed message alone only if it is marked read, which would be untrue. Going back to one therefore does this:
+
+- A message the owner removed goes to First mate with the next message sent there, unless a later one had already gone in the same conversation.
+- Right after **New conversation**, before anything is said in it, everything said since a message First mate never read goes again, though First mate had it.
+- The file is left as it was. The newer build finds it again, and says it can't tell of any message the older one may have sent.
+
 ### Linux verification of the development desktop
 
 | Field | Record |

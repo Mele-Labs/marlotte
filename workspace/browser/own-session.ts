@@ -39,6 +39,8 @@ export function ownConversation(port: OwnPort, name: string) {
   const put = (host: HTMLElement, html: string) => { if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
   // What a helper does is folded under its line. What waits for the owner never is.
   const above = (i?: OwnItem) => i?.kind === 'tool' && i.parent && i.ask?.state !== 'waiting' ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
+  // The button that comes in place of the one just pressed with the keyboard.
+  let turned: { id: string; act: string } | undefined
   function draw(id: string) {
     const i = items.get(id)
     if (!i || !page) return
@@ -46,11 +48,14 @@ export function ownConversation(port: OwnPort, name: string) {
     const t = document.createElement('template')
     t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' || i.kind === 'you' ? page.order.flatMap(id => items.get(id) ?? []) : [])
     const next = t.content.firstElementChild as HTMLElement, old = rows.get(id)
-    const held = old?.contains(document.activeElement)
+    const held = old?.contains(document.activeElement), on = held ? (document.activeElement as HTMLElement).dataset.ownAct : undefined
     if (old) old.replaceWith(next)
     rows.set(id, next)
+    // Remove and Undo take each other's place, and so does the keyboard. A line drawn again keeps it on the same button.
+    const button = (act?: string) => act ? next.querySelector<HTMLElement>(`[data-own-act="${act}"]`) : null, other = turned?.id === id ? button(turned.act) : null
+    if (other) { turned = undefined; other.focus({ preventScroll: true }) }
     // The line answered is gone from under the keyboard, so the message box takes it.
-    if (held && !next.querySelector('[data-waiting]')) field.focus({ preventScroll: true })
+    else if (held && turned?.id !== id && !next.querySelector('[data-waiting]')) (button(on) ?? field).focus({ preventScroll: true })
   }
   async function refresh() {
     if (reading) { again = true; return }
@@ -142,7 +147,7 @@ export function ownConversation(port: OwnPort, name: string) {
     void keep()
   }
 
-  const refusals: Record<string, string> = { project: 'Choose a project first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
+  const refusals: Record<string, string> = { project: 'Choose a project first.', unkept: 'Marlotte couldn’t write that down on this Mac, so nothing changed.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
@@ -152,8 +157,13 @@ export function ownConversation(port: OwnPort, name: string) {
   // One press is one answer. The card can be pressed again only if the answer didn't go.
   async function reply(row: HTMLElement, request: { action: string; [more: string]: unknown }) {
     const parts = [...row.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')], on = parts.find(x => x === document.activeElement)
+    const item = items.get(row.dataset.id ?? ''), turns = ({ drop: 'undo', undo: 'drop' } as Record<string, string>)[request.action]
+    turned = on && turns && item?.kind === 'you' && !item.stuck ? { id: item.id, act: turns } : undefined
+    const stays = !!turned
     for (const x of parts) x.disabled = true
     const ok = await act(request)
+    if (ok && stays) return
+    turned = undefined
     if (!ok) for (const x of parts) x.disabled = false
     // Disabled, it loses the keyboard, now or when the page is next drawn. Never into something half
     // written, which a second Return would send.
