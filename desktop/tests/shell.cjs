@@ -49,7 +49,7 @@ test('the overview: the title as h1 with no label over it, that focus can land o
   const handoff = { from: 'first-mate', at, next: 'Build it.', inFlight: [], questions: [] }
   const html = journalHTML(view({ sitting: {}, decisions: [decision('d1', 'A?')], decided: [ruling], handoff,
     steps: [{ level: 'recorded', at, id: 's1', title: 'Build', status: 'running' }] }))
-  assert.match(html, /<div data-voyage-head><h1 id="journal-title" tabindex="-1">Desktop restyle<\/h1>\s*<button type="button" id="voyage-waiting"[^>]*>.*?<span>1 waiting<\/span>/)
+  assert.match(html, /<div data-voyage-head><h1 id="journal-title" tabindex="-1">Desktop restyle<\/h1>\s*<button type="button" id="voyage-waiting"[^>]*>.*?<span>1 needs you<\/span>/)
   // The markup runs in the stacked order; at 1200 pt and up the plan takes the right column.
   const order = ['<div data-columns>', 'data-waiting', '<div data-plan-column>', 'data-handoff', 'data-decided']
   order.reduce((last, s) => { const i = html.indexOf(s); assert.ok(i > last, s); return i }, -1)
@@ -111,7 +111,7 @@ test('what waits is counted once, in the order a Sitting takes it, on its own ta
   const v = view({ sitting: {}, decisions: [decision('d1', 'A?'), decision('d2', 'B?')], steps: [handback('s1', 'Build', 5)] })
   assert.deepEqual(keys(v), ['result:as-s1', 'question:d1', 'question:d2'])
   assert.deepEqual(tabs(v), ['overview', 'plan 0 of 1', 'questions 2', 'results 1'])
-  assert.match(journalHTML(v), /<span>3 waiting<\/span>/)
+  assert.match(journalHTML(v), /<span>3 need you<\/span>/)
   // An answer on its way still waits, and is marked as his already. A refused one is open again.
   const recorded = { state: 'recorded', kind: 'decision', said: 'Yes' }
   for (const state of ['sending', 'unknown', 'held', 'unchecked']) assert.deepEqual(keys(view({ sitting: { d1: { ...recorded, state } }, decisions: [decision('d1', 'A?')] })), ['question:d1 sent'], state)

@@ -74,7 +74,7 @@ test('what a crew member asks in its conversation needs the owner on Home, the c
   assert.doesNotMatch(words(home), /Not started/)
   assert.match(page, /<li data-need="first-mate">.*?First mate needs your permission.*?data-open-asker="first-mate"/s)
   assert.match(page, /data-step="s1".*?<span>Waiting on you<\/span>.*?data-step="s2".*?<span>In progress<\/span>/s)
-  // The Voyage's “1 waiting” names it once, and opens that conversation.
+  // The Voyage's “1 needs you” names it once, and opens that conversation.
   assert.deepEqual(waitingIn(view), [{ key: 'ask:first-mate:permission', tab: 'overview', name: 'First mate needs your permission', asker: 'first-mate' }])
   // The Engine away, the conversation is still this app's own. About no Voyage, it is on Home alone.
   assert.match(words(homeHTML({ ...view, lost: 'unreachable' })), /First mate needs your permission/)

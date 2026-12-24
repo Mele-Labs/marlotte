@@ -10,7 +10,7 @@
 // The parts run four at a time, each group in a process with a browser and a temporary folder of
 // its own. Those in ALONE time the typing itself, so they run after the rest with nothing beside
 // them. The other limits in seconds are many times what they take.
-const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), { ended } = require('./ending.cjs')
 const pageText = require('../model/page-text.ts')
 const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
@@ -26,6 +26,10 @@ let said = [], failed = 0
 console.log = (...words) => { said.push(words.join(' ')) }
 const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const tell = (about) => new Promise(go => process.send(about, go))
+async function wanted(name, only, group) {
+  if (only && group === '1') await tell({ named: name }) // One group tells the names, for when no part was wanted.
+  return (!only || only.test(name)) && ALONE.includes(name) === (group === 'alone')
+}
 process.on('disconnect', () => process.exit(1))
 const voyages = [v('harbor', 'Harbor charts', 'ship', { started: true })]
 const markup = '<img src=x onerror="window.__hit=1">'
@@ -101,7 +105,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
   let mine = -1, number = -1
   const next = async () => { const given = new Promise(go => process.once('message', go)); await tell({ ready: true }); mine = await given }
   const part = async (name, fn) => {
-    if ((only && !only.test(name)) || ALONE.includes(name) !== (group === 'alone')) return
+    if (!await wanted(name, only, group)) return
     if (++number === 0) await next()
     if (number !== mine) return
     await tell({ began: name })
@@ -2659,19 +2663,20 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
 // Hands out the parts, prints what they say and counts what failed.
 async function lead() {
   const { fork } = require('node:child_process'), started = Date.now()
-  let failed = 0
+  let failed = 0, ran = 0, names = []
   const start = (group, given) => new Promise(end => {
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-group-'))
     const child = fork(__filename, process.argv.slice(2), { env: { ...process.env, PAGES_GROUP: group, TMPDIR: temporary } })
     let at, done = false
     child.on('message', about => {
       if (about.ready) child.send(given.next++)
+      if (about.named) names.push(about.named)
       if (about.began) at = about.began
-      if (about.ended) { at = undefined; failed += about.failed; if (about.said.length) console.log(about.said.join('\n')) }
+      if (about.ended) { at = undefined; failed += about.failed; ran += about.said.filter(line => /^(PASS|FAIL)/.test(line)).length; if (about.said.length) console.log(about.said.join('\n')) }
       if (about.done) done = true
     })
     child.on('close', (code, signal) => {
-      if (!done || code) { failed++; console.log(`FAIL group ${group} stopped${at ? ' in ' + at : ''} | ${signal ?? code}`) }
+      if (!done || code) { failed++; ran++; console.log(`FAIL group ${group} stopped${at ? ' in ' + at : ''} | ${signal ?? code}`) }
       fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 5 })
       end()
     })
@@ -2680,6 +2685,5 @@ async function lead() {
   await Promise.all(Array.from({ length: GROUPS }, (_, n) => start(String(n + 1), together)))
   await start('alone', { next: 0 })
   console.log(`  ${Math.round((Date.now() - started) / 1000)} s`)
-  console.log(failed ? failed + ' failed' : process.env.PAGES_ONLY ? 'all passed, of the parts asked for' : 'all passed')
-  process.exit(failed ? 1 : 0)
+  ended(ran, failed, process.env.PAGES_ONLY, names)
 }

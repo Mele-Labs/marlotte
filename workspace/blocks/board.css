@@ -77,12 +77,18 @@
 .development [data-board][data-lone] :is([data-board-handle], [data-board-edge], [data-board-split], [data-board-tools]),
 .development [data-board][data-one] [data-board-split] { display: none; }
 
+/* A heading's line is as tall as the button on it. This keeps the heading level with the handle. */
+.development [data-journal] [data-place-pages] [data-home-head] { --line: var(--desk-row); margin-top: calc((var(--board-gutter) - var(--line)) / 2); }
 /* With no gutter beside the page, the handle ends the heading's line, and what scrolls has no room at its sides. */
 @media (max-width: 47.99em) {
   .development [data-board-body][style*=height] { overflow-x: hidden; margin-inline: 0; padding-inline: 0; }
   .development :is([data-journal], [data-home-brief]) [data-board-handle] { inset-inline: auto 0; margin: 0; }
   .development [data-board-block]::before { display: none; }
   .development [data-kind=page] h2, .development [data-journal] [data-kind=conversation] [data-own-head] { padding-inline-end: var(--board-gutter); }
+  /* A button on the heading's line ends before the handle. */
+  .development [data-journal] [data-place-pages] [data-home-head] { --line: var(--desk-target); padding-inline-end: calc(var(--desk-target) + var(--talk-space-6)); }
+  /* It takes a thumb, into the page's margin and clear of that button. */
+  .development [data-journal] [data-board-handle]::after { content: ''; position: absolute; inset: calc((var(--board-gutter) - var(--desk-target)) / 2) calc(-1 * var(--talk-space-14)) calc((var(--board-gutter) - var(--desk-target)) / 2) calc(-1 * var(--talk-space-10)); }
 }
 .development :is([data-board-empty], [data-board-broken]) h2 { margin-block: var(--talk-space-24) var(--talk-space-8); }
 .development :is([data-board-empty], [data-board-broken]) p { margin: 0; color: var(--ink-2); }

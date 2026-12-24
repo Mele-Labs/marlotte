@@ -1,6 +1,7 @@
 // A Voyage being started, and what First mate is doing for the one on show: the page a goal is written on, the goals
 // First mate has, how it stands with each Voyage, and the card that says so. The words are in components/new-voyage.ts
 // and components/waits.ts. `Desk` is what the Voyage's pane (development.ts) lends to what is drawn in it.
+import { attention } from '../application/attention'
 import { firstMate } from '../components/crew-conversation'
 import { askPlan, missionName, planToApprove, railVoyage, type JournalView, type Ready, type Tab } from '../components/journal'
 import { goalNeeds, goalsStand, goalTitle, newVoyageActs, newVoyageHTML, newVoyageSays, NAMED, unsentOf, type Kept, type NewVoyage } from '../components/new-voyage'
@@ -101,8 +102,9 @@ function goalsOf(d: Desk) {
     for (const [b, li] of s.items) if (!s.begun.includes(b) || !listed(b)) { li.remove(); s.items.delete(b) }
     return rows
   }
-  // What of them waits for the owner, for Home.
-  const needs = () => s.begun.flatMap(b => { const words = goalNeeds(b, work(b)); return words ? [{ key: b.ids[0] ?? '', title: b.title || b.follows || UNNAMED, words }] : [] })
+  // What of them waits for the owner, for Home. What the one list has of the same message isn't said twice.
+  const inList = (b: NewVoyage) => attention.needs().some(n => b.ids.includes(n.id.replace(/^stopped:/, '')) || n.id === 'unread:' + firstMate && ['not-sent', 'more', 'unsure'].includes(b.stands ?? ''))
+  const needs = () => s.begun.flatMap(b => { const words = goalNeeds(b, work(b)); return words && !inList(b) ? [{ key: b.ids[0] ?? '', title: b.title || b.follows || UNNAMED, words }] : [] })
   return { work, follow, rows, needs, kept() { goalsKept = true } }
 }
 type Goals = ReturnType<typeof goalsOf>
@@ -164,7 +166,8 @@ function standing(d: Desk, goals: Goals, now: Now) {
     const put = (host: Element | null | undefined, slug: string) => {
       if (!host) return
       const v = listed.find(x => x.slug === slug), on = v && v.status === 'open' && watch?.at(slug), was = host.querySelector(':scope > [data-now]')
-      const words = !on ? '' : on.now === 'asks' ? 'First mate is asking you' : planToApprove(d.view, v) ? '' : v.started || (slug === here && approved()) ? 'First mate is on it' : 'Being planned'
+      // What needs the owner there comes first, in the one list's words.
+      const words = !on || attention.count(slug) ? '' : on.now === 'asks' ? 'First mate is asking you' : planToApprove(d.view, v) ? '' : v.started || (slug === here && approved()) ? 'First mate is on it' : 'Being planned'
       if ((was?.textContent ?? '') === words) return
       was?.remove()
       if (words) host.insertAdjacentHTML('beforeend', `<small data-now data-rail-work>${words}</small>`)

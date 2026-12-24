@@ -5,7 +5,7 @@
 //   node workspace/tools/decide-press.cjs <staged src> [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { ended } = require('./ending.cjs')
 const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
@@ -359,6 +359,5 @@ const complaint = 'Ask a second pilot.'
     for (const dir of folders) fs.rmSync(dir, { recursive: true, force: true })
   }
   const failed = results.filter(ok => !ok).length
-  console.log(`${results.length - failed}/${results.length} passed`)
-  process.exitCode = failed ? 1 : 0
+  ended(results.length, failed)
 })()

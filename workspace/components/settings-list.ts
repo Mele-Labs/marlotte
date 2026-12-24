@@ -4,7 +4,7 @@ import type { Icon } from '../design/ui'
 
 // What Settings holds, with the words people use for each. One is listed here once it works.
 // `later` says when a change is seen, for the few that aren't seen at once.
-export type Section = 'appearance' | 'motion' | 'behavior' | 'keys' | 'notes' | 'labels'
+export type Section = 'appearance' | 'motion' | 'behavior' | 'keys' | 'notices' | 'notes' | 'labels'
 export type Kept = 'notesAge' | 'notesRoom'
 export type Row = { id: Exclude<Id, `word.${Word}`> | Kept; word: Word; section: Section; also: string; about?: string; later?: string; on?: true }
 export const sections: readonly { id: Section | 'changed'; icon: Icon; also: string }[] = [
@@ -12,6 +12,7 @@ export const sections: readonly { id: Section | 'changed'; icon: Icon; also: str
   { id: 'motion', icon: 'overview', also: 'animation' },
   { id: 'behavior', icon: 'conversation', also: 'chat message' },
   { id: 'keys', icon: 'workspace', also: 'keyboard key hotkey binding' },
+  { id: 'notices', icon: 'diamond', also: 'notification alert mac banner badge dock' },
   { id: 'notes', icon: 'note', also: 'feedback report privacy data' },
   { id: 'labels', icon: 'doc', also: 'label word rename wording' },
   { id: 'changed', icon: 'reported', also: '' },
@@ -41,9 +42,9 @@ export const rows: readonly Row[] = [
   { id: 'notesRoom', word: 'notesRoom', section: 'notes', also: 'disk storage size gb screenshot delete full retention', about: 'For every Ship on this Engine. The oldest go first.' },
 ]
 // Those that can't be changed yet. `needs` is what the app has to have for the key to do anything.
-export const fixed: readonly { name: string; key: string; needs?: 'crew' | 'notes' }[] = [
+export const fixed: readonly { name: string; key: string; needs?: 'crew' | 'notes' | 'notices' }[] = [
   { name: 'Show or hide the sidebar', key: '\\' }, { name: 'Conversation beside the Page', key: 'J', needs: 'crew' }, { name: 'Go to what needs you', key: '⇧D', needs: 'crew' },
-  { name: 'Leave a note', key: '⌥N', needs: 'notes' }, { name: 'Report an issue', key: '⇧R', needs: 'notes' }, { name: 'Settings', key: ',' },
+  { name: 'Notifications', key: '⇧N', needs: 'notices' }, { name: 'Leave a note', key: '⌥N', needs: 'notes' }, { name: 'Report an issue', key: '⇧R', needs: 'notes' }, { name: 'Settings', key: ',' },
 ]
 // What people look for that isn't here, and where it is.
 export const answers: readonly { ask: string; name: string; say: string; go?: 'changed'; needs?: 'crew' | 'mac' }[] = [

@@ -2,12 +2,12 @@ import { itemOf, popMenu, type MenuItem, type MenuRow } from '../browser/menu'
 import { lights, relight } from '../browser/patch'
 import { icon } from '../design/ui'
 import { all, find, home, move, MOST, newId, put, reach, remove, reorder, restore, roomBeside, roomIn, showing, stacked, step, tall, TWELFTHS, widen, widths, type Arrangement, type Column, type Placed, type Spot } from './arrangement'
-import type { Host, Kind } from './block'
+import { nothing, type Host, type Kind } from './block'
 import { drag, type Drag } from './drag'
 import { overview, type Place } from './kinds'
 import { arranging, type LayoutsPort } from './state'
 import { latest } from './latest'
-import { toaster } from './toast'
+import { standOn, toaster, toastOver } from './toast'
 
 // A page as blocks he can move, size, add and remove: the Voyage's overview, and Home. It knows no kind by name: what a
 // block shows is its own folder's, and what there is on which page is the `Place` it is given. `pane` holds the overview, and is redrawn whenever the Voyage is read
@@ -78,7 +78,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       const kind = kindOf(el.dataset.kind!), none = inner.querySelector(':scope > [data-board-empty]')
       none?.remove()
       // One he put there himself says that it is empty.
-      if (kind?.empty && !inner.offsetHeight && !inner.hasAttribute('data-away') && !find(usual, id)) inner.append(none ?? make('div', 'boardEmpty', `<h2>${kind.name}</h2><p>${kind.empty}</p>`))
+      if (kind?.empty && !inner.offsetHeight && !inner.hasAttribute('data-away') && !find(usual, id)) inner.append(nothing(inner, none, kind.name, kind.empty))
       el.toggleAttribute('data-unseen', !inner.offsetHeight)
       cut(body)
       whole(id)
@@ -134,13 +134,13 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   // What stands over the foot of the page, such as Home's message box. A block comes into view above it, and so does what
   // was just done.
   const covered = () => { const el = cover && pane.querySelector<HTMLElement>(cover); return el && el.childElementCount ? el.offsetHeight : 0 }
-  function covering() {
-    grid.style.setProperty('--board-cover', covered() + 'px')
-    root.style.setProperty('--board-foot', covered() + 'px')
+  function covering(toast = 0) {
+    grid.style.setProperty('--board-cover', covered() + toast + 'px')
+    standOn(root, covered())
   }
   const into = (el: HTMLElement) => {
-    covering()
-    const room = scroller.clientHeight - covered()
+    covering(toastOver(root))
+    const room = scroller.clientHeight - covered() - toastOver(root)
     el.scrollIntoView({ block: el.offsetHeight > room ? 'start' : 'nearest', behavior: calm() ? 'auto' : 'smooth' })
   }
   let marking = 0

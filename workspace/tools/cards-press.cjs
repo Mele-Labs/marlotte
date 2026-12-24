@@ -14,6 +14,7 @@ const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixt
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
+const { ended } = require('./ending.cjs')
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-really-cool', COOL = 'Build something really cool'
 
@@ -111,7 +112,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
 ;(async () => {
   const only = process.env.CARDS_ONLY && new RegExp(process.env.CARDS_ONLY)
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
-  const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
+  const names = [], part = async (name, fn) => { names.push(name); if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   const tools = { part, start, check, text, title, steps, quiz, NEW, HERE }
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) await part(`${width} ${theme}`, async () => {
@@ -753,6 +754,5 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       } finally { await s.close() }
     })
   } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length} of ${results.length} passed`)
-  process.exit(results.every(Boolean) ? 0 : 1)
+  ended(results.length, results.filter(x => !x).length, process.env.CARDS_ONLY, names)
 })()

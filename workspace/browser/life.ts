@@ -87,9 +87,9 @@ export function life(root: HTMLElement) {
     for (const x of all) if (x.isIntersecting) moving.add(x.target); else moving.delete(x.target)
     wind()
   })
-  // Looked at together once all of them are drawn: to ask of each in between lays the page out again every time.
+  // Looked at together once they and the sidebar's rows are drawn: any sooner works out the whole page's styles again.
   let fresh: Element[] = []
-  const look = () => { for (const el of fresh) { if (el.checkVisibility()) moving.add(el); seen.observe(el) } fresh = [] }
+  const look = () => { for (const el of fresh) { if (el.checkVisibility()) moving.add(el); seen.observe(el) } fresh = []; wind() }
   const watched = new WeakMap<Element, string>()
   function fill() {
     for (const host of hosts as HTMLCollectionOf<HTMLElement>) {
@@ -112,7 +112,7 @@ export function life(root: HTMLElement) {
     let spare = kept.length - KEEP
     if (spare > 0) kept = kept.filter(k => k.el.isConnected || spare-- <= 0)
     light()
-    look()
+    if (fresh.length) queueMicrotask(look)
     for (const el of moving) if (!el.isConnected) { moving.delete(el); seen.unobserve(el) }
     wind()
   }

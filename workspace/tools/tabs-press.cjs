@@ -4,7 +4,7 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/tabs-press.cjs [part]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails. With [part], only the parts so named.
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { chosen, ended } = require('./ending.cjs')
 const { open, v, crewRole, until, pw, EXE } = require('./mission-press.cjs'), { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const only = process.argv[2]
 const at = '2026-12-23T17:20:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }, his = { ...by, by: 'owner', agent: false }
@@ -34,7 +34,7 @@ const said = [{ kind: 'you', text: 'Can the charts still open in the marina?' },
 
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const parts = []
-const part = (name, fn) => { if (!only || name.includes(only)) parts.push([name, fn]) }
+const part = (name, fn) => parts.push([name, fn])
 
 // The Voyage, open. `reply` is what the app's answer comes back with, and `slow` how long that takes.
 async function voyage(browser, { width = 1440, theme = 'fieldnotes', journal = base, height = width < 500 ? 844 : 900, ...more } = {}) {
@@ -61,7 +61,7 @@ const seen = (page, sel) => page.locator(sel).evaluate(el => { const r = el.getB
 
 for (const width of [1440, 390]) part('Tabs ' + width, async browser => {
   const s = await voyage(browser, { width, theme: width === 390 ? 'midnight' : 'fieldnotes' }), { page } = s, w = width + ': '
-  check(w + 'each part with something in it has a tab, marked with what waits', (await s.tabs()).join() === 'Overview,Plan 1 of 4 accepted,Questions 2 waiting for you,Results 1 waiting for you', await s.tabs())
+  check(w + 'each part with something in it has a tab, marked with what waits', (await s.tabs()).join() === 'Overview,Plan 1 of 4 accepted,Questions 2 need you,Results 1 needs you', await s.tabs())
   check(w + 'the Overview is lit, and is Needs you, Now, then Decided', await s.lit() === 'overview' && (await page.locator('[data-journal] h2 >> visible=true').allInnerTexts()).map(t => t.split('\n')[0]).join() === 'Needs you,Now,Decided', await page.locator('[data-journal] h2 >> visible=true').allInnerTexts())
   check(w + 'Decided has the latest three', await page.locator('[data-kind=decided] article:visible, [data-kind=decided] li:visible').count() === 3, await page.locator('[data-kind=decided]').innerText())
   check(w + 'a running step shows no amount', !/%|\bminutes?\b/.test(await s.text('[data-kind=now]')))
@@ -72,7 +72,7 @@ for (const width of [1440, 390]) part('Tabs ' + width, async browser => {
   await s.tab('overview')
   await page.locator('#voyage-waiting').click()
   const menu = await page.locator('[data-module-menu] button').allInnerTexts()
-  check(w + '“3 waiting” first offers to go through them, then names each', await s.text('#voyage-waiting') === '3 waiting' && menu.join() === 'Go through them,' + [harbor.question, old.question, steps[1].title].join(), menu)
+  check(w + '“3 need you” first offers to go through them, then names each', await s.text('#voyage-waiting') === '3 need you' && menu.join() === 'Go through them,' + [harbor.question, old.question, steps[1].title].join(), menu)
   await page.keyboard.press('Escape')
   await s.waiting(steps[1].title)
   check(w + 'a name opens that one in its own tab, on screen', await s.lit() === 'results' && await s.focus() === 'result-as-s2' && await seen(page, '#result-as-s2'), await s.focus())
@@ -95,7 +95,7 @@ part('Plan', async browser => {
   const long = [...unstarted, ...Array.from({ length: 40 }, (_, i) => ({ id: 'x' + i, title: 'Later step ' + (i + 1), status: 'queued', ...by }))]
   const journal = { ...base, steps: long, decisions: [], quiz: { approval: plan } }
   const s = await voyage(browser, { journal }), { page } = s
-  check('A plan to approve is marked on Plan, and Overview leads to it', (await s.tabs()).includes('Plan 1 waiting for you') && /First mate wrote a plan\. It waits for you\./.test(await s.text('[data-now]')), await s.tabs())
+  check('A plan to approve is marked on Plan, and Overview leads to it', (await s.tabs()).includes('Plan 1 needs you') && /First mate wrote a plan\. It waits for you\./.test(await s.text('[data-now]')), await s.tabs())
   await page.locator('[data-now] button', { hasText: 'Read the plan' }).click()
   await page.locator('[data-approve]').waitFor()
   // It stands at the foot of the plan, and stays there however far he reads.
@@ -124,7 +124,7 @@ part('Plan', async browser => {
 
 part('Quiz', async browser => {
   const s = await voyage(browser, { journal: { ...base, quiz } }), { page } = s
-  check('A quiz waits once, with the questions', (await s.tabs()).includes('Questions 3 waiting for you'), await s.tabs())
+  check('A quiz waits once, with the questions', (await s.tabs()).includes('Questions 3 need you'), await s.tabs())
   await s.tab('questions')
   const order = await page.evaluate(() => [...document.querySelectorAll('[data-quiz], [data-sitting-card]')].map(x => x.dataset.quiz ?? x.dataset.decision))
   check('it stands above them, as one thing', order.join() === 'qz,ve_7,ve_8', order)
@@ -156,7 +156,7 @@ for (const width of [1440, 390]) part('Sitting ' + width, async browser => {
   await page.locator('[data-sitting-action=answer]').click()
   await page.locator('[data-result]').waitFor({ timeout: 1000 })
   check(w + 'an answer still being recorded doesn’t hold it up', await s.heading() === 'Sitting, 3 of 3' && await s.focus() === 'sitting-title', [await s.heading(), await s.focus()])
-  check(w + 'and still counts as waiting', await s.text('#voyage-waiting') === '3 waiting', await s.text('#voyage-waiting'))
+  check(w + 'and still counts as waiting', await s.text('#voyage-waiting') === '3 need you', await s.text('#voyage-waiting'))
   // A step opened from here goes back here. Accepted there, the Sitting goes on.
   await page.locator('[data-result] [data-proof]').click()
   await until(page, 'step-title')
@@ -315,7 +315,7 @@ part('What isn’t in a Sitting', async browser => {
   const s = await voyage(browser, { journal }), { page } = s, menu = () => page.locator('[data-module-menu] button').allInnerTexts()
   await page.locator('#voyage-waiting').click()
   const names = await menu()
-  check('A crew member’s question and an answer First mate may not have count as waiting, and are named', await s.text('#voyage-waiting') === '3 waiting' && names.join('|').startsWith(`Go through them|First mate needs your permission|${harbor.question}|`) && /First mate may not have it/.test(names[3]) && names.length === 4, names)
+  check('A crew member’s question and an answer First mate may not have count as waiting, and are named', await s.text('#voyage-waiting') === '3 need you' && names.join('|').startsWith(`Go through them|First mate needs your permission|${harbor.question}|`) && /First mate may not have it/.test(names[3]) && names.length === 4, names)
   await page.keyboard.press('Escape')
   await s.waiting('may not have it')
   check('its name opens the Overview on that answer, with its Send', await s.lit() === 'overview' && await s.focus() === 'told-' + told.key && await page.locator('[data-untold] [data-tell]').isVisible(), await s.focus())
@@ -382,7 +382,9 @@ part('A long name and two questions', async browser => {
   const line = await w.page.locator('[data-decision=ve_7]').evaluate(c => ['[data-sitting-action=answer]', '[data-talk=discuss]'].map(s => c.querySelector(s).getBoundingClientRect()).map(r => (r.top + r.bottom) / 2))
   check('Discuss stands on the same line as Record answer', Math.abs(line[0] - line[1]) < 2, line)
   await w.close()
-  const s = await voyage(browser, { width: 390, theme: 'midnight', journal: long }), { page } = s, lines = () => page.locator('#journal-title').evaluate(h => Math.round(h.offsetHeight / parseFloat(getComputedStyle(h).lineHeight)))
+  // The name has the row to itself here, so this one is long enough for three lines of it.
+  const longer = { ...long, voyage: { ...long.voyage, title: long.voyage.title + ', and say which of them are out of date' } }
+  const s = await voyage(browser, { width: 390, theme: 'midnight', journal: longer }), { page } = s, lines = () => page.locator('#journal-title').evaluate(h => Math.round(h.offsetHeight / parseFloat(getComputedStyle(h).lineHeight)))
   check('At 390 the Overview has the whole of a long name', await page.locator('#journal-title').evaluate(h => h.scrollHeight <= h.clientHeight + 1) && await lines() > 2, await lines())
   await s.tab('results')
   check('and the other tabs two lines of it', await lines() === 2, await lines())
@@ -424,7 +426,6 @@ part('Read only and empty', async browser => {
 
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
-  try { for (const [name, fn] of parts) try { await fn(browser) } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 4).join(' ')) } } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  process.exit(results.every(Boolean) ? 0 : 1)
+  try { for (const [name, fn] of chosen(parts, only)) try { await fn(browser) } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 4).join(' ')) } } finally { await browser.close() }
+  ended(results.length, results.filter(ok => !ok).length)
 })()

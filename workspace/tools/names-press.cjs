@@ -5,14 +5,14 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/names-press.cjs [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), { ended } = require('./ending.cjs')
 const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
-let failed = 0
-const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+let failed = 0, ran = 0
+const check = (name, ok, seen) => { ran++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const long = 'Build something really cool that a crew would be proud to sail', page2 = 'How we decide what goes into a release and what waits for the one after it, with the reasons we gave each time'
 const goal = 'A goal long enough that the line it stands on beside its Mission has no room for the whole of it, whatever the width of the window'
 const far = more => ({ started: true, missionTitle: 'Far shore', missionGoal: goal, ...more })
@@ -129,8 +129,8 @@ const dirs = []
     await page.locator('[data-org-chart] [data-chart-role=engineer]').waitFor(); check('Search opens the Org chart, and it needs nobody in the Engine yet', await page.locator('[data-org-chart] [data-chart-role]').count() === 2)
     await page.locator('nav [data-place=home]').click(); await page.locator('header .ship').click(); await page.locator('#destinations').getByText('Org chart').click()
     check('so does the Ship’s menu, by name', await page.locator('[data-org-chart]').isVisible()); await s.close()
-  } catch (error) { failed++; console.log('FAIL could not go on: ' + error.stack.split('\n').slice(0, 4).join(' ')) }
+  } catch (error) { ran++; failed++; console.log('FAIL could not go on: ' + error.stack.split('\n').slice(0, 4).join(' ')) }
   await browser.close()
   for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
-  process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })()
