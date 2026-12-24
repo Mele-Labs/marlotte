@@ -605,10 +605,11 @@ test('a question is listed in one place, and what the owner decided is said as t
   require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
   const { journalHTML, waitingIn } = require(join(out, 'components/journal.js')), { quizHTML } = require(join(out, 'components/quiz.js'))
   const w = await world(), html = () => journalHTML(w.app.view())
-  const at = () => [waitingIn(w.app.view()).map(x => x.key.split(':')[0]), waitingIn(w.app.view()).find(x => x.key === 'quiz')?.name, (html().match(/data-need=/g) ?? []).length]
-  assert.deepEqual(at(), [['quiz'], 'First mate has 3 questions', 0])
+  const at = () => [waitingIn(w.app.view()).map(x => x.key.split(':')[0]), waitingIn(w.app.view()).find(x => x.key === 'quiz')?.name, [...html().matchAll(/data-need="([^"]*)"/g)].map(m => m[1])]
+  // The quiz is one row, however many it asks, and none of its questions has another.
+  assert.deepEqual(at(), [['quiz'], 'First mate has 3 questions', ['quiz']])
   w.put([...w.entries(), { ...w.entries()[0], id: 've_x', caller: 'agent:engineer' }]); await w.app.idle()
-  assert.deepEqual(at(), [['quiz', 'question'], 'First mate has 3 questions', 1], 'one outside the quiz waits on its own')
+  assert.deepEqual(at(), [['quiz', 'question'], 'First mate has 3 questions', ['quiz', 've_x']], 'one outside the quiz waits on its own')
   const v = await world()
   await v.answer(0, 0); await v.answer(1, 0); v.skip(2)
   const view = v.app.view()
