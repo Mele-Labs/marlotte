@@ -10,6 +10,7 @@
 - The desktop app keeps no store of its own that is not listed in APP_WRITES. The Engine owns shared
   state, so a new file, database or browser store in the app fails until it moves to the Engine or its
   reason to stay on this Mac is written below.
+- The desktop app packs every file it can load: scripts/check-packed-files, which this runs.
 - No crate turns on marlotte-github's by-hand feature, or declares a way to.
 
 Reads `cargo metadata --locked --features marlotte-crew-bridge/node` unless --metadata names a saved copy.
@@ -157,6 +158,10 @@ for name in sorted(found.keys() | APP_WRITES.keys()):
                         "record it there, or say in APP_WRITES why it stays on this Mac")
     elif have < listed:
         problems.append(f"{name}: writes in {have} places, {listed} listed; lower it in APP_WRITES")
+
+packed = subprocess.run([sys.executable, root / "scripts/check-packed-files"], capture_output=True, text=True)
+if packed.returncode:
+    problems.append((packed.stdout + packed.stderr).strip())
 
 for p in problems:
     print(p)

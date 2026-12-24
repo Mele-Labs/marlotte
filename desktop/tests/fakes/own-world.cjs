@@ -88,8 +88,11 @@ const killed = async me => {
 }
 // What one part of a message holds, between its marks.
 const part = (text, name) => new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</\\1>`).exec(text)?.[2]
-const inside = said => [part(said, 'before') ?? '', (part(said, 'owner') ?? said.split('[The owner now says:]\n').at(-1)).split('\n\n').at(-1)].flatMap(x => x.match(/M\d+x/g) ?? [])
+const parts = (text, name) => [...text.matchAll(new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</\\1>`, 'g'))].map(m => m[2]).join('\n\n')
+const inside = said => [parts(said, 'before'), (part(said, 'owner') ?? said.split('[The owner now says:]\n').at(-1)).split('\n\n').at(-1)].flatMap(x => x.match(/M\d+x/g) ?? [])
 const lines = file => fs.readFileSync(path.join(home, file), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
+const { uuidOf } = require('../../own-messages.cjs')
+const runsOf = me => me.order().filter(i => i.kind === 'run')
 // The messages in what Claude Code was handed: what went along, and the message itself. Not what it was told to leave.
 // Under each id it was handed exactly the messages the record names there, once each.
 function exact(me, say = () => '') {
@@ -97,7 +100,20 @@ function exact(me, say = () => '') {
   for (const { uuid, text } of all) {
     const named = Object.entries(messages).filter(([, e]) => Object.hasOwn(e.ids, uuid)).map(([id]) => said.get(id)).filter(Boolean)
     assert.deepEqual(inside(text).toSorted(), named.toSorted(), `what was given isn’t what was recorded: ${text}\n${say()}`)
+    // The same for commands he played: one is recorded as running or as ended, and that is how it was given.
+    const under = end => runsOf(me).filter(i => Object.hasOwn(messages[uuidOf(i.id + end)]?.ids ?? {}, uuid)), given = parts(text.replace(part(text, 'earlier') ?? '', ''), 'ran')
+    const count = pattern => [...given.matchAll(pattern)].length, live = count(/^It is still running\./gm)
+    assert.deepEqual([live, count(/^In .* the owner (ran|pressed play on):$/gm) - live], [under('').length, under(' ended').length], `other commands were given than were recorded: ${text}\n${say()}`)
+    for (const i of under(' ended')) for (const [mark] of (i.output ?? '').matchAll(/R\d+-\d+x/g)) assert.ok(given.includes(mark), `${mark} wasn’t given: ${text}\n${say()}`)
   }
+  // It goes again only where First mate hadn't read it, or nobody can tell.
+  for (const i of runsOf(me)) for (const end of ['', ' ended']) for (const how of Object.values(messages[uuidOf(i.id + end)]?.ids ?? {}).slice(0, -1)) assert.ok(['never', 'refused', 'unsure', 'unanswered'].includes(how), `a command was given again after ${how}, ${say()}`)
+}
+// Asked again, a message is there more than once. Only one of them may still go, or have gone: the rest were removed
+// or say they were asked again. And no turn has the same message twice.
+function standsOnce(now, word, say) {
+  for (const w of new Set(now.map(word))) assert.ok(now.filter(i => word(i) === w && !['removed', 'asked'].includes(i.unanswered)).length <= 1, `${w} stands twice, ${say()}`)
+  for (const l of lines('acted')) assert.equal(new Set(inside(l)).size, inside(l).length, `one turn had the same message twice, ${say()}`)
 }
 const hooks = { set onSaved(fn) { onSaved = fn }, set beforeSaved(fn) { beforeSaved = fn }, get beforeSaved() { return beforeSaved } }
-module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, lines, inside, exact, get provider() { return provider } }
+module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, get provider() { return provider } }

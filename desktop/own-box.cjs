@@ -1,15 +1,16 @@
 'use strict'
 // The message box of each crew member of the owner's own Claude Code sessions (own-session.cjs), and what the owner has
 // pressed Send on.
-const records = require('./private-files.cjs'), drafts = require('./voyage-drafts.cjs')
+const records = require('./private-files.cjs'), drafts = require('./voyage-drafts.cjs'), { passage } = require('./own-engine.cjs')
 const need = ok => { if (!ok) throw Error('Unavailable') }
 
 // One record for each crew member (voyage-drafts.cjs), and the only place that knows whether words were sent:
 // in the box they weren't, and in `sent` the owner has pressed. So nothing is in both, wherever the app stops.
 module.exports = dir => {
   const KINDS = ['Mission', 'Voyage', 'Page', 'Decision', 'Result']
-  const fits = about => KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500)
-  const same = about => about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}
+  const fits = about => KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500) && (about.passage === undefined || about.kind === 'Page' && passage(about.passage))
+  const picked = ({ text, blocks, words, revision, behind }) => ({ text, blocks, ...(words ? { words } : {}), ...(revision ? { revision } : {}), ...(behind ? { behind } : {}) })
+  const same = about => about ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: picked(about.passage) } : {}) } } : {}
   // What is in the box as the record has it. A picture is {name, file}, or {name, src} when it couldn't be kept.
   function written(text, pictures, about, pieces = []) {
     need(Array.isArray(pieces) && pieces.length <= 20 && pieces.every(x => ['file', 'link', 'text'].includes(x?.kind) && [x.text, x.name].every(s => typeof s === 'string' && s.length <= 1_000_000 && s.isWellFormed())))

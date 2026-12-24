@@ -1,6 +1,6 @@
 'use strict'
-// What is on disk before anything goes to the owner's own Claude Code, against fakes/own-claude.cjs. The other tests of
-// it are in own-session.cjs.
+// What is on disk before anything goes to the owner's own Claude Code, and a message asked again twice, against
+// fakes/own-claude.cjs. The other tests of it are in own-session.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { hooks, real, base, home, project, git, signIn, session, wait, waits, bookOf, saved, became, killed, lines, inside, exact } = require('./fakes/own-world.cjs')
@@ -170,4 +170,48 @@ test('a disk that never answers doesn’t keep the app from closing', { timeout:
   assert.ok(stuck.length)
   for (const go of stuck) go()
   assert.ok(Date.now() - at < 20_000)
+})
+
+test('a command the owner plays starts only once it is on disk that it did', { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {
+  const me = await session('held-play')
+  try {
+    await me.act('project'); await me.say('show me the commands'); await me.idle(); await me.settled()
+    const said = me.page().items.findLast(i => i.kind === 'role'), ran = () => me.order().filter(i => i.kind === 'run')
+    for (const works of [false, true]) {
+      const save = holds(me, '"ids":["ms_'), press = me.act('run', { id: said.id, block: 0, folder: me.page().works })
+      await save.here; await wait(200)
+      assert.deepEqual(ran(), [], 'started before it was written down')
+      if (works) save.go(); else save.fail()
+      assert.deepEqual(await press, works ? { ok: true } : { refused: 'unkept' })
+      if (!works) { await me.settled(); assert.deepEqual(ran(), []) }
+    }
+    await me.until('it to end', () => ran()[0]?.code === 0)
+  } finally { hooks.beforeSaved = undefined; await me.s.close() }
+})
+
+test('a message asked again, removed and asked again can’t also be put back', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out')
+  try {
+    let me = await session('repeat-twice')
+    const act = (action, id) => me.s.act({ role: 'first-mate', action, id }, {}, true), copies = () => me.order().filter(i => i.kind === 'you' && i.text === 'One stay busy')
+    await me.act('project'); await me.say('One stay busy'); await me.until('it to begin', p => p.state === 'working'); await killed(me); await me.settled()
+    fs.writeFileSync(out, '')
+    const [{ id }] = copies(), ask = async () => { assert.deepEqual(await act('repeat', id), { ok: true }); await me.until('it to wait', p => p.items.some(i => i.unsent)); await me.idle(); return copies().find(i => i.unsent).id }
+    const first = await ask()
+    assert.deepEqual(await act('drop', first), { ok: true }); assert.ok(copies().find(i => i.id === first).undo)
+    // Pressed together, only one of them does it.
+    const both = await Promise.all([act('undo', first), act('repeat', id)])
+    assert.equal(both.filter(x => x.ok).length, 1, JSON.stringify(both)); await me.settled()
+    if (both[0].ok) await act('drop', first)
+    const second = both[1].ok ? (await me.until('it to wait', p => p.items.some(i => i.unsent)), await me.idle(), copies().find(i => i.unsent).id) : await ask()
+    for (let n = 0; n < 2; n++) {
+      assert.equal(copies().find(i => i.id === first).undo, undefined)
+      assert.deepEqual(await act('undo', first), { refused: 'state' })
+      await me.close(); me = await session('repeat-twice'); await me.read()
+    }
+    // With the second removed too, either can be put back, and then not the other.
+    assert.deepEqual(await act('drop', second), { ok: true }); assert.deepEqual(copies().filter(i => i.undo).length, 2)
+    assert.deepEqual([await act('undo', first), await act('undo', second)], [{ ok: true }, { refused: 'state' }])
+    await me.close()
+  } finally { fs.rmSync(out, { force: true }) }
 })
