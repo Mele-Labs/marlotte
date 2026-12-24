@@ -957,7 +957,7 @@ function overtaken(v: Ready, entry: string, p?: Sitting): Over | undefined {
 
 const standsWithMate: Record<Told['how'], string> = { unknown: 'Checking whether First mate has it…', no: 'First mate doesn’t have it yet.', dropped: 'First mate doesn’t have it yet.', lost: 'May not have reached First mate.',
   sending: 'Sending it to First mate…', waiting: 'First mate gets it when it’s free.', held: 'First mate gets it with your next message.', sent: 'First mate has it.',
-  'not-sent': 'It wasn’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has it. Sending again won’t repeat it.' }
+  'not-sent': 'It wasn’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has it.' }
 const STUCK = ['no', 'lost', 'not-sent', 'unsure']
 const whyNot: Record<string, string> = { declined: 'First mate hasn’t started.', engine: 'Marlotte’s Engine isn’t answering.', role: 'First mate couldn’t be given its role.', 'still-running': 'First mate’s last session is still closing.',
   'no-project': 'The project folder isn’t there.', 'no-claude': 'Claude Code isn’t installed on this Mac.', 'didnt-start': 'Claude Code didn’t start.', lost: 'First mate’s role was given up here.' }

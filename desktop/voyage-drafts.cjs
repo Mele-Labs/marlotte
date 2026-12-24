@@ -8,7 +8,7 @@
 const fs = require('node:fs')
 const { createHash } = require('node:crypto')
 const { join } = require('node:path')
-const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
+const { readJson, writeJson, saveJson, syncFolder } = require('./private-files.cjs')
 
 const LARGEST = 4 * 1024 * 1024
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x)
@@ -89,6 +89,11 @@ function open(parent, { folder: name, none, old, valid: fits } = voyages) {
         writeJson(file, { at: Date.now(), ...earlier(), ...kept })
         return true
       } catch { return false }
+    },
+    // The same, without holding the app up. It throws when they couldn't be kept.
+    async save(kept) {
+      if (!valid(kept) || !ready(parent, folder)) throw Error('Not kept')
+      await saveJson(file, { at: Date.now(), ...earlier(), ...kept })
     },
     // One that can't be read is put aside, never written over. False when it couldn't be.
     aside() { try { fs.renameSync(file, join(folder, `drafts-unread-${Date.now()}.json`)); return true } catch { return false } },

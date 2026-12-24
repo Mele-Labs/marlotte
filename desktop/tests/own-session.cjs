@@ -5,7 +5,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const world = require('./fakes/own-world.cjs'), { real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, lines, inside } = world
+const world = require('./fakes/own-world.cjs'), { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, lines, inside, exact } = world
 
 test('it runs on the owner’s own setup, in its own copy of the project they picked', { timeout: 60_000 }, async () => {
   const me = await session('start')
@@ -409,7 +409,7 @@ test('a turn that failed sends nothing that waited for it', { timeout: 60_000, s
 })
 test('what stands apart from the words is kept with the words in the box', async () => {
   const me = await session('pasted')
-  assert.equal(me.s.typed.keep('first-mate', { text: 'Look at this', pieces: [{ kind: 'text', text: 'one\ntwo', name: 'Pasted text' }] }), true)
+  assert.equal(await me.s.typed.keep('first-mate', { text: 'Look at this', pieces: [{ kind: 'text', text: 'one\ntwo', name: 'Pasted text' }] }), true)
   await me.s.close()
   const back = await session('pasted'), { text, pieces } = back.s.typed.read('first-mate')
   assert.deepEqual([text, pieces], ['Look at this', [{ kind: 'text', text: 'one\ntwo', name: 'Pasted text' }]])
@@ -848,7 +848,7 @@ test('the pictures and the words are one record, until Claude Code has them', { 
   const other = png.replace('ggg==', 'ggA=='), a = { name: 'a.png', file: me.s.typed.picture(png) }, b = { name: 'b.png', file: me.s.typed.picture(other) }
   assert.equal(me.s.typed.picture('data:image/png;base64,' + 'A'.repeat(14_000_000)), false)
   // In the box.
-  assert.equal(me.s.typed.keep('first-mate', { text: 'Hello', pictures: [a] }), true)
+  assert.equal(await me.s.typed.keep('first-mate', { text: 'Hello', pictures: [a] }), true)
   assert.deepEqual(me.s.typed.read('first-mate'), { text: 'Hello', pictures: [{ ...a, src: png }] })
   await me.act('project')
   await me.say('Hello', { pictures: [a] })
@@ -884,11 +884,11 @@ test('a press is out of the box and written down before Send answers, and nothin
   const me = await session('press')
   await me.act('project')
   await me.act('retry')
-  me.s.typed.keep('first-mate', { text: 'Hello' })
+  await me.s.typed.keep('first-mate', { text: 'Hello' })
   assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello' }, {}, true), { ok: true })
   assert.deepEqual([box(me).text, box(me).sent.map(p => p.text)], ['', ['Hello']])
   await me.idle()
-  me.s.typed.keep('first-mate', { text: 'Hello again' })
+  await me.s.typed.keep('first-mate', { text: 'Hello again' })
   const folder = path.dirname(boxFile(me))
   fs.chmodSync(folder, 0o500)
   assert.deepEqual(await me.act('send', { text: 'Hello again' }), { refused: 'unsaved' })
@@ -907,7 +907,7 @@ test('a picture lost from the box is named, and pasting it again replaces a dama
   let me = await session('lost-picture')
   await me.act('project')
   const file = me.s.typed.picture(png), at = path.join(me.dir, 'own-pictures-v1', file + '.json')
-  me.s.typed.keep('first-mate', { text: 'Look', pictures: [{ name: 'a.png', file }] })
+  await me.s.typed.keep('first-mate', { text: 'Look', pictures: [{ name: 'a.png', file }] })
   await me.s.close()
   fs.writeFileSync(at, '{')
   me = await session('lost-picture')
@@ -927,10 +927,9 @@ test('with the disk full after Return, what says Not sent was not sent, before a
   await me.idle()
   const folder = path.dirname(boxFile(me)), posted = () => me.crew.messages.filter(m => m.body === 'Hello again').length
   // The press is on disk, and nothing after it can be.
-  const sending = me.s.act({ role: 'first-mate', action: 'send', text: 'Hello again' })
-  fs.chmodSync(folder, 0o500)
+  hooks.onSaved = file => { if (file.startsWith(folder)) { hooks.onSaved = undefined; fs.chmodSync(folder, 0o500) } }
   try {
-    assert.deepEqual(await sending, { ok: true })
+    assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello again' }), { ok: true })
     await me.until('it to stop', () => me.stuck().length)
     assert.deepEqual([me.stuck(), posted()], [[['Hello again', 'not-sent']], 0])
     await me.s.close()
@@ -969,6 +968,7 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   await me.say('change notes', { pictures: [picture] })
   await me.asks()
   const { id } = last('change notes')
+  await me.settled()
   assert.deepEqual(JSON.parse(fs.readFileSync(file)).open, [id])
   // Killed, and not asked to stop, or Claude Code may still finish the turn and answer.
   process.kill(Number(execFileSync('/usr/bin/pgrep', ['-n', '-P', String(process.pid), '-f', 'stream-json'], { encoding: 'utf8' })), 'SIGKILL')
@@ -1119,6 +1119,7 @@ test('a reply the Engine didn’t keep outlives a new conversation, and stays be
   let back = await session('owed')
   await back.read()
   await back.until('it to be kept', p => p.items.some(i => i.text === want[3]) && !p.items.some(i => i.unrecorded))
+  await back.settled()
   assert.deepEqual(kinds(back), want)
   assert.deepEqual(back.crew.messages.map(m => m.body), want.slice(0, 4))
   assert.doesNotMatch(fs.readFileSync(path.join(back.dir, 'first-mate.own.json'), 'utf8'), /Hello again/)
@@ -1756,8 +1757,7 @@ test('what goes is told of a removed one only once it has gone, and Undo waits f
     await me.say('Three'); await me.idle()
     assert.deepEqual(waits(me), ['One removed', 'Two waits', 'Three waits'])
     fs.rmSync(out)
-    await me.say('Four, take your time'); await me.say('stay busy')
-    await me.until('the last to wait', p => p.items.some(i => i.queued))
+    await me.say('Four'); await me.say('stay busy')
     assert.deepEqual(await me.act('undo', { id }), { refused: 'state' })
     await killed(me)
     // One that First mate never had leaves nothing to say.
@@ -1796,25 +1796,20 @@ test('killed between its two files, or with one lost or older, Marlotte never ta
   const until = async (name, more) => { me = await session(name); await me.act('project'); await me.say('Hello'); await me.idle(); if (more) await more(); const at = saved(bookOf(me)).count; me.dies(1); return at }
   const reopen = async name => { await me.close(); me = await session(name); await me.read() }
   await until('apart-given')
-  // A press is written down first, then that the Engine is asked, then that it was posted, then the record.
-  for (let n = 0; n < 6 && !fs.readFileSync(bookOf(me), 'utf8').includes('"given"'); n++) {
-    if (n) { await reopen('apart-given'); for (const i of me.order().filter(i => i.unsent || i.stuck)) await me.act('drop', { id: i.id }) }
-    me.dies(n + 1)
-    await me.s.act({ role: 'first-mate', action: 'send', text: 'Do it ' + n })
-    for (let t = 0; t < 200 && !me.died; t++) await wait(10)
-    assert.ok(me.died)
-  }
+  me.dies(1, 'first-mate-messages')
+  await me.s.act({ role: 'first-mate', action: 'send', text: 'Do it' })
+  for (let t = 0; t < 400 && !me.died; t++) await wait(10)
   assert.equal(me.died, 'first-mate-messages.own.json')
   assert.ok(saved(bookOf(me)).count > saved(own(me)).messages)
   await reopen('apart-given')
   // Given, and not in Claude Code's record: nobody can tell. The record wins, and it isn't taken for a message that waits.
   const state = () => waits(me).at(-1)
-  assert.match(state(), /^Do it \d unsure$/)
+  assert.match(state(), /^Do it unsure$/)
   await me.say('Next'); await me.idle()
   assert.doesNotMatch(me.last(), /Do it/)
   const unsure = me.order().find(i => i.unsure)
   assert.deepEqual(await me.act('again', { id: unsure.id }), { ok: true }); await me.idle()
-  assert.match(me.last(), /nobody can tell whether you had it before[^]*Do it \d\*\*$/)
+  assert.match(me.last(), /nobody can tell whether you had it before[^]*Do it\*\*$/)
   await me.s.close()
 
   // Each file lost, damaged, or an older copy than the other.
@@ -1859,7 +1854,7 @@ test('with the record lost, damaged, older or from a newer build, one taken back
       const was = fs.readFileSync(bookOf(me))
       spoil(me, early)
       for (let n = 0; n < 2; n++) {
-        me = await session(name); await me.read()
+        me = await session(name); await me.read(); await me.settled()
         assert.deepEqual(waits(me), ['Take the gate down unsure'], name)
         const spoiled = ['taken-damaged', 'taken-newer', 'taken-unreadable'].includes(name), aside = fs.readdirSync(me.dir).filter(f => /^first-mate-messages\.own\.unread-\d+\.json$/.test(f))
         assert.equal(me.order().filter(i => i.event === 'unread').length, spoiled && !n ? 1 : 0, name + ' is said once')
@@ -1912,15 +1907,6 @@ test('a message nobody read waits through a change of the Ship’s folder, and g
   assert.equal(me.page().project, fs.realpathSync(other))
 })
 
-// The messages in what Claude Code was handed: what went along, and the message itself. Not what it was told to leave.
-// Under each id it was handed exactly the messages the record names there, once each.
-function exact(me, say = () => '') {
-  const all = lines('handed'), messages = all.length ? saved(bookOf(me)).messages : {}, said = new Map(me.order().filter(i => i.kind === 'you').map(i => [i.id, /^M\d+x/.exec(i.text)?.[0]]))
-  for (const { uuid, text } of all) {
-    const named = Object.entries(messages).filter(([, e]) => Object.hasOwn(e.ids, uuid)).map(([id]) => said.get(id)).filter(Boolean)
-    assert.deepEqual(inside(text).toSorted(), named.toSorted(), `what was given isn’t what was recorded: ${text}\n${say()}`)
-  }
-}
 // The page's own code.
 let drawn
 function drawing() {
@@ -2028,7 +2014,8 @@ test('whatever the order, no message is lost and none is given twice', { timeout
     await me.act('project')
     const mine = () => me.order().filter(i => i.kind === 'you' && /^M\d+x/.test(i.text)), word = i => /^M\d+x/.exec(i.text)[0]
     const settle = async () => { for (let quiet = 0, n = 0; quiet < 3 && n < 60; n++) { const p = me.page(); quiet = me.died || !p.items.some(i => i.sending) && (p.state === 'off' || p.state === 'idle' && !p.items.some(i => i.queued)) ? quiet + 1 : 0; await wait(15) } }
-    const reopen = async () => { await me.close(); me = await session(name); await me.read() }
+    // `check` reads the record from the disk, which has it a moment after the page does.
+    const reopen = async () => { await me.close(); me = await session(name); await me.read(); await me.settled() }
     const check = () => {
       const did = acted(), now = mine(), say = () => `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${JSON.stringify(me.page().trouble)}\n${fs.readFileSync(log, 'utf8')}`
       assert.deepEqual(now.map(word).toSorted(), said.toSorted(), 'each is there once, ' + say())
@@ -2115,7 +2102,7 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       const waiting = me.order().findLast(i => i.unsent)
       if (waiting) await me.act('again', { id: waiting.id })
     }
-    await settle(); check()
+    await settle(); await me.settled(); check()
     assert.ok(!mine().some(i => i.unsent), `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${JSON.stringify(me.page().trouble)}`)
     await reopen(); check()
     await me.close()
@@ -2752,7 +2739,7 @@ async function quizzed(name) {
 }
 test('a finished quiz reaches First mate once, and a restart asks the conversation before it says so', { timeout: 60_000 }, async () => {
   const w = await quizzed('quiz-restart')
-  w.me.s.typed.keep('first-mate', { text: 'Half written' })
+  await w.me.s.typed.keep('first-mate', { text: 'Half written' })
   for (const i of [0, 1, 2]) await w.answer(i, 0)
   await w.until('sent')
   assert.deepEqual([w.mine(), w.me.s.typed.read('first-mate').text], [1, 'Half written'])
@@ -2931,7 +2918,7 @@ test('with every record on this Mac gone, it says how many answers may not have 
   assert.deepEqual(rulings.beside({}).told, [], 'none is offered to send again')
   await start('gone', { blank: false })
   assert.equal(gone(), 1, 'still said after a restart')
-  assert.equal(rulings.seenGone(), true)
+  assert.equal(await rulings.seenGone(), true)
   assert.equal(gone(), undefined)
   await start('gone', { blank: false })
   assert.equal(gone(), undefined)

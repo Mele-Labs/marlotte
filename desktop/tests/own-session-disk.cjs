@@ -1,0 +1,173 @@
+'use strict'
+// What is on disk before anything goes to the owner's own Claude Code, against fakes/own-claude.cjs. The other tests of
+// it are in own-session.cjs.
+const { test } = require('node:test'), assert = require('node:assert/strict')
+const fs = require('node:fs'), path = require('node:path')
+const { hooks, real, base, home, project, git, signIn, session, wait, waits, bookOf, saved, became, killed, lines, inside, exact } = require('./fakes/own-world.cjs')
+const one = (me, text) => me.order().find(i => i.text === text).id
+
+// Holds the next save that has this in it, until it is let go or made to fail.
+function holds(me, words) {
+  let let_go, fail, there
+  const here = new Promise(go => { there = go })
+  hooks.beforeSaved = (file, value) => {
+    if (!file.startsWith(me.dir + path.sep) || !JSON.stringify(value).includes(words)) return
+    hooks.beforeSaved = undefined
+    there()
+    return new Promise((go, no) => { let_go = go; fail = () => no(Error('Full')) })
+  }
+  return { here, go: () => let_go(), fail: () => fail() }
+}
+
+test('nothing goes to Claude Code before the record says so, and nothing in it can be removed, put back or sent again meanwhile', { timeout: 60_000, skip: real && 'counts the stand-in’s work' }, async () => {
+  const log = path.join(home, 'acted'), out = path.join(home, 'signed-out'), did = () => fs.readFileSync(log, 'utf8')
+  const me = await session('held-give')
+  await me.act('project')
+  try {
+    fs.writeFileSync(out, '')
+    for (const text of ['Waits', 'Removed']) { await me.say(text); await me.idle() }
+    await me.act('drop', { id: one(me, 'Removed') })
+    fs.rmSync(out); await me.s.act({ role: 'first-mate', action: 'retry' }, {}, true); await me.settled()
+    for (const works of [false, true]) {
+      fs.writeFileSync(log, '')
+      const text = works ? 'Second' : 'First', save = holds(me, '"given"')
+      await me.s.act({ role: 'first-mate', action: 'send', text })
+      await save.here
+      const act = (action, words) => me.s.act({ role: 'first-mate', action, id: one(me, words) })
+      const removed = act('drop', 'Waits'), undone = act('undo', 'Removed')
+      assert.deepEqual(await act('again', 'Waits'), { refused: 'state' })
+      await wait(200)
+      assert.equal(did(), '', 'given before it was written down')
+      assert.doesNotMatch(fs.readFileSync(bookOf(me), 'utf8'), /"given"/)
+      if (works) save.go(); else save.fail()
+      const outs = [await removed, await undone]
+      await me.idle()
+      if (works) {
+        // They went, or were told of, so neither can change now.
+        assert.deepEqual(outs, [{ refused: 'state' }, { refused: 'state' }])
+        assert.match(did(), /Removed[^]*Second/)
+        assert.deepEqual(waits(me), ['Waits read', 'Removed left', 'First read', 'Second read'])
+      } else {
+        // It never went, so both of those stand, and both are put back for what follows.
+        assert.deepEqual(outs, [{ ok: true }, { ok: true }])
+        assert.equal(did(), '')
+        assert.deepEqual(waits(me), ['Waits removed', 'Removed waits', 'First waits'])
+        await act('undo', 'Waits'); await act('drop', 'Removed')
+      }
+    }
+  } finally { hooks.beforeSaved = undefined; fs.rmSync(log, { force: true }); fs.rmSync(out, { force: true }); await me.s.close() }
+})
+
+test('a crew member’s two files are written one at a time, the messages first, each as things stand when its turn comes', { timeout: 60_000 }, async () => {
+  const me = await session('one-queue'), own = path.join(me.dir, 'first-mate.own.json'), wrong = [], writing = new Set()
+  let saves = 0
+  hooks.beforeSaved = (file, value) => {
+    if (![own, bookOf(me)].includes(file)) return
+    saves++
+    if (writing.size) wrong.push('two at once')
+    writing.add(file)
+    if (file === own && value.messages > (fs.existsSync(bookOf(me)) ? saved(bookOf(me)).count : 0)) wrong.push('the conversation knew of a record that isn’t there')
+  }
+  hooks.onSaved = file => writing.delete(file)
+  try {
+    await me.act('project')
+    await me.say('Hello'); await me.idle()
+    // Everything that comes while one write is on its way is in the next one.
+    const messages = saved(bookOf(me)).count, before = saves
+    await me.s.act({ role: 'first-mate', action: 'send', text: 'One' }); await me.s.act({ role: 'first-mate', action: 'send', text: 'Two' })
+    await me.idle()
+    assert.deepEqual(wrong, [])
+    assert.ok(saved(bookOf(me)).count > messages && saves > before)
+    assert.equal(saved(own).messages, saved(bookOf(me)).count)
+    assert.deepEqual(waits(me), ['Hello read', 'One read', 'Two read'])
+  } finally { hooks.beforeSaved = hooks.onSaved = undefined; await me.s.close() }
+})
+
+test('a message sent and answered never stops the app to write a file', { timeout: 60_000 }, async () => {
+  const me = await session('no-stop'), { fsyncSync } = fs
+  await me.act('project')
+  await me.say('Hello'); await me.idle()
+  let stops = 0
+  fs.fsyncSync = (...a) => { stops++; return fsyncSync(...a) }
+  try { await me.s.typed.keep('first-mate', { text: 'Half' }); await me.say('Again'); await me.idle() } finally { fs.fsyncSync = fsyncSync }
+  assert.equal(stops, 0)
+  await me.s.close()
+})
+
+test('one whose answer from the Engine was lost goes once, whatever is pressed while it is slow', { timeout: 120_000, skip: real && 'counts the stand-in’s work' }, async () => {
+  const handed = path.join(home, 'handed'), press = (me, action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
+  try {
+    for (const then of ['another after', 'another first', 'again']) for (const [slow, disk] of [[0, 40], [60, 0], [60, 40], [150, 40]]) {
+      fs.writeFileSync(handed, '')
+      const me = await session(`slow-${then}-${slow}-${disk}`), { tell } = me.crew.engine
+      await me.act('project')
+      await me.say('Hello'); await me.idle()
+      me.crew.deaf = true; await me.say('M1x'); me.crew.deaf = false
+      assert.deepEqual(me.stuck(), [['M1x', 'unsure']])
+      me.crew.engine.tell = async (...x) => { const out = await tell(...x); await wait(slow); return out }
+      hooks.beforeSaved = file => file.startsWith(me.dir + path.sep) ? wait(disk) : undefined
+      const M1 = one(me, 'M1x'), both = then !== 'again'
+      if (then === 'another first') await press(me, 'send', { text: 'M2x' })
+      await press(me, 'again', { id: M1 })
+      if (then === 'another after') await press(me, 'send', { text: 'M2x' })
+      // Every line of it that offers Send again, as soon as it does.
+      if (!both) for (let n = 0; n < 60; n++) { for (const i of me.order()) if (i.text === 'M1x' && (i.stuck || i.unsent || i.unsure) && !i.sending) await press(me, 'again', { id: i.id }); await wait(5) }
+      await me.settled(); await me.idle()
+      const said = lines('handed').flatMap(l => inside(l.text))
+      assert.deepEqual(said, both ? ['M1x', 'M2x'] : ['M1x'], `${then}, ${slow} ms, ${disk} ms`)
+      assert.deepEqual(waits(me).filter(x => x.startsWith('M')).toSorted(), both ? ['M1x read', 'M2x read'] : ['M1x read'])
+      exact(me)
+      hooks.beforeSaved = undefined
+      await me.close()
+    }
+  } finally { hooks.beforeSaved = undefined; fs.rmSync(handed, { force: true }) }
+})
+
+test('a message that never went is still there when its removal can’t be saved', { timeout: 60_000, skip: real && 'needs no Claude Code' }, async () => {
+  const me = await session('drop-unsaved')
+  await me.act('project')
+  await me.s.act({ role: 'first-mate', action: 'send', text: 'Stays' }); await me.until('it to say it hasn’t gone', () => me.stuck().length)
+  const id = one(me, 'Stays')
+  hooks.beforeSaved = file => { if (file.endsWith('drafts.json')) throw Error('Full') }
+  try { assert.deepEqual(await me.act('drop', { id }), { refused: 'unkept' }) } finally { hooks.beforeSaved = undefined }
+  assert.deepEqual(waits(me), ['Stays not-sent'])
+  assert.deepEqual(await me.act('drop', { id }), { ok: true })
+  assert.deepEqual(waits(me), [])
+  await me.close()
+})
+
+test('one being written down as the app closes never went, and the record says that', { timeout: 60_000, skip: real && 'counts the stand-in’s work' }, async () => {
+  let me = await session('closing-give')
+  await me.act('project')
+  await me.say('Hello'); await me.idle()
+  const save = holds(me, '"given"')
+  try {
+    await me.s.act({ role: 'first-mate', action: 'send', text: 'Later' }, {}, true)
+    await save.here
+    const closed = me.close()
+    await me.until('its program to end', p => p.state === 'off')
+    // The next write takes a moment, and is waited for too.
+    hooks.beforeSaved = () => wait(100)
+    save.go()
+    await closed
+    hooks.beforeSaved = undefined
+    me = await session('closing-give'); await me.read()
+    assert.deepEqual(waits(me), ['Hello read', 'Later waits'])
+    await me.close()
+  } finally { hooks.beforeSaved = undefined }
+})
+
+test('a disk that never answers doesn’t keep the app from closing', { timeout: 60_000, skip: real && 'needs no Claude Code' }, async () => {
+  const me = await session('stuck-disk')
+  await me.act('project')
+  await me.say('Hello'); await me.idle()
+  const stuck = []
+  hooks.beforeSaved = file => file.startsWith(me.dir + path.sep) ? new Promise(go => stuck.push(go)) : undefined
+  void me.s.act({ role: 'first-mate', action: 'send', text: 'More' }, {}, true)
+  const at = Date.now()
+  await me.s.close()
+  hooks.beforeSaved = undefined
+  assert.ok(stuck.length)
+  for (const go of stuck) go()
+  assert.ok(Date.now() - at < 20_000)
+})

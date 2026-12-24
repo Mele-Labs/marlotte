@@ -31,13 +31,19 @@ signIn()
 process.env.HOME = home
 process.env.SHELL = '/bin/sh'
 // An app killed the moment it has written a file: nothing it does after that reaches the disk, the Engine or Claude Code.
-const records = require('../../private-files.cjs'), writeJson = records.writeJson, gates = new Set()
-records.writeJson = (file, value) => {
+const records = require('../../private-files.cjs'), saveJson = records.saveJson, gates = new Set()
+let onSaved, beforeSaved
+// What is on its way to the disk or the Engine.
+let going = 0
+const goes = fn => async (...args) => { going++; try { return await fn(...args) } finally { going-- } }
+records.saveJson = goes(async (file, value) => {
   const gate = [...gates].find(g => file.startsWith(g.dir + path.sep))
   if (gate?.dead) throw Error('Killed')
-  writeJson(file, value)
-  if (gate && gate.left > 0 && --gate.left === 0) { gate.die(path.basename(file)); throw Error('Killed') }
-}
+  await beforeSaved?.(file, value)
+  await saveJson(file, value)
+  onSaved?.(file)
+  if (gate && gate.left > 0 && file.includes(gate.at) && --gate.left === 0) { gate.die(path.basename(file)); throw Error('Killed') }
+})
 const { open, always } = require('../../own-session.cjs')
 const crewOf = require('./own-crew.cjs')
 const wait = ms => new Promise(go => setTimeout(go, ms))
@@ -50,20 +56,22 @@ async function session(name, picks = project, tools) {
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()
   crews.set(name, crew)
-  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() {}, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args)])), roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
+  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() {}, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, goes(async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args))])), roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
     s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
     // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
     async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...(action === 'answer' ? { request: me.page().items.find(i => i.id === more.id)?.ask?.request } : {}), ...more }, {}, true); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ', with ' + JSON.stringify(me.page().trouble) + ': ' + JSON.stringify(me.page()).slice(-1500)) },
-    idle: () => me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p),
+    // Ended, with all it had to write down and tell the Engine.
+    async idle() { await me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending)); await me.settled(); return me.page() },
+    async settled() { for (let still = 0, n = 0; still < 3 && n < 400; n++) { await wait(5); still = going ? 0 : still + 1 } },
     read: () => me.until('what was said', p => !p.reading && p),
     order: () => { const p = me.page(); return p.order.map(id => p.items.find(i => i.id === id)) },
     asks: () => me.until('a question', p => p.items.find(i => i.ask?.state === 'waiting')),
     last: () => me.page().items.findLast(i => i.kind === 'role')?.text,
     // Killed after this many more writes, with what Claude Code was doing.
-    dies: left => { gates.add(gate); gate.left = left; gate.die = file => { gate.dead = true; me.died = file; const pid = crew.log.findLast(x => /^role \d/.test(x)); try { if (pid) process.kill(-Number(pid.slice(5)), 'SIGKILL') } catch { /* gone */ } } },
+    dies: (left, at = '') => { gates.add(gate); gate.left = left; gate.at = at; gate.die = file => { gate.dead = true; me.died = file; const pid = crew.log.findLast(x => /^role \d/.test(x)); try { if (pid) process.kill(-Number(pid.slice(5)), 'SIGKILL') } catch { /* gone */ } } },
     async close() { await s.close(); gates.delete(gate); gate.left = 0; gate.dead = false },
   }
   return me
@@ -82,4 +90,14 @@ const killed = async me => {
 const part = (text, name) => new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</\\1>`).exec(text)?.[2]
 const inside = said => [part(said, 'before') ?? '', (part(said, 'owner') ?? said.split('[The owner now says:]\n').at(-1)).split('\n\n').at(-1)].flatMap(x => x.match(/M\d+x/g) ?? [])
 const lines = file => fs.readFileSync(path.join(home, file), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
-module.exports = { real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, lines, inside, get provider() { return provider } }
+// The messages in what Claude Code was handed: what went along, and the message itself. Not what it was told to leave.
+// Under each id it was handed exactly the messages the record names there, once each.
+function exact(me, say = () => '') {
+  const all = lines('handed'), messages = all.length ? saved(bookOf(me)).messages : {}, said = new Map(me.order().filter(i => i.kind === 'you').map(i => [i.id, /^M\d+x/.exec(i.text)?.[0]]))
+  for (const { uuid, text } of all) {
+    const named = Object.entries(messages).filter(([, e]) => Object.hasOwn(e.ids, uuid)).map(([id]) => said.get(id)).filter(Boolean)
+    assert.deepEqual(inside(text).toSorted(), named.toSorted(), `what was given isn’t what was recorded: ${text}\n${say()}`)
+  }
+}
+const hooks = { set onSaved(fn) { onSaved = fn }, set beforeSaved(fn) { beforeSaved = fn }, get beforeSaved() { return beforeSaved } }
+module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, lines, inside, exact, get provider() { return provider } }
