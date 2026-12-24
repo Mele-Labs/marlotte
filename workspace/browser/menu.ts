@@ -1,7 +1,7 @@
 import { icon, type Icon } from '../components/module-menu'
 
 // Every menu in the app: a right click's, a “More” button's, and the ones that open beside their items.
-type Look = { icon?: Icon; svg?: string; name: string; end?: string; keys?: string; off?: boolean; on?: boolean; risk?: boolean; wrap?: boolean; waits?: boolean; edits?: boolean }
+type Look = { icon?: Icon; svg?: string; name: string; end?: string; keys?: string; off?: boolean; on?: boolean; risk?: boolean; wrap?: boolean; waits?: boolean; edits?: boolean | 'kept' }
 // `stays` is for one that works over Search as well as over the window.
 export type Act = Look & { run(): void; stays?: boolean }
 export type More = Look & { more(): MenuItem[]; find?: string }
@@ -16,7 +16,7 @@ const plainly = { preventScroll: true, focusVisible: true } as FocusOptions
 // `head` names the thing the menu is for. `keys` says it was opened from the keyboard, so its first item is
 // chosen. `back` gives the focus back before an item does its work, for one that opens something of its own.
 // `done` runs once it has closed, whatever closed it. An item that `edits` changes the Page on screen, which
-// the preload lets out as his own edit.
+// the preload lets out as his own edit. One that is 'kept' only saves what he had already changed.
 export function openMenu(root: HTMLElement, label: string, items: MenuItem[], at: At, { head = '', keys = false, back = false, from, done }: { head?: string; keys?: boolean; back?: boolean; from?: HTMLElement; done?: () => void } = {}) {
   from ??= document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined
   const box = document.createElement('dialog'), levels: { el: HTMLElement; list: HTMLElement; opener?: HTMLButtonElement }[] = [], doors = new WeakMap<Element, (keys: boolean) => void>()
@@ -44,7 +44,7 @@ export function openMenu(root: HTMLElement, label: string, items: MenuItem[], at
     if (x.on !== undefined) b.setAttribute('aria-checked', String(x.on))
     if (x.keys) b.setAttribute('aria-keyshortcuts', x.keys)
     if (x.risk) b.dataset.risk = ''
-    if (x.edits) b.dataset.edits = ''
+    if (x.edits) b.dataset.edits = x.edits === true ? '' : x.edits
     if (x.wrap) { b.dataset.wrap = ''; b.title = x.name }
     b.innerHTML = x.svg ?? (x.icon ? icon(x.icon) : '')
     name.textContent = x.name

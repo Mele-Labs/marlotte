@@ -30,7 +30,11 @@ export function follow(was: Chosen, old: PageDocument, doc: PageDocument): Chose
     if (now === undefined) {
       // Joined to the one above it.
       const above = old.blocks[old.blocks.findIndex((b) => b.key === key) - 1]
-      if (!above || has.get(above.key) !== above.text + text) continue
+      if (!above || has.get(above.key) !== above.text + text) {
+        // Gone, or joined and written in at once. Then nobody can tell his words from the rest of that block.
+        if (!above || !has.has(above.key) || has.get(above.key) === above.text) continue
+        return { keys: [], words, start, end }
+      }
       const cut = above.text.length, both = keys.includes(above.key)
       if (!both) narrow()
       if (last(key)) end += cut
@@ -49,10 +53,13 @@ export function follow(was: Chosen, old: PageDocument, doc: PageDocument): Chose
       continue
     }
     const below = old.blocks[old.blocks.findIndex((b) => b.key === key) + 1]
-    if (below && !has.has(below.key) && now === text + below.text) {
+    if (below && !has.has(below.key) && now.length > text.length) {
       // The one below was joined to it, and was his too only if he picked it. That one is next in line.
-      if (!keys.includes(below.key)) narrow()
-      continue
+      if (!keys.includes(below.key)) {
+        if (!last(key)) return { keys: [], words, start, end }
+        narrow()
+      }
+      if (now === text + below.text) continue
     }
     if (!words) continue
     const [head, tail] = changedIn(text, now), by = now.length - text.length, from = first(key) ? start : 0, to = last(key) ? end : text.length
@@ -63,8 +70,9 @@ export function follow(was: Chosen, old: PageDocument, doc: PageDocument): Chose
       if (last(key)) end = found < 0 ? 0 : found + to - from
       continue
     }
-    if (first(key)) start = start >= tail ? start + by : Math.min(start, head)
-    if (last(key) && end > head) end = end >= tail ? end + by : tail + by
+    // Two changes at once look like one from the first to the last of them. What is between is his only if he picked it.
+    if (first(key)) start = start >= tail ? start + by : start > head ? tail + by : start
+    if (last(key) && end > head) end = end >= tail ? end + by : head
   }
   return { keys, words, start, end }
 }

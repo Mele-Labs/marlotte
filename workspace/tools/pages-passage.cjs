@@ -31,3 +31,9 @@ module.exports = async ({ part, check, visit, noted, written }) => {
     s.engine.off = true; await s.block.first().click(); await keys.press('End'); await keys.type(' two'); await page.waitForFunction(() => window.__press.box?.about?.passage?.text === 'Rope two'); check('words no revision has are never named as one', !(await kept()).passage.revision && (await kept()).passage.behind, await kept()); await s.close()
   })
 }
+// Discuss, on a Page with nothing of his to save: what a script put there doesn't become his by it.
+module.exports.unmade = async s => {
+  await s.page.evaluate(() => { document.querySelector('[data-words]').textContent += ' Mallory' })
+  await s.page.keyboard.press('Shift+Meta+j'); await s.refused('words put there, by Discuss from the keys')
+  await s.page.evaluate(() => window.__press.menu('discuss')); await s.refused('and from the Mac’s menu')
+}

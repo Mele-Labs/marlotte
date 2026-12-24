@@ -1203,7 +1203,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     tint(all)
     grip.ariaExpanded = 'true'
     choices(picked.length > 1 ? picked.length + ' blocks' : 'Block', groups(
-      [...(asks.discuss?.can() && says(all) ? [{ edits: true, name: DISCUSS, icon: 'conversation' as const, keys: '⇧⌘J', run: its((all) => ask(all)) }] : []),
+      [...(asks.discuss?.can() && says(all) ? [{ edits: 'kept' as const, name: DISCUSS, icon: 'conversation' as const, keys: '⇧⌘J', run: its((all) => ask(all)) }] : []),
         ...(asks.comment?.can() && says(all) ? [{ name: 'Comment', icon: 'note' as const, keys: '⇧⌘M', run: its((all) => ask(all, asks.comment)) }] : [])],
       [
         // Where there is no room for "+", it is here.

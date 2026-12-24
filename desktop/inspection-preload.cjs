@@ -329,17 +329,22 @@ if (process.argv.includes('--operator-view')) {
     window.addEventListener('keydown', event => {
       if (event.isTrusted && (event.metaKey || event.ctrlKey) && (event.key?.toLowerCase() === 'z' || (event.key === 'Enter' && event.target.closest?.(FIELDS)))) edit()
     }, true)
-    // Discuss saves the Page he asks about, and gives one without a title its first.
     // His acts on words: the keys that make them bold, italic, struck through or code, a press on
     // the bar over what he selected, and Return in its field for a link.
     window.addEventListener('keydown', event => {
       if (!event.isTrusted || event.isComposing) return
-      const styles = event.metaKey && !event.ctrlKey && !event.altKey && (event.shiftKey ? 'sxj' : 'bie').includes(event.key?.toLowerCase()) && event.target.closest?.('[data-page-text]')
+      const styles = event.metaKey && !event.ctrlKey && !event.altKey && (event.shiftKey ? 'sx' : 'bie').includes(event.key?.toLowerCase()) && event.target.closest?.('[data-page-text]')
       if (styles || (event.key === 'Enter' && event.target.closest?.('[data-page-editor] [data-format-bar] input'))) edit(event.target)
+    }, true)
+    // Discuss saves the Page he asks about, and gives one without a title its first. It is his act only where an edit
+    // of his is still to be saved: on any other Page it would make a script's change his.
+    const discuss = (editor = editorShown()) => { if (editor && (edited === editor || left.has(editor.dataset.pageEditor))) edit(undefined, editor) }
+    window.addEventListener('keydown', event => {
+      if (event.isTrusted && !event.isComposing && event.metaKey && !event.ctrlKey && !event.altKey && event.shiftKey && event.key?.toLowerCase() === 'j' && event.target.closest?.('[data-page-text]')) discuss()
     }, true)
     window.addEventListener('click', event => {
       const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href],[data-comment],[aria-haspopup])')
-      if (button) edit(button)
+      if (button) button.matches('[data-discuss]') ? discuss() : edit(button)
     }, true)
     // His acts on whole blocks: a choice from their menu, "+", the keys that move, nest or delete them, and a
     // handle let go somewhere else than it was taken. A press that only opens the menu is no edit.
@@ -348,7 +353,9 @@ if (process.argv.includes('--operator-view')) {
       const button = event.isTrusted && event.target.closest?.('[data-block-menu] button:enabled, button[data-block-add]:enabled, dialog[data-module-menu] button[data-edits]:enabled')
       if (!button) return
       // The app's menu stands over the Page, outside its editor.
-      if (button.closest('dialog')) edit(undefined, document.querySelectorAll('dialog[open]').length === 1 ? editorOnScreen() : undefined)
+      const over = button.closest('dialog') && document.querySelectorAll('dialog[open]').length === 1 ? editorOnScreen() : undefined
+      if (button.dataset.edits === 'kept') { if (over) discuss(over) }
+      else if (button.closest('dialog')) { if (over) edit(undefined, over) }
       else edit(button)
     }, true)
     window.addEventListener('pointerdown', event => {
@@ -365,7 +372,7 @@ if (process.argv.includes('--operator-view')) {
       const deletes = ['Backspace', 'Delete'].includes(event.key) && event.target.closest?.('[data-page-text][data-picked]')
       if (moves || nests || deletes || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
     }, true)
-    ipc.on('menu', (_, id) => { if (/^(undo|redo|discuss|turn:.*)$/.test(id)) edit() })
+    ipc.on('menu', (_, id) => { if (id === 'discuss') discuss(); else if (/^(undo|redo|turn:.*)$/.test(id)) edit() })
 
     async function send(draft, mine) {
       const editor = edited?.dataset.pageEditor === draft.id ? edited : undefined
