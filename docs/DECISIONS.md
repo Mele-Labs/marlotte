@@ -280,4 +280,12 @@ First mate's working rules from these, which the owner has not ruled on separate
 - A review asked for by a trigger can be one of the things a step or a pull request waits for.
 - Triggers and Ship rules share one way of saying "when these files change". A trigger starts a crew member; a rule runs a check.
 
+**Tasks buried in Pages can be gathered in one place.** "It would be sweet to be able to aggregate tasks that are buried in pages in voyages, missions and ships".
+
+First mate's working rules from this, which the owner has not ruled on separately:
+
+- A gathered task is the same task as the one in its Page, never a copy. Ticking it in either place ticks it in both, and it opens at its line.
+- It can be gathered for a Voyage, a Mission or a Ship.
+- The Engine finds the tasks. The app keeps no list of its own.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
