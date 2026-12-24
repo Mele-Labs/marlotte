@@ -10,6 +10,7 @@
 - The desktop app keeps no store of its own that is not listed in APP_WRITES. The Engine owns shared
   state, so a new file, database or browser store in the app fails until it moves to the Engine or its
   reason to stay on this Mac is written below.
+- No crate turns on marlotte-github's by-hand feature, or declares a way to.
 
 Reads `cargo metadata --locked --features marlotte-crew-bridge/node` unless --metadata names a saved copy.
 The saved graph must also include the desktop bridge feature.
@@ -33,9 +34,9 @@ import re
 import subprocess
 import sys
 
-ENGINE = {"marlotte-engine-api", "marlotte-engine", "marlotte-engine-client", "marlotte-engined"}
+ENGINE = {"marlotte-engine-api", "marlotte-engine", "marlotte-engine-client", "marlotte-engined", "marlotte-github"}
 APP = {"marlotte", "marlotte-app", "marlotte-approvals", "marlotte-crew-bridge"}
-ENGINE_ONLY = {"marlotte-engine", "marlotte-engined"}
+ENGINE_ONLY = {"marlotte-engine", "marlotte-engined", "marlotte-github"}
 CLI = {"marlotte-cli"}
 UNCHECKED = {"marlotte-delivery"}
 
@@ -46,8 +47,6 @@ APP_WRITES = {
     "desktop/pages-main.cjs": (5, "a Page draft the Engine has not accepted yet, whether his typing lets it out, and where that new Page goes once it is saved"),
     "desktop/report-store.cjs": (3, "a note or report the Engine has not confirmed yet"),
     "desktop/main.cjs": (1, "writes to stderr why the app closed, and keeps nothing"),
-    "desktop/tools-main.cjs": (1, "answers the nudge below; deleted once read"),
-    "desktop/tools-server.cjs": (1, "tells the open window to show a change the Engine already holds; deleted once answered"),
     "desktop/own-session.cjs": (2, "what this Mac goes back to: which Claude Code session, project, folder and mode, and which claim holds the role. Also a reply that the Engine has not confirmed yet; removed once it has"),
     "desktop/voyage-drafts.cjs": (2, "drafts: answers, reasons, notes, reports and messages the owner has not sent yet, and one they pressed Send on, with its pictures, until the Engine and Claude Code have it"),
     "desktop/private-files.cjs": (3, "the shared helper itself"),
@@ -81,6 +80,31 @@ problems = []
 bridge = members.get("marlotte-crew-bridge")
 if bridge and "node" not in nodes[bridge]["features"]:
     problems.append("marlotte-crew-bridge: inspect the graph with --features marlotte-crew-bridge/node")
+
+
+
+def by_hand(packages):
+    """Every way a crate could turn on marlotte-github's by-hand, on today or not. The resolved graph shows only what is
+    on, so this reads what each Cargo.toml declares: optional and dev dependencies, and features that are off."""
+    for package in packages:
+        crate = package["name"]
+        # What this crate calls marlotte-github, which a rename can change.
+        called = {d["rename"] or d["name"] for d in package["dependencies"] if d["name"] == "marlotte-github"}
+        for dep in package["dependencies"]:
+            if dep["name"] == "marlotte-github" and "by-hand" in dep["features"]:
+                yield f"{crate}: its dependency on marlotte-github"
+        for feature, turns_on in package["features"].items():
+            if crate == "marlotte-github" and "by-hand" in turns_on or any(
+                f"{name}{mark}/by-hand" in turns_on for name in called for mark in ("", "?")
+            ):
+                yield f"{crate}: its feature {feature}"
+
+
+for where in by_hand(meta["packages"]):
+    problems.append(f"{where} turns on by-hand, which lets a caller name any repository; only examples/read.rs may use it")
+github = members.get("marlotte-github")
+if github and "by-hand" in nodes[github]["features"]:
+    problems.append("marlotte-github: by-hand is on, which lets a caller name any repository; only examples/read.rs may use it")
 
 for need in ENGINE | APP | CLI:
     if need not in members:

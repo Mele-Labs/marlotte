@@ -19,9 +19,12 @@ let provider
 const ready = (async () => {
   if (real) provider = await require('./fakes/provider.cjs').start()
   fs.writeFileSync(program, real
-    ? `#!/bin/sh\nexport ANTHROPIC_BASE_URL=${provider.url} ANTHROPIC_API_KEY=test-only CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexec "${fs.realpathSync(path.join(os.userInfo().homedir, '.local/bin/claude'))}" "$@"\n`
+    ? `#!/bin/sh\nexport ANTHROPIC_BASE_URL=${provider.url} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1\nexec "${fs.realpathSync(path.join(os.userInfo().homedir, '.local/bin/claude'))}" "$@"\n`
     : `#!/bin/sh\nexec "${process.execPath}" "${path.join(__dirname, 'fakes/own-claude.cjs')}" "$@"\n`, { mode: 0o700 })
 })()
+const login = path.join(home, '.claude/.credentials.json')
+const signIn = () => fs.writeFileSync(login, JSON.stringify({ claudeAiOauth: { accessToken: 'test-only', refreshToken: 'test-only', expiresAt: Date.now() + 36e5, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }))
+signIn()
 process.env.HOME = home
 process.env.SHELL = '/bin/sh'
 const { open, always } = require('../own-session.cjs')
@@ -177,7 +180,7 @@ test('the conversation and its memory outlive the app, and a session Claude Code
   assert.equal(back.page().folder, folder)
   await back.s.close()
   fs.rmSync(path.join(home, '.claude'), { recursive: true })
-  fs.mkdirSync(path.join(home, '.claude'))
+  fs.mkdirSync(path.join(home, '.claude')); signIn()
   const anew = await session('restart')
   assert.deepEqual(await anew.say('what have I said'), { ok: true })
   await anew.idle()
@@ -762,6 +765,25 @@ test('words Claude Code never had say so, and go with the next message', { timeo
   assert.ok(!back.page().items.some(i => i.unsent))
 })
 
+test('a message it never had still says what it was about, beside the one it goes with', { timeout: 60_000 }, async () => {
+  const me = await session('unread-about')
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  me.crew.deaf = true
+  await me.say('Use the blue one', { about: { kind: 'Voyage', id: 'harbor', name: 'Harbor charts' } })
+  me.crew.deaf = false
+  await me.s.close()
+  const back = await session('unread-about')
+  await back.act('open')
+  assert.equal(back.page().items.find(i => i.text === 'Use the blue one').unsent, true)
+  await back.say('What next?', { about: { kind: 'Voyage', id: 'tides', name: 'Tide alerts' } })
+  await back.idle()
+  if (real) return
+  const had = back.last(), order = ['the owner has the Voyage "Harbor charts" open, id "harbor"', 'Use the blue one', '[The owner now says:]', 'the owner has the Voyage "Tide alerts" open, id "tides"', 'What next?'].map(x => had.indexOf(x))
+  assert.ok(order.every((n, i) => n > (order[i - 1] ?? -1)), had)
+})
+
 test('the role is asked for at a press, once, and nothing of Claude Code runs without it', { timeout: 60_000 }, async () => {
   const ran = path.join(base, 'ran'), good = fs.readFileSync(program)
   fs.writeFileSync(program, good.toString().replace('#!/bin/sh\n', `#!/bin/sh\ntouch "${ran}"\n`))
@@ -895,22 +917,293 @@ test('a Page it saves is told to the window, and one it couldn’t save is not',
 })
 
 test('Marlotte’s tools load beside the owner’s own servers, and without them the conversation goes on', { timeout: 60_000 }, async () => {
-  const entry = require('../tools-main.cjs').config({ cli: '/usr/bin/false', home: base, crew: { hostDir: base } }, path.join(base, 'binding'))
+  const entry = require('../tools-main.cjs').session({ cli: '/usr/bin/false', home: base }, path.join(base, 'binding'))
   const mine = path.join(home, '.claude.json'), was = real && fs.existsSync(mine) ? fs.readFileSync(mine) : undefined
-  if (real) fs.writeFileSync(mine, JSON.stringify({ ...(was ? JSON.parse(was) : {}), mcpServers: { his: entry.mcpServers.marlotte } }))
+  if (real) fs.writeFileSync(mine, JSON.stringify({ ...(was ? JSON.parse(was) : {}), mcpServers: { his: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, 'fakes/page-tools.cjs')] } } }))
   const claims = [], me = await session('tools-load', project, claim => { claims.push(claim); return entry })
   await me.act('project')
   await me.say('Hello')
   await me.idle()
   assert.deepEqual(claims, ['cl_1'])
   assert.ok(!me.page().items.some(i => i.event === 'no-tools'))
-  if (real) for (const words of ['mcp__marlotte__quiz_ask', 'mcp__his__quiz_ask']) assert.ok(provider.seen.some(x => x.includes(words)), words)
+  if (real) for (const words of ['mcp__marlotte__quiz_ask', 'mcp__his__page_save']) assert.ok(provider.seen.some(x => x.includes(words)), words)
   if (was) fs.writeFileSync(mine, was); else if (real) fs.rmSync(mine)
   const bad = await session('tools-fail', project, () => ({ mcpServers: { marlotte: { type: 'stdio', command: '/usr/bin/false', args: [] } } }))
   await bad.act('project')
   for (let n = 0; n < 2; n++) { await bad.say('Hello'); await bad.idle() }
   assert.equal(bad.last(), 'You said **Hello**')
   assert.equal(bad.page().items.filter(i => i.event === 'no-tools').length, 1) // said once
+})
+
+test('each session’s tools answer as its own role, wait for the same answer from him, and end with it', { timeout: 60_000 }, async () => {
+  // An Engine that says who asked, and takes its time.
+  const cli = path.join(base, 'engine-cli')
+  fs.writeFileSync(cli, `#!${process.execPath}
+const a = process.argv, who = require('node:path').basename(a[a.indexOf('--binding') + 1])
+if (Object.keys(process.env).some(k => !['MARLOTTE_FLEET_HOME', 'PATH', '__CF_USER_TEXT_ENCODING'].includes(k))) process.exit(9)
+setTimeout(() => console.log(JSON.stringify({ ok: true, receipt: { op: a[a.indexOf('call') + 1], caller: { kind: 'agent', id: who + '@marlotte', binding: who } }, result: { voyages: [{ voyage: 'v', title: 'Asked by ' + who, scope: 'ship' }] } })), 600)
+`, { mode: 0o700 })
+  const made = {}, of = role => async () => {
+    const me = await session('tools-of-' + role, project, claim => { const t = require('../tools-main.cjs').session({ cli, home: base }, path.join(base, role)); return made[role] = t })
+    await me.act('project')
+    await me.say('look at the Voyages')
+    const p = await me.until('the tool', p => p.items.some(i => i.kind === 'tool') && (p.state === 'waiting' || p.state === 'idle') && p)
+    if (real) { assert.equal(p.state, 'waiting'); await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' }) }
+    await me.idle()
+    return me
+  }
+  // Nothing waits for a tool but the session that asked.
+  let late = 0, was = performance.now()
+  const watch = setInterval(() => { late = Math.max(late, performance.now() - was - 10); was = performance.now() }, 10)
+  const both = await Promise.all(['first', 'second'].map(role => of(role)()))
+  clearInterval(watch)
+  for (const [n, me] of both.entries()) assert.match(me.page().items.findLast(i => i.kind === 'tool').output, new RegExp('Asked by ' + ['first', 'second'][n]))
+  assert.ok(late < 400, `held up for ${late} ms`)
+  assert.ok(!both.some(me => me.page().items.some(i => i.event === 'no-tools')))
+  // It has ended, and its tools with it.
+  await both[0].s.close()
+  const ask = { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'voyages', arguments: {} } }
+  const [gone, there] = await Promise.all([made.first.answer(ask), made.second.answer(ask)])
+  assert.match(gone.error.message, /stopped/); assert.match(there.result.content[0].text, /Asked by second/)
+  // A change already begun is finished, and none is taken after it.
+  const change = made.second.answer({ ...ask, params: { name: 'page_make', arguments: { title: 'x', paragraphs: [] } } }), end = made.second.close()
+  assert.match((await made.second.answer(ask)).error.message, /stopped/)
+  await Promise.all([change, end])
+})
+
+// An Engine that takes `slow` ms over each call, and writes down what it kept. `hold(n)` keeps the nth change and
+// those after it from being written until `go()`, or for good with `lose()`. `begun()` says how many have come.
+function slowEngine(name, slow) {
+  const cli = path.join(base, name), log = cli + '.log'
+  const held = cli + '.held', came = cli + '.came'
+  fs.writeFileSync(log, ''); fs.writeFileSync(came, '')
+  fs.writeFileSync(cli, `#!${process.execPath}
+const a = process.argv, op = a[a.indexOf('call') + 1], input = JSON.parse(a[a.indexOf('--input') + 1])
+setTimeout(() => {
+  const fs = require('node:fs'), log = ${JSON.stringify(log)}, read = () => fs.readFileSync(log, 'utf8').split('\\n').filter(Boolean).map((x, n) => ({ id: 'en_' + (n + 1), ...JSON.parse(x) }))
+  if (op === 'voyage.record') {
+    fs.appendFileSync(${JSON.stringify(came)}, 'x')
+    const n = fs.statSync(${JSON.stringify(came)}).size, at = () => { try { return fs.readFileSync(${JSON.stringify(held)}, 'utf8') } catch { return '' } }
+    for (let to; (to = at()) && (to === 'lose' || n >= +to);) { if (to === 'lose') process.exit(1); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10) }
+    fs.appendFileSync(log, JSON.stringify(input) + '\\n')
+  }
+  console.log(JSON.stringify({ ok: true, receipt: { op, caller: { kind: 'agent', id: 'first-mate@marlotte', binding: 'b' } }, result: op === 'catalogue.list' ? { operations: [] } : op === 'voyage.list' ? { voyages: [] } : op === 'voyage.entries' ? { entries: read() } : { id: read().at(-1)?.id } }))
+}, op === 'catalogue.list' ? 0 : ${slow})
+`, { mode: 0o700 })
+  // Written beside it and moved there, so it is never read half written.
+  const set = to => { fs.writeFileSync(held + '.new', to); fs.renameSync(held + '.new', held) }
+  return { cli, hold: n => set(String(n)), go: () => fs.rmSync(held), lose: () => set('lose'), begun: () => fs.statSync(came).size, kept: () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(x => JSON.parse(x).kind) }
+}
+const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known' }] }
+const asking = (name, args) => ({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })
+
+test('a change whose tools stopped is never said to have failed, and a read can be tried again', { timeout: 30_000 }, async () => {
+  const { session: tools } = require('../tools-main.cjs'), e = slowEngine('engine-stops', 700)
+  for (const [name, args, words] of [['voyage_create', CREATE, /may be done.*Look at what’s there before/], ['voyages', {}, /Try again/]]) {
+    const t = tools({ cli: e.cli, home: base }, path.join(base, 'b'), { limit: 100 }), said = t.answer(asking(name, args))
+    await wait(300)
+    await t.close()
+    if (name === 'voyages') { const x = await said; if (x.error) assert.match(x.error.message, words); continue }
+    const { error } = await said
+    assert.match(error.message, words); assert.doesNotMatch(error.message, /Try again/)
+    // Nothing was sent, so there is nothing to look for.
+    assert.match((await t.answer(asking(name, args))).error.message, /Nothing was done/)
+  }
+})
+
+test('what is too deep to read is refused with an answer', { timeout: 60_000 }, async () => {
+  const t = require('../tools-main.cjs').session({ cli: '/usr/bin/false', home: base }, path.join(base, 'b'))
+  const deep = JSON.parse('['.repeat(20_000) + ']'.repeat(20_000))
+  assert.match((await t.answer(asking('voyages', { deep }))).error.message, /Nothing was read or changed/)
+  assert.equal((await t.answer({ jsonrpc: '2.0', id: 1, method: 'ping' })).id, 1)
+  await t.close()
+  if (real) return
+  const me = await session('deep', project, () => require('../tools-main.cjs').session({ cli: '/usr/bin/false', home: base }, path.join(base, 'b')))
+  await me.act('project')
+  await me.say('ask something too deep')
+  await me.idle()
+  assert.deepEqual(JSON.parse(me.last()), ['mcp', 'error'])
+})
+
+test('closing finishes a change already begun, and what became of it is told', { timeout: 60_000, skip: real && 'needs a call the stand-in makes' }, async () => {
+  // `whole` is closed while its first change is being written, and may finish. `half` has written one and is cut short
+  // in the second. The Engine is held at that point, so nothing here depends on how fast this Mac is.
+  for (const [name, limit, at, kept, said, events] of [['whole', undefined, 1, ['voyage', 'plan', 'decision'], /It was finished/, []], ['half', 200, 2, ['voyage'], /only partly done/, [['unfinished', 'Reminders']]]]) {
+    const e = slowEngine('engine-' + name, 0)
+    let told
+    const ending = new Promise(go => { told = go }), tools = () => { const t = require('../tools-main.cjs').session({ cli: e.cli, home: base }, path.join(base, 'b'), { limit }); return { ...t, close: () => { const out = t.close(); told(); return out } } }
+    const me = await session('closing-' + name, project, tools)
+    await me.act('project')
+    e.hold(at)
+    await me.say('use voyage_create ' + JSON.stringify(CREATE))
+    await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
+    await me.until('the change to begin', () => e.begun() === at)
+    const closing = me.s.close().then(() => e.kept())
+    if (name === 'whole') {
+      // It is told to end, and waits for the change.
+      await ending
+      assert.equal(await Promise.race([closing, wait(500).then(() => 'waiting')]), 'waiting')
+      e.go()
+    }
+    // What was kept by the time it had closed.
+    assert.deepEqual(await closing, kept)
+    if (name === 'half') e.lose()
+    const back = await session('closing-' + name, project, tools)
+    await back.act('open'); await back.read()
+    const shown = () => back.order().filter(i => i.event).map(i => [i.event, i.text])
+    assert.deepEqual(shown(), events)
+    await back.say('Hello')
+    await back.idle()
+    assert.match(back.last(), said); assert.match(back.last(), /voyage_create.*Reminders/s)
+    await back.say('Hello')
+    await back.idle()
+    assert.equal(back.last(), 'You said **Hello**') // told once
+  }
+})
+
+test('a sign-in that fails is said once, by Marlotte, and the message goes again when it works', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const me = await session('signed-out')
+  await me.act('project')
+  const out = path.join(home, 'signed-out')
+  fs.writeFileSync(out, '')
+  try {
+    await me.say('Hello')
+    await me.idle()
+    const of = kind => me.order().filter(i => i.kind === kind)
+    assert.deepEqual(of('role'), [])
+    assert.deepEqual(of('event').map(i => [i.event, i.text]), [['signed-out', 'your claude.ai login expired']])
+    assert.ok(!me.crew.messages.some(m => /authenticate/.test(m.body)))
+    assert.deepEqual(me.s.seat('first-mate').thread.at(-1).text, 'Claude Code couldn’t sign in')
+    const [mine] = of('you')
+    assert.ok(mine.refused && mine.given === undefined)
+    // Opened again before he has signed in, it says the same and the message goes with his next.
+    const back = await session('signed-out-again')
+    await back.act('project'); await back.say('Hello'); await back.idle(); await back.s.close()
+    const later = await session('signed-out-again')
+    await later.read()
+    assert.deepEqual(later.order().map(i => [i.kind, i.event ?? i.text, !!i.unsent]), [['you', 'Hello', true], ['event', 'signed-out', false]])
+    fs.rmSync(out)
+    assert.deepEqual(await me.act('again', { id: mine.id }), { ok: true })
+    await me.idle()
+    assert.equal(me.last(), 'You said **Hello**')
+    assert.deepEqual(of('you').map(i => [i.text, !!i.refused, !!i.unsent]), [['Hello', false, false]])
+    assert.notEqual(me.s.seat('first-mate').thread.at(-1).kind, 'event')
+    assert.deepEqual(me.crew.messages.map(m => m.body), ['Hello', 'You said **Hello**'])
+    await later.say('And this')
+    await later.idle()
+    assert.match(later.last(), /earlier[\s\S]*Hello[\s\S]*And this/)
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
+test('what a sign-in failed with is not shown when it is only a code', { timeout: 60_000, skip: real && 'the real one needs a login that fails' }, async () => {
+  const me = await session('signed-out-code'), out = path.join(home, 'signed-out')
+  await me.act('project')
+  try {
+    for (const [n, said] of ['Failed to authenticate. API Error: 401 {"type":"error","error":{"type":"authentication_error"}}', 'API Error: 401 {"type":"error"}', 'Please run /login · API Error: 401'].entries()) {
+      fs.writeFileSync(out, said)
+      await me.say('Hello ' + n)
+      await me.idle()
+      assert.equal(me.order().at(-1).event, 'signed-out')
+      assert.equal(me.order().at(-1).text, undefined)
+    }
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
+test('the page says only what will help with a sign-in, a subscription or a change left half made', () => {
+  const out = fs.mkdtempSync(path.join(home, 'page-'))
+  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/own-session.ts'], { cwd: path.join(__dirname, '../..'), stdio: 'inherit' })
+  const c = require(path.join(out, 'components/own-session.js'))
+  const plain = html => html.replace(/<[^>]+>/g, '')
+  const page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
+  const line = (all, n) => plain(c.ownItemHTML(all[n], page, false, [], () => false, all))
+  const you = more => ({ id: 'y', kind: 'you', text: 'Hello', ...more }), out1 = more => ({ id: 'e', kind: 'event', event: 'signed-out', text: 'your login expired', ...more })
+  const start = 'Claude Code couldn’t sign in: your login expired.', run = ' Run claude auth login in Terminal, then '
+  assert.equal(line([you({ unsent: true, refused: true }), out1()], 1), start + run + 'send this again.')
+  assert.equal(line([you({ unsent: true }), out1()], 1), start + run + 'send your next message.') // opened again, with no button
+  assert.equal(line([you(), out1()], 1), start) // it has gone since
+  assert.equal(line([you({ unsent: true, refused: true }), out1(), out1({ id: 'f' })], 1), start) // the last one says it
+  assert.equal(line([you(), out1({ begun: true })], 1), start + run + 'tell First mate to carry on.')
+  assert.equal(line([you(), out1({ begun: true }), you({ id: 'z' })], 1), start)
+
+  const notice = said => plain(c.ownNoticeHTML({ ...page, trouble: { why: 'no-plan', said } }))
+  for (const [said, name] of [['/login managed key', 'your Claude Console sign-in'], ['bedrock', 'bedrock']])
+    assert.ok(notice(said).includes(`It would use ${name}, which can be billed separately, so First mate isn’t running. Run claude auth login in Terminal and choose your subscription, then try again.`), notice(said))
+
+  const half = text => plain(c.ownItemHTML({ id: 'u', kind: 'event', event: 'unfinished', text }, page, false))
+  assert.equal(half('Reminders'), 'A change to “Reminders” may be half made. Your next message tells First mate to look before doing it again.')
+  assert.equal(half(undefined), 'A change may be half made. Your next message tells First mate to look before doing it again.')
+})
+
+const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID',
+  ...['BEDROCK', 'VERTEX', 'FOUNDRY', 'MANTLE', 'ANTHROPIC_AWS', 'ANTHROPIC_GOOGLE_CLOUD', 'GATEWAY'].map(name => 'CLAUDE_CODE_USE_' + name)]
+const HANDED = ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR']
+test('only his subscription is used: a key in his shell is left out by name, and nothing is sent without a subscription', { timeout: 60_000 }, async () => {
+  const me = await session('plan')
+  const shell = real ? ['ANTHROPIC_API_KEY'] : [...PAID, ...HANDED]
+  for (const name of shell) process.env[name] = 'THE-KEY-ITSELF'
+  try {
+    await me.act('project')
+    await me.say(real ? 'Hello' : 'show your environment')
+    await me.idle()
+    const [told, ...more] = me.order().filter(i => i.event)
+    assert.deepEqual([told.event, told.text.split(/, | and /).sort(), more], ['ignored', shell.toSorted(), []])
+    assert.doesNotMatch(JSON.stringify(me.page()), /THE-KEY-ITSELF/)
+    if (!real) {
+      const given = JSON.parse(me.last())
+      for (const name of shell) assert.equal(given[name], undefined, name)
+      assert.ok(given.ANTHROPIC_CONFIG_DIR && !fs.existsSync(given.ANTHROPIC_CONFIG_DIR))
+      // A project's settings can name one too, even while it runs. These come before those.
+      await me.say('show your settings')
+      await me.idle()
+      const { apiKeyHelper, env } = JSON.parse(me.last())
+      assert.equal(apiKeyHelper, '')
+      assert.deepEqual(env, { ...Object.fromEntries(PAID.map(name => [name, ''])), ANTHROPIC_CONFIG_DIR: given.ANTHROPIC_CONFIG_DIR })
+      // A turn that says it began on a key is stopped.
+      const key = path.join(home, 'own-key')
+      fs.writeFileSync(key, 'apiKeyHelper')
+      try {
+        await me.say('Hello')
+        const p = await me.until('it to stop', p => p.trouble && p.state === 'off' && p)
+        assert.deepEqual([p.trouble.why, p.trouble.said], ['no-plan', 'apiKeyHelper'])
+        assert.ok(!me.order().some(i => i.event === 'cut')) // the owner didn’t stop it
+      } finally { fs.rmSync(key) }
+      await me.act('retry')
+      await me.say('And this')
+      await me.idle()
+      assert.match(me.last(), /And this/)
+    }
+  } finally { for (const name of shell) delete process.env[name] }
+  // Signed out, or on something else: it stops before the message is given to anyone.
+  const other = await session('no-plan'), n = provider?.seen.length
+  const without = real ? [[() => fs.rmSync(login), 'signed-out']] : [
+    [() => { fs.writeFileSync(path.join(home, 'own-account'), '{"tokenSource":"none","apiProvider":"firstParty"}') }, 'signed-out'],
+    [() => { fs.writeFileSync(path.join(home, 'own-account'), '{"tokenSource":"none","apiKeySource":"apiKeyHelper"}') }, 'no-plan', 'apiKeyHelper'],
+    [() => { fs.writeFileSync(path.join(home, 'own-account'), '{"apiProvider":"bedrock"}') }, 'no-plan', 'bedrock']]
+  try {
+    for (const [make, why, said] of without) {
+      make()
+      await other.act('project')
+      await other.say('Hello')
+      const p = await other.until('it to stop', p => p.trouble && p.state === 'off' && p)
+      assert.deepEqual([p.trouble.why, p.trouble.said], [why, said])
+      assert.ok(other.stuck().every(([, how]) => how === 'not-sent') && other.stuck().length)
+    }
+    assert.equal(provider?.seen.length, n)
+    assert.deepEqual(other.crew.messages, [])
+  } finally { fs.rmSync(path.join(home, 'own-account'), { force: true }); signIn() }
+  await other.act('again', { id: other.order().find(i => i.stuck).id })
+  await other.idle()
+  assert.equal(other.last(), 'You said **Hello**')
+})
+
+test('the permission mode is said only once it is known', { timeout: 60_000 }, async () => {
+  const me = await session('mode-known')
+  assert.equal(me.page().mode, undefined)
+  await me.act('project'); await me.act('open')
+  assert.equal(me.page().mode, 'default')
+  const next = await session('mode-picked')
+  await next.act('mode', { value: 'plan' })
+  assert.equal(next.page().mode, 'plan')
 })
 
 test('@ offers the project’s files', { timeout: 60_000 }, async () => {
@@ -997,10 +1290,8 @@ test('a finished quiz reaches First mate once, and a restart asks the conversati
   w.me.crew.offline = false
   await w.until('sent')
   assert.deepEqual([await w.send(), w.mine()], [false, 1])
-  // A change is a new answer, and goes when he sends it.
+  // A change is a new answer, and goes by itself too.
   await w.answer(0, 1)
-  assert.equal(w.told(), 'changed')
-  assert.equal(await w.send(), true)
   await w.until('sent')
   assert.equal(w.me.crew.messages.filter(m => /^I changed an answer/.test(m.body)).length, 1)
 })
@@ -1059,7 +1350,6 @@ test('with the drafts file lost, damaged or written over, the Engine still says 
   for (const i of [0, 1, 2]) await w.answer(i, 0)
   await w.until('sent')
   await w.answer(0, 1)
-  assert.equal(await w.send(), true)
   await w.until('sent')
   const all = () => w.me.crew.messages.filter(m => m.from === 'owner').length, was = all(), file = boxFile(w.me)
   assert.deepEqual(w.me.order().filter(i => i.kind === 'you').map(i => [/Carries/.test(i.text), i.keys]), [[false, undefined], [false, undefined]], 'the keys are not shown')
@@ -1209,18 +1499,4 @@ test('a page can’t say which answers its message carries', { timeout: 60_000 }
   const w = await quizzed('quiz-page')
   await w.me.say('Hello', { keys: ['ve_1:ve_4'] })
   assert.equal(w.key(), undefined)
-})
-
-test('a pipe left where Marlotte’s tools ask is passed over, and the next request is answered', { timeout: 10_000 }, async () => {
-  const hostDir = path.join(base, 'tools-pipe'), folder = path.join(hostDir, 'tools'), id = n => `0000000${n}-0000-4000-8000-000000000000`
-  fs.mkdirSync(hostDir, { mode: 0o700 })
-  let looks = 0
-  const stop = require('../tools-main.cjs').serve({ crew: { hostDir } }, { refresh: async () => { looks++ } })
-  try {
-    execFileSync('/usr/bin/mkfifo', [path.join(folder, id(1) + '.ask')])
-    fs.symlinkSync('/dev/zero', path.join(folder, id(2) + '.ask'))
-    fs.writeFileSync(path.join(folder, id(3) + '.ask'), '{"op":"changed"}')
-    for (let i = 0; i < 100 && !fs.existsSync(path.join(folder, id(3) + '.said')); i++) await wait(25)
-    assert.deepEqual([JSON.parse(fs.readFileSync(path.join(folder, id(3) + '.said'), 'utf8')).ok, looks], [true, 1])
-  } finally { stop() }
 })

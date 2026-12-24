@@ -146,6 +146,23 @@ These are product direction. They do not change a contract, or approve installin
 - An open question has one place. While a quiz holds it, it is counted and answered under Quiz, and the Sitting leaves it out. First mate's reading of the owner's pictures of the trial.
 - What First mate was told of the owner's answers is known from the press that carried them. The press keeps a key for each answer in the Mac's drafts, beside the message still to go, and the answers themselves stay in the Engine.
 - When crew find something that changes an approved plan, pause the affected steps and ask. Unrelated steps continue.
+  - First mate’s choice in building it: a changed or late quiz answer goes to First mate by itself. It names the old and new answers and, after an approved plan, asks First mate to hold only the steps it changes. A step on hold must say why. The Engine’s plan has no field for that, so the reason is kept in the plan entry’s references, with no format change.
+- The owner approves each plan before First mate starts it, and can say in their own words what to change. First mate's choices in building it:
+  - One question for each plan, asked in the plan itself and in Home's one row for that Voyage. A newer plan takes over the waiting question. A step moving on asks nothing. Any change to the plan asks again, a word put right too.
+  - The answer is about exactly the revision on show. If the plan changes while it is being read, what changed is shown before it can be approved.
+  - No step starts unless its exact words, and what must be true when it is done, are in the plan the owner approved by their own press. It is checked at the one place a plan is recorded (`desktop/plan-approval.cjs`), for every crew member. Nobody can say it for the owner: First mate can't record that they said to go ahead, and a started step whose words change goes back to waiting. A plan anyone rewrites is shown with both wordings, whether or not it was asked about.
+  - Work too small for a plan has no plan, so it has no step to start or approve. No setting or flag lets a plan's step start for that reason.
+  - This binds Marlotte's own tools. The Engine doesn't check it, so a crew member that records through the Engine's command line could still mark a step started. The plan then says that it started without approval.
+  - The owner's last press always wins. After Ask for changes they can still approve that plan as it is. What First mate hears last is what they decided last: an older message that never went is not sent after it, and any change they asked for in it goes under the newer word.
+  - A step that only moves on changes nothing the owner is approving, so it neither asks again nor undoes an answer on its way.
+  - Every step says what the owner will have when it is done. Marlotte's tools refuse a new or changed step that doesn't.
+  - Beside Approve, the plan says which step starts, who does it and which quiz questions are still open. Once First mate has the approval, it is one line under Decided.
+  - The finished quiz says that a plan is being written only while First mate's own conversation shows it writing the plan or its Page. While its turn is about the answers, it says that they are being read. Once there is a plan, it links to it.
+  - A step recorded again without its id keeps the id of the one step with the same words. If the words changed too and a step would be dropped, First mate has to say which step it means. The approval rule still compares exact words.
+  - A finished step that is started again says "Started again", whatever became of its earlier result, until it has a new one. Until then nothing asks for a review of the earlier result.
+  - Dropping a step ends its approval. If it comes back, even word for word, it shows as new and needs the owner's press again. The id of a dropped step is never given to a different one.
+  - The approval is a decision that names the plan's entry, in the references the format already has, so there is no format change.
+- An answer that never reached the journal comes along to the next build, shown as not sent, and goes only when the owner sends it. An answer this app has no proof was pressed here is never called someone else's: it stays recorded, asks for nothing, and can be sent. Accepting work and sending it back are not carried yet. That is left to the result screen.
 
 **First use of the trial app.** The owner called it "severely dissapointing". What he asked for:
 
@@ -248,5 +265,146 @@ First mate's working rules from this, which the owner has not ruled on separatel
 - Each block is live and shows the thing itself: a First mate block is the same conversation, and a Page block changes when the Page does.
 - What waits on the owner stays visible: "Needs you" can be moved and not removed.
 - This is the first use of the whole blocks he described above, in place of the quiz trial. It comes in the copy after the next one, so the next one isn't held up.
+
+**Pages hold databases with live fields.** "The pages should be able to have databases like Notion except with more rich data. Like a database of PRs with real time fields, or a database of requirements with real time status and progress, or anything".
+
+**What an agent fills in carries its recipe.** "if an agent fills in a page with data, just like our below deck idea, the blocks in that page should also get a recipe for how to rebuild it so future agents don't have to guess."
+
+**A command in a conversation has a play button.** "conversations need to have simple things like when an agent presents a command for me To run I should get a play button to run it".
+
+**A Voyage can adapt while it is under way.** "Sometimes during a voyage, later in the voyage things come up and you need to adapt": "sub plans for follow up work", "production support (rescue voyages)", "monitoring and feature flag enablement". "We need to be able to support rich features like this".
+
+First mate's working rules from these, which the owner has not ruled on separately:
+
+- The Engine keeps databases and recipes. Databases are general, and pull requests and requirements are the first two uses, not special cases in the code.
+- A live field shows its real source and when it was last read. When the source can't be reached it shows the last value and its age, never a guess.
+- A requirement's status comes from its checks and evidence where it has them. Nobody types "done" over a failing check.
+- A recipe names its sources and the steps that made the block, and holds no secret. Rebuilding never replaces words the owner wrote without showing him both.
+- The play button runs exactly the command shown, on the owner's press, with no second question. Its output stays with the command, and First mate can read it.
+- Follow-up work gets its own plan, linked to the step it came from. The approved plan stays as he approved it.
+- The play button goes into the next copy if it is ready, and doesn't hold it up. The others come after it. Databases and recipes need a storage change, so a separate upgrade with its own approval for his data.
+
+**No browser-style toggles.** On the triangle beside "Inspect evidence", which is the browser's own: "I hate this toggle style. We can do better". First mate's reading: no fold anywhere in the app shows the browser's triangle, every fold uses one Marlotte control, and evidence for a result he's asked to accept is shown on the screen, not folded away.
+
+**Small animations show what is happening.** The owner asked for "beautiful ambient animations for the app that fit it's customizable worlds", and then said what they meant: "loading and working animations and little animations that voyages are in progress when you're looking at lists, or that things are in flight, or if a lookout is reviewing things, animations for the characters and crews." This adds to [Crew art](#crew-art). Moving scenery is not what was asked for.
+
+**Pull requests have their own view.** After using the databases prototype: "The databases look amazing. I am impressed." Then: "Marlotte needs its own view for PRs. we had prototyped this a while ago but it needs more work. I think a database of PRs, the PR should open to that view." The plan has to show pull requests "that have conditions for merging [...] like deployments of other PRs and other checks".
+
+**Crew review by themselves when set conditions are met.** "just like our rules that we discussed earlier, certain crew members should be triggered to review things when certain conditions are met in a plan": "Step complete with certain files changed", "PR opened with certain files changed". "Classic had a concept similar to this but we definitely need it."
+
+**A Ship has a role setup page.** "I would love to see the role setup page on a ship. I imagine this is like the character creator, mixed with the brief for what that role should do, along with certain things that trigger the role to review something."
+
+First mate's working rules from these, which the owner has not ruled on separately:
+
+- What a pull request waits for is shown by name, with its real state and source: a check, a review, another pull request merged, another pull request deployed somewhere, or the owner. An unknown state says unknown.
+- The Engine notices that a trigger's conditions are met and records the request for a review. It doesn't depend on First mate remembering. If the crew member can't start, the plan shows the review as waiting.
+- A review asked for by a trigger can be one of the things a step or a pull request waits for.
+- Triggers and Ship rules share one way of saying "when these files change". A trigger starts a crew member; a rule runs a check.
+
+**Tasks buried in Pages can be gathered in one place.** "It would be sweet to be able to aggregate tasks that are buried in pages in voyages, missions and ships".
+
+First mate's working rules from this, which the owner has not ruled on separately:
+
+- A gathered task is the same task as the one in its Page, never a copy. Ticking it in either place ticks it in both, and it opens at its line.
+- It can be gathered for a Voyage, a Mission or a Ship.
+- The Engine finds the tasks. The app keeps no list of its own.
+
+**Marlotte may read pull requests with the Mac's GitHub sign-in.** Asked "Do you approve Marlotte using your Mac's existing GitHub sign-in to read pull requests, their checks and deployments, and nothing else?", the owner answered "Yes".
+
+This covers reading pull requests, their checks and their deployments. Merging, commenting, reviewing, changing anything on GitHub, reading anything else there, and copying or storing the sign-in each need their own approval.
+
+**A Page can show a snippet of a file from the Ship.** "in a page I should be able to add a snippet of a file from the ship. I should be able to configure that snippet": "Line numbers to show", "Diff of changes/suggestions", "Branch/worktree to show". He also asked for more of the kind: "We should think of other things like this that might be helpful to show during planning or in any documentation page".
+
+**Decisions get a real place in the app.** "Also I wish decisions were more of a first class citizen somewhere".
+
+**The sidebar can be customized.** "I should be able to customize the side rail a bit more": "Pin certain pages, voyages", "Snooze/Pause voyages", "Customize the number of things that show", "Hide sections".
+
+**The file block is approved as designed.** On the `design/page-blocks` prototype: "The files in the page is perfect." One addition: "What about files that render markdown though and I want to toggle between formatted and the raw" Markdown.
+
+**Marlotte gets a library for graphs and diagrams.** "I think we should work on a Marlotte Graph/Diagram library that will allow agents to build static/live graphs and diagrams in pages and plans. This is part of the Marlotte UI." To be explored in a session of its own.
+
+**The pull request design needs more work.** After trying the prototype on `design/pull-requests`: "In voyages it was hard to tell those were Pull requests in the plan". "I dont like the 'things are met' part of the top card". "There is no where for me to ask for a review of the PR or to guide me through the PR. I like the chat with first mate but thats not easy to find". "The file diffs need the syntax color highlighting".
+
+**The decisions design needs more work.** After trying the prototype on `design/decisions`: "Decisions needs more work, specifically the what follows it section."
+
+**Pausing a Voyage** was answered in an Armada Classic quiz: "Yes, its crew stops at the next turn and pace skips it". Carried over here for the sidebar's Pause. It isn't offered in the app until the crew's work really stops.
+
+**The pull request guide has to guide him.** After trying the reworked prototype: "The guide needs a lot of work. I dont feel guided at all". Also: "I need to see what happens when the reviewers find something".
+
+**Tasks show on Home and in a Mission.** After trying the tasks prototype: "Surprised to see nothing on the Home for tasks or in the missions view".
+
+**The decisions design is approved.** After its rework: "Looks good." His one larger thought: "by area makes me think that we should have a view of areas of a ship." A view of a Ship's areas is to be designed. What an area is, and who names it, is open until he has seen that design.
+
+**The lantern animations merge after planning and quizzes.** "yes, merge the lantern animations after planning and quizzes lands". This covers `claude/ambient-worlds-0391b3` going into local `main`, once planning and quizzes has landed. The owner was told three things come first: an independent check of the fixes made since its last review, a lantern that stops when the crew member stops, and every check plus a look at the packaged app with a real crew member.
+
+**Big graphs need a better answer than a list.** After trying the graphs prototype on `claude/graphs-diagrams-704982`: "Everything in harbor, the big chart is terrible. [...] We need to find a better solution for those big complex charts". The list with arrows, used above 24 parts, is turned down. Also: "On charts with no signal i can't drag the first big chart on the page".
+
+**An idea to think through: routines.** Raised by the owner after a video, as "something i saw and wanted to put out there": "Marlotte should support scheduling common routines in a ship", for "tedious tasks we often forget about", with clean-up, "digging through the app for issues" and optimizations as examples. No design is chosen. The proposal on `design/role-setup` lets a crew member start a review when a step finishes or a pull request opens. It has no moment set by the clock.
+
+**The crew's Voyages come over to the trial app.** Its first update showed no Missions or Voyages, because that app never had any. Asked whether First mate may copy the crew Engine's data and read the Missions and Voyages in that copy to bring them over, the owner answered: "Yes, copy the data and bring my voyages over." This covers one copy, read only, and adding its Voyages to the trial app beside whatever is there. The crew Engine and its data stay as they are, and the last step on the trial app is the owner's to run. The crew's own Engine isn't upgraded by this.
+
+**The pull request design, third round.** After trying the prototype at f5be7dbf on `design/pull-requests`, the owner asked for five changes:
+
+- "When a reviewer finds something, I should have an option to discuss it with the reviewer or get a second opinion".
+- "I need a quicker way to copy the PR link or open it on github".
+- "The hold the merge for this feels weird when I click on it. Like im not sure what it does".
+- "The settled state doesnt feel settled, or its hard to tell its settled".
+- "The guide is closer but the "next" button with the text of the item is confusing. maybe it should say next with the next items title as subtext or something".
+
+**Starting a crew member asks nothing.** Trying the app, the owner said of the sheet "Start First mate in marlotte?": "This confirmation is so dumb. I should not have to do this. it feels like overkill". Their own press to message a role is the agreement that it holds the role with its usual permissions. The app still asks when something is out of the ordinary: a permission that isn't the usual one, or a role someone else holds.
+
+**A Ship knows its project.** "Why do I need to select a project when i start first mate? Im already in a ship .... which is the "project"". The folder belongs to the Ship and is set once, with the Ship. Starting or messaging a crew member never asks for it.
+
+**The message composer gets redesigned.** Using the app, the owner said: "the model selection sucks in the message composer. Honestly the entire message composer sucks." The composer as built, with its folder, permission and model menus, is turned down. The owner sees new directions before one is built.
+
+**Marlotte has to be a real app that updates itself.** Using the trial build, the owner asked: "Why does it feel like the app is a hack still. When do we get the full preview update functionality?" The commands that build and open the trial are a stopgap. The desktop app still has to join the update design the owner already settled (design ledger, Update channel findings 8 to 10). Today the Nightly publishes `marlotte-app`, the earlier window, and not the desktop app the owner uses. Installing the app over what is on their Mac, moving their data and changing what a release channel publishes each still need their go-ahead.
+
+**Starting a Voyage has to be an experience of its own.** After starting a first Voyage in the app: "the building of a voyage is awful. It started a voyage and didn't even show me a rich card. So far the conversation experience and building a voyage is really bad". A note in the app says the same of the New Voyage button, which only types into the message box. New Voyage opens a real place to start one. In a conversation, a Voyage, a plan and a quiz are cards to look at and answer there, and what a tool sent or returned is never shown as raw fields or JSON. First mate decided that the planning and quizzes update waits for this. The owner sees directions for the start of a Voyage before it is built out.
+
+**The first session in the app: 4 out of 10.** "Its definitely making good progress but I would still give it a 4/10". The notes left in the app's Engine ask for these, in First mate's words:
+
+- Below Deck is a large floating panel tied to the thing being inspected, not a sidebar.
+- Menus on a right click get better submenus.
+- "All Pages" in the sidebar must not look like something that unfolds.
+- The composer's toolbar uses icons in place of most of its words.
+- A name that is cut off shows in full when pointed at.
+- A Voyage's tabs get a better design.
+- A Voyage's conversation is on its page, without a press to reach it.
+- A Voyage without a plan offers to start planning, and says so while First mate is asking questions first.
+- "New Page" lines up with the text in the rows under it.
+- The owner can start chatting from First mate's line on Home.
+- Settings are more complete, and saying where a setting applies is no longer confusing. "Profile · Personal" goes.
+- The org chart shows the whole crew, including anyone who hasn't started yet.
+- The way to the org chart is subtler than a row among the crew.
+
+**Leaving notes.** "I think it can be a more intuitive experience." Right clicking "is really nice" and stays. The shortcut, Command-Option-N, "doesn't feel as good. I should be able to drag across an area to leave a note". "I dont like the little stickies that take over the screen": a note already left must not cover the app.
+
+**Customize.** "customize sucks so far". It is redesigned, and the owner sees it before it is built.
+
+**Comments on Pages, and discussing them with First mate.** "On pages, I seem to have no way to select one or multiple blocks and leave a comment or have the option to discuss with first mate". In a Page, one or several blocks, or some words, can be selected, and then commented on or taken into a conversation with First mate.
+
+**One version to try, when it is ready.** "This is a lot. the app is looking better but ill be ready to try it out once all this is ready". The owner listed feedback, updates, combining the Engines' data, notifications, graphs and diagrams, ambient animations, the feature work, and planning with quizzes. Smaller updates are not sent to the owner before that. Work still lands in main as it is finished.
+
+Asked whether to wait for the prototypes too, the owner answered "Send the first group". That version has planning and quizzes with their conversation cards, the feedback from the first session, the owner's Voyages, the updater, notifications, the lanterns, the finished-work screen, the play button and Voyage blocks. Graphs and diagrams, databases, tasks, the pull request view, decisions and areas follow as later updates.
+
+**Starting a Voyage: Talk it through, with the look of Write it.** Shown three directions in `design/voyage-start`, the owner answered: "I like a combination of 2 + 3. If I could resize the convesation part and take some of the nice UI from 2, I would go with 3". So New Voyage opens First mate with the Voyage beside it, the line between the two can be dragged, and the Voyage's side is the Page from the second direction.
+
+**Customize happens on the page.** Shown two directions in `design/notes-customize`, the owner answered: "Build the on the page one. Also the pull requests block sucks but thats a different thing". There is no mode to enter: a block's handle and edges show when it is pointed at. The pull requests block is redesigned on its own.
+
+**Notifications work as the prototype shows.** After opening the prototype in `design/notifications` on `claude/notifications-2da630`: "Yes, this is how notifications should work". One mark with a number in the top corner opens a list over the work, and nothing pops up inside Marlotte. A Mac notification comes only when work is stuck: a question, a permission request, or a crew member who stopped and can't go on. Finished work adds to the Dock count and waits quietly. Closing the window keeps Marlotte in the Dock, where it can still reach the owner. Quit quits, and then it is silent. How the rest behaves is in that folder's README, under "How loud each thing is" and "How it behaves". This approves the design. What the Engine must newly record, and the contract change that goes with it, come to the owner in the one shared storage upgrade.
+
+**The combined Voyage start is approved, and its waits must be obvious.** After trying the combined version at 58f742ed on `design/voyage-start`: "Voyage start looks good. When i was done answering the initial questions, it hung and I didn't realize something was happening. it needs to be more obvious especially since in reality that might take a little bit". From the last answer until the plan arrives, both the conversation and the Voyage's Page show that First mate is working on it.
+
+**The pull request view is on the right track, and its quizzes stay.** After trying the third round at b1baf029 on `design/pull-requests`: "For pull requests this is looking much better. I love the idea of adding little quizzes into it. that is perfect". The short questions in the guide are part of the view when it is built.
+
+**Tasks look good, and need people and a way to talk about them.** After trying the prototype at 1c9be8bd on `design/databases`: "Tasks looks good, I should be able to tag assignees or an agent should somehow. So a task could tag me or a crew member. then it shows who needs to perform that item." And: "i also need a quick way to start discussing a task with whoever created it or the first mate. I should also be able to request changes to it or ask for an update". Still open: whether naming a crew member on a task also starts them on it. The design proposes an answer.
+
+**Below Deck is the floating panel, with some polish to come.** After trying 3e66a4e8 on `design/inspect-menus-tabs`: "Below deck is much closer to what I wanted. That is great. I think the panel could use a bit of a touch up". The panel joined to the thing being inspected stays, and its finish is refined before it is built.
+
+**A Voyage has tabs, with First mate beside the work.** Shown two layouts in `design/inspect-menus-tabs` at 3e66a4e8, the owner answered: "go with tabs, keep first mate beside the work". Overview, Plan, Questions, Results, Pull requests and Pages are tabs, and the conversation stays beside every one of them. The layout with everything on one long page is turned down.
+
+**Below Deck is approved.** After the touch-up at a8780722 on `design/inspect-menus-tabs`: "Below deck looks great". It is built as drawn there.
+
+**The installed app may be replaced.** Asked for on 24 December 2026: "You can update my installed app. Everything in it is just me playing around". This covers putting the first version in place of the installed Marlotte app once it is ready and tested. The old app and its data are kept aside, so going back stays possible. It does not cover a signing key, what Nightly publishes, or the app's own new data folder, which were not named.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)

@@ -20,8 +20,8 @@ if (process.argv.includes('--operator-view')) {
     let pressed
     window.addEventListener('click', event => {
       if (!event.isTrusted) return
-      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
-      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
+      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-quiz-open]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
+      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + (button.dataset.slug ?? button.dataset.quizOpen)) : undefined
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
     // ⌘↵ in an answer is a press of that form's own Record answer. The page then clicks the button
@@ -71,17 +71,17 @@ if (process.argv.includes('--operator-view')) {
     let quizPress
     const quizPressed = button => {
       const { quizPress: act, quizOn: on } = button?.dataset ?? {}
-      const form = act === 'answer' && button.closest('[data-quiz]')?.querySelector('[data-quiz-form]')
+      const form = act === 'answer' ? button.closest('[data-quiz]')?.querySelector('[data-quiz-form]') : act === 'change' && button.closest('[data-approve]')?.querySelector('[data-approve-form]')
       quizPress = act && JSON.stringify([act, on, ...(form ? [form.querySelector('input:checked')?.value ?? null, form.querySelector('textarea').value.trim()] : [])])
       setTimeout(() => { quizPress = undefined }, 0)
     }
     window.addEventListener('click', event => { if (event.isTrusted) quizPressed(event.target.closest?.('button[data-quiz-press]:enabled')) }, true)
     window.addEventListener('keydown', event => {
-      if (event.isTrusted && !event.repeat && event.key === 'Enter' && event.metaKey) quizPressed(event.target.closest?.('[data-quiz]')?.querySelector('button[data-quiz-press=answer]:enabled'))
+      if (event.isTrusted && !event.repeat && event.key === 'Enter' && event.metaKey) quizPressed(event.target.closest?.('[data-quiz]')?.querySelector('button[data-quiz-press=answer]:enabled') ?? event.target.closest?.('[data-approve]')?.querySelector('button[data-quiz-press=change]:enabled'))
     }, true)
     actions.quiz = request => {
       const { action, voyage, question, pick, words } = request ?? {}
-      const ok = quizPress !== undefined && quizPress === JSON.stringify(action === 'answer' ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, ['skip', 'ruling', 'ruling-back'].includes(action) ? question : voyage])
+      const ok = quizPress !== undefined && quizPress === JSON.stringify(['answer', 'change'].includes(action) ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, ['skip', 'approve', 'ruling', 'ruling-back'].includes(action) ? question : voyage])
       quizPress = undefined
       return ok ? ipc.invoke('quiz-act', request) : Promise.resolve(false)
     }

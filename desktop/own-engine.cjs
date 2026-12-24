@@ -31,18 +31,27 @@ function parts(text) {
 // What the owner attached or had open is part of what they said, so it is written under the words. So are the
 // `keys` of what the message carries (own-session.cjs), which leaves the Engine's own record of what reached them.
 const line = (word, value) => `[${word}: ${JSON.stringify(value)}]`
-const said = (text, { pictures, about, keys }) => [text.trim(), [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : []), ...(keys?.length ? [line('Carries', keys)] : [])].join('\n')].filter(Boolean).join('\n\n')
+const UNDER = /^([\s\S]*?)(?:^|\n\n)((?:\[(?:Attached|Open|Carries|Typed): \[.*\]\]\n?)+)$/
+// Words that end in such a line themselves are the owner's, so the last line says where theirs end: `Typed`, their
+// length. It is the last one written, so nothing they type can stand in for it.
+function said(text, { pictures, about, keys }) {
+  const words = text.trim()
+  const under = [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : []), ...(keys?.length ? [line('Carries', keys)] : []),
+    ...(UNDER.test(words) ? [line('Typed', [words.length])] : [])]
+  return [words, under.join('\n')].filter(Boolean).join('\n\n')
+}
 function heard(body) {
-  const out = { text: body }, [, words = '', under] = /^([\s\S]*?)(?:^|\n\n)((?:\[(?:Attached|Open|Carries): \[.*\]\]\n?)+)$/.exec(body) ?? []
-  if (!under) return out
+  const typed = /\n\n((?:\[(?:Attached|Open|Carries): \[.*\]\]\n)*)\[Typed: \[(\d+)\]\]$/.exec(body), [, words = '', under] = typed && typed.index === +typed[2] ? [, body.slice(0, typed.index), typed[1]] : UNDER.exec(body) ?? []
+  if (under === undefined) return { text: body }
+  const out = { text: words }
   try {
-    for (const l of under.split('\n')) {
+    for (const l of under.split('\n').filter(Boolean)) {
+      if (l.startsWith('[Typed')) return { text: body }
       const value = JSON.parse(l.slice(l.indexOf(' ') + 1, -1))
       if (l.startsWith('[Attached')) out.pictures = value.map(String)
       else if (l.startsWith('[Carries')) out.keys = value.map(String)
       else out.about = { kind: String(value[0]), name: String(value[1]), id: String(value[2]) }
     }
-    out.text = words
   } catch { return { text: body } }
   return out
 }

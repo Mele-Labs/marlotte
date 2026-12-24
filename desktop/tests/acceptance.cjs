@@ -32,6 +32,11 @@ test('an acceptance covers the result on show at the press, and nothing recorded
   // The step asked for something else by the time it was recorded.
   assert.deepEqual(of([plan, work, one, yes], [{ handback: one.id, step: asks({ title: 'Count again', outcome: 'A number' }) }]), [true, one.id, true, false])
   assert.equal(open([]).accepted(), false)
+  // Started again after it was accepted, it is under way, until a result comes of that.
+  const moved = (revision, status) => e('plan', { revision, steps: [{ ...steps[0], status }] })
+  const started = [plan, work, one, yes, moved(2, 'running')]
+  assert.deepEqual(of(started, saw(one)).at(-1), false)
+  assert.deepEqual(of([...started, back('5')], saw(one)).slice(2), [false, false])
 })
 
 const bin = process.env.MARLOTTE_BIN, real = (name, fn) => test(name, { skip: !bin && 'not run: needs MARLOTTE_BIN', timeout: 60_000 }, fn)
@@ -229,14 +234,14 @@ for (const [name, change] of [
   change(w)
   assert.equal(said(await w.see()), false)
 })
-real('a failed check an independent one has since passed counts no more, and marking it running keeps it', async () => {
+real('a failed check an independent one has since passed counts no more, and starting it again does', async () => {
   const w = await accepted(), check = (exit_code, by) => w.record('verification', { assignment: w.work, run_by: by, candidate: 'abc1234', command: 'npm test', exit_code, independent: true }, { by: 'agent:' + by, refs: LOG })
   check(1, 'reviewer'); check(0, 'engineer')
   assert.equal(said(await w.see()), false, 'its own holder says so')
   check(0, 'reviewer')
   assert.equal((await w.see()).voyages.find(r => r.slug === w.voyage).accepted, true)
   w.plan({ status: 'running' })
-  assert.equal((await w.see()).steps[0].accepted, true)
+  assert.equal(said(await w.see()), false, 'started again after it was accepted, with no result since')
 })
 real('one sent back is not accepted, and what is recorded as the owner without a press is never said to be theirs', async () => {
   const w = await accepted()
@@ -364,15 +369,11 @@ async function tools(w) {
   await owner('crew.register', { scope: { ship: 'harbor' }, role: 'first-mate', title: 'First mate' })
   const { claim, code } = cli('crew', 'claim', '--ship', 'harbor', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
   await owner('crew.bind', { claim, code })
-  const app = { cli: w.cli, home: w.home, crew: { hostDir: w.state } }, { config, serve } = require('../tools-main.cjs')
-  const { command, args, env } = config(app, join(w.home, 'bindings', claim + '.token')).mcpServers.marlotte
-  const stop = serve(app, w.port()), child = spawn(command, args, { env: { PATH: '/usr/bin:/bin', ...env }, stdio: ['pipe', 'pipe', 'inherit'] })
-  after(() => { child.kill(); stop() })
-  const lines = require('node:readline').createInterface({ input: child.stdout })
+  const app = { cli: w.cli, home: w.home, crew: { hostDir: w.state } }, { session, serve } = require('../tools-main.cjs')
+  const stop = serve(app, w.port()), mine = session(app, join(w.home, 'bindings', claim + '.token'))
+  after(() => { stop(); return mine.close() })
   return async (name, input) => {
-    const said = new Promise(go => lines.once('line', go))
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } }) + '\n')
-    const { isError, content: [{ text }] } = JSON.parse(await said).result
+    const { isError, content: [{ text }] } = (await mine.answer({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } })).result
     assert.ok(!isError, name + ': ' + text)
     return JSON.parse(text)
   }

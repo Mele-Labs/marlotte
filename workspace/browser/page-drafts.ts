@@ -820,7 +820,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     const state = element('div')
     state.dataset.pageState = ''
     state.append(status, does)
-    bar.append(leave, plans, away)
+    bar.append(leave, away, plans)
     planned()
     if (compared) bar.append(state)
     // More presses where the button was leave focus on the answer.
@@ -1090,7 +1090,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       delete el.dataset.byRow
     }
     for (const [page, who] of news) for (const el of root.querySelectorAll<HTMLElement>(`[data-page="${CSS.escape(page)}"]`)) el.dataset.byRow = who
-    const first = [...news].find(([page]) => page !== shown?.page)
+    // The way to them all says it only for a Page with no row of its own, or one folded away. The sidebar may be closed.
+    const listed = (page: string) => { const row = root.querySelector(`nav [data-rail-page][data-page="${CSS.escape(page)}"]`); return !!row && !row.closest('[aria-expanded=false]') }
+    const first = [...news].find(([page]) => page !== shown?.page && !listed(page))
     if (first && (pane.hidden || shown)) link.dataset.byRow = first[1]
     else delete link.dataset.byRow
   }

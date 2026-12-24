@@ -202,12 +202,12 @@ test('Home names a Voyage it couldn’t check for finished work, and says nothin
   assert.doesNotMatch(home([done, ...at('failed', 'c')], { lost: 'unreachable' }), /Count &lt;them|check/)
 })
 
-test('a finished quiz stands under Decided, and one with anything left for the owner stays on top', () => {
-  const quiz = (answer, told) => ({ id: 'q', told, questions: [{ entry: 've_q', question: 'When?', choices: [{ choice: 'Now', recommended: true }] }], answers: [answer] })
+test('a finished quiz leaves the top of the Voyage, and one with anything left for the owner stays there', () => {
+  const quiz = (answer, told) => ({ id: 'q', told, ...(['no', 'not-sent'].includes(told) ? { unsent: true } : {}), questions: [{ entry: 've_q', question: 'When?', choices: [{ choice: 'Now', recommended: true }] }], answers: [answer] })
   const page = q => journalHTML(ready([v('a', 'ship')], 'a', { quiz: q }))
-  const done = { pick: 0, words: '', state: 'recorded' }, last = html => html.indexOf('data-quiz-line') > html.indexOf('id="journal-decided"') && html.includes('id="journal-decided"')
-  assert.equal(last(page(quiz(done, 'sent'))), true)
-  for (const [answer, told] of [[null], [{ skipped: true }, 'sent'], [{ ...done, state: 'waiting' }], [done, 'no'], [done, 'not-sent']]) assert.equal(last(page(quiz(answer, told))), false, JSON.stringify([answer, told]))
+  const done = { pick: 0, words: '', state: 'recorded' }, top = html => html.includes('data-quiz-line')
+  assert.equal(top(page(quiz(done, 'sent'))), false)
+  for (const [answer, told] of [[null], [{ skipped: true }, 'sent'], [{ ...done, state: 'waiting' }], [done, 'no'], [done, 'not-sent']]) assert.equal(top(page(quiz(answer, told))), true, JSON.stringify([answer, told]))
 })
 
 test('more waiting than Home shows: it offers the rest by their full count', () => {

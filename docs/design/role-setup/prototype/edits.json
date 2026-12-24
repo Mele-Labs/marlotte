@@ -1,0 +1,118 @@
+{
+ "design/ui.ts": [
+  [
+   "  more: '<g ",
+   "  lock: '<path d=\"M4 7.5h8V13H4zM5.7 7.5V5.3a2.3 2.3 0 0 1 4.6 0v2.2\"/>',\n  more: '<g "
+  ],
+  [
+   "  if (typeof art === 'undefined') return\n  const own = 'art/'",
+   "  if (typeof art === 'undefined') return\n  const drawn = faces.get(role)\n  if (drawn) return drawn\n  const own = 'art/'"
+  ],
+  [
+   "/** A role's portrait: the crew pack's own",
+   "/** Portraits someone made on a role's page. */\nexport const faces = new Map<string, string>()\n/** A role's portrait: the crew pack's own"
+  ]
+ ],
+ "components/looks.ts": [
+  [
+   "const word = (trait",
+   "export const word = (trait"
+  ],
+  [
+   "function nameOf(",
+   "export function nameOf("
+  ]
+ ],
+ "components/journal.ts": [
+  [
+   "      ${now ?? ''}\n    </div>\n    ${homePhase",
+   "      ${now ?? ''}\n      ${board.step(s.id)}\n    </div>\n    ${homePhase"
+  ],
+  [
+   "        ${others.length ? '<section data-decisions",
+   "        ${board.pulls()}\n        ${others.length ? '<section data-decisions"
+  ],
+  [
+   "\nexport type Sitting = {",
+   "\nimport { board } from './role-model'\nexport type Sitting = {"
+  ],
+  [
+   "  if (!open.length) return `<section data-waiting data-needs-you=\"none\"",
+   "  const stuck = viewOnly ? '' : board.needs(), held = viewOnly ? 0 : board.held()\n  if (!open.length && !held) return `<section data-waiting data-needs-you=\"none\""
+  ],
+  [
+   "<p id=\"journal-waiting\" data-nothing tabindex=\"-1\" aria-keyshortcuts=\"Meta+Shift+D\">${empty}</p>\n    ${quiet}",
+   "<p id=\"journal-waiting\" data-nothing tabindex=\"-1\" aria-keyshortcuts=\"Meta+Shift+D\">${empty}</p>\n    ${board.gone()}${quiet}"
+  ],
+  [
+   "open.length > 1 ? 'several' : 'one'}\"",
+   "open.length + held > 1 ? 'several' : 'one'}\""
+  ],
+  [
+   "<span>${headline}</span><span data-count>${open.length}</span>",
+   "<span>${headline}</span><span data-count>${open.length + held}</span>"
+  ],
+  [
+   "<ul data-needs>${open.map(",
+   "<ul data-needs>${stuck}${open.map("
+  ],
+  [
+   "    }).join('')}</ul>\n    ${quiet}\n  </section>`",
+   "    }).join('')}</ul>\n    ${viewOnly ? '' : board.gone()}${quiet}\n  </section>`"
+  ],
+  [
+   "  if (!said.length) return ''\n  return `${said",
+   "  if (!said.length) return board.held(v.voyage.slug) ? 'A review can’t start' : ''\n  return `${said"
+  ],
+  [
+   "? needs(v).open.length : r.waiting ?? 0) > 0",
+   "? needs(v).open.length + board.held(r.slug) : r.waiting ?? 0) > 0"
+  ],
+  [
+   "  const total = actionable ? open.length + ",
+   "  const total = actionable ? board.held() + open.length + "
+  ],
+  [
+   "<span data-count>${total}</span></h2><ul>${asks}",
+   "<span data-count>${total}</span></h2><ul>${board.needs()}${asks}"
+  ],
+  [
+   "Show all ${total}</button>` : ''}</section>` : ''",
+   "Show all ${total}</button>` : ''}</section>` : board.gone()"
+  ]
+ ],
+ "components/crew-conversation.ts": [
+  [
+   "links: Corrections, read: Read): string {\n  const body = (line: Said)",
+   "links: Corrections, read: Read): string {\n  const asked = board.ask(i)\n  if (asked) return asked\n  const body = (line: Said)"
+  ],
+  [
+   "export { roleArt } from '../design/ui'",
+   "export { roleArt } from '../design/ui'\nimport { board } from './role-model'"
+  ],
+  [
+   "<h1 tabindex=\"-1\">${e(role.title)}</h1>${stop}${state}</div>`",
+   "<h1 tabindex=\"-1\">${e(role.title)}</h1><button type=\"button\" data-role-open=\"${e(role.name)}\">Set up</button>${stop}${state}</div>`"
+  ]
+ ],
+ "browser/page-drafts.ts": [
+  [
+   "import { emptyPlace }",
+   "import { rolePage } from './role'\nimport { emptyPlace }"
+  ],
+  [
+   "      box.append(title, body, tools, foot)\n      pane.replaceChildren(box)",
+   "      box.append(title, body, tools, foot)\n      pane.replaceChildren(box)\n      rolePage.draw(box, w.page, title, body)"
+  ]
+ ],
+ "browser/development.ts": [
+  [
+   "import { attachPages, pageDrafts } from './page-drafts'",
+   "import { rolePage } from './role'\nimport { attachPages, pageDrafts } from './page-drafts'"
+  ],
+  [
+   "    store.hold(own.held)",
+   "    rolePage.open = (page, from) => void own.openPage(page, from)\n    rolePage.voyage = slug => void toVoyage(slug)\n    store.hold(own.held)"
+  ]
+ ]
+}

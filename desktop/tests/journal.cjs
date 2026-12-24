@@ -440,36 +440,47 @@ test('a lost Engine keeps the last journal with its time, then recovers', async 
   assert.equal(changes.length, 4, 'An unchanged journal is not re-announced')
 })
 
-test('an unchanged Voyage costs one read a poll, and a new entry brings the whole record', async t => {
+test('an unchanged Voyage costs one read a poll, and a new entry brings the whole record', { timeout: 120_000 }, async t => {
   fixture(); mode('')
   const ops = () => fs.readFileSync(join(home, 'calls.log'), 'utf8').trim().split('\n').map(l => JSON.parse(l).argv[4])
-  const wait = ms => new Promise(r => setTimeout(r, ms))
-  let read
-  const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { if (n === 'operator-read') read = fn }, () => {}, { poll: 10 })
-  // Closed even when an assertion fails, or the 10 ms poll keeps the process alive.
-  t.after(() => port.close())
+  const open = async more => {
+    let read
+    const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { if (n === 'operator-read') read = fn }, () => {}, { poll: 10, ...more })
+    // Closed even when an assertion fails, or the 10 ms poll keeps the process alive.
+    t.after(() => port.close())
+    // Each poll that ends stamps the view anew, so polls are counted however long one takes.
+    const polls = async (n, until = () => true) => {
+      for (let seen = 0, last = read().journal.read; seen < n || !until(read().journal);) {
+        await new Promise(r => setTimeout(r, 2))
+        if (read().journal.read !== last) { last = read().journal.read; seen++ }
+      }
+    }
+    return { port, polls }
+  }
+  const { port, polls } = await open({ recheck: 3_600_000 })
+  await polls(1)
   const start = ops().length
-  await wait(600)
+  await polls(6)
   const quiet = ops().slice(start)
-  assert(quiet.length >= 3, 'It kept polling')
   assert(quiet.every(op => op === 'voyage.list'), quiet.join())
+  // One for each, and at most one for a poll that had begun.
+  assert(quiet.length >= 5 && quiet.length <= 7, `${quiet.length} reads in 6 polls`)
   // A new entry moves `through`; the next poll reads the whole record, then goes quiet again.
   const moved = { ...summary, through: seq + 1, entries: entries.length + 1 }
-  fixture({ voyages: [moved], brief: { ...brief, voyage: moved } })
   const before = ops().length
-  await wait(600)
-  const after = ops().slice(before)
-  assert.equal(after.filter(op => op === 'voyage.brief').length, 1, after.join())
-  assert.equal(after.at(-1), 'voyage.list')
-  assert.equal(read().journal.voyage.through, seq + 1)
+  fixture({ voyages: [moved], brief: { ...brief, voyage: moved } })
+  await polls(1, v => v.voyage.through === seq + 1)
+  const whole = ops().length
+  await polls(3)
+  assert.equal(ops().slice(before).filter(op => op === 'voyage.brief').length, 1, ops().slice(before).join())
+  assert(ops().slice(whole).every(op => op === 'voyage.list'), ops().slice(whole).join())
   await port.close()
   // With no quiet interval every poll reads the whole record, so file evidence stays checked.
   fixture()
-  const eager = await journal.open({ buildPlan: { journal: binding() } }, () => {}, () => {}, { poll: 10, recheck: 0 })
-  t.after(() => eager.close())
+  const eager = await open({ recheck: 0 })
   const from = ops().length
-  await wait(600)
-  await eager.close()
+  await eager.polls(3)
+  await eager.port.close()
   assert(ops().slice(from).filter(op => op === 'voyage.brief').length >= 2)
 })
 
@@ -824,6 +835,23 @@ const handed = a => e('handback', { assignment: a.id, outcome: 'Search built.', 
 const checked = (a, exit_code = 0, extra = {}) => e('verification', { assignment: a.id, candidate: 'abc1234', command: 'npm test ' + a.id, exit_code, run_by: 'reviewer', independent: true, ...extra }, { caller: 'agent:reviewer' })
 const accepted = a => e('acceptance', { assignment: a.id, accepted_by: 'first-mate', judgment: 'Search works.' })
 
+test('a finished step that is started again says so, not how it ended before', async () => {
+  const at = (revision, status, was) => e('plan', { revision, steps: [{ id: 's', title: 'Search', outcome: 'Finds by title', status }, { id: 't', title: 'Tidy', outcome: 'Tidy.', status: 'waiting' }] }, was ? { supersedes: was.id } : {})
+  for (const how of ['reported', 'checked', 'accepted']) {
+    const p1 = at(1, 'running'), a = assigned(), back = handed(a), more = how === 'reported' ? [] : how === 'checked' ? [checked(a)] : [checked(a), accepted(a)]
+    const p2 = at(2, 'done', p1), p3 = at(3, 'running', p2), before = [p1, a, back, ...more, p2]
+    const row = html => text(html.match(/<article data-step="s"[^]*?<\/article>/)[0])
+    assert.doesNotMatch(row(journalHTML(await revised(before))), /Started again/, how)
+    const v = await revised([...before, p3]), html = journalHTML(v)
+    assert.match(row(html), /Started again/, how); assert.doesNotMatch(row(html), /Done|Needs you|Checked by|Accepted by/, how)
+    // Nothing asks for a review of the result it had before, anywhere.
+    for (const [where, page] of Object.entries({ voyage: html, review: reviewHTML(v), step: stepHTML(v, 's') })) assert.doesNotMatch(text(page), /Review step 1|In review|Awaiting acceptance|Not accepted yet|Accept<|Pending work/, how + ' ' + where)
+    assert.doesNotMatch(text(html), /1 of 2 verified/, how)
+    // Its new result is judged as any other.
+    const next = handed(a)
+    assert.doesNotMatch(row(journalHTML(await revised([...before, p3, next]))), /Started again/, how)
+  }
+})
 test('a check of an earlier required outcome doesn’t verify a new one, and stays readable', async () => {
   const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a), ok = accepted(a)
   const before = await revised([p1, a, back, pass, ok])

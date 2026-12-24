@@ -244,11 +244,11 @@ const complaint = 'Ask a second pilot.'
       await s.sitting()
       const option = s.page.locator('#answer-ve_7-0'), said = () => s.page.locator('[data-both]').innerText()
       const shot = async name => { if (shots) await s.page.screenshot({ path: path.join(shots, name + '-' + width + '.png') }) }
-      const together = 'Both are recorded together.'
+      const together = 'Your words are added as a note.'
       await option.check()
       check(width + ' an option alone says nothing more', await said() === '')
       await s.page.locator(answer).pressSequentially('but by tide')
-      check(width + ' a note keeps the option, and says both are recorded', await option.isChecked() && (await said()).startsWith(together), await said())
+      check(width + ' a note keeps the option, and says the words are added', await option.isChecked() && (await said()).startsWith(together), await said())
       await s.push({ ...s.journal, read: '2026-12-16T21:31:00Z' })
       check(width + ' also after a refresh', await option.isChecked() && await s.words(answer) === 'but by tide' && (await said()).startsWith(together), await said())
       await s.page.locator('#answer-ve_7-1').check(); await option.check()

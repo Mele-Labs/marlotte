@@ -46,32 +46,57 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
     return { id: 've_' + n, seq: n, key: 'tool-' + n, voyage, kind: 'decision', level: 'recorded', caller: 'agent:first-mate@marlotte',
       body: { ...write(q), status: 'requested', waiting_on: 'owner' } }
   })])
+  // What voyage_plan records, under the same binding (tests/marlotte-tools.cjs runs the tool itself). `over` moves the
+  // waiting question to this plan. Gives the question's entry.
+  let last, open
+  const plan = (voyage, titles, { ask = true, over } = {}) => {
+    const add = x => { const n = entries().length + 1, e = { id: 've_' + n, seq: n, key: 'plan-' + n, voyage, level: 'recorded', caller: 'agent:first-mate@marlotte', ...x }; put([...entries(), e]); return e }
+    last = add({ kind: 'plan', ...(last ? { supersedes: last.id } : {}), body: { revision: (last?.body.revision ?? 0) + 1, steps: titles.map((x, i) => ({ id: 's' + (i + 1), ...(typeof x === 'string' ? { title: x } : x), status: 'waiting' })) } })
+    if (ask) open = add({ kind: 'decision', ...(over && open ? { supersedes: open.id } : {}), refs: [{ kind: 'url', id: last.id }], body: { question: 'Approve this plan?', options: ['Approve', 'Ask for changes'], status: 'requested', waiting_on: 'owner' } })
+    return open?.id
+  }
   // The Sitting and the quiz over it, joined the way journal.cjs joins them. A record is read back by refresh().
   function start(voyage, changed = () => {}) {
     const binding = { cli, cliHash: createHash('sha256').update(fs.readFileSync(cli)).digest('hex'), home, state }
     let shown
     const refresh = async () => {
       const all = entries(), live = all.filter(x => !all.some(y => y.supersedes === x.id))
-      shown = { all, view: { state: 'ready', voyage: { status: 'open', ...voyage, through: all.length }, steps: [], earlier: [],
+      shown = { all, view: { state: 'ready', voyage: { status: 'open', ...voyage, through: all.length }, steps: live.find(x => x.kind === 'plan')?.body.steps ?? [], ...(live.some(x => x.kind === 'plan') ? { revision: live.find(x => x.kind === 'plan').body.revision } : {}), earlier: [],
         decisions: live.filter(x => x.body.status === 'requested').map(x => ({ entry: x.id, seq: x.seq, by: 'first-mate', question: x.body.question, options: x.body.options ?? [], recommendation: x.body.recommendation, waiting: x.body.waiting_on })),
-        decided: live.filter(x => x.body.status === 'resolved').map(x => ({ question: x.body.question, resolution: x.body.resolution })) } }
+        decided: live.filter(x => x.body.status === 'resolved').reverse().map(x => ({ entry: x.id, question: x.body.question, resolution: x.body.resolution })) } }
       host.follow()
     }
     const sitting = require('../../sitting.cjs').open(binding, { read: async () => ({ all: entries(), partial: false }),
       changed: s => { changed(); if (s === 'recorded' || s === 'stale') void refresh().then(changed) } })
-    const host = require('../../quiz.cjs').open({ sitting, now: () => shown, changed })
+    const host = require('../../quiz.cjs').open({ sitting, now: slug => !slug || slug === voyage.slug ? shown : undefined, voyages: () => shown ? [voyage.slug] : [], changed })
     void refresh()
     const idle = async () => { await sitting.idle(); await refresh(); await new Promise(go => setImmediate(go)) }
     return { host, sitting, refresh, idle, view: () => ({ ...shown.view, sitting: sitting.view(shown.view), quiz: host.view(voyage.slug) }), resume: async () => { await sitting.resume(shown.view); await idle() } }
   }
-  return { state, start, entries, put, ask, mode: m => fs.writeFileSync(join(home, 'mode'), m) }
+  return { state, start, entries, put, ask, plan, mode: m => fs.writeFileSync(join(home, 'mode'), m) }
 }
-// First mate's conversation, as own-session.cjs keeps it: which press carries each answer, by its key.
+// First mate's conversation, as own-session.cjs keeps it: which press carries each answer, by its key. With `leaves`,
+// a message that doesn't go stays as one 'not-sent' or 'unsure', with its own Send, which `resend` presses.
 function conversation(host, { takes = true, asks = true, kept = {} } = {}) {
-  const t = { thread: [], takes, asks, waits: false, known: true, kept, tries: 0 }
-  host.connect({ asks: () => t.asks, changed() {}, load() {}, lost: () => !!t.lost, withdraw: key => { const how = t.kept[key]; for (const k in t.kept) if (t.kept[k] === how) delete t.kept[k]; return true }, delivered: () => t.known ? { ...t.kept } : undefined,
-    again: key => { const how = t.kept[key]; for (const k in t.kept) if (t.kept[k] === how) t.kept[k] = 'sent'; return true },
-    write: async (text, about, keys = []) => { t.tries++; if (t.takes) { t.thread.push({ kind: 'you', text, about }); for (const k of keys) t.kept[k] = t.waits ? 'waiting' : 'sent' } return t.takes } })
+  const t = { thread: [], takes, asks, waits: false, known: true, kept, tries: 0, left: [], heard: () => t.thread.filter(i => i.kind === 'you' && !i.stuck).map(i => i.text) }
+  const hears = (text, about, keys) => { t.thread.push({ kind: 'you', at: new Date().toISOString(), text, about, keys }); for (const k of keys) t.kept[k] = t.waits ? 'waiting' : 'sent' }
+  const same = key => Object.keys(t.kept).filter(k => t.kept[k] === t.kept[key])
+  // One that didn't go is a line of the conversation too, until it goes or is taken back.
+  const gone = m => { t.left = t.left.filter(x => x !== m); t.thread = t.thread.filter(i => i !== m?.line) }
+  t.resend = key => {
+    const m = t.left.find(m => m.keys.includes(key))
+    if (m) { gone(m); hears(m.text, m.about, m.keys) } else for (const k of same(key)) t.kept[k] = 'sent'
+    return true
+  }
+  host.connect({ asks: () => t.asks, thread: () => t.thread, carries: i => i.keys ?? [], waiting: () => t.asking, working: () => !!t.working, changed() {}, load() {}, lost: () => !!t.lost,
+    withdraw: key => {
+      const m = t.left.find(m => m.keys.includes(key))
+      if (t.kept[key] === 'unsure') return false
+      for (const k of m ? m.keys : same(key)) delete t.kept[k]
+      gone(m)
+      return true
+    }, delivered: () => t.known ? { ...t.kept } : undefined, again: t.resend,
+    write: async (text, about, keys = []) => { t.tries++; if (t.takes) hears(text, about, keys); else if (t.leaves) { const line = { kind: 'you', at: new Date().toISOString(), text, about, keys, stuck: t.leaves }; t.thread.push(line); t.left.push({ text, about, keys, line }); for (const k of keys) t.kept[k] = t.leaves } return t.takes } })
   return t
 }
 module.exports = { quiz, journal, conversation }

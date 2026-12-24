@@ -99,9 +99,17 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
     return !!got?.own && got.covers && !(s && reworded(s, id))
   }
 
+  // A step that was done and is under way again, with no result since it was started again.
+  function again(s) {
+    if (!['queued', 'running'].includes(s.status)) return false
+    const was = plans.map(p => [p.seq, p.body.steps.find(y => y?.id === s.id)?.status]), done = was.findLastIndex(([, status]) => status === 'done')
+    const from = done < 0 ? undefined : was.slice(done + 1).find(([, status]) => ['queued', 'running'].includes(status))?.[0], work = deciding(s.id)
+    return from !== undefined && !(work?.seq > from) && !(work && newest(work.id)?.seq > from)
+  }
+
   // Whether the owner accepted what this step of the plan ends in, for what it asks now, and nothing has gone wrong since.
   function step(s) {
-    if (!['running', 'done'].includes(s.status)) return false
+    if (!['running', 'done'].includes(s.status) || again(s)) return false
     const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x)), work = deciding(s.id)
     const got = work && of(work.id)
     if (!got?.own || !got.covers || !got.back) return false
@@ -110,13 +118,14 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
 
   // The steps of the plan whose newest result waits for the owner. `was` is what was accepted before it, or for other words.
   const waiting = () => (plan?.body.steps ?? []).flatMap((s, i) => {
+    if (again(s)) return []
     const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x)), work = deciding(s.id), back = work && newest(work.id)
     if (!back || sentBack(back)) return []
     const got = of(work.id), was = got ? got.covers && !reworded(s, work.id) ? undefined : got : works.filter(a => a.seq < work.seq).map(a => of(a.id)).findLast(g => g?.on)
     return got && !was ? [] : [{ n: i + 1, title: s.title, by: by(back), was }]
   })
 
-  return { of, read, newest, deciding, claimed, final, reworded, settled, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
+  return { of, read, newest, deciding, claimed, final, reworded, settled, again, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
 }
 
 module.exports = { open, asks, people, OWNER }

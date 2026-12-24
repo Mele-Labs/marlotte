@@ -10,16 +10,17 @@
 // That record also says when it began, and first-mate.own.json says when the first one did. Something decided between
 // the two, or pressed before it by a build that tells First mate, may have been sent by a record since lost. So it is
 // shown as that, and goes only when they press Send. What was decided before there was such a build isn't listed.
-const { quizOf } = require('./quiz.cjs')
+const { quizOf, readBy } = require('./quiz.cjs')
 const decision = require('./decision-text.cjs')
 const acceptance = require('./acceptance.cjs')
+const approval = require('./plan-approval.cjs')
 
 const OWNER = 'person:owner'
-// A title is somebody else's words. On one line, and no longer than it needs, it can't be read as more of the owner's.
-const line = s => { const all = Array.from(String(s ?? '').replace(/[\p{C}\p{Z}\s]+/gu, ' ').trim()); return all.length > 200 ? all.slice(0, 200).join('') + '…' : all.join('') }
+const { line } = decision
 const first = s => String(s ?? '').split('\n', 1)[0].trim()
 
-// The owner's rulings in one Voyage's whole journal, oldest first. The quiz on show takes its own answers.
+// The owner's rulings in one Voyage's whole journal, oldest first. The quiz on show takes its own answers, and what
+// they said of a plan (quiz.cjs).
 // One pressed in this app is replaced only by another press here. The same thing recorded elsewhere under the owner's
 // name is shown beside it, and what a crew member put in its place is `over`.
 function rulingsOf(all, pressed) {
@@ -44,7 +45,7 @@ function rulingsOf(all, pressed) {
     let asked = byId.get(x.supersedes)
     while (byId.has(asked.supersedes)) asked = byId.get(asked.supersedes)
     const { choice, words } = decision.readAnswer(asked.body.options ?? [], x.body.resolution)
-    return quizzed.has(asked.id) ? [] : made(asked.id, { target: x.supersedes, name: first(asked.body.question), words: [choice, words].filter(Boolean).join('\n') })
+    return quizzed.has(asked.id) || approval.asks(asked) ? [] : made(asked.id, { target: x.supersedes, name: first(asked.body.question), words: [choice, words].filter(Boolean).join('\n') })
   })
 }
 // Accept takes no words, and the Engine's record of one needs some (workspace/components/journal.ts sends these).
@@ -101,7 +102,9 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     return mine(v.all).flatMap(r => {
       if (!known) return [{ ...r, how: 'unknown' }]
       const own = pressed(r.entry), how = given[r.key] ?? (after(r, since) ? 'no' : told(r.entry) || after(r, talk.began() ?? since) ? 'lost' : undefined)
-      return how ? [{ ...r, how, own }] : []
+      // One that waits for a press is no news to a First mate that has read it for itself.
+      const read = how && !own && STUCK.includes(how) && readBy(talk.thread?.() ?? [], v.slug, r.at)
+      return how && !read ? [{ ...r, how, own }] : []
     })
   }
   // The words accepted, when what was reported has changed since.

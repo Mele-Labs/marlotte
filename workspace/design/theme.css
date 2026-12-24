@@ -2091,12 +2091,14 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 }
 .development .markdown-table table { border-collapse: collapse; width: 100%; }
 .development .markdown-table :is(th, td) {
-  min-width: 8em;
   text-align: start;
   vertical-align: top;
   padding: var(--talk-space-8);
   border-bottom: var(--talk-rule) solid var(--divider);
 }
+/* A column is as wide as its words need. One with more than a few keeps room to read them, and the table scrolls. */
+.development .markdown-table [data-long] { min-width: 8em; }
+.development .markdown-table :is(th, td):not([data-long]) { white-space: nowrap; }
 .development .markdown-table th { background: var(--sidebar); }
 .development :is(.rich-body, .rich-page, .rich-notes, .rich-update, .message .answer) :is(summary,pre,.markdown-table):focus-visible {
   outline: var(--pref-ring) solid var(--focus);
@@ -3741,7 +3743,28 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-ways]:empty { display: none; }
 .development [data-untold] { flex-wrap: wrap; }
 .development [data-untold] > :first-child { flex: 1 1 18em; min-width: 0; }
+.development :is([data-quiz-line], [data-both], [data-ruling]) button:not(.primary) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
+.development :is([data-quiz-line], [data-both], [data-ruling]) button:not(.primary):hover { background: var(--selection); }
+.development [data-journal] article[data-ruling]:has(> button) { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.development [data-quiz] [data-quiz-plan] { flex-basis: 100%; margin: 0; color: var(--ink); }
+.development [data-journal] [data-hold] [data-hold-why] { color: var(--ink); }
+.development [data-journal] [data-step-outcome] { margin: var(--talk-space-2) 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.development [data-quiz] [data-quiz-next] { margin: 0 0 var(--talk-space-16); font-weight: 600; }
+.development [data-approve] { scroll-margin-block: var(--talk-space-24); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--talk-space-12) var(--talk-space-16); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
+.development [data-approve] :is(p, ul) { margin: 0; overflow-wrap: anywhere; }
+.development [data-approve][data-open] > div:first-child { flex-basis: 100%; }
+.development [data-approve] ul[data-approve-changes] { display: grid; gap: var(--talk-space-6); padding: var(--talk-space-8) 0; list-style: none; }
+.development [data-approve-changes] li strong { margin-inline-end: var(--talk-space-6); }
+.development [data-approve-changes] small { display: block; color: var(--ink-2); }
+.development [data-approve-form] { display: grid; flex-basis: 100%; gap: var(--talk-space-6); }
+.development [data-approve-form] textarea { width: 100%; }
+.development [data-approve-said]:empty { display: none; }
+.development [data-approve-foot] { display: flex; gap: var(--talk-space-8); }
+.development [data-approve] button:not(.primary) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
+.development [data-approve] button:not(.primary):hover { background: var(--selection); }
+@media (max-width: 47.99em) { .development [data-approve] button:not(.primary) { min-height: var(--desk-target); } }
 @media (max-width: 47.99em) {
+  .development :is([data-quiz-line], [data-both], [data-ruling]) button:not(.primary) { min-height: var(--desk-target); }
   .development main:has(> .journey:not([hidden]) > [data-quiz]) { --voyage-art: 9em; }
   .development [data-quiz-stage] { grid-template-columns: minmax(0, 1fr); }
   .development [data-quiz-portrait] { margin-top: -3em; }
@@ -3887,11 +3910,13 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development nav [data-rail-add] { display: grid; place-items: center; width: var(--talk-space-24); height: var(--talk-space-24); min-height: 0; padding: 0; margin-inline-end: calc(-1 * var(--talk-space-4)); border-radius: var(--r-sm); color: var(--ink-2); }
 .development nav [data-rail-add]:hover { background: var(--elevated); color: var(--ink); }
 .development nav [data-rail-none] { padding: var(--talk-space-4) var(--talk-space-10); color: var(--muted); font-size: max(.91em, var(--desk-min-type)); }
-.development nav [data-rail-page] { position: relative; grid-template-columns: var(--talk-space-24) minmax(0, 1fr); }
-.development nav [data-rail-page]:has(> [data-unsaved]) { grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto; }
-.development nav [data-rail-page][data-by-row] { grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto; }
-.development nav [data-rail-page][data-by-row]:has(> [data-unsaved]) { grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto auto; }
-.development nav [data-rail-page]:is(:hover, :focus-visible, :focus-within) { padding-inline-end: calc(var(--talk-space-24) + var(--talk-space-10)); }
+/* Its title gives way to what stands on its right: that it is a draft, and who just changed it. */
+.development nav [data-rail-page] { position: relative; grid-template-columns: var(--talk-space-24) minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; }
+.development nav [data-rail-page]:not([data-by-row], :has(> [data-unsaved])):is(:hover, :focus-visible, :focus-within) { padding-inline-end: calc(var(--talk-space-24) + var(--talk-space-10)); }
+/* What stands on the right gives its place to the menu button, so nothing moves. */
+@media (min-width: 48em) {
+  .development nav [data-rail-page][data-by-row]:is(:hover, :focus-visible, :focus-within)::after, .development nav [data-rail-page]:not([data-by-row]):is(:hover, :focus-visible, :focus-within) > [data-unsaved] { visibility: hidden; }
+}
 .development nav [data-rail-page] [data-page-actions] { position: absolute; inset-block-start: calc(50% - var(--talk-space-24) / 2); inset-inline-end: var(--talk-space-6); width: var(--talk-space-24); height: var(--talk-space-24); background: none; }
 /* A Page filed in a Mission or a Voyage, a step in from it. */
 .development nav [data-filed^='voyage '] { padding-inline-start: calc(var(--talk-space-10) + var(--talk-space-16)); }
@@ -4178,6 +4203,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-said] { display: block; margin-top: var(--talk-space-4); overflow-wrap: anywhere; }
 .development [data-own] :is(summary, [data-own-line]) { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; color: var(--ink-2); }
 .development [data-own] summary { width: fit-content; max-width: 100%; min-height: var(--desk-target); list-style: none; cursor: pointer; border-radius: var(--r-sm); }
+/* Steps stand together, a press apart. Below 768 pt each is a finger's height. */
+@media (min-width: 48em) { .development [data-own-item=tool] > details > summary { min-height: var(--talk-space-24); padding-block: var(--talk-space-2); } }
 .development [data-own] summary::-webkit-details-marker { display: none; }
 .development [data-own] summary:hover { color: var(--ink); }
 .development [data-own] :is(summary, [data-own-line]) svg { flex: none; }

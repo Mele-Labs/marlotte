@@ -66,7 +66,7 @@ Name the collection, reference, curated or personal combination and placement. F
 
 ## Craftsmanship checks
 
-From `craftsmanship-addendum.md`, Craftsmanship regression checks. One row per check; a check that doesn't bear on the surface is "not tested", with why. A passing functional test never changes a row.
+From `craftsmanship-addendum.md`, Craftsmanship regression checks. One row per check; a check that doesn't bear on the surface is "not tested", with why. A passing functional test never changes a row. The names here are short. The pass condition is the one in the addendum, so read it before you fill a row. A remark that fits no check is a finding, not a row.
 
 For [workspace cases](workspace-refinements.md#acceptance-and-regression-register), repeat the applicable row per scenario. In Finding, link the original example and name the rule, surface and other affected consumers. In Correction, link the revised evidence and retest. Separate candidate details from required behavior.
 
@@ -74,17 +74,17 @@ For [conversation comparisons](conversation-composition.md#geometry-and-visual-e
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A01 | | | | | | | |
-| DC-A02 | | | | | | | |
-| DC-A03 | | | | | | | |
-| DC-A04 | | | | | | | |
-| DC-A05 | | | | | | | |
-| DC-A06 | | | | | | | |
-| DC-A07 | | | | | | | |
-| DC-A08 | | | | | | | |
-| DC-A09 | | | | | | | |
-| DC-A10 | | | | | | | |
-| DC-A11 | | | | | | | |
+| DC-A01 No decorative capitals or code type | | | | | | | |
+| DC-A02 Navigation rows: icons, labels and counts line up and hold still | | | | | | | |
+| DC-A03 Crew: portraits and status slots line up, status true | | | | | | | |
+| DC-A04 Questions and long answers: full text, edit and submit in reach | | | | | | | |
+| DC-A05 Long titles and narrow panes: nothing needed is cut off | | | | | | | |
+| DC-A06 Main content leads, nothing repeated | | | | | | | |
+| DC-A07 Workspace blocks: contents readable, controls in context | | | | | | | |
+| DC-A08 Consultation and review: room for the material, disagreements lead | | | | | | | |
+| DC-A09 Counts, briefing and review agree after a change | | | | | | | |
+| DC-A10 Themes, keyboard, focus and reduced motion still work | | | | | | | |
+| DC-A11 Independent review of the running surface | | | | | | | |
 
 ## Shared component assessment
 

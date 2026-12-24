@@ -11,7 +11,7 @@ const home = path.join(base, 'fixture'), stage = path.join(base, 'talk/src')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
-let engine, app, server
+let engine, app
 
 async function open() {
   const child = app = spawn(electron, [stage], { env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -40,15 +40,15 @@ async function open() {
     says: (words, ms) => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words), ms),
     shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) } }
 }
-// As Claude Code starts and speaks to a server from its --mcp-config entry.
-function session(entry) {
-  const child = server = spawn(entry.command, entry.args, { env: { HOME: base, PATH: '/usr/bin:/bin', ...entry.env }, stdio: ['pipe', 'pipe', 'inherit'] })
-  const asked = new Map()
+// In the app itself, as the app answers Claude Code there.
+function session(me, binding) {
   let last = 0
-  require('node:readline').createInterface({ input: child.stdout }).on('line', line => { const m = JSON.parse(line); asked.get(m.id)?.(m) })
-  const rpc = (method, params) => new Promise(go => { asked.set(++last, go); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: last, method, params }) + '\n') })
+  const send = (...messages) => me.run('tools', [binding, ...messages.map(m => ({ jsonrpc: '2.0', ...m }))])
+  const rpc = async (method, params) => (await send({ id: ++last, method, params }))[0]
   const call = async (name, input) => { const { result } = await rpc('tools/call', { name, arguments: input }); return { failed: !!result.isError, text: result.content[0].text } }
-  return { child, rpc, notify: method => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method }) + '\n'),
+  return { rpc,
+    async together(...calls) { for (const { result } of await send(...calls.map(([name, input]) => ({ id: ++last, method: 'tools/call', params: { name, arguments: input } })))) assert.ok(!result.isError, result.content[0].text) },
+    notify: method => send({ method }),
     async use(name, input) { const r = await call(name, input); assert.equal(r.failed, false, name + ': ' + r.text); return JSON.parse(r.text) },
     async refused(name, input, words) { const r = await call(name, input); assert.equal(r.failed, true, name + ' went through: ' + r.text); assert.match(r.text, words) } }
 }
@@ -63,9 +63,9 @@ async function owner(op, input, v = 1) {
 }
 
 test('Marlotte’s tools', { timeout: 240_000 }, async t => {
-  t.after(async () => { for (const p of [server, app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
+  t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   engine = spawn(fleetd, { env, stdio: 'ignore' })
-  for (const end = Date.now() + 20_000; !fs.existsSync(path.join(home, 'private', 'owner.token')) && Date.now() < end;) await wait(100)
+  for (let n = 0; !fs.existsSync(path.join(home, 'private', 'owner.token')); n++) { assert.ok(n < 300 && engine.exitCode === null, 'the Engine did not start: ' + engine.exitCode); await wait(100) }
   await wait(500)
   for (const [role, title] of [['first-mate', 'First mate'], ['engineer', 'Engineer']]) await owner('crew.register', { scope: { ship: 'marlotte' }, role, title })
   const me = await open()
@@ -77,16 +77,10 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   const { claim, code } = marlotte('crew', 'claim', '--ship', 'marlotte', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
   await owner('crew.bind', { claim, code })
   const token = claim + '.token'
-  const { config } = require(path.join(stage, 'tools-main.cjs'))
-  const entry = config(journal, path.join(home, 'bindings', token)).mcpServers.marlotte
-  // The app writes this entry, so the program it names is the app's own.
-  entry.command = electron
-  if (shots) fs.writeFileSync(path.join(shots, 'mcp.json'), JSON.stringify({ mcpServers: { marlotte: entry } }))
-  assert.doesNotMatch(JSON.stringify(entry), new RegExp(fs.readFileSync(path.join(home, 'bindings', token), 'utf8').trim()))
-  const fm = session(entry)
+  const fm = session(me, path.join(home, 'bindings', token))
   const hello = await fm.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
   assert.equal(hello.result.protocolVersion, '2025-06-18')
-  fm.notify('notifications/initialized')
+  await fm.notify('notifications/initialized')
   assert.deepEqual((await fm.rpc('ping')).result, {})
   assert.equal((await fm.rpc('resources/list')).error.code, -32601)
   const offered = (await fm.rpc('tools/list')).result.tools, names = offered.map(x => x.name), takes = name => Object.keys(offered.find(x => x.name === name).inputSchema.properties)
@@ -101,7 +95,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   // A Voyage with its brief and plan shows at once, without a restart or a press.
   assert.deepEqual(await fm.use('voyages', {}), { missions: {}, voyages_without_a_mission: [] })
   const { voyage } = await fm.use('voyage_create', { title: 'Remind students before class', brief: 'Fewer students forget their class.', mission: 'Studio calendar',
-    steps: [{ title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { title: 'Send the first one', role: 'engineer', needs: ['s1'] }] })
+    steps: [{ title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { title: 'Send the first one', outcome: 'One reminder arrives.', role: 'engineer', needs: ['s1'] }] })
   assert.equal(voyage, 'remind-students-before-class')
   await me.until(`[...document.querySelectorAll('nav li')].some(li => /studio-calendar|Remind students/.test(li.textContent))`, 'the Voyage in the rail', 2000)
   await me.evaluate(`document.querySelector('[data-journey-row]').click()`)
@@ -119,11 +113,37 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await show()
   await fm.use('voyage_brief', { voyage, brief: 'Students get a reminder the day before class.' })
   await me.says('Students get a reminder the day before class.', 2000)
+  // The plan it was made with waits for the owner's word, once, however often it is recorded, and nothing starts before that.
+  const approvals = async () => (await entries(voyage)).filter(x => x.kind === 'decision' && x.body.question.split('\n')[0] === 'Approve this plan?')
+  const openApproval = async () => { const all = await approvals(), open = all.filter(x => x.body.status === 'requested' && !all.some(y => y.supersedes === x.id)); assert.ok(open.length < 2, 'one question'); return open[0] }
+  await me.says('Approve this plan?')
+  await fm.refused('voyage_step', { voyage, step: 's1', state: 'running' }, /hasn’t approved/)
+  await fm.refused('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.', status: 'running' }] }, /Use voyage_step|status/)
+  const asked = await openApproval()
+  await fm.use('voyage_step', { voyage, step: 's2', state: 'held', why: 'It waits for the first.' })
+  assert.equal((await openApproval()).id, asked.id, 'a step that only waits asks nothing new')
+  // Only the owner's press approves it. A go-ahead First mate says they gave is no way in.
+  await fm.refused('voyage_step', { voyage, step: 's1', state: 'running', go_ahead: 'Just start with the first one.' }, /./)
+  await me.click('[data-approve-yes]'); await me.says('You approved this plan.')
+  assert.equal(await openApproval(), undefined)
   await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
-  const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { title: 'Write the message' }] })
+  const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { id: 's3', title: 'Write the message', outcome: 'You can read it.' }] })
   assert.deepEqual(planned.steps.map(s => [s.id, s.status]), [['s1', 'running'], ['s3', 'waiting']])
-  assert.equal(planned.revision, 3)
+  assert.match(planned.approval, /asked to approve/)
   await me.says('Write the message', 2000)
+  // Only what is new waits. The step already approved carries on, and its question comes once.
+  await me.says('Approve these changes?'); await me.says('None of this has started.')
+  await fm.refused('voyage_step', { voyage, step: 's3', state: 'running' }, /hasn’t approved/)
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
+  const asks = async () => (await approvals()).filter(x => x.body.status === 'requested' && !x.supersedes).length, was = await asks()
+  await me.until(`document.querySelector('[data-approve-yes]')?.getClientRects().length`, 'Approve')
+  await me.shot('1b-approve-changes')
+  await me.click('[data-approve-yes]')
+  await me.says('You approved this plan.')
+  assert.equal((await approvals()).at(-1).caller, 'person:owner')
+  // The same plan again asks nothing.
+  await fm.use('voyage_plan', { voyage, steps: planned.steps.map(({ status: _, ...x }) => x) })
+  assert.deepEqual([await asks(), await openApproval()], [was, undefined])
 
   // The quiz: asked by First mate as decisions that wait on the owner, answered by the owner's own presses, read back by First mate.
   await fm.refused('quiz_answers', { voyage }, /asked nothing/)
@@ -134,7 +154,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual(await fm.use('quiz_ask', { voyage, questions }), { voyage, asked: [], already_waiting: 3 })
   assert.equal((await fm.use('quiz_answers', { voyage })).done, false)
   // Read as it is, each field starts with what it names.
-  const [who, , when] = (await entries(voyage)).filter(x => x.kind === 'decision')
+  const [who, , when] = (await entries(voyage)).filter(x => x.kind === 'decision' && x.body.status === 'requested' && !x.refs?.length)
   assert.deepEqual([who.body.question, who.body.recommendation, when.body.options], ['Who should get a reminder?\nIt sets how many are sent.',
     'Everyone with a class\nNobody has to remember to ask.', ['The day before\nMost have time to change plans.', 'An hour before\nHarder to forget.']])
   assert.deepEqual((await fm.use('voyage_read', { voyage })).open_questions.map(q => q.question), questions.map(q => q.question))
@@ -156,13 +176,18 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.click('[data-quiz-skip]')
   await heading('Your answers')
   assert.ok(!(await entries(voyage)).some(x => x.supersedes === when.id))
-  // The third with the owner's own words beside the choice.
-  await owner('voyage.record', { voyage, kind: 'decision', level: 'recorded', supersedes: when.id, body: { ...when.body, waiting_on: undefined, status: 'resolved',
-    resolution: require('../decision-text.cjs').answer(when.body.options, 'An hour before', 'Not at night') } }, 2)
+  // Then the third after all, with the owner's own words beside the choice.
+  await me.click('[data-quiz-group] button')
+  await heading(questions[2].question)
+  await me.click('[data-quiz-choice]:nth-of-type(2)')
+  await me.evaluate(`document.querySelector('[data-quiz-form] textarea').focus()`)
+  await me.run('type', 'Not at night')
+  await me.click('[data-quiz-answer]')
+  for (const end = Date.now() + 10_000; !(await entries(voyage)).some(x => x.supersedes === when.id);) { assert.ok(Date.now() < end, 'the skipped one answered'); await wait(100) }
   const answers = await fm.use('quiz_answers', { voyage })
   assert.equal(answers.done, true)
   assert.deepEqual(answers.answers.map(a => [a.choice, a.words, a.by]), [['Everyone with a class', undefined, 'person:owner'], ['On the lock screen', undefined, 'person:owner'], ['An hour before', 'Not at night', 'someone, under the owner’s name']])
-  assert.deepEqual((await fm.use('voyage_read', { voyage })).decided.map(d => d.choice), answers.answers.map(a => a.choice))
+  assert.deepEqual((await fm.use('voyage_read', { voyage })).decided.filter(d => d.question !== 'Approve this plan?').map(d => d.choice), answers.answers.map(a => a.choice))
   await me.shot('4-answered')
 
   // A result goes to the owner; a step someone else holds is not First mate's to report.
@@ -180,7 +205,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   const count = (await entries(voyage)).length
   await fm.refused('voyage_step', { voyage, step: 's9', state: 'done' }, /no step s9/)
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'finished' }, /must be one of/)
-  await fm.refused('voyage_plan', { voyage, steps: [{ title: 'A', needs: ['s7'] }] }, /No step has the id s7/)
+  await fm.refused('voyage_plan', { voyage, steps: [{ id: 's8', title: 'A', outcome: 'B', needs: ['s7'] }] }, /No step has the id s7/)
   await fm.refused('voyage_brief', { voyage, brief: 'x'.repeat(5000) }, /4096/)
   await fm.refused('voyage_read', { voyage: 'nowhere' }, /nowhere/)
   await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Same?', choices: [{ choice: 'Yes', about: 'One' }, { choice: ' yes', about: 'Two' }] }] }, /both “yes”/)
@@ -243,12 +268,14 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   const linked = await fm.use('voyage_plan', { voyage, page })
   assert.deepEqual([linked.page, linked.steps], [page, before.steps])
   await fm.use('voyage_step', { voyage, step: 's3', state: 'running' })
-  await fm.use('voyage_plan', { voyage, steps: [...before.steps.map(({ status: _, ...s }) => s), { title: 'Tell the teachers' }] })
+  await fm.use('voyage_plan', { voyage, steps: [...before.steps.map(({ status: _, ...s }) => s), { title: 'Tell the teachers', outcome: 'Each has a note.' }] })
   assert.equal((await fm.use('voyage_read', { voyage })).plan.page, page)
   assert.deepEqual((await entries(voyage)).findLast(x => x.kind === 'plan').refs, [{ kind: 'url', id: 'marlotte:page/' + page }])
-  await me.until(`document.querySelector('.journey [data-place-pages] [data-page="${page}"]')?.innerText.includes('Wording')`, 'the plan’s Page, by its title')
+  await me.until(`document.querySelector('.journey [data-in-app="marlotte:page/${page}"]')`, 'the plan’s link')
   await me.shot('6-plan-with-page')
-  await me.click(`.journey [data-place-pages] [data-page="${page}"]`)
+  // The new step waits, and the rest of the plan goes on.
+  await fm.refused('voyage_step', { voyage, step: 's4', state: 'running' }, /hasn’t approved/)
+  await me.click(`.journey [data-in-app="marlotte:page/${page}"]`)
   await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'Wording'`, 'the plan’s Page')
   await wait(300)
   assert.equal(await me.evaluate(`document.querySelector('.pages [data-back]').innerText.trim()`), 'Remind students before class')
@@ -321,20 +348,21 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   } else await fm.refused('page_move', { page, archive: true }, /can’t do that yet/)
 
   // Two changes at once: neither is lost.
-  await Promise.all([fm.use('voyage_step', { voyage, step: 's3', state: 'running' }), fm.use('voyage_brief', { voyage, title: 'Class reminders' })])
+  await fm.together(['voyage_step', { voyage, step: 's3', state: 'running' }], ['voyage_brief', { voyage, title: 'Class reminders' }])
   const both = await fm.use('voyage_read', { voyage })
   assert.deepEqual([both.title, both.plan.steps[1].status], ['Class reminders', 'running'])
 
-  // With the app closed, every tool still works: none of them needs the window.
-  me.run('quit').catch(() => {})
-  await gone(app)
   assert.equal((await fm.use('quiz_answers', { voyage })).done, true)
-  await fm.use('voyage_step', { voyage, step: 's1', state: 'held' })
+  await fm.refused('voyage_step', { voyage, step: 's1', state: 'held' }, /why it is on hold/)
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'held', why: 'Reminders go by email / now: “100%” sure' })
+  const holds = async () => (await fm.use('voyage_read', { voyage })).plan.steps.map(s => s.why)
+  assert.deepEqual((await holds()).filter(Boolean), ['Reminders go by email / now: “100%” sure'])
+  // Another step's change keeps the reason, and it goes when the step does.
+  await fm.use('voyage_step', { voyage, step: 's3', state: 'done' })
+  assert.equal((await holds()).filter(Boolean).length, 1)
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
+  assert.equal((await holds()).filter(Boolean).length, 0)
   assert.equal((await entries(voyage)).at(-1).caller, 'agent:first-mate@marlotte')
-  assert.equal(server.exitCode, null)
-  server.stdin.end()
-  await gone(server)
-  assert.equal(server.exitCode, 0)
   function entries(voyage) {
     const said = require('node:child_process').execFileSync(journal.cli, ['--json', '--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage })], { env, encoding: 'utf8' })
     return JSON.parse(said).result.entries

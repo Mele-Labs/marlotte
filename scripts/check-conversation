@@ -43,4 +43,4 @@ for work in own off; do
     node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), main: "build-test.cjs", silent: true }))' "$stage/package.json"
 done
 MARLOTTE_BIN="$out/debug" node --test "$root/desktop/tests/acceptance.cjs"
-env -i PATH="$PATH" ${EVERY_KILL:+EVERY_KILL=1} node "$root/desktop/tests/conversation.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/debug/marlotte-fleetd" "$base" "$out/addon/debug/examples/desktop-enrollment" $shots
+env -i PATH="$PATH" ${EVERY_KILL:+EVERY_KILL=1} node "$root/desktop/tests/${WALK:-conversation}.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/debug/marlotte-fleetd" "$base" "$out/addon/debug/examples/desktop-enrollment" $shots

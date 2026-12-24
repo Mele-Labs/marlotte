@@ -28,4 +28,5 @@ CREW_CLAUDE="$base/launch/claude" CREW_SHIP=marlotte node "$root/desktop/package
 stage="$base/talk/src"
 cp "$root/desktop/tests/fixtures/pages-desktop-main.cjs" "$stage/build-test.cjs"
 node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), main: "build-test.cjs", silent: true }))' "$stage/package.json"
+env -i PATH="$PATH" node "$root/desktop/tests/approval-engine.cjs" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$base"
 env -i PATH="$PATH" node "$root/desktop/tests/marlotte-tools.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/debug/marlotte-fleetd" "$base" $shots
