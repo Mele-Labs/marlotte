@@ -6,7 +6,9 @@ Open [index.html](index.html). It uses the app's own theme, lantern, icons and f
 
 ## Where it stands
 
-There are two looks, under Drawn as: the ship, proposed, and the log, the first one, which the owner found too plain. An independent review of the ship (`docs/design/reviews/2026-12-24-working-card-proposal.md` at `d1f82d00`) asked for eight changes. All eight are made here. The same reviewer looked at `3ab6ea96` and asked for four more, 9 to 12 (`3460de5e`): the whole turn's total, failures that stay on the card, failures that settle, and the work named beside each remark. It approved those at `07285550`, with three small ones, 13 to 15 (`edc462d7`), made since. The review further down is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md).
+The owner approved the ship at `9498fac2` on 24 December 2026: "Looks great!" It is not built in the app.
+
+There are two looks, under Drawn as: the ship, approved, and the log, the first one, which the owner found too plain. An independent review of the ship (`docs/design/reviews/2026-12-24-working-card-proposal.md` at `d1f82d00`) asked for eight changes. All eight are made here. The same reviewer looked at `3ab6ea96` and asked for four more, 9 to 12 (`3460de5e`): the whole turn's total, failures that stay on the card, failures that settle, and the work named beside each remark. It approved those at `07285550`, with three small ones, 13 to 15 (`edc462d7`), made since. The review further down is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md).
 
 ## The ship
 
