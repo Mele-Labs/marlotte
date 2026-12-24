@@ -24,7 +24,7 @@ const view = (more = {}) => ({ state: 'ready', read: at, revision: 1, partial: f
   voyage: { slug: 'maps', title: 'Maps', status: 'open', recorded: at }, voyages: [{ slug: 'maps', title: 'Maps', status: 'open', recorded: at }], ...more })
 const from = (v, own) => today({ journal: () => v, own })()
 const need = (id, more = {}) => ({ id, key: `decision:maps:${id}`, title: `Question ${id}?`, kind: 'question', voyage: 'maps', name: 'Maps', stuck: [], ...more })
-const stuck = (id, more = {}) => need(id, { key: 'role:first-mate', kind: 'permission', stuck: ['First mate'], title: 'First mate asks: List the files', inConversation: true, ...more })
+const stuck = (id, more = {}) => need(id, { key: 'role:first-mate', kind: 'permission', stuck: ['First mate'], asks: 'command', title: 'First mate asks: List the files', inConversation: true, ...more })
 
 function mac(needs = [], { settings = {}, where = 'away', known = true, on = true } = {}) {
   let kept = { ...BLANK, asked: true, ...settings }
@@ -122,9 +122,9 @@ test('nothing is said to be all until each Voyage has been read once, or is taki
 test('a Mac notification comes for stuck work only, once, and one stands for all', () => {
   const m = mac()
   assert.deepEqual(m.look([need('q'), need('r', { kind: 'review' })]), [])
-  assert.deepEqual(m.look([need('q'), stuck('a')]), ['show First mate can’t go on / Maps / First mate asks: List the files'])
+  assert.deepEqual(m.look([need('q'), stuck('a')]), ['show First mate can’t go on / Maps / First mate asks to run a command'])
   assert.deepEqual(m.look(), [])
-  assert.deepEqual(m.look([stuck('a'), stuck('b', { title: 'First mate asks: Say where it is' })]), ['show First mate can’t go on / Maps / First mate asks: List the files 1 more is stuck.'])
+  assert.deepEqual(m.look([stuck('a'), stuck('b', { title: 'First mate asks: Say where it is' })]), ['show First mate can’t go on / Maps / First mate asks to run a command. 1 more is stuck.'])
   assert.deepEqual(m.look([]), ['clear'])
   // The same one stuck again later is news again.
   assert.equal(m.look([stuck('a')]).length, 1)
@@ -188,13 +188,29 @@ test('with the Engine away a request in a conversation is still told, and nothin
   assert.deepEqual(m.look(undefined, true), ['show Something is stuck / Maps'])
 })
 
+test('a request this app has no words for is still told in none of the crew’s', () => {
+  for (const asks of [undefined, 'constructor', 'Bearer x']) assert.deepEqual(words([stuck('a', { title: 'First mate asks: Bearer x', asks })], false, 1),
+    { title: 'First mate can’t go on', subtitle: 'Maps', body: 'First mate asks to use a tool' })
+  // A question is the owner's to see, on a Mac that isn't locked.
+  assert.equal(words([stuck('a', { kind: 'question', title: 'Which harbor?' })], false, 1).body, 'Which harbor?')
+})
+
+test('closing takes the notification down, and nothing the crew does as it stops puts up another', () => {
+  const m = mac([stuck('a')])
+  assert.equal(m.look().length, 1)
+  m.log.length = 0
+  m.list.close()
+  assert.deepEqual(m.log, ['clear'])
+  assert.deepEqual([m.look([stuck('b')], true), m.log.filter(x => x.startsWith('show'))], [[], []])
+})
+
 test('at Claude’s limit nobody is interrupted, as only time helps', () => {
   assert.deepEqual(mac([stuck('a', { kind: 'limit', title: 'First mate reached Claude’s limit', stuck: [] })]).look(), [])
 })
 
 test('a locked Mac names the Voyage and never the question', () => {
   const m = mac([stuck('a', { title: 'First mate asks: Make a file' })])
-  assert.match(m.look()[0], /Make a file/)
+  assert.match(m.look()[0], /run a command/)
   m.where = 'locked'
   assert.deepEqual(m.look(undefined, true), ['show Something is stuck / Maps'])
   assert.deepEqual(words([need('q', { kind: 'review' }), need('r', { kind: 'review' })], true, 2), { title: '2 things need you', body: 'Maps' })
@@ -230,8 +246,6 @@ test('on the Mac: silent and one at a time, a press comes back, and a silent bui
     assert.equal(shown.length, 1)
     assert.deepEqual(told, [['look', true], ['pressed', 'x'], 'failed'])
     assert.deepEqual(log, ['show', 'badge 2', 'badge ', 'remove marlotte-attention'])
-    app.emit('will-quit')
-    assert.equal(log.at(-1), 'remove marlotte-attention')
     log.length = 0
     quiet.follow(list); quiet.show({ title: 'A' }, 'x', () => {}); quiet.badge(2); quiet.clear()
     assert.deepEqual([log, sent.length], [[], 1])

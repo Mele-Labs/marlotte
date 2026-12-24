@@ -376,7 +376,7 @@ async function start(root) {
   })
   function reveal(win) { if (win && !silent) { win.show(); app.focus({ steal: true }) } }
   const closing = require('./closing.cjs').closer({
-    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat, why, reveal,
+    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, attention, voyage, work, chat, why, reveal,
   })
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
   async function close(list, quit) {
@@ -386,6 +386,7 @@ async function start(root) {
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
       message: 'Quit without your latest words?', detail: 'Marlotte can’t save them. Copy them out first, or they are lost.' })
     if (response !== 1) return
+    attention?.close()
     await Promise.allSettled([crewHost?.close(), voyage?.close()])
     app.exit(0)
   }
@@ -517,7 +518,9 @@ async function start(root) {
     void close([...views], true)
   })
   app.on('window-all-closed', () => {
-    if (!closing.closing) void Promise.all([crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
+    if (closing.closing) return
+    attention?.close()
+    void Promise.all([crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
   })
   if (!silent)
     app.on('activate', () => {

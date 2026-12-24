@@ -3,6 +3,7 @@
 // the Claude Code installed on this Mac, with a throwaway home and fakes/provider.cjs for its provider:
 // nothing leaves the Mac, and no login is used.
 const { test, after } = require('node:test'), assert = require('node:assert/strict')
+const { words } = require('../attention.cjs')
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
 const { execFileSync } = require('node:child_process')
 const real = process.env.OWN_REAL === '1'
@@ -152,6 +153,29 @@ test('who can’t go on is known from the conversation: a request, a question or
   assert.deepEqual(now(), [['permission', 'First mate asks: Make a file', 'First mate']])
   await me.act('answer', { id: ask.id, behavior: 'deny' }); await me.idle()
   assert.equal(me.s.settled(ask.id), 'You said no')
+  // A notification has only Marlotte's own words for a request, whatever the crew wrote: every part of these holds a secret.
+  const S = 'hunter2', told = locked => words(me.s.stopped().all, locked, 1)
+  for (const [tool, input, does] of [
+    ['Bash', { command: `curl -H "Authorization: Bearer ${S}"`, description: `Run curl -H "Authorization: Bearer ${S}"` }, 'asks to run a command'],
+    ['Bash', { command: `echo ${S}` }, 'asks to run a command'],
+    ['Write', { file_path: `/tmp/${S}.txt`, content: S, description: S }, 'asks to change a file'],
+    ['Edit', { file_path: `/tmp/${S}.txt`, old_string: 'a', new_string: S }, 'asks to change a file'],
+    ['MultiEdit', { file_path: `/tmp/${S}.txt`, edits: [] }, 'asks to change a file'],
+    ['NotebookEdit', { notebook_path: `/tmp/${S}.ipynb`, new_source: S }, 'asks to change a file'],
+    ['Read', { file_path: `/tmp/${S}` }, 'asks to use a tool'],
+    ['WebFetch', { url: `https://example.com/?key=${S}`, prompt: S }, 'asks to use a tool'],
+    ['WebSearch', { query: S }, 'asks to use a tool'],
+    ['Task', { description: S, prompt: S }, 'asks to use a tool'],
+    ['Skill', { skill: S }, 'asks to use a tool'],
+    [`mcp__${S}__send`, { description: S }, 'asks to use a tool'],
+    [S, { description: S }, 'asks to use a tool'],
+  ]) {
+    await me.say('request ' + JSON.stringify([tool, input]))
+    ask = await me.asks()
+    assert.deepEqual(told(false), { title: 'First mate can’t go on', subtitle: undefined, body: `First mate ${does}` }, tool)
+    assert.ok(!JSON.stringify([told(false), told(true)]).includes(S), tool)
+    await me.act('answer', { id: ask.id, behavior: 'deny' }); await me.idle()
+  }
   // Claude's limit is said with when it ends, and is nobody's to answer.
   await me.say('reach the limit'); await me.idle()
   assert.deepEqual(me.s.stopped().all.map(n => [n.kind, n.title, n.stuck, n.until]), [['limit', 'First mate reached Claude’s limit', [], Date.parse('2099-01-01T15:00:00Z')]])

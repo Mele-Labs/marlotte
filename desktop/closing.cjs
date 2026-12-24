@@ -9,8 +9,9 @@
 // confirmation, and a sheet that shows what a quit would stop now asks again.
 // Pending journal work drains before that last look, and the crew starts to
 // stop in the same turn as it.
+// `attention` takes down what the Mac was told, before the crew stops, as app.exit gives nothing a chance to later.
 // `reveal` brings a window forward to ask in: one closed to the Dock can't be seen (attention.cjs).
-function closer({ app, views, windowOf, crew, voyage, work, chat, why, reveal }) {
+function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, reveal }) {
   let closing = false
   let asked = []
   let confirmed = false
@@ -47,6 +48,7 @@ function closer({ app, views, windowOf, crew, voyage, work, chat, why, reveal })
       // quit that asks again or is cancelled leaves it working.
       await voyage?.idle?.()
       if (last && unseen().length) return ask()
+      if (last) attention?.close()
       // Nothing awaits between the check and the stop: an allow can't be
       // sent unseen while the journal closes.
       await Promise.all([voyage?.close(), last ? (confirmed ? crew?.quit() : crew?.close()) : undefined])

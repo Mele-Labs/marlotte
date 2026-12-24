@@ -129,6 +129,11 @@ async function turn(content) {
   } else if (/^change notes/.test(t)) {
     await edit()
     if (!stopped) await words('That is all.')
+  } else if (/^request /.test(t)) {
+    // Any request at all: a tool's name and what it is given.
+    const [name, input] = JSON.parse(t.slice(8).split('\n', 1)[0])
+    await tool(name, input, { run: () => ['Done', {}] })
+    if (!stopped) await words('That is all.')
   } else if (/^make a file/.test(t)) {
     const command = 'touch made && echo made it'
     await tool('Bash', { command, description: 'Make a file' }, { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'touch made *' }], behavior: 'allow', destination: 'localSettings' }, ...EDITS],

@@ -107,13 +107,17 @@ const fits = r => !!r && Object.keys(r).sort().join() === Object.keys(BLANK).sor
 const inOrder = all => [...all].sort((a, b) => Number(!!b.stuck.length) - Number(!!a.stuck.length) || (a.at ?? Infinity) - (b.at ?? Infinity) || 0)
 const total = all => all.reduce((n, x) => n + (x.count ?? 1), 0)
 
+// What somebody asks to do, in a notification. A request's title in the list may be the crew's own words, and those can
+// hold anything, a password too. So a notification has only these, and never the title.
+const ASKS = new Map([['command', 'asks to run a command'], ['change', 'asks to change a file'], ['plan', 'has a plan for you to approve']])
+const said = n => n.kind === 'permission' ? `${n.stuck[0] ?? 'Your crew'} ${ASKS.get(n.asks) ?? 'asks to use a tool'}` : n.title
 // What a notification says. On a locked Mac it names the Voyages and never the question.
 function words(list, locked, all) {
   const [n, ...rest] = list, many = rest.length, held = n.stuck.length && n.kind !== 'stopped'
   if (locked) return { title: list.some(x => !x.stuck.length) ? `${all} ${all === 1 ? 'thing needs' : 'things need'} you` : many ? `${list.length} things are stuck` : 'Something is stuck',
     body: [...new Set(list.map(x => x.name).filter(Boolean))].join(', ') }
-  return { title: held ? `${names(n.stuck)} can’t go on` : n.title, subtitle: n.name,
-    body: [held ? n.title : '', !many ? '' : n.stuck.length ? `${many} more ${many === 1 ? 'is' : 'are'} stuck.` : `And ${many} more.`].filter(Boolean).join(' ') }
+  return { title: held ? `${names(n.stuck)} can’t go on` : said(n), subtitle: n.name,
+    body: [held ? said(n) + (many && !/[.?!…]$/.test(said(n)) ? '.' : '') : '', !many ? '' : n.stuck.length ? `${many} more ${many === 1 ? 'is' : 'are'} stuck.` : `And ${many} more.`].filter(Boolean).join(' ') }
 }
 
 // `record` keeps the settings and what the Mac was already told, on this Mac (profile.cjs). `mac` is the Mac:
@@ -124,7 +128,7 @@ function words(list, locked, all) {
 //   open(need)          brings Marlotte forward on it
 //   settings()          opens the Mac's own notification settings
 function open({ source, record, mac, changed }) {
-  let view = source(), up, blocked = false, opened = false, due = false, said, badge
+  let view = source(), up, blocked = false, opened = false, due = false, closed = false, said, badge
   const gone = new Map(), kept = () => record.read(), told = new Set(kept().told)
   // Seen on screen, and shown to no avail. Neither is being told.
   const seen = new Set(), tried = new Set()
@@ -158,6 +162,7 @@ function open({ source, record, mac, changed }) {
   function worked() { if (blocked) { blocked = false; look() } }
   // Something it is made from changed, or where the owner is did.
   function look(moved = false) {
+    if (closed) return
     if (moved) {
       tried.clear()
       // Back from the Mac's settings. What was changed there isn't known, only that it may have been.
@@ -186,6 +191,8 @@ function open({ source, record, mac, changed }) {
       for (const id of ids) if (view.needs.some(n => n.id === id)) seen.add(id)
       return true
     },
+    // Marlotte is quitting: what is up asks for something that ends with it, and the crew stopping is no news.
+    close() { closed = true; mac.clear() },
     // The last window was closed and Marlotte stays. That is said once on this Mac, when it is next in front.
     closed() { if (!kept().stayed) { due = true; look() } },
     saidStayed() { due = false; return save({ stayed: true }) },
@@ -234,9 +241,8 @@ function onMac({ silent, front, reach, id = 'marlotte-attention' }) {
     // Tells the list whenever where the owner is changes. The Mac says nothing when it goes idle, so that is looked at.
     follow(list) {
       heard = list
-      // What an earlier run left up, or this one would, asks for something that ended with it.
+      // What an earlier run left up asks for something that ended with it.
       clear()
-      app.on('will-quit', clear)
       let was = where()
       const moved = () => { const now = where(); if (now !== was) { was = now; list.look(true) } }
       powerMonitor.on('lock-screen', () => { locked = true; moved() })

@@ -1071,7 +1071,9 @@ function open(cfg, o) {
   // answer, or the turn ended and what the owner last said has none. A turn the owner stopped isn't one.
   // `reading` while a conversation hasn't been read yet, as nobody knows before that.
   const VERBS = { Edit: 'change', MultiEdit: 'change', Write: 'write', NotebookEdit: 'change', Read: 'read' }
-  const PLAIN = { Bash: 'run a command', WebFetch: 'open a web page', WebSearch: 'search the web', Grep: 'search files', Glob: 'look for files', Skill: 'use a skill', Task: 'start a helper', Agent: 'start a helper' }
+  // What kind of thing a request is, which is all a notification says of it (attention.cjs).
+  const ASKS = { __proto__: null, Bash: 'command', Edit: 'change', MultiEdit: 'change', Write: 'change', NotebookEdit: 'change', ExitPlanMode: 'plan' }
+  const PLAIN = { __proto__: null, Bash: 'run a command', WebFetch: 'open a web page', WebSearch: 'search the web', Grep: 'search files', Glob: 'look for files', Skill: 'use a skill', Task: 'start a helper', Agent: 'start a helper' }
   function wants(r, i) {
     const x = i.input ?? {}, short = s => cut(String(s).split('\n', 1)[0].trim(), 120).split('\n')[0]
     if (i.name === 'AskUserQuestion') return short(x.questions?.[0]?.question || `${r.title} has a question for you`)
@@ -1097,7 +1099,7 @@ function open(cfg, o) {
     const all = known.flatMap(r => {
       const last = r.thread.findLast(i => i.kind === 'you' && !i.sending), about = last?.about?.kind === 'Voyage' ? { voyage: last.about.id } : {}
       const its = { key: 'role:' + r.name, inConversation: true, stuck: [r.title], ...about }, end = halted(r)
-      const asks = [...r.waiting.values()].filter(i => i.ask?.state === 'waiting').map(i => ({ ...its, id: i.id, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission', title: wants(r, i), at: Date.parse(i.at) }))
+      const asks = [...r.waiting.values()].filter(i => i.ask?.state === 'waiting').map(i => ({ ...its, id: i.id, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission', asks: ASKS[i.name] ?? 'tool', title: wants(r, i), at: Date.parse(i.at) }))
       if (asks.length || !end) return asks
       // Only time helps at the limit, so nobody waits for the owner.
       return [{ ...its, id: 'stopped:' + last.id, kind: end.why === 'limit' ? 'limit' : 'stopped', title: `${r.title} ${FOR_WHAT[end.why][0]}`, at: Date.parse(last.at), ...(end.why === 'limit' ? { stuck: [], ...(end.until ? { until: end.until } : {}) } : {}) }]
