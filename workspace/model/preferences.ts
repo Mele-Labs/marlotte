@@ -58,6 +58,15 @@ export const rail = {
   step: 1,
   initial: 240,
 } as const
+// How each Ship's sections are shown, set where they are, by Customize. One JSON text for all Ships, and
+// empty until something is chosen. It is kept in a file of its own (desktop/profile.cjs): a build that
+// doesn't know a preference can't open the preferences that hold it.
+export const sectionSizes = { min: 90, max: 150, step: 10 } as const
+export const spaces = ['tight', 'roomy'] as const
+export type Look = { hide?: true; size?: number; space?: typeof spaces[number] }
+export type Arrangement = { order?: string[]; parts: Record<string, Look> }
+// By Ship, then by screen.
+export type Arrangements = Record<string, Record<string, Arrangement>>
 // The conversation beside a Page is sized the same way. Its width is kept in a file of its own
 // (desktop/profile.cjs): a build that doesn't know a preference can't open the preferences that hold it.
 export const beside = { min: 320, max: 640, step: 1, initial: 400 } as const
@@ -164,6 +173,24 @@ export interface PreferenceHost {
   read(): Promise<Response>
   commit(base: number, edit: Edit): Promise<Response>
   subscribe(fn: (profile: Profile) => void): () => void
+}
+export function arrangements(value: unknown): Arrangements {
+  const text = value as string
+  return text && arranged(text) ? JSON.parse(text) : {}
+}
+export function arranged(value: unknown): boolean {
+  if (value === '') return true
+  if (typeof value !== 'string' || value.length > 16_384) return false
+  let all: unknown
+  try { all = JSON.parse(value) } catch { return false }
+  const named = (v: unknown, name: RegExp): v is Record<string, unknown> => plain(v) && Object.keys(v).length <= 64 && Object.keys(v).every((k) => name.test(k))
+  const id = /^[a-z][a-z-]{0,31}$/
+  return named(all, /^[A-Za-z0-9][\w-]{0,63}$/) && Object.values(all).every((ship) => named(ship, id) && Object.values(ship).every((screen) =>
+    plain(screen) && Object.keys(screen).every((k) => k === 'order' || k === 'parts') && named(screen.parts, id) &&
+    (screen.order === undefined || (Array.isArray(screen.order) && screen.order.length <= 64 && new Set(screen.order).size === screen.order.length && screen.order.every((x) => typeof x === 'string' && id.test(x)))) &&
+    Object.values(screen.parts).every((look) => plain(look) && Object.entries(look).every(([k, v]) =>
+      k === 'hide' ? v === true : k === 'space' ? spaces.some((x) => x === v) : k === 'size' &&
+        typeof v === 'number' && v >= sectionSizes.min && v <= sectionSizes.max && v % sectionSizes.step === 0))))
 }
 export function valid(d: Definition, v: unknown) {
   switch (d.kind) {

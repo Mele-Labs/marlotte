@@ -281,7 +281,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   marlotte('--caller', 'person:owner', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'voyage-1', '--input',
     JSON.stringify({ voyage: V, kind: 'voyage', level: 'recorded', body: { title: 'Remind students before class', goal: 'Nobody forgets a class.', scope: 'ship', status: 'open' } }))
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
-  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click(await me.evaluate(`document.querySelector('[role=treeitem][data-slug=${V}]')?.getClientRects().length ? '[role=treeitem][data-slug=${V}]' : '[data-journey-row]'`)); await me.click('li.nav[data-view=overview]'); await me.says('Nobody forgets a class.') }
+  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click(await me.evaluate(`document.querySelector('[role=treeitem][data-slug=${V}]')?.getClientRects().length ? '[role=treeitem][data-slug=${V}]' : '[data-journey-row]'`)); await me.click('[data-voyage-views] [data-view=overview]'); await me.says('Nobody forgets a class.') }
   await voyage()
   await me.click('[data-quiz-ask]')
   await me.says('Three things would change the plan.')
@@ -560,6 +560,12 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await closed()
   await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
   await me.click('[data-own-open=first-mate]')
+
+  // A new conversation starts from the menu, and what was said stays above it.
+  await me.click('[data-own-act=more]')
+  await me.click('[data-module-menu] button')
+  await me.until(`document.querySelector('[data-own-thread] > li:last-child')?.innerText.includes('New conversation')`, 'a new conversation')
+  assert.equal(await me.evaluate(`document.querySelector('[data-own-thread]').innerText.includes('Hello')`), true)
 
   // Its program gone: the cause, and the way on.
   await say('crash')

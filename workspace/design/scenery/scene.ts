@@ -212,6 +212,8 @@ export type Scene = {
   /** Where the ship may stand, as a share of the scene's width from its middle, in percent. */
   berth: { from: number; to: number; rest: number }
   /** What the layers that move cover. The less that is, the less there is to redraw. */
+  /** The waterline, or the ground the ship stands on. */
+  by: number
   boxes: Record<'clouds' | 'waves' | 'glints' | 'vessel' | 'wash' | 'front', readonly [number, number, number, number]>
 }
 function stage({ t, p, r, gid, dx, dr, night }: Stage): Staged {
@@ -274,6 +276,7 @@ export function scene(set: VoyageSet, theme: Theme, id = 'v'): Scene {
     sky: s.defs + mirror(s.sky), clouds: s.clouds ? `<clipPath id="${gid('air')}"><rect width="${W}" height="${HORIZON}"/></clipPath><g clip-path="url(#${gid('air')})">${mirror(s.clouds)}</g>` : '',
     waves: s.waves.map(mirror), land: mirror(place.art + mark), glints: s.glints.map(mirror),
     vessel, wash: world.wash(sx, by, p), front: mirror(s.front),
+    by,
     berth: { from: share(start), to: share(start + b1 - b0), rest: share(left ? W - shipX : shipX) },
     boxes: {
       clouds: [0, 0, W, HORIZON], waves: [0, top, W, foot - top], front: [0, 420, W, H - 420],

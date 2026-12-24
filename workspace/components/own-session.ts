@@ -200,7 +200,7 @@ export function ownStateWords(p: OwnPage): string {
 export function ownHeadHTML(p: OwnPage, beside = false): string {
   const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''
   return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status">${ownStateWords(p)}</p></div>`
-    + (p.session ? beside ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : act('new', 'New conversation', false, still) : '')
+    + (p.session ? beside ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"') : '')
     + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
 }
 // Why nothing is running, and the way on.

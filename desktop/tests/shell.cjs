@@ -41,12 +41,12 @@ const handback = (id, title, hseq, extra = {}) => ({ level: 'recorded', at, id, 
 // One row in Needs you: its diamond, its question, and Open, described by the question.
 const needRow = (entry, attr) => new RegExp(`<li data-need="${entry}"><span data-diamond>[\\s\\S]*?<p id="need-${entry}">[\\s\\S]*?<button type="button" id="open-${entry}" ${attr}="${entry}"[^>]*aria-describedby="need-${entry}">Open</button>`)
 
-test('the overview: eyebrow, the title as h1 that focus can land on, then Needs you, the plan, the handoff and Decided in that order', () => {
+test('the overview: the title as h1 with no label over it, that focus can land on, then Needs you, the plan, the handoff and Decided in that order', () => {
   const ruling = { level: 'recorded', by: 'first-mate', at, question: 'Q?', resolution: 'A.' }
   const handoff = { from: 'first-mate', at, next: 'Build it.', inFlight: [], questions: [] }
   const html = journalHTML(view({ sitting: {}, decisions: [decision('d1', 'A?')], decided: [ruling], handoff,
     steps: [{ level: 'recorded', at, id: 's1', title: 'Build', status: 'running' }] }))
-  assert.match(html, /<p data-eyebrow>Voyage<\/p>\s*<h1 id="journal-title" tabindex="-1">Desktop restyle<\/h1>/)
+  assert.match(html, /<\/div>\s*<h1 id="journal-title" tabindex="-1">Desktop restyle<\/h1>/)
   // The markup runs in the stacked order; at 1200 pt and up the plan takes the right column.
   const order = ['<div data-columns>', 'data-waiting', '<div data-plan-column>', 'data-handoff', 'data-decided']
   order.reduce((last, s) => { const i = html.indexOf(s); assert.ok(i > last, s); return i }, -1)
@@ -253,7 +253,7 @@ test('plan glyphs: one per row from the v28 set; a waiting handback takes the di
   assert.doesNotMatch(accepted.slice(accepted.indexOf('data-plan-column')), /data-tone="attention"/)
 })
 
-test('a plan row’s holder: a monogram when the role has no portrait, never another role’s face', () => {
+test('a plan row’s holder: its own portrait or its monogram, never another role’s face', () => {
   const step = { level: 'recorded', by: 'first-mate', at, id: 's1', title: 'Build it', status: 'running',
     assignment: { level: 'recorded', by: 'first-mate', at, entry: 'a1', step: 's1', holder: { role: 'desktop-implementer', provider: 'openai' }, checks: [] } }
   const html = journalHTML(view({ steps: [step] }))
@@ -263,7 +263,7 @@ test('a plan row’s holder: a monogram when the role has no portrait, never ano
   try {
     const own = journalHTML(view({ steps: [{ ...step, assignment: { ...step.assignment, holder: { role: 'surveyor' } } }] }))
     assert.match(own, /<img class="face" data-face alt="" src="data:image\/png;base64,AA">/)
-    assert.doesNotMatch(journalHTML(view({ steps: [step] })), /<img/)
+    assert.match(journalHTML(view({ steps: [step] })), /<div data-holder><img class="face" data-face data-drawn="desktop-implementer" alt="" src="data:image\/svg\+xml,[^"]+"><span class="face" data-face data-monogram/)
   } finally { delete global.art }
 })
 
@@ -486,7 +486,7 @@ test('Sitting list: oldest first, one tab stop, the chosen row current, each sta
   const html = sittingHTML(v, 'd3')
   const l = list(html)
   assert.match(html, /<section class="journey" data-journal="ready" data-view="sitting"[^>]*aria-labelledby="sitting-title">/)
-  assert.match(html, /<h1 id="sitting-title" class="visually-hidden" tabindex="-1">Sitting<\/h1>/)
+  assert.match(html, /<h1 id="sitting-title" tabindex="-1">[^<]+<span class="visually-hidden">, Sitting<\/span><\/h1>/)
   assert.match(l, /aria-label="Open decisions"/)
   assert.deepEqual([...l.matchAll(/data-choose="(\w+)" data-row-state="(\w+)"/g)].map(m => m[1] + ':' + m[2]),
     ['d1:waiting', 'd2:recording', 'd3:held', 'd4:refused'])

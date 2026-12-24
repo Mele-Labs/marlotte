@@ -116,21 +116,27 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
                 format!("The idempotency key {key} was already used for another entry, {id}."),
             ));
         }
-        // The entry outlives a rollback to a schema without assignments' Ships. Then the call's Ship is not saved.
+        // The entry outlives a rollback to a schema without assignments' Ships. This is the call it was checked and
+        // recorded for, so its Ship is put back rather than asked for again.
         #[cfg(crew_messaging)]
-        if input.get("ship").is_some_and(|ship| !ship.is_null()) {
-            let kept: bool = ctx
-                .db
-                .query_row("SELECT EXISTS (SELECT 1 FROM assignment_ship WHERE assignment = ?1)", [&id], |r| r.get(0))
-                .internal()?;
-            if !kept {
-                return Err(EngineError::refused(
-                    "needs_ship",
-                    format!("The assignment {id} is recorded, but its Ship was not kept when the store went back to an older schema. Record one that replaces it and names the Ship."),
-                ));
+        let ship_restored = match input.get("ship").and_then(Value::as_str) {
+            Some(ship) => {
+                // An answer kept before this call began is of a store without the Ship.
+                crate::store::forget(ctx.db, caller, key)?;
+                let lost = lost_its_ship(ctx.db, &id)?;
+                if lost {
+                    ctx.db.execute("INSERT INTO assignment_ship (assignment, ship) VALUES (?1, ?2)", [&id, ship]).internal()?;
+                }
+                lost.then(|| ship.to_owned())
             }
-        }
-        return Ok(Recorded { id, seq: seq as u64 });
+            None => None,
+        };
+        return Ok(Recorded {
+            id,
+            seq: seq as u64,
+            #[cfg(crew_messaging)]
+            ship_restored,
+        });
     }
 
     // Pre-split entries prove only the display label. Never infer that today's
@@ -325,7 +331,38 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
     // `kind` is a closed list, so the event for the kind version 2 added is version 2 of `voyage.recorded`.
     let v = if head.kind == EntryKind::Return { 2 } else { 1 };
     ctx.emit_about(VOYAGE_RECORDED, v, Some(&about), &data)?;
-    Ok(Recorded { id, seq })
+    Ok(Recorded {
+        id,
+        seq,
+        #[cfg(crew_messaging)]
+        ship_restored: None,
+    })
+}
+
+/// Whether this assignment has no Ship and nothing replaced it. A replacement may be in another Ship, and putting the
+/// first one's back would leave the line in two.
+#[cfg(crew_messaging)]
+fn lost_its_ship(db: &Connection, assignment: &str) -> Result<bool, EngineError> {
+    db.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM assignment_ship WHERE assignment = ?1)
+            AND NOT EXISTS (SELECT 1 FROM voyage_entries WHERE supersedes = ?1)",
+        [assignment],
+        |r| r.get(0),
+    )
+    .internal()
+}
+
+/// Whether a kept answer is to an assignment whose named Ship a repeat puts back. An Engine at schema 9 keeps such an
+/// answer when the call is repeated there.
+#[cfg(crew_messaging)]
+pub(crate) fn answer_lost_its_ship(db: &Connection, op: &str, input: &Value, reply: &marlotte_engine_api::Reply) -> Result<bool, EngineError> {
+    if op != "voyage.record" || !input.get("ship").is_some_and(Value::is_string) {
+        return Ok(false);
+    }
+    match reply.result.as_ref().and_then(|r| r["id"].as_str()) {
+        Some(id) => lost_its_ship(db, id),
+        None => Ok(false),
+    }
 }
 
 /// The Ship an assignment belongs to, if anything says. A bound role assigns only in its own, and a replacement stays

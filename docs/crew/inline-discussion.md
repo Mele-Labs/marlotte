@@ -4,7 +4,9 @@ Proposed for component interchange v2, 22 Dec 2026. Design only. The [accepted i
 
 ## Needs you
 
-Keep the question, options, draft and **Record answer** visible. Explain opens inline, and closing it returns focus to its trigger. Discuss and Clarify are left out where First mate can't be asked. They go to First mate, who can bring in whoever raised the item; the rules below for writing to that person directly are still a proposal.
+On 23 Dec 2026 First mate read the owner's call for refinement as fewer words here. The desktop shows Discuss, and Dismiss in a menu. Discuss covers what Explain and Clarify did, by asking First mate: it opens their conversation about the item, ready to write in, and sends nothing until the owner does. It is left out where First mate can't be asked. First mate can bring in whoever raised the item; the rules below for writing to that person directly, and the table, are the earlier proposal.
+
+Keep the question, options, draft and **Record answer** visible.
 
 | Action | What happens |
 |---|---|

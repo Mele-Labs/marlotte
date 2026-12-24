@@ -43,12 +43,13 @@ UNCHECKED = {"marlotte-delivery"}
 # check and has not been judged against the rule; the check only stops it growing.
 WRITES = re.compile(r"\b(?:writeJson|writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|writeSync)\(|\bDatabaseSync\b|\blocalStorage\b|\bindexedDB\b")
 APP_WRITES = {
-    "desktop/pages-main.cjs": (1, "a Page draft the Engine has not accepted yet"),
+    "desktop/pages-main.cjs": (4, "a Page draft the Engine has not accepted yet, and where that new Page goes once it is saved"),
+    "desktop/report-store.cjs": (3, "a note or report the Engine has not confirmed yet"),
+    "desktop/main.cjs": (1, "writes to stderr why the app closed, and keeps nothing"),
     "desktop/tools-main.cjs": (1, "answers the nudge below; deleted once read"),
     "desktop/tools-server.cjs": (1, "tells the open window to show a change the Engine already holds; deleted once answered"),
     "desktop/own-session.cjs": (2, "what this Mac goes back to: which Claude Code session, project, folder and mode, and which claim holds the role. Also a reply that the Engine has not confirmed yet; removed once it has"),
-    "desktop/voyage-drafts.cjs": (2, "drafts: answers, reasons and messages the owner has not sent yet, and one they pressed Send on, with its pictures, until the Engine and Claude Code have it"),
-    "desktop/main.cjs": (1, "writes to stderr why the app closed, and keeps nothing"),
+    "desktop/voyage-drafts.cjs": (2, "drafts: answers, reasons, notes, reports and messages the owner has not sent yet, and one they pressed Send on, with its pictures, until the Engine and Claude Code have it"),
     "desktop/private-files.cjs": (3, "the shared helper itself"),
     "desktop/development-bundle.mjs": (1, "builds the app"),
     "desktop/package.mjs": (2, "builds the app"),

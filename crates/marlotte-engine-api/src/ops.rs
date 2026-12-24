@@ -333,6 +333,10 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<LooksSet>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<LooksList>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<LayoutsSet>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<LayoutsList>(),
             // What a Ship has decided, and its rules: crew build only, not approved for real data (schema 10).
             #[cfg(crew_messaging)]
             OpInfo::of::<DecisionsSave>(),

@@ -14,6 +14,8 @@ use crate::engine::Ctx;
 use crate::registry;
 use crate::store::Internal;
 
+#[path = "places/layouts.rs"]
+pub(super) mod layouts;
 #[path = "places/looks.rs"]
 pub(super) mod looks;
 

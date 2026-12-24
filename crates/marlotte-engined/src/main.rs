@@ -147,7 +147,7 @@ fn later_reports(moved: Option<upgrade::LaterReports>) -> String {
 fn kept_records(records: &Records) -> String {
     let Records::Kept { age_was } = records else { return String::new() };
     let mut said = "\nEvery Page, message, Voyage and report is still in the store, those made after the upgrade too. The older Engine \
-                    cannot show where Pages belong, which are archived, which reports are resolved, the chosen looks, or the \
+                    cannot show where Pages belong, which are archived, which reports are resolved, the chosen looks, how each Voyage's overview is arranged, or the \
                     Ship's decisions and rules. Those are in the export, archived Pages show in its lists again, and nothing \
                     puts them back in a later upgrade."
         .to_owned();

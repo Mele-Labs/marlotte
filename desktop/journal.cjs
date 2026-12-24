@@ -2,7 +2,7 @@
 // View of a Voyage's journal, through the Engine's CLI alone.
 // The packager pins the CLI and the Engine home. The renderer supplies nothing
 // but which listed Voyage to show: no path, op, caller or input. Only the three
-// journal reads are sent from here, as an observer. A dedicated status stage
+// journal reads and the Engine's status are sent from here, as an observer. A dedicated status stage
 // also allows two fixed reads on an explicit request, never on every poll. The Engine grants every
 // socket caller all permissions, so this allowlist, not the Engine, is what
 // keeps these reads read only. The Sitting's three kinds of record are written by
@@ -18,11 +18,11 @@ const { planOf } = require('./sitting.cjs')
 const { planPage } = require('./ship-search.cjs')
 const decision = require('./decision-text.cjs')
 
-const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries'])
+const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries', 'fleet.status'])
 const CALLER = 'app:observer'
 // Each read at the one version this host was built for. voyage.entries is at 2,
 // which includes `return` entries; version 1 leaves them out.
-const VERSION = { 'voyage.list': 1, 'voyage.brief': 1, 'voyage.entries': 2 }
+const VERSION = { 'voyage.list': 1, 'voyage.brief': 1, 'voyage.entries': 2, 'fleet.status': 1 }
 const PAGE = 500, MAX_ENTRIES = 5000, HASH_LIMIT = 16 * 1024 * 1024
 const POLL = 2500
 // Every read leaves a receipt. While the Voyage's last entry is unchanged a poll
@@ -312,12 +312,12 @@ function fold(voyage, brief, journal, check) {
 }
 
 // Every Voyage, most recently recorded first, and the one to show: the one asked
-// for while it is listed, otherwise the newest.
+// for while it is listed, otherwise the newest still under way.
 async function choose(binding, slug = binding.voyage) {
   const { voyages } = await send(binding, 'voyage.list', {})
   need(Array.isArray(voyages) && voyages.length <= 1024)
   const all = voyages.map(summary)
-  return { all, chosen: all.find(v => v.slug === slug) ?? all[0] }
+  return { all, chosen: all.find(v => v.slug === slug) ?? all.find(v => v.status === 'open') ?? all[0] }
 }
 
 // `oldest` is only for a Voyage not shown; the one shown has its decisions in full.
@@ -1024,6 +1024,11 @@ async function open(pkg, handle, broadcast, options = {}) {
       journal = {...journal,localChange:preview.data}
     return {journal:require('./past-voyages.cjs').display(journal)}
   })
+  // The same read as each look, now. A link may name what another program has only just recorded.
+  handle('operator-refresh', async () => {
+    while (reading) await reading.catch(() => {})
+    return !closed && await refresh(true) === true
+  })
   // Show another listed Voyage, in place.
   handle('journal-choose', async (sender, slug) => {
     need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug))
@@ -1162,4 +1167,17 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
 }
 
-module.exports = { trialRecipe, assignmentTrial, open, observe, validate, checker, daily }
+// For Below Deck: a Voyage's entries and the Engine's status, as the Engine gave them.
+function reader(binding) {
+  const ask = async read => {
+    try { return { state: 'ok', ...await read() } } catch (error) {
+      return { state: error instanceof Unreachable ? 'unreachable' : error instanceof Outdated ? 'outdated' : 'unavailable' }
+    }
+  }
+  return {
+    entries: voyage => ask(async () => { const { all, partial } = await entries(binding, voyage); return { entries: all, partial } }),
+    status: () => ask(async () => ({ status: await send(binding, 'fleet.status', {}) })),
+  }
+}
+
+module.exports = { reader, trialRecipe, assignmentTrial, open, observe, validate, checker, daily }

@@ -10,6 +10,7 @@ mod dialogue;
 mod left_over;
 mod pages;
 mod release;
+mod reports;
 mod structure;
 use crate::SessionThreads;
 use marlotte_approvals::{

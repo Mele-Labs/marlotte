@@ -9,6 +9,7 @@ const { detail, history } = require('../past-voyages.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) =>
   next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const ui = require('../../workspace/components/ship-search.ts')
+const palette = require('../../workspace/components/palette.ts')
 
 const T = n => `2026-01-01T00:00:${String(n).padStart(2, '0')}Z`, SHA = 'a'.repeat(40), HASH = 'b'.repeat(64)
 const row = (voyage, title, o = {}) => ({ voyage, slug: voyage, scope: 'ship', title, status: 'open', level: 'recorded', entries: 1, through: 1, last_recorded_at: T(1), started: true, waiting: 0, ...o })
@@ -154,19 +155,18 @@ test('a replaced record comes last, and gives way when the one that replaced it 
   const list = [r(1, 'decision', 'Tide?', ['old'], { replaced: true, by: 2 }), r(2, 'decision', 'Tide?', ['new'], { replaced: true, by: 3 }), r(3, 'decision', 'Current?', ['final']), r(4, 'plan', 'Other', ['tide'])]
   assert.deepEqual(found(list, 'tide'), [4, 2, 1])
   const all = ui.rows([{ slug: 'a', title: 'x', status: 'open', state: 'whole', records: list }])
-  const show = (query, type) => ui.listed(ui.search(all, query), type).map(x => [x.seq, x.over])
-  assert.deepEqual(show('tide', 'all'), [[4, false], [2, true]])
-  assert.deepEqual(show('old', 'all'), [[1, false]])
-  assert.deepEqual(show('', 'decision'), [[3, true]])
+  const show = query => ui.listed(ui.search(all, query)).map(x => x.seq)
+  assert.deepEqual(show('tide'), [4, 2])
+  assert.deepEqual(show('old'), [1])
 })
 
 test('a replaced record stays when the one that replaced it matches less', () => {
   const list = [r(1, 'plan', 'Plan, revision 1', ['Dredge the harbor'], { replaced: true, by: 2 }), r(2, 'plan', 'Plan, revision 2', ['Paint buoys'])]
   const all = ui.rows([{ slug: 'a', title: 'Harbor charts', status: 'open', state: 'whole', records: list }])
-  const show = query => ui.listed(ui.search(all, query), 'all').map(x => [x.seq, x.over])
-  assert.deepEqual(show('harbor'), [[2, false], [1, false]])
-  assert.deepEqual(show('harbor charts'), [[2, false], [1, false]])
-  assert.deepEqual(show('charts'), [[2, true]])
+  const show = query => ui.listed(ui.search(all, query)).map(x => x.seq)
+  assert.deepEqual(show('harbor'), [2, 1])
+  assert.deepEqual(show('harbor charts'), [2, 1])
+  assert.deepEqual(show('charts'), [2])
 })
 
 test('an accent matches however it was typed, and the mark takes the whole letter', () => {
@@ -178,11 +178,7 @@ test('an accent matches however it was typed, and the mark takes the whole lette
   assert.equal(ui.marked(two, ['cafe']), `<mark>${two.slice(0, -5)}</mark> plan`)
 })
 
-test('filters keep their type, and Evidence takes any record that names some', () => {
-  assert.equal(ui.isOf(r(1, 'result', 'x', [], { evidence: ['a.png'] }), 'evidence'), true)
-  assert.equal(ui.isOf(r(1, 'result', 'x'), 'evidence'), false)
-  assert.equal(ui.isOf(r(1, 'decision', 'x'), 'plan'), false)
-  assert.ok(ui.FILTERS.some(f => f[0] === 'handoff'))
+test('a handoff keeps its type', () => {
   const all = book('bay', 'Bay')
   all.push({ ...all[7], id: 've_9', seq: 9, kind: 'handoff', body: { from: 'mate', in_flight: ['Sounding'], next: 'Go on', questions: [] } })
   assert.deepEqual(records(detail('bay', answer('bay', 'Bay', all)))[0].type, 'handoff')
@@ -190,7 +186,7 @@ test('filters keep their type, and Evidence takes any record that names some', (
 
 test('a match is marked in its passage, and record text stays text', () => {
   const long = 'word '.repeat(100) + 'the lantern <img src=x> burns ' + 'word '.repeat(100)
-  const html = ui.resultHTML({ ...r(1, 'result', 'x', ['first', long]), slug: 'a', voyage: '<b>', status: 'open' }, ['lantern'])
+  const html = palette.groupsHTML([{ name: 'In the text', items: [{ id: 't', title: 'x', icon: 'voyage', run() {}, record: { ...r(1, 'result', 'x', ['first', long]), slug: 'a', voyage: '<b>', status: 'open' } }] }], 'lantern')
   assert.ok(html.includes('<mark>lantern</mark> &lt;img') && html.includes('&lt;b&gt;') && !html.includes('<img'))
   assert.ok(ui.passage(r(1, 'x', 'x', [long]), ['lantern']).length < 260)
   for (const [s, term, want] of [['ﬁne', 'f', '<mark>ﬁ</mark>ne'], ['ﬁne', 'i', '<mark>ﬁ</mark>ne'], ['aaa', 'a', '<mark>a</mark><mark>a</mark><mark>a</mark>'], ['İx', 'x', 'İ<mark>x</mark>']])
@@ -203,18 +199,12 @@ test('a match is marked in its passage, and record text stays text', () => {
   assert.ok(ui.passage(r(1, 'x', 'x', ['word '.repeat(30) + 'lantern']), ['lantern']).indexOf('lantern') < 60)
 })
 
-test('what could not be read is said, and a count never claims more', () => {
+test('what could not be read is said', () => {
   const v = (title, state, more) => ({ slug: 'a', title, status: 'open', state, records: [], ...more })
   assert.deepEqual(ui.gaps([v('One', 'whole')]), [])
   assert.match(ui.gaps([v('One', 'unreadable'), v('Two', 'partial', { held: 5000, expected: 6000 })]).join(' '), /“One”.*Only 5,000 of 6,000 records were read from “Two”/)
   assert.match(ui.gaps([v('One', 'changing'), v('Two', 'conflicting')]).join(' '), /“One” changed while being read.*“Two” disagree/)
-  const care = (state, failed) => ui.caution([v('One', 'whole'), v('Two', state)], failed)
-  assert.deepEqual([care('whole'), care('unreadable'), care('partial')], ['', ' Some couldn’t be read.', ' Some couldn’t be read.'])
-  for (const c of [care('changing'), care('conflicting'), care('whole', 'unreachable')]) assert.equal(c, ' Some may be out of date.')
-  assert.equal(ui.countText(4, 9, 'x', 'all', care('partial')), '4 records found. Some couldn’t be read.')
-  assert.equal(ui.countText(0, 5, 'x', 'all', care('partial')), 'No records match “x”. Some couldn’t be read. Pages aren’t included yet.')
-  assert.equal(ui.countText(0, 0, '', 'all', ''), 'Nothing is recorded in this Ship yet.')
-  assert.equal(ui.countText(0, 0, '', 'all', care('partial')), 'No records to search.')
+  assert.match(ui.gaps([], 'unreachable', T(1)).join(' '), /isn’t answering.*These records were read/)
 })
 
 test('Pages join the results under their own type, with their markup as text', () => {
@@ -222,16 +212,26 @@ test('Pages join the results under their own type, with their markup as text', (
   const all = [...ui.rows([]), ui.pageRow(saved, saved.paragraphs)]
   assert.deepEqual(ui.search(all, 'post week').map(r => [r.slug, r.type]), [[page, 'page']])
   assert.deepEqual(all[0].lines, ['Week', 'Post it', mark])
-  const html = ui.resultHTML(all[0], [])
-  assert.ok(html.includes('Page · Saved') && !html.includes('<img') && !html.includes('data-voyage-row'))
-  assert.equal(ui.listed(all, 'page').length, 1)
-  assert.equal(ui.listed(all, 'decision').length, 0)
-  assert.deepEqual([undefined, { state: 'ok', unread: 0, rows: [], drafts: 0 }].map(ui.pageGaps), [[], []])
-  assert.match(ui.pageGaps({ state: 'ok', unread: 1, rows: [], drafts: 0 })[0], /One Page couldn’t be read/)
+  const html = palette.groupsHTML([{ name: 'In the text', items: [{ id: 'p', title: all[0].title, icon: 'page', record: all[0], run() {} }] }], 'post')
+  assert.ok(html.includes('<mark>Post</mark> it') && !html.includes('<img') && !html.includes('data-voyage-row'))
+  assert.deepEqual([undefined, { state: 'ok', unread: 0, rows: [] }].map(ui.pageGaps), [[], []])
+  assert.match(ui.pageGaps({ state: 'ok', unread: 1, rows: [] })[0], /One Page couldn’t be read/)
   assert.match(ui.pageGaps({ state: 'unavailable' })[0], /Pages couldn’t be read/)
   assert.match(ui.pageGaps({ state: 'unsupported' })[0], /^This Engine needs an update before it can save or show Pages, so they aren’t in these results\.$/)
-  assert.equal(ui.countText(0, 5, 'x', 'all', '', true), 'No results match “x”.')
-  assert.equal(ui.countText(1, 5, 'x', 'page', '', true), '1 Page found.')
+})
+
+test('the palette puts the closest names first, lists recent things before anything is typed, and keeps text as text', () => {
+  const item = (id, title, more = {}) => ({ id, title, icon: 'page', run() {}, ...more })
+  const all = [item('a', 'Tide of harbors', { at: 9 }), item('b', 'Harbor plan', { at: 1 }), item('c', 'Tides', { also: 'Harbor app', at: 5 }), item('d', 'New Voyage', { command: true }), item('e', '<b>', { at: 2 })]
+  const shown = (query, recent = () => 0, texts = []) => palette.groups(all, texts, query, recent).map(g => [g.name, g.items.map(i => i.id)])
+  assert.deepEqual(shown(''), [['Recent', ['a', 'c', 'e', 'b']], ['Commands', ['d']]])
+  assert.deepEqual(shown('', id => id === 'b' ? 1 : 0)[0][1][0], 'b')
+  assert.deepEqual(shown('harbor'), [['Go to', ['b', 'a', 'c']]])
+  assert.deepEqual(shown('new v'), [['Commands', ['d']]])
+  assert.deepEqual(shown('zz', undefined, [item('t', 'zz')]), [['In the text', ['t']]])
+  const html = palette.groupsHTML(palette.groups([...all, item('v', 'Tiles', { voyage: 'tiles"' })], [], '', () => 1), '')
+  assert.ok(html.includes('&lt;b&gt;') && !html.includes('<b>') && !html.includes('…'))
+  assert.match(html, /data-voyage-row data-slug="tiles&quot;"/)
 })
 
 test('the quick fold and the one that keeps places agree', () => {
@@ -244,7 +244,7 @@ test('a view the app did not open is refused before any record is read', async (
   const gate = main.slice(main.indexOf('  const trusted = (e)'), main.indexOf('  const broadcast ='))
   assert.ok(gate.includes('ipcMain.handle'))
   const channels = {}, frame = { url: 'app://page' }, sender = { mainFrame: frame }, url = 'app://page'
-  const handle = new Function('ipcMain', 'views', 'url', gate + '; return handle')({ handle: (k, f) => { channels[k] = f } }, new Set([sender]), url)
+  const handle = new Function('ipcMain', 'views', 'url', 'log', gate + '; return handle')({ handle: (k, f) => { channels[k] = f } }, new Set([sender]), url, { traced: (_, run) => run() })
   let reads = 0
   // The journal registers its reading through this same gate.
   assert.match(fs.readFileSync(join(__dirname, '..', 'journal.cjs'), 'utf8'), /\n {2}handle\('journal-records'/)

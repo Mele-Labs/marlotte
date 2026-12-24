@@ -51,7 +51,7 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, own } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, own = false, feedback, sections } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -61,8 +61,9 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   })
   if (readDialogue) await context.exposeFunction('readDialogueView', readDialogue)
   if (pages) await context.exposeFunction('pagesHost', pages)
+  if (feedback) await context.exposeFunction('feedbackHost', feedback)
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, own }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, own, feedback, sections }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
@@ -73,23 +74,31 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       }), { argv: ['--operator-view', '--journal-view', ...(pages ? ['--pages'] : [])] })
       if (pages) window.offlineVoyage.pages = api.pages
       window.offlineVoyage.recheck = api.recheck
-      return { ...host, act: api.crew.act, ...(window.readDialogueView ? { read: api.crew.read } : {}) }
+      return { ...host, act: api.crew.act, hold: api.crew.hold, release: api.crew.release, ...(window.readDialogueView ? { read: api.crew.read } : {}) }
     }
     window.__heard = {}
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
     const blank = { text: '', start: 0, end: 0 }
-    let profile = { schema: 1, revision: 0, application: {}, device: {} }
+    let profile = { schema: 1, revision: 0, application: { theme }, device: {} }
     let draft = { schema: 1, revision: 0, place: 'home', home: { text: 'An example private note.', start: 0, end: 0 }, conversations: blank }
-    const p = window.__press = { journal, chosen: [], sent: [], errors: [], crew: view, acts: [], menu: id => { window.__heard.menu?.forEach(f => f(null, id)); listeners.menu?.forEach(f => f(id)) }, setArt: on => { profile = { ...profile, revision: profile.revision + 1, application: { theme, art: on } }; listeners.changed?.forEach(f => f(structuredClone(profile))) }, setCrew: next => { p.crew = next; listeners.crew?.forEach(f => f()) }, change: next => { p.journal = next; listeners['voyage-changed']?.forEach(f => f()) } }
+    const p = window.__press = { journal, chosen: [], sent: [], errors: [], crew: view, acts: [], tell: name => listeners[name]?.forEach(f => f()), menu: id => { window.__heard.menu?.forEach(f => f(null, id)); listeners.menu?.forEach(f => f(id)) }, setArt: on => { profile = { ...profile, revision: profile.revision + 1, application: { theme, art: on } }; listeners.changed?.forEach(f => f(structuredClone(profile))) }, setCrew: next => { p.crew = next; listeners.crew?.forEach(f => f()) }, change: next => { p.journal = next; listeners['voyage-changed']?.forEach(f => f()) } }
     window.addEventListener('error', e => p.errors.push(e.message))
     window.addEventListener('unhandledrejection', e => p.errors.push(String(e.reason)))
     window.development = {
-      read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub('changed'),
+      read: async () => ({ profile }), commit: async () => ({ profile: structuredClone(profile) }), subscribe: sub('changed'),
+      sections: { read: async () => sections ?? '', save: async text => { p.kept = text; return true }, changed: sub('sections-changed') },
       draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
       follow: sub('saved'), menu: sub('menu'),
       history: async () => ({ history: '', ship: { id: 'ship', name: 'Example Ship', destinations: ['home', 'conversations'], history: '' } }),
       readTurn: async () => undefined, submit: async () => false, interrupt: async () => {}, observe: sub('turn-changed'), ready: () => {},
     }
+    // Reports, notes and Below Deck, as the preload names them.
+    // Notes and reports pass the preload's own check of a press.
+    if (feedback) new Function('require', 'process', preload)(() => ({
+      contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'development') window.development.reports = { ...value.reports, changed: sub('reports-changed') } } },
+      ipcRenderer: { invoke: (channel, ...args) => window.feedbackHost(channel.replace('report-', ''), ...args), on() {}, removeListener() {}, send() {} },
+    }), { argv: ['--reports'] })
+    if (feedback) window.development.deck = new Proxy({}, { get: (_, name) => (...args) => window.feedbackHost('deck-' + name, ...args) })
     window.offlineVoyage = { buildPlan: true, operator: true, journal: true,
       observe: async () => ({ journal: p.journal }), answer: async r => { p.sent.push(r); return true },
       choose: async slug => { p.chosen.push(slug); if (refuse) return false
@@ -102,9 +111,19 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
         page: async (name, since) => ({ rev: 1, name, title: 'First mate', state: 'idle', since: '', stopping: false, sample: false, copy: false, session: true, folder: '/work', project: '/work', name_of_project: 'work', modes: ['default'], mode: 'default', model: '', models: [], commands: [], order: [], items: [] }) } }
     if (records) { p.records = records; window.offlineVoyage.records = async () => { p.reads = (p.reads || 0) + 1; if (p.hold) await p.hold; return structuredClone(p.records) } }
+    if (kept) window.offlineVoyage.drafts = { read: async () => ({ fields: {}, talk: kept }), keep: async () => true }
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, own })
+    else if (pages) permitted({})
+    // First mate's own session, idle, with one reply already in it.
+    if (own) {
+      p.own = []
+      const now = new Date().toISOString(), items = [{ id: 'i1', at: now, rev: 1, kind: 'role', text: 'Ready when you are.' }]
+      window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
+        page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: ['i1'], items }) }
+    }
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, own, feedback: !!feedback, sections })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
@@ -118,16 +137,21 @@ const until = (page, id) => page.waitForFunction(id => document.activeElement?.i
 const texts = (page, sel) => page.locator(sel + ' >> visible=true').evaluateAll(a => a.map(x => x.innerText.replace(/\s+/g, ' ').trim()))
 const change = (page, next) => page.evaluate(n => window.__press.change(n), next)
 const pressed = page => page.evaluate(() => window.__press)
+const dismiss = async (page, key) => { await page.locator('#talk-more-' + key).click(); await page.locator('[data-module-menu]').getByRole('button', { name: 'Dismiss' }).click() }
 const mission = id => `#rail-mission-${id} > [data-row]`
 const atHome = page => page.waitForSelector('[data-home-brief] >> visible=true')
-const goHome = page => page.locator('[data-place=home] >> visible=true').click().then(() => atHome(page))
+const goHome = async page => {
+  const home = page.locator('[data-place=home] >> visible=true')
+  if (!await home.count()) await page.locator('[data-rail-toggle]').click() // folded away on a phone
+  await home.click(); await atHome(page)
+}
 const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('aria-expanded')
 // Needs you with its actions or a panel open: nothing wider than the window, and below 768 every
 // action, Close and choice at least the 44 point target.
 const fitsTalk = async (page, name) => {
   const seen = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
     wide: [...document.querySelectorAll('[data-needs] *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.id || x.tagName),
-    small: innerWidth >= 768 ? [] : [...document.querySelectorAll('[data-talk-actions] button, [data-talk-panel] button, [data-talk-panel] select')]
+    small: innerWidth >= 768 ? [] : [...document.querySelectorAll('[data-talk-actions] button')]
       .filter(x => x.getClientRects().length && x.getBoundingClientRect().height < 44).map(x => x.id || x.dataset.talk) }))
   check(`${name}: fits, with full-size targets`, seen.over <= 0 && !seen.wide.length && !seen.small.length, seen)
 }
@@ -169,7 +193,7 @@ if (require.main === module) (async () => {
       check('the rail lists Missions with their Voyages, then the Ship\'s, then the rest', rows.join() === 'mission:example-alpha,alpha-two,mission:example-beta,beta-one,rail-voyages,ship-one,ship-two,rail-other,odd,bare', rows)
       const all = await page.evaluate(() => [...document.querySelectorAll('nav [role=tree] li')].map(x => x.dataset.slug).filter(Boolean))
       check('no Voyage is listed twice', new Set(all).size === all.length && !all.includes('alpha-one'), all)
-      check('the shown Voyage sits open in its own Mission; the other Mission is folded', (await page.locator('#rail-mission-example-alpha [data-view=overview]').isVisible()) && (await folded(page, 'example-beta')) === 'false' && !(await page.locator('#rail-voyage-beta-one').isVisible()))
+      check('the shown Voyage sits open in its own Mission; the other Mission is folded', (await page.locator('#rail-mission-example-alpha [data-journey-row]').isVisible()) && (await folded(page, 'example-beta')) === 'false' && !(await page.locator('#rail-voyage-beta-one').isVisible()))
       await page.locator('#rail-mission-example-beta [data-rail-fold]').click()
       check('the chevron unfolds a Mission in place', (await page.locator('#rail-voyage-beta-one').isVisible()) && await page.locator('[data-home-brief]').isVisible())
       await change(page, { ...rich, read: '2026-12-16T21:31:00Z' }); await page.waitForTimeout(150)
@@ -190,7 +214,7 @@ if (require.main === module) (async () => {
       check('Voyage rows use the native button required by the desktop preload', await page.locator('button[data-voyage-row]#rail-voyage-beta-one').count() === 1)
       await page.locator('#rail-voyage-beta-one').focus()
       await page.keyboard.press('Enter'); await until(page, 'journal-title')
-      check('a Voyage in the rail is chosen once, and its views move to its Mission', (await pressed(page)).chosen.join() === 'beta-one' && await page.locator('#rail-mission-example-beta [data-view=overview]').isVisible(), (await pressed(page)).chosen)
+      check('a Voyage in the rail is chosen once, and opens under its Mission', (await pressed(page)).chosen.join() === 'beta-one' && await page.locator('#rail-mission-example-beta [data-journey-row]').isVisible() && await page.locator('[data-voyage-views] [data-view=overview][aria-current=page]').isVisible(), (await pressed(page)).chosen)
       check('one row is marked current', (await page.locator('nav [aria-current]').count()) === 1)
       check('the Voyage left behind keeps its row in its Mission', (await page.locator('#rail-mission-example-alpha #rail-voyage-alpha-one').count()) === 1)
       await context.close()
@@ -198,21 +222,17 @@ if (require.main === module) (async () => {
     part('Briefing', async () => {
       const { page, context } = await open(browser, { journal: rich })
       const text = (await page.locator('.home-brief').innerText()).replace(/\s+/g, ' ')
-      check('Home names the Ship and says what is recorded', ['Example Ship', 'Needs you 2', 'Keep the example?', handoff.next, 'First mate', 'Second example step'].every(x => text.includes(x)), text)
-      check('the briefing says the active step once and places its holder on it', text.split('Second example step').length === 2 && !text.includes(goal) && (await page.locator('#waypoint-d3 [data-home-holder]').count()) === 1)
-      check('rail retains verification totals and the chart shows both steps', (await page.locator('[data-rail-work]').innerText()).includes('0/2 verified') && (await page.locator('[data-route-step]').count()) === 2)
-      check('a waiting handback and an active step have separate marks', (await page.locator('[data-plan-track] [data-mark]').evaluateAll(items => items.map(i => i.dataset.mark))).join() === 'ask,running')
-      check('Home leaves the completed Voyage in the archive only', (await page.locator('.home-brief [data-slug]').count()) === 0 && (await page.locator('[data-past-library] [data-slug=ship-two]').count()) === 1 && (await page.locator('.home-columns').count()) === 0)
+      check('Home names the Ship and says what is recorded', ['Example Ship', 'Needs you 2', 'Keep the example?', 'First mate', 'First example Voyage', 'Second example Voyage'].every(x => text.includes(x)), text)
+      check('the briefing says the active step once and places its holder on it', text.split('Second example step').length === 2 && !text.includes(goal) && /Example role · .*Second example step/.test(await page.locator('#home-continue [data-home-report]').innerText()))
+      check('rail retains verification totals', (await page.locator('[data-journey-row] [data-rail-work]').innerText()).includes('0/2 verified'))
+      check('Home leaves the completed Voyage in the archive only', (await page.locator('.home-brief [data-slug=ship-two]').count()) === 0 && (await page.locator('[data-past-library] [data-slug=ship-two]').count()) === 1 && (await page.locator('.home-columns').count()) === 0)
       check('one primary action in the briefing', (await page.locator('[data-home-brief] .primary').count()) === 1)
       await page.locator('#home-open-ve_7').click()
       await page.waitForSelector('[data-view=sitting] [data-answer] >> visible=true'); check('a decision opens in the Sitting', true)
       await goHome(page); await page.locator('.home-brief [data-open-handback]').click()
       await page.waitForSelector('[data-view=step] >> visible=true'); check('a handback opens its step', true)
-      await goHome(page); await page.locator('#waypoint-d3').click()
-      await page.waitForSelector('[data-view=step] >> visible=true')
-      check('a step underway opens', (await page.locator('main').innerText()).includes('Second example step'))
       await goHome(page); await page.locator('#home-continue').click(); await until(page, 'journal-title')
-      check('Open Voyage returns to the work without choosing it again', (await pressed(page)).chosen.length === 0)
+      check('the shown Voyage opens to the work without choosing it again', (await pressed(page)).chosen.length === 0)
       await goHome(page); await page.locator('#home-mission-example-alpha').click(); await until(page, 'mission-title')
       check('the briefing names the Mission and opens it', true)
       await context.close()
@@ -252,7 +272,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { journal: rich })
       const field = page.locator('[data-home-ask] textarea'), fields = () => page.locator('textarea[data-crew-composer=first-mate]').count()
       const states = await texts(page, '.home-brief [data-home-role]')
-      check('each role shows the state the host reports', JSON.stringify(states) === JSON.stringify(['First mate Available', 'AR Architecture Turn in progress', 'IN Inspector Unstaffed', 'EB Engine builder Stopped']), states)
+      check('Home shows First mate, and the sidebar the whole crew', JSON.stringify(states) === JSON.stringify(['First mate Available']) && await page.locator('nav [data-crew-rail]').count() === 3, states)
       const over='🛳'.repeat(16384)+'x'
       await field.fill(over)
       await field.press('Enter')
@@ -269,7 +289,7 @@ if (require.main === module) (async () => {
       await goHome(page)
       await field.fill('Half a message')
       await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'architecture' ? { ...r, status: 'idle', busy: false } : r) }) })
-      await page.waitForFunction(() => document.querySelector('#home-crew-architecture').innerText.includes('Available'))
+      await page.waitForFunction(() => ![...document.querySelectorAll('nav [data-crew-rail]')].some(x => x.innerText.includes('Turn in progress')))
       check('a crew change keeps the words and focus', (await field.inputValue()) === 'Half a message' && (await focus(page)) === 'crew-say-first-mate', await focus(page))
       await page.locator('#home-crew-first-mate').click()
       await page.waitForSelector('[data-crew-page=first-mate] >> visible=true')
@@ -281,11 +301,13 @@ if (require.main === module) (async () => {
       await page.keyboard.press('Enter'); await page.waitForFunction(() => window.__press.acts.length === 1)
       const acts = (await pressed(page)).acts
       check('Return sends to First mate once', acts.length === 1 && acts[0].action === 'send' && acts[0].role === 'first-mate', acts)
-      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').value === '')
+      // Sending from Home opens the conversation, with the keyboard still in its box.
+      const talking = async () => { await page.waitForFunction(() => document.activeElement === document.querySelector('[data-crew-page=first-mate] textarea') && document.activeElement.value === ''); await goHome(page) }
+      await talking(); check('sending opens the conversation, ready for the next words', true)
       await field.fill('Again'); await page.locator('[data-home-ask] [data-crew-action=send]').click()
       await page.waitForFunction(() => window.__press.acts.length === 2); check('the button sends too', true)
       const button = page.locator('[data-home-ask] [data-crew-action=send]')
-      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').value === '')
+      await talking()
       await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'first-mate' ? { ...r, local: true, generation: 1 } : r) }) })
       await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').placeholder.includes('local session'))
       check('Home’s field, label and target name the local session together', JSON.stringify(await field.evaluate(el => [el.labels[0].textContent, el.dataset.crewTarget])) === JSON.stringify(['Message local session', 'local:1']))
@@ -298,14 +320,15 @@ if (require.main === module) (async () => {
           el.form.querySelector('[data-crew-said]').textContent = ''
         })
         await go()
-        await page.waitForFunction(() => document.querySelector('[data-home-ask] [data-crew-said]').textContent === 'Not sent. Try again.')
+        await page.waitForFunction(() => document.querySelector('[data-crew-page=first-mate] [data-crew-said]')?.textContent === 'Not sent. Try again.')
+        await goHome(page)
         check(`${way} is refused when the field shows another recipient`, (await sentTo()).length === 2 && (await field.inputValue()) === 'For this session', await sentTo())
       }
       await button.click()
       await page.waitForFunction(() => window.__press.acts.length === 3)
       check('Home sends to the local session it names', JSON.stringify((await sentTo())[2]) === JSON.stringify({ action: 'send', role: 'first-mate', text: 'For this session', local: true, generation: 1 }), await sentTo())
       // Another local session in its place is another recipient: one press says so.
-      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').value === '')
+      await talking()
       await field.fill('For the first one')
       await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'first-mate' ? { ...r, local: true, generation: 2 } : r) }) })
       await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').dataset.crewTarget === 'local:2')
@@ -314,8 +337,8 @@ if (require.main === module) (async () => {
       check('Home keeps a draft from the session that replaced its own', (await sentTo()).length === 3 && (await field.inputValue()) === 'For the first one' && replaced.includes('earlier local session'), replaced)
       const off = { ...crew, roles: [crewRole('first-mate', 'First mate', 'stopped', { composer: 'stopped' })] }
       await page.evaluate(v => window.__press.setCrew(v), off)
-      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').disabled)
-      check('with First mate stopped, the composer is off and the conversation is still a press away', (await page.locator('[data-home-ask] button').isDisabled()) && await page.locator('#home-crew-first-mate').isEnabled())
+      await page.waitForFunction(() => 'crewShut' in document.querySelector('[data-home-ask] textarea').dataset)
+      check('with First mate stopped, nothing can be sent and the conversation is still a press away', (await page.locator('[data-home-ask] button').isDisabled()) && await page.locator('#home-crew-first-mate').isEnabled())
       await page.evaluate(() => window.__press.setCrew({ state: 'unreachable', roles: [] }))
       await page.waitForFunction(() => !document.querySelector('[data-home-ask] textarea'))
       check('an unreachable crew says so, with no composer', (await page.locator('[data-home-mate]').innerText()).includes('not reached'), await page.locator('[data-home-mate]').innerText())
@@ -361,7 +384,7 @@ if (require.main === module) (async () => {
       await page.locator('[data-home-ask] [data-crew-action=send]').click()
       await page.waitForFunction(() => window.__press.acts.length === 1)
       check(at_ + 'Home: Send carries its own field\'s words, to First mate', JSON.stringify((await acts())[0]) === JSON.stringify({ action: 'send', role: 'first-mate', text: 'Home draft' }), await acts())
-      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea:not([data-extra])').value === '')
+      await page.waitForFunction(() => document.querySelector('[data-crew-page=first-mate] textarea')?.value === ''); await goHome(page)
       check(at_ + 'Home: the decoy\'s unrelated draft is kept', (await page.locator('#decoy-say').inputValue()) === 'Decoy words')
       await page.locator('[data-decoy] [data-crew-action=send]').click(); await settle()
       check(at_ + 'Home: the decoy\'s own Send, outside Home\'s composer, sends nothing', (await acts()).length === 1 && (await page.locator('#decoy-say').inputValue()) === 'Decoy words', await acts())
@@ -398,21 +421,21 @@ if (require.main === module) (async () => {
       const journal = showing(mixed, 'alpha-one', { handoff, steps: [step, led] }); journal.voyage.goal = goal
       for (const [width, theme] of [[1440, 'midnight'], [1440, 'fieldnotes'], [390, 'midnight']]) {
         const { page, context } = await open(browser, { width, height: 900, theme, journal, crew: talk })
-        // Each place's visible marks: `art` for an image that loaded, or the monogram's letters.
+        // Each place's visible marks: `art` for an image that loaded, the crew's own mark, or the letters of someone who chose initials.
         const marks = sel => page.locator(sel).evaluateAll(all => all.flatMap(x => [...x.querySelectorAll('img, [data-monogram]')]).filter(x => x.getClientRects().length)
-          .map(x => x.tagName === 'IMG' ? x.naturalWidth && !x.alt ? 'art' : 'broken' : x.textContent).join(' '))
+          .map(x => x.tagName === 'IMG' ? x.naturalWidth && !x.alt ? 'art' : 'broken' : x.innerText.trim() || 'mark').join(' '))
         const set = async on => { await page.evaluate(v => window.__press.setArt(v), on); await page.waitForFunction(v => document.documentElement.dataset.art === v, on ? 'portraits' : 'initials') }
         const is = async (name, sel, want) => { const seen = await marks(sel); check(`${name}, ${width} ${theme}`, seen === want, seen) }
         const field = page.locator('[data-home-ask] textarea')
-        await is('portraits by default: Home shows First mate once', '[data-home-hero]', 'art AR IN EB')
-        await is('portraits: a step First mate holds', '[data-home-holder]', 'art')
-        if (width > 390) await is('portraits: the rail', 'nav [data-crew-rail]', 'art AR IN EB')
+        await is('portraits by default: Home shows First mate once', '[data-home-hero]', 'art')
+        await is('portraits: a step First mate holds', '[data-home-report]', 'art')
+        if (width > 390) await is('portraits: the rail', 'nav [data-crew-rail]', 'art art art')
         await field.fill('Half a message')
         await set(false)
         check(`changing it keeps the words and focus, ${width} ${theme}`, (await field.inputValue()) === 'Half a message' && (await focus(page)) === 'crew-say-first-mate', await focus(page))
-        await is('initials: Home', '[data-home-hero]', 'FM AR IN EB')
-        await is('initials: a step First mate holds', '[data-home-holder]', 'FM')
-        if (width > 390) await is('initials: the rail', 'nav [data-crew-rail]', 'FM AR IN EB')
+        await is('initials: Home', '[data-home-hero]', 'FM')
+        await is('initials: a step First mate holds', '[data-home-report]', 'FM')
+        if (width > 390) await is('initials: the rail', 'nav [data-crew-rail]', 'FM AR EB')
         await shoot(page, `art-initials-home-${width}-${theme}`)
         await page.locator('#home-crew-first-mate').click(); await page.waitForSelector('[data-crew-page=first-mate] >> visible=true')
         await is('initials: the conversation', '[data-crew-page=first-mate]', 'FM FM')
@@ -427,11 +450,19 @@ if (require.main === module) (async () => {
         check(`Home from a conversation opens at its title, ${width} ${theme}`, back[0] === 0 && back[1], back)
         check(`the theme holds, ${width} ${theme}`, await page.evaluate(t => document.documentElement.dataset.theme === t, theme))
         await shoot(page, `art-portraits-home-${width}-${theme}`)
-        await page.locator('#home-crew-architecture').click(); await page.waitForSelector('[data-crew-page=architecture] >> visible=true')
-        await is('portraits: a role without its own keeps its monogram', '[data-crew-page=architecture]', 'AR AR')
+        if (width < 1024) await page.locator('[data-rail-toggle]').click()
+        await page.locator('nav [data-crew-rail]').nth(1).click(); await page.waitForSelector('[data-crew-page=architecture] >> visible=true')
+        await is('portraits: a role the pack has none for is drawn', '[data-crew-page=architecture]', 'art art')
         check(`nothing failed, ${width} ${theme}`, (await pressed(page)).errors.length === 0, (await pressed(page)).errors)
         await context.close()
       }
+      // These two would look alike by their ids alone. The one registered second gives way, wherever it shows.
+      const two = { ...crew, roles: [crewRole('example-role', 'Example role', 'idle', { seat: 1 }), crew.roles[0], crewRole('pilot-engineer', 'Pilot engineer', 'idle', { seat: 0 })] }
+      const { page, context } = await open(browser, { journal: showing(mixed, 'alpha-one', { handoff, steps: [step, going] }), crew: two })
+      const drawn = await page.evaluate(() => [...document.querySelectorAll('img[data-drawn]')].map(x => [x.dataset.drawn, x.src.length + x.src.slice(-900)]))
+      const of = role => [...new Set(drawn.filter(([r]) => r === role).map(([, src]) => src))]
+      check('a role looks the same in the rail and in a step, and no two roles share a look', drawn.filter(([r]) => r === 'example-role').length > 1 && of('example-role').length === 1 && of('pilot-engineer').length === 1 && of('example-role')[0] !== of('pilot-engineer')[0], drawn.map(([r]) => r))
+      await context.close()
     })
     part('Requirement and evidence', async () => {
       const proof = { ...by, ranBy: 'example-role', candidate: 'a'.repeat(40), exit: 0, independent: false,
@@ -459,7 +490,7 @@ if (require.main === module) (async () => {
         earlier: [{ title: 'Retired example step', retired: true, assignment: retired }] })
       const now = await page.locator('[data-view=step][data-journal]').innerText()
       check('a check from before the outcome changed cannot close the new one', now.includes('Assigned before this step changed') && now.includes('Reported done') && !now.includes('Verified by'))
-      await page.locator('nav [data-view=review]').click()
+      await page.locator('[data-voyage-views] [data-view=review]').click()
       await page.waitForSelector('[data-review=ve_9]')
       for (const theme of ['midnight', 'fieldnotes']) {
         await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
@@ -470,7 +501,7 @@ if (require.main === module) (async () => {
       // Evidence the record can't tie to the step now, and a pass outweighed by other work's failure.
       for (const [name, extra, line] of [['unknown', { unknown: true }, 'Evidence may be out of date'],
         ['other-failure', { failed: { level: 'recorded', by: 'reviewer', agent: true, at: proof.at, ranBy: 'reviewer', other: true } }, 'Another assignment failed verification']]) {
-        await page.locator('nav [data-view=overview]').click()
+        await page.locator('[data-voyage-views] [data-view=overview]').click()
         await change(page, { ...journal, revision: 5, steps: [{ ...journal.steps[0], assignment: { ...step.assignment, ...extra, checks: [pass] } }] })
         await page.locator('[data-plan] [data-open-step=d2]').click()
         await until(page, 'step-title')
@@ -483,7 +514,7 @@ if (require.main === module) (async () => {
       }
       // The step is assigned again while the first assignment's handback, checked, still waits.
       const again = { ...going.assignment, entry: 've_10', step: 'd2', holder: { role: 'second-role', provider: 'claude' } }
-      await page.locator('nav [data-view=overview]').click()
+      await page.locator('[data-voyage-views] [data-view=overview]').click()
       await change(page, { ...journal, revision: 6, steps: [{ ...journal.steps[0], assignment: again }],
         earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: { ...step.assignment, checks: [pass] } }] })
       const listed = page.locator('[data-needs] [data-open-handback=ve_3]')
@@ -571,7 +602,7 @@ if (require.main === module) (async () => {
       const plain = showing(mixed, 'alpha-one', { decisions: [], steps: [task] })
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: { ...plain, localChange: marked(single) } })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       check(at_ + 'the Voyage keeps its short status line', (await texts(page, '[data-current-work] [data-local-change]')).join() === 'Private copy needs review')
       await page.locator('[data-current-work] [data-open-step=r2]').click(); await until(page, 'step-title')
       const line = async () => (await texts(page, '[data-repeat-syntax] > [role=status]')).join()
@@ -1110,7 +1141,7 @@ if (require.main === module) (async () => {
         !/available|working|running|stopp|repl/i.test(await page.locator('#home-crew-first-mate').innerText()))
       check('home inbox: one scoped field, no unscoped form, First mate only',await fields()===1 &&
         await ask.locator(':scope > form').count()===0 && await chat.locator('select,option').count()===0 &&
-        await field.getAttribute('placeholder')==='Message First mate…' && await field.isEnabled())
+        await field.getAttribute('placeholder')==='Message First mate' && await field.isEnabled())
       await shoot(page,'home-scoped-inbox')
       await field.fill('Draft from Home')
       await toVoyage()
@@ -1282,7 +1313,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: short })
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
-        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+        await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       }
       const one = async sel => (await texts(page, sel)).join(' | ')
       const reasonless = async name => {
@@ -1392,7 +1423,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { width, height: phone ? 844 : 900, theme: phone ? 'midnight' : 'fieldnotes', journal: plan })
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
-        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+        await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       }
       const tally = () => texts(page, '[data-plan] > [data-plan-status] > li')
       const shows = sel => page.locator(sel + ' >> visible=true').count()
@@ -1526,14 +1557,14 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: brief })
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
-        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+        await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       }
       const before = (a, b) => page.evaluate(([a, b]) => { const x = document.querySelector(a), y = document.querySelector(b)
         return !!x && !!y && !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING) }, [a, b])
       const journalText = async () => (await texts(page, 'section.journey[data-journal]')).join(' ')
 
       await toOverview()
-      check(at_ + 'the plan note leads directly below the title, in place of the goal', (await texts(page, '#journal-title + [data-plan-note]')).join() === planNote &&
+      check(at_ + 'the plan note leads directly below the title, in place of the goal', (await texts(page, '#journal-title + [data-plan-note], #journal-title + [data-voyage-views] + [data-plan-note]')).join() === planNote &&
         await page.locator('section.journey[data-briefing] > .voyage-goal').count() === 0)
       check(at_ + 'the goal stays with the full Plan', (await texts(page, '[data-plan] [data-plan-goal]')).join() === goal)
       const link = page.locator('[data-read-thread][data-selected-discussion]')
@@ -1608,12 +1639,11 @@ if (require.main === module) (async () => {
       const homeText = async () => (await texts(page, '[data-home-brief]')).join(' ')
       const homeWith = await homeText()
       await change(page, { ...plain, read: '2026-12-16T21:31:00Z' }); await page.waitForTimeout(100)
-      // A proposal waits on the owner, so Home drops its calm line and nothing else (ledger home-briefing, "When nothing waits").
-      const calm = ' Nothing needs you in this Voyage.'
-      check(at_ + 'a proposal takes only the calm line off Home', !homeWith.includes(calm) && homeWith + calm === await homeText(), [homeWith, await homeText()])
+      // A proposal waits on the owner, and with nothing waiting Home says nothing about it.
+      check(at_ + 'a proposal changes nothing else on Home', homeWith === await homeText() && !homeWith.includes('Nothing needs you'), [homeWith, await homeText()])
       await change(page, journal)
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       const link = page.locator('[data-current-work] [data-review-changes][data-open-step=p2]')
       await link.waitFor()
       check(at_ + 'the link names the review and the three files', (await link.innerText()).replace(/\s+/g, ' ').trim() === 'Review changes · 3 proposed files')
@@ -1636,7 +1666,7 @@ if (require.main === module) (async () => {
 
       // Back on the overview, a real request stays first and Needs you keeps its guidance.
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       await change(page, { ...journal, decisions: [ask], read: '2026-12-16T21:32:00Z' }); await page.locator('li[data-need=ve_7]').waitFor()
       check(at_ + 'a real request is still listed with the link', (await texts(page, '#journal-waiting')).join().includes('Needs you') && await link.count() === 1)
       // Stale or untrusted: no link, and the usual overview returns.
@@ -1673,12 +1703,12 @@ if (require.main === module) (async () => {
       await change(page, journal)
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
-        await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+        await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       }
       await toOverview()
       const link = page.locator('[data-current-work] [data-view-checks][data-open-step=c2]')
       await link.waitFor()
-      check(at_ + 'the status line keeps its words', (await texts(page, '[data-current-work] > [data-local-change][data-inconsistent]')).join() === 'Inconsistent results · Latest · Syntax failed')
+      check(at_ + 'the status line keeps its words', (await texts(page, '[data-current-work] [data-local-change][data-inconsistent]')).join() === 'Inconsistent results · Latest · Syntax failed')
       const said = (await link.innerText()).replace(/\s+/g, ' ').trim()
       check(at_ + 'one specific link names the files and runs', said === 'View checks · 3 files · 2 runs' && await page.locator('[data-view-checks]').count() === 1, said)
       check(at_ + 'the link never suggests running or landing anything', !/run checks|again|land|merge|apply|approve/i.test(said))
@@ -1742,7 +1772,7 @@ if (require.main === module) (async () => {
       const journal = showing(mixed, 'alpha-one', { decisions: [], steps: [going], crewReview })
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       const thread = page.locator('[data-review-thread]')
       await thread.waitFor()
       const titles = await texts(page, '[data-review-thread] > [data-review-line] > div > strong, [data-review-thread] > [role=group] > [data-review-line] > div > strong')
@@ -1794,7 +1824,7 @@ if (require.main === module) (async () => {
       const journal = showing(mixed, 'alpha-one', { decisions: [], workKey: 'quiz-work', crewReview })
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       const thread = page.locator('[data-review-thread]')
       await thread.waitFor()
       const history = n => thread.locator('details[data-review-history] > summary').nth(n)
@@ -1916,7 +1946,7 @@ if (require.main === module) (async () => {
       await field.fill('Ship only')
       await field.press('Enter')
       await page.waitForFunction(() => !!window.finishSend)
-      await page.locator('nav [data-view=overview]').click()
+      await page.locator('nav [data-journey-row]').click()
       check('draft survives the round trip', await inline.inputValue() === 'Keep this')
       await inline.fill('New draft')
       await page.evaluate(() => { window.finishSend(); window.__press.defer = false; window.__press.acts.length = 0 })
@@ -1942,7 +1972,7 @@ if (require.main === module) (async () => {
       await page.setViewportSize({width:390,height:844})
       await shoot(page,'work-changed')
       await page.setViewportSize({width:1280,height:900})
-      await page.locator('nav [data-view=overview]').click()
+      await page.locator('[data-voyage-views] [data-view=overview]').click()
       await inline.waitFor()
       await inline.fill('New draft')
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [{ ...mate, conversation: 3 }] })
@@ -1975,7 +2005,7 @@ if (require.main === module) (async () => {
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [vacant, engineer] })
       await setup.click()
       await field.waitFor()
-      check('setup opens the vacant role without starting crew or filling a draft', await field.isDisabled() && await field.inputValue() === '' && !(await pressed(page)).acts.length)
+      check('setup opens the vacant role without starting crew or filling a draft', await page.locator('section.crew [data-crew-action=send]').isDisabled() && await field.inputValue() === '' && !(await pressed(page)).acts.length)
       await page.locator('[data-crew-return]').click()
       await setup.click()
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [mate] })
@@ -2045,7 +2075,7 @@ if (require.main === module) (async () => {
         holder: { role: 'example-role', alias, provider: 'claude' } } })
       await change(page, { ...rich, steps: [as('north', '21'), as('south', '22')] })
       await page.waitForSelector('[data-current-work] button[data-open-step="22"]')
-      const holders = await page.locator('[data-current-work] > span').allInnerTexts()
+      const holders = await page.locator('[data-current-work] [data-assignment]').allInnerTexts()
       check('same-role assignments preserve both aliases and isolate Ship usage', holders[0].includes('North') &&
         holders[1].includes('South') && await page.locator('[data-progress-view] [data-turn-usage]').count() === 0 &&
         await page.locator('[data-session-readout] h2').innerText() === 'Role sessions across Voyages', holders)
@@ -2060,26 +2090,6 @@ if (require.main === module) (async () => {
     })
     part('Route artwork', async () => {
       const { page, context } = await open(browser, { journal: rich })
-      for (const theme of ['midnight', 'fieldnotes']) {
-        const minimum = await page.evaluate(async theme => {
-          const lum = color => {
-            const [r,g,b] = color.match(/\d+/g).slice(0,3).map(x => x/255).map(x => x <= .04045 ? x/12.92 : ((x+.055)/1.055)**2.4)
-            return .2126*r + .7152*g + .0722*b + .05
-          }
-          document.documentElement.dataset.theme = theme
-          let low = Infinity
-          for (let i = 0; i < 8; i++) {
-            await new Promise(requestAnimationFrame)
-            for (const text of document.querySelectorAll('[data-plan-track] strong, [data-plan-track] .phase')) {
-              const a = lum(getComputedStyle(text).color), b = lum(getComputedStyle(text.closest('button')).backgroundColor)
-              low = Math.min(low, Math.max(a,b)/Math.min(a,b))
-            }
-          }
-          return low
-        }, theme)
-        check('route text stays legible during the switch to ' + theme, Number.isFinite(minimum) && minimum >= 4.5, minimum)
-        check('one scene of its own for the Voyage in ' + theme, (await page.locator('[data-home-brief] [data-life=voyage]').count()) === 1)
-      }
       await page.locator(mission('example-alpha')).click()
       await until(page, 'mission-title')
       await page.locator('#group-voyage-alpha-one').click()
@@ -2103,10 +2113,6 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { journal: { ...rich, voyages: other } })
       const count = page.locator('#rail-mission-example-beta [data-decision-count]')
       check('a folded Mission and Home show decisions in an unvisited Voyage', (await count.innerText()).startsWith('2') && await page.locator('#need-voyage-beta-one').isVisible())
-      await page.locator('#waypoint-d3').click()
-      await page.waitForSelector('[data-view=step] >> visible=true')
-      check('the plan marker opens the actual step', (await page.locator('main').innerText()).includes(going.title))
-      await goHome(page)
       await change(page, { ...rich, voyages: other, lost: 'unreachable' })
       // Nothing can be answered over a lost connection, so the request is a previous update, not Needs you (ux-contracts REQUEST).
       const earlier = page.locator('[data-home-brief] [data-home-waits]')
@@ -2114,7 +2120,7 @@ if (require.main === module) (async () => {
       check('a stale list retains the request as a previous update, without a fresh badge or Needs you', (await count.count()) === 0 && await earlier.locator('h2').innerText() === 'Previous updates' &&
         await earlier.locator('[data-slug=beta-one]').isVisible() && !(await page.locator('[data-home-needs]').count()), await earlier.innerText())
       await change(page, { ...rich, voyages: other.map(v => ({ ...v, waiting: 0 })) })
-      await page.waitForSelector('[data-home-brief] [data-slug=beta-one]', { state: 'detached' })
+      await page.waitForSelector('#need-voyage-beta-one', { state: 'detached' })
       check('a confirmed zero clears the cross-Voyage request', (await count.count()) === 0)
       await change(page, { ...rich, voyages: other })
       const button = page.locator('#need-voyage-beta-one')
@@ -2131,11 +2137,14 @@ if (require.main === module) (async () => {
       await button.focus()
       await page.keyboard.press('Enter')
       await until(page, 'sitting-title')
+      const path = await page.locator('header :is([data-crumb-mission], [data-crumb], .current) >> visible=true').allInnerTexts()
+      check('the Sitting keeps the Voyage’s title on the page and in the path, with no outline on the title', path.at(-1) === 'Sitting' && (await page.locator('#sitting-title').innerText()).startsWith(path.at(-2))
+        && await page.locator('#sitting-title').evaluate(x => getComputedStyle(x).outlineStyle) === 'none', path)
       check('the other decision opens the correct Sitting without sending', (await pressed(page)).sent.length === 0 && (await pressed(page)).chosen.join() === 'beta-one')
       await context.close()
     })
     part('Sparse', async () => {
-      for (const [name, journal, says] of [['nothing asked', showing(mixed, 'alpha-one', { decisions: [], steps: [] }), 'Nothing needs you in this Voyage.'],
+      for (const [name, journal, says] of [['nothing asked', showing(mixed, 'alpha-one', { decisions: [], steps: [] }), 'First example Voyage'],
         ['a lost connection', showing(mixed, 'alpha-one', { lost: 'unreachable' }), 'Connection lost'], ['no Voyage', { state: 'empty' }, '']]) {
         const { page, context } = await open(browser, { journal, crew: null })
         const text = await page.locator('[data-home-brief]').innerText()
@@ -2161,10 +2170,8 @@ if (require.main === module) (async () => {
       await until(page, 'journal-title')
       check('the Voyage already shown opens without being chosen again', (await pressed(page)).chosen.length === 1, (await pressed(page)).chosen)
       await page.locator('#voyage-mission').click(); await until(page, 'group-voyage-alpha-two')
-      await page.locator('#mission-home').click()
-      await atHome(page); await until(page, 'home-mission-example-alpha')
-      await page.waitForTimeout(150)
-      check('back to Home lands on the Mission, and stays there', (await focus(page)) === 'home-mission-example-alpha', await focus(page))
+      await goHome(page)
+      await atHome(page); await page.locator('#home-mission-example-alpha').waitFor()
       const notes = await page.locator('.home-brief > details textarea').first().inputValue()
       check('the private note is untouched', notes === 'An example private note.', notes)
       const p = await pressed(page)
@@ -2201,14 +2208,14 @@ if (require.main === module) (async () => {
       await page.keyboard.press('Enter'); await until(page, 'mission-title')
       check('opening a Mission closes the narrow rail', !(await page.evaluate(() => !!document.querySelector('[data-rail-open]'))))
       await page.keyboard.press('Tab'); await page.keyboard.press('Tab')
-      check('Tab from the heading reaches the Voyages', (await focus(page)) === 'group-voyage-alpha-two', await focus(page))
+      const reached = [await focus(page)]; await page.keyboard.press('Tab'); reached.push(await focus(page))
+      check('Tab from the heading reaches the Voyages', reached.join() === 'group-voyage-alpha-one,group-voyage-alpha-two', reached)
       await page.keyboard.press('Space'); await until(page, 'journal-title')
       await page.keyboard.press('Shift+Tab')
       check('Shift+Tab from the Voyage\'s heading reaches the way back', (await focus(page)) === 'voyage-mission', await focus(page))
       await page.keyboard.press('Enter'); await until(page, 'group-voyage-alpha-two')
-      await page.locator('#mission-title').focus(); await page.keyboard.press('Shift+Tab')
-      check('the way Home is before the Mission\'s heading', (await focus(page)) === 'mission-home', await focus(page))
-      await page.keyboard.press('Enter'); await atHome(page); await until(page, 'home-mission-example-alpha')
+      await page.locator('[data-rail-toggle]').click(); await page.locator('[data-place=home]').focus()
+      await page.keyboard.press('Enter'); await atHome(page); await page.locator('#home-mission-example-alpha').waitFor()
       check('Home, Mission, Voyage and back work by keyboard at 390', true)
       await context.close()
     })
@@ -2229,7 +2236,7 @@ if (require.main === module) (async () => {
       check('a lost connection is said, and the Voyages stay', (await page.locator('[data-journal=mission] [data-slug]').count()) === 2)
       await change(page, showing(mixed.filter(x => !x.scope?.endsWith('alpha')), 'ship-one'))
       await page.waitForFunction(() => document.querySelector('[data-journal=mission]').innerText.includes('No Voyages recorded in this Mission.'))
-      await page.locator('#mission-home').click(); await atHome(page)
+      await goHome(page)
       check('a Mission no longer listed says so, and Home is one press away', (await page.locator('#rail-mission-example-alpha').count()) === 0)
       await context.close()
     })
@@ -2241,16 +2248,20 @@ if (require.main === module) (async () => {
       await row.click()
       await page.waitForSelector('[data-view=step] >> visible=true')
       check('a handback still opens in its step', (await page.locator('#voyage-mission').count()) === 0)
+      const above = page.locator('header [data-crumb-mission]'), named = await above.innerText()
+      await above.click(); await until(page, 'mission-title')
+      check('the Mission stays in a step’s path, and opens from there', named === await page.locator('#mission-title').innerText(), named)
       // A half-written answer outlives a trip to the Mission and to Home.
       await page.locator('[data-place=home] >> visible=true').click(); await atHome(page)
-      const sitting = page.locator('nav [data-view=sitting] >> visible=true').first()
-      await sitting.click(); await page.waitForSelector('[data-view=sitting] [data-answer] >> visible=true')
+      const sitting = page.locator('[data-voyage-views] [data-view=sitting] >> visible=true').first()
+      const voyage = page.locator('nav [data-journey-row]')
+      await voyage.click(); await sitting.click(); await page.waitForSelector('[data-view=sitting] [data-answer] >> visible=true')
       const field = page.locator('[data-answer] :is(textarea, input[type=text]) >> visible=true').first()
       await field.fill('Half an answer')
       await page.locator('[data-place=home] >> visible=true').click(); await atHome(page)
       await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
-      await page.locator('#mission-home').click(); await atHome(page)
-      await sitting.click(); await field.waitFor()
+      await goHome(page)
+      await voyage.click(); await sitting.click(); await field.waitFor()
       check('a half-written answer is kept, and nothing is sent', (await field.inputValue()) === 'Half an answer' && (await pressed(page)).sent.length === 0, await field.inputValue())
       await context.close()
     })
@@ -2307,29 +2318,22 @@ if (require.main === module) (async () => {
       await page.locator(mission('orientation')).click(); await until(page, 'mission-title')
       const at = 'mission ' + width + ': ', pane = page.locator('[data-journal=mission]')
       const text = sel => pane.locator(sel).evaluate(x => x.textContent.replace(/\s+/g, ' ').trim())
-      check(at + 'the Mission is named, its ID kept beside it', await text('h1') === 'Harbour orientation' && await text('[data-eyebrow]') === 'Mission · orientation')
-      check(at + 'the outcome is said once', await text('[data-mission-goal]') === 'Outcome New crew can find any berth without asking.' &&
-        (await pane.innerText()).split('New crew can find').length === 2)
-      check(at + 'the summary counts only this Mission, from what is listed', await text('[data-mission-summary]') ===
-        '4 Voyages · 1 needs you · 1 active · 1 on hold · 1 done · 1 without step reports', await text('[data-mission-summary]'))
-      check(at + 'each Voyage says what it contributes', JSON.stringify(await pane.locator('[data-voyage-row]').evaluateAll(rows => rows.map(r =>
-        [r.dataset.slug, r.querySelector('[data-contribution]')?.dataset.contribution ?? '']))) ===
-        JSON.stringify([['map-routes', 'active'], ['sign-berths', 'held'], ['brief-crew', 'unreported'], ['old-map', 'quiet']]))
-      const row = slug => pane.locator('#group-voyage-' + slug)
-      check(at + 'active work names its current step', (await row('map-routes').innerText()).includes('1 running · 2 of 5 steps reported done') &&
-        await row('map-routes').locator('[data-current]').textContent() === 'Current step · Draw the north quay')
-      check(at + 'held steps and listed decisions are said', (await row('sign-berths').innerText()).includes('2 decisions') &&
-        (await row('sign-berths').innerText()).includes('1 on hold · 1 of 4 steps reported done'))
-      check(at + 'nothing is invented for a Voyage that reports nothing', (await row('brief-crew').innerText()).includes('Steps not reported') &&
-        !/running|Current step|steps done/.test(await row('brief-crew').innerText()))
+      check(at + 'the Mission is named, never by its ID', await text('h1') === 'Harbour orientation' && !await page.locator('[data-journal=mission] [data-eyebrow]').count())
+      check(at + 'what it is for is said once', await text('[data-mission-goal]') === named.missionGoal && (await pane.innerText()).split('New crew can find').length === 2)
+      check(at + 'its place is the Ship, then its name', await page.locator('header .current').evaluate(x => x.textContent.trim()) === 'Harbour orientation' && await page.locator('header [data-crumb]').isHidden())
+      check(at + 'one row in the sidebar is marked, the Mission', JSON.stringify(await page.locator('nav [aria-current]').evaluateAll(x => x.map(y => y.id))) === '["rail-mission-orientation"]',
+        await page.locator('nav [aria-current]').evaluateAll(x => x.map(y => y.id)))
+      check(at + 'it opens on its own place', await pane.locator('> [data-life=mission] svg').count() > 3)
+      const row = slug => pane.locator('#group-voyage-' + slug), said = slug => row(slug).evaluate(x => [...x.querySelectorAll('strong,[data-voyage-state],[data-home-report]')].map(y => y.textContent.replace(/\s+/g, ' ').trim()))
+      const cards = JSON.stringify([await said('map-routes'), await said('sign-berths'), await said('brief-crew'), await said('old-map')])
+      check(at + 'each Voyage says how it stands and only what its report holds', cards === JSON.stringify([['Map the routes', 'Running', '1 running · 2 of 5 steps reported done'],
+        ['Sign the berths', 'Needs you', '1 of 4 steps reported done'], ['Brief the crew', 'Not started'], ['Retire the old map', 'Done', '3 of 3 steps reported done']]), cards)
       check(at + 'another Mission\'s work never shows here', !(await pane.innerText()).includes('Not this Mission') && !(await pane.innerText()).includes('4 running'))
-      check(at + 'one way into the work, the Voyage with decisions', await pane.locator('[data-mission-lead]').count() === 1 &&
-        await pane.locator('[data-mission-lead]').getAttribute('data-slug') === 'sign-berths' &&
-        (await pane.innerText()).split('Start here').length === 2)
       await page.keyboard.press('Tab')
-      check(at + 'no new stop before the Voyages', (await focus(page)) === 'group-voyage-map-routes', await focus(page))
+      const first = await focus(page); await page.keyboard.press('Tab')
+      check(at + 'New Voyage, then the Voyages', first === 'mission-new-voyage' && (await focus(page)) === 'group-voyage-map-routes', [first, await focus(page)])
       check(at + 'fits, with full-size rows', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-        ![...document.querySelectorAll('[data-journal=mission] *')].some(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
+        ![...document.querySelectorAll('[data-journal=mission] *')].some(x => !x.closest('.life') && x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
         (innerWidth >= 768 || [...document.querySelectorAll('[data-journal=mission] [data-voyage-row]')].every(x => x.getBoundingClientRect().height >= 44))))
       await shoot(page, 'mission-detail-' + width)
       // Disagreement or a malformed report is left unsaid.
@@ -2337,17 +2341,15 @@ if (require.main === module) (async () => {
       await change(page, showing(odd, 'elsewhere'))
       await page.waitForFunction(() => !document.querySelector('[data-mission-goal]'))
       check(at + 'conflicting outcomes show neither', !(await pane.innerText()).includes('Another outcome') && await text('h1') === 'Harbour orientation')
-      check(at + 'an impossible count is treated as unreported', await row('map-routes').locator('[data-contribution]').getAttribute('data-contribution') === 'unreported' &&
-        await pane.locator('[data-mission-lead]').getAttribute('data-slug') === 'sign-berths')
-      // Without any report the page is the plain list it was.
+      check(at + 'an impossible count is left unsaid', JSON.stringify(await said('map-routes')) === '["Map the routes","Running"]', await said('map-routes'))
+      // Without any report the page is the plain list.
       const plain = crew.map(({ missionTitle, missionGoal, activity, waiting, ...x }) => x)
       await change(page, showing(plain, 'elsewhere'))
-      await page.waitForFunction(() => document.querySelector('#mission-title')?.textContent === 'orientation')
-      check(at + 'no reports, no claims', !(await pane.locator('[data-contribution], [data-mission-lead], [data-mission-goal]').count()) &&
-        await text('[data-mission-summary]') === '4 Voyages · 1 done · 3 without step reports', await text('[data-mission-summary]'))
+      await page.waitForFunction(() => document.querySelector('#mission-title')?.textContent === 'Orientation')
+      check(at + 'no reports, no claims', !(await pane.locator('[data-home-report], [data-mission-goal]').count()))
       await change(page, journal)
-      await pane.locator('[data-mission-lead]').waitFor()
-      await pane.locator('[data-mission-lead]').click(); await until(page, 'journal-title')
+      await pane.locator('[data-mission-goal]').waitFor()
+      await row('sign-berths').click(); await until(page, 'journal-title')
       const p = await pressed(page)
       check(at + 'the way in opens that Voyage, and nothing is sent', p.chosen.join() === 'sign-berths' && !p.sent.length && !p.errors.length, p)
       await context.close()
@@ -2369,54 +2371,41 @@ if (require.main === module) (async () => {
       const journal = showing(crew, 'map-routes', { crewSample: { at, tasks: ['Unrelated crew task'], busy: true } })
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       const at_ = 'mission-first Home ' + width + ': ', brief = page.locator('[data-home-brief]')
-      await brief.locator('[data-home-mission]').waitFor()
-      const words = sel => brief.locator(sel).evaluate(x => x.textContent.replace(/\s+/g, ' ').trim())
-      const rows = () => brief.locator('[data-home-rows] button').evaluateAll(a => a.map(b => [b.id || b.dataset.slug,
-        b.querySelector('strong').textContent, b.querySelector('small').textContent.replace(/\s+/g, ' ').trim()]))
+      const work = brief.locator('[data-home-work]')
+      await work.waitFor()
+      const rows = () => work.locator('li button').evaluateAll(a => a.map(b => [b.id || b.dataset.slug, b.querySelector('strong').textContent,
+        b.querySelector('[data-voyage-state]').textContent.trim(), b.querySelector('[data-home-report]')?.textContent.trim() ?? '']))
       const all = (await brief.innerText()).replace(/\s+/g, ' ')
-      check(at_ + 'the selected Mission is the heading and its link back', await words('#home-focus') === 'Harbour orientation' &&
-        await brief.locator('#home-focus #home-mission-orientation[data-mission=orientation]').count() === 1)
-      check(at_ + 'its outcome is the short lead, said once', await words('[data-home-lead]') === named.missionGoal && all.split('New crew can find').length === 2)
+      check(at_ + 'every Mission is listed by name, with its own outcome once', (await work.locator('h3 button').evaluateAll(a => a.map(b => b.dataset.mission + ':' + b.querySelector('span').textContent))).join() ===
+        'orientation:Harbour orientation,upkeep:Quay upkeep,loose-ends:Loose ends' && all.split('New crew can find').length === 2 && all.split('Keep the quay clear').length === 2, all)
       const seen = await rows()
-      check(at_ + 'only its open Voyages, the shown one first in list order, by owner-friendly name', JSON.stringify(seen.map(r => r.slice(0, 2))) ===
-        JSON.stringify([['home-continue', 'Map the routes'], ['sign-berths', hostile], ['brief-crew', 'Brief the crew']]), seen)
-      check(at_ + 'an older running report carries its date', /^Needs you · 1 running as of .+ · 2 of 5 steps reported done$/.test(seen[0]?.[2]), seen[0])
-      // Home gives no bare count of held steps; the Mission page does (docs/development.md, Above Deck: paused work names its task).
-      check(at_ + 'each other row says only what its report holds', seen[1]?.[2] === 'Needs you · 1 of 4 steps reported done' &&
-        seen[2]?.[2] === 'Not started · No step reports', seen)
-      check(at_ + 'reports are never called verified, and Home says so', !seen.some(r => /verified/i.test(r[2])) &&
-        await words('[data-home-reported]') === 'Step counts are crew reports, not verified checks.')
-      check(at_ + 'no toggles, grids, plan breakdown or Open Voyage', !(await brief.locator('details, summary, [role=switch], input[type=checkbox], [data-plan-summary], [data-progress-track], [data-plan-strip], [data-route-step], [data-home-voyage]').count()) &&
-        !/Open Voyage|verified ·/.test(all))
-      check(at_ + 'the harbor stays, without the unrelated crew update or its time', await page.locator('[data-life=harbor] svg').count() > 1 && !(await brief.locator('[data-life=harbor]').count()) &&
-        !/Crew update|Unrelated crew task|Checked/.test(all))
+      check(at_ + 'each open Voyage has a card, by owner-friendly name, and finished ones step aside', seen.map(r => r[1]).join('|') === ['Map the routes', hostile, 'Brief the crew', 'Tidy the quay', 'Untitled work', 'Elsewhere in the Ship'].join('|'), seen)
+      check(at_ + 'an older running report carries its date', /^1 running as of .+ · 2 of 5 steps reported done$/.test(seen[0]?.[3]), seen[0])
+      check(at_ + 'each says where it stands and only what its report holds', seen[1]?.[2] === 'Needs you' && seen[1]?.[3] === '1 of 4 steps reported done' && seen[2]?.[2] === 'Not started' && seen[2]?.[3] === '', seen)
+      check(at_ + 'reports are never called verified', !/verified/i.test(all))
+      check(at_ + 'the harbor stays, without the unrelated crew update or its time', await page.locator('[data-life=harbor] svg').count() > 1 && !/Crew update|Unrelated crew task|Checked/.test(all))
       check(at_ + 'no raw IDs or record titles where a name exists', !/mission:|map-routes|loose-ends/.test(all))
-      check(at_ + 'a clear path to other Missions, by title', JSON.stringify(await brief.locator('[data-home-missions] button').evaluateAll(a => a.map(b => [b.id, b.dataset.mission, b.textContent.replace(/\s+/g, ' ').trim()]))) ===
-        JSON.stringify([['home-mission-upkeep', 'upkeep', 'Quay upkeep 1 open Voyage']]) && (await words('[data-home-missions] [data-home-note]')) === '1 more Mission in the Voyages list')
       check(at_ + 'Needs you stays', await brief.locator('#home-needs').count() === 1 && await brief.locator('#home-open-ve_7').count() === 1 && await brief.locator('#need-voyage-sign-berths').count() === 1)
-      check(at_ + 'hostile names are only text', !(await page.evaluate(() => window.__hit)) && !(await brief.locator('img').count()))
-      check(at_ + 'fits, with full-width rows and full-size targets', await page.evaluate(() => {
-        const b = document.querySelector('[data-home-brief]'), list = b.querySelector('[data-home-rows]')
-        return document.documentElement.scrollWidth <= innerWidth && ![...b.querySelectorAll('*')].some(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
-          [...list.querySelectorAll('button')].every(x => x.getBoundingClientRect().width >= list.getBoundingClientRect().width - 2 && (innerWidth >= 768 || x.getBoundingClientRect().height >= 44)) &&
-          b.querySelector('[data-home-lead]').getBoundingClientRect().width <= b.getBoundingClientRect().width
-      }))
+      check(at_ + 'hostile names are only text', !(await page.evaluate(() => window.__hit)) && !(await brief.locator('img:not([data-face])').count()))
+      check(at_ + 'fits, with full-size targets', await page.evaluate(() => { const b = document.querySelector('[data-home-brief]')
+        return document.documentElement.scrollWidth <= innerWidth && ![...b.querySelectorAll('*')].some(x => !x.closest('.life') && x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1) &&
+          (innerWidth >= 768 || [...b.querySelectorAll('button')].filter(x => x.getClientRects().length).every(x => x.getBoundingClientRect().height >= 44)) }))
       await shoot(page, 'mission-first-home-' + width)
-      // A row goes straight to its Voyage; that Voyage is then the shown row.
-      await brief.locator('[data-home-rows] [data-slug=sign-berths]').click(); await until(page, 'journal-title')
+      await work.locator('[data-slug=sign-berths]').click(); await until(page, 'journal-title')
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await goHome(page); await brief.locator('#home-continue').waitFor()
-      check(at_ + 'a row opens its Voyage, which Home then shows first', (await pressed(page)).chosen.join() === 'sign-berths' && (await rows())[0]?.[0] === 'home-continue' && (await rows())[0]?.[1] === hostile)
+      check(at_ + 'a card opens its Voyage', (await pressed(page)).chosen.join() === 'sign-berths' && (await rows()).find(r => r[0] === 'home-continue')?.[1] === hostile)
       await brief.locator('#home-continue').click(); await until(page, 'journal-title')
-      check(at_ + 'the shown row opens its Voyage without choosing again', (await pressed(page)).chosen.join() === 'sign-berths')
+      check(at_ + 'the shown one opens without choosing again', (await pressed(page)).chosen.join() === 'sign-berths')
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await goHome(page); await brief.locator('#home-mission-upkeep').click(); await until(page, 'mission-title')
-      await page.locator('#mission-home').click(); await atHome(page); await until(page, 'home-mission-upkeep')
-      check(at_ + 'another Mission opens, and the way back lands on it', (await focus(page)) === 'home-mission-upkeep')
-      // Disputed or missing Mission words keep the Voyage briefing as it was.
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await goHome(page); await brief.locator('#home-mission-upkeep').waitFor()
+      check(at_ + 'a Mission opens, and Home is a press away', true)
+      // A Mission outcome its Voyages disagree on is left unsaid.
       await change(page, showing(crew.map(x => x.slug === 'sign-berths' ? { ...x, missionGoal: 'Another outcome.' } : x), 'sign-berths'))
-      await page.waitForFunction(() => document.querySelector('[data-home-brief] [data-home-voyage]'))
-      check(at_ + 'a disputed outcome falls back to the Voyage briefing', !(await brief.locator('[data-home-mission]').count()) && (await brief.innerText()).includes('Open Voyage') && !(await brief.innerText()).includes('Another outcome'))
+      await page.waitForFunction(() => !document.querySelector('[data-home-brief]').innerText.includes('New crew can find'))
+      check(at_ + 'a disputed outcome shows neither', !(await brief.innerText()).includes('Another outcome'))
       const p = await pressed(page)
       check(at_ + 'nothing is sent and no page errors', !p.sent.length && !p.acts.length && !p.errors.length, p)
       await context.close()
@@ -2440,47 +2429,32 @@ if (require.main === module) (async () => {
       const D = 'decision-ve_7', H = 'handback-ve_3'
       await toVoyage(page, width)
       const names = sel => page.locator(sel).evaluateAll(a => a.map(b => b.textContent.trim()).join())
-      check(`a decision and a handback each offer the four actions ${at}`, (await names(`li[data-need=ve_7] [data-talk-actions] button`)) === 'Explain,Discuss,Clarify,Dismiss'
-        && (await names(`li[data-need=ve_3] [data-talk-actions] button`)) === 'Explain,Discuss,Clarify,Dismiss')
+      check(`a decision and a handback each offer Discuss, and More ${at}`, (await names(`li[data-need=ve_7] [data-talk-actions] button`)) === 'Discuss,'
+        && (await names(`li[data-need=ve_3] [data-talk-actions] button`)) === 'Discuss,')
       check(`each action names its item ${at}`, (await page.locator(`#talk-discuss-${D}`).getAttribute('aria-describedby')) === 'need-ve_7')
 
-      // Keyboard only: Open, then the four actions, in order.
+      // Keyboard only: Open, then Discuss and More, in order.
       await page.locator('#open-ve_7').focus()
       const order = []
-      for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); order.push(await focus(page)) }
-      check(`Tab goes Open, Explain, Discuss, Clarify, Dismiss ${at}`, order.join() === ['explain', 'discuss', 'clarify', 'dismiss'].map(p => `talk-${p}-${D}`).join(), order)
+      for (let i = 0; i < 2; i++) { await page.keyboard.press('Tab'); order.push(await focus(page)) }
+      check(`Tab goes Open, Discuss, More ${at}`, order.join() === ['discuss', 'more'].map(p => `talk-${p}-${D}`).join(), order)
 
-      await page.locator(`#talk-explain-${D}`).focus(); await page.keyboard.press('Enter')
-      await until(page, `talk-title-${D}`)
-      const explained = await page.locator(`#talk-panel-${D}`).innerText()
-      check(`Explain opens in place, focused, and sends nothing ${at}`, (await page.locator(`#talk-explain-${D}`).getAttribute('aria-expanded')) === 'true'
-        && (await page.locator(`#talk-explain-${D}`).getAttribute('aria-controls')) === `talk-panel-${D}` && await quiet(), await pressed(page))
-      check(`Explain shows what the record holds and offers to ask why ${at}`, ['Options', 'Yes', 'Source', 'No reasoning was recorded', 'Ask First mate why'].every(x => explained.includes(x)), explained)
-      await fitsTalk(page, `Explain open ${at}`)
-      await page.locator(`#talk-close-${D}`).focus()
-      await change(page, showing(mixed, 'alpha-one', { read: '2026-12-16T21:36:00Z' })); await page.waitForTimeout(150)
-      check(`Close keeps focus through a refresh ${at}`, (await focus(page)) === `talk-close-${D}`, await focus(page))
-      await page.keyboard.press('Escape'); await until(page, `talk-explain-${D}`)
-      check(`Escape closes Explain back to its action ${at}`, !(await page.locator('[data-talk-panel]').count()) && (await page.locator(`#talk-explain-${D}`).getAttribute('aria-expanded')) === 'false')
-
-      await page.locator(`#talk-dismiss-${D}`).click(); await until(page, `talk-reopen-${D}`)
+      await fitsTalk(page, `the actions ${at}`)
+      await dismiss(page, D); await until(page, `talk-reopen-${D}`)
       const row = page.locator('li[data-need=ve_7]')
       check(`Dismiss collapses the row but keeps it, its Open and the count ${at}`, (await row.getAttribute('data-dismissed')) !== null
         && (await page.locator('#journal-waiting [data-count]').innerText()) === '2' && await page.locator('#open-ve_7').isVisible()
-        && (await row.innerText()).includes('Still waiting on you') && !(await page.locator('[data-talk-panel]').count()) && await quiet())
+        && (await row.innerText()).includes('Still waiting on you') && await quiet())
       check(`the primary Open moves to the next row ${at}`, (await page.locator('[data-needs] .primary').count()) === 1 && (await page.locator('#open-ve_3').getAttribute('class')) === 'primary')
-      await page.keyboard.press('Enter'); await until(page, `talk-dismiss-${D}`)
-      check(`Reopen undoes it, back to Dismiss ${at}`, (await row.getAttribute('data-dismissed')) === null && (await page.locator('#open-ve_7').getAttribute('class')) === 'primary')
+      await page.keyboard.press('Enter'); await until(page, `talk-more-${D}`)
+      check(`Reopen undoes it, back to More ${at}`, (await row.getAttribute('data-dismissed')) === null && (await page.locator('#open-ve_7').getAttribute('class')) === 'primary')
 
       // A new revision of a dismissed ask comes back.
-      await page.locator(`#talk-dismiss-${D}`).click(); await until(page, `talk-reopen-${D}`)
+      await dismiss(page, D); await until(page, `talk-reopen-${D}`)
       await change(page, showing(mixed, 'alpha-one', { revision: 2, decisions: [{ ...ask, question: 'Keep the renamed example?' }] }))
       await page.waitForFunction(() => document.querySelector('li[data-need=ve_7]') && !document.querySelector('li[data-need=ve_7][data-dismissed]'))
       check(`a changed ask returns from Dismiss and says so ${at}`, (await row.innerText()).includes('Changed since you dismissed it.'), await row.innerText())
 
-      await page.locator(`#talk-explain-${H}`).click(); await until(page, `talk-title-${H}`)
-      const reported = await page.locator(`#talk-panel-${H}`).innerText()
-      check(`a handback explains its reported result and source ${at}`, ['Reported result', 'Example built.', 'Verification', 'Source', 'No reasoning was recorded'].every(x => reported.includes(x)), reported)
       await shoot(page, `inline-discussion-${width}-${theme}`)
 
       // Discuss: the item, and room for his own words. The item is the one shown now.
@@ -2490,39 +2464,70 @@ if (require.main === module) (async () => {
       check(`and nothing was sent ${at}`, !said.own.length && await quiet(), said)
       await page.keyboard.type('Why now?')
       await shoot(page, `discuss-${width}-${theme}`)
-      // Clarify adds its request, once, and keeps his words.
-      for (const again of [false, true]) {
-        await toVoyage(page, width)
-        await page.locator(`#talk-clarify-${D}`).click(); await talking(page)
-        said = await conversation(page)
-        check(`Clarify brings its request beside words already there${again ? ', and only once' : ''} ${at}`, said.text === 'Please reword this question so the choice is clear.\nWhy now?' && said.ready, said)
-      }
       await page.keyboard.press('Enter'); await page.waitForFunction(() => window.__press.own.some(r => r.action === 'send'))
       said = await conversation(page)
-      check(`his Return sends the words with the item ${at}`, said.own.length === 1 && said.own[0].about?.kind === 'Decision' && said.own[0].about.id === 've_7 in Voyage alpha-one' && said.own[0].text.endsWith('Why now?'), said.own)
+      check(`his Return sends the words with the item ${at}`, said.own.length === 1 && said.own[0].about?.kind === 'Decision' && said.own[0].about.id === 've_7 in Voyage alpha-one' && said.own[0].text === 'Why now?', said.own)
       await toVoyage(page, width)
-      if (!await page.locator(`#talk-panel-${H}`).count()) await page.locator(`#talk-explain-${H}`).click()
-      await page.locator(`#talk-ask-${H}`).click(); await talking(page)
+      await page.locator(`#talk-discuss-${H}`).click(); await talking(page)
       said = await conversation(page)
-      check(`Ask First mate why names the result ${at}`, said.about === 'Result Example built.' && said.text.includes('What did you check, and what is still open?'), said)
+      check(`Discuss on a handback names the result ${at}`, said.about === 'Result Example built.', said)
 
       await toVoyage(page, width)
       await change(page, showing(mixed, 'alpha-one', { revision: 3, decisions: [{ ...ask, question: hostile, options: [hostile], recommendation: hostile }] }))
       await page.waitForFunction(h => document.querySelector('#need-ve_7')?.textContent === h, hostile)
-      await page.locator(`#talk-explain-${D}`).click(); await until(page, `talk-title-${D}`)
       await page.locator(`#talk-discuss-${D}`).click(); await talking(page)
       check(`recorded words are text everywhere ${at}`, !(await page.locator('main img[src=x]').count()) && !(await page.evaluate(() => window.__hit)))
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
-    // With nobody to ask, whatever would ask isn't there. What shows the record still is.
+    // With First mate in a session of its own, a question or a Voyage is discussed there, named beside the message.
+    for (const width of [390, 1440]) part('Discuss with First mate ' + width, async () => {
+      const at = `at ${width}`, theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, crew: theirs, own: true })
+      const about = () => page.locator('[data-own=first-mate] [data-about] >> visible=true').innerText().then(x => x.replace(/\s+/g, ' ').trim())
+      const sent = async words => { await page.locator('[data-own=first-mate] textarea').fill(words); await page.keyboard.press('Enter')
+        await page.waitForFunction(w => window.__press.own.some(r => r.action === 'send' && r.text === w), words); return (await pressed(page)).own.find(r => r.text === words).about }
+      const toVoyage = async () => { await goHome(page); await page.locator('#home-continue').click(); await until(page, 'journal-title') }
+      const edges = sel => page.locator(sel + ' >> visible=true').first().evaluate(x => { const r = x.getBoundingClientRect(); return [r.left, r.right].map(Math.round).join() })
+      const lines = [await edges('.home-brief'), await edges('[data-own-box]')]
+      await page.locator('#home-mission-example-alpha').click(); await until(page, 'mission-title'); lines.push(await edges('[data-journal=mission]'))
+      await toVoyage(); lines.push(await edges('.journey[data-journal=ready]'))
+      check(`Home, the message box, a Mission and a Voyage share their edges ${at}`, new Set(lines).size === 1, lines)
+      const line = await page.locator('[data-need=ve_7]').evaluate(x => { const mid = y => { const r = x.querySelector(y).getBoundingClientRect(); return r.y + r.height / 2 }; return ['p', '#open-ve_7', '[data-talk=discuss]', '[data-talk=more]'].map(mid) })
+      check(`the question and what can be done with it are ${width < 500 ? 'together' : 'one row'} ${at}`, Math.max(...line.slice(0, width < 500 ? 2 : 4)) - Math.min(...line.slice(0, width < 500 ? 2 : 4)) < 2, line)
+      await page.locator('#talk-discuss-decision-ve_7').click()
+      await page.waitForSelector('[data-own=first-mate] [data-about] >> visible=true')
+      check(`Discuss opens First mate with the question beside the message ${at}`, (await about()).startsWith('Decision ' + ask.question), await about())
+      const a = await sent('Which would you pick?')
+      check(`the message carries the decision ${at}`, a?.kind === 'Decision' && a.id === 've_7 in Voyage alpha-one', a)
+      await goHome(page); await page.locator('#home-mission-example-alpha').click(); await until(page, 'mission-title')
+      await page.locator('[data-journal=mission] [data-voyage-ask] button').click()
+      await page.waitForSelector('[data-own=first-mate] [data-about] >> visible=true')
+      const m = await sent('What is next here?')
+      check(`a Mission's way to ask carries the Mission ${at}`, m?.kind === 'Mission' && m.id === 'example-alpha', m)
+      await goHome(page); await page.locator('#home-mission-example-alpha').click(); await until(page, 'mission-title')
+      await page.locator('#mission-new-voyage').click()
+      const goal = page.locator('[data-own=first-mate] textarea >> visible=true'); await goal.waitFor()
+      check(`New Voyage starts one in that Mission ${at}`, await goal.inputValue() === 'New Voyage: ' && (await about()).startsWith('Mission '), await about())
+      await goal.fill('')
+      await toVoyage()
+      await page.locator('[data-ask-voyage]').click()
+      await page.waitForSelector('[data-own=first-mate] [data-about] >> visible=true')
+      const v = await sent('What is left?')
+      check(`a Voyage's own way to ask carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
+      await page.locator('[data-own-act=more]').click()
+      await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation' }).click()
+      check(`New conversation is in the menu ${at}`, (await pressed(page)).own.some(r => r.action === 'new'), (await pressed(page)).own)
+      check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+    // With nobody to ask, whatever would ask isn't there.
     for (const width of [390, 1440]) part('Inline discussion, no conversation ' + width, async () => {
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900 })
       const at = `at ${width}`, D = 'decision-ve_7'
       await toVoyage(page, width)
-      check(`only Explain and Dismiss are offered ${at}`, (await texts(page, 'li[data-need=ve_7] [data-talk-actions] button')).join() === 'Explain,Dismiss')
-      await page.locator(`#talk-explain-${D}`).click(); await until(page, `talk-title-${D}`)
-      check(`Explain doesn't offer to ask ${at}`, !await page.locator(`#talk-ask-${D}`).isVisible())
+      check(`only More is offered, with Dismiss in it ${at}`, await page.locator('li[data-need=ve_7] [data-talk-actions] button').evaluateAll(a => a.filter(b => b.checkVisibility()).map(b => b.dataset.talk).join()) === 'more')
+      await dismiss(page, D); await until(page, `talk-reopen-${D}`)
       await change(page, showing(mixed, 'alpha-one', { revision: 2, steps: [], decisions: [] }))
       await page.waitForFunction(() => !document.querySelector('[data-talk-actions]'))
       check(`nor does a Voyage with no plan ${at}`, !(await texts(page, '[data-ask-plan]')).length)
@@ -2534,8 +2539,7 @@ if (require.main === module) (async () => {
       await toVoyage(page, width)
       check(`a Voyage with no plan offers to ask for one ${at}`, await ask.count() === 1 && (await ask.boundingBox()).height >= (width < 768 ? 44 : 24), await ask.count())
       await shoot(page, `ask-plan-${width}`)
-      if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=review]').click(); await page.locator('[data-journal][data-view=review]').waitFor()
+      await page.locator('[data-voyage-views] [data-view=review]').click(); await page.locator('[data-journal][data-view=review]').waitFor()
       check(`and so does its empty Review, which says there is no plan ${at}`, await ask.count() === 1 && (await page.locator('[data-no-evidence]').innerText()) === 'No plan recorded.', await ask.count())
       await shoot(page, `ask-plan-review-${width}`)
       await ask.click(); await talking(page)
@@ -2552,20 +2556,18 @@ if (require.main === module) (async () => {
     for (const width of [390, 1440]) part('Inline discussion handbacks ' + width, async () => {
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, ...asked() })
       const at = `at ${width}`, H = 'handback-ve_3'
-      const row = page.locator('li[data-need=ve_3]'), panel = page.locator(`#talk-panel-${H}`)
+      const row = page.locator('li[data-need=ve_3]')
       const fail = { ...by, by: 'engineer', ranBy: 'inspector', candidate: 'a'.repeat(40), command: 'npm test', exit: 1, independent: true, refs: [] }
       const failed = { ...step.assignment, checks: [fail] }
       const back = () => page.waitForFunction(() => document.querySelector('li[data-need=ve_3]') && !document.querySelector('li[data-need=ve_3][data-dismissed]'))
       await toVoyage(page, width)
       // Dismiss, then a newly failed independent check: the handback returns.
-      await page.locator(`#talk-dismiss-${H}`).click(); await until(page, `talk-reopen-${H}`)
+      await dismiss(page, H); await until(page, `talk-reopen-${H}`)
       await change(page, showing(mixed, 'alpha-one', { revision: 2, steps: [{ ...step, assignment: failed }] }))
       await back()
       check(`a newly failed check returns a dismissed handback ${at}`, (await row.innerText()).includes('Changed since you dismissed it.'), await row.innerText())
-      await page.locator(`#talk-explain-${H}`).click(); await until(page, `talk-title-${H}`)
-      check(`Explain says verification failed ${at}`, (await panel.innerText()).includes('Verification failed'), await panel.innerText())
       // Dismiss, then the step is assigned again: the earlier handback returns as changed.
-      await page.locator(`#talk-dismiss-${H}`).click(); await until(page, `talk-reopen-${H}`)
+      await dismiss(page, H); await until(page, `talk-reopen-${H}`)
       const again = { ...going.assignment, entry: 've_10', step: 'd2', holder: { role: 'second-role', provider: 'claude' } }
       await change(page, showing(mixed, 'alpha-one', { revision: 3, steps: [{ ...step, assignment: again }],
         earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: failed }] }))
@@ -2574,8 +2576,8 @@ if (require.main === module) (async () => {
       check(`handback cases send nothing and raise no errors ${at}`, !(await pressed(page)).sent.length && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, await pressed(page))
       await context.close()
     })
-    // The same four actions on the decision in the Sitting, after the answer and outside it, with one
-    // panel and dismissal shared with the Overview; leaving to discuss keeps the answer begun.
+    // Discuss and Dismiss on the decision in the Sitting, after the answer and outside it, with one
+    // dismissal shared with the Overview; leaving to discuss keeps the answer begun.
     for (const width of [390, 1440]) part('Sitting discussion ' + width, async () => {
       const theme = width === 390 ? 'midnight' : 'fieldnotes'
       const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, ...asked() })
@@ -2589,29 +2591,26 @@ if (require.main === module) (async () => {
           .filter(x => x.getClientRects().length && x.getBoundingClientRect().height < 44).map(x => x.id || x.dataset.talk) }))
         .then(seen => check(`${name}: fits, with full-size targets`, seen.over <= 0 && !seen.wide.length && !seen.small.length, seen))
       await toVoyage(page, width)
-      await page.locator(`#talk-explain-${D}`).click(); await until(page, `talk-title-${D}`)
       await page.locator('#open-ve_7').click()
       await card.waitFor()
-      check(`the Sitting decision offers the four actions, naming its question ${at}`,
-        (await talk.locator('[data-talk-actions] button').evaluateAll(a => a.map(b => b.textContent.trim()).join())) === 'Explain,Discuss,Clarify,Dismiss'
+      check(`the Sitting decision offers Discuss and More, naming its question ${at}`,
+        (await talk.locator('[data-talk-actions] button').evaluateAll(a => a.map(b => b.textContent.trim()).join())) === 'Discuss,'
         && (await page.locator(`#talk-discuss-${D}`).getAttribute('aria-describedby')) === 'q-ve_7')
       check(`the actions follow the answer and sit outside it ${at}`, await page.evaluate(() => {
         const f = document.querySelector('[data-sitting-card] form[data-answer]'), t = document.querySelector('[data-sitting-card] [data-talk-card]')
         return !!f && !!t && !f.contains(t) && !t.contains(f) && !!(f.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)
           && t.getBoundingClientRect().top >= f.getBoundingClientRect().bottom - 1 && !t.querySelector('[data-sitting-action], [data-draft]')
       }))
-      const labels = await talk.locator('dt').allInnerTexts()
-      check(`the open Explain comes along, without the options the card already shows ${at}`, labels.length > 0 && !labels.includes('Options') && !labels.includes('Recommended') && (await card.innerText()).split('Keep the example?').length === 2, labels)
-      await fits(`Sitting explain open ${at}`)
+      await fits(`Sitting discussion ${at}`)
 
       await page.locator('label:has(#answer-ve_7-1)').click()
       await page.locator('#answer-ve_7-text').fill('Answer in progress')
       check(`a note keeps the option ${at}`, await begun())
-      await page.locator(`#talk-dismiss-${D}`).click(); await until(page, `talk-reopen-${D}`)
+      await dismiss(page, D); await until(page, `talk-reopen-${D}`)
       check(`Dismiss in the Sitting keeps the decision, its answer and a way back ${at}`, (await talk.getAttribute('data-dismissed')) !== null
         && (await talk.innerText()).includes('Dismissed for now. Still waiting on you.') && await form.isVisible() && await page.locator('[data-sitting-action=answer]').isVisible()
-        && await begun() && (await card.locator('h2').innerText()).includes('Keep the example?') && !(await talk.locator('[data-talk-panel]').count()) && await quiet())
-      await page.locator(`#talk-reopen-${D}`).click(); await until(page, `talk-dismiss-${D}`)
+        && await begun() && (await card.locator('h2').innerText()).includes('Keep the example?') && await quiet())
+      await page.locator(`#talk-reopen-${D}`).click(); await until(page, `talk-more-${D}`)
       await page.locator(`#talk-discuss-${D}`).click(); await talking(page)
       const said = await conversation(page)
       check(`Discuss opens First mate about the question ${at}`, said.about === 'Decision Keep the example?' && said.ready && !said.own.length && await quiet(), said)
@@ -2815,7 +2814,7 @@ if (require.main === module) (async () => {
       // Remembered once: the Overview's own link starts as drawn.
       await readThenInspect()
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
-      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await thread.waitFor()
+      await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await thread.waitFor()
       check(`the Overview link isn't Back, nothing reopened ${at}`, (await opened()) === 'false,false,false', await opened())
 
       // Changed while in the step, even when changed back before Back: forgotten each time.

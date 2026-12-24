@@ -139,7 +139,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual((await fm.use('voyage_read', { voyage })).open_questions.map(q => q.question), questions.map(q => q.question))
   await me.says('Who should get a reminder?', 2000)
   await me.shot('2-asked')
-  await me.evaluate(`document.querySelector('nav [data-view=sitting]').click()`)
+  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=sitting]').click()`)
   for (const [i, { question, choices }] of questions.slice(0, 2).entries()) {
     const id = (await entries(voyage)).find(x => x.body.question?.split('\n')[0] === question).id
     await me.evaluate(`document.querySelector('[data-sitting-list] button[data-entry="${id}"], [data-sitting-list] button[data-open-sitting="${id}"], [data-sitting-list] [data-choose="${id}"]')?.click()`)
@@ -163,7 +163,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.use('voyage_handoff', { voyage, next: 'Write the message.' })
   await fm.use('voyage_handoff', { voyage, next: 'Write the message, then send one.' })
   await fm.use('voyage_step', { voyage, step: 's1', state: 'done' })
-  await me.evaluate(`document.querySelector('li[data-view=overview]').click()`)
+  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
   await me.says('Write the message, then send one.')
   await me.shot('5-reported')
   const end = await fm.use('voyage_read', { voyage })

@@ -8,7 +8,7 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { TOOL } = require('../quiz.cjs')
 const { TooLong } = require('../sitting.cjs')
-const { quiz, journal } = require('./fixtures/quiz-journal.cjs')
+const { quiz, journal, conversation: talk } = require('./fixtures/quiz-journal.cjs')
 
 const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'quiz-')))
 after(() => fs.rmSync(base, { recursive: true, force: true }))
@@ -126,13 +126,6 @@ test('a newer quiz takes the place of a finished one, and keeps any question sti
   await w.answer(0, 0); await w.answer(0, 0)
   assert.deepEqual(w.quiz().questions.map(q => q.question), ['When should it go out?'])
 })
-// First mate's conversation as own-session.cjs keeps it.
-function talk(h, { takes = true, asks = true } = {}) {
-  const t = { thread: [], takes, asks, waits: false }
-  h.connect({ thread: () => t.thread, changed() {}, asks: () => t.asks,
-    write: async (text, about) => { if (t.takes) t.thread.push({ id: 'y' + t.thread.length, kind: 'you', text, about, ...(t.waits ? { queued: true } : {}) }); return t.takes } })
-  return t
-}
 test('a quiz is offered only once First mate has the tool to ask one, and asking is the owner’s own message', async () => {
   const w = await world({ asked: false }), { host } = w.app
   assert.equal(await host.startQuiz(V), false)
@@ -167,33 +160,116 @@ test('First mate gets the finished answers once, and a change only when the owne
   assert.deepEqual([t.thread[1].text, told()], ['I changed an answer for “Reminders”:\n\nWho should get a reminder?\nOnly people who ask for one\nFor now', 'waiting'])
   await w.answer(2, 0)
   assert.equal(told(), 'changed')
-  await w.restart(); w.app.host.connect({ thread: () => t.thread, changed() {}, asks: () => true, write: () => assert.fail('sent again') })
+  await w.restart(); const later = talk(w.app.host, { kept: t.kept })
   await w.app.resume()
-  assert.equal(told(), 'changed', 'the conversation remembers across a restart')
+  assert.deepEqual([told(), later.thread.length], ['changed', 0], 'the keys are kept across a restart')
 })
 test('answers First mate couldn’t be given are said to be so, and wait for the record', async () => {
   const w = await world(), t = talk(w.app.host, { takes: false })
   w.skip(0); w.skip(1); w.mode('down'); await w.answer(2, 0)
   t.takes = true
   assert.deepEqual([w.quiz().told, t.thread.length], ['no', 0])
+  assert.equal(await w.app.host.send(V), false, 'not before the Engine has them')
   w.mode(''); await w.app.resume()
-  assert.equal(t.thread.length, 1, 'recorded, so it went')
-  t.thread[0].unsent = true
-  assert.equal(w.quiz().told, 'no', 'one that never left is not told')
+  assert.deepEqual([w.quiz().told, t.thread.length], ['sent', 1], 'recorded, so it went')
+  for (const how of ['not-sent', 'unsure']) {
+    for (const k in t.kept) t.kept[k] = how
+    assert.equal(w.quiz().told, how, 'one that never left is not told')
+    assert.equal(await w.app.host.send(V), true)
+    assert.deepEqual([w.quiz().told, t.thread.length], ['sent', 1], 'the same press again, not another message')
+  }
+  for (const k in t.kept) t.kept[k] = 'held'
+  assert.deepEqual([w.quiz().told, await w.app.host.send(V)], ['held', false], 'the Engine has it and it goes with the next message')
+})
+test('until the conversation has been read nobody says what First mate has, and nothing is sent', async () => {
+  const w = await world(), t = talk(w.app.host)
+  t.known = false
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  assert.deepEqual([w.quiz().told, await w.app.host.send(V), t.tries], ['unknown', false, 0])
+  t.known = true; w.app.host.look()
+  assert.deepEqual([w.quiz().told, t.thread.length], ['sending', 1])
+  await w.app.idle()
+  assert.equal(w.quiz().told, 'sent')
+})
+test('answers finished with the Engine away go by themselves after a restart, once', async () => {
+  const w = await world()
+  talk(w.app.host)
+  await w.answer(0, 0); await w.answer(1, 0)
+  w.mode('down'); await w.answer(2, 0)
+  await w.restart(); const t = talk(w.app.host)
+  await w.app.idle()
+  assert.equal(t.thread.length, 0, 'the last isn’t recorded')
+  w.mode(''); await w.app.resume(); await w.app.resume()
+  assert.deepEqual([t.thread.length, w.quiz().told], [1, 'sent'])
+  await w.restart(); const again = talk(w.app.host, { kept: t.kept })
+  await w.app.resume()
+  assert.deepEqual([again.thread.length, w.quiz().told], [0, 'sent'])
+})
+test('answers finished in the Sitting go too', async () => {
+  const w = await world(), t = talk(w.app.host)
+  await w.answer(0, 0); await w.answer(1, 0)
+  w.app.sitting.act({ action: 'answer', target: 've_3', answer: 'Workshops' }, w.app.view()); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([t.thread.length, w.quiz().told], [1, 'sent'])
+  assert.match(t.thread[0].text, /\nWorkshops$/)
+})
+test('another’s answer says whose it is, and one nobody but others gave isn’t sent as his', async () => {
+  const settle = (w, id, caller = 'agent:engineer@marlotte') => w.put([...w.entries(), { id: 've_by' + id, seq: w.entries().length + 1, key: 'by' + id, voyage: V, kind: 'decision', caller, supersedes: id, body: { question: 'Q', status: 'resolved', resolution: 'Weekly classes\nFor now', source: 'owner in the desktop' } }])
+  const w = await world(), t = talk(w.app.host)
+  settle(w, 've_3'); await w.app.idle()
+  await w.answer(0, 0); await w.answer(1, 0); await w.app.idle()
+  assert.equal(w.quiz().answers[2].by, 'Engineer')
+  assert.match(t.thread[0].text, /Which classes should send one first\?\nAnswered by Engineer, not by me: Weekly classes\nFor now$/)
+  assert.match(t.thread[0].text, /Who should get a reminder\?\nEveryone with a class\n/)
+  const x = await world(), none = talk(x.app.host)
+  for (const id of ['ve_1', 've_2', 've_3']) settle(x, id)
+  await x.app.idle()
+  assert.equal(none.thread.length, 0)
+})
+test('a shortened answer and a question asked again are new to First mate', async () => {
+  const w = await world(), t = talk(w.app.host)
+  await w.answer(0, 0, 'Not in August'); await w.answer(1, 0); await w.answer(2, 0); await w.app.idle()
+  await w.answer(0, 0)
+  assert.equal(w.quiz().told, 'changed')
+  await w.app.host.send(V)
+  assert.equal(t.thread[1].text, 'I changed an answer for “Reminders”:\n\nWho should get a reminder?\nEveryone with a class')
+  w.ask(V, [quiz[0]]); await w.app.idle()
+  await w.answer(0, 0); await w.app.idle()
+  assert.deepEqual([t.thread.length, w.quiz().told], [3, 'sent'], 'the same words to a new question')
+})
+test('a message the owner took back is offered again, and never goes by itself', async () => {
+  const w = await world(), t = talk(w.app.host)
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.app.idle()
+  for (const k in t.kept) t.kept[k] = 'dropped'
+  await w.restart(); const later = talk(w.app.host, { kept: t.kept }); await w.app.resume()
+  assert.deepEqual([w.quiz().told, later.thread.length], ['no', 0])
+  assert.equal(await w.app.host.send(V), true)
+  assert.match(later.thread[0].text, /^My answers/)
 })
 test('a quiz request leaves the page only on a real press, once', async () => {
   const on = { click: [], keydown: [] }, sent = [], timers = [], out = {}
   vm.runInNewContext(['preload.cjs', 'inspection-preload.cjs'].map(f => fs.readFileSync(join(__dirname, '..', f), 'utf8')).join('\n'), {
     require: () => ({ contextBridge: { exposeInMainWorld: (k, v) => { out[k] = v } }, ipcRenderer: { invoke: (...x) => { sent.push(x); return Promise.resolve(true) }, on() {}, removeListener() {} } }),
     process: { argv: ['--operator-view', '--journal-view', '--journal-only'] }, window: { addEventListener: (t, f) => on[t]?.push(f) }, document: {}, setTimeout: f => timers.push(f), performance, Promise, Error })
-  const fire = (type, e, hit) => on[type].forEach(f => f({ target: { closest: s => s === hit ? { dataset: {} } : null }, ...e }))
-  const button = 'button[data-quiz-press]:enabled', ask = () => out.offlineVoyage.quiz({ action: 'skip' })
-  assert.equal(await ask(), false)
-  fire('click', { isTrusted: false }, button); assert.equal(await ask(), false)
-  fire('click', { isTrusted: true }, button); assert.equal(await ask(), true); assert.equal(await ask(), false)
-  fire('keydown', { isTrusted: true, key: 'Enter', metaKey: true }, '[data-quiz]')
+  // The quiz as the page draws it, with a choice made and words beside it.
+  const quizOn = { dataset: {} }, field = { value: ' Once a day ' }, choice = { value: '1' }
+  const form = { querySelector: s => s === 'textarea' ? field : s === 'input:checked' ? choice : null }
+  const button = act => ({ dataset: { quizPress: act, quizOn: act === 'tell' || act === 'ask' ? 'reminders' : 've_1' }, closest: () => quizOn })
+  quizOn.querySelector = s => s === '[data-quiz-form]' ? form : s === 'button[data-quiz-press=answer]:enabled' ? button('answer') : null
+  const fire = (type, e, act) => on[type].forEach(f => f({ target: { closest: s => act && s === 'button[data-quiz-press]:enabled' ? button(act) : act === 'key' && s === '[data-quiz]' ? quizOn : null }, ...e }))
+  const ask = r => out.offlineVoyage.quiz({ voyage: 'reminders', question: 've_1', ...r }), press = act => fire('click', { isTrusted: true }, act)
+  const skip = { action: 'skip' }, answer = { action: 'answer', pick: 1, words: 'Once a day' }
+  assert.equal(await ask(skip), false)
+  fire('click', { isTrusted: false }, 'skip'); assert.equal(await ask(skip), false)
+  press('skip'); assert.equal(await ask(skip), true); assert.equal(await ask(skip), false)
+  for (const other of [answer, { ...skip, question: 've_2' }, { action: 'tell' }, { action: 'answer', words: '' }]) { press('skip'); assert.equal(await ask(other), false, 'his Skip is only a skip of that question'); assert.equal(await ask(skip), false) }
+  for (const other of [{ ...answer, pick: 0 }, { ...answer, words: 'Never' }, { ...answer, question: 've_2' }, { ...answer, pick: undefined }, skip]) { press('answer'); assert.equal(await ask(other), false) }
+  press('answer'); field.value = 'Changed under the press'; assert.equal(await ask(answer), true); field.value = 'Once a day'
+  press('tell'); assert.equal(await ask({ action: 'tell' }), true)
+  press('tell'); assert.equal(await ask({ action: 'tell', voyage: 'other' }), false)
+  fire('keydown', { isTrusted: true, key: 'Enter', metaKey: true }, 'key')
   // The page's own click(), made from that key, doesn't take the permit away.
-  fire('click', { isTrusted: false }, button); assert.equal(await ask(), true)
-  fire('click', { isTrusted: true }, button); timers.splice(0).forEach(f => f()); assert.equal(await ask(), false)
-  assert.equal(sent.length, 2)
+  fire('click', { isTrusted: false }, 'answer'); assert.equal(await ask(answer), true)
+  press('answer'); timers.splice(0).forEach(f => f()); assert.equal(await ask(answer), false)
+  assert.equal(sent.length, 4)
 })

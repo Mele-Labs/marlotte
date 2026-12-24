@@ -1,4 +1,4 @@
-import type { Picture, Theme } from './paint'
+import type { Picture, Piece, Theme } from './paint'
 
 // The harbor Home opens on. The ship is moored and never moves. Each moving part is a piece of its own,
 // so the page's clock can move it without redrawing the rest. The still pieces are a complete picture.
@@ -6,11 +6,27 @@ import type { Picture, Theme } from './paint'
 const LAMP = 'url(#ml-harbor-lamp)'
 const lamp = (x: number, y: number, r: number) => ({ box: [x - r, y - r, r * 2, r * 2] as const, loop: 'lamp', art: `<circle cx="${x}" cy="${y}" r="${r}" fill="${LAMP}"/>` })
 
-export function harbor(theme: Theme): Picture {
+// `wide` is country that carries on past the picture's sides. A part with `on` is in that picture alone.
+type Part = Piece & { wide?: true; on?: 'tall' | 'strip' }
+/** A strip of the same harbor, for a page with little room: the whole ship afloat near the middle, the
+ * town to its left and the lighthouse to its right, over open water. The country behind is turned about
+ * at each side of the tall picture, so it carries on without a seam. */
+function strip(parts: Part[]): Picture {
+  const w = 2100, h = 248, x = 680, y = 6
+  return { w, h, pieces: parts.filter(p => p.on !== 'tall').map(({ box: [bx, by, bw, bh], art, loop, wide }, i) => {
+    const id = `ml-harbor-wide-${i}`
+    return { loop, box: wide ? [0, by + y, w, bh] as const : [bx + x, by + y, bw, bh] as const, art: wide
+      ? `<g id="${id}" transform="translate(${x} ${y})">${art}</g><use href="#${id}" transform="matrix(-1 0 0 1 ${x * 2 + 2} 0)"/><use href="#${id}" transform="matrix(-1 0 0 1 ${(x + 720) * 2 - 2} 0)"/>`
+      : `<g transform="translate(${x} ${y})">${art}</g>` }
+  }) }
+}
+
+export function harbor(theme: Theme, short = false): Picture {
   const night = theme === 'midnight', c = (dusk: string, day: string) => night ? dusk : day
   const all = [0, 0, 720, 220] as const
   const still = (art: string) => ({ box: all, art: `<g fill="none">${art}</g>` })
-  return { w: 720, h: 220, pieces: [
+  const wide = (art: string) => ({ ...still(art), wide: true as const })
+  const parts: Part[] = [
     still(`<defs>
     <linearGradient id="ml-harbor-sky" x1="0" y1="0" x2="0" y2="150" gradientUnits="userSpaceOnUse">
     <stop offset="0" stop-color="${c('#17253a', '#8dbdcd')}"/><stop offset=".36" stop-color="${c('#34506f', '#b4d6d6')}"/><stop offset=".66" stop-color="${c('#7f7f98', '#e3e0c8')}"/><stop offset=".86" stop-color="${c('#d99a84', '#f8dcae')}"/><stop offset="1" stop-color="${c('#f6c48d', '#fce6bd')}"/>
@@ -32,35 +48,38 @@ export function harbor(theme: Theme): Picture {
     <radialGradient id="ml-harbor-lamp"><stop offset="0" stop-color="#ffe7a6" stop-opacity=".9"/><stop offset=".3" stop-color="#ffc56d" stop-opacity=".45"/><stop offset="1" stop-color="#ffac55" stop-opacity="0"/></radialGradient>
     <linearGradient id="ml-harbor-fade" x1="0" y1="178" x2="0" y2="218" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
     <mask id="ml-harbor-mirror" maskUnits="userSpaceOnUse" x="280" y="176" width="320" height="44"><path fill="url(#ml-harbor-fade)" d="M280 176h320v44H280z"/></mask>
-    </defs>
-    <path fill="url(#ml-harbor-sky)" d="M0 0h720v152H0z"/>
-    <path fill="url(#ml-harbor-dusk)" d="M300 20h420v132H300z"/>
-    ${night ? `<g fill="#fff1cf"><circle cx="38" cy="22" r="1.5"/><circle cx="96" cy="42" r="1.1"/><circle cx="152" cy="16" r="1.7"/><circle cx="276" cy="19" r="1.2"/><circle cx="430" cy="15" r="1.5"/><circle cx="506" cy="28" r="1.1"/><circle cx="664" cy="18" r="1.4"/></g>
-    <path fill="#fff0cb" d="M224 21a13 13 0 1 0 12 19 11.500 11.500 0 0 1-12-19Z"/>` : ''}`),
-    { box: [0, 36, 720, 44], loop: 'cloud', art: `
+    </defs>`),
+    wide(`<path fill="url(#ml-harbor-sky)" d="M0-10h721v162H0z"/>`),
+    still(`<path fill="url(#ml-harbor-dusk)" d="M300 20h540v132H300z"/>`),
+    wide(night ? `<g fill="#fff1cf"><circle cx="38" cy="22" r="1.5"/><circle cx="96" cy="42" r="1.1"/><circle cx="152" cy="16" r="1.7"/><circle cx="276" cy="19" r="1.2"/><circle cx="430" cy="15" r="1.5"/><circle cx="506" cy="28" r="1.1"/><circle cx="664" cy="18" r="1.4"/></g>` : ''),
+    still(night ? `<path fill="#fff0cb" d="M224 21a13 13 0 1 0 12 19 11.500 11.500 0 0 1-12-19Z"/>` : ''),
+    { box: [0, 36, 720, 44], loop: 'cloud', wide: true, art: `
     <path fill="${c('#536886', '#fffaf0')}" opacity=".7" d="M12 62c30-9 48-3 66-8 24-7 48 1 72-1 18-2 34 4 50 7-46 7-84 2-116 6-28 3-50 0-72-4Z"/>
     <path fill="${c('#a68b9b', '#fff4dc')}" opacity=".62" d="M478 48c26-3 38-10 62-7 20-8 46-4 62 1 24-3 48 1 74 5-34 7-66 3-96 7-36 3-70 0-102-6Z"/>
     <path fill="${c('#ffc99a', '#fffdf4')}" opacity=".72" d="M500 51c42 3 74 1 104-1 20-2 42-2 58-1-30 6-56 5-80 7-32 2-58-1-82-5Z"/>
     <path fill="${c('#e7a58c', '#fff0cc')}" opacity=".55" d="M556 72c34-6 72-5 112-1 16 1 34 0 52-1v6c-52 4-114 5-164-4Z"/>
     <path fill="${c('#c48e92', '#fff6e4')}" opacity=".42" d="M232 58c22-5 48-4 70-1-22 5-48 6-70 1Z"/>` },
     { box: [470, 30, 90, 40], loop: 'gull', art: `<path fill="none" stroke="${c('#f7dfc4', '#6f8c92')}" stroke-width="1.500" stroke-linecap="round" d="M486 52q4-5 7 0 3-5 7 0m10-9q3-4 6 0 3-4 6 0m8 14q3-4 5 0 2-4 5 0"/>` },
-    still(`
-    <path fill="url(#ml-harbor-far)" d="M0 112l36-20 24 10 28-20 22 12 38-32 22 17 20-13 28 24 30-30 13-6 15 17 25 17 34-20 28 14 42-32 11-3 34 27 32-31 14-7 18 21 27 21 27-13 30 18 38-24 34 21 24-11v78H0Z"/>
+    wide(`
+    <path fill="url(#ml-harbor-far)" d="M0 112l36-20 24 10 28-20 22 12 38-32 22 17 20-13 28 24 30-30 13-6 15 17 25 17 34-20 28 14 42-32 11-3 34 27 32-31 14-7 18 21 27 21 27-13 30 18 38-24 34 21 24-11 26 8v70H0Z"/>
     <path fill="${c('#ffd4b0', '#fff1d2')}" opacity=".64" d="m148 62 22 17 8 11-16-6-10 3Zm113-8 15 17 18 14-20-3-10 5Zm147 8 34 25-20-3-10 6Zm88-8 17 21 22 19-23-5-10 5Zm147 24 28 19-20-1-8 5ZM88 82l22 12 6 7-18-5Z"/>
     <path fill="#f8ead9" opacity=".82" d="m148 62-12 10 7 1 5-3 6 6 5-4Zm113-8-13 6-9 10 9-1 6-4 7 7 6-5 6 2Zm147 8-10 3-9 8 10-2 7 5 6-5 8 2Zm88-8-14 7-10 9 10-1 7-4 5 6 8-6 6 1Z"/>
     <path fill="${c('#f1b79b', '#fbe6c0')}" opacity=".34" d="M180 124c80-14 154-6 230-10 100-7 200-8 310 2v32H180Z"/>
-    <path fill="url(#ml-harbor-mid)" d="m0 82 28-13 14-3 20 18 28-9 30 20 26 5 34-7 38 21 34 2 34-9 42 18 44-8 38 7 54-3 48-1 36-16 34-21 16-3 26 17 26-10v69H0Z"/>
+    <path fill="url(#ml-harbor-mid)" d="m0 82 28-13 14-3 20 18 28-9 30 20 26 5 34-7 38 21 34 2 34-9 42 18 44-8 38 7 54-3 48-1 36-16 34-21 16-3 26 17 26-10 38 15 32-6v60H0Z"/>
     <path fill="${c('#c8949a', '#d9d8bd')}" opacity=".5" d="m42 66 20 18 15 15-21-7-9 4Zm48 9 30 20 18 13-26-8Zm90 18 38 21-24-3Zm484-13 26 17 14 14-23-8-10 3Zm-376 25 30 13-18 0Z"/>
     <path stroke="${c('#2c4867', '#5b8790')}" stroke-width="2" stroke-linecap="round" opacity=".55" d="m36 74-14 16m50-6-14 14m64-2-12 14m73-10-14 12m451-31-22 22m46-14-16 14m-60-2-18 16"/>
     <path fill="${c('#efb396', '#fae3ba')}" opacity=".28" d="M230 136c90-11 200-7 330-9l70 6v16H230Z"/>
     <path fill="url(#ml-harbor-hill)" d="M0 101c32-7 58 1 92 11 46 13 88 19 132 25 34 6 60 9 88 12H0Zm540 48c34-5 52-15 78-21 22-4 34-13 58-13 20-1 32-6 44-8v42Z"/>
     <path fill="#4e7a75" opacity=".62" d="M6 103c30-5 56 2 86 12-30-3-58-9-86-12Zm606 28c22-7 38-14 62-14 18 0 30-4 46-7v5c-24 6-40 5-56 7-20 2-34 6-52 9Z"/>
-    <path fill="${c('#17333f', '#2f6457')}" d="m4 116 6-22 7 22Zm11 4 6-25 7 26Zm214 22 5-19 6 20Zm12 2 4-15 5 16Zm-24-3 4-16 5 17Zm378-2 5-15 5 14Zm11-2 6-18 6 17Zm98-20 6-23 7 21Zm-10 4 5-17 6 16Zm-96 13 4-13 5 12Z"/>
+    <path fill="${c('#17333f', '#2f6457')}" d="m4 116 6-22 7 22Zm11 4 6-25 7 26Zm214 22 5-19 6 20Zm12 2 4-15 5 16Zm-24-3 4-16 5 17Zm378-2 5-15 5 14Zm11-2 6-18 6 17Zm98-20 6-23 7 21Zm-10 4 5-17 6 16Zm-96 13 4-13 5 12Z"/>`),
+    still(`
     <path fill="#e9d5bd" d="m656 86-3 32h18l-3-32Z"/><path fill="#a98588" d="m656 86-3 32h6l1-32Z"/><path fill="#b5563f" d="m655.200 96-1 9h15.600l-1-9Z"/>
     <path fill="#ffe59b" d="M657 74h10v10h-10z"/><path fill="#253847" d="M655 75c1-6 3-8 7-9 4 1 6 3 7 9Zm-1 9h16v3h-16z"/>
     <path fill="#a77e7a" d="M673 108h15v11h-15z"/><path fill="#5a3942" d="m671 109 4-7h11l4 7Z"/><path fill="#ffd67f" d="M678 111h5v5h-5z"/>
-    <path fill="url(#ml-harbor-water)" d="M0 147h720v73H0z"/>
-    <path fill="url(#ml-harbor-glade)" d="M456 148h236v64H456z"/>
+`),
+    wide(`<path fill="url(#ml-harbor-water)" d="M0 147h721v96H0z"/>`),
+    still(`<path fill="url(#ml-harbor-glade)" d="M456 148h236v64H456z"/>`),
+    wide(`
     <path fill="${c('#3b5068', '#7fb3b4')}" opacity=".42" d="M264 148h278c-26 4-40 5-62 6 14 3-24 5-54 6 12 4-46 5-90 3-22-2-48-2-72-2Z"/>
     <path fill="${c('#1b3a49', '#4f8f8c')}" opacity=".7" d="M556 148h164v14c-26 2-38-1-58 1-20-4-42-2-60-6-18-1-32-4-46-9Z"/>`),
     lamp(662, 78, 25),
@@ -68,7 +87,13 @@ export function harbor(theme: Theme): Picture {
     <path stroke="#ffe0ac" opacity=".8" d="M534 154h32m14 0h42m-66 5h24m16 1h34m-76 5h42m10 1h18"/>
     <path stroke="#8fa2b3" opacity=".5" d="M286 157h28m184 4h24m-46 6h26m140-12h26m-14 6h38"/>
     </g>` },
-    still(`
+    // The quay carries on to the left, with the rest of the town along it.
+    { on: 'strip', box: [-680, 60, 681, 120], art: `<g fill="none"><use href="#ml-harbor-town" transform="translate(-14 30) scale(-.8 .8)"/><use href="#ml-harbor-panes" transform="translate(-14 30) scale(-.8 .8)"/>
+    <path fill="url(#ml-harbor-stone)" d="M-680 151H1v28h-681Z"/><path fill="#c49d8c" d="M-680 150H1v5h-681Z"/>
+    <path stroke="#212d3b" stroke-width="1.500" opacity=".7" d="M-680 162H1m-681 8H1"/><path stroke="#212d3b" stroke-width="7" stroke-dasharray="1.500 35" opacity=".7" d="M-680 159H0m-698 15H0"/><path stroke="#212d3b" stroke-width="8" stroke-dasharray="1.500 36" opacity=".7" d="M-662 166H0"/>
+    <path fill="${c('#122b36', '#2f6470')}" opacity=".7" d="M-680 172${'c50 3 90-3 140 1 50 2 90-2 133 1 50-1 45-1 67-1'.repeat(2)}v11h-680Z"/>
+    <path stroke="#f4c883" stroke-width="2" stroke-linecap="round" opacity=".4" d="M-44 187h12m-10 6h9m-52-6h11m-9 6h12m-52-6h10m-10 6h8m-55-6h12m-9 6h10"/></g>` },
+    still(`<g id="ml-harbor-town">
     <path fill="#5f5e70" d="M34 91h28v24H34zM106 99h26v22h-26z"/><path fill="#392e40" d="m29 93 19-17 19 17Zm72 8 18-16 18 16Z"/>
     <path fill="#a9606a" opacity=".6" d="m48 76 19 17h-9L46 78Zm71 9 18 16h-9l-11-14Z"/>
     <path fill="#b77e6c" d="M14 118h42v34H14z"/><path fill="#8b8a92" d="M60 105h30v47H60z"/><path fill="#c9a184" d="M94 122h40v30H94z"/><path fill="#6b7f86" d="M138 98h24v54h-24z"/><path fill="#a56d5f" d="M166 122h50v30h-50z"/>
@@ -77,11 +102,11 @@ export function harbor(theme: Theme): Picture {
     <path fill="#e39b7f" opacity=".5" d="m35 98 27 23H50L33 100Zm40-14 20 24H84L73 87Zm39 21 25 20h-11l-16-18Zm36-33 16 29h-9l-8-26Zm61 35 10 18h-10l-7-18Z"/>
     <path stroke="#7c6572" stroke-width="1.200" opacity=".65" d="m22 114h25m-32 4h38m13-14h19m-24 4h27m1 14h26m29-28h12m-15 7h19m16 19h42m-39-6h36"/>
     <path fill="#50404d" d="M42 96h7v13h-7zm157 6h8v11h-8z"/>
-    <path stroke="#d9e4e4" stroke-width="2" stroke-linecap="round" d="M150 73V62"/><path fill="#d5684c" d="m151 62 11 3-11 4Z"/>`),
+    <path stroke="#d9e4e4" stroke-width="2" stroke-linecap="round" d="M150 73V62"/><path fill="#d5684c" d="m151 62 11 3-11 4Z"/></g>`),
     { box: [0, 90, 240, 65], loop: 'panes', art: `
     <g fill="#ffa84e" opacity=".33"><path d="M17 123h15v17H17zm20 0h15v17H37zm27-14h13v17H64zm0 21h13v17H64zm34-4h15v17H98zm46-20h13v17h-13zm0 21h13v17h-13zm26-1h14v16h-14zm28 0h14v16h-14zM40 94h14v14H40zm71 7h14v14h-14z"/></g>` },
     still(`
-    <g fill="#ffda82"><path d="M20 126h9v11h-9zm20 0h9v11h-9zm27-14h8v11h-8zm0 21h8v11h-8zm34-4h9v11h-9zm46-20h7v11h-7zm0 21h7v11h-7zm26 0h8v9h-8zm28 0h8v9h-8zM43 97h8v8h-8zm71 7h8v8h-8z"/></g>
+    <g id="ml-harbor-panes" fill="#ffda82"><path d="M20 126h9v11h-9zm20 0h9v11h-9zm27-14h8v11h-8zm0 21h8v11h-8zm34-4h9v11h-9zm46-20h7v11h-7zm0 21h7v11h-7zm26 0h8v9h-8zm28 0h8v9h-8zM43 97h8v8h-8zm71 7h8v8h-8z"/></g>
     <path stroke="#704738" stroke-width="1.300" d="M24.500 126v11m-4.500-5.500h9m15.500-5.500v11m-4.500-5.500h9m22-19.500v11m0 10v11m30.500-15v11m-4.500-5.500h9m40.500-25.500v11m0 10v11m26.500-11v9m28-9v9M47 97v8m71-1v8"/>
     <path fill="#3b2b37" d="M34 140h7v12h-7zm85-9h9v21h-9zm67-1h9v22h-9z"/><path fill="#ffcc73" d="M121 134h5v6h-5zm67-1h5v6h-5z"/>
     <path fill="#d65f49" d="M164 129h22l3 5h-28zm32 0h21l3 5h-27z"/><path fill="#f3d9b4" d="M169 129h5l-1 5h-6zm10 0h4l3 5h-6zm22 0h5l0 5h-6zm10 0h4l3 5h-6z"/>
@@ -167,9 +192,10 @@ export function harbor(theme: Theme): Picture {
     <path stroke="${c('#568791', '#8cc4c6')}" opacity=".6" d="M54 210c22-5 44-4 66 0m62-2c24-5 48-4 74 0m56 2c26-5 54-4 80 0m46-4c24-5 48-4 72 0"/>
     <path stroke="${c('#0d2230', '#2c6a78')}" opacity=".65" d="M116 215c26 4 52 4 76 0m70 0c28 4 56 4 82 0m62-1c30 5 60 4 88 0"/>
     </g>` },
-    still(`
+    { on: 'tall', ...still(`
     <path fill="${c('#0c2030', '#2c6470')}" opacity=".55" d="M602 203c24 6 58 6 80 0l-8 7h-62Z"/><path fill="#7a4738" stroke="#182532" stroke-width="1.600" stroke-linejoin="round" d="M600 188c24 7 58 6 84-2-4 11-10 18-18 20h-46c-10-3-17-9-20-18Z"/><path fill="#d99a63" d="M600 188c24 7 58 6 84-2l-2 5c-24 7-56 8-80 1Z"/><path stroke="#e7bd85" stroke-width="2.200" stroke-linecap="round" d="m628 191-20-12m44 13 24-15"/><path fill="#d99a63" d="m604 174 9 6-2 3-10-6Zm76 0-9 5 2 4 10-6Z"/>
     <path fill="${c('#0d202c', '#2f6259')}" d="M622 220c12-8 24-5 34-11 14-7 24-1 34-8 10-6 20-6 30-8v27ZM0 206c14-4 22 1 32 4 12 3 18 5 26 10H0Z"/>
-    <path stroke="${c('#24505a', '#4d8a74')}" stroke-width="2.200" stroke-linecap="round" d="M690 205c0-9-3-14-7-19m11 17c1-11 4-18 9-24m-2 23c3-9 7-14 13-17M8 208c0-8-2-13-5-17m10 18c1-8 4-13 8-17m-1 20c3-5 7-8 12-10"/><path stroke="${c('#66867d', '#8db593')}" stroke-width="1.700" stroke-linecap="round" d="M650 212c10-5 18-3 26-7m14-4c8-3 14-4 22-5"/>`),
-  ] }
+    <path stroke="${c('#24505a', '#4d8a74')}" stroke-width="2.200" stroke-linecap="round" d="M690 205c0-9-3-14-7-19m11 17c1-11 4-18 9-24m-2 23c3-9 7-14 13-17M8 208c0-8-2-13-5-17m10 18c1-8 4-13 8-17m-1 20c3-5 7-8 12-10"/><path stroke="${c('#66867d', '#8db593')}" stroke-width="1.700" stroke-linecap="round" d="M650 212c10-5 18-3 26-7m14-4c8-3 14-4 22-5"/>`) },
+  ]
+  return short ? strip(parts) : { w: 720, h: 220, pieces: parts.filter(p => p.on !== 'strip') }
 }

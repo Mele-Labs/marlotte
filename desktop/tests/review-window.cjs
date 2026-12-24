@@ -92,7 +92,6 @@ async function drive(win) {
   }
   if (process.argv.includes('--recorded-proof')) {
     await click('#home-continue')
-    if(await visible('[data-full-plan] > summary'))await click('[data-full-plan] > summary')
     await click('[data-plan] [data-open-step="proof"]')
     if(process.argv.includes('--restore-runs')){
       await click('[data-run-history] summary')
@@ -198,7 +197,7 @@ async function drive(win) {
       const title='Reassignment hides old work'
       assert.ok(await run('document.querySelector("[data-inconsistent]").innerText.includes('+JSON.stringify(title)+')'))
       const overview=async expected=>{
-        await run('document.querySelector("nav [data-view=overview]").click()')
+        await run('document.querySelector("[data-voyage-views] [data-view=overview]").click()')
         await until(()=>visible('[data-current-work] [data-inconsistent]'),'overview warning')
         assert.equal(await run('document.querySelector("[data-current-work] [data-inconsistent]").innerText'),expected)
         await shot(expected.includes('Saved')?'saved-overview':'repeat-overview')

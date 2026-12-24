@@ -768,6 +768,10 @@ fn catalogue_lists_every_operation_with_schemas() {
             #[cfg(crew_messaging)]
             ("looks.list".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
+            ("layouts.set".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("layouts.list".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
             ("decisions.save".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
             ("decisions.confirm".into(), 1, Value::Null),

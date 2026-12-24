@@ -930,3 +930,118 @@ test('what Always allow would save', () => {
   const rule = { type: 'addRules', rules: [{ toolName: 'WebSearch' }] }
   assert.deepEqual(always([{ type: 'setMode', mode: 'acceptEdits' }, rule]), { updates: [rule], words: 'Always allow WebSearch' })
 })
+
+// The quiz (quiz.cjs) over a stand-in for the Voyage's journal, joined with a real conversation, opened
+// again together as the app does.
+async function quizzed(name) {
+  const { journal } = require('./fixtures/quiz-journal.cjs'), dir = path.join(base, 'quiz-' + name), V = 'reminders'
+  fs.mkdirSync(dir)
+  const j = journal(dir)
+  j.ask(V)
+  const w = { j, mine: () => w.me.crew.messages.filter(m => /^My answers/.test(m.body)).length, told: () => w.app.host.view(V).told, key: () => box(w.me).carried,
+    async open(ready = () => {}) {
+      if (w.me) await w.me.s.close()
+      w.me = await session(name)
+      ready(w.me)
+      w.app = j.start({ slug: V, title: 'Reminders', goal: 'Nobody forgets a class.' })
+      w.me.s.join(w.app.host)
+      await w.app.idle()
+    },
+    async answer(i, pick) { w.app.host.act({ question: w.app.host.view(V).questions[i].entry, action: 'answer', pick, words: '' }, V); await w.app.idle() },
+    send: () => w.app.host.send(V),
+    // As each read of the journal does.
+    async until(told) { for (let i = 0; i < 400; i++) { if (w.told() === told) return; await w.app.resume(); await wait(25) } assert.fail(`waited for ${told}: ${w.told()}`) } }
+  await w.open()
+  await w.me.act('project')
+  return w
+}
+test('a finished quiz reaches First mate once, and a restart asks the conversation before it says so', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-restart')
+  w.me.s.typed.keep('first-mate', { text: 'Half written' })
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.until('sent')
+  assert.deepEqual([w.mine(), w.me.s.typed.read('first-mate').text], [1, 'Half written'])
+  // The Engine is away as the app opens: nobody can say, and nothing is offered or sent.
+  await w.open(me => { me.crew.offline = true })
+  for (let n = 0; n < 3; n++) await w.app.resume()
+  await wait(100)
+  assert.deepEqual([w.told(), await w.send()], ['unknown', false])
+  w.me.crew.offline = false
+  await w.until('sent')
+  assert.deepEqual([await w.send(), w.mine()], [false, 1])
+  // A change is a new answer, and goes when he sends it.
+  await w.answer(0, 1)
+  assert.equal(w.told(), 'changed')
+  assert.equal(await w.send(), true)
+  await w.until('sent')
+  assert.equal(w.me.crew.messages.filter(m => /^I changed an answer/.test(m.body)).length, 1)
+})
+test('answers finished with the Engine away reach First mate after a restart', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-away')
+  await w.answer(0, 0); await w.answer(1, 0)
+  w.j.mode('down'); w.me.crew.offline = true
+  await w.answer(2, 0)
+  await w.open()
+  await w.app.resume()
+  assert.equal(w.mine(), 0)
+  w.j.mode(''); w.me.crew.offline = false
+  await w.until('sent')
+  await w.app.resume()
+  assert.equal(w.mine(), 1)
+})
+test('quiz answers that didn’t go say so, over a restart, and Send is the same press', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-stuck')
+  await w.me.act('open')
+  w.me.crew.offline = true
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.until('not-sent')
+  const [{ press }] = w.key()
+  assert.deepEqual(w.key().map(k => [k.key, k.press]), [['ve_1:ve_4', press], ['ve_2:ve_5', press], ['ve_3:ve_6', press]])
+  await w.open(me => { me.crew.offline = false })
+  await w.until('not-sent')
+  assert.equal(w.mine(), 0)
+  // The Engine keeps it, and the answer never comes back.
+  w.me.crew.deaf = true
+  assert.equal(await w.send(), true)
+  await w.until('unsure')
+  await w.open(me => { me.crew.deaf = false })
+  await w.until('held')
+  assert.equal(await w.send(), false, 'the Engine has it, so it goes with his next message')
+  await w.me.say('Hello')
+  await w.until('sent')
+  assert.equal(w.mine(), 1)
+})
+test('quiz answers he takes back stay back until he sends them', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-dropped')
+  await w.me.act('open')
+  w.me.crew.offline = true
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.until('not-sent')
+  assert.deepEqual(await w.me.act('drop', { id: w.key()[0].press }), { ok: true })
+  await w.open(me => { me.crew.offline = false })
+  await w.until('no')
+  await w.app.resume()
+  assert.equal(w.mine(), 0)
+  assert.equal(await w.send(), true)
+  await w.until('sent')
+  assert.equal(w.mine(), 1)
+})
+test('a page can’t say which answers its message carries', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-page')
+  await w.me.say('Hello', { keys: ['ve_1:ve_4'] })
+  assert.equal(w.key(), undefined)
+})
+
+test('a pipe left where Marlotte’s tools ask is passed over, and the next request is answered', { timeout: 10_000 }, async () => {
+  const hostDir = path.join(base, 'tools-pipe'), folder = path.join(hostDir, 'tools'), id = n => `0000000${n}-0000-4000-8000-000000000000`
+  fs.mkdirSync(hostDir, { mode: 0o700 })
+  let looks = 0
+  const stop = require('../tools-main.cjs').serve({ crew: { hostDir } }, { refresh: async () => { looks++ } })
+  try {
+    execFileSync('/usr/bin/mkfifo', [path.join(folder, id(1) + '.ask')])
+    fs.symlinkSync('/dev/zero', path.join(folder, id(2) + '.ask'))
+    fs.writeFileSync(path.join(folder, id(3) + '.ask'), '{"op":"changed"}')
+    for (let i = 0; i < 100 && !fs.existsSync(path.join(folder, id(3) + '.said')); i++) await wait(25)
+    assert.deepEqual([JSON.parse(fs.readFileSync(path.join(folder, id(3) + '.said'), 'utf8')).ok, looks], [true, 1])
+  } finally { stop() }
+})
