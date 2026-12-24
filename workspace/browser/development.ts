@@ -3287,6 +3287,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       open: () => go(place.view === 'sitting' ? { view: 'sitting' } : { view: 'questions', quiz: true }, 'quiz-title'),
       converse: () => void crew?.start(), unsaid: slug => crew?.unsaid(slug),
       sending: words.sending, recorded: words.recorded, written: words.written,
+      // All answered, what First mate does next is said at the top.
+      onward: () => { if (lastView?.state === 'ready' && !lastView.steps.length) main.scrollTop = 0 },
       openIn: async (slug, there, plan) => {
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) await choose(slug)
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) return

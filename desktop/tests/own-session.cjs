@@ -2343,11 +2343,12 @@ test('First mate is told it hasn’t seen a message only of those it never had',
     await me.say('Two, stay busy')
     await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
     await killed(me)
-    // It had the first with the second. Another was said elsewhere since.
-    await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.act('open')
-    assert.deepEqual(waits(me), ['One read', 'Two, stay busy no', 'Three waits'])
+    // It had the first with the second. Two more were said elsewhere since, and the last of them is what the owner says now.
+    await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.crew.engine.tell('first-mate', 'elsewhere', 'Four'); await me.act('open')
+    assert.deepEqual(waits(me), ['One read', 'Two, stay busy no', 'Three waits', 'Four waits'])
     await me.act('repeat', { id: one(me, 'Two, stay busy') }); await me.idle()
-    assert.equal(part(me.last(), 'before'), 'One\n\n[From Marlotte: you haven’t seen this one.]\nThree')
+    assert.equal(part(me.last(), 'before'), 'One\n\n[From Marlotte: this is the one the owner asks again.]\nTwo, stay busy\n\n[From Marlotte: you haven’t seen this one.]\nThree')
+    assert.match(me.last(), /\nFour\**$/)
     assert.doesNotMatch(me.last(), /earlier, and you haven’t seen it/)
     await me.close()
   } finally { fs.rmSync(out, { force: true }) }

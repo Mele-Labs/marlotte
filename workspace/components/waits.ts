@@ -47,7 +47,12 @@ export const pressOf = (items: readonly OwnItem[], you: You): string => {
 
 export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], what: { voyage: string } | { goal: readonly string[] } | 'any'): Work | undefined => {
   if (!page) return
-  const its = what === 'any' ? () => true : 'voyage' in what ? forVoyage(what.voyage) : (you: You) => what.goal.includes(pressOf(items, you))
+  const says = what === 'any' ? () => true : 'voyage' in what ? forVoyage(what.voyage) : (you: You) => what.goal.includes(pressOf(items, you))
+  // Asked again, it is about what it was about the first time, such as the Voyage that was started for it.
+  const its = (you: You, done: readonly OwnTool[]): boolean => {
+    const first = you.repeats && items.find((i): i is You => i.kind === 'you' && i.id === you.repeats)
+    return says(you, done) || !!first && its(first, turn([first.id]).done)
+  }
   // The messages of one turn, and what it did about them.
   const turn = (on: readonly string[]) => {
     const at = items.findIndex(i => on.includes(i.id)), all = at < 0 ? [] : items.slice(at)

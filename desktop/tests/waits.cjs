@@ -70,6 +70,15 @@ test('each ending is said as it was, and offers no Stop', () => {
   assert.equal(workOn(page({ state: 'idle', on: undefined, ended: { how: 'cut', at: at(65), began: at(5), on: ['a'] } }), [you('a', 1), you('b', 70)], mine), undefined)
 })
 
+test('asked again, it is work on what it was about the first time', () => {
+  // The goal its Voyage was started for: the message names no Voyage, what it made does.
+  const first = you('a', 1, { about: { kind: 'New Voyage', id: 'ship', name: 'Untitled' }, unanswered: 'asked' }), made = tool('t', 2, 'mcp__marlotte__voyage_create', { card: { voyage: 'mine', title: 'Mine', state: 'open' } })
+  const more = { about: first.about, repeats: 'a' }, ended = { ended: { how: 'failed', at: at(65), began: at(5), on: ['a'] } }
+  assert.equal(workTitle(workOn(page({ state: 'idle', on: undefined, ...ended }), [first, made, you('b', 70, { ...more, sending: true })], mine), 'plan'), 'Asking First mate again')
+  assert.equal(workOn(page({ on: ['b'], ...ended }), [first, made, you('b', 70, more)], mine).now, 'on')
+  assert.equal(workOn(page({ on: ['b'], ...ended }), [first, made, you('b', 70, more)], { voyage: 'other' }), undefined)
+})
+
 test('the clock of one wait never goes back', () => {
   const count = steadyClock(), on = s => ({ now: 'on', from: at(s), did: [] })
   assert.equal(count('mine plan', on(1)).from, at(1))

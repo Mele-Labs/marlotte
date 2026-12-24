@@ -1,0 +1,125 @@
+// Development only. The ways starting a Voyage can go: a goal that isn't sent, is taken back, is cut off or can't be told
+// from another, and a wait that is left and come back to. Pressed as voyage-press.cjs does, over the same stand-ins.
+//
+//   node workspace/tools/voyage-ways-press.cjs <staged src> [folder for pictures]
+//
+// Prints one line per check and exits 1 if any fails.
+const { pw, EXE, X, NEW, COOL, HERE, quiz, steps, start, text, lit, check, results } = require('./voyage-press.cjs')
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
+  try {
+    // A goal that wasn't sent, was taken back, was cut off, or can't be told from another
+    for (const width of [1440, 390]) {
+      const at = `${width}: `, one = width < 950
+      const scene = async (name, run) => {
+        for (const k in X) delete X[k]
+        const s = await start(browser, { width }), { page } = s, box = page.locator('[data-beside] textarea[data-crew-composer]')
+        const side = async n => { if (one) { await page.locator(`[data-side=${n}]`).click(); await page.waitForTimeout(200) } }
+        const fresh = async words => { await page.evaluate(() => document.querySelector('[data-new-voyage]').click()); await page.waitForTimeout(400); await side('talk'); await box.fill(words); await box.press('Enter'); await page.waitForTimeout(250); await side('page') }
+        const here = () => text(page.locator('.journey').first()), home = async () => { await s.go('home'); await page.waitForTimeout(300); return text(page.locator('main')) }
+        const rows = () => page.locator('[data-rail-goal]').evaluateAll(all => all.map(x => x.textContent)), again = async () => { await page.reload(); await page.waitForTimeout(700); await s.show() }
+        const create = async more => { await s.list([s.here, s.there]); s.did('voyage_create', { title: COOL, brief: 'x' }, { voyage: NEW, title: COOL }, more); await s.show(); await page.waitForTimeout(300) }
+        await s.show(); await run({ s, page, fresh, here, home, rows, again, create, side })
+        check(`${at}${name}: nothing failed, and nothing is wider than the window`, !s.errors.length && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), s.errors)
+        await s.close()
+      }
+      await scene('not sent', async ({ s, page, fresh, here, home, rows, again }) => {
+        X.stuck = 'not-sent'; await fresh('Build something really cool. Now.')
+        check(at + 'a goal that wasn’t sent says so, and never that First mate has it', /wasn’t sent/.test(await here()) && !/has your goal/.test(await here()) && await page.locator('[data-goal-send]').count() === 1, await here())
+        await s.shot(at.slice(0, -2) + '-goal-not-sent')
+        check(at + 'Home has it under Needs you', /Needs you.*Your goal wasn’t sent/.test(await home()), await home())
+        await again(); const seen = await home()
+        check(at + 'and still after the app was closed, with its row', /Your goal wasn’t sent/.test(seen) && /Not sent/.test((await rows()).join()), [seen, await rows()])
+        await s.shot(at.slice(0, -2) + '-goal-home')
+        await page.locator('[data-open-goal]').click(); await page.waitForTimeout(300)
+        X.stuck = ''; await page.locator('[data-goal-send]').click(); await page.waitForTimeout(300)
+        check(at + 'Send again sends it', s.calls.some(c => c[1]?.action === 'again') && !/wasn’t sent/.test(await here()) && await page.locator('.journey [data-work]').count() === 1, await here())
+      })
+      await scene('taken back', async ({ s, page, fresh, here, rows }) => {
+        X.stuck = 'not-sent'; await fresh('Build something really cool. Now.'); const line = s.lines.pop(); await s.show()
+        check(at + 'taken back, the page is at its start', /Say what you want/.test(await here()) && !(await rows()).length && !await page.locator('[data-new-title]').evaluate(x => x.readOnly), [await here(), await rows()])
+        s.lines.push(line); await s.show(); check(at + 'and it is there again when it is brought back', /wasn’t sent/.test(await here()) && (await rows()).length === 1, [await here(), await rows()])
+      })
+      await scene('can’t be opened', async ({ s, page, fresh, here, create }) => {
+        await fresh('Build something really cool. Now.'); await s.mate('working'); X.shut = true; await create()
+        check(at + 'a Voyage that can’t be opened yet is named, and nothing says there is none', /First mate started “Build something really cool”/.test(await here()) && !/no Voyage yet/.test(await here()), await here())
+        X.shut = false; await s.show(); await page.waitForTimeout(300)
+        check(at + 'and opens by itself at the next read', s.on() === NEW && await page.locator('#journal-title').isVisible(), s.on())
+      })
+      await scene('two in one turn', async ({ s, page, fresh, here, rows, create, again, home }) => {
+        await fresh('What is the weather like?'); await fresh('Build something really cool. Now.'); await s.mate('working'); await create(); await s.mate('idle'); await s.show()
+        check(at + 'a Voyage that may be for either of two goals is named and opened only by a press', /First mate started “Build something really cool”.*can’t tell/.test(await here()) && s.on() === HERE, [await here(), s.on()])
+        await s.shot(at.slice(0, -2) + '-goal-either')
+        const last = page.locator('[data-rail-goal]').first(); await last.evaluate(x => x.click()); await page.waitForTimeout(300)
+        check(at + 'on both pages', (await rows()).length === 2 && await page.locator('[data-goal-open]').count() === 1, [await rows(), await here()])
+        await page.locator('[data-goal-off]').click(); await page.waitForTimeout(300)
+        check(at + 'one can be taken off the list', (await rows()).length === 1, await rows())
+        await again(); check(at + 'and stays off after the app was closed', (await rows()).length <= 1 && !/weather/.test((await rows()).join() + await home()), [await rows(), await home()])
+      })
+      await scene('cut off', async ({ s, page, fresh, rows, again, home, create }) => {
+        await fresh('Build something really cool. Now.'); await s.mate('working'); await s.go('home'); await s.mate('idle', 'failed', { text: 'API Error: 529 overloaded' })
+        check(at + 'one that failed is on Home', /First mate couldn’t finish your goal/.test(await home()), await home())
+        s.lines.find(i => i.kind === 'you').unanswered = ''; delete s.run.ended; await again()
+        check(at + 'one it answered without a Voyage too', /First mate finished without starting a Voyage/.test(await home()), await home())
+        s.add({ kind: 'you', text: 'A tide clock', press: 'later' }); await s.mate('working'); await create(); await s.mate('idle'); await s.show()
+        check(at + 'told more in the conversation, no “No Voyage yet” is left once it has one', !(await rows()).length && !/without starting a Voyage/.test(await home()), [await rows(), await home()])
+      })
+      await scene('left and come back to', async ({ s, page, fresh, create, side, here }) => {
+        const ago = ms => new Date(Date.now() - ms).toISOString(), card = page.locator('.journey [data-work]'), said = async () => await card.count() ? text(card) : 'no card: ' + await here()
+        // Neither way of coming back has First mate report anything.
+        const back = async reload => { if (reload) await page.reload(); else await s.go('home'); await page.waitForTimeout(500); await page.locator('nav [data-journey-row], nav [role=treeitem]', { hasText: COOL }).first().evaluate(x => (x.closest('button') ?? x.querySelector('button') ?? x).click()); await page.waitForTimeout(400); if (one) await side('page').catch(() => {}) }
+        await fresh('Build something really cool. Now.'); await s.mate('working'); await create()
+        await s.mate('working', '', { began: ago(372000), heard: ago(190000) }); await page.waitForTimeout(1100)
+        for (const reload of [false, true]) {
+          await back(reload); const now = await said()
+          check(at + `minutes into a silent wait, ${reload ? 'the app opened again' : 'back from Home'}, the card is there with its clock and Stop`, /working on/.test(now) && /6:\d\d/.test(now) && await card.locator('[data-work-stop]').count() === 1, now)
+        }
+        await s.away(true); check(at + 'with the connection lost it still counts, and nothing offers to plan it again', /6:\d\d/.test(await said()) && !/Plan it with First mate/.test(await here()), await here()); await s.away(false)
+        await s.mate('idle', 'failed', { text: 'API Error: 529 overloaded' })
+        for (const reload of [false, true]) {
+          await back(reload); const now = await said()
+          check(at + `after a failure, ${reload ? 'the app opened again' : 'back from Home'}, it says so with Ask again`, /couldn’t finish/.test(now) && await card.locator('[data-work-again]').count() === 1, now)
+          await s.shot(at.slice(0, -2) + '-failed-' + (reload ? 'reload' : 'home'))
+        }
+        // By the keyboard
+        await card.locator('[data-work-again]').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(250)
+        check(at + 'asked again, it says that, with its lantern lit', /^Asking First mate again/.test(await said()) && await card.locator('[data-lamp]').evaluate(x => !x.querySelector('[data-flight]') && x.offsetWidth > 0), await said())
+        await s.mate('working'); check(at + 'and the keyboard is on Stop', await page.evaluate(() => document.activeElement.matches('.journey [data-work-stop]')), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)))
+        await page.keyboard.press('Enter'); await page.waitForTimeout(400)
+        check(at + 'and, stopped, on Ask again', await page.evaluate(() => document.activeElement.matches('.journey [data-work-again]')), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)))
+        await side('talk'); check(at + 'which the conversation calls the same', !/Send again/.test(await page.locator('[data-own-thread]').first().textContent()) && /Ask again/.test(await page.locator('[data-own-thread]').first().textContent()))
+      })
+      await scene('answered on the page', async ({ s, page, fresh, create, side, here }) => {
+        const card = page.locator('.journey [data-work]')
+        await fresh('Build something really cool. Now.'); await s.mate('working'); await create()
+        s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: quiz.map(q => q.question) }); await s.mate('idle'); await s.show(); await side('page')
+        await page.locator('.journey [data-open-quiz]').click(); await page.waitForTimeout(300)
+        for (let i = 0; i < 3; i++) { await page.locator('.journey [data-quiz-choice]').first().click(); await page.locator('.journey [data-quiz-answer]').click(); await page.waitForTimeout(350) }
+        check(at + 'the last answer given in Questions, the same card is there, counting', await lit(page) === 'questions' && await card.count() === 1 && /Sending your answers to First mate/.test(await text(card)) && await card.locator('[data-work-time]').isVisible(), await here())
+        await s.mate('working'); const now = await here()
+        check(at + 'with its lantern, Stop and that he can leave', await card.locator('[data-lamp]').count() === 1 && await card.locator('[data-work-stop]').isVisible() && /You can leave/.test(now) && !/reading your answers now/.test(now), now)
+        check(at + 'and the card is on screen', await card.evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }))
+        check(at + 'and no main button beside it', !await page.locator('.journey [data-quiz] .primary >> visible=true').count(), now)
+        await s.shot(at.slice(0, -2) + '-questions-wait')
+        s.j.plan(NEW, steps); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1, steps }); await s.mate('idle'); await s.show(); await page.waitForTimeout(300)
+        check(at + 'and the plan opens in its tab when it comes', await lit(page) === 'plan' && await page.locator('.journey [data-approve-yes]').isVisible(), [await lit(page), await here()])
+        await s.shot(at.slice(0, -2) + '-plan-came')
+      })
+      await scene('what a step waits for', async ({ s, page, fresh, create, side, here }) => {
+        await fresh('Build something really cool. Now.'); await s.mate('working'); await create()
+        s.j.plan(NEW, steps.map((x, n) => n === 2 ? { ...x, needs: ['s1', 's2'] } : x)); await s.mate('idle'); await s.show(); await side('page')
+        check(at + 'a step says what it waits for', /After steps 1 and 2/.test(await here()), await here())
+        await s.shot(at.slice(0, -2) + '-step-waits')
+        s.j.plan(NEW, steps, { over: true }); await s.show(); const foot = page.locator('.journey [data-approve]')
+        check(at + 'a plan where only that changed can’t be approved unseen', await page.locator('.journey [data-approve-yes]').count() === 0 && /This plan changed/.test(await text(foot)), await text(foot))
+        await foot.locator('[data-approve-see]').click(); await page.waitForTimeout(200)
+        check(at + 'and what changed is named', /No longer waits for “Draw three versions”/.test(await text(foot)) && !/The order of the steps/.test(await text(foot)), await text(foot))
+        await s.shot(at.slice(0, -2) + '-step-freed')
+      })
+    }
+  } finally { await browser.close() }
+  const failed = results.filter(ok => !ok).length
+  console.log(`${results.length - failed} passed, ${failed} failed`)
+  process.exit(failed ? 1 : 0)
+})()
