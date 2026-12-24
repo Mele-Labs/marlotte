@@ -19,6 +19,8 @@ test('a command in a message runs as it is written, where the crew member works,
   // Only a block that is there, once at a time, whatever else is asked for.
   const { folder } = me.page()
   assert.deepEqual(await me.act('run', { id: said.id, block: 3, folder }), { refused: 'state' })
+  // Nor without the owner's own press.
+  assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'run', id: said.id, block: 0, folder }, {}, false), { refused: 'state' }); assert.deepEqual(runsOf(me), [])
   assert.deepEqual(await Promise.all([me.act('run', { id: said.id, block: 0, folder, command: 'touch other', text: 'touch other' }), me.act('run', { id: said.id, block: 0, folder })]), [{ ok: true }, { refused: 'state' }])
   const one = await ended(me)
   assert.deepEqual([one.command, one.folder, one.code, one.output, one.unsent], [said.commands[0], me.page().folder, 0, `\x1b[32mgreen\x1b[0m\n${me.page().folder}`, true])
@@ -212,6 +214,20 @@ test('a new session is told what a command that still runs has printed', played,
   const text = await handedWith(me, 'And now?')
   assert.match(text, /this is a new one/)
   assert.match(part(text, 'earlier'), /still running\. So far it printed:\nstart/)
+})
+test('what commands printed leaves a new session all that was said, and says what is missing', () => {
+  const { recall } = require('../recall.cjs'), ran = (n, more) => ({ kind: 'run', folder: '/work', command: 'show ' + n, code: 0, ms: 1000, output: `S${n} ${'x'.repeat(20_000 - 4)} E${n}`, ...more })
+  const agreed = { kind: 'you', text: 'Never push without asking me.' }, told = (...all) => recall([agreed, ...all], 'First mate', () => false)
+  for (const count of [6, 8, 200]) {
+    const { whole, text } = told(...Array.from({ length: count }, (_, i) => ran(i))), last = count - 1
+    assert.equal(whole, true); assert.ok(text.includes('\nNever push without asking me.\n') && Buffer.byteLength(text) < 120 * 1024)
+    for (let i = 0; i < count; i++) assert.ok(text.includes(`\nshow ${i}\nExit code 0.`), 'show ' + i)
+    // The newest in full, the ones before it as their start and end.
+    assert.ok(text.includes(ran(last).output) && !text.includes(ran(last - 1).output))
+    assert.match(text, new RegExp(`\\nS${last - 1} x+\\n…\\nx+ E${last - 1}\\n\\(\\d+ of its \\d+ characters are left out here`))
+    if (count === 200) assert.match(text, /printed:\n\(\d+ characters, left out here\.\)/)
+  }
+  assert.match(told(ran(1), { ...ran(2), output: '' }).text, /printed:\n\(nothing\)/)
 })
 test('a command under a list item is drawn as one that can be played, and a block that names no language isn’t', played, async () => {
   const me = await session('run-list')
