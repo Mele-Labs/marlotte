@@ -486,7 +486,7 @@ pub enum Failure {
     Starting(String),
     /// The Engine accepts connections and gave no answer in time; it was left as it is. Exit 2.
     NotAnswering(String),
-    /// No answer came to a call that can change something, so whether it was done isn't known. Exit 2.
+    /// No answer came to a call that can change something, so whether it was done isn't known. Exit 1.
     OutcomeUnknown(String),
     /// The command was wrong; nothing was sent. Exit 64.
     Usage(String),
