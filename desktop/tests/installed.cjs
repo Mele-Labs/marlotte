@@ -215,7 +215,7 @@ test('one press goes back, and later words stay', async () => {
 
 // As when the Mac is restarted during an update, or a build hangs and is closed by force once nothing watches it any more.
 const SAID = 'The update didn’t go through. Putting the earlier version back. Your work is safe.\n'
-test('a build that hangs is put back at its next start, which says so and opens the good one', async () => {
+test('a build that hangs is put back at its next start, which says so, can’t be quit halfway, and opens the good one', async () => {
   const hangs = path.join(folder, 'hangs'), said = path.join(folder, 'said-while-back'), marker = path.join(base, 'Updates/launch-pending.json')
   fs.writeFileSync(hangs, '')
   offer(broken)

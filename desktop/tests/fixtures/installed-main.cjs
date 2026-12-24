@@ -2,7 +2,7 @@
 // The hidden entry of a throwaway installed app, for tests/installed.cjs. It never shows or activates a window, and then
 // runs the real main. macOS opens the app again after an update, with nothing attached, so it is driven through a socket
 // beside the app and not through stdin. One JSON object a line, each way.
-const { app, BrowserWindow, dialog } = require('electron')
+const { app, BrowserWindow, Menu, dialog } = require('electron')
 const fs = require('node:fs'), net = require('node:net'), path = require('node:path')
 const { installed } = require('./package.json')
 app.setActivationPolicy('prohibited')
@@ -34,8 +34,12 @@ const steps = {
 }
 app.on('browser-window-created', (_, made) => {
   made.show = made.focus = () => {}
-  // The one that says an update is put back. Only what it says is kept.
-  made.webContents.once('did-finish-load', () => { if (made.webContents.getURL().startsWith('data:')) fs.appendFileSync(path.join(folderOf, 'said-while-back'), made.getTitle() + '\n') })
+  // The one that says an update is put back. What it says is kept, and what can be pressed then, and Quit is tried.
+  made.webContents.once('did-finish-load', () => {
+    if (!made.webContents.getURL().startsWith('data:')) return
+    fs.appendFileSync(path.join(folderOf, 'said-while-back'), made.getTitle() + '\n' + Menu.getApplicationMenu().items.flatMap(item => item.submenu.items).map(item => item.label + '\n').join(''))
+    app.quit()
+  })
   if (win) return
   win = made
   win.webContents.once('did-finish-load', () => { loaded = !win.webContents.getURL().startsWith('data:') })
