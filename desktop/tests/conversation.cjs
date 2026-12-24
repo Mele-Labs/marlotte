@@ -390,7 +390,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.shot('13-quiz-told')
   // A change goes by itself.
   await voyage()
-  await me.click('[data-voyage-views] [data-view=quiz]')
+  await me.click('[data-voyage-views] [data-view=questions]')
   await heading('Your answers')
   await me.click('.journey [data-quiz-go="1"]')
   await heading(quiz[1].question)
@@ -411,7 +411,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   put('agent:engineer', 'plan-1', { kind: 'plan', body: { revision: 1, steps: [{ id: 's1', title: 'Send it By phone', needs: [], status: 'waiting' }, { id: 's2', title: 'Write the message', needs: [], status: 'waiting' }] } })
   await voyage()
   await me.says('Send it By phone')
-  await me.click('[data-voyage-views] [data-view=quiz]')
+  await me.click('[data-voyage-views] [data-view=questions]')
   await me.click('.journey [data-quiz-go="1"]')
   await heading(quiz[1].question)
   await me.click('.journey [data-quiz-choice]')
@@ -457,7 +457,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.shot('15-mission')
   await back()
   await linkTo('decision/posters/' + poster.id)
-  await me.until(`document.querySelector('.journey[data-view=sitting]')?.getClientRects().length && document.querySelector('main').innerText.includes('Which paper should the posters use?')`, 'the decision, in the Sitting')
+  await me.until(`document.querySelector('.journey[data-view=questions]')?.getClientRects().length && document.querySelector('main').innerText.includes('Which paper should the posters use?')`, 'the decision, in Questions')
   await me.shot('16-decision')
   // An ordinary decision is answered there, and First mate hears it in the owner's own words.
   await me.click('form[data-answer] label')
@@ -519,8 +519,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await linkTo('voyage/' + N)
   await journey('Count them')
   await me.shot('17-goal-plan'); await narrow('17-goal-plan')
-  // Below what needs him, the plan is first at every width, and its Page is listed by name.
-  assert.ok(await me.evaluate(`document.querySelector('[data-plan-column]').compareDocumentPosition(document.querySelector('[data-side]')) & Node.DOCUMENT_POSITION_FOLLOWING`))
+  // The plan's step comes before its Page, which is listed by name.
+  assert.ok(await me.evaluate(`document.querySelector('.journey [data-step=s1]').compareDocumentPosition(document.querySelector('.journey [data-place-pages]')) & Node.DOCUMENT_POSITION_FOLLOWING`))
   await me.evaluate(`[...document.querySelectorAll('[data-place-pages] button')].find(b => b.innerText.includes('How I’d count them')).click()`)
   await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'How I’d count them'`, 'the Page behind the plan')
   await me.click('.pages [data-back]')
@@ -646,12 +646,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.equal(await me.evaluate(`/Running|In progress|Not started/.test(document.querySelector('.journey').innerText)`), false)
   await both('21a-voyage'); await narrow('21a-voyage')
   // What he accepted says so on the tabs too, and the plan counts it.
-  for (const [tab, count] of [['plan', '1 of 1 accepted'], ['results', '']]) {
+  for (const [tab, count] of [['results', ''], ['plan', '1 of 1 accepted']]) {
     await me.click(`[data-voyage-views] [data-view=${tab}]`)
-    await me.until(`/Accepted by you/.test(document.querySelector('.journey [data-step=s1]')?.innerText ?? '') && document.querySelector('.journey').innerText.includes('${count}')`, 'what he accepted, in ' + tab)
+    await me.until(`/Accepted by you/.test(document.querySelector('.journey [data-step=s1]')?.innerText ?? '') && document.querySelector('.journey').innerText.replace(/\\s+/g, ' ').includes('${count}')`, 'what he accepted, in ' + tab)
     await both('21b-' + tab); await narrow('21b-' + tab)
   }
-  await me.click('[data-voyage-views] [data-view=overview]')
   await me.click('[data-open-step=s1]')
   await me.says('First mate has it.')
   await both('21-accepted')
@@ -682,6 +681,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.until(`document.querySelector('[data-accepted-work]')?.innerText.includes('one is empty')`, 'the Voyage accepted again')
   // Then the step is reworded: both wordings are shown, and it is his to accept again.
   const entry = (caller, key, input) => marlotte('--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key, '--input', JSON.stringify({ voyage: N, level: 'recorded', ...input }))
+  await me.click('[data-voyage-views] [data-view=plan]')
   await me.click('[data-open-step=s1]')
   await me.says('Accepted by you')
   const planned = of('plan').at(-1), reworded = { ...planned.body, revision: planned.body.revision + 1, steps: planned.body.steps.map(s => ({ ...s, title: 'Count every note' })) }

@@ -584,8 +584,10 @@ export function ownNowHTML(p: OwnPage, items: readonly OwnItem[], esc = true): s
 // `unfolded` is which of the two lists is open, and which messages are shown whole.
 export function ownLaterHTML(p: OwnPage, items: readonly OwnItem[], unfolded: ReadonlySet<string> = new Set()): string {
   const all = items.filter((i): i is OwnItem & { kind: 'you' } => i.kind === 'you' && !!i.later), on = p.state === 'working' || p.state === 'waiting'
+  // Beside something it asks there is room for one message.
+  const asks = items.some(ownAsks)
   const list = (what: string, head: string, few: string, some: typeof all) => {
-    const long = some.length > 2, open = !long || unfolded.has(what)
+    const long = asks ? all.length > 1 : some.length > 2, open = !long || unfolded.has(what)
     return !some.length ? '' : `<section aria-label="${head}">${long ? `<button type="button" data-own-fold="${what}" aria-expanded="${open}">${icon('chev')}<span>${some.length} ${few}</span></button>` : `<small>${head}</small>`}${open ? `<ul>${some.map(i => {
       const said = plainWords(i.text), whole = unfolded.has(i.id)
       return `<li data-id="${e(i.id)}">${said ? `<button type="button" data-own-read-all aria-expanded="${whole}"><span>${e(whole ? i.text : said)}</span></button>` : `<span>${i.pictures?.length === 1 ? 'A picture' : `${i.pictures?.length ?? 0} pictures`}</span>`}${tool('again', 'send', on ? 'Add now' : 'Send now')}${tool('drop', 'close', 'Remove')}</li>`

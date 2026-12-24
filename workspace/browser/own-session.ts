@@ -1,6 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './menu'
 import { sends } from '../application/preferences'
+import { quietHints } from './hints'
 import { MOMENT, renew, settled } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
@@ -21,6 +22,7 @@ export function sentFrom(field: HTMLTextAreaElement, sent: number) {
 // opened in place, under a line that already says who this is, and in the `beside` view it stands next to what the owner has
 // open. `then` closes both. In the `block` view it is part of a Voyage's page. `things` are what @ can name besides files.
 export function ownConversation(port: OwnPort, name: string, how: () => Parameters<typeof sends>[1], host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => []) {
+  quietHints()
   const el = document.createElement('article')
   el.dataset.own = name
   el.innerHTML = ownBoxHTML(name)
@@ -287,7 +289,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     const box = get('[data-own-later]'), on = box.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
     const id = on?.closest<HTMLElement>('[data-id]')?.dataset.id, same = on?.dataset.ownFold ? `[data-own-fold="${on.dataset.ownFold}"]` : id ? `[data-id="${CSS.escape(id)}"] ${on!.dataset.ownAct ? `[data-own-act=${on!.dataset.ownAct}]` : '[data-own-read-all]'}` : ''
     put(box, ownLaterHTML(page!, all, unfolded))
-    if (same) box.querySelector<HTMLElement>(same)?.focus({ preventScroll: true })
+    if (same) (box.querySelector<HTMLElement>(same) ?? box.querySelector<HTMLElement>('[data-own-fold]'))?.focus({ preventScroll: true })
   }
   const unfold = (what: string) => { unfolded.has(what) ? unfolded.delete(what) : unfolded.add(what); lists(page!.order.flatMap(id => items.get(id) ?? [])) }
   // ---- The message box ----
