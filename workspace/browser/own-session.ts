@@ -8,7 +8,7 @@ import { quietHints } from './hints'
 import { longQuotes } from './long-quotes'
 import { MOMENT, renew, settled } from './settles'
 import { ownCards, type CardHost } from './own-cards'
-import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
+import { answeredIn, belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWork } from '../components/waits'
 import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
@@ -232,8 +232,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     }
     cards.drop(id)
     const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
-    const t = document.createElement('template')
-    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' || i.kind === 'you' ? page.order.flatMap(id => items.get(id) ?? []) : [], x => pageNamed(x, pages))
+    const t = document.createElement('template'), all = i.kind === 'event' || i.kind === 'you' ? page.order.flatMap(id => items.get(id) ?? []) : []
+    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), all, x => pageNamed(x, pages), answeredIn(all, parts))
     const next = t.content.firstElementChild as HTMLElement | null
     // What it did for itself isn't shown.
     if (!next) { old?.remove(); return void rows.delete(id) }
@@ -281,6 +281,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         if (next.items.some(i => i.kind === 'you')) for (const i of items.values()) if (i.kind === 'you' && (i.unsent || i.unsure || i.queued)) dirty.add(i.id)
         // What to do about a failed sign-in goes by what was sent since.
         if (next.items.some(i => i.kind === 'you' || i.kind === 'event')) for (const i of items.values()) if (i.kind === 'event' && i.event === 'signed-out') dirty.add(i.id)
+        // What the owner answered is in the quiz's card for as long as that is there.
+        if (next.items.some(i => i.kind === 'tool')) for (const i of items.values()) if (i.kind === 'you' && i.of) dirty.add(i.id)
         const all = next.order.flatMap(id => items.get(id) ?? [])
         steady(() => {
         const there = new Set(next.order)

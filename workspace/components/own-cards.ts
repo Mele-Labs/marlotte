@@ -43,6 +43,10 @@ export function cardParts(all: readonly OwnItem[]): Map<string, CardPart[]> {
   return parts
 }
 
+// Whether the cards drawn here have every one of these questions, and so what the owner answered to them.
+export const answeredIn = (all: readonly OwnItem[], parts: Map<string, CardPart[]>) => (of: readonly string[]) => of.every(id => all.some(i => i.kind === 'tool' && !!parts.get(i.id)?.includes('quiz') && i.card?.state !== 'gone' && !i.card?.unread
+  && !!i.card?.quiz?.questions?.some((q, n) => !!i.card!.quiz!.answers?.[n] && (q.entry === id || q.was?.includes(id)))))
+
 const stands: Record<string, string> = { running: 'In progress', done: 'Reported done', failed: 'Failed', held: 'On hold' }
 const note = (words: string) => `<p data-own-note>${words}</p>`
 const away = (c: OwnCard) => c.lost ? note('Last known. Marlotte’s Engine isn’t answering.') : ''

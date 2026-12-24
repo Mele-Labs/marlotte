@@ -150,7 +150,7 @@ const faceOf = (moves: boolean) => `<span data-work-face>${roleFace('first-mate'
 export function workHTML(w: Work, waits: Waits, now: number, button = ''): string {
   if (w.now === 'over') {
     const why = w.how === 'closed' ? 'Claude Code closed.' : w.how === 'off' ? 'The conversation says why.' : w.how === 'failed' ? e(w.said ? failureWords(w.said) ?? w.said : 'The conversation has the rest.') : w.how === 'done' ? 'What it said is in the conversation.' : ''
-    return `<section data-work="over" aria-label="First mate">${faceOf(false)}<div><strong>${workTitle(w, waits)}</strong>${w.took !== undefined ? ` <small>after ${clock(w.took)}</small>` : ''}<p>${(why + without[waits]).trim()}</p>${w.how === 'failed' && w.said && failureWords(w.said) ? `<details data-own-why><summary>Details</summary><p>${e(w.said)}</p></details>` : ''}</div>${w.again ? `<button type="button" class="primary" data-work-again="${e(w.again)}">Ask again</button>` : button}</section>`
+    return `<section data-work="over" id="work-over" tabindex="-1" aria-label="First mate">${faceOf(false)}<div><strong>${workTitle(w, waits)}</strong>${w.took !== undefined ? ` <small>after ${clock(w.took)}</small>` : ''}<p>${(why + without[waits]).trim()}</p>${w.how === 'failed' && w.said && failureWords(w.said) ? `<details data-own-why><summary>Details</summary><p>${e(w.said)}</p></details>` : ''}</div>${w.again ? `<button type="button" class="primary" data-work-again="${e(w.again)}">Ask again</button>` : button}</section>`
   }
   const steps = w.steps?.length ? `<ol data-work-steps aria-label="Steps written so far">${w.steps.map(s => `<li>${e(s)}</li>`).join('')}</ol>` : ''
   // The lantern goes with what is being done, and with the name of the wait while nothing says what that is.

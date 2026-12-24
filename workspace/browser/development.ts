@@ -5093,7 +5093,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   })
   // Closed, it goes back to its block on the Voyage.
   if (side) {
-    let was = side.host.hidden; new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
+    let was = side.host.hidden
+    new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
   }
   // Beside what is open, ready to write in. `text` goes in an empty box only.
   function write(text = '', still = false) {

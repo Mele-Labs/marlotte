@@ -286,7 +286,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await s.shot(file + '-6-approved')
         // The engineer rewrites a step he approved, and asks nothing.
         s.j.plan(V, ['Delete everything', 'Write the message in both languages'], { ask: false }); await redraw(); await tab(page, 'plan')
-        check(`${name}: a rewrite after that isn’t called approved, shows both wordings, and says that it hasn’t started`, /You approved an earlier version\. This is what’s different:\s*Changed Delete everything\s*Was: Send it by email\s*None of this has started\. The other steps carry on\.\s*Approve these changes\?/.test(await box.textContent()) && !/You approved this plan/.test(await box.textContent()) && await page.locator('[data-approve-yes]').isVisible() && await page.locator('[data-approve-change]').isVisible(), await box.textContent())
+        check(`${name}: a rewrite after that isn’t called approved, shows both wordings, and says that it hasn’t started`, /You approved an earlier version\. This is what’s different:\s*Changed Delete everything\s*Was: Send it by email\s*None of this has started\.\s*Approve these changes\?/.test(await box.textContent()) && !/You approved this plan/.test(await box.textContent()) && await page.locator('[data-approve-yes]').isVisible() && await page.locator('[data-approve-change]').isVisible(), await box.textContent())
         check(`${name}: and nothing beside it says that nothing is needed`, !/Nothing needs you|· Recorded|approved this plan/.test(await page_()), await page_())
         await s.shot(file + '-7-rewritten')
         await page.locator('[data-approve-yes]').click()

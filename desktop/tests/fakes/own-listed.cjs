@@ -125,6 +125,36 @@ test('a message refused by a failed sign-in is listed until it goes, also after 
   assert.deepEqual([listed(me), me.s.settled(id)], [[], 'You sent it again'])
 })
 
+test('how First mate left a Voyage with no plan is known until it is on it again', { timeout: 60_000, skip: real && 'counts the stand-in’s work' }, async () => {
+  const me = await session('listed-planless'), about = { kind: 'Voyage', id: 'maps', name: 'Maps' }, how = () => me.s.planless('maps')?.title
+  await me.act('project')
+  await me.say('Hello'); await me.idle()
+  assert.equal(how(), undefined, 'never asked about it')
+  await me.say('Please plan it', { about }); await me.idle()
+  assert.deepEqual([how(), me.s.planless('tides'), listed(me)], ['First mate finished without a plan', undefined, []])
+  const { id } = me.s.planless('maps')
+  // More about something else doesn't make the plan.
+  await me.say('Hello again'); await me.idle()
+  assert.equal(me.s.planless('maps').id, id)
+  await me.say('wait for me', { about }); await me.asks()
+  assert.equal(how(), undefined, 'on it now')
+  await me.act('stop'); await me.idle()
+  assert.equal(how(), 'You stopped First mate before the plan was done')
+  // Asked again, it is still about the Voyage.
+  await me.act('repeat', { id: me.s.planless('maps').id }); await me.asks()
+  assert.equal(how(), undefined)
+  await me.act('stop'); await me.idle()
+  assert.equal(how(), 'You stopped First mate before the plan was done')
+  // What it did there counts, whatever the message was about.
+  await me.say('work through [["voyage_step",{"voyage":"tides"}]]'); await me.asks()
+  assert.equal(me.s.planless('tides'), undefined)
+  await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' }); await me.idle()
+  assert.equal(me.s.planless('tides').title, 'First mate finished without a plan')
+  await me.close()
+  const back = await session('listed-planless'); await back.read()
+  assert.equal(back.s.planless('maps')?.title, 'You stopped First mate before the plan was done', 'also after the app was closed')
+})
+
 test('a command hides no message without an answer, and nor does one nobody read', { timeout: 60_000, skip: real && 'counts the stand-in’s work' }, async () => {
   const me = await session('listed-command')
   await me.act('project')

@@ -144,9 +144,9 @@ test('only a Voyage First mate has recorded here opens by itself', async () => {
 test('a message that only carries answers is known by what was answered', async () => {
   const w = await world(), { host } = w.app, t = talk(host)
   await w.answer(0, 0); await w.answer(1, 0); host.act({ action: 'skip', question: w.quiz().questions[2].entry }, V); await w.app.idle()
-  assert.deepEqual(t.thread.map(host.given), ['You answered 2 questions and skipped 1'])
+  assert.deepEqual(t.thread.map(host.given), [{ answers: 'You answered 2 questions and skipped 1', of: ['ve_1', 've_2', 've_3'] }])
   await w.answer(0, 1); await w.app.idle()
-  assert.equal(host.given(t.thread.at(-1)), 'You changed an answer')
+  assert.deepEqual(host.given(t.thread.at(-1)), { answers: 'You changed an answer' }, 'which no card has')
   assert.equal(host.given({ kind: 'you', text: 'Hello', about: { id: V } }), undefined)
 })
 const OTHER = 'really-cool', ELSE = { slug: OTHER, title: 'Something cool', status: 'open' }
@@ -471,9 +471,9 @@ test('what he answered is counted once, however often its key comes back', async
   const w = await world(), t = talk(w.app.host)
   await w.answer(0, 0); await w.answer(1, 0); w.skip(2); await w.app.idle()
   const you = t.thread.findLast(i => i.kind === 'you'), said = w.app.host.given(you)
-  assert.match(said, /2 questions and skipped 1|3 questions/)
+  assert.match(said.answers, /2 questions and skipped 1|3 questions/)
   you.keys = [...you.keys, ...you.keys]
-  assert.equal(w.app.host.given(you), said)
+  assert.deepEqual(w.app.host.given(you), said)
 })
 test('what he asked to change is told apart from an approval when the plan was replaced first', async () => {
   for (const [r, unheard] of [[{ action: 'change', words: 'Do the students first' }, true], [{ action: 'approve' }, undefined]]) {
@@ -859,4 +859,62 @@ test('an approval is told once when the plan’s question took the place of an o
   swap(x, x.entries().at(-1).id, { question: 'What should the button say?', options: ['Approve', 'Accept'] }); await x.app.idle()
   x.app.sitting.act({ action: 'answer', target: 've_swap', answer: 'Approve' }, x.app.view()); await x.app.idle(); await x.app.idle()
   assert.deepEqual(others(x), [['What should the button say?', 'Approve']])
+})
+
+test('at every state of a quiz, each answer the owner gave can be read on the Voyage and in the conversation', async () => {
+  const out = join(base, 'read')
+  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts', 'workspace/components/own-cards.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+  const { questionsHTML } = require(join(out, 'components/journal.js')), { quizHTML } = require(join(out, 'components/quiz.js'))
+  const { ownItemHTML } = require(join(out, 'components/own-session.js')), { cardParts, ownCardHTML, answeredIn } = require(join(out, 'components/own-cards.js'))
+  const of = { slug: V, title: 'Reminders' }, asks = (id, questions, more) => ({ id, ...call('quiz_ask', { voyage: V, questions }), output: '{}', ...more })
+  // Words of the owner's own for each question, found nowhere else.
+  const word = i => ['Alder', 'Birch', 'Cedar', 'Dogwood'][i]
+  const read = (w, t, given, what) => {
+    const view = w.app.view(), z = view.quiz, n = z?.questions?.length ?? 0
+    // The question it opens at, each one he can go back to, each one he can change, and the end.
+    const places = [{}, ...Array.from({ length: n }, (_, at) => ({ at })), ...Array.from({ length: n }, (_, at) => ({ at, from: at })).filter(p => z.answers[p.at])]
+    for (const place of places) {
+      const html = questionsHTML(view, [], quizHTML(z, place, of))
+      for (const said of given) assert.equal(html.includes(said), true, `${said} on Questions, ${what}, at ${JSON.stringify(place)}`)
+      if (place.from === undefined) for (const said of given) assert.equal(html.split(said).length, 2, `${said} once, ${what}, at ${JSON.stringify(place)}`)
+    }
+    const all = t.thread.map((i, k) => { const card = w.app.host.card(i); return { ...i, id: i.id ?? 'm' + k, ...w.app.host.given(i), ...(card ? { card } : {}) } })
+    const parts = cardParts(all), page = { name: 'first-mate', title: 'First mate', state: 'idle', order: all.map(i => i.id), items: all }
+    for (const quiz of places) {
+      const thread = all.map(i => parts.has(i.id) ? ownCardHTML(i, parts.get(i.id), { at: i.id, quiz: i.card.quiz?.answers[quiz.at] !== undefined || i.card.quiz?.questions[quiz.at] && quiz.from === undefined ? quiz : {} }) : ownItemHTML(i, page, false, [], undefined, all, undefined, answeredIn(all, parts))).join('')
+      for (const said of given) assert.equal(thread.includes(said), true, `${said} in the conversation, ${what}, at ${JSON.stringify(quiz)}`)
+    }
+  }
+  // Each question answered, skipped or left, in every combination.
+  for (let n = 0; n < 27; n++) {
+    const does = [n % 3, Math.floor(n / 3) % 3, Math.floor(n / 9)], w = await world(), t = talk(w.app.host), given = [], what = does.map(d => ['answered', 'skipped', 'open'][d]).join(', ')
+    t.thread.push(asks('q1', quiz))
+    for (const [i, d] of does.entries()) if (d === 0) { await w.answer(i, 0, word(i)); given.push(word(i)) } else if (d === 1) w.skip(i)
+    await w.app.idle()
+    read(w, t, given, what)
+    // What the message says stays while the call that asked has no card.
+    const [first] = t.thread.splice(0, 1, asks('q1', quiz, { error: true, output: 'Lost' }))
+    const alone = t.thread.map((i, k) => ({ ...i, id: i.id ?? 'm' + k, ...w.app.host.given(i) })), sent = alone.filter(i => i.kind === 'you').map(i => ownItemHTML(i, { title: 'First mate', state: 'idle' }, true, [], undefined, alone, undefined, answeredIn(alone, cardParts(alone)))).join('')
+    if (!does.includes(2)) for (const said of given) assert.equal(sent.includes(said), true, `${said} in his message, ${what}`)
+    t.thread[0] = first
+    // The app closed and opened again: a skip is only this app's.
+    await w.restart()
+    const kept = talk(w.app.host, { kept: t.kept }); kept.thread = t.thread
+    read(w, kept, given, what + ', opened again')
+    // A second one refused, still being asked, and then asked.
+    const more = [{ question: 'What should it say?', choices: [{ choice: 'The time' }, { choice: 'The place' }] }]
+    for (const [how, call] of [['a refused one', { error: true, output: 'no' }], ['one still running', { running: true, output: undefined }]]) {
+      kept.thread.push(asks('q2', more, call)); read(w, kept, given, what + ', after ' + how); kept.thread.pop()
+    }
+    w.ask(V, more); kept.thread.push(asks('q2', more)); await w.app.idle()
+    read(w, kept, given, what + ', after a later one')
+  }
+  // Changed, the old words can still be read where he said them.
+  const w = await world(), t = talk(w.app.host)
+  t.thread.push(asks('q1', quiz))
+  await w.answer(0, 0, 'Alder'); await w.answer(1, 0); await w.answer(2, 0); await w.answer(0, 1, 'Elm'); await w.app.idle()
+  const all = t.thread.map((i, k) => ({ ...i, id: i.id ?? 'm' + k, ...w.app.host.given(i) })), last = all.at(-1)
+  assert.equal(last.answers, 'You changed an answer')
+  const drawn = ownItemHTML(last, { title: 'First mate', state: 'idle' }, true, [], undefined, all, undefined, () => true)
+  assert.match(drawn, /Alder/); assert.match(drawn, /Elm/)
 })
