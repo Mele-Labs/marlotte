@@ -233,10 +233,99 @@ test('who can’t go on is known from the conversation: a request, a question or
   assert.equal(back.s.stopped().reading, true)
   await back.act('open'); await back.read()
   await back.until('the end of it', () => !back.s.stopped().reading)
-  assert.deepEqual(back.s.stopped().all.map(n => [n.kind, n.title]), [['stopped', 'First mate stopped before answering you']])
+  assert.deepEqual(back.s.stopped().all.map(n => [n.kind, n.title, n.more]), [['stopped', 'First mate stopped before answering you', undefined], ['unsent', 'First mate doesn’t have your message', '“My answer: Yes”']])
   assert.equal(back.s.seat('first-mate').halted, 'Stopped')
   await back.say('Hello'); await back.idle()
   assert.deepEqual(back.s.stopped().all, [])
+})
+
+const listed = me => me.s.stopped().all.map(n => [n.kind, n.title, n.stuck.join()])
+const STOPPED = ['stopped', 'First mate stopped before answering you', 'First mate'], SIGN_IN = ['stopped', 'First mate couldn’t sign in to Claude Code', 'First mate'], NOT_SENT = ['unsent', 'First mate doesn’t have your message', '']
+
+test('a message refused by a failed sign-in is listed until it goes, also after a restart', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out')
+  let me = await session('listed-signed-out')
+  await me.act('project')
+  fs.writeFileSync(out, '')
+  try {
+    await me.say('Hello'); await me.idle()
+    assert.equal(me.page().trouble, undefined)
+    assert.deepEqual([listed(me), me.s.seat('first-mate').halted], [[SIGN_IN], 'Couldn’t sign in'])
+    await me.close()
+    me = await session('listed-signed-out'); await me.read()
+    assert.deepEqual(listed(me), [SIGN_IN])
+    // Two go with one press, so they are one thing to do.
+    await me.say('And this'); await me.idle()
+    assert.deepEqual(listed(me), [SIGN_IN])
+  } finally { fs.rmSync(out, { force: true }) }
+  const { id } = me.s.stopped().all[0]
+  await me.act('again', { id: id.slice(8) }); await me.idle()
+  assert.deepEqual([listed(me), me.s.settled(id)], [[], 'You sent it again'])
+})
+
+test('a command hides no message without an answer, and nor does one nobody read', { timeout: 60_000, skip: real && 'counts the stand-in’s work' }, async () => {
+  const me = await session('listed-command')
+  await me.act('project')
+  await me.say('crash'); await me.until('the end', p => p.trouble)
+  const [{ id }] = me.s.stopped().all
+  assert.deepEqual(listed(me), [STOPPED])
+  await me.say('/cost'); await me.idle()
+  assert.deepEqual([waits(me)[0], listed(me), me.s.stopped().all[0].id], ['crash no', [STOPPED], id])
+  me.crew.offline = true
+  await me.say('Are you there?')
+  assert.deepEqual(listed(me), [STOPPED, NOT_SENT])
+  me.crew.offline = false
+  await me.act('drop', { id: me.order().find(i => i.stuck).id })
+  assert.deepEqual(listed(me), [STOPPED])
+  // One they did answer settles it.
+  await me.say('Hello'); await me.idle()
+  assert.deepEqual([listed(me), me.s.settled(id)], [[], 'You wrote again'])
+})
+
+test('a message that never got through is listed: the Engine away, its answer lost, or Claude Code not starting', { timeout: 60_000, skip: real && 'counts the stand-in’s work' }, async () => {
+  const me = await session('listed-unsent')
+  await me.act('project')
+  await me.say('Hello'); await me.idle()
+  assert.deepEqual(listed(me), [])
+  me.crew.offline = true
+  await me.say('Tide tables\nfor May', { about: { kind: 'Voyage', id: 'maps', name: 'Maps' } })
+  assert.deepEqual(me.s.stopped().all.map(n => [n.id, n.key, n.kind, n.title, n.more, n.voyage, n.stuck]), [['unread:first-mate', 'role:first-mate', 'unsent', 'First mate doesn’t have your message', '“Tide tables”', 'maps', []]])
+  await me.say('And June')
+  assert.deepEqual(listed(me), [['unsent', 'First mate doesn’t have 2 of your messages', '']])
+  me.crew.offline = false
+  for (const i of me.order().filter(i => i.stuck)) await me.act('drop', { id: i.id })
+  assert.deepEqual(listed(me), [])
+  me.crew.deaf = true
+  await me.say('Lost answer')
+  assert.deepEqual([me.stuck(), listed(me)], [[['Lost answer', 'unsure']], [['unsent', 'First mate may not have your message', '']]])
+  me.crew.deaf = false
+  await me.close()
+  const good = fs.readFileSync(program), off = await session('listed-not-started')
+  await off.act('project')
+  fs.writeFileSync(program, '#!/bin/sh\necho "This Mac is too old" >&2\nexit 1\n')
+  try { await off.say('Hello') } finally { fs.writeFileSync(program, good) }
+  assert.deepEqual([off.stuck(), listed(off)], [[['Hello', 'not-sent']], [NOT_SENT]])
+  await off.close()
+  const later = await session('listed-not-started'); await later.act('open'); await later.read()
+  assert.deepEqual(listed(later), [NOT_SENT])
+})
+
+test('killed at any of the first writes of a message, it is listed as long as the conversation offers to send it again', { timeout: 120_000, skip: real && 'counts the stand-in’s work' }, async () => {
+  for (let n = 1; n <= 6; n++) {
+    let me = await session('listed-killed-' + n)
+    await me.act('project'); await me.say('Hello'); await me.idle()
+    me.died = undefined; me.dies(n)
+    await me.s.act({ role: 'first-mate', action: 'send', text: 'Do it' })
+    for (let t = 0; t < 200 && !me.died; t++) await wait(10)
+    assert.ok(me.died, 'write ' + n)
+    await me.close()
+    me = await session('listed-killed-' + n); await me.read(); await wait(100)
+    const mine = me.order().find(i => i.text === 'Do it'), offers = !!mine && !!(mine.stuck || mine.unsent || mine.unsure || mine.unanswered === 'no')
+    assert.equal(listed(me).length, offers ? 1 : 0, `write ${n}, ${me.died}: ${waits(me)}`)
+    // By the sixth Claude Code may have saved its answer, and then nothing waits.
+    if (n < 6) assert.ok(offers, `write ${n}: ${waits(me)}`)
+    await me.close()
+  }
 })
 
 test('it starts in the mode their settings give, and the pickers change mode and model', { timeout: 60_000 }, async () => {
@@ -2147,6 +2236,10 @@ test('quiz answers that didn’t go say so, over a restart, and Send is the same
   await w.until('not-sent')
   const [{ press }] = w.key()
   assert.deepEqual(w.key().map(k => [k.key, k.press]), [['ve_1:ve_4', press], ['ve_2:ve_5', press], ['ve_3:ve_6', press]])
+  // The one list has the message, unless it has the quiz it carries (attention.cjs).
+  const asked = [], once = has => w.me.s.stopped((...of) => (asked.push(of), has)).all.map(n => n.title)
+  assert.deepEqual([once(false), once(true)], [['First mate doesn’t have your message'], []])
+  assert.deepEqual(asked[0], [['ve_1:ve_4', 've_2:ve_5', 've_3:ve_6'], 'reminders'])
   await w.open(me => { me.crew.offline = false })
   await w.until('not-sent')
   assert.equal(w.mine(), 0)
@@ -2156,6 +2249,8 @@ test('quiz answers that didn’t go say so, over a restart, and Send is the same
   await w.until('unsure')
   await w.open(me => { me.crew.deaf = false })
   await w.until('held')
+  asked.length = 0
+  assert.deepEqual([once(false), once(true), asked[0]], [['First mate doesn’t have your message'], [], [['ve_1:ve_4', 've_2:ve_5', 've_3:ve_6'], 'reminders']])
   assert.equal(await w.send(), false, 'the Engine has it, so it goes with his next message')
   await w.me.say('Hello')
   await w.until('sent')

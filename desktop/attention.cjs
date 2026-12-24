@@ -39,7 +39,8 @@ function shown(v) {
     if (!p || p.state === 'refused' || (earlier && p.kind !== 'decision' && p.state === 'recorded')) return true
     return p.state === 'stale' && (earlier || (p.kind === 'acceptance' && !p.handback))
   }
-  const results = v.steps.flatMap((s, n) => [s.again ? undefined : s.assignment, ...(v.earlier ?? []).filter(x => x.step === s.id).map(x => x.assignment)]
+  // Only an open one's, as in `listed`. On hold, a result waits with the rest of the Voyage.
+  const results = v.voyage.status !== 'open' ? [] : v.steps.flatMap((s, n) => [s.again ? undefined : s.assignment, ...(v.earlier ?? []).filter(x => x.step === s.id).map(x => x.assignment)]
     .filter(a => waits(a) && open(a)).map(a => ({ id: `result:${voyage}:${n + 1}${a === s.assignment ? '' : ':' + a.entry}`, entry: a.entry, key: `handback:${voyage}:${a.entry}`, title: `Review ${a === s.assignment ? '' : 'earlier work for '}step ${n + 1}, ${s.title}`, kind: 'review', voyage, name, at: time(a.handback.at), stuck: [] })))
   return [...decisions, ...results]
 }
@@ -89,14 +90,18 @@ function today({ journal, own }) {
     return all
   }
   const source = () => {
-    const v = journal(), talks = own?.stopped() ?? { reading: false, all: [] }
+    const v = journal()
     const ready = v?.state === 'ready', on = (ready || v?.state === 'empty') && !v.lost
     if (ready) {
       const rows = v.voyages?.length ? v.voyages : [v.voyage]
       seen = { ...v, needs: [...rows.flatMap(r => [...quiz(r), ...inside(v, r)]), ...untold(v), ...gone(v)],
+        late: rows.filter(r => r.quiz?.unsent || r.quiz?.plan === 'unsent').map(r => r.slug),
         voyages: rows.map(r => ({ slug: r.slug, name: named(r) })), unchecked: rows.filter(r => r.unread === 'failed').map(named), checking: rows.some(r => r.unread === 'slow') }
       whole ||= !rows.some(r => r.unread === 'reading')
-    } else if (v?.state === 'empty') { seen = { read: v.read, needs: [], voyages: [], unchecked: [] }; whole = true }
+    } else if (v?.state === 'empty') { seen = { read: v.read, needs: [], late: [], voyages: [], unchecked: [] }; whole = true }
+    // A message that carries a decision or a quiz's answers is on the list as that, where that says it didn't go.
+    const listed = (keys, voyage) => keys.length > 0 && (keys.every(k => seen?.needs.some(n => n.id === 'unsent:' + k)) || !!seen?.late.includes(voyage))
+    const talks = own?.stopped(listed) ?? { reading: false, all: [] }
     const name = slug => seen?.voyages.find(r => r.slug === slug)?.name
     return { known: whole && !talks.reading, heard: !talks.reading, on, at: time(seen?.read), voyages: seen?.voyages ?? [], unchecked: seen?.unchecked ?? [], checking: !!seen?.checking,
       needs: [...talks.all.map(n => ({ ...n, name: name(n.voyage) })), ...seen?.needs ?? []] }
@@ -117,10 +122,10 @@ const fits = r => !!r && Object.keys(r).sort().join() === Object.keys(BLANK).sor
 const inOrder = all => [...all].sort((a, b) => Number(a.count === 0) - Number(b.count === 0) || Number(!!b.stuck.length) - Number(!!a.stuck.length) || (a.at ?? Infinity) - (b.at ?? Infinity) || 0)
 const total = all => all.reduce((n, x) => n + (x.count ?? 1), 0)
 
-// What somebody asks to do, in a notification. A request's title in the list may be the crew's own words, and those can
-// hold anything, a password too. So a notification has only these, and never the title.
+// What a notification says of one, by the README. Only a question First mate asks is said in its own words. Anything
+// else has a title that may hold the crew's words, which can be a password too, so it has Marlotte's own here.
 const ASKS = new Map([['command', 'asks to run a command'], ['change', 'asks to change a file'], ['plan', 'has a plan for you to approve']])
-const said = n => n.kind === 'permission' ? `${n.stuck[0] ?? 'Your crew'} ${ASKS.get(n.asks) ?? 'asks to use a tool'}` : n.title
+const said = n => n.kind === 'permission' ? `${n.stuck[0] ?? 'Your crew'} ${ASKS.get(n.asks) ?? 'asks to use a tool'}` : n.kind === 'review' ? 'A step is ready to review' : n.kind === 'unsent' ? 'Something wasn’t sent' : n.title
 // What a notification says. On a locked Mac it names the Voyages and never the question.
 function words(list, locked, all) {
   const [n, ...rest] = list, many = rest.length, held = n.stuck.length && n.kind !== 'stopped'

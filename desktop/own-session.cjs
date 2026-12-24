@@ -1268,31 +1268,49 @@ function open(cfg, o) {
   }
   // How one ended that the owner is still waiting to hear from, by the last thing they said to it.
   const FOR_WHAT = { limit: ['reached Claude’s limit', 'Reached Claude’s limit'], again: ['can go on. Ask again.', 'Can go on'], signIn: ['couldn’t sign in to Claude Code', 'Couldn’t sign in'], ended: ['stopped before answering you', 'Stopped'] }
-  // The last they said that they haven't taken back. One nobody read goes with the next start, and hides nothing before it.
-  const heldBy = r => r.thread.findLast(i => i.kind === 'you' && !i.sending && i.unanswered !== 'removed' && !(i.unsent && !r.trouble))
+  // What they said that has no answer until they act. A press not known to be with the Engine is in `astray`.
+  const owed = (r, i) => i.unanswered === 'no' || i.refused || i.unsure || !!(i.unsent && r.trouble)
+  // The last of those, or what was answered after them. A command answers nothing before it, nor does one nobody read.
+  const heldBy = r => r.thread.findLast(i => i.kind === 'you' && !i.sending && !i.stuck && i.unanswered !== 'removed' && (owed(r, i) || !i.unsent && !i.text.startsWith('/')))
   function halted(r) {
     const last = heldBy(r)
     // A session that only starts again answers nothing. A message on its way does.
-    if (working(r) || !last || r.thread.some(i => i.sending) || (last.unanswered !== 'no' && !last.refused && !last.unsure && !(last.unsent && r.trouble))) return
+    if (working(r) || !last || r.thread.some(i => i.sending) || !owed(r, last)) return
     if (r.limit?.of === last.id) return r.limit.until <= Date.now() ? { last, why: 'again' } : { last, why: 'limit', until: r.limit.until }
     return { last, why: last.refused || ['signed-out', 'no-plan'].includes(r.trouble?.why) ? 'signIn' : 'ended' }
   }
-  function stopped() {
+  // What never got to them and goes only when the owner sends it again. One that Ask again or Send again already covers
+  // isn't said twice, and nor is what `listed` has of the decisions it carries.
+  function astray(r, end, listed) {
+    // One nobody read goes along with what is on its way.
+    const going = r.thread.some(i => i.sending)
+    const elsewhere = i => listed(i.keys ?? carried(r).filter(a => a.press === i.id).map(a => a.key), i.about?.id)
+    return r.thread.filter(i => i.kind === 'you' && !i.sending && i.unanswered !== 'removed' && i.id !== end?.last.id && !(i.unsent && (going || end?.last.unsent)) && (i.stuck || i.unsent || i.unsure) && !elsewhere(i))
+  }
+  function stopped(listed = () => false) {
     const known = [...new Set([...Object.keys(TITLES), ...roles.keys()])].map(role)
     const all = known.flatMap(r => {
       const last = heldBy(r), about = last?.about?.kind === 'Voyage' ? { voyage: last.about.id } : {}
       const its = { key: 'role:' + r.name, inConversation: true, stuck: [r.title], ...about }, end = halted(r)
       const asks = [...r.waiting.values()].filter(i => i.ask?.state === 'waiting').map(i => ({ ...its, voyage: workingOn(r, i).voyage, id: i.id, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission', asks: ASKS[i.name] ?? 'tool', title: wants(r, i), at: Date.parse(i.at) }))
-      if (asks.length || !end) return asks
+      const lost = astray(r, end, listed), one = lost.at(-1), unsure = lost.every(i => i.unsure || i.stuck === 'unsure'), words = one?.text.trim().split('\n', 1)[0]
+      const unread = !one ? [] : [{ ...its, voyage: one.about?.kind === 'Voyage' ? one.about.id : undefined, id: 'unread:' + r.name, kind: 'unsent', stuck: [], at: Date.parse(lost[0].at),
+        title: `${r.title} ${unsure ? 'may not have' : 'doesn’t have'} ${lost.length > 1 ? `${lost.length} of your messages` : 'your message'}`, ...(words ? { more: `“${words.length > 80 ? words.slice(0, 79).trimEnd() + '…' : words}”` } : {}) }]
+      if (asks.length || !end) return [...asks, ...unread]
       // Only time helps at the limit, so until it ends this is listed and not counted. Then the owner can ask again.
       const limit = ['limit', 'again'].includes(end.why)
       return [{ ...its, id: 'stopped:' + last.id, kind: limit ? 'limit' : 'stopped', title: `${r.title} ${FOR_WHAT[end.why][0]}`, at: Date.parse(last.at),
-        ...(limit ? { stuck: [] } : {}), ...(end.why === 'limit' ? { count: 0, ...(end.until ? { until: end.until } : {}) } : {}) }]
+        ...(limit ? { stuck: [] } : {}), ...(end.why === 'limit' ? { count: 0, ...(end.until ? { until: end.until } : {}) } : {}) }, ...unread]
     })
     return { reading: known.some(r => !r.whole && !r.unheard), all }
   }
   // How one that is gone ended, in the conversation's words.
   function settled(id) {
+    if (id.startsWith('stopped:')) {
+      const i = [...roles.values()].flatMap(r => r.thread).find(i => i.id === id.slice(8))
+      // Its own line may still say that it got no answer.
+      return i && (i.unanswered === 'removed' ? 'You took it back' : i.unanswered === 'asked' ? 'You asked again' : i.unanswered === 'no' ? 'You wrote again' : 'You sent it again')
+    }
     for (const r of roles.values()) {
       const i = r.thread.find(i => i.id === id), asked = i?.name === 'AskUserQuestion'
       if (i?.ask) return { withdrawn: `${r.title} no longer needs it`, denied: asked ? 'You skipped it' : 'You said no' }[i.ask.state] ?? (asked ? 'You answered' : 'You allowed it')

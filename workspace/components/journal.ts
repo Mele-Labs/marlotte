@@ -1262,7 +1262,7 @@ export function oldestFirst<T extends { seq?: number; at?: string }>(list: T[]):
 
 // What needs the owner, oldest first, split into what is still open and what they answered
 // here. A decision is open until the owner's answer is recorded or held; refused, it is open
-// again. A handback is open while the Engine shows it waiting and its form is offered; once
+// again. A handback is open while the Voyage is, the Engine shows it waiting and its form is offered; once
 // pressed, it stays listed with how its press stands until that is recorded, as an answer does.
 // Read only, everything waiting is open.
 type Ready = Extract<JournalView, { state: 'ready' }>
@@ -1275,6 +1275,8 @@ function needs(v: Ready): { open: Need[]; settled: Need[] } {
     for (const a of [step.assignment, ...prior(v, step.id).map(x => x.assignment)]) {
       const st = a && standing(a, v.sitting)
       if (!a || !st || !st.listed || (step.again && a === step.assignment)) continue
+      // One in a Voyage that isn't open waits with the rest of it. Its step still has it.
+      if (v.voyage.status !== 'open' && (v.sitting ? st.open : st.waiting)) continue
       const need = { seq: a.handback!.seq, at: a.handback!.at, step, n, a, mine: st.mine, earlier: a !== step.assignment }
       ;((v.sitting ? st.open : st.waiting) ? open : settled).push(need)
     }
@@ -1301,7 +1303,7 @@ export function needsYouFocus(v: JournalView | null): string {
   // The first row, in the one list's order.
   const lead = quizIn(v) ? undefined : attention.needs(v.voyage.slug)[0]
   if (quizIn(v)) return planWaits(v.quiz?.approval) ? 'approve-title' : 'open-quiz'
-  if (lead) return lead.kind === 'unsent' ? 'tell-' + lead.id.slice(7) : 'open-' + (lead.inConversation ? lead.id : lead.key.split(':').pop())
+  if (lead) return lead.kind === 'unsent' && !lead.inConversation ? 'tell-' + lead.id.slice(7) : 'open-' + (lead.inConversation ? lead.id : lead.key.split(':').pop())
   const first = needs(v).open[0], [asker] = asksIn(v, v.voyage.slug)
   if (asker) return 'open-' + asker.role
   const late = (v.told ?? []).find(t => STUCK.includes(t.how))

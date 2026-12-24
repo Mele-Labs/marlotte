@@ -219,11 +219,12 @@ test('notices', { timeout: 240_000 }, async t => {
   // The request is lost with the app. What is left is said as it is, never as nothing.
   me = await open()
   await me.run('size', [1280, 900])
-  await me.until(number(2), 'the question and what was lost')
+  await me.until(number(3), 'the question, what was lost and the answer it never read')
   await me.keys()
   assert.match(await me.text(panel), /First mate stopped before answering you/)
+  assert.match(await me.text(panel), /First mate doesn’t have your message/)
   // Starting First mate's session again answers nothing, so the number holds through it.
-  for (let i = 0; i < 15; i++) { assert.equal((await me.text(mark)), '2'); await wait(100) }
+  for (let i = 0; i < 15; i++) { assert.equal((await me.text(mark)), '3'); await wait(100) }
   await me.until(`document.querySelector('[data-crew-rail=first-mate]').innerText.includes('Stopped')`, 'the sidebar to mark who stopped')
   await me.shot('9-restart')
   await me.keys()
@@ -275,4 +276,15 @@ test('notices', { timeout: 240_000 }, async t => {
   assert.match(await me.text(panel), /The Engine isn’t answering\. This is from/)
   assert.equal(await me.evaluate(`!!document.querySelector('${panel} [data-count], [data-home-needs] [data-count]')`), false)
   await me.shot('10-off')
+  await me.keys()
+  // Something said now goes nowhere, and the list has it.
+  await me.evaluate(`document.querySelector('[data-crew-rail=first-mate]').click()`)
+  await me.until(`document.querySelector('${box}')?.getClientRects().length`, 'the conversation')
+  await me.evaluate(`{ const b = document.querySelector('${box}'); b.focus(); b.select() }`)
+  await me.run('type', 'Add the June tides'); await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-own=first-mate]').innerText.includes('Send again')`, 'it not to go')
+  await me.keys()
+  await me.until(`document.querySelector('${panel}').innerText.includes('First mate doesn’t have your message')`, 'it to be listed')
+  assert.match(await me.text(panel), /“Add the June tides”/)
+  await me.shot('11-not-sent')
 })

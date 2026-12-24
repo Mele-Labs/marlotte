@@ -56,11 +56,33 @@ test('the list has what the Voyage’s own page counts, by the same rules', () =
       wa: { kind: 'acceptance', state: 'stale', said: 'Good' }, wb: { kind: 'acceptance', state: 'stale', handback: 'old', said: 'Good' }, wc: { kind: 'return', state: 'recorded', handback: 'old', said: 'No' },
       wf: { kind: 'acceptance', state: 'stale', reworded: true, handback: 'wf-h', said: 'Good' }, wg: { kind: 'acceptance', state: 'recorded', handback: 'old', said: 'Good' },
       wd: { kind: 'acceptance', state: 'recording', handback: 'wd-h', said: 'Good' }, we: { kind: 'acceptance', state: 'stale', handback: 'we-h', said: 'Good' } } }),
+    'on hold': view({ voyage: { slug: 'maps', title: 'Maps', status: 'held', recorded: at }, decisions: [ask('1')], steps: [step('a', work('w1'))] }),
   }
   for (const [name, v] of Object.entries(cases)) {
     const theirs = page.discussed(v).map(s => s.key.replace(/^\w+-/, '')).sort()
     assert.deepEqual(from(v).needs.map(n => n.key.split(':').pop()).sort(), theirs, name)
   }
+})
+
+test('a result in a Voyage that isn’t open is listed neither while that Voyage is on screen nor after', () => {
+  const step = { id: 'a', title: 'Draw it', status: 'running', ...by, assignment: work('w1') }, finished = [{ n: 1, title: 'Draw it', by: 'engineer' }]
+  for (const [status, wanted] of [['open', 1], ['held', 0], ['done', 0], ['abandoned', 0]]) {
+    const maps = { slug: 'maps', title: 'Maps', status, recorded: at }, tides = { slug: 'tides', title: 'Tides', status: 'open', recorded: at }
+    const results = v => from(v).needs.filter(n => n.kind === 'review').length
+    assert.deepEqual([results(view({ voyage: maps, voyages: [maps, tides], steps: [step] })), results(view({ voyage: tides, voyages: [{ ...maps, finished }, tides] }))], [wanted, wanted], status)
+  }
+})
+
+test('a message is left to the decision or the quiz it carries only where that says it didn’t go', () => {
+  let ask
+  const own = { stopped: listed => { ask = listed; return { reading: false, all: [] } }, settled: () => undefined }
+  const unsent = [{ key: 'a:b', voyage: 'maps', kind: 'decision', name: 'Which harbor?' }], row = { slug: 'maps', title: 'Maps', status: 'open', recorded: at }
+  from(view({ unsent }), own)
+  assert.deepEqual([ask([], 'maps'), ask(['a:b'], 'maps'), ask(['a:b', 'c:d'], 'maps'), ask(['c:d'], 'maps')], [false, true, false, false])
+  from(view({ voyages: [{ ...row, quiz: { left: 0, total: 1, unsent: true } }] }), own)
+  assert.deepEqual([ask(['c:d'], 'maps'), ask(['c:d'], 'tides'), ask([], 'maps')], [true, false, false])
+  from(view({ voyages: [{ ...row, quiz: { left: 1, total: 1 } }] }), own)
+  assert.equal(ask(['c:d'], 'maps'), false)
 })
 
 test('nothing read yet is not nothing waiting', () => {
@@ -196,6 +218,11 @@ test('a request this app has no words for is still told in none of the crew’s'
     { title: 'First mate can’t go on', subtitle: 'Maps', body: 'First mate asks to use a tool' })
   // A question is the owner's to see, on a Mac that isn't locked.
   assert.equal(words([stuck('a', { kind: 'question', title: 'Which harbor?' })], false, 1).body, 'Which harbor?')
+  // A step's title is the crew's, so with results turned on it is in the list and in no notification.
+  const m = mac([need('r', { kind: 'review', title: 'Review step 2, Bearer x' }), need('s', { kind: 'review', title: 'Review step 3, Bearer x' })], { settings: { review: true } })
+  assert.deepEqual(m.look(), ['show A step is ready to review / Maps / And 1 more.'])
+  m.where = 'locked'
+  assert.deepEqual(m.look(undefined, true), ['show 2 things need you / Maps'])
 })
 
 test('closing takes the notification down, and nothing the crew does as it stops puts up another', () => {
