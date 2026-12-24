@@ -2867,7 +2867,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 }
 
 .development .crew:has([data-org-chart]) { width: min(100%, var(--talk-column)); }
-.development [data-org-chart] { container: chart / inline-size; }
+.development [data-org-chart] { container: chart / inline-size; --half: calc((100% - var(--talk-space-16)) / 2); }
 .development [data-chart-top] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--talk-space-8); border-bottom: var(--talk-rule) solid var(--divider); padding-bottom: var(--talk-space-16); }
 .development [data-chart-top] h1 { margin: 0; }
 .development [data-chart-top] span { color: var(--ink-2); }
@@ -2897,8 +2897,16 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-org-chart] label { display: grid; gap: var(--talk-space-6); margin-bottom: var(--talk-space-12); }
 .development [data-org-chart] :is(select, textarea) { box-sizing: border-box; width: 100%; min-width: 0; background: var(--block-bg); border: var(--talk-rule) solid var(--control-border); color: var(--ink); font: inherit; border-radius: var(--r-sm); padding: var(--talk-space-10); }
 .development [data-org-chart] footer { justify-content: flex-end; }
+/* Those without a line stand side by side, none wider than First mate. */
+.development [data-org-chart] section > h2 { margin: var(--home-gap) 0 0; color: var(--ink-2); font-size: var(--talk-label); font-weight: 600; }
+.development [data-org-chart] [data-loose] { display: grid; gap: 0 var(--talk-space-16); align-items: start; }
 @container chart (min-width: 42em) {
-  .development [data-org-chart] li:has(> [data-reports]) > [data-chart-role] { width: 48%; margin-inline: auto; }
+  .development [data-org-chart] [data-chief] > li > [data-chart-role] { box-sizing: border-box; width: var(--half); margin-inline: auto; }
+  .development [data-org-chart] [data-chief] > li:has(> ul:not([data-reports])) > [data-chart-role] { margin-inline: 0; }
+  .development [data-org-chart] [data-chief] ul:not([data-reports]) [data-chart-role] { box-sizing: border-box; max-width: calc(var(--half) + var(--talk-space-16)); }
+  .development [data-org-chart] [data-loose='1'] { grid-template-columns: var(--half); justify-content: center; }
+  .development [data-org-chart] [data-loose='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .development [data-org-chart] [data-loose='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .development [data-org-chart] ul[data-reports] { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); margin: 0; padding: var(--talk-space-24) 0 0; position: relative; }
   .development [data-org-chart] [data-reports]::before { content: ""; position: absolute; left: 50%; height: var(--talk-space-24); border-left: var(--talk-rule) solid var(--control-border); }
   .development [data-org-chart] [data-reports] > li { padding: var(--talk-space-24) var(--talk-space-8) 0; }
@@ -2907,6 +2915,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-org-chart] [data-reports] > li::after { display: none; }
   .development [data-org-chart] [data-reports] > li:not(:first-child,:last-child)::before { border-radius: 0; }
   .development [data-org-chart] [data-reports] > li:not(:first-child,:last-child)::after { display: block; left: 0; top: 0; width: 50%; }
+  .development [data-org-chart] [data-reports='1'] { grid-auto-columns: var(--half); justify-content: center; }
+  .development [data-org-chart] [data-reports='1'] > li { padding-inline: 0; }
+  .development [data-org-chart] [data-reports='1'] > li::before { left: 50%; border: 0; border-left: var(--talk-rule) solid var(--control-border); border-radius: 0; }
 }
 
 .development [data-chart-role] [data-open-role] { color: var(--ink); margin-inline-start: auto; padding-inline-end: 0; }
@@ -2916,6 +2927,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 
 .development [data-chart-role] [data-reports-to] { font-size: .92em; min-height: 2em; padding: 0; color: var(--ink-2); }
 .development [data-chart-role] [data-reports-to]:hover { text-decoration: underline; }
+.development [data-chart-role]:has([data-roster-state="Not started"]) { background: transparent; }
+.development [data-chart-role]:has([data-roster-state="Not started"]) :is(strong, p) { color: var(--ink-2); font-weight: 400; }
+.development [data-chart-role]:has([data-roster-state="Not started"]) [data-chart-person] > :first-child { opacity: .6; }
 .development [data-chart-role]:has([data-roster-state=Vacant]) { border-style: dashed; border-color: var(--control-border); background: transparent; }
 .development [data-chart-role] :is([data-roster-state=Ready], [data-roster-state="Not started"], [data-roster-state="Not working"], [data-roster-state=Elsewhere], [data-roster-state=Unknown]) { font-weight: 400; color: var(--ink-2); }
 .development [data-chart-role] [data-chart-person] .crew-face { color: var(--ink-2); }
@@ -3935,11 +3949,12 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* The Pages that belong to a Mission or a Voyage. Beside a plan there is only room for a name over its date. */
 .development [data-place-pages] [data-home-head] h2 { margin: 0; }
 .development .journey [data-place-pages] [data-page-list] { margin: 0 calc(-1 * var(--talk-space-10)); padding: 0; list-style: none; }
-.development [data-side] [data-place-pages] { margin-top: var(--home-gap); }
-.development [data-side] [data-page-list] li > button:first-child { grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; padding-inline-end: calc(var(--desk-row) + var(--talk-space-8)); }
-.development [data-side] [data-page-list] :is([data-edited], [data-note]) { grid-column: 2 / -1; justify-self: start; padding-inline-start: 0; }
-.development [data-side] [data-page-list] li:has(> [data-page-actions]) [data-edited][data-edited] { translate: none; }
-.development [data-side] [data-page-list] li:is(:hover, :has([data-page-actions]:focus-visible)) [data-edited][data-edited] { visibility: visible; }
+.development [data-board-inner] > [data-place-pages] { margin-top: var(--talk-space-24); }
+.development [data-place-pages] > p { margin: var(--talk-space-8) 0 0; color: var(--ink-2); }
+.development [data-kind=pages] [data-page-list] li > button:first-child { grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; padding-inline-end: calc(var(--desk-row) + var(--talk-space-8)); }
+.development [data-kind=pages] [data-page-list] :is([data-edited], [data-note]) { grid-column: 2 / -1; justify-self: start; padding-inline-start: 0; }
+.development [data-kind=pages] [data-page-list] li:has(> [data-page-actions]) [data-edited][data-edited] { translate: none; }
+.development [data-kind=pages] [data-page-list] li:is(:hover, :has([data-page-actions]:focus-visible)) [data-edited][data-edited] { visibility: visible; }
 /* Selecting a Mission marks its own row, not everything inside it. */
 [data-theme='fieldnotes'] .development nav [role=treeitem][aria-expanded][aria-current] { outline: 0; }
 .development nav [role=treeitem][aria-expanded][aria-current] > [role=group] { font-weight: 400; }
@@ -4179,20 +4194,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-list] button > span:not(.crew-face) { flex: 1; min-width: 0; display: grid; gap: var(--talk-space-2); }
 .development [data-own-list] button > span > span { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Customize (browser/customize.ts). A Voyage's sections are placed by order, and the keys and readers follow it. */
+/* Customize (browser/customize.ts). */
 .development [data-home-brief] > [data-home-pages] { margin-top:var(--talk-space-8); }
-.development[data-arranged~=voyage] [data-columns], .development[data-arranged~=voyage] [data-side] { reading-flow:grid-order; }
-.development[data-arranged~=voyage] [data-lead] { display:contents; }
-.development[data-arranged~=voyage] :is([data-columns] > *,[data-lead] > *,[data-side] > *) { order:var(--unplaced); grid-column:1; min-width:0; }
-.development { --unplaced:99; --arranged-rows:repeat(5,auto) 1fr; }
-@media (min-width:75em) {
-  .development[data-arranged~=voyage] [data-columns] { grid-template-rows:var(--arranged-rows); }
-  .development[data-arranged~=voyage] [data-side] { display:grid; align-content:start; grid-column:2; grid-row:1 / -1; }
-  .development[data-arranged~=side-first] [data-columns]:has(> [data-side] > :not([hidden],[data-needs-you=none])) { grid-template-columns:var(--home-side) minmax(0,1fr); }
-  .development[data-arranged~=side-first] :is([data-columns] > *,[data-lead] > *) { grid-column:2; }
-  .development[data-arranged~=side-first] [data-columns] > [data-side] { grid-column:1; }
-}
-@media (max-width:74.99em) { .development[data-arranged~=voyage] [data-side] { display:contents; } }
 @media (min-width:48em) { .development dialog[data-customize] { width:var(--customize-width); } }
 .development [data-customize] ul { list-style:none; margin:0; padding:0; }
 .development [data-customize] li { padding:var(--talk-space-2) 0; }

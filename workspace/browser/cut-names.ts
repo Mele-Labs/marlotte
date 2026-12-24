@@ -19,6 +19,27 @@ function nameAt(at: Element | null): HTMLElement | undefined {
   return row ? Array.from(row.querySelectorAll('*')).find((el): el is HTMLElement => el.closest(ROW) === row && cut(el)) : undefined
 }
 
+const ink = (el: Element) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() }
+// What stands under the name in its own row, such as how much of a Voyage is verified.
+function second(name: HTMLElement, box: DOMRect): HTMLElement | undefined {
+  const row = name.closest(ROW), at = name.getBoundingClientRect()
+  return row ? Array.from(row.querySelectorAll('*')).find((el): el is HTMLElement => el instanceof HTMLElement && el.closest(ROW) === row && !name.contains(el) && !el.contains(name) &&
+    !el.firstElementChild && !!el.textContent!.trim() && el.checkVisibility() && ink(el).top >= at.bottom - 2 && ink(el).top < box.bottom && Math.abs(ink(el).left - at.left) < 5) : undefined
+}
+// The foot of the lowest line of text that `y` cuts through, between `left` and `right`.
+function sliced(left: number, right: number, y: number): number {
+  let foot = y
+  for (let x = left + 1; x < right; x += 12) {
+    const el = document.elementFromPoint(x, y)
+    for (const n of el?.childNodes ?? []) if (n.nodeType === Node.TEXT_NODE && n.nodeValue!.trim()) {
+      const r = document.createRange()
+      r.selectNodeContents(n)
+      for (const line of r.getClientRects()) if (line.top < y - 1 && line.bottom > y && line.left < right && line.right > left) foot = Math.max(foot, line.bottom)
+    }
+  }
+  return foot
+}
+
 export function attachCutNames(root: HTMLElement) {
   const tip = document.createElement('div')
   tip.dataset.nameTip = ''
@@ -43,12 +64,29 @@ export function attachCutNames(root: HTMLElement) {
     tip.style.color = type.color
     tip.textContent = name.textContent!.trim()
     if (!showing()) tip.showPopover()
-    const pad = getComputedStyle(tip), box = tip.getBoundingClientRect(), nav = name.closest('nav')
-    const at = railTip(name.getBoundingClientRect(), { left: 0, top: 0, width: box.width, height: box.height,
+    tip.style.paddingBottom = ''
+    const pad = getComputedStyle(tip), nav = name.closest('nav'), place = () => { const box = tip.getBoundingClientRect(); return railTip(name.getBoundingClientRect(), { left: 0, top: 0, width: box.width, height: box.height,
       padLeft: parseFloat(pad.paddingLeft) + parseFloat(pad.borderLeftWidth), padTop: parseFloat(pad.paddingTop) + parseFloat(pad.borderTopWidth) },
-      { top: nav?.getBoundingClientRect().top ?? 0, right: window.innerWidth, bottom: window.innerHeight })
-    tip.style.left = at.left + 'px'
-    tip.style.top = at.top + 'px'
+      { top: nav?.getBoundingClientRect().top ?? 0, right: window.innerWidth, bottom: window.innerHeight }) }
+    const put = () => { const at = place(); tip.style.left = at.left + 'px'; tip.style.top = at.top + 'px'; return tip.getBoundingClientRect() }
+    let box = put()
+    // The line under it is said again, so the tip never cuts through it.
+    const under = second(name, box)
+    if (under) {
+      const line = document.createElement('div'), look = getComputedStyle(under)
+      line.style.font = look.font
+      line.style.color = look.color
+      line.textContent = under.textContent!.trim()
+      tip.append(line)
+      box = put()
+    }
+    // Nor through the rows below, when the name takes more than one line.
+    for (let i = 0; i < 3; i++) {
+      const foot = sliced(box.left, Math.min(box.right, nav?.getBoundingClientRect().right ?? box.right), box.bottom)
+      if (foot <= box.bottom) break
+      tip.style.paddingBottom = parseFloat(pad.paddingBottom) + foot + 2 - box.bottom + 'px'
+      box = put()
+    }
   }
   const reach = (el: Element | null) => {
     const name = nameAt(el)
@@ -65,7 +103,7 @@ export function attachCutNames(root: HTMLElement) {
     if (!name) return hide()
     if (showing()) return show(name)
     clearTimeout(timer)
-    timer = window.setTimeout(() => show(name), 500)
+    timer = window.setTimeout(() => show(name), 250)
   })
   root.addEventListener('pointerleave', () => { over = undefined; hide() })
   root.addEventListener('focusin', ev => { if ((ev.target as Element).matches(':focus-visible:not(input, textarea, [contenteditable])')) reach(ev.target as Element) })

@@ -7,7 +7,7 @@ import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTM
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
 // is sent; then what was said takes the space above it and `then` tells the host. In the `beside` view it
-// stands next to what the owner has open, and `then` closes it.
+// stands next to what the owner has open, and `then` closes it. In the `block` view it is part of a Voyage's page.
 export function ownConversation(port: OwnPort, name: string) {
   const el = document.createElement('article')
   el.dataset.own = name
@@ -164,11 +164,12 @@ export function ownConversation(port: OwnPort, name: string) {
     // Pressed again before main has answered the last one: it goes next.
     if (going) { pressed.push(press); return }
     going = press
-    // Sending is reason enough to ask where. The words wait in the box, and what is there then is what goes.
+    // Sending is reason enough to ask where. The words wait in the box as he pressed them.
     if (!page.project) {
+      field.readOnly = true
       const chosen = await act({ action: 'project' })
-      Object.assign(press, { text: field.value, images, there: true })
-      if (!chosen || !says(press)) { going = undefined; pressed = []; return }
+      field.readOnly = false
+      if (!chosen) { going = undefined; pressed = []; return }
     }
     const { text, images: sent, beside } = press
     pressing = true
@@ -199,7 +200,8 @@ export function ownConversation(port: OwnPort, name: string) {
   function edited(from: number) {
     for (const p of [going, ...pressed]) if (p && (from < p.text.length || !field.value.startsWith(p.text))) p.there = false
   }
-  field.addEventListener('beforeinput', () => edited(field.selectionStart))
+  // The browser says this of typing that the box doesn't take, too.
+  field.addEventListener('beforeinput', () => { if (!field.readOnly) edited(field.selectionStart) })
 
   // ---- The menus under the box ----
   let menu: { el: HTMLElement; what: string } | undefined
@@ -399,14 +401,14 @@ export function ownConversation(port: OwnPort, name: string) {
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnAbout) => `${a.kind} ${a.id}`
-  const within = () => !!open && el.dataset.view === 'beside'
-  // Beside a page, that is what it is about, whatever was asked about before he opened it.
+  const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
+  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it.
   const tagged = () => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
   function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
-    place(host: HTMLElement, view: 'whole' | 'box' | 'beside' = 'whole', next?: () => void) {
+    place(host: HTMLElement, view: 'whole' | 'box' | 'beside' | 'block' = 'whole', next?: () => void) {
       then = next
       el.dataset.view = view
       tags()
@@ -415,7 +417,7 @@ export function ownConversation(port: OwnPort, name: string) {
       last = 0
       void show()
     },
-    // What the owner has open beside it. Another one brings the tag back.
+    // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnAbout) {
       if (next && open && key(next) !== key(open)) removed = ''
       open = next

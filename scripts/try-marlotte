@@ -108,12 +108,14 @@ const names = dir => { try { return fs.readdirSync(dir).sort() } catch (error) {
 const text = file => { try { return fs.readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return ''; throw error } }
 
 // What the store holds of the owner's, in one digest: every saved revision of every Page and, from the
-// second kind of copy on, every report and every message. A copy is always checked as it was made.
-const KIND = 2
+// second kind of copy on, every report and every message, and from the third how each Voyage is
+// arranged. A copy is always checked as it was made.
+const KIND = 3
 const READ = [
   [1, 'page_version', 'SELECT ship, page, revision, content, saved_by, saved_at FROM page_version ORDER BY ship, page, revision'],
   [2, 'reports', 'SELECT number, note, attached, expired_at FROM reports ORDER BY number'],
   [2, 'crew_message', 'SELECT id, body FROM crew_message ORDER BY id'],
+  [3, 'voyage_layout', 'SELECT ship, voyage, number, content FROM voyage_layout ORDER BY ship, voyage, number'],
 ]
 // The tables whose rows the Engine never changes or removes.
 const LASTING = ['page_version', 'crew_message', 'voyage_entries']

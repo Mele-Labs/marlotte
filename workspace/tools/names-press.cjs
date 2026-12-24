@@ -39,7 +39,11 @@ const dirs = []
       rail: async on => { if (width < 1024 && on !== await page.evaluate(() => document.querySelector('main-host').hasAttribute('data-rail-open'))) await page.locator('[data-rail-toggle]').click() },
       away: async () => { await page.mouse.move(width - 3, 40); await page.waitForTimeout(60) },
       tip: async () => await tip.isVisible() ? tip.innerText() : '',
-      point: async at => { await s.away(); await at.hover(); await page.waitForTimeout(650); return s.tip() },
+      point: async at => { await s.away(); await at.hover(); await page.waitForTimeout(350); return s.tip() },
+      // Lines of text beside or under the tip that it covers in part, from top to bottom.
+      cut: () => page.evaluate(() => { const t = document.querySelector('[data-name-tip]'), b = t.getBoundingClientRect(), out = [], w = document.createTreeWalker(document.querySelector('nav'), NodeFilter.SHOW_TEXT)
+        for (let n; (n = w.nextNode());) if (n.data.trim() && n.parentElement.checkVisibility()) { const r = document.createRange(); r.selectNodeContents(n); for (const l of r.getClientRects()) if (l.left < b.right && l.right > b.left && l.top < b.bottom - 1 && l.bottom > b.top + 1 && (l.top < b.top - 3 || l.bottom > b.bottom + 3)) out.push(n.data.trim()) }
+        return out }),
       shoot: name => shots && page.screenshot({ path: path.join(shots, name + '.png') }) }
     return s
   }
@@ -47,17 +51,20 @@ const dirs = []
     for (const theme of ['midnight', 'fieldnotes']) {
       const s = await visit({ theme }), { page } = s, at = theme + ': '
       const row = name => page.locator('nav [role=treeitem]', { hasText: name }).last()
-      check(at + 'the open Voyage’s cut-off name shows whole when pointed at', await s.point(row('Build something')) === long, await s.tip())
+      const status = await row('Build something').evaluate(x => x.querySelector('small')?.innerText ?? '')
+      check(at + 'the open Voyage’s cut-off name shows whole when pointed at', await s.point(row('Build something')) === long + (status ? '\n' + status : ''), [await s.tip(), status])
+      check(at + 'and cuts through no line under it', !(await s.cut()).length, await s.cut())
       const fits = await page.evaluate(() => { const b = document.querySelector('[data-name-tip]').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.height > 10 })
       check(at + 'inside the window', fits); await s.shoot('voyage-' + theme)
       await s.away(); check(at + 'and goes when the pointer does', await s.tip() === '')
       check(at + 'a Page’s does too', await s.point(row('How we decide')) === page2, await s.tip())
+      check(at + 'nor through the rows below a name of several lines', !(await s.cut()).length, await s.cut())
       check(at + 'one that fits shows nothing', await s.point(row('Reading list')) === '', await s.tip())
       await row('First mate').hover(); await page.waitForTimeout(100); check(at + 'nor does moving on to it from one that is cut', await s.tip() === '')
       // Keyboard.
       await s.away(); await page.locator('nav [data-place=home]').focus()
       for (let i = 0; i < 12 && !(await page.evaluate(() => document.activeElement.textContent)).includes('Build something'); i++) await page.keyboard.press('ArrowDown')
-      check(at + 'the arrow keys show it at once', await s.tip() === long, await s.tip())
+      check(at + 'the arrow keys show it at once', (await s.tip()).split('\n')[0] === long, await s.tip())
       await page.keyboard.press('Escape'); check(at + 'and Escape puts it away', await s.tip() === '')
       // A Mission's goal, on Home.
       check(at + 'a goal cut off on Home shows whole', await s.point(page.locator('[data-home-goal]').first()) === goal, await s.tip())

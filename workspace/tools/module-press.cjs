@@ -504,13 +504,13 @@ async function placing(browser,width,theme){
     await shoot('deck-voyage')
     await page.keyboard.press('Escape')
     // Customize opens beside what was clicked, and never on it.
-    if (width>=768) for (const on of ['#journal-plan','nav [data-place=home]']) {
+    if (width>=768) for (const on of ['nav [data-place=home]']) {
       await page.locator(on).first().click({button:'right'})
       await page.getByRole('menuitem',{name:'Customize'}).click()
-      const box=page.locator('dialog[data-customize]'), a=await box.boundingBox(), b=await page.locator(on.startsWith('nav') ? 'nav [role=tree]' : '[data-plan-column]').boundingBox()
+      const box=page.locator('dialog[data-customize]'), a=await box.boundingBox(), b=await page.locator('nav [role=tree]').boundingBox()
       const gap=Math.max(a.x-(b.x+b.width),b.x-(a.x+a.width))
       await page.waitForTimeout(300)
-      await shoot('customize-'+(on.startsWith('nav') ? 'sidebar' : 'plan'))
+      await shoot('customize-sidebar')
       assert.ok(gap>=0 && gap<=40,on+' '+gap)
       await page.keyboard.press('Escape')
     }
@@ -569,26 +569,15 @@ async function customize(browser,width,theme){
     await box.waitFor({state:'detached'})
     await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click())
     await page.locator('#journal-plan').waitFor()
-    await on('#journal-plan')
-    await press('Move up').click()
-    const [plan,needs]=await Promise.all(['[data-plan-column]','[data-waiting]'].map(s=>page.locator('main '+s).boundingBox()))
-    assert.ok(plan.y+plan.height<=needs.y)
-    await page.locator('[data-plan-column] button').last().focus()
-    await page.keyboard.press('Tab')
-    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-waiting]')),'Tab follows the new order')
-    // The two columns change places whole, where there are two.
-    if (width>=1200) {
-      const at=async()=>(await Promise.all(['[data-plan-column]','[data-waiting]','[data-place-pages]'].map(s=>page.locator('main '+s).boundingBox()))).map(b=>[Math.round(b.x),Math.round(b.width)]), before=await at()
-      assert.ok(before[0][0]===before[1][0] && before[0][0]+before[0][1]<=before[2][0],String(before))
-      await press('Move right').click()
-      await shoot('voyage-columns')
-      const [plan,needs,own]=await at()
-      assert.ok(plan[0]===needs[0] && own[0]+own[1]<=plan[0] && Math.abs(plan[1]-before[0][1])<2,String([plan,needs,own]))
-      await press('Move left').click()
-      assert.deepEqual(await at(),before)
-    }
+    // A Voyage is arranged by its blocks, so there is nothing to customize on it.
+    await page.locator('#journal-plan').click({button:'right'})
+    await page.locator('dialog[data-module-menu]').waitFor()
+    assert.equal(await page.getByRole('menuitem',{name:'Customize'}).count(),0)
+    await page.keyboard.press('Escape')
     // Leaving the screen closes it.
     await page.evaluate(()=>document.querySelector('nav [data-place=home]').click())
+    await on('[data-home-pages] h2')
+    await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click())
     await box.waitFor({state:'detached'})
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
     assert.deepEqual(await page.evaluate(()=>window.__press.errors),[])

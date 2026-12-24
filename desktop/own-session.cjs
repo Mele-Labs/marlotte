@@ -740,13 +740,13 @@ function open(cfg, o) {
 
   // ---- What the owner does ----
   const KINDS = ['Mission', 'Voyage', 'Page', 'Decision', 'Result']
-  const fits = about => KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500)
+  const fits = about => KINDS.includes(about?.kind) && [about.id, about.name, about.voyage ?? 'none'].every(s => typeof s === 'string' && s && s.length <= 500)
   const block = url => {
     need(drafts.picture(url))
     const [, type, data] = /^data:([^;]+);base64,(.+)$/.exec(url)
     return { type: 'image', source: { type: 'base64', media_type: type, data } }
   }
-  const same = about => about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}
+  const same = about => about ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.voyage ? { voyage: about.voyage } : {}) } } : {}
   // What is in the box as the record has it. A picture is {name, file}, or {name, src} when it couldn't be kept.
   function written(text, pictures, about) {
     need(typeof text === 'string' && text.length <= 1_000_000 && text.isWellFormed() && Array.isArray(pictures) && pictures.length <= 20)
@@ -829,7 +829,7 @@ function open(cfg, o) {
     if (!text.startsWith('/')) r.recall = false
     if (earlier) { event(r, earlier.whole ? 'recalled' : 'recalled-part') }
     // Names are the owner's own data, so they go as quoted text on one line.
-    const has = ({ text, about }) => about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
+    const has = ({ text, about }) => about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}${about.voyage ? `, in the Voyage with id ${JSON.stringify(about.voyage)}` : ''}.]\n\n` : ''
     // Kept, but never given to Claude Code: its program ended first, or another app posted them.
     const missed = text.startsWith('/') ? [] : r.thread.filter(i => i.kind === 'you' && i.unsent)
     const item = push(r, { ...one, queued: true, ...(missed.length ? { missed } : {}) })

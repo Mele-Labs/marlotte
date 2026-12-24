@@ -330,6 +330,31 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         await context.close()
       }
     })
+    // The chart's shape, with nobody's line set, some and everyone's.
+    await part('org chart, by who has a line', async () => {
+      const crewed = [['first-mate', 'First mate'], ['engineer', 'Engineer'], ['architect', 'Architect'], ['designer', 'Designer'], ['inspector', 'Inspector'], ['lookout', 'Lookout']], id = i => 'cr_' + String(i + 1).repeat(26)
+      const mine = ([name, title], i) => role(name, title, i === 1 ? 'working' : 'idle', { own: true, holding: undefined, running: i < 2, assignment: i < 2 ? { harness: 'Claude Code', label: '' } : 'vacant' })
+      for (const theme of ['midnight', 'fieldnotes']) for (const width of [1440, 390]) {
+        const { page, context } = await open(browser, { theme, chart: true, wait: false, width, height: width === 390 ? 1500 : 900, crew: { state: 'ready', roles: crewed.map(mine) } }), sheet = page.locator('[data-org-chart]'), at = `${theme} ${width}: `
+        // How many there are, how many of them the Engine has, and who reports to whom.
+        for (const [name, many, known, lines] of [['two-none', 2, 1, {}], ['four-none', 4, 2, {}], ['six-none', 6, 2, {}], ['four-some', 4, 4, { 1: 0 }], ['six-some', 6, 5, { 1: 0, 2: 0, 3: 2 }], ['four-all', 4, 4, { 1: 0, 2: 0, 3: 0 }], ['six-all', 6, 6, { 1: 0, 2: 0, 3: 2, 4: 1, 5: 1 }]]) {
+          const rail = async sel => { if (width < 1024) await page.locator('[data-rail-toggle]').click(); await page.locator(sel).click() }
+          await rail('nav [data-place=home]')
+          await page.evaluate(([roles, view]) => { window.__crew.chart = { ship: 'marlotte', revision: 1, roles }; window.__crew.set(view) }, [crewed.slice(0, known).map(([n, title], i) => ({ id: id(i), name: n, title, ...(i in lines && { reports_to: id(lines[i]) }) })), { state: 'ready', roles: crewed.slice(0, many).map(mine) }])
+          await rail('nav [data-crew-chart]'); await sheet.locator('[data-chart-role]').nth(many - 1).waitFor(); await page.waitForTimeout(100)
+          const seen = await sheet.evaluate(el => { const box = x => { const r = x.getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round) }, of = q => [...el.querySelectorAll(q)].map(box)
+            return { mate: box(el.querySelector('[data-chart-role=first-mate]')), loose: of('[data-loose] > li > [data-chart-role]'), first: of('[data-chart-role]')[0], drawn: el.querySelectorAll('[data-reports-to]').length, nested: el.querySelectorAll('li li').length, heading: el.querySelector('h2')?.textContent, ruled: [...el.querySelectorAll('[data-loose] > li')].some(x => getComputedStyle(x, '::before').content !== 'none'), across: el.clientWidth, wide: el.scrollWidth <= el.clientWidth } })
+          const set = Object.keys(lines).length
+          check(at + name + ': First mate is on top', seen.mate.join() === seen.first.join(), seen)
+          if (width > 1000) check(at + name + ': at half width', Math.abs(seen.mate[2] * 2 + 16 - seen.across) <= 2, seen)
+          check(at + name + ': only the lines the Engine has are drawn', seen.drawn === set && seen.nested === set && !seen.ruled, seen)
+          check(at + name + ': the rest are under “No reporting line yet”', seen.loose.length === many - 1 - set && (seen.heading === 'No reporting line yet') === !!seen.loose.length, seen)
+          check(at + name + ': none of them wider than First mate' + (width > 1000 ? ', and side by side' : ''), seen.loose.every(x => x[2] <= seen.mate[2] + 1) && new Set(seen.loose.map(x => x[2])).size < 2 && (width < 1000 || seen.loose.length < 2 || seen.loose[0][1] === seen.loose[1][1]) && seen.wide, seen)
+          await shoot(page, `org-${name}-${theme}-${width}`)
+        }
+        check(at + 'the page has the button’s name', await sheet.locator('h1').innerText() === 'Org chart'); await context.close()
+      }
+    })
     // One picture per state, as the references are cut.
     if (shots) for (const theme of ['midnight', 'fieldnotes']) for (const [name, a] of Object.entries(states)) {
       if (theme === 'fieldnotes' && !['ask', 'lost', 'given', 'released', 'checking', 'claim', 'interrupted', 'reopened', 'returned'].includes(name)) continue
