@@ -122,6 +122,8 @@ async function unapproved(v, step) {
 }
 async function plan(v, steps, { page, reasons } = {}) {
   const old = v.plan, was = hold.carry(old?.refs, steps, reasons), before = new Map(old?.body.steps.map(s => [s.id, s])), ok = approval.approves(v.all ?? [], pressed)
+  const no = hold.refuses(v, steps, reasons)
+  if (no) throw new Said(no)
   const early = steps.find(s => approval.starts(before.get(s.id), s) && !ok(s))
   if (early) throw await unapproved(v, early)
   const refs = page ? [...was.filter(r => !planPage({ refs: [r] })), { kind: 'url', id: 'marlotte:page/' + page }] : was
@@ -303,7 +305,7 @@ const tools = [
       return { ...await plan(v, now, { page }), page: page ?? planPage(v.plan), ...(stopped.length ? { stopped, stop: 'These had started. Their words changed, so they wait for the owner again. Stop any work on them.' } : {}) }
     } },
   { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }), why: S('For held: why it waits and what would let it go on, in a sentence the owner reads on the step.') }, ['voyage', 'step', 'state']),
-    description: 'Mark where one step stands. It starts only once the owner pressed Approve on it as it is worded. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on.',
+    description: 'Mark where one step stands. It starts only once the owner pressed Approve on it as it is worded. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on. Only First mate puts a step on hold or lets it go on. Anyone else marks only their own steps.',
     async call({ voyage, step, state, why }) {
       const v = await read(voyage), steps = v.plan?.body.steps ?? []
       const now = steps.find(s => s.id === step)
