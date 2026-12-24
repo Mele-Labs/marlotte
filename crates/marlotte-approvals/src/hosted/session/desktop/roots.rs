@@ -198,6 +198,7 @@ mod tests {
     fn only_original_recovery_directories_reopen() {
         let tmp = tempfile::Builder::new()
             .prefix("d21-crew-")
+            .permissions(fs::Permissions::from_mode(0o700))
             .tempdir_in(install::TEMP)
             .unwrap();
         let base = tmp.path().canonicalize().unwrap();

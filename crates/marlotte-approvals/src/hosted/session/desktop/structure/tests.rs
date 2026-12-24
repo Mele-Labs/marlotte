@@ -27,6 +27,7 @@ impl Base {
         let base = Self(
             tempfile::Builder::new()
                 .prefix("d21-crew-")
+                .permissions(fs::Permissions::from_mode(0o700))
                 .tempdir_in("/private/tmp")
                 .unwrap(),
         );
@@ -49,7 +50,13 @@ impl Base {
     /// Enrolled once, as setup does it, then opened as the app does.
     pub fn host(&self, client: EngineClient) -> DesktopHost {
         let at = |name: &str| self.0.path().join(name);
+        // Setup comes before an Engine's first start, so what a test already listens on is not there yet.
+        let (socket, away) = (at("fixture/fleet.sock"), at("away"));
+        let listening = fs::rename(&socket, &away).is_ok();
         let app = Approvals::install_desktop(client, SHIP.into(), &at("project")).unwrap();
+        if listening {
+            fs::rename(&away, &socket).unwrap();
+        }
         DesktopHost::open_enrolled(
             app,
             &at("fixture.crew-hosts/fixture"),
