@@ -43,6 +43,8 @@ export type Host = {
   part(name: string): Element | undefined
   // The same as it came, before anything was done in it, for a second view.
   again(name: string): Element | undefined
+  // The plan, while it waits for him to approve it and no block has it.
+  approve(): Element | undefined
   pages?: {
     rows(): ListRow[]
     read(page: string): Promise<PageFound>

@@ -25,7 +25,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, what: string, html 
 }
 type Item = { el: HTMLElement; body: HTMLElement; inner: HTMLElement; handle: HTMLButtonElement; given: string; shows: ReturnType<Kind['show']> }
 
-export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again'> & { dress(): void }, port?: LayoutsPort) {
+export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again' | 'approve'> & { dress(): void }, port?: LayoutsPort) {
   const grid = make('div', 'board'), line = make('div', 'boardLine'), said = make('p', 'boardSaid'), note = make('p', 'boardNote'), tools = make('div', 'boardTools')
   const plus = make('button', 'boardAdd', icon('plus') + '<span>Add a block</span>')
   grid.dataset.columns = ''
@@ -44,7 +44,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   let slug = '', parts: Element[] = [], came = '', pristine: Element[] | undefined, drawing = false, held: Drag | undefined, pulling: (() => void) | undefined, run = { id: '', at: 0 }, last = ''
   const named = (all: Element[], name: string) => all.find(el => el.hasAttribute('data-' + name))
   const sections = (html: string) => { const t = document.createElement('template'); t.innerHTML = html; return [...t.content.querySelector('[data-columns]')!.children] }
-  const host: Host = { ...lent, part: name => named(parts, name), again: name => named(pristine ??= sections(came), name) }
+  const host: Host = { ...lent, part: name => named(parts, name), again: name => named(pristine ??= sections(came), name),
+    approve: () => all(core.now()).some(b => b.kind === 'plan') ? undefined : parts.find(el => el.matches('[data-plan-column]') && el.querySelector('[data-approve]')) }
   const say = (words: string) => { said.textContent = words }
   // What a newer version arranged is shown as the default, and isn't arranged from here.
   const newer = () => core.newer() ? 'A newer version of Marlotte arranged this page. Update Marlotte to see it that way, or to change it.'
@@ -203,6 +204,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       if (!shown[r]) return rowEl.remove()
       ;[...rowEl.children].slice(shown[r].length).forEach(el => el.remove())
     })
+    // One added or taken away can change what the others have.
+    if (!drawing) for (const it of items.values()) if (!fresh.includes(it)) it.shows.draw()
     for (const it of fresh) it.shows.draw()
     if (fresh.length && !drawing) lent.dress()
     mark()
