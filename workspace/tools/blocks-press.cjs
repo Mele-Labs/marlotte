@@ -157,6 +157,13 @@ const parts = {
     await s.grip('needs-you').last().focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('one of two Needs you can go', await s.block('needs-you').count() === 1)
     await s.grip('needs-you').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('and the last always stays', await s.block('needs-you').count() === 1 && (await s.said()).includes('always stays'), await s.said())
     await s.block('plan').last().locator('button[data-open-step=s5]').click(); await s.page.waitForTimeout(500); check('a step opens from the second Plan', (await s.page.locator('#step-title').innerText()).includes('Step number 5')); await s.close()
+    // One message box to the crew, and the second says where, only while there is one.
+    const role = { ...crewRole('engineer', 'Engineer'), status: 'idle', running: true, holding: true, conversation: 3, assignment: { title: 'Keep the tiles' }, thread: [] }
+    for (const there of [true, false]) {
+      const u = await visit({ height: 1600, own: false, journal: { ...journal, workKey: 'k'.repeat(64) }, crew: { state: 'ready', roles: there ? [{ ...role, name: 'first-mate', title: 'First mate' }] : [] }, engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12), B('c', 'crew', 0, 1, 12), B('d', 'crew', 0, 2, 12)]) }]) })
+      const boxes = await u.page.locator('[data-board] [data-voyage-contact] textarea').count(), note = await u.block('crew').last().locator('[data-contact-elsewhere]').isVisible()
+      check(there ? 'two Crews have one message box, and the second says where it is' : 'and says nothing when there is none', boxes === (there ? 1 : 0) && note === there, [boxes, note]); await u.close()
+    }
     // Without First mate to ask, a question is written where it was opened.
     const t = await visit({ height: 1600, own: false, crew: { state: 'none', roles: [] }, engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12), B('m', 'needs-you', 0, 1, 12)]) }]) }), [m1, m2] = [t.block('needs-you').first(), t.block('needs-you').last()], field = b => b.locator('textarea[data-talk-field]')
     await m2.locator('[data-talk=discuss]').click(); await t.rest(); check('Discuss in the second opens there, and in the first', await field(m2).evaluate(el => el === document.activeElement) && await field(m1).count() === 1)
@@ -266,14 +273,14 @@ const parts = {
   },
   // Replies held back and let go in another order than they were asked for.
   async 'answers that come late'({ visit, check }) {
-    const go = async (s, name) => { await s.page.locator('nav button, nav a', { hasText: name }).first().click(); await s.page.waitForTimeout(500) }, focus = s => s.page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    const go = async (s, name) => { await s.page.locator('nav button, nav a', { hasText: name }).first().click(); await s.page.locator('#journal-title', { hasText: name }).waitFor(); await s.page.waitForTimeout(500) }, focus = s => s.page.evaluate(() => window.dispatchEvent(new Event('focus')))
     // `wait` holds every answer of that kind; each `let go` gives one, as the Engine had it when it was asked.
     const slow = engine => { const real = engine.host, held = []; const e = { ...engine, wait: '', held, sets: engine.sets, saved: engine.saved }; e.host = async (what, x) => { const said = structuredClone(await real(what, x)); if (e.wait === what) await new Promise(ok => held.push(ok)); return said }; return e }
     {
       const e = slow(keeping()), s = await visit({ engine: e }), usual = await s.order()
       await s.grip('plan').focus(); await s.page.keyboard.press('Delete'); await s.rest(); const his = await s.order(); e.wait = 'set'
       await s.add('Make this the Ship’s default'); await go(s, 'Tide alerts'); const before = await s.order(); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(500)
-      check('a Ship’s default that is saved after he moved on saves nothing for the next Voyage', before === usual && !e.saved.some(x => x.voyage === 'tides') && e.sets.every(x => x.voyage !== 'tides'), e.sets)
+      check('a Ship’s default that is saved after he moved on saves nothing for the next Voyage', before === usual && !e.saved.some(x => x.voyage === 'tides') && e.sets.every(x => x.voyage !== 'tides'), [before, e.sets.map(x => x.voyage), e.saved.map(x => x.voyage)])
       check('which shows the new default', await s.order() === his, await s.order())
       e.wait = 'set'; await s.grip('needs-you').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await go(s, 'Harbor charts'); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(300)
       check('a change saved after he moved on is its own Voyage’s', e.sets.at(-1).voyage === 'tides' && await s.order() === his, e.sets.at(-1)); await s.close()

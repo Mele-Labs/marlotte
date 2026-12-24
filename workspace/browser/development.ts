@@ -189,6 +189,7 @@ function sessionActivity(root: HTMLElement, view?: CrewView) {
   // Home's scoped chat and a Voyage's share this selector; only the one in view is drawn.
   const contacts = [...root.querySelectorAll<HTMLElement>('[data-voyage-contact]')].find(el => !el.closest('[hidden]'))
   if (contacts && view) crew?.voyage(contacts, view)
+  for (const note of root.querySelectorAll<HTMLElement>('[data-contact-elsewhere]')) note.hidden = !contacts?.querySelector('textarea')
   const outputs = root.querySelectorAll<HTMLElement>('[data-session-readout]')
   if (!outputs.length) return
   const names = new Set(Array.from(root.querySelectorAll<HTMLElement>('[data-running-role]'), row => row.dataset.runningRole))

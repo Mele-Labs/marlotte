@@ -6,6 +6,13 @@ export const crew: Kind = {
   width: 3, height: { least: 120, first: 0 }, once: true, copies: true,
   empty: 'Nothing from the crew yet.',
   // There is one message box to the crew in the window, with his half-written words in it. A second view says where.
-  show: part('side', copy => copy.querySelector('[data-voyage-contact]')?.replaceWith(
-    Object.assign(document.createElement('p'), { className: 'journey-note', textContent: 'Messages to the crew are in the other Crew block.' }))),
+  // It shows only while there is one (`sessionActivity` in browser/development.ts).
+  show: part('side', copy => {
+    const note = document.createElement('p')
+    note.className = 'journey-note'
+    note.dataset.contactElsewhere = ''
+    note.hidden = true
+    note.textContent = 'Messages to the crew are in the other Crew block.'
+    copy.querySelector('[data-voyage-contact]')?.replaceWith(note)
+  }),
 }
