@@ -513,15 +513,14 @@ if (require.main === module) (async () => {
       }
       // The step is assigned again while the first assignment's handback, checked, still waits.
       const again = { ...going.assignment, entry: 've_10', step: 'd2', holder: { role: 'second-role', provider: 'claude' } }
-      await page.locator('[data-voyage-views] [data-view=overview]').click()
       await change(page, { ...journal, revision: 6, steps: [{ ...journal.steps[0], assignment: again }],
-        earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: { ...step.assignment, checks: [pass] } }] })
-      const listed = page.locator('[data-needs] [data-open-handback=ve_3]')
-      check('an earlier handback is listed as one', (await page.locator('[data-needs]').innerText()).includes('Review earlier work for step 1'))
-      await listed.click()
-      await until(page, 'evidence-ve_3')
-      const older = await page.locator('[data-prior]').innerText(), whole = await page.locator('[data-view=step][data-journal]').innerText()
-      check('it opens focused, with its own holder and check', older.includes('Verified by Reviewer') && !older.includes('Second role'))
+        earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: { ...step.assignment, checks: [pass], replaced: { at: step.assignment.at } } }] })
+      const past = page.locator('#evidence-ve_3')
+      check('an earlier handback waits on nobody', await page.locator('[data-open-handback=ve_3]').count() === 0)
+      await past.locator('summary').click()
+      await past.getByText('Verified by').click()
+      const older = await past.innerText(), whole = await page.locator('[data-view=step][data-journal]').innerText()
+      check('it opens on its own check', older.includes('Verified by Reviewer') && !older.includes('Second role'))
       check('the newer assignment leads the step, unverified', whole.includes('Second role') && !whole.replace(older, '').includes('Verified by'), whole)
       for (const width of [1280, 390]) for (const theme of ['midnight', 'fieldnotes']) {
         await page.setViewportSize({ width, height: 900 })
@@ -529,9 +528,7 @@ if (require.main === module) (async () => {
         await shoot(page, `step-prior-${width}-${theme}`)
       }
       await page.setViewportSize({ width: 1280, height: 900 })
-      await page.locator('[data-prior] [data-sitting-action=accept]').click()
-      const sent = (await pressed(page)).sent
-      check('accepting it names the earlier assignment', sent.length === 1 && JSON.stringify(sent).includes('ve_3') && !JSON.stringify(sent).includes('ve_10'), sent)
+      check('it says what came after it, with nothing to press', whole.includes('The step was given out again after this') && await page.locator('[data-view=step] :is([data-sitting-action], [data-return-open])').count() === 0, whole)
       await context.close()
     })
     for (const width of [360, 1440]) part('Local review ' + width, async () => {
@@ -2564,13 +2561,13 @@ if (require.main === module) (async () => {
       await change(page, showing(mixed, 'alpha-one', { revision: 2, steps: [{ ...step, assignment: failed }] }))
       await back()
       check(`a newly failed check returns a dismissed handback ${at}`, (await row.innerText()).includes('Changed since you dismissed it.'), await row.innerText())
-      // Dismiss, then the step is assigned again: the earlier handback returns as changed.
+      // Dismiss, then the step is assigned again: the earlier handback is history, so it leaves the list.
       await dismiss(page, H); await until(page, `talk-reopen-${H}`)
       const again = { ...going.assignment, entry: 've_10', step: 'd2', holder: { role: 'second-role', provider: 'claude' } }
       await change(page, showing(mixed, 'alpha-one', { revision: 3, steps: [{ ...step, assignment: again }],
-        earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: failed }] }))
-      await back()
-      check(`a reassignment returns a dismissed handback ${at}`, (await row.innerText()).includes('Changed since you dismissed it.'), await row.innerText())
+        earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: { ...failed, replaced: {} } }] }))
+      await row.waitFor({ state: 'detached' })
+      check(`a reassignment takes a dismissed handback off the list ${at}`, await page.locator('[data-open-handback=ve_3]').count() === 0)
       check(`handback cases send nothing and raise no errors ${at}`, !(await pressed(page)).sent.length && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, await pressed(page))
       await context.close()
     })

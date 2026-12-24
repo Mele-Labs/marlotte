@@ -221,9 +221,48 @@ real('one sent back is not accepted, and what is recorded as the owner without a
   const { v, step, page } = await lookAt(w)
   assert.equal(said(v), false)
   // Only the earlier result, which they did accept, is said to be theirs.
-  assert.match(step, /^Count A number This was accepted, .*There are 6\..*earlier result .*Accepted by you.*There are 3\./)
+  assert.match(step, /^Count A number This was accepted, .*First result There are 3\..*You accepted it · .*Next result There are 5\..*It was sent back · .*new result .*There are 6\./)
   assert.doesNotMatch(page, /Accepted by you/)
   assert.ok(again)
+})
+real('once a step is given out again, its older results are history: read, and neither accepted nor sent back', async () => {
+  const w = await accepted(), give = () => w.record('assignment', { step: 't', holder: { role: 'engineer' } }), hand = (assignment, outcome) => w.record('handback', { assignment, outcome })
+  w.plan({}, [{ id: 't', title: 'Tell them', outcome: 'A letter', status: 'done' }])
+  const old = give(), drafts = hand(old, 'It counts drafts too.')
+  await w.see()
+  const now = give()
+  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: words(screens.journalHTML(v)) + words(screens.homeHTML(v)) + words(screens.reviewHTML(v)) } }
+  const forms = html => [...html.matchAll(/data-sitting="([^"]+)" data-sitting-action="accept"/g)].map(m => m[1])
+  // Nothing new yet: the old one is there to read, with what came after it, and nothing waits for them.
+  let at = await look()
+  assert.deepEqual(forms(at.html), [])
+  assert.doesNotMatch(at.html, /data-return-open/)
+  assert.match(at.step, /First result It counts drafts too\..*The step was given out again after this, .*The next result will show here\./)
+  assert.doesNotMatch(at.rest, /Review (earlier work for )?step 2/)
+  assert.equal(screens.pendingHandback(at.v), false)
+  // A page drawn before it was given out again can still send the press. It takes nothing.
+  for (const [action, words] of [['accept', { judgment: 'Accepted.' }], ['return', { reason: 'No' }]]) assert.equal(await w.press(action, { ...words, target: old, handback: drafts }), 'changed')
+  assert.equal(w.entries().filter(x => ['acceptance', 'return'].includes(x.kind)).length, 1)
+  // The next one is the only one to judge, over a send-back and a restart.
+  const first = hand(now, 'It leaves them out.')
+  await w.see()
+  assert.equal(await w.press('return', { reason: 'Leave drafts out', target: now, handback: first }), true)
+  at = await look()
+  assert.deepEqual(forms(at.html), []); assert.match(at.step, /Sent back\. The next result will show here\./)
+  const next = hand(now, 'No drafts at all.')
+  for (let i = 0; i < 2; i++) {
+    at = await look()
+    assert.deepEqual(forms(at.html), [now])
+    assert.equal(at.html.match(/class="primary"/g).length, 2, 'Accept, and Send back inside its closed box')
+    // One list in order, each once, and one first.
+    assert.deepEqual([...at.html.matchAll(/<span>(First|Next) result<\/span><span data-gist>([^<]+)</g)].map(m => m.slice(1)), [['First', 'It counts drafts too.'], ['Next', 'It leaves them out.']])
+    assert.match(at.rest, /Review step 2, Tell them/); assert.doesNotMatch(at.rest, /earlier work/)
+    await w.start()
+  }
+  // The old one never judged keeps nothing from being accepted.
+  await w.see()
+  assert.equal(await w.press('accept', { judgment: 'Accepted.', target: now, handback: next }), true)
+  assert.equal(said((await look()).v), true)
 })
 // Everything a crew member can record that names the owner, in its text or as its writer.
 real('nothing a crew member records about the owner is shown as something they did, and it takes no Accept away', async () => {
@@ -265,7 +304,7 @@ real('nothing a crew member records about the owner is shown as something they d
       assert.equal(!!v.steps[1].accepted, false)
       assert.equal(said(v), false)
       assert.doesNotMatch(words(html), /Changed after/)
-      if (theirs && i === 1) assert.match(words(html), RegExp((by === ENGINEER ? 'Engineer' : 'First mate') + ' says you accepted this\\. It’s finished and waiting for you\\.'))
+      if (theirs && i === 1) assert.match(words(html), RegExp((by === ENGINEER ? 'Engineer' : 'First mate') + ' says you accepted this, but you haven’t here\\. Accept it if you agree\\. Nobody else has checked it yet\\.'))
     }
     // Their own press still counts, over all of it.
     assert.equal(await w.press('accept', { judgment: 'Accepted.', target: work, handback: back }), true)

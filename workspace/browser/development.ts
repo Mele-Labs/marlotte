@@ -2222,7 +2222,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     both(text)
   }
   if (port.operator) {
-    const focusHandback = (entry: string) => pane.querySelector<HTMLElement>(`#evidence-${CSS.escape(entry)}`)?.focus()
+    // An earlier result is in a fold, which opens on it.
+    const focusHandback = (entry: string) => {
+      const at = pane.querySelector<HTMLElement>(`#evidence-${CSS.escape(entry)}`)
+      if (at instanceof HTMLDetailsElement) at.open = true
+      ;(at?.querySelector<HTMLElement>('summary') ?? at)?.focus()
+    }
     // Home's briefing opens the same places the Voyage's own pages do.
     duties.onclick = brief.onclick = event => {
       if ((event.target as Element).closest('[data-needs-all]')) {
@@ -2501,7 +2506,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         sendingBack.set(text.id, on)
         clear(text)
         showReturn(form)
-        return (on ? text : form.querySelector<HTMLElement>('[data-return-open]')!).focus()
+        ;(on ? text : form.querySelector<HTMLElement>('[data-return-open]')!).focus()
+        // The whole box, so its buttons aren't left under the foot of a small window.
+        if (on) form.querySelector('[data-send-back]')!.scrollIntoView({ block: 'nearest' })
+        return
       }
       const sit = (event.target as Element).closest<HTMLButtonElement>('button[data-sitting]:enabled:not([aria-disabled=true])')
       if (sit && port.answer) {

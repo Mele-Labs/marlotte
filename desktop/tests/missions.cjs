@@ -169,12 +169,12 @@ test('a Voyage stands the same on its card and in Search', () => {
 
 test('Home says what changed in another Voyage, what First mate never got, and that the records of it are missing', () => {
   const more = { changed: [{ n: 2, title: 'Count <them>' }, { n: 3, title: 'Tell them', outside: true }] }
-  const view = ready([v('a', 'ship'), v('b', 'ship', { started: true, ...more })], 'a', { gone: { at: late, count: 2 },
+  const view = ready([v('a', 'ship'), v('b', 'ship', { started: true, ...more })], 'a', { gone: { at: late, count: 5, of: [{ name: 'Fold <it>?', voyage: 'b' }, { name: 'Draw it', voyage: 'a' }] },
     unsent: [{ voyage: 'b', kind: 'return', name: 'Draw it', how: 'no' }, { voyage: 'a', kind: 'decision', name: 'Fold?', how: 'lost', outside: true }] })
   const html = homeHTML(view), said = words(html)
   assert.match(said, /^Needs you 5 Review step 2, Count &lt;them&gt; Voyage b · Changed after you accepted it Open Review step 3, Tell them Voyage b · Changed after it was accepted Open/)
   assert.match(said, /You sent back “Draw it” Voyage b · Not sent to First mate Open “Fold\?” was answered Voyage a · Marlotte can’t tell if First mate got this Open/)
-  assert.match(said, /2 earlier answers may not have reached First mate This Mac has no record of what First mate was sent before [^<]+ Dismiss/)
+  assert.match(said, /5 earlier answers may not have reached First mate “Fold &lt;it&gt;\?” in b · “Draw it” in a · 3 more This Mac has no record of what First mate was sent before [^<]+ Dismiss/)
   assert.equal(html.match(/data-home-needs.*?<\/section>/s)[0].match(/class="primary"/g).length, 1)
   assert.equal(voyageStands(view, view.voyages[1]).word, 'Needs you')
   // Nothing of it can be acted on from a stale read, and none of it is said with nothing to say.

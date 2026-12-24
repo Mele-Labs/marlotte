@@ -504,7 +504,7 @@ test('an older handback the brief no longer lists can still be accepted', async 
   assert.equal(h2.read().sitting[first.id].state, 'recorded')
 })
 
-test('an earlier handback of a step assigned again is answered as its own, never as the newer work', async () => {
+test('an earlier handback of a step assigned again is history, and a press on it sends nothing', async () => {
   for (const action of ['accept', 'return']) {
     const s = setup(), file = join(s.home, 'fixture.json'), v = 'build-marlotte'
     const [a] = crowded(s)
@@ -519,13 +519,10 @@ test('an earlier handback of a step assigned again is answered as its own, never
     const words = action === 'accept' ? { judgment: 'Meets the brief.' } : { reason: 'Redo it.' }
     // The newer assignment has nothing handed back, so nothing to answer.
     await assert.rejects(async () => h.act({ action, target: b.id, ...words }), /Refused/)
-    await h.act({ action, target: a.id, ...words })
-    // A second press while the first stands sends nothing.
-    await h.act({ action, target: a.id, ...words })
+    await assert.rejects(async () => h.act({ action, target: a.id, ...words }), /Refused/)
     await h.settle()
-    assert.deepEqual(s.records().map(r => r.input.body.assignment), [a.id])
-    assert.equal(h.read().sitting[a.id].state, 'recorded')
-    assert.equal(h.read().sitting[b.id], undefined)
+    assert.deepEqual(s.records(), [])
+    assert.deepEqual(h.read().sitting, {})
     assert.equal(step().assignment.entry, b.id)
     assert.equal(step().assignment.accepted, undefined)
   }
@@ -1106,6 +1103,25 @@ test('an accept held while a newer handback arrives ends stale, not recorded aga
   assert.match(html, /<p data-said>“Meets the brief\.”<\/p>/)
   assert.doesNotMatch(html, /Accepted: /)
   assert.match(html, /data-sitting-action="accept">Accept</, 'The newer handback can be accepted')
+})
+
+test('an accept or send-back held while its step is given out again ends stale, and says why with the owner’s words', async () => {
+  for (const [action, words] of [['accept', { judgment: 'Meets the brief.' }], ['return', { reason: 'Meets the brief.' }]]) {
+    const s = setup(), h = await host(s)
+    s.mode('record-down')
+    await h.act({ action, target: s.assigned.id, ...words })
+    await h.port.sitting.idle()
+    assert.equal(h.read().sitting[s.assigned.id].state, 'held')
+    edit(s, (_, all) => all.push(e('build-marlotte', 'assignment', { step: all.find(x => x.id === s.assigned.id).body.step, holder: { role: 'engineer' } })))
+    s.mode('')
+    await h.settle(); await h.port.refresh()
+    assert.equal(JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8')).recorded.length, 0)
+    assert.equal(h.read().sitting[s.assigned.id].state, 'stale')
+    const html = pages(h.read())
+    assert.match(html, /<strong>Not recorded\.<\/strong> The step was given out again first\.<\/p>/)
+    assert.match(html, /<p data-said>“Meets the brief\.”<\/p>/)
+    assert.doesNotMatch(html, /data-sitting-action="accept"/)
+  }
 })
 
 test('an accept written down before the shown handback was kept is stale, never sent, and the waiting handback is offered again', async () => {

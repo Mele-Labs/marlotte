@@ -277,10 +277,13 @@ function open(binding, { read, changed }) {
     }
     const live = y => !all.some(z => z.supersedes === y.id)
     const back = all.filter(y => y.kind === 'handback' && y.body?.assignment === t && live(y)).at(-1)
+    // Given out again since, so what was reported for it is history.
+    const work = acceptance.open(all, { pressed: isPress, saw })
+    if (x.kind === 'assignment' && work.deciding(x.body.step)?.id !== t) return { waits: false }
     const waiting = x.kind === 'assignment' && back &&
       // The Engine takes no send-back once anything of the assignment was accepted.
       (action.input.kind === 'return' ? !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y))
-        : !acceptance.open(all, { pressed: isPress, saw }).settled(t, action.step)) &&
+        : !work.settled(t, action.step)) &&
       !all.some(y => y.kind === 'return' && y.body?.handback === back.id && live(y))
     return { waits: !!waiting && back.id === action.handback }
   }
@@ -387,9 +390,8 @@ function open(binding, { read, changed }) {
     }
   }
 
-  // The assignment a step's page offers: the one deciding the step, or an earlier one of it.
-  const answerable = (view, target) => [...view?.steps ?? [], ...(view?.earlier ?? []).filter(x => x.step)]
-    .map(x => x.assignment).find(a => a?.entry === target)
+  // The assignment a step's page offers: the one deciding the step.
+  const answerable = (view, target) => view?.steps?.map(x => x.assignment).find(a => a?.entry === target)
   const serial = fn => (busy = busy.then(fn, fn))
 
   return {

@@ -160,10 +160,12 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       const before = await tops()
       check(`Accept and Send back share one row at ${width}`, before.length === 2 && before[0] === before[1], before)
       await page.locator('[data-return-open]').click()
-      const back = page.locator('[data-accept] button[data-sitting-action=return]')
+      const back = page.locator('[data-accept] button[data-sitting-action=return]'), inView = () => page.locator('[data-send-back] button').evaluateAll(bs => bs.every(b => { const r = b.getBoundingClientRect(); return r.top >= 0 && document.elementFromPoint(r.x + r.width / 2, r.bottom - 1)?.closest('button') === b }))
+      const at = await tops('[data-send-back] [data-sitting-actions]'), seen = await inView()
       const box = await back.boundingBox()
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
       const moved = await tops('[data-send-back] [data-sitting-actions]')
+      check(`both buttons are in view and don’t move, before and after an empty press at ${width}`, seen && await inView() && moved[0] === at[0], { at, moved, seen })
       const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.dataset.sittingAction ?? 'none', [box.x + box.width / 2, box.y + box.height / 2])
       check(`the empty-reason line puts no other button under the pointer at ${width}`, ['none', 'return'].includes(under) && moved[0] === moved[1] &&
         await page.evaluate(() => !!document.querySelector('[data-send-back] [data-invalid]')), { under, moved })

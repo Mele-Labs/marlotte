@@ -580,7 +580,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const work = entry('agent:first-mate', 'claim-1', { kind: 'assignment', body: { step: 's1', holder: { role: 'engineer' } } })
   entry('agent:engineer', 'claim-2', { kind: 'handback', body: { assignment: work.id, outcome: 'It counts drafts too.' } })
   entry('agent:engineer', 'claim-3', { kind: 'acceptance', body: { assignment: work.id, accepted_by: 'owner', judgment: 'Fine.' } })
-  await me.says('Engineer says you accepted this.')
+  await me.says('Engineer says you accepted this, but you haven’t here.')
   await both('22d-claimed'); await narrow('22d-claimed')
   await me.until(`document.querySelector('.journey [data-sitting-action=accept]')`, 'Accept kept')
   // Below it stands the earlier work, which he did accept.

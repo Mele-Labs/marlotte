@@ -273,8 +273,7 @@ function fold(voyage, brief, journal, check) {
   // owner says nothing about it. One the brief names whose entry wasn't read is newer still.
   function deciding(step) {
     const unread = brief.assignments.find(a => a.step === step && !byId.has(a.entry))
-    const all = live.filter(x => x.body.step === step)
-    return unread?.entry ?? (all.filter(x => ['same', 'unknown'].includes(basis(x))).at(-1) ?? all.at(-1))?.id
+    return unread?.entry ?? (journal.partial || !planEntry ? live.findLast(x => x.body.step === step) : work.deciding(step))?.id
   }
   // The failed check that outweighs an assignment's newest independent pass: any newer
   // failure, whoever ran it, of this work or of other work for the same step that isn't known
@@ -302,12 +301,17 @@ function fold(voyage, brief, journal, check) {
   })
   // Assignments that decide no step above: the step was retired, changed or assigned again, or
   // the brief left it out. Each keeps its record, and none counts toward a step. `step` is the
-  // plan's step it was for, whose page still offers its handback while that waits on the owner.
-  // A journal read in part may miss its acceptance, so then only the brief says it waits.
+  // plan's step it was for, whose page has its handback as history: nobody accepts or sends that back any more.
+  // `replaced` says when the step was given out again, where that is known.
+  // A journal read in part may miss its acceptance, so then only the brief says it belongs there.
   const shown = new Set(steps.map(s => s.assignment?.entry))
   const earlier = live.filter(x => !shown.has(x.id))
-    .map(x => ({ title: assignedFor(x)?.title ?? x.body.step, retired: basis(x) === 'retired', assignment: assignment(x.id),
-      ...(steps.some(s => s.id === x.body.step) && (!journal.partial || brief.assignments.some(a => a.entry === x.id)) ? { step: x.body.step } : {}) }))
+    .map(x => {
+      const on = steps.some(s => s.id === x.body.step), next = live.find(y => y.body.step === x.body.step && y.seq > x.seq)
+      return { title: assignedFor(x)?.title ?? x.body.step, retired: basis(x) === 'retired',
+        assignment: { ...assignment(x.id), ...(on ? { replaced: next ? { at: next.recorded_at } : {} } : {}) },
+        ...(on && (!journal.partial || brief.assignments.some(a => a.entry === x.id)) ? { step: x.body.step } : {}) }
+    })
     .reverse()
   for (const x of earlier) need(text(x.title, 4096))
   const decisions = brief.decisions.map(d => {

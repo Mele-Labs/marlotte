@@ -200,7 +200,7 @@ const tools = [
       }
       return { missions, voyages_without_a_mission: ship }
     } },
-  { name: 'voyage_read', reads: true, input: O({ voyage: VOYAGE }, ['voyage']), description: 'Read one Voyage: its brief, plan, results, open questions, decisions and handoff. Read it before you work on it or change it. Only accepted: true means the owner accepted a result, as it and its step stand now. Only by: person:owner is the owner’s own answer.' + link('decision/VOYAGE/ID') ,
+  { name: 'voyage_read', reads: true, input: O({ voyage: VOYAGE }, ['voyage']), description: 'Read one Voyage: its brief, plan, results, open questions, decisions and handoff. Read it before you work on it or change it. Only accepted: true means the owner accepted a result, as it and its step stand now. One given_out_again_since is history, and only the newer work of its step counts. Only by: person:owner is the owner’s own answer.' + link('decision/VOYAGE/ID') ,
     async call({ voyage }) {
       const v = await read(voyage), { title, goal, status } = v.about.body
       const { work, by, unchecked } = await judged(v)
@@ -209,7 +209,8 @@ const tools = [
           const back = v.of('handback').findLast(h => h.body.assignment === a.id), returned = back && v.of('return').findLast(r => r.body.handback === back.id)
           const got = work.of(a.id), said = got?.own && got.covers ? undefined : work.claimed(a.id) ?? (got?.covers ? got.record : undefined)
           const reworded = !!got?.own && got.covers && !!v.plan?.body.steps.some(s => s.id === a.body.step && work.reworded(s, a.id))
-          return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: !!got?.own && got.covers && !reworded, ...(said ? { said_to_be_accepted_by: by(said) } : {}),
+          const again = work.deciding(a.body.step)?.id !== a.id
+          return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, given_out_again_since: again || undefined, accepted: !!got?.own && got.covers && !reworded && !again, ...(said ? { said_to_be_accepted_by: by(said) } : {}),
             changed_since_accepted: got?.covers === false || undefined, step_reworded_since_accepted: reworded || undefined, sent_back: returned?.body.reason }
         }),
         open_questions: v.of('decision').filter(d => d.body.status === 'requested').map(d => ({ id: d.id, question: questionOf(d.body), waiting_on: d.body.waiting_on })),
@@ -264,7 +265,7 @@ const tools = [
       const v = await read(voyage)
       if (!v.plan?.body.steps.some(s => s.id === step)) throw new Said(`The plan has no step ${step}. Nothing was recorded.`)
       const judgments = acceptance.open(v.all)
-      const open = v.of('assignment').findLast(a => a.body.step === step && !judgments.of(a.id))
+      const last = judgments.deciding(step), open = last && !judgments.of(last.id) ? last : undefined
       if (open && open.body.holder.role !== v.me) throw new Said(`This step is with ${open.body.holder.role}, who reports it. Nothing was recorded.`)
       const assignment = open?.id ?? await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
       // Where the app can't keep the files, the result is recorded without them and its screen says so.

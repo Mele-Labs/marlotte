@@ -120,8 +120,8 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   // doesn't show it was given.
   function gone() {
     const at = talk?.gone?.(), given = at && talk.delivered()
-    const count = given ? every().flatMap(v => rulingsOf(v.all, pressed)).filter(r => !given[r.key] && Date.parse(r.at) < Date.parse(at)).length : 0
-    return count ? { gone: { at, count } } : {}
+    const of = given ? every().flatMap(v => rulingsOf(v.all, pressed).filter(r => !given[r.key] && Date.parse(r.at) < Date.parse(at)).map(r => ({ name: line(r.name), voyage: v.title }))) : []
+    return of.length ? { gone: { at, count: of.length, of: of.slice(0, 3) } } : {}
   }
   // What waits for the owner's press in every open Voyage.
   const unsent = () => every().flatMap(v =>

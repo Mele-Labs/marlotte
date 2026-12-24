@@ -214,6 +214,9 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual(await result(), [false, undefined, true])
   await title(steps.find(s => s.id === 's1').title)
   assert.deepEqual(await result(), [true, undefined, undefined])
+  // Reported again after it was accepted, the step has newer work, and only that counts.
+  await fm.use('voyage_report', { voyage, step: 's1', result: 'Reminders arrive on the lock screen, an hour before.' })
+  assert.deepEqual((await fm.use('voyage_read', { voyage })).work.map(w => [w.given_out_again_since, w.accepted]), [[true, false], [undefined, false]])
   await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
 
   // Pages: First mate's own, the owner's edit in between, and neither lost.

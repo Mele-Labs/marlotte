@@ -795,6 +795,14 @@ test('what First mate hasn’t been given is said on the overview, with Send onl
   // A crew member's words in its place stand under the owner's own, with both ways on.
   const over = row({ words: 'Bigger <type>', over: { by: 'first-mate', words: 'Moved on' } })
   assert.match(text(over), /You sent back “Say &lt;when&gt;”.*“Bigger &lt;type&gt;”.*First mate has replaced it since: “Moved on”.*It wasn’t sent to First mate\./s)
+  // One button leads: Send, or First mate's own Open while nothing can reach it. No other on the page does.
+  const leads = page => [...page.matchAll(/<button[^>]*class="primary"[^>]*>([^<]*)/g)].map(m => m[1])
+  const bare = { ...v, steps: [], sitting: {}, unsent: [{ voyage: v.voyage.slug, kind: 'return', name: 'x', how: 'not-sent' }] }
+  for (const [why, lead] of [[undefined, 'Send to First mate'], ['declined', 'Open First mate']]) {
+    const page = journalHTML({ ...bare, told: [{ ...told('not-sent'), ...(why ? { why } : {}) }, { ...told('no'), key: 've_c:ve_d' }] })
+    assert.deepEqual(leads(page), [lead])
+    assert.doesNotMatch(text(page), /Nothing needs you/)
+  }
   assert.match(over, /data-quiz-press="ruling-back" data-quiz-on="ve_a:ve_b".*data-quiz-press="ruling" data-quiz-on="ve_a:ve_b"/s)
 })
 // A Voyage whose plan was revised. Assignments name only a step ID, so which outcome a check
@@ -947,21 +955,20 @@ test('a newer failure outweighs an older pass, whoever ran it, until a newer ind
   }
 })
 
-test('the newest assignment decides its step, and an older waiting handback stays answerable as its own', async () => {
+test('the newest assignment decides its step, and an older handback is history, with nothing to answer', async () => {
   const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a), b = assigned()
   // The brief lists open assignments newest first, as the Engine does.
   const v = await revised([p1, a, back, pass, b], [b, a])
   assert.equal(v.steps[0].assignment.entry, b.id)
   assert.match(railWork(v), /0\/1 verified/)
-  const step = stepHTML({ ...v, sitting: {} }, 's'), [now, before] = step.split('data-prior')
+  const step = stepHTML({ ...v, sitting: {} }, 's'), [now, before] = step.split('data-past-result')
   assert.match(text(now), /Reported done/)
-  assert.doesNotMatch(text(now), /Verified by|waiting for you|Search built/)
-  // The older one keeps its own holder, checks and answer, under its own heading.
-  assert.match(text(before), /Builder’s earlier result.*finished and waiting for you\. Verified by Reviewer.*Search built/s)
-  assert.deepEqual([...step.matchAll(/data-accept="([^"]+)"/g)].map(m => m[1]), [a.id])
+  assert.doesNotMatch(text(step.replace(/<details data-fold[\s\S]*?<\/details>/g, '')), /Verified by|waiting for you|Search built/)
+  // The older one keeps its own checks, and says what came after it.
+  assert.match(text(before), /First result.*Verified by Reviewer.*Search built.*The step was given out again after this/s)
+  assert.doesNotMatch(step, /data-accept=|waiting for you/)
   assert.equal(handbackStep(v, a.id)?.id, 's')
-  assert.match(text(journalHTML({ ...v, sitting: {} })), /Review earlier work for step 1, Search/)
-  assert.match(text(homeHTML({ ...v, sitting: {} })), /Review earlier work for step 1, Search/)
+  for (const page of [journalHTML, homeHTML, reviewHTML]) assert.doesNotMatch(text(page({ ...v, sitting: {} })), /Review (earlier work for )?step 1/)
   assert.doesNotMatch(text(journalHTML({ ...v, sitting: {} })), /Verified by/)
 
   // The order the brief lists them in doesn't matter, nor whether it still lists them.
@@ -969,20 +976,22 @@ test('the newest assignment decides its step, and an older waiting handback stay
   // Accepting either one leaves the newest deciding.
   const older = await revised([p1, a, back, pass, b, accepted(a)], [b])
   assert.match(railWork(older), /0\/1 verified/)
-  assert.doesNotMatch(stepHTML({ ...older, sitting: {} }, 's'), /data-prior|data-accept=/)
+  const taken = stepHTML({ ...older, sitting: {} }, 's')
+  assert.doesNotMatch(taken, /data-accept=/); assert.equal(taken.match(/data-past-result/g).length, 1)
   const newer = await revised([p1, a, back, pass, b, handed(b), checked(b), accepted(b)], [a])
   assert.equal(newer.steps[0].assignment.entry, b.id)
   assert.match(railWork(newer), /1\/1 verified/)
-  assert.match(stepHTML({ ...newer, sitting: {} }, 's'), new RegExp(`data-accept="${a.id}"`))
-  // One that was sent back, or has no handback, has nothing to answer.
-  assert.doesNotMatch(stepHTML(await revised([p1, a, back, e('return', { assignment: a.id, handback: back.id, reason: 'Redo.' }), b], [b, a]), 's'), /data-prior/)
-  assert.doesNotMatch(stepHTML(await revised([p1, a, b], [b, a]), 's'), /data-prior/)
+  assert.doesNotMatch(stepHTML({ ...newer, sitting: {} }, 's'), new RegExp(`data-accept="${a.id}"`))
+  // One that was sent back stands with why. One with no handback has nothing to show.
+  const redo = stepHTML({ ...await revised([p1, a, back, e('return', { assignment: a.id, handback: back.id, reason: 'Redo.' }), b], [b, a]), sitting: {} }, 's')
+  assert.match(text(redo.split('data-past-result')[1]), /sent (it )?back.*Redo\./s); assert.doesNotMatch(redo, /data-accept=|given out again/)
+  assert.doesNotMatch(stepHTML(await revised([p1, a, b], [b, a]), 's'), /data-past-result/)
 
-  // A handback for an outcome that has since changed says so and stays answerable.
+  // A handback for an outcome that has since changed says so.
   const p2 = planned(2, ['s', 'Finds by body']), c = assigned()
-  const changed = stepHTML({ ...await revised([p1, a, back, pass, p2, c], [c, a]), sitting: {} }, 's').split('data-prior')
+  const changed = stepHTML({ ...await revised([p1, a, back, pass, p2, c], [c, a]), sitting: {} }, 's').split('data-past-result')
   assert.match(text(changed[1]), /This step changed after the work was assigned/)
-  assert.match(changed[1], new RegExp(`data-accept="${a.id}"`))
+  assert.doesNotMatch(changed[1], /data-accept=/)
   // A newer assignment the record can't place still comes before an older one it can.
   const gone = planned(2, ['t', 'Else']), lost = assigned(), again = planned(3, ['s', 'Finds by title'])
   assert.equal((await revised([p1, a, back, pass, gone, lost, again], [lost, a])).steps[0].assignment.entry, lost.id)
@@ -996,9 +1005,9 @@ test('a failure of one assignment outweighs a pass of another for the same outco
   const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a), b = assigned(), fail = checked(b, 1)
   const v = await revised([p1, a, back, pass, b, fail], [b, a])
   assert.equal(v.steps[0].assignment.entry, b.id)
-  const [now, before] = stepHTML({ ...v, sitting: {} }, 's').split('data-prior')
-  assert.match(text(now), /Verification failed, Reviewer/)
-  assert.match(text(before), /Another assignment failed verification, Reviewer/)
+  const both = stepHTML({ ...v, sitting: {} }, 's'), past = both.match(/<details data-fold[\s\S]*?<\/details>/)[0]
+  assert.match(text(both.replace(past, '')), /Verification failed, Reviewer/)
+  assert.match(text(past), /Another assignment failed verification, Reviewer/)
   assert.match(railWork(v), /0\/1 verified/)
 
   // Only a pass of the newest assignment verifies the step.
@@ -1006,7 +1015,7 @@ test('a failure of one assignment outweighs a pass of another for the same outco
   assert.match(railWork(await revised([p1, a, back, pass, b, fail, checked(b)], [b, a])), /1\/1 verified/)
   // An earlier assignment's own later failure shows on it, too.
   const own = await revised([p1, a, back, pass, checked(a, 1, { run_by: 'builder', independent: false }), b], [b, a])
-  assert.match(text(stepHTML(own, 's').split('data-prior')[1]), /Verification failed, Builder/)
+  assert.match(text(stepHTML(own, 's').split('data-past-result')[1]), /Verification failed, Builder/)
   // A late failure of older work counts against the newer assignment shown, too.
   const late1 = await revised([p1, a, back, b, checked(b), checked(a, 1)], [b])
   assert.equal(late1.steps[0].assignment.entry, b.id)
