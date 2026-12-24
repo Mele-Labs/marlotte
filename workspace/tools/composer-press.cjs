@@ -47,7 +47,7 @@ const standIn = ({ models }) => {
   }
   p.tell('own')
 }
-;pieces(4, 808, process.env.COMPOSER_ONLY, async takes => {
+;pieces(4, 812, process.env.COMPOSER_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   async function start({ width = 1440, theme = 'fieldnotes', place = 'conversation', own = talk, pages } = {}) {
     const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own, pages })
