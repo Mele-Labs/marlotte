@@ -73,7 +73,7 @@ export type PageChange = { kind: 'move'; place: PagePlace } | { kind: 'archive' 
 export type Arranged = { state: 'arranged' | 'conflict' | 'unknown' | PageTrouble; code?: string; arrangement?: { number: number; place: PagePlace; archived: boolean } }
 // Where it is and the number a change is made from, when the Engine can hold that.
 type Placed = { place?: PagePlace; number?: number; archived?: boolean }
-export type ListedPage = Placed & { page: string; title: string; revision: number; saved_at: string; by?: string }
+export type ListedPage = Placed & { page: string; title: string; revision: number; saved_at: string; by?: string; arranged?: { by: string; at: string; only?: true } }
 export type ListedDraft = { id: string; page: string | null; title: string; at: number; pending: boolean; conflict: boolean; his?: true; place?: PagePlace }
 export type PageTrouble = 'unavailable' | 'unsupported' | 'refused'
 export type PageList = { state: 'ok' | PageTrouble; pages?: ListedPage[]; places?: boolean; drafts: ListedDraft[]; unreadable: number | null }

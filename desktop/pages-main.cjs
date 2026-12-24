@@ -29,6 +29,8 @@ const arrangement = a => !!a && Number.isSafeInteger(a.number) && a.number >= 0 
 const arranging = c => fields(c, ['kind', 'place']) ? c.kind === 'move' && place(c.place) : fields(c, ['kind']) && ['archive', 'unarchive'].includes(c.kind)
 // Who saved a revision, as the Engine names them. An older Engine doesn't say.
 const signed = by => typeof by === 'string' && /^[a-z]+:[\w.@-]{1,200}$/.test(by) ? { by } : {}
+// Who last moved or archived a Page, and whether that is all that was done.
+const arranged = a => a.number > 0 && signed(a.by).by && Number.isFinite(Date.parse(a.at)) ? { arranged: { by: a.by, at: a.at, ...(a.number === 1 && { only: true }) } } : {}
 const unique = list => new Set(list).size === list.length
 
 const version = (v, ship) => fields(v, ['ship', 'page', 'revision', 'title', 'paragraphs']) && v.ship === ship &&
@@ -237,7 +239,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
       // Pages can be moved and archived only on an Engine that says where each one is.
       if (said.places !== true || typeof native.arrangePage !== 'function') places = false
       else if (!more.every(p => arrangement(p.arrangement))) return { state: 'unavailable' }
-      for (const { page, title, revision: at, saved_at, saved_by, arrangement: a } of more) all.push({ page, title, revision: at, saved_at, ...signed(saved_by), ...(places && { place: a.place, number: a.number, archived: a.archived }) })
+      for (const { page, title, revision: at, saved_at, saved_by, arrangement: a } of more) all.push({ page, title, revision: at, saved_at, ...signed(saved_by), ...(places && { place: a.place, number: a.number, archived: a.archived, ...arranged(a) }) })
       if (next == null) return { state: 'ok', pages: all, ...(places && { places }) }
       // A cursor that comes round again would list forever.
       if (!pageId(next) || cursors.has(next)) return { state: 'unavailable' }

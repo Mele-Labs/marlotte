@@ -536,13 +536,32 @@ async function menus(browser,width,theme){
         await page.keyboard.press('Escape'); await settle()
         assert.equal(await searching(),0); assert.equal(await held(),'sidebar button')
       })
-      await part('Below Deck is flat, with the corners of the report panel',async()=>{
+      await part('Below Deck is lifted off the work, and other panels are flat',async()=>{
         await voyage()
-        const look=async(name,sel)=>{ await page.locator('main h1:visible').first().click({button:'right'}); await item(name).click(); await page.locator(sel).waitFor(); await settle(); return page.locator(sel).evaluate(el=>{ const c=getComputedStyle(el); return [c.borderTopLeftRadius,c.borderTopRightRadius,c.borderBottomLeftRadius,c.boxShadow].join() }) }
+        const look=async(name,sel)=>{ await page.locator('main h1:visible').first().click({button:'right'}); await item(name).click(); await page.locator(sel).waitFor(); await settle(); return page.locator(sel).evaluate(el=>{ const c=getComputedStyle(el); return [c.borderTopLeftRadius,c.borderTopRightRadius,c.borderBottomLeftRadius,c.boxShadow==='none' ? 'flat' : 'lifted'].join() }) }
         const deck=await look(/^Below Deck/,'[data-deck]'); await shoot('deck'); await page.keyboard.press('Escape')
-        assert.equal(deck,await look(/^Report an issue/,'dialog[data-panel]')); assert.match(deck,/,none$/)
+        assert.equal(deck,'14px,14px,0px,lifted'); assert.match(await look(/^Report an issue/,'dialog[data-panel]'),/,flat$/)
       })
     }
+    await part('What needs him on Home has the menu it has in its Voyage',async()=>{
+      await page.evaluate(()=>{ const p=window.__press, by={by:'engineer',at:'2026-12-23T10:00:00Z'}; p.change({...p.journal,sitting:{},steps:[{...p.journal.steps[0],status:'running',assignment:{...by,entry:'w1',step:'wake',holder:{role:'engineer'},checks:[],handback:{...by,seq:3,entry:'h1',outcome:'It resumes',claims:[],commits:[],refs:[]}}}]}) })
+      const names=box().locator('[role=menuitem] > span:not([data-face])'), rows=page.locator('[data-home-needs] li:visible')
+      await rows.first().waitFor(); if (await page.locator('[data-needs-all]:visible').count()) await page.locator('[data-needs-all]').click()
+      for (const [words,head] of [['Which tide table?','Which tide table?'],['Review step 1','Work on Resume after restart']]) {
+        const row=rows.filter({hasText:words})
+        await row.locator('p').first().click({button:'right'}); await box().waitFor()
+        assert.deepEqual(await names.allInnerTexts(),['Open','Discuss with First mate','Add a note','Below Deck','Report an issue'],words)
+        assert.ok((await box().innerText()).startsWith(head),words); await shoot('home-'+words.slice(0,6).trim())
+        await item(/^Below Deck/).click(); await page.waitForFunction(h=>document.querySelector('[data-deck] h2')?.textContent===h,head); await settle(); await shoot('home-deck-'+words.slice(0,6).trim())
+        // The ring is around the whole row.
+        const [ring,at]=[await page.locator('[data-deck-tie] rect').boundingBox(),await row.boundingBox()]; assert.ok(Math.abs(ring.width-at.width)<=10,JSON.stringify([ring,at]))
+        await page.keyboard.press('Escape')
+      }
+    })
+    await part('A step’s menu discusses it with its Voyage',async()=>{
+      await voyage(); await page.locator('main [data-open-step=wake]:visible, main article[data-step=wake]:visible').first().click({button:'right'}); await item('Discuss with First mate').click(); await settle()
+      assert.match(await page.locator('[data-own-box] [data-about] >> visible=true').innerText(),/Voyage\s+Deliver messages/)
+    })
     await part('The Voyage’s menu: discussing it, what needs him, then the last three, in one line',async()=>{
       await voyage()
       const title=page.locator('main h1:visible').first(), sub=box().locator('[data-sub-menu]'), now=()=>page.evaluate(()=>document.activeElement.querySelector('span:not([data-face])').textContent)

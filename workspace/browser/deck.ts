@@ -3,16 +3,18 @@ import type { Entry } from '../components/deck'
 import { icon, type Icon } from '../components/module-menu'
 import { face as roleIcon, waitingRows, when, type JournalView } from '../components/journal'
 import { crewGlyph, type CrewView } from '../components/crew-conversation'
+import type { Report } from './reports'
 import type { ListedPage, PagesPort } from '../application/page-editor'
 import { engineLog, pre, sessionLog, trouble, type DeckPort, type Health, type Trouble } from './deck-raw'
 import { boxOf } from './note-mode'
 import { node, press } from './reports'
-import { find, ready, screenOf, thingAt, type Thing } from './things'
+import { find, messagePath, ready, screenOf, thingAt, type Thing } from './things'
 
 export type { DeckPort } from './deck-raw'
 
-// The panel: its widest, its widest over a Page, its tallest, its lowest under or over its thing, and how far it stands from its thing.
-const WIDE = 760, OVER_PAGE = 680, HIGH = 720, LOW = 320, GAP = 30, EDGE = 8, NARROW = 768
+// The panel: its widest, its widest over a Page, its tallest, its lowest under or over its thing, how far it stands from its thing,
+// and the least it is in a narrow window when it has more to say.
+const WIDE = 760, OVER_PAGE = 680, HIGH = 720, LOW = 320, GAP = 30, EDGE = 8, NARROW = 768, LEAST = 260
 // A side of the map shows five. The changes show their latest three.
 const JOINS = 5, CHANGES = 3
 // The newest saved versions of a Page that are read at first, and how many more each time earlier ones are asked for.
@@ -28,7 +30,7 @@ const narrow = () => innerWidth < NARROW
 
 // What the Engine keeps about one thing, in a panel tied to it. A ring marks the thing and a short neck joins
 // the two. It moves to whatever is pressed in it, and closes when he presses elsewhere unless he keeps it.
-export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalView | null; step(): string | undefined; crew(): CrewView | undefined; page?: PagesPort['read']; pages?: PagesPort['latest']; listed?(): readonly ListedPage[] | undefined; ship?(): string; paragraph?(line: string): string | undefined; line?(paragraph: string): string | undefined; message?(role: string, id: string): Message | undefined; go(key: string): Promise<void>; turned?(open: boolean): void; naming?(page: string): Promise<Known['naming']> }) {
+export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalView | null; step(): string | undefined; crew(): CrewView | undefined; page?: PagesPort['read']; pages?: PagesPort['latest']; listed?(): readonly ListedPage[] | undefined; ship?(): string; paragraph?(line: string): string | undefined; line?(paragraph: string): string | undefined; message?(role: string, id: string): Message | undefined; go(key: string): Promise<void>; turned?(open: boolean): void; naming?(page: string): Promise<Known['naming']>; notes?(): readonly Report[] }) {
   let shut: ((focus?: boolean) => void) | undefined, show: ((key: string) => void) | undefined
   // A saved version never changes, so one is read once.
   const versions = new Map<string, Map<number, Saved>>()
@@ -76,6 +78,11 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     for (let n = 0; n < want.length; n += 6) for (const got of await Promise.all(want.slice(n, n + 6).map(r => at.page!(id, r)))) if (got.state === 'ok') kept.set(got.version.revision, { version: got.version, by: got.by, at: got.at })
     return [...kept.values()].sort((a, b) => a.version.revision - b.version.revision)
   }
+  // The notes on a block's Page, or on one message by its own name in the path to it.
+  const notesOn = (key: string) => {
+    const [kind, a, b] = key.split(':'), mine = kind === 'block' ? (n: Report) => n.key === 'page:' + a && !!n.quote : kind === 'message' ? (n: Report) => n.key === 'role:' + a && n.path.startsWith(messagePath(b)) : undefined
+    return mine ? (at.notes?.() ?? []).filter(n => !n.draft && mine(n)) : []
+  }
   const told = new Map<string, Held>()
   // Which writing of a Voyage the app has heard of.
   const markOf = (slug: string) => { const view = at.view(), row = view?.voyages?.find(v => v.slug === slug), on = ready(view)?.voyage; return JSON.stringify([row?.recorded, row?.status, on?.slug === slug && on.recorded]) }
@@ -83,7 +90,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
   function stampOf(key: string) {
     const view = at.view(), [kind, a] = key.split(':'), on = ready(view), row = at.listed?.()?.find(p => p.page === a), r = kind === 'role' ? at.crew()?.roles.find(r => r.name === a) : undefined
     return JSON.stringify([view?.state, on && [on.voyage.slug, on.voyage.recorded, waitingRows(on).length], view?.voyages?.map(v => [v.slug, v.title, v.recorded, v.status]),
-      kind === 'page' || kind === 'block' ? row && [row.revision, row.number, row.archived] : at.listed?.()?.map(p => [p.page, p.title, p.place]), r && [r.title, r.status, r.busy, r.since, r.assignment]])
+      kind === 'page' || kind === 'block' ? row && [row.revision, row.number, row.archived] : at.listed?.()?.map(p => [p.page, p.title, p.place]), r && [r.title, r.status, r.busy, r.since, r.assignment], notesOn(key).map(n => [n.id, n.resolved])])
   }
   // `fresh` asks the Engine again for what it gave before, as when he opens the panel anew.
   async function read(key: string, fresh: boolean, many: number): Promise<Read> {
@@ -114,7 +121,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
             // Asked for again until it is given, and until then it says from when it is.
             had.mark = ''
             const then = when(had.at)
-            note = `${got.state === 'unreachable' ? 'The Engine isn’t answering' : 'The Engine’s records couldn’t be read'}. This is as it was ${then.includes(',') ? 'on' : 'today at'} ${then}.`
+            note = `${got.state === 'unreachable' ? 'The Engine isn’t answering' : 'The Engine’s records couldn’t be read'}. This is from ${then.includes(',') ? '' : 'today at '}${then}.`
           } else if (kind !== 'role') return { state: 'none', why: trouble[got.state], again: true }
           else missed = true
         }
@@ -126,7 +133,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     }
     // Every listed Voyage is looked at for a Page, by the look Search and the Page itself share.
     const naming = kind === 'page' ? await at.naming?.(a).catch(() => undefined) : undefined, onScreen = ready(view)
-    const known: Known = { records, cut, versions: found, pages: pages ?? [], ship: at.ship?.() || undefined, ...(pages ? {} : { unlisted: true as const }), ...(missed ? { missed: true as const } : {}), ...(found.length && found[0].version.revision !== 1 ? { unborn: true as const } : {}), ...(naming ? { naming } : {}), ...(onScreen ? { waiting: { slug: onScreen.voyage.slug, count: waitingRows(onScreen).length } } : {}), ...(kind === 'message' ? { message: at.message?.(a, b) } : {}), voyages: (view?.voyages ?? []).map(v => ({ slug: v.slug, title: v.title, scope: v.scope, missionTitle: v.missionTitle, missionGoal: v.missionGoal })) }
+    const known: Known = { records, cut, versions: found, pages: pages ?? [], ship: at.ship?.() || undefined, ...(pages ? {} : { unlisted: true as const }), ...(missed ? { missed: true as const } : {}), ...(found.length && found[0].version.revision !== 1 ? { unborn: true as const } : {}), ...(naming ? { naming } : {}), ...(onScreen ? { waiting: { slug: onScreen.voyage.slug, count: waitingRows(onScreen).length } } : {}), ...(kind === 'message' ? { message: at.message?.(a, b) } : {}), ...(kind === 'message' || kind === 'block' ? { notes: notesOn(key).map(n => ({ words: n.words, at: n.at, quote: n.quote, ...(n.resolved ? { resolved: true as const } : {}) })) } : {}), voyages: (view?.voyages ?? []).map(v => ({ slug: v.slug, title: v.title, scope: v.scope, missionTitle: v.missionTitle, missionGoal: v.missionGoal })) }
     const about = aboutOf(key, known)
     if (!about) return { state: 'none', why: takenOut(key, found, known.ship) ?? 'Nothing is recorded about this.' }
     if (short) about.short = short
@@ -201,7 +208,8 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       // A crew member's name opens what is known of them.
       const { role } = c, who = node('b')
       who.append(...words([role && key !== 'role:' + role ? { key: 'role:' + role, name: c.who } : c.who]))
-      said.append(who, ' ' + c.what.replace(/^[A-Z](?![A-Z])/, x => x.toLowerCase()))
+      if (c.who) said.append(who, ' ' + c.what.replace(/^[A-Z](?![A-Z])/, x => x.toLowerCase()))
+      else said.append(c.what)
       line.append(said, node('small', when(c.at) + (c.until && when(c.until) !== when(c.at) ? ' to ' + when(c.until) : '') + (c.later ? ' · replaced later' : '')))
       for (const d of c.diff) for (const [mark, text] of [['was', d.was], ['now', d.now]] as const) if (text) {
         const p = node('p')
@@ -354,11 +362,16 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       b.bottom = Math.min(b.bottom, innerHeight)
       return b.bottom - b.top > 6 && b.right - b.left > 6 ? b : undefined
     }
+    // In a narrow window it stands at the foot, under its thing, and no taller than what it says.
+    function low(r = seen()) {
+      box.style.height = 'auto'
+      return Math.max(Math.min(box.offsetHeight, LEAST), Math.min(box.offsetHeight, innerHeight * (r ? .8 : .62), r ? innerHeight - r.bottom - 24 : Infinity)) + 'px'
+    }
     // Beside its thing, else under or over it. As tall as what it says, up to the most there is room for.
     function place() {
       const a = room(), r = seen(), clear = { left: '', top: '', width: '', height: '' }
       Object.assign(box.style, clear)
-      if (narrow()) { if (r) box.style.height = Math.max(innerHeight * .5, Math.min(innerHeight * .8, innerHeight - r.bottom - 24)) + 'px'; return lines() }
+      if (narrow()) { box.style.height = low(r); return lines() }
       const page = /^(page|block):/.test(key) && !!spot(key)?.closest('main'), w = Math.min(page ? OVER_PAGE : WIDE, a.right - a.left)
       Object.assign(box.style, { width: w + 'px', height: 'auto' })
       let h = Math.min(HIGH, box.offsetHeight, a.bottom - a.top), x = a.right - w, y = a.top
@@ -385,7 +398,8 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       if (away && away.hidden === shownIt) {
         away.hidden = !shownIt
         // Its row comes and goes after the panel was measured, so the panel takes that much more or less.
-        if (!narrow() && box.style.height) {
+        if (narrow()) box.style.height = low(r)
+        else if (box.style.height) {
           const top = box.getBoundingClientRect().top
           box.style.height = 'auto'
           box.style.height = Math.min(HIGH, box.offsetHeight, room().bottom - top) + 'px'

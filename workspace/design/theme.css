@@ -1308,7 +1308,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   box-shadow: var(--desk-shadow); overflow-wrap: anywhere; pointer-events: none;
 }
 /* Every panel that floats over the window: flat, a raised fill, a thin edge and the large corner. Set here alone. */
-.development :where([role=menu], dialog[data-module-menu], [data-sub-menu], dialog[data-panel], [data-deck], [data-palette], [data-page-library], [data-format-bar], [data-block-menu], [data-note-pop], [data-note-write], [data-note-bar], [data-page-told]) { background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); box-shadow: none; }
+.development :where([role=menu], dialog[data-module-menu], [data-sub-menu], dialog[data-panel], [data-palette], [data-page-library], [data-format-bar], [data-block-menu], [data-note-pop], [data-note-write], [data-note-bar], [data-page-told]) { background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); box-shadow: none; }
 .development [role=menu] {
   position: fixed;
   top: var(--desk-path);
@@ -4378,9 +4378,10 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development { --customize-width:308px; --customize-name:64px; }
 
 /* Below Deck: a panel tied to one thing. A ring marks the thing, and a short neck joins the two. */
-.development { --deck-pad:20px; --deck-ring:2px; --deck-high:440px; --deck-face:22px; --deck-big:34px; --deck-map:104px; --deck-gap:44px; --deck-title:600 calc(17px * var(--scale,1))/1.35 var(--font-display); --deck-lead:calc(17px * var(--scale,1)); --deck-fade:28px; --deck-foot:28px; --deck-name:104px; --deck-stroke:1.5px; --deck-column:120px; --deck-tag:340px; }
+.development { --deck-pad:20px; --deck-ring:2px; --deck-high:440px; --deck-face:22px; --deck-big:34px; --deck-map:104px; --deck-gap:44px; --deck-title:600 calc(17px * var(--scale,1))/1.35 var(--font-display); --deck-lead:calc(17px * var(--scale,1)); --deck-fade:28px; --deck-foot:28px; --deck-name:104px; --deck-stroke:1.5px; --deck-column:120px; --deck-tag:340px; --deck-corner:14px; --deck-lift:0 24px 70px #0006, 0 4px 14px #0003; }
 .development [data-deck], .development [data-deck] * { box-sizing:border-box; }
-.development [data-deck] { position:fixed; z-index:15; display:flex; flex-direction:column; overflow:hidden; color:var(--ink); -webkit-app-region:no-drag; }
+/* The one panel that is lifted off the work: its edge is the ring's, so the two read as one. */
+.development [data-deck] { background:var(--elevated); border:var(--deck-stroke) solid var(--primary); border-radius:var(--deck-corner); box-shadow:var(--deck-lift); position:fixed; z-index:15; display:flex; flex-direction:column; overflow:hidden; color:var(--ink); -webkit-app-region:no-drag; }
 .development [data-deck-tie] svg { position:fixed; inset:0; z-index:14; width:100%; height:100%; pointer-events:none; fill:none; }
 .development [data-deck-tie] rect { stroke:var(--primary); stroke-width:var(--deck-ring); }
 .development [data-deck-tie] path { fill:var(--primary); fill-opacity:.5; }
@@ -4503,8 +4504,8 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-deck-aim] > span { position:absolute; left:calc(-1 * var(--deck-ring)); bottom:100%; max-width:var(--deck-tag); padding:var(--deck-ring) var(--talk-space-8); border-radius:var(--talk-space-4); background:var(--ink); color:var(--canvas); font-size:var(--desk-min-type); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .development[data-deck-picking] :is(nav,main,main-host > header), .development[data-deck-picking] :is(nav,main,main-host > header) * { cursor:crosshair !important; }
 @media (max-width:47.99em) {
-  .development:has(> [data-deck]) main { padding-bottom:62dvh; }
-  .development [data-deck] { inset:auto 0 0; height:62%; border-width:var(--talk-rule) 0 0; border-radius:var(--r-lg) var(--r-lg) 0 0; }
+  .development:has(> [data-deck]) :is(main,nav) { padding-bottom:62dvh; }
+  .development [data-deck] { inset:auto 0 0; border-width:var(--deck-stroke) 0 0; border-radius:var(--deck-corner) var(--deck-corner) 0 0; }
   .development [data-deck] > header { flex-wrap:wrap; padding:var(--talk-space-10) var(--talk-space-6) var(--talk-space-6) var(--talk-space-12); }
   .development [data-deck-does] { flex:1 0 100%; }
   .development [data-deck-does] > :last-child { margin-left:auto; }

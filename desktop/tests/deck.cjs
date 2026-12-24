@@ -181,9 +181,9 @@ test('a result says how it stands itself, whatever came of a later one', async (
   assert.doesNotMatch(JSON.stringify(about('handback:demo:h1', voyage(all)).changes), /ccepted|npm test two/)
   // Handed back again since.
   const again = [...all, back(3, 10)]
-  assert.deepEqual(['handback:demo:h2', 'handback:demo:h3', 'step:demo:s'].map(k => words(again, k)), ['Accepted', 'Not accepted yet', 'Handed back, not accepted'])
+  assert.deepEqual(['handback:demo:h2', 'handback:demo:h3', 'step:demo:s'].map(k => words(again, k)), ['Accepted', 'Waiting on you', 'Waiting on you'])
   assert.match(about('voyage:demo', voyage([row('v', 0, 'voyage', 'person:owner', { title: 'Demo', status: 'open' }), ...again])).facts[0][1][0], /^0 of 1/)
-  assert.match(JSON.stringify(about('handback:demo:h2', voyage(all.map(e => e.id === 'a' ? { ...e, outside: true } : e))).changes[0]), /Someone, under your name,/)
+  assert.match(JSON.stringify(about('handback:demo:h2', voyage(all.map(e => e.id === 'a' ? { ...e, outside: true } : e))).changes[0]), /"who":"","what":"Accepted “Wall” under your name, not pressed here"/)
 })
 
 test('of a Voyage whose end wasn’t read, nothing is said of how it stands', async () => {
@@ -193,7 +193,7 @@ test('of a Voyage whose end wasn’t read, nothing is said of how it stands', as
   for (const key of ['voyage:demo', 'step:demo:s', 'decision:demo:q', 'handback:demo:h1', 'role:engineer']) {
     const { state, before, after, facts, is } = about(key, known)
     assert.equal(state, undefined, key)
-    assert.doesNotMatch(JSON.stringify([before, after, facts, is]), /Waits for you|no answer yet|ot accepted|ccepted|waits/, key)
+    assert.doesNotMatch(JSON.stringify([before, after, facts, is]), /[Ww]aiting on|Waits for you|no answer yet|ot accepted|ccepted|waits/, key)
   }
   assert.ok(about('decision:demo:q', voyage(all)).state)
 })
@@ -228,4 +228,28 @@ test('only the owner is You, another Ship’s crew keeps its Ship, and a step ha
   const { about } = await import('../../workspace/components/about.ts')
   const from = caller => { const a = about('step:demo:s', voyage([{ ...plan(1, [{ id: 's', status: 'waiting' }]), caller }])); assert.equal(a.name, 'Untitled step'); return a.from[0] }
   assert.deepEqual(['person:owner', 'person:sam', 'agent:first-mate@here', 'agent:first-mate@other'].map(from), ['You', 'sam', { key: 'role:first-mate', name: 'First mate' }, 'first-mate@other'])
+})
+
+test('a Page says who last moved it, and only one thing is said when that is all that was done', async () => {
+  const { about } = await import('../../workspace/components/about.ts')
+  const at = '2026-12-24T09:00:00Z', version = { page: 'pg_1', title: 'Tides', revision: 1, paragraphs: [] }
+  const fact = more => about('page:pg_1', { records: new Map(), voyages: [], versions: [{ version, by: 'person:owner', at }], pages: [{ page: 'pg_1', title: 'Tides', place: { kind: 'ship' }, ...more }] }).facts.at(-1)
+  assert.equal(fact({ arranged: { by: 'person:owner', at, only: true } })[0], 'Moved')
+  assert.equal(fact({ archived: true, arranged: { by: 'person:owner', at, only: true } })[0], 'Archived')
+  const [name, value] = fact({ arranged: { by: 'agent:first-mate', at } })
+  assert.deepEqual([name, value[0]], ['Moved or archived', { key: 'role:first-mate', name: 'First mate' }])
+  assert.equal(fact({})[0], 'Blocks')
+})
+
+test('a note is a block’s own by the words it was left on, and nobody’s when two blocks had them', async () => {
+  const { about } = await import('../../workspace/components/about.ts')
+  const at = '2026-12-24T09:00:00Z', note = quote => ({ words: 'Say which harbor', at, quote })
+  const saved = (revision, ...texts) => ({ by: 'person:owner', at, version: { page: 'pg_1', title: 'Tides', revision, paragraphs: texts.map((text, i) => ({ id: 'abc'[i], text })) } })
+  const parts = (key, notes, ...versions) => about(key, { records: new Map(), voyages: [], pages: [], versions, notes }).parts
+  // Left on words that have changed since.
+  assert.match(parts('block:pg_1:a', [note('High')], saved(1, 'High', 'Low'), saved(2, 'Higher', 'Low'))[0][1], /^Say which harbor\n/)
+  assert.deepEqual(parts('block:pg_1:b', [note('High')], saved(1, 'High', 'Low')), [])
+  assert.deepEqual(parts('block:pg_1:a', [note('High')], saved(1, 'High', 'High')), [])
+  const two = parts('block:pg_1:a', [note('High'), { ...note('High'), resolved: true }], saved(1, 'High'))
+  assert.equal(two[0][0], '2 notes on it'); assert.match(two[0][1], /, resolved$/)
 })

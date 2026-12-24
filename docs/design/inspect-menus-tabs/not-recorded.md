@@ -6,11 +6,9 @@ Below Deck shows only what is recorded. Each line here is something it leaves ou
 
 | Left out | What would have to change |
 |---|---|
-| Who last moved or archived a Page, and when | The Engine returns it with each Page (`Arrangement.by` and `at`). `desktop/pages-main.cjs` has to pass it on |
 | A Page's earlier moves | The Engine keeps each one in `page_arrangement`. An operation has to list them |
 | Who registered a crew role, and when | The Engine keeps it in `crew_role`. `RoleShown` has to return it |
 | Whether the Engine can prove who wrote a Voyage's entry | The Engine knows it. The entry has to say so, as `caller_checked` did in `5df90f1b`, which was taken out again |
-| Notes left on a block or a message | A note is kept as a report with its `part`. The panel has to read the reports and match them to what is open |
 | A long Voyage's newest entries first | `voyage.entries` has to read from the newest back |
 
 ## Not recorded
