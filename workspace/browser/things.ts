@@ -104,7 +104,7 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   if (v && id) return stepOf(v, id)
   const mission = d.railMission || d.mission
   if (mission) return { key: 'mission:' + mission, kind: 'mission', name: v?.voyages?.find(x => x.scope === 'mission:' + mission)?.missionTitle || short(wordsOf(el.querySelector('[data-row]') ?? el)) || mission }
-  const slug = d.slug || d.quizOpen
+  const slug = d.voyageRow === 'way' ? undefined : d.slug || d.quizOpen
   if (slug) return { key: 'voyage:' + slug, kind: 'voyage', name: v?.voyages?.find(x => x.slug === slug)?.title ?? (short(wordsOf(el)) || slug) }
   if (d.pageBlock) {
     const page = el.closest<HTMLElement>('[data-page-editor]'), quote = quoteOf(el)

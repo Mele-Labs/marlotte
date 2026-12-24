@@ -195,7 +195,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   const stood = () => JSON.stringify([elsewhere().map(v => [v.slug, results(others.get(v.slug)?.all), missed(v)]), !!saidAt, gone()])
   // What waits for the owner's press in every open Voyage.
   const unsent = () => every().flatMap(v =>
-    view(v).filter(t => STUCK.includes(t.how)).map(({ kind, name, how, outside }) => ({ voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
+    view(v).filter(t => STUCK.includes(t.how)).map(({ key, kind, name, how, outside }) => ({ key, voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
   return {
     follow,
     // The Sitting's own view, with where each recorded press stands beside it. A press's card is only ever its own:
