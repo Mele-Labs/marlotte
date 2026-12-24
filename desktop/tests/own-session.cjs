@@ -1371,7 +1371,7 @@ test('an address and headers are the owner’s own, and never the project’s', 
       if (own.settings) fs.writeFileSync(settings, own.settings); else fs.rmSync(settings, { force: true })
       const me = await session('address-' + name + later, work)
       await me.act('project')
-      await me.act('open')
+      await me.act('retry')
       const { env } = JSON.parse(fs.readFileSync(hidden(me)[0]))
       assert.deepEqual({ ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL, ANTHROPIC_CUSTOM_HEADERS: env.ANTHROPIC_CUSTOM_HEADERS }, expected, name)
       if (real) {
@@ -1416,7 +1416,7 @@ test('a proxy and the certificates taken are the owner’s own, and never the pr
       if (has.settings) fs.writeFileSync(settings, has.settings); else fs.rmSync(settings, { force: true })
       const me = await session('way-' + name + later, work)
       await me.act('project')
-      await me.act('open')
+      await me.act('retry')
       const { env } = JSON.parse(fs.readFileSync(hidden(me)[0]))
       assert.deepEqual(Object.fromEntries(names.map(name => [name, env[name]])), expected, name)
       if (real) {
@@ -1452,7 +1452,7 @@ test('what the owner’s headers and address hold is only in a file of their own
     assert.deepEqual(more, [])
     assert.match(fs.readFileSync(file, 'utf8'), /HEADER-SECRET/)
     assert.deepEqual([file, path.dirname(file)].map(at => fs.statSync(at).mode & 0o777), [0o600, 0o700])
-    const running = execFileSync('/bin/ps', ['-axww', '-o', 'args='], { encoding: 'utf8' })
+    const running = execFileSync('/bin/ps', ['-axww', '-o', 'args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     assert.ok(running.includes(file)) // its arguments are listed, and name the file only
     assert.doesNotMatch(running, secret)
     assert.doesNotMatch(JSON.stringify([back.page(), back.s.seat('first-mate'), back.crew.messages]), secret)
@@ -1461,13 +1461,13 @@ test('what the owner’s headers and address hold is only in a file of their own
     // Nor is one left when it wasn't given its role.
     const other = await session('secret-declined')
     other.crew.roles.take = async () => ({ refused: 'declined' })
-    await other.act('project'); await other.act('open')
+    await other.act('project'); await other.act('retry')
     assert.equal(other.page().trouble.why, 'declined')
     assert.deepEqual(hidden(other), [])
     // Nothing is started when it can't be written.
     const full = await session('secret-full')
     fs.writeFileSync(path.join(full.dir, 'own-settings'), '')
-    await full.act('project'); await full.act('open')
+    await full.act('project'); await full.act('retry')
     assert.equal(full.page().trouble.why, 'didnt-start')
     fs.rmSync(path.join(full.dir, 'own-settings'))
     for (const at of fs.readdirSync(base, { recursive: true, withFileTypes: true })) {
