@@ -44,8 +44,8 @@ function world(t) {
   write('.gitignore', '/target/\n')
   git('init', '-q', '-b', 'main')
   const first = commit('Open a Page', { 'desktop/app': '1' })
-  const offer = () => {
-    const ran = spawnSync(path.join(repo, 'scripts/offer-build'), ['--data', data, '--identity', 'Nobody', '--work', path.join(dir, 'work')], { env, encoding: 'utf8' })
+  const offer = (more = {}) => {
+    const ran = spawnSync(path.join(repo, 'scripts/offer-build'), ['--data', data, '--identity', 'Nobody', '--work', path.join(dir, 'work')], { env: { ...env, ...more }, encoding: 'utf8' })
     return { ok: ran.status === 0, said: ran.stdout + ran.stderr }
   }
   const offers = () => {
@@ -53,7 +53,7 @@ function world(t) {
     return fs.existsSync(at) ? fs.readdirSync(at).sort() : []
   }
   const manifest = (name) => JSON.parse(fs.readFileSync(path.join(data, 'Updates/offers', name, 'manifest.json'), 'utf8'))
-  return { dir, repo, git, commit, first, offer, offers, manifest }
+  return { dir, repo, data, git, write, commit, first, offer, offers, manifest }
 }
 
 test('the tip of main is offered once, with the checks it passed and what is new in it', (t) => {
@@ -118,6 +118,28 @@ test('a commit that main no longer has is not offered', (t) => {
   assert.ok(!ran.ok)
   assert.match(ran.said, /no longer on main/)
   assert.deepEqual(offers(), [])
+})
+
+// Every file of this repository and its own checks, but for those that run cargo, and one of the limits' tests in place of all.
+// What cargo writes is in target/, which is ignored.
+test('the checks leave nothing behind that a build would be refused for', (t) => {
+  const { repo, git, write, data, offer, offers } = world(t)
+  const copied = spawnSync('/bin/sh', ['-c', 'git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$0"', repo], { cwd: root, encoding: 'utf8' })
+  assert.equal(copied.status, 0, copied.stderr)
+  const listed = spawnSync(path.join(root, 'scripts/build-checks'), ['--list'], { encoding: 'utf8' }).stdout.split('\n').filter((each) => each && !each.includes('cargo '))
+  assert.equal(listed.length, 5)
+  const checks = listed.map((each) => (each.startsWith('python3 -m unittest') ? `${each} -k test_new_file_at_and_over_the_limit` : each))
+  write('scripts/build-checks', `#!/bin/sh\ncat <<'CHECKS'\n${checks.join('\n')}\nCHECKS\n`, 0o755)
+  write('scripts/package-app', PACKAGE, 0o755)
+  git('add', '-A')
+  git('commit', '-qm', 'All of it')
+  const ran = offer({ PYTHONDONTWRITEBYTECODE: undefined })
+  assert.ok(ran.ok, ran.said)
+  assert.equal(offers().length, 1)
+  // Python did write its own there, or this would show nothing.
+  const source = path.join(path.dirname(data), 'work/source')
+  assert.ok(fs.existsSync(path.join(source, 'scripts/limitslib/__pycache__')))
+  assert.equal(spawnSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: source, encoding: 'utf8' }).stdout, '')
 })
 
 test('every check that ci runs is one of the checks', () => {

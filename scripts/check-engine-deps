@@ -53,6 +53,10 @@ APP_WRITES = {
     "desktop/private-files.cjs": (3, "the shared helper itself"),
     "desktop/development-bundle.mjs": (1, "builds the app"),
     "desktop/package.mjs": (2, "builds the app"),
+    "desktop/package-app.mjs": (6, "builds the installed app"),
+    "desktop/keeper.cjs": (12, "copies of the Engine's store, and of the drafts and answers beside it that the Engine doesn't have yet, to put back when the store is lost or damaged. It reads the store, and nothing goes by a copy while the store is whole"),
+    "desktop/bring-work.cjs": (1, "which process holds the trial closed, in the trial's lock. The work it brings goes in through keeper.cjs, as a whole store that the Engine wrote"),
+    "desktop/setup.cjs": (1, "how far the first open got in making this app's folder, before there is an Engine to ask"),
     **{f"desktop/{name}.cjs": (count, "Earlier") for name, count in {
         "agent-custody": 2, "assignment": 1, "attended": 2, "build": 2, "crew-host": 4, "crew-review": 1,
         "crew-supervisor": 2, "dialogue-outbox": 1, "inspection": 2, "opening-store": 3, "operator": 1,
