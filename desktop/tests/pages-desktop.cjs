@@ -445,12 +445,12 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
       await me.until(row, 'listed ' + title)
       await me.evaluate(`(() => { for (const x of document.querySelectorAll('[data-wanted]')) x.removeAttribute('data-wanted'); ${row}.querySelector('[data-page-actions]').setAttribute('data-wanted', '') })()`)
       await me.click('[data-wanted]')
-      const item = `[...document.querySelectorAll('[data-module-menu] button')].find(x => x.textContent === '${name}')`
+      const item = `[...document.querySelectorAll('[data-module-menu] button')].find(x => x.querySelector('span')?.textContent === '${name}')`
       await me.until(item, name); await me.evaluate(`${item}.setAttribute('data-picked', '')`); await me.click('[data-picked]')
     }
     const says = words => me.until(`document.querySelector('[data-page-told]:not([hidden]) p')?.textContent === ${JSON.stringify(words)}`, words)
     const filed = `document.querySelector('nav [data-filed="voyage harbor"]')?.textContent.includes('Night watch')`
-    await me.list(); await pick('Night watch', 'Move to'); await me.until(`document.activeElement?.id === 'move-field'`)
+    await me.list(); await pick('Night watch', 'Move to'); await me.until(`document.activeElement?.matches('[data-sub-menu] input')`)
     await me.type('Harbor'); await wait(150); await me.key('Return'); await says('Moved to Harbor charts')
     await me.until(filed, 'the sidebar lists it under its Voyage')
     await pick('Dawn', 'Archive'); await says('Archived')
@@ -459,7 +459,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     await me.until(filed, 'still there after a restart')
     assert.ok(!(await me.evaluate(`[...document.querySelectorAll('section.pages > [data-page-list] strong')].map(x => x.textContent)`)).includes('Dawn'), 'archived stays off the list')
     await me.click('[data-archived] summary'); await me.click('[data-archived] [data-restore]'); await says('Restored to ' + await me.evaluate(`document.querySelector('header .ship').textContent.trim()`))
-    await pick('Night watch', 'Move to'); await me.until(`document.activeElement?.id === 'move-field'`); await me.key('Return'); await me.until(`!document.querySelector('nav [data-filed]')`, 'back in the Ship')
+    await pick('Night watch', 'Move to'); await me.until(`document.activeElement?.matches('[data-sub-menu] input')`); await me.key('Return'); await me.until(`!document.querySelector('nav [data-filed]')`, 'back in the Ship')
   })
 
   const tap = async label => {
