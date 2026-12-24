@@ -35,8 +35,6 @@ const KNOWN = {
   'merge.cjs fs.renameSync(from, here)': 'other',
   "merge.cjs if (mine) fs.renameSync(lock, await at(dir, 'index'))": 'other',
   "merge.cjs fs.renameSync(lock, await at(dir, 'index'))": 'other',
-  'merge.cjs records.append(file, line); add(line)': 'other',
-  'merge.cjs records.append(file, line) } catch': 'other',
   "merge.cjs records.append(file, '')": 'other',
 }
 
