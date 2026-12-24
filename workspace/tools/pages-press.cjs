@@ -26,9 +26,8 @@ let said = [], failed = 0
 console.log = (...words) => { said.push(words.join(' ')) }
 const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const tell = (about) => new Promise(go => process.send(about, go))
-// Whether this group is to look at a part. One group tells the names, for when no part was wanted.
 async function wanted(name, only, group) {
-  if (only && group === '1') await tell({ named: name })
+  if (only && group === '1') await tell({ named: name }) // One group tells the names, for when no part was wanted.
   return (!only || only.test(name)) && ALONE.includes(name) === (group === 'alone')
 }
 process.on('disconnect', () => process.exit(1))
