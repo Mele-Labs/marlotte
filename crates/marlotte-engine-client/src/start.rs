@@ -7,12 +7,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::lifecycle::lock_is_free;
 use crate::{installed_app, is_standard_home, ClientError, EngineClient, HOME_ENV, REFUSED_FILE, SOCKET_PATH_MAX};
 
 /// The service's program name.
 pub const ENGINED: &str = "marlotte-fleetd";
-/// How long a start waits for the Engine's socket.
-pub const START_WAIT: Duration = Duration::from_secs(5);
+/// How long a start waits for the Engine to answer. It waits less when the Engine's process ends first.
+pub const START_WAIT: Duration = Duration::from_secs(30);
 /// How often a start looks for the socket while it waits.
 const LOOK_EVERY: Duration = Duration::from_millis(20);
 
@@ -51,13 +52,18 @@ fn is_executable(path: &Path) -> bool {
 
 impl EngineClient {
     /// Starts `engined` for this client's home unless an Engine already answers, detached in its own
-    /// process group with its output appended to `fleet.log`, and waits up to [`START_WAIT`] for
-    /// its socket. Two starts at once are safe: the second Engine finds the lock held and exits.
+    /// process group with its output appended to `fleet.log`, and waits until it answers or its process
+    /// ends, up to [`START_WAIT`]. One still alive then is left alone, and the error is
+    /// [`ClientError::Starting`]. Two starts at once are safe: the second Engine finds the lock held and exits.
     ///
     /// Starts nothing, and says why, when the socket path is too long for macOS, or when the home is this Mac's own
     /// ([`crate::standard_home`]) and `engined` is not inside an installed `Marlotte.app`: a binary `cargo build` made
     /// runs only on a disposable home.
     pub async fn start_if_missing(&self, engined: Option<&Path>) -> Result<Started, ClientError> {
+        self.start_within(engined, START_WAIT).await
+    }
+
+    async fn start_within(&self, engined: Option<&Path>, wait: Duration) -> Result<Started, ClientError> {
         let failed = |detail: String| ClientError::Unreachable(format!("The Engine isn't running and can't start: {detail}"));
         if let Some(too_long) = self.socket_too_long() {
             return Err(failed(too_long));
@@ -96,8 +102,9 @@ impl EngineClient {
             let _ = exited.send(child.wait());
         });
 
-        let deadline = Instant::now() + START_WAIT;
+        let deadline = Instant::now() + wait;
         let mut lost_race = false;
+        let mut ask = Instant::now() + Duration::from_secs(1);
         loop {
             if self.is_running().await {
                 // Another start may have won while this one's Engine is still finding the lock held: only an Engine
@@ -123,12 +130,20 @@ impl EngineClient {
                     Ok(Err(_)) | Err(_) => {}
                 }
             }
-            if Instant::now() >= deadline {
-                return Err(failed(format!(
-                    "its socket did not appear within {} seconds; {} says why.",
-                    START_WAIT.as_secs(),
-                    log_path.display()
-                )));
+            let now = Instant::now();
+            // The Engine it lost to holds the lock while it lives. Trying the lock can make a third start lose, so it is
+            // tried once a second.
+            if lost_race && now >= ask.min(deadline) {
+                if lock_is_free(&self.home.join("fleet.lock")).unwrap_or(false) && !self.is_running().await {
+                    return Err(failed(match refused_since(&self.home, spawned_at) {
+                        Some(reason) => reason,
+                        None => format!("another Engine was starting and stopped; {} may say why.", log_path.display()),
+                    }));
+                }
+                ask = now + Duration::from_secs(1);
+            }
+            if now >= deadline {
+                return Err(still_starting(&self.home, wait));
             }
             tokio::time::sleep(LOOK_EVERY).await;
         }
@@ -173,6 +188,15 @@ impl EngineClient {
             )
         })
     }
+}
+
+/// The Engine's process is alive and has not answered yet.
+pub(crate) fn still_starting(home: &Path, waited: Duration) -> ClientError {
+    ClientError::Starting(format!(
+        "The Engine is still starting after {} seconds, so it was left to finish. Try again in a moment. {} says what it is doing.",
+        waited.as_secs(),
+        home.join("fleet.log").display()
+    ))
 }
 
 /// Why `engined` may not start on `home`: only a `marlotte-fleetd` inside an installed `Marlotte.app` is started by a
@@ -318,11 +342,61 @@ mod tests {
         assert_eq!(refused_since(&dir.path().join("none"), now), None);
     }
 
+    /// A stand-in for `marlotte-fleetd` that never answers. It writes its process id into the home.
+    fn stand_in(dir: &Path, script: &str) -> PathBuf {
+        let path = dir.join("engined");
+        std::fs::write(&path, format!("#!/bin/sh\necho $$ > \"$MARLOTTE_FLEET_HOME/pid\"\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+
+    fn signal(name: &str, home: &Path) -> bool {
+        let pid = std::fs::read_to_string(home.join("pid")).unwrap();
+        Command::new("/bin/kill").args([name, pid.trim()]).stderr(Stdio::null()).status().unwrap().success()
+    }
+
+    #[tokio::test]
+    async fn an_engine_still_alive_past_the_wait_is_still_starting_and_is_left_alone() {
+        let dir = short_home();
+        let home = dir.path().join("h");
+        let engined = stand_in(dir.path(), "exec /bin/sleep 60");
+        let error = EngineClient::at(&home).start_within(Some(&engined), Duration::from_secs(2)).await.unwrap_err();
+        assert!(signal("-0", &home), "it was not stopped");
+        assert!(signal("-KILL", &home));
+        assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
+        assert!(!error.is_unreachable());
+        let message = error.to_string();
+        assert!(message.starts_with("The Engine is still starting after 2 seconds"), "{message}");
+        assert!(!message.contains("can't start"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn an_engine_another_start_is_bringing_up_is_still_starting_too() {
+        let dir = short_home();
+        let home = dir.path().join("h");
+        std::fs::create_dir(&home).unwrap();
+        let lock = OpenOptions::new().create(true).truncate(false).write(true).open(home.join("fleet.lock")).unwrap();
+        lock.try_lock().unwrap();
+        // This start's Engine finds the lock held and exits 0.
+        let engined = stand_in(dir.path(), "exit 0");
+        let client = EngineClient::at(&home);
+        let error = client.start_within(Some(&engined), Duration::from_millis(500)).await.unwrap_err();
+        assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
+        drop(lock);
+        let began = Instant::now();
+        let error = client.start_within(Some(&engined), START_WAIT).await.unwrap_err();
+        assert!(began.elapsed() < START_WAIT, "it does not wait for an Engine that has ended");
+        assert!(error.is_unreachable(), "{error:?}");
+        assert!(error.to_string().contains("another Engine was starting and stopped"), "{error}");
+    }
+
     #[tokio::test]
     async fn a_program_that_fails_is_reported_with_the_log_that_says_why() {
         let dir = short_home();
         let home = dir.path().join("h");
+        let began = Instant::now();
         let error = EngineClient::at(&home).start_if_missing(Some(Path::new("/usr/bin/false"))).await.unwrap_err();
+        assert!(began.elapsed() < START_WAIT, "it does not wait for a process that has ended");
         assert!(error.is_unreachable());
         let message = error.to_string();
         assert!(message.starts_with("The Engine isn't running and can't start: /usr/bin/false exited with"), "{message}");

@@ -634,7 +634,7 @@ export function crewHomeMate(view: CrewView, open?: boolean): string {
 // On a Mission's page, beside the heading over its Voyages.
 export const missionVoyageHTML = () => `<button type="button" id="mission-new-voyage">${icon('plus')}<span>New Voyage</span></button>`
 // Beside a Voyage's plan, and under a Mission's Voyages: its conversation, a press away.
-export const crewAskHTML = (mate: CrewRole, kind: string) => `<h2>${kind === 'Voyage' ? 'Crew' : 'Conversation'}</h2><button type="button" data-ask-voyage>${face(mate, 'sheet')}<span>Ask ${e(mate.title)} about this ${kind}</span></button>`
+export const crewAskHTML = (mate: CrewRole, kind: string) => `<h2>${kind === 'Voyage' ? 'Crew' : 'Conversation'}</h2><button type="button" data-ask-voyage>${face(mate, 'sheet')}<span>Discuss with ${e(mate.title)}</span></button>`
 
 // New work starts by telling First mate. When it can't take a message, this says what is missing.
 export const canStart = (view: CrewView) => {

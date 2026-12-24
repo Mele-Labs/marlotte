@@ -1,5 +1,6 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { menuUnder } from './page-list'
+import { menuUnder } from './menu'
+import { sends } from '../application/preferences'
 import { byHand, MOMENT, renew, settled } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
@@ -18,7 +19,7 @@ export function sentFrom(field: HTMLTextAreaElement, sent: number) {
 // is sent; then `then` tells the host, which gives it room. In the `here` view it is
 // opened in place, under a line that already says who this is, and in the `beside` view it stands next to what the owner has
 // open. `then` closes both. In the `block` view it is part of a Voyage's page. `things` are what @ can name besides files.
-export function ownConversation(port: OwnPort, name: string, host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => []) {
+export function ownConversation(port: OwnPort, name: string, how: () => Parameters<typeof sends>[1], host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => []) {
   const el = document.createElement('article')
   el.dataset.own = name
   el.innerHTML = ownBoxHTML(name)
@@ -144,9 +145,10 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     drew = performance.now()
   }
 
-  new ResizeObserver(() => { follow(); paintBelow() }).observe(scroller)
+  // What the keyboard reaches is brought below the name at the top, never under it.
+  new ResizeObserver(() => { scroller.style.scrollPaddingTop = head.offsetHeight + 16 + 'px'; follow(); paintBelow() }).observe(scroller)
 
-  const put = (host: HTMLElement, html: string) => { if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
+  const put = (host: HTMLElement, words: string) => { const html = how() === 'command' ? words.replaceAll('  ↵"', '  ⌘↵"') : words; if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
   // What a helper does is folded under its line. What waits for the owner never is.
   const above = (i?: OwnItem) => i?.kind === 'tool' && i.parent && i.ask?.state !== 'waiting' ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
   // In the message box, not in the conversation: what is asked of the owner now, and what waits its turn.
@@ -778,7 +780,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
       // Held down, it is still the press that came before.
       if (ev.key === 'Enter' && ev.repeat) return ev.preventDefault()
       const option = at.closest<HTMLElement>('[data-own-choice]')
-      if (at === reply()) { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); if (!fresh()) answer() } }
+      if (at === reply()) { if (sends(ev, how())) { ev.preventDefault(); if (!fresh()) answer() } }
       // Return chooses what isn't chosen, and answers with what is.
       else if (ev.key === 'Enter' && (option || at === askBox && options.length)) { ev.preventDefault(); if (option && option.ariaChecked !== 'true') pickOne(option); else if (!fresh()) answer() }
       else if (/^[1-9]$/.test(ev.key) && options[+ev.key - 1]) { ev.preventDefault(); pickOne(options[+ev.key - 1]); options[+ev.key - 1].focus() }
@@ -793,7 +795,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
       if (ev.key === 'Escape') { ev.preventDefault(); found = []; return paintOffers() }
     }
     if (ev.key === 'Escape' && busy()) { ev.preventDefault(); return void act({ action: 'stop' }) }
-    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
+    if (!sends(ev, how())) return
     ev.preventDefault()
     if (!ev.repeat && !left()) void send(now(ev.altKey && working()))
   })
