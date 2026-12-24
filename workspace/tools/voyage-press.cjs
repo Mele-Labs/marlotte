@@ -21,6 +21,7 @@ const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-re
 const X = {}
 async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voyage-press-')), j = journal(dir)
+  delete X.kept
   let page, lost = false, rev = 1, n = 0
   const told = () => void page?.evaluate(() => { window.__changed?.(); window.__own?.() }).catch(() => {})
   const here = { slug: HERE, title: 'Remind students before class', recorded: at }, there = { slug: NEW, title: COOL, recorded: at }, third = { slug: 'light-the-harbour', title: 'Light the harbour', recorded: at }, scoped = { slug: 'in-a-mission', title: 'Paint the hull', recorded: at, scope: 'mission:boat', missionTitle: 'The boat' }
