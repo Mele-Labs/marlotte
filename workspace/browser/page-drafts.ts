@@ -21,6 +21,7 @@ import {
 } from '../application/page-editor'
 import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
+import { released } from './released'
 import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Place, type Step } from './page-writer'
 import { archivedHTML, awayHTML, backHTML, conflictHTML, wroteIt, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
@@ -1024,6 +1025,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     do {
       more = false
       const said = await port.latest().catch(() => undefined)
+      await released()
       looked = Date.now()
       if (said?.state === 'ok' && !stopped) {
         await hear(said.pages).catch(() => {})
@@ -1215,6 +1217,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     await keeping
     await Promise.all([...live.values()].map((w) => w.tidying))
     const next = await port.list().catch((): PageList => ({ state: 'unavailable', drafts: [], unreadable: null }))
+    await released()
     // An older answer never lands on a newer one.
     if (mine !== asked) return
     list = next
