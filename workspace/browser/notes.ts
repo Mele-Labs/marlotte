@@ -1,6 +1,7 @@
 import { icon } from '../components/module-menu'
 import { when, type JournalView } from '../components/journal'
 import type { Unfinished } from './unfinished'
+import { released } from './released'
 import { node, press, REPORT, said, settle, unsent, type Report, type Reports, type ReportsPort } from './reports'
 import { boxOf, noteMode, outline } from './note-mode'
 import { find, insideOf, marksOf, partAt, ready, saying, sceneAt, screenOf, short, shown, standing, thingAt, type Area, type Box, type Kind, type Place, type Thing } from './things'
@@ -357,7 +358,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   }
 
   async function load() {
-    const [all, had] = await Promise.all([port.list().catch(() => ({ state: 'failed' as const })), port.seen().catch(() => ({}))])
+    const [all, had] = await Promise.all([port.list().catch(() => ({ state: 'failed' as const })), port.seen().catch(() => ({}))]).finally(released)
     got = all
     for (const [n, count] of Object.entries(had)) seen[n] = Math.max(count, seen[n] ?? 0)
     if (got.state !== 'failed') drafts.move(got.moved)

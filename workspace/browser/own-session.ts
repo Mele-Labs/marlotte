@@ -1,5 +1,6 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './menu'
+import { released } from './released'
 import { sends } from '../application/preferences'
 import { quietHints } from './hints'
 import { MOMENT, renew, settled } from './settles'
@@ -216,7 +217,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   async function read() {
       do {
         again = false
-        const next = await port.page(name, page?.rev ?? 0)
+        const next = await port.page(name, page?.rev ?? 0).finally(released)
         const before = page?.state
         page = next
         const dirty = new Set<string>(), known = new Set(items.keys())
