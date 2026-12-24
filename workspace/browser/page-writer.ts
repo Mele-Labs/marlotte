@@ -1188,15 +1188,25 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     slashMenu({ key: to, from: 0, mark: 0, added })
   }
 
-  const turnsOf = (range: [number, number]): MenuItem[] => TURNS.map(({ kind, name, icon }) => ({ edits: true, name, svg: icon, on: now().blocks.slice(range[0], range[1] + 1).every((b) => b.kind === kind), run() { turn(range, kind); focus(0, true) } }))
+  // The same blocks when an item of a menu is pressed as when it opened, wherever they are by then, or nothing.
+  function same(range: [number, number]) {
+    const keys = now().blocks.slice(range[0], range[1] + 1).map((b) => b.key)
+    return (act: (range: [number, number]) => void) => () => {
+      const i = index(now(), keys[0])
+      if (i >= 0 && keys.every((k, n) => now().blocks[i + n]?.key === k)) act([i, i + keys.length - 1])
+    }
+  }
+  const turnsOf = (range: [number, number]): MenuItem[] => { const its = same(range); return TURNS.map(({ kind, name, icon }) => ({ edits: true, name, svg: icon, on: now().blocks.slice(range[0], range[1] + 1).every((b) => b.kind === kind), run: its((range) => { turn(range, kind); focus(0, true) }) })) }
   // The app's menu, with the text ready again before an item does its work.
+  let choosing = false
   function choices(label: string, items: MenuItem[], at: DOMRect, keys: boolean, done?: () => void) {
     const stood = place() ?? left
+    choosing = true
     const back = (all: MenuItem[]): MenuItem[] => all.map((x) => typeof x === 'string' || !('name' in x) ? x : 'more' in x ? { ...x, more: () => back(x.more()) } : { ...x, run() { if (stood) select(stood, true); x.run() } })
-    openMenu(document.querySelector<HTMLElement>('main-host')!, label, back(items), { x: at.left, y: at.bottom, top: at.top }, { keys, from: body, done })
+    openMenu(document.querySelector<HTMLElement>('main-host')!, label, back(items), { x: at.left, y: at.bottom, top: at.top }, { keys, from: body, done() { choosing = false; done?.() } })
   }
   function blockMenu(key: string, at = grip.getBoundingClientRect(), keys = false) {
-    const range = chosen(key), all = family(now(), range), [i, j] = all, { blocks } = now(), picked = blocks.slice(range[0], range[1] + 1)
+    const range = chosen(key), all = family(now(), range), its = same(all), [i, j] = all, { blocks } = now(), picked = blocks.slice(range[0], range[1] + 1)
     // They stay selected when the menu goes, and nothing that was before.
     const own = pickedRange()
     if (!own || range[0] < own[0] || range[1] > own[1]) pick(blocks[range[0]].key, blocks[range[1]].key)
@@ -1205,15 +1215,15 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     tint(all)
     grip.ariaExpanded = 'true'
     choices(picked.length > 1 ? picked.length + ' blocks' : 'Block', groups(
-      asks.discuss?.can() && says(all) ? [{ name: DISCUSS, icon: 'conversation', keys: '⇧⌘J', run: () => ask(all) }] : [],
+      asks.discuss?.can() && says(all) ? [{ edits: true, name: DISCUSS, icon: 'conversation', keys: '⇧⌘J', run: its((all) => ask(all)) }] : [],
       [
         // Where there is no room for "+", it is here.
         ...(plus.getClientRects().length ? [] : [{ edits: true, name: 'Add below', icon: 'plus' as const, run: () => add(key) }]),
         ...(picked.every((b) => b.kind === 'divider') ? [] : [{ name: 'Turn into', svg: TURNS[0].icon, more: () => turnsOf(range) }]),
-        { edits: true, name: 'Duplicate', icon: 'copy', run: () => copyBelow(all) },
-        { edits: true, name: 'Move up', icon: 'up', keys: '⇧⌘↑', off: !i, run: () => shift(all, -1) },
-        { edits: true, name: 'Move down', icon: 'down', keys: '⇧⌘↓', off: j === blocks.length - 1, run: () => shift(all, 1) },
-        { edits: true, name: 'Delete', icon: 'trash', risk: true, run: () => drop(all) },
+        { edits: true, name: 'Duplicate', icon: 'copy', run: its(copyBelow) },
+        { edits: true, name: 'Move up', icon: 'up', keys: '⇧⌘↑', off: !i, run: its((all) => shift(all, -1)) },
+        { edits: true, name: 'Move down', icon: 'down', keys: '⇧⌘↓', off: j === blocks.length - 1, run: its((all) => shift(all, 1)) },
+        { edits: true, name: 'Delete', icon: 'trash', risk: true, run: its(drop) },
       ],
       asks.more?.(shown.get(key)!.line) ?? [],
     ), at, keys, () => {
@@ -2032,7 +2042,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     select(caret(b.key, b.text.length))
   }
   // In the middle of something that another's words must not land in.
-  const busy = () => composing || pressing || !!menu || held !== undefined || !!drag || (!bar.hidden && bar.contains(document.activeElement))
+  const busy = () => composing || pressing || !!menu || choosing || held !== undefined || !!drag || (!bar.hidden && bar.contains(document.activeElement))
   // The same Page with someone else's edit in it. His caret stays by the same letter, and what he
   // is looking at stays where it is on screen. `find` is where a place is, if its block is gone.
   function takeIn(next: Editing, find: (at: Place) => Place) {

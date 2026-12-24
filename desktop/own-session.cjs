@@ -168,8 +168,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, changing } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, messages: r.placed && r.book.kept ? r.book.count : r.counted, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, changing, commands } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -194,6 +194,8 @@ function open(cfg, o) {
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
         readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => o?.who === 'role' && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
+        // Known before Claude Code starts again, so the window can say what goes without what he attached.
+        commands: Array.isArray(kept.commands) ? kept.commands.filter(c => str(c?.name)).map(c => ({ name: c.name, about: str(c.about), hint: str(c.hint) })) : undefined,
         conversation: true, counted: Number.isSafeInteger(kept.messages) ? kept.messages : undefined,
         old: { open: (Array.isArray(kept.open) ? kept.open : []).filter(id => UUID.test(id)),
           unanswered: Object.fromEntries(Object.entries(kept.unanswered ?? {}).filter(([id, how]) => UUID.test(id) && ['no', 'asked'].includes(how))),
@@ -935,9 +937,9 @@ function open(cfg, o) {
   // words that were never in the box.
   // `keys` are of what it carries.
   // A command is Claude Code's own, so nothing goes in front of it. A path or any other words that start with "/" are the owner's.
-  const command = (r, text) => { const name = /^\/(\S+)/.exec(text)?.[1]; return !!name && (r.commands?.length ? r.commands.some(c => c.name === name) : /^[\w:-]+$/.test(name)) }
+  // The window takes what is attached off a command before it sends one, so words that come with something are never one.
+  const command = (r, { text, about }) => { const name = !about && /^\/(\S+)/.exec(text)?.[1]; return !!name && (r.commands?.length ? r.commands.some(c => c.name === name) : /^[\w:-]+$/.test(name)) }
   function send(r, { text = '', pictures = [], about, apart, repeats, keys = [] }, win) {
-    if (command(r, text)) about = undefined
     pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: shots.keep(p.src) || undefined }) : p)
     const words = written(text, pictures, about)
     need(text.trim() || pictures.length)
@@ -970,7 +972,7 @@ function open(cfg, o) {
         x.sending = true
         touch(r, x)
         const next = list[n + 1]
-        if (next && ![x, next].some(x => command(r, x.text))) { missed.push(x); continue }
+        if (next && ![x, next].some(x => command(r, x))) { missed.push(x); continue }
         const before = missed
         missed = []
         later(r, () => resend(r, x, before, win))
@@ -1031,10 +1033,10 @@ function open(cfg, o) {
   // What Claude Code is given for a message: with it goes what `hand` writes down for it and nothing
   // else, in the order the owner said it.
   function pack(r, item, along, back, head) {
-    const { text } = item, bare = command(r, text)
+    const { text } = item, bare = command(r, item)
     // Names are the owner's own data, so they go as quoted text on one line.
-    const has = ({ text, about }) => {
-      if (!about || command(r, text)) return ''
+    const has = ({ about }) => {
+      if (!about) return ''
       const p = about.passage, where = p && [p.revision && `revision ${p.revision}`, p.blocks.length && `paragraphs ${JSON.stringify(p.blocks)}`].filter(Boolean).join(', ')
       return `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.` + (p ? ` They selected ${p.words ? 'these words' : 'these blocks'} in it${where && ` (${where})`} and this is about them: ${JSON.stringify(p.text)}.` +
         (p.behind ? ' Their latest changes to the Page aren’t saved, so page_read may give older words than these.' : '') + ' If they ask for a change, read the Page and save it with only those paragraphs changed.' : '') + ']\n\n'
@@ -1057,7 +1059,7 @@ function open(cfg, o) {
   }
   // A message to Claude Code, once its record has the id it goes under. If that can't be written it isn't given, and waits.
   function hand(r, item, missed = unseen(r).filter(i => i.seq < item.seq)) {
-    const bare = command(r, item.text), uuid = r.book.next(item.id)
+    const bare = command(r, item), uuid = r.book.next(item.id)
     // A slash command is Claude Code's own, so nothing goes with it, before it or in front of it.
     const along = bare ? [] : [...new Set([...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item)
     const back = bare ? [] : r.thread.filter(i => i.undo), earlier = !bare && r.recall && !r.recalling ? recall(r.thread, r.title) : undefined

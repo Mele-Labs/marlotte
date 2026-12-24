@@ -20,7 +20,8 @@ import {
 } from '../application/page-editor'
 import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
-import { changedIn, element, SIGNED, tooLong, writer, type Editing, type Linked, type Passage, type Place, type Step } from './page-writer'
+import { follow, type Chosen } from './passage'
+import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Passage, type Place, type Step } from './page-writer'
 import type { OwnOpen } from '../components/own-session'
 import type { MenuItem } from './menu'
 import { archivedHTML, awayHTML, backHTML, conflictHTML, wroteIt, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
@@ -1403,7 +1404,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       // The Engine takes no Page without a title. This is the one the tag showed.
       if (!w.page && !w.doc.title.trim()) {
         w.doc = renamePage(w.doc, about().name)
-        if (w === shown) draw()
+        // In the field that is there: the preload lets out only what his own editor shows.
+        const field = w === shown && pane.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')
+        if (field) field.value = w.doc.title
       }
       const { saved } = w
       // A save under way may leave words written since, which get one more.
@@ -1419,31 +1422,27 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   function discussed(from: Writing, { text, keys, words, at }: Passage): OwnOpen {
     // It may have been put away and opened again since.
     const its = () => live.get(from.id) ?? [...live.values()].find((w) => from.page && w.page === from.page) ?? from
-    const ids = new Map<string, string>(), was = new Map<string, string>()
-    let [start, end] = at ?? [0, 0], seen: PageDocument | undefined, now = text, all: PageDocument['blocks'] = []
+    const ids = new Map<string, string>()
+    let chosen: Chosen = { keys, words: !!words, start: at?.[0] ?? 0, end: at?.[1] ?? 0 }, seen = from.doc, now = text, all: PageDocument['blocks'] = []
     function look() {
-      const w = its()
-      if (w.doc === seen) return w
-      seen = w.doc
-      const named = new Set(ids.values())
-      all = w.doc.blocks.filter((b) => keys.includes(b.key) || (b.id && named.has(b.id)))
-      // What he picked in the first and last of them moves with the words around it.
-      for (const b of all) {
-        const old = was.get(b.key)
-        if (words && old !== undefined && old !== b.text) {
-          const [head, tail] = changedIn(old, b.text), by = b.text.length - old.length
-          if (b.key === keys[0]) start = start >= tail ? start + by : Math.min(start, head)
-          if (b.key === keys.at(-1) && end > head) end = end >= tail ? end + by : tail + by
-        }
-        was.set(b.key, b.text)
-        if (b.id) ids.set(b.key, b.id)
+      const w = its(), { doc } = w
+      if (doc === seen && all.length) return w
+      // Opened again, its blocks have new keys and the same ids.
+      const again = new Map(chosen.keys.flatMap((k) => { const b = !doc.blocks.some((b) => b.key === k) && ids.has(k) && doc.blocks.find((b) => b.id === ids.get(k)); return b ? [[k, b.key] as const] : [] }))
+      if (again.size) {
+        seen = { ...seen, blocks: seen.blocks.map((b) => ({ ...b, key: again.get(b.key) ?? b.key })) }
+        chosen = { ...chosen, keys: chosen.keys.map((k) => again.get(k) ?? k) }
       }
-      now = words ? all.map((b) => b.text.slice(b.key === keys[0] ? start : 0, b.key === keys.at(-1) ? end : undefined)).join('\n') : pageParts({ ...w.doc, blocks: all }).map((x) => x.text).join('\n')
+      chosen = follow(chosen, seen, doc)
+      seen = doc
+      all = doc.blocks.filter((b) => chosen.keys.includes(b.key))
+      for (const b of all) if (b.id) ids.set(b.key, b.id)
+      now = chosen.words ? all.map((b) => b.text.slice(b.key === chosen.keys[0] ? chosen.start : 0, b.key === chosen.keys.at(-1) ? chosen.end : undefined)).join('\n') : pageParts({ ...doc, blocks: all }).map((x) => x.text).join('\n')
       return w
     }
     const passage = () => {
       const w = look()
-      return now.trim() ? { text: now, blocks: all.flatMap((b) => b.id ?? []), ...(words ? { words } : {}), ...(dirty(w) ? { behind: true as const } : w.base ? { revision: w.base } : {}) } : undefined
+      return now.trim() ? { text: now, blocks: all.flatMap((b) => b.id ?? []), ...(chosen.words ? { words: true as const } : {}), ...(dirty(w) ? { behind: true as const } : w.base ? { revision: w.base } : {}) } : undefined
     }
     look()
     // First mate reads it from the Engine, so what is written there is saved now, and kept with its revision.

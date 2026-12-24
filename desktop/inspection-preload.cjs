@@ -328,15 +328,16 @@ if (process.argv.includes('--operator-view')) {
     window.addEventListener('keydown', event => {
       if (event.isTrusted && (event.metaKey || event.ctrlKey) && (event.key?.toLowerCase() === 'z' || (event.key === 'Enter' && event.target.closest?.(FIELDS)))) edit()
     }, true)
+    // Discuss saves the Page he asks about, and gives one without a title its first.
     // His acts on words: the keys that make them bold, italic, struck through or code, a press on
     // the bar over what he selected, and Return in its field for a link.
     window.addEventListener('keydown', event => {
       if (!event.isTrusted || event.isComposing) return
-      const styles = event.metaKey && !event.ctrlKey && !event.altKey && (event.shiftKey ? 'sx' : 'bie').includes(event.key?.toLowerCase()) && event.target.closest?.('[data-page-text]')
+      const styles = event.metaKey && !event.ctrlKey && !event.altKey && (event.shiftKey ? 'sxj' : 'bie').includes(event.key?.toLowerCase()) && event.target.closest?.('[data-page-text]')
       if (styles || (event.key === 'Enter' && event.target.closest?.('[data-page-editor] [data-format-bar] input'))) edit(event.target)
     }, true)
     window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href],[data-discuss],[aria-haspopup])')
+      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href],[aria-haspopup])')
       if (button) edit(button)
     }, true)
     // His acts on whole blocks: a choice from their menu, "+", the keys that move, nest or delete them, and a
@@ -363,7 +364,7 @@ if (process.argv.includes('--operator-view')) {
       const deletes = ['Backspace', 'Delete'].includes(event.key) && event.target.closest?.('[data-page-text][data-picked]')
       if (moves || nests || deletes || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
     }, true)
-    ipc.on('menu', (_, id) => { if (/^(undo|redo|turn:.*)$/.test(id)) edit() })
+    ipc.on('menu', (_, id) => { if (/^(undo|redo|discuss|turn:.*)$/.test(id)) edit() })
 
     async function send(draft, mine) {
       const editor = edited?.dataset.pageEditor === draft.id ? edited : undefined

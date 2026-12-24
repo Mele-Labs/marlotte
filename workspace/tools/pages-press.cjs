@@ -2183,6 +2183,30 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
       await keys.press('Meta+a'); await keys.type('/compact now'); check('a command says it goes alone, before it is sent', (await quoted()).includes('/compact goes without this'), await quoted()); await s.shoot('discuss-command')
       const alone = await send(''); check('goes alone', !alone.about, alone); check('and leaves what he selected for the next', await quoted() === 'Page Harbor notes · 2 blocks Rope CHANGED Lamp oil', await quoted()); await s.close()
     })
+    await part('what he selected is split, joined and written around', async () => {
+      const s = await written(await noted({ mate: true })), { page } = s, keys = page.keyboard, tag = page.locator('[data-beside] [data-own-about]'), quoted = () => tag.innerText().then(x => x.replace(/\s+/g, ' ').trim().replace('Page Harbor notes ', '')), is = async (name, want) => check(name, await quoted() === want, await quoted())
+      // “out” in “Buoys are out along the north wall, …”.
+      await s.click(1, 10); for (let i = 0; i < 3; i++) await keys.press('Shift+ArrowRight'); await keys.press('Shift+Meta+j'); await tag.waitFor(); await is('one word', 'out')
+      await s.mate(a => { a[1].text = 'About now, all of them are out there, past the wall'; a.push({ id: null, text: 'Hers' }) }); await is('written anew on both sides, it is still that word', 'out'); const at = (await s.block.nth(1).textContent()).indexOf(' out ') + 1
+      await s.click(1, at + 1); await keys.press('Enter'); await is('Return in it keeps both halves', 'o ut'); await keys.press('Backspace'); await is('and joined again it is whole', 'out')
+      await s.click(1, 0); await keys.press('Backspace'); await is('joined to the block above, it is still there', 'out'); await s.undo(); await is('and back', 'out')
+      // Whole blocks.
+      await s.click(2, 1); await keys.down('Shift'); await s.click(3, 1); await keys.up('Shift'); await keys.press('Shift+Meta+j'); await is('two blocks', '· 2 blocks Rope Lamp oil')
+      await s.click(3, 4); await keys.press('Enter'); await is('Return in one of them keeps all of it', '· 3 blocks Rope Lamp oil'); await s.undo(); await is('and undo too', '· 2 blocks Rope Lamp oil')
+      await s.click(4, 0); await keys.press('Backspace'); await keys.press('Backspace'); check('one joined to them isn’t selected', await s.block.nth(3).textContent() === 'Lamp oilCount the lamps' && !(await quoted()).includes('Count'), [await s.block.allTextContents(), await quoted()]); await s.close()
+    })
+    await part('Turn into while First mate writes', async () => {
+      const s = await written(await noted()), { page } = s, keys = page.keyboard, bar = s.pane.locator('[data-format-bar]'), was = await s.drawn(), n = s.stored().length
+      await s.click(2, 1); await keys.down('Shift'); await s.click(3, 1); await keys.up('Shift'); await bar.getByRole('button', { name: 'Turn into' }).click(); const code = page.getByRole('menuitemradio', { name: 'Code' }); await code.waitFor()
+      s.engine.mate(s.at0, p => ({ title: p.title, paragraphs: [{ id: null, text: 'Hers' }, { id: null, text: 'Hers too' }, ...p.paragraphs] })); await page.evaluate(id => window.__heard['pages-changed'].forEach(fn => fn({}, id)), s.at0); await page.waitForTimeout(400)
+      check('her change waits while the menu is open', s.stored().length === n + 2 && await s.drawn() === was, await s.drawn()); await code.click()
+      for (let i = 0; i < 100 && await s.block.count() < n + 1; i++) await page.waitForTimeout(50)
+      const kinds = (await s.kinds()).split('|'); check('only the blocks he selected are turned', kinds.filter(x => x.startsWith('Code')).join().replace(/^Code:/, '').includes('Rope') && !kinds.some(x => x.startsWith('Code') && !/Rope|Lamp oil/.test(x)), kinds); await s.close()
+    })
+    await part('an untitled Page, discussed', async () => {
+      const s = await visit({ mate: true }), { page } = s, keys = page.keyboard, tag = page.locator('[data-beside] [data-own-about]'); await s.list(); await s.pane.getByRole('button', { name: 'New Page' }).click(); await s.block.first().click(); await keys.type('Rope'); await keys.press('Shift+Meta+j'); await tag.waitFor(); await page.waitForTimeout(500)
+      check('it is saved at Discuss, with the title it shows', s.engine.pages.size === 1 && [...s.engine.pages.values()][0].at(-1).version.title === 'New Page' && await s.title.inputValue() === 'New Page', [s.engine.pages.size, await s.title.inputValue(), await s.pane.innerText()]); await s.close()
+    })
     await part('selected while First mate writes', async () => {
       const s = await written(await noted()), { page } = s, keys = page.keyboard, held = () => s.block.evaluateAll(a => a.flatMap((x, i) => x.parentElement.dataset.held ? [x.textContent] : []).join())
       const shift = async (i, j) => { await s.click(i, 1); await keys.down('Shift'); await s.click(j, 1); await keys.up('Shift') }, has = async (name, want) => check(name, await held() === want, await held()), all = s.drawn
