@@ -754,20 +754,20 @@ fn every_command_ends_when_the_engine_accepts_and_never_answers() {
     std::fs::create_dir(&home).unwrap();
     let socket = std::os::unix::net::UnixListener::bind(home.join("fleet.sock")).unwrap();
     std::thread::spawn(move || std::iter::repeat_with(|| socket.accept()).map(std::mem::forget).for_each(drop));
-    let ends = |args: &[&str], code: &str| {
+    let ends = |args: &[&str], code: &str, status: i32| {
         let began = std::time::Instant::now();
         let output = marlotte(&home, args).output().unwrap();
-        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert_eq!(output.status.code(), Some(status), "{args:?}");
         let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(failure["error"]["code"], json!(code), "{args:?}: {failure}");
         assert!(began.elapsed().as_secs() >= 10, "{args:?}");
     };
     std::thread::scope(|all| {
         for args in [&["reports", "list"][..], &["engine", "status"], &["engine", "stop"], &["engine", "restart"], &["events", "follow"], &["events", "follow", "--from-start"], &["call", "reports.list"]] {
-            all.spawn(move || ends(&[&["--json"], args].concat(), "not_answering"));
+            all.spawn(move || ends(&[&["--json"], args].concat(), "not_answering", 2));
         }
-        // It may have been saved, so it isn't said to have failed.
-        all.spawn(|| ends(&["--json", "reports", "send", "--note", "Tide"], "outcome_unknown"));
+        // It may have been saved, so it isn't said to have failed, nor with the 2 that says nothing was sent.
+        all.spawn(|| ends(&["--json", "reports", "send", "--note", "Tide"], "outcome_unknown", 1));
     });
 }
 

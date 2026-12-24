@@ -14,11 +14,11 @@ pub enum ClientError {
     /// The Engine was started and its process is alive, but it did not answer within [`crate::START_WAIT`]. It may be
     /// bringing its store to a newer schema, so nothing stops or replaces it. The CLI exits 2.
     Starting(String),
-    /// The Engine accepts connections and gave no answer within 10 seconds to a call that changes nothing, so it can be
-    /// asked again. The CLI exits 2.
+    /// The Engine accepts connections and gave no answer within 10 seconds to a call that changes nothing, or that
+    /// was not sent, so it can be asked again. The CLI exits 2.
     NotAnswering(String),
     /// A call that can change something was sent and no answer came, so whether it was done isn't known. Look before it
-    /// is sent again, or send it again with the same idempotency key. The CLI exits 2.
+    /// is sent again, or send it again with the same idempotency key. The CLI exits 1, since 2 says nothing was sent.
     OutcomeUnknown(String),
     /// The Engine refused the request before running anything, with an HTTP status other than 200 and
     /// an error in a reply's shape but no receipt: another macOS user (`forbidden`), a body that

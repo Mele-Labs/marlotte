@@ -11,6 +11,7 @@ mod start;
 mod stream;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
@@ -157,13 +158,19 @@ impl EngineClient {
     }
 
     /// Runs one operation. An error reply is `Ok`, with `ok: false`; `Err` means the call never
-    /// got a reply from the Engine. It waits [`ANSWER_WAIT`] for one. With none by then, or with the connection broken
-    /// after it was sent, a call that can change something is [`ClientError::OutcomeUnknown`].
+    /// got a reply from the Engine. It waits [`ANSWER_WAIT`] for one. With none by then, or with the connection broken,
+    /// a call that was sent and can change something is [`ClientError::OutcomeUnknown`].
     pub async fn call(&self, call: Call) -> Result<Reply, ClientError> {
         let op = call.op.clone();
-        // An operation this client doesn't know may change something.
-        let changes = || catalogue().operations.iter().find(|known| known.name == op).is_none_or(|known| known.mutating);
-        match tokio::time::timeout(ANSWER_WAIT, self.exchange(call)).await {
+        let sent = AtomicBool::new(false);
+        // One that was never sent did nothing. An operation this client doesn't know may change something.
+        // The catalogue calls `threads.mark_read` a read, since it takes no idempotency key, but it moves the read mark.
+        let changes = || {
+            sent.load(Ordering::Relaxed)
+                && (op == "threads.mark_read"
+                    || catalogue().operations.iter().find(|known| known.name == op).is_none_or(|known| known.mutating))
+        };
+        match tokio::time::timeout(ANSWER_WAIT, self.exchange(call, &sent)).await {
             Err(_) if changes() => Err(ClientError::OutcomeUnknown(format!(
                 "The Engine took this and gave no answer in {} seconds, so whether it was done isn't known. Look before you send it again. {} may say why.",
                 ANSWER_WAIT.as_secs(),
@@ -185,7 +192,8 @@ impl EngineClient {
         ))
     }
 
-    async fn exchange(&self, call: Call) -> Result<Reply, ClientError> {
+    /// Sets `sent` once the Engine may have the call.
+    async fn exchange(&self, call: Call, sent: &AtomicBool) -> Result<Reply, ClientError> {
         let body = serde_json::to_vec(&call).map_err(|e| ClientError::Transport(format!("The call did not encode: {e}.")))?;
         let mut request = Request::post("/v1/call")
             .header(HOST, "localhost")
@@ -202,7 +210,12 @@ impl EngineClient {
             .await
             .map_err(transport)?;
         let exchange = async move {
-            let response = sender.send_request(request).await.map_err(transport)?;
+            sent.store(true, Ordering::Relaxed);
+            let response = sender.send_request(request).await.map_err(|e| {
+                // hyper cancels a request that it had not begun to write.
+                sent.store(!e.is_canceled(), Ordering::Relaxed);
+                transport(e)
+            })?;
             drop(sender);
             let status = response.status();
             let body = response.into_body().collect().await.map_err(transport)?.to_bytes();

@@ -161,7 +161,7 @@ impl EngineClient {
             match self.running_status().await {
                 Ok(None) => return Ok(None),
                 Ok(Some(status)) => return self.stop_pid(status.pid, launchctl, wait).await.map(Some),
-                // Trying the lock can make a start lose, so it is tried only now and then.
+                // Looking at the lock takes it for an instant, so that is done only now and then.
                 Err(ClientError::Starting(_)) if Instant::now() < deadline => tokio::time::sleep(LOOK_EVERY * 25).await,
                 Err(e) => return Err(e),
             }
@@ -322,7 +322,8 @@ impl EngineClient {
                 seen |= first.is_some() || runs > 0;
                 let pending = !seen && job.scheduled && job.ended_well;
                 let ended = !alive && !pending && (seen || now >= deadline.min(began + LAUNCHD_HOLDS));
-                // Trying the lock can make a start lose, so it is tried only once launchd has nothing.
+                // Launchd may be running the job again by now. Looking at the lock takes it for an instant, which an
+                // Engine that is starting waits out.
                 if ended && lock_is_free(&self.home().join("fleet.lock")).unwrap_or(true) && !self.is_running().await {
                     let why = match runs {
                         2.. => format!("it ran and stopped {runs} times without answering"),
@@ -352,9 +353,8 @@ fn alive(pid: u32) -> io::Result<bool> {
     Ok(Command::new("/bin/kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status()?.success())
 }
 
-/// Whether no Engine holds `lock`. A missing lock is free. The probe holds it for no longer than the check; an Engine
-/// that tries the lock in that instant exits 0 as if another Engine held it, and the client starting it waits out its
-/// start.
+/// Whether no Engine holds `lock`. A missing lock is free. The probe holds it for no longer than the check, and an
+/// Engine that is starting tries for the lock again for longer than that.
 pub(crate) fn lock_is_free(lock: &Path) -> io::Result<bool> {
     let file = match OpenOptions::new().write(true).open(lock) {
         Ok(file) => file,
@@ -568,11 +568,14 @@ mod tests {
             assert!(error.to_string().starts_with("The Engine is running but isn't answering"), "{error}");
         }
         // What may have been changed is not said to have failed, nor what this client can't tell from that.
-        for op in ["reports.create", "an.operation_of_another_build"] {
+        for op in ["reports.create", "threads.mark_read", "an.operation_of_another_build"] {
             let error = client.call(Call::new(op, serde_json::json!({}))).await.unwrap_err();
             assert!(matches!(error, ClientError::OutcomeUnknown(_)), "{error:?}");
             assert!(error.to_string().contains("whether it was done isn't known"), "{error}");
         }
+        // No header can carry this caller, so nothing is sent.
+        let unsent = client.clone().with_caller("agent:a\nb").call(Call::new("reports.create", serde_json::json!({}))).await.unwrap_err();
+        assert!(matches!(unsent, ClientError::Transport(_)), "{unsent:?}");
         assert_eq!(client.start_if_missing(Some(&engined)).await.unwrap(), Started::AlreadyRunning);
         assert!(!dir.path().join("ran").exists());
     }

@@ -547,7 +547,8 @@ impl Failure {
             Failure::Unreachable(message) | Failure::NoHome(message) => say("unreachable", &message, 2),
             Failure::Starting(message) => say("starting", &message, 2),
             Failure::NotAnswering(message) => say("not_answering", &message, 2),
-            Failure::OutcomeUnknown(message) => say("outcome_unknown", &message, 2),
+            // Not 2, which the app and scripts take to mean that nothing was sent.
+            Failure::OutcomeUnknown(message) => say("outcome_unknown", &message, 1),
             Failure::Usage(message) => say("usage", &message, USAGE),
             Failure::Ended(message, cursor) => {
                 out::line(&failure_json("unreachable", &message, Some(cursor.map(|cursor| cursor.to_string()))));
