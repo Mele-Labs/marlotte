@@ -33,15 +33,18 @@ impl Delivery {
     }
 
     /// First thing at launch, before any window. A build that did not start last time puts the previous one back and
-    /// relaunches it, so this one quits.
-    fn on_launch(&self) {
+    /// relaunches it, so this one quits. False when it failed: then this build opens no data and starts no Engine.
+    fn on_launch(&self) -> bool {
         match self.updater().on_launch() {
-            Ok(marlotte_delivery::Launch::Normal | marlotte_delivery::Launch::Pending) => {}
+            Ok(marlotte_delivery::Launch::Normal | marlotte_delivery::Launch::Pending) => true,
             Ok(marlotte_delivery::Launch::RolledBack(recovery)) => {
                 eprintln!("marlotte: {}; relaunched {}", recovery.message(), recovery.restored);
                 std::process::exit(0);
             }
-            Err(error) => eprintln!("marlotte: update check at launch failed: {error}"),
+            Err(error) => {
+                eprintln!("marlotte: update check at launch failed: {error}");
+                false
+            }
         }
     }
 
@@ -68,10 +71,7 @@ impl Delivery {
 fn main() {
     let launch = Launch::parse(std::env::args().skip(1));
     let build = BuildInfo::current();
-    let delivery = Delivery::current(&build).filter(|_| !launch.smoke);
-    if let Some(delivery) = &delivery {
-        delivery.on_launch();
-    }
+    let delivery = Delivery::current(&build).filter(|_| !launch.smoke).filter(Delivery::on_launch);
     gpui_platform::application().run(move |cx: &mut App| {
         open_main_window(cx, &build, launch.show, launch.show);
         // LATER: reopen the windows the last session saved (`Updater::take_session`) here, from the Design Lab shell's

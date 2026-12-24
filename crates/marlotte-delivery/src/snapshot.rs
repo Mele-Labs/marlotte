@@ -48,7 +48,9 @@ pub(crate) fn take(data: &Path, leave_out: &Path, into: &Path, label: &str, keep
     if done.exists() {
         fs::remove_dir_all(&done)?;
     }
+    crate::step();
     fs::rename(&partial, &done)?;
+    crate::step();
     sync(into)?;
     prune(into, keep)?;
     Ok(done)

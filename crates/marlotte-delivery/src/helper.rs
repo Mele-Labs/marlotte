@@ -4,7 +4,11 @@
 //!     marlotte-update launch  --data <dir>                  first, before the app opens anything
 //!     marlotte-update confirm --data <dir>                  once its window is up
 //!     marlotte-update status  --data <dir> [--channel local]
-//!     marlotte-update return  --data <dir> --agreed <json>  before the Engine starts, after a failed upgrade
+//!     marlotte-update return  --data <dir> --agreed <state>  before the Engine starts, after a failed upgrade
+//!
+//! `<state>` is the `state` that came with `written`, the counts the person read. It is the data's exact state, so when
+//! anything has changed since, the answer is an error with the new `written` and `state`, to ask again. `aside` names data
+//! that a failed way back left aside, for the person to bring back with `kept`.
 //!
 //! `launch` that ends well and says nothing has put the previous build back and opened it, so the app quits at once.
 //!
@@ -13,8 +17,8 @@
 //! quits; nothing here ever closes it. If it is still running after a minute, nothing is changed.
 //!
 //!     marlotte-update apply   --data <dir> --app-pid <pid> --tag <tag> [--channel local]
-//!     marlotte-update back    --data <dir> --app-pid <pid> [--agreed <json>]
-//!     marlotte-update kept    --data <dir> --app-pid <pid> --name <name> --agreed <json>
+//!     marlotte-update back    --data <dir> --app-pid <pid> [--agreed <state>]
+//!     marlotte-update kept    --data <dir> --app-pid <pid> --name <name> --agreed <state>
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -24,7 +28,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::{local_number, run_number, Build, Channel, Config, Engine, Launch, Parts, UpdateError, Updater, Written};
+use crate::{local_number, run_number, Build, Channel, Config, Engine, Launch, Parts, UpdateError, Updater};
 
 /// What the helper asks of the Mac beside [`Parts`]. `System` is the real one; tests pass their own.
 pub trait Host {
@@ -79,7 +83,7 @@ struct Args {
     app_pid: Option<u32>,
     tag: Option<String>,
     name: Option<String>,
-    agreed: Option<Written>,
+    agreed: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -94,7 +98,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--app-pid" => parsed.app_pid = Some(value.parse().ok().filter(|pid| *pid > 1).ok_or("--app-pid is not a process")?),
             "--tag" => parsed.tag = Some(value.clone()),
             "--name" => parsed.name = Some(value.clone()),
-            "--agreed" => parsed.agreed = Some(serde_json::from_str(value).map_err(bad)?),
+            "--agreed" => parsed.agreed = Some(value.clone()),
             _ => return Err(format!("{flag} is not an option")),
         }
     }
@@ -110,7 +114,7 @@ pub fn run(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
     let result = command(args, app, build, host, input, out);
     if let Err(error) = &result {
         say(out, &match error {
-            Failure::Update(UpdateError::WrittenSince(written)) => json!({ "error": error.to_string(), "written": written }),
+            Failure::Update(UpdateError::WrittenSince(since)) => json!({ "error": error.to_string(), "written": since.written, "state": since.state }),
             _ => json!({ "error": error.to_string() }),
         });
     }
@@ -168,19 +172,22 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
                 Err(error) => (None, Some(error.to_string())),
             };
             let back = updater.going_back()?;
+            let recovery = updater.recovery();
             say(out, &json!({
                 "build": build,
                 "label": label(build),
                 "offer": offer,
                 "problem": problem,
                 "previous": back.build.map(|tag| json!({ "tag": tag, "label": label(&tag) })),
-                "written": back.written,
-                "recovery": updater.recovery().map(|recovery| recovery.message()),
+                "written": back.since.as_ref().map(|since| since.written),
+                "state": back.since.map(|since| since.state),
+                "recovery": recovery.as_ref().map(|recovery| recovery.message()),
+                "aside": recovery.and_then(|recovery| recovery.aside).map(|aside| aside.kept),
                 "kept": updater.kept_data(),
             }));
         }
         "return" => {
-            updater.return_data(&AppsOwn, args.agreed.ok_or_else(|| needs("--agreed"))?)?;
+            updater.return_data(&AppsOwn, &args.agreed.ok_or_else(|| needs("--agreed"))?)?;
             say(out, &json!({ "returned": true }));
         }
         "apply" => {
@@ -199,24 +206,25 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             if back.build.is_none() {
                 return Err(UpdateError::NoPreviousBuild.into());
             }
-            if let Some(written) = back.written.filter(|written| args.agreed != Some(*written)) {
-                return Err(UpdateError::WrittenSince(written).into());
+            let with_data = back.since.is_some();
+            if let Some(since) = back.since.filter(|since| args.agreed.as_ref() != Some(&since.state)) {
+                return Err(UpdateError::WrittenSince(since).into());
             }
             once_quit(host, pid, input, out)?;
-            reopening(host, &app, match args.agreed.filter(|_| back.written.is_some()) {
-                Some(agreed) => updater.revert_with_data(Vec::new(), &AppsOwn, agreed),
+            reopening(host, &app, match args.agreed.filter(|_| with_data) {
+                Some(agreed) => updater.revert_with_data(Vec::new(), &AppsOwn, &agreed),
                 None => updater.revert(Vec::new()),
             })?;
         }
         "kept" => {
             let pid = args.app_pid.ok_or_else(|| needs("--app-pid"))?;
             let (name, agreed) = (args.name.ok_or_else(|| needs("--name"))?, args.agreed.ok_or_else(|| needs("--agreed"))?);
-            let written = updater.written_beside(&name)?;
-            if written != agreed {
-                return Err(UpdateError::WrittenSince(written).into());
+            let since = updater.written_beside(&name)?;
+            if since.state != agreed {
+                return Err(UpdateError::WrittenSince(since).into());
             }
             once_quit(host, pid, input, out)?;
-            let result = updater.bring_back(&name, &AppsOwn, agreed);
+            let result = updater.bring_back(&name, &AppsOwn, &agreed);
             // The same build opens again either way.
             let _ = host.parts().relaunch.relaunch(&app);
             result?;

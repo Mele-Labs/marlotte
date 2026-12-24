@@ -3864,6 +3864,7 @@ name = "marlotte-delivery"
 version = "0.0.0"
 dependencies = [
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha1",

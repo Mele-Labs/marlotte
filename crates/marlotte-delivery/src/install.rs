@@ -6,6 +6,7 @@ use std::path::Path;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
+use rustix::fs::{renameat_with, RenameFlags, CWD};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +41,20 @@ pub struct Recovery {
     /// The build put back.
     pub restored: String,
     pub time: String,
+    /// The failed build was one gone back to with earlier data, and this is the data `restored` had. The next launch
+    /// takes it back, and then this is none. It stays when something was written meanwhile, so the person decides:
+    /// see [`Updater::bring_back`](crate::Updater::bring_back).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aside: Option<Aside>,
+}
+
+/// Data set aside so that earlier data could take its place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Aside {
+    /// Its name in [`Updater::kept_data`](crate::Updater::kept_data).
+    pub kept: String,
+    /// The state of the data that took its place, as it was put there.
+    pub state: String,
 }
 
 impl Recovery {
@@ -80,6 +95,9 @@ pub(crate) struct Pending {
     /// Decided while both bundles exist, since the one left may be gone by then.
     #[serde(default, rename = "fleetd_changed")]
     pub engined_changed: bool,
+    /// The data a revert sets aside, written before either changes place. It ends with this marker, in one step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aside: Option<Aside>,
 }
 
 impl Pending {
@@ -91,7 +109,7 @@ impl Pending {
     }
 
     pub fn recovery(&self, time: String) -> Recovery {
-        Recovery { failed: self.build.clone(), channel: self.channel, restored: self.previous.clone(), time }
+        Recovery { failed: self.build.clone(), channel: self.channel, restored: self.previous.clone(), time, aside: self.aside.clone() }
     }
 
     /// The log records of a rollback: `build` failed, `previous` recovered.
@@ -117,8 +135,8 @@ pub(crate) struct State {
     pub previous: Option<String>,
     /// Builds never offered again: ones reverted from, and ones that did not start.
     pub skipped: Vec<String>,
-    /// The snapshot taken when the newest build was switched to, by its folder's name. It outlives a rollback, as the
-    /// build that failed may have upgraded the data first.
+    /// The newest snapshot that the previous build can open or, when none is kept, the running one: by its folder's name,
+    /// which ends in that build's tag. It outlives a rollback, as the build that failed may have upgraded the data first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
 }
@@ -166,19 +184,10 @@ impl Relaunch for OpenNew {
     }
 }
 
-/// Puts `incoming` where `app` is, moving `app` to `outgoing`. If the second rename fails, the first is undone.
-pub(crate) fn swap(app: &Path, incoming: &Path, outgoing: &Path) -> io::Result<()> {
-    if outgoing.exists() {
-        fs::remove_dir_all(outgoing)?;
-    }
-    if let Some(dir) = outgoing.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::rename(app, outgoing)?;
-    if let Err(error) = fs::rename(incoming, app) {
-        fs::rename(outgoing, app)?;
-        return Err(error);
-    }
+/// `one` and `other` change places in one step: at every moment there is one of them at each place.
+pub(crate) fn exchange(one: &Path, other: &Path) -> io::Result<()> {
+    renameat_with(CWD, one, CWD, other, RenameFlags::EXCHANGE)?;
+    crate::step();
     Ok(())
 }
 
@@ -193,13 +202,19 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()>
     }
     let temporary = path.with_extension("json.new");
     fs::write(&temporary, serde_json::to_vec_pretty(value).map_err(io::Error::other)?)?;
-    fs::rename(temporary, path)
+    fs::rename(temporary, path)?;
+    crate::step();
+    Ok(())
 }
 
 pub(crate) fn remove(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+        Ok(()) => {
+            crate::step();
+            Ok(())
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        failed => failed,
     }
 }
 
@@ -210,7 +225,7 @@ mod tests {
     #[test]
     fn a_recovery_names_the_channel_and_run() {
         let mut recovery =
-            Recovery { failed: "build-61-abcdef0".into(), channel: Some(Channel::Nightly), restored: "build-60-abcdef0".into(), time: String::new() };
+            Recovery { failed: "build-61-abcdef0".into(), channel: Some(Channel::Nightly), restored: "build-60-abcdef0".into(), time: String::new(), aside: None };
         assert_eq!(recovery.message(), "Nightly 61 didn't start");
         recovery.channel = None;
         assert_eq!(recovery.message(), "Build 61 didn't start");
@@ -219,13 +234,12 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_swap_leaves_the_installed_app() {
+    fn a_failed_exchange_leaves_the_installed_app() {
         let dir = tempfile::tempdir().unwrap();
         let app = dir.path().join("Marlotte.app");
         fs::create_dir_all(&app).unwrap();
         fs::write(app.join("which"), "installed").unwrap();
-        let missing = dir.path().join("staged/Marlotte.app");
-        assert!(swap(&app, &missing, &dir.path().join("previous/Marlotte.app")).is_err());
+        assert!(exchange(&app, &dir.path().join("previous/Marlotte.app")).is_err());
         assert_eq!(fs::read_to_string(app.join("which")).unwrap(), "installed");
     }
 }

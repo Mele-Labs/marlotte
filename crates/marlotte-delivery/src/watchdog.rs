@@ -228,6 +228,7 @@ mod tests {
                 launches: 1,
                 revert: false,
                 engined_changed: false,
+                aside: Some(crate::Aside { kept: "newer".into(), state: "as left".into() }),
             };
             write_json(&layout.pending(), &pending).unwrap();
             let state = State { previous: Some("build-60-abcdef0".into()), skipped: vec!["build-59-abcdef0".into()], before: Some("before-61".into()) };
@@ -278,6 +279,7 @@ mod tests {
         let recovery: Recovery = read_json(&layout.recovery()).expect("recovered.json, as on_launch writes it");
         assert_eq!(recovery.message(), "Nightly 61 didn't start");
         assert_eq!(recovery.restored, "build-60-abcdef0");
+        assert_eq!(recovery.aside.unwrap().kept, "newer", "the build put back learns which data was its own");
         assert_eq!(recovery.time.len(), "2026-12-10T22:02:50Z".len());
         let records: Vec<_> = log::read(&layout.log()).into_iter().map(|r| (r.op, r.outcome, r.build, r.time.len())).collect();
         assert_eq!(

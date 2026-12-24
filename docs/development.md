@@ -132,7 +132,7 @@ The workspace is every folder in `crates/`.
 | `marlotte-engined` | Engine | The service: the socket listener, the event stream, the hourly sweep and the login item |
 | `marlotte-github` | Engine | Reads pull requests, their checks and their deployments through the Mac's own `gh`, and nothing else. No operation uses it yet |
 | `marlotte-cli` | Tools | The `marlotte` command |
-| `marlotte-delivery` | Tools | The update logic, which the app does not yet call to fetch updates: the release feed, download and verification, snapshot, swap and roll back. `marlotte-update`, its helper for the desktop app, is documented in `src/helper.rs`. No UI |
+| `marlotte-delivery` | Tools | The update logic, which the app does not yet call to fetch updates: the release feed, download and verification, snapshot, swap and roll back. `marlotte-update`, its helper for the desktop app, is documented in `crates/marlotte-delivery/src/helper.rs`. No UI |
 | `marlotte-app` | App | The app's executable: a window that names its build. From an installed bundle it also puts back a build that failed to start, restarts the Engine after an update and links the CLI |
 | `marlotte` | App | The Voyage row and its interchange proof, drawn with gpui |
 
@@ -166,7 +166,11 @@ Each entry point was read in the source at the commit that added this table. A s
 
 No contract yet says how channel enrollment, staging, the data snapshot, binary rollback against data restore, or compatibility windows must behave. Until one does, the crate's behaviour is held by its tests and the direction above.
 
-Going back keeps builds and data apart. The snapshot before a switch copies the Engine's store through SQLite and checks it, so a running Engine is safe to copy. Going back on the same schema leaves the data alone. When the newer build upgraded the store, going back brings the snapshot back too: `Updater::revert` refuses and counts what was written since, and `revert_with_data` goes on only with that same count. The newer data is set aside whole in `Updates/kept/`, which nothing removes, and `bring_back` returns to it. An exchange cut short is finished by `on_launch`, so a caller opens no data before it returns, or after it fails.
+Going back keeps builds and data apart. The snapshot before a switch copies the Engine's store through SQLite, so a running Engine is safe to copy, and checks both the store and the copy. The check reads the structure and the indexes. It cannot see a changed value in a column no index holds, so a store damaged that way is copied as it is.
+
+Going back on the same schema leaves the data alone. When a later build upgraded the store, going back brings back the store from the last snapshot the older build can open. Settings, drafts and pictures stay as they are. `Updater::revert` refuses and says what was written since, in counts for the person to read and as the store's exact `state`. `revert_with_data` goes on only while the store is in that same state. Calls, counters and who is connected are left out of it, because reading or closing the app changes them. The newer store is set aside in `Updates/kept/`, which nothing removes, and `bring_back` returns to it.
+
+Two stores, or two builds, change places in one step (`renameat` with an exchange, so both sit on one APFS volume). No Engine that starts meanwhile finds an empty home. The builds go first: the older one refuses newer data, where the newer one would upgrade the older. What the person agreed to is written before either step. `on_launch` reads it, ends what a kill cut short, and otherwise leaves nothing that acts later. A caller opens no data before it returns, or after it fails. `crates/marlotte-delivery/src/kill.rs` kills the updater after every step. Before changing any of this, also run it on a full disk, which takes about 100 seconds: `cargo test -p marlotte-delivery --lib a_full_disk -- --ignored`. Neither simulates losing power.
 
 The app and the CLI reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
 

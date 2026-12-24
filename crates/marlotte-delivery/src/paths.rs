@@ -86,23 +86,19 @@ impl Layout {
         self.updates.join("snapshots")
     }
 
-    /// Data set aside when an earlier copy took its place. Nothing here is ever removed by the updater.
+    /// Stores set aside when a copy took their place, one folder each. The updater removes none of them.
     pub fn kept(&self) -> PathBuf {
         self.updates.join("kept")
     }
 
-    /// A copy of the data on its way in, and how far it has come.
+    /// A store about to change places with the live one and, just after, the one that was live.
     pub fn incoming(&self) -> PathBuf {
-        self.updates.join("incoming")
+        self.updates.join("incoming.sqlite")
     }
 
+    /// The record of an exchange under way.
     pub fn exchange(&self) -> PathBuf {
         self.updates.join("exchange.json")
-    }
-
-    /// What a revert set aside, until the build gone back to confirms it started.
-    pub fn returned(&self) -> PathBuf {
-        self.updates.join("returned.json")
     }
 
     /// Where a build is unpacked: `.Marlotte-updates/staged/<tag>/`.
@@ -115,14 +111,9 @@ impl Layout {
         self.beside.join("previous/Marlotte.app")
     }
 
-    /// Where the build being left goes for the moment between two renames.
+    /// Where the watchdog puts the build being left for the moment between its two renames.
     pub fn leaving(&self) -> PathBuf {
         self.beside.join("leaving/Marlotte.app")
-    }
-
-    /// Where a revert moves the previous build, so the build it leaves can take the previous slot.
-    pub fn returning(&self) -> PathBuf {
-        self.beside.join("returning/Marlotte.app")
     }
 
     /// The watchdog script a switch or revert leaves running.

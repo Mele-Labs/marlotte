@@ -1,235 +1,261 @@
-//! Exchanging this Mac's data for an earlier or later copy of it. What is there is set aside whole in `Updates/kept/`,
-//! never removed, and the copy takes its place. An exchange cut short is finished by the next launch, before anything
-//! opens the data.
+//! Putting another store in the place of the live one. Only the store changes places, in one step: at every moment one
+//! whole store is there, so an Engine that starts at any point finds the owner's data and never an empty home. Drafts,
+//! pictures and settings stay where they are.
+//!
+//! `Updates/exchange.json` is written before that step and says which file is which. Whoever reads it next can tell from
+//! the files themselves whether the step was taken. If it was, the store that came out is put with the kept ones. If not,
+//! the copy is dropped, except in the one case the person agreed to and a kill cut short: see [`resume`].
 
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File};
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
-use crate::install::{read_json, remove, write_json};
+use crate::install::{exchange, read_json, remove, write_json, Aside};
 use crate::log::stamp;
 use crate::paths::Layout;
 use crate::snapshot::{copy_dir, private_dir, sync};
+use crate::store::{self, STORE};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Step {
-    /// The copy is ready. Nothing has moved.
-    Ready,
-    /// What was there is being set aside. Everything still in the data dir is the old data.
-    Aside,
-    /// The copy is being moved in. Everything in the data dir is the new data.
-    In,
-}
+/// The store in a folder of `Updates/kept/`.
+pub(crate) const KEPT: &str = "fleet.sqlite";
+/// What reports attach, beside the store.
+const ATTACHED: &str = "Fleet/reports";
 
-/// An exchange under way, as `Updates/exchange.json` holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Exchange {
-    /// The build that is to open the copy.
-    build: String,
-    /// The build that wrote what is set aside.
-    left: String,
-    /// The folder in `Updates/kept/` it is set aside in.
-    pub kept: String,
-    step: Step,
+struct Exchange {
+    /// The copy that goes in, by its inode, which moves with it.
+    copy: u64,
+    /// The folder in `Updates/kept/` for the store that comes out.
+    kept: String,
+    /// The data the copy is from. What its reports attached is put back where it is gone.
+    from: PathBuf,
+    /// Set when builds change places first.
+    then: Option<Then>,
 }
 
-/// What a revert set aside, until the build gone back to confirms it started. If it never does, `left` runs again and
-/// takes it back.
+/// The exchange is `build`'s, if it is installed, and only of the data in `agreed`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Returned {
-    pub left: String,
-    pub kept: String,
+pub(crate) struct Then {
+    pub build: String,
+    pub agreed: String,
 }
 
-/// Copies `source` beside the data, ready to take its place under `build`. Moves nothing yet.
-pub(crate) fn prepare(layout: &Layout, source: &Path, build: &str, left: &str, now: SystemTime) -> io::Result<Exchange> {
-    cancel(layout)?;
-    let incoming = layout.incoming();
-    private_dir(&incoming)?;
-    copy_dir(source, &incoming, &|_| false)?;
-    sync(&incoming)?;
-    let exchange = Exchange { build: build.into(), left: left.into(), kept: format!("{}-{left}", stamp(now)), step: Step::Ready };
-    write(layout, &exchange)?;
-    Ok(exchange)
+/// Which copy goes in, and what comes out.
+pub(crate) struct Copy<'a> {
+    pub store: &'a Path,
+    /// The data `store` is part of.
+    pub from: &'a Path,
+    /// The build that wrote what comes out.
+    pub label: &'a str,
+    pub then: Option<Then>,
 }
 
-/// Forgets an exchange that has moved nothing.
-pub(crate) fn cancel(layout: &Layout) -> io::Result<()> {
-    if under_way(layout).is_some_and(|exchange| exchange.step != Step::Ready) {
-        return Err(io::Error::other("the data is part way through an exchange, which the next launch finishes"));
-    }
-    remove(&layout.exchange())?;
-    match fs::remove_dir_all(layout.incoming()) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
+/// A copy ready to take the live store's place. Until [`swap`](Self::swap) nothing has changed, and dropped without it
+/// nothing does, then or later.
+pub(crate) struct Ready<'a> {
+    layout: &'a Layout,
+    /// What the swap sets aside.
+    pub aside: Aside,
+    /// Keeps every Engine out until this is dropped.
+    _lock: File,
 }
 
-/// Carries a prepared exchange to its end, from wherever it stopped. The Engine must not be running.
-pub(crate) fn finish(layout: &Layout, mut exchange: Exchange) -> io::Result<()> {
-    let _lock = engine_stopped(layout)?;
-    let kept = layout.kept().join(&exchange.kept);
-    private_dir(&kept)?;
-    if exchange.step == Step::Ready {
-        exchange.step = Step::Aside;
-        write(layout, &exchange)?;
+/// Makes the copy and records the exchange. `lock` is the Engine's.
+pub(crate) fn prepare<'a>(layout: &'a Layout, lock: File, copy: Copy, now: SystemTime) -> io::Result<Ready<'a>> {
+    tidy(layout)?;
+    let (live, incoming) = (layout.data.join(STORE), layout.incoming());
+    let mut kept = format!("{}-{}", stamp(now), copy.label);
+    while layout.kept().join(&kept).exists() {
+        kept.push('+');
     }
-    if exchange.step == Step::Aside {
-        move_all(&layout.data, &kept, &layout.updates)?;
-        exchange.step = Step::In;
-        write(layout, &exchange)?;
-    }
-    if layout.incoming().is_dir() {
-        move_all(&layout.incoming(), &layout.data, &layout.updates)?;
-        fs::remove_dir(layout.incoming())?;
-    }
-    if exchange.build != exchange.left {
-        write_json(&layout.returned(), &Returned { left: exchange.left.clone(), kept: exchange.kept.clone() })?;
-    }
-    remove(&layout.exchange())
-}
-
-/// At launch, before anything opens the data: finishes an exchange cut short, or forgets one whose switch of builds
-/// never happened. Then, if `running` was reverted from and the build gone back to never started, takes its data back.
-pub(crate) fn resume(layout: &Layout, running: &str, now: SystemTime) -> io::Result<()> {
-    if let Some(exchange) = under_way(layout) {
-        if exchange.step == Step::Ready && exchange.build != running {
-            cancel(layout)?;
-        } else {
-            finish(layout, exchange)?;
+    let ready = (|| {
+        // Now, while failing changes nothing.
+        store::settle(&live)?;
+        private_dir(&layout.updates)?;
+        store::copy(copy.store, &incoming)?;
+        store::numbers_after(&incoming, &live)?;
+        sync(&incoming)?;
+        crate::step();
+        let state = store::state(&incoming)?;
+        let record = Exchange { copy: fs::metadata(&incoming)?.ino(), kept: kept.clone(), from: copy.from.to_path_buf(), then: copy.then };
+        write_json(&layout.exchange(), &record)?;
+        sync(&layout.exchange())?;
+        sync(&layout.updates)?;
+        Ok(state)
+    })();
+    match ready {
+        Ok(state) => Ok(Ready { layout, aside: Aside { kept, state }, _lock: lock }),
+        Err(error) => {
+            let _ = tidy(layout);
+            Err(error)
         }
     }
-    let Some(returned) = read_json::<Returned>(&layout.returned()).filter(|returned| returned.left == running) else { return Ok(()) };
-    let exchange = prepare(layout, &layout.kept().join(&returned.kept), running, running, now)?;
-    finish(layout, exchange)?;
-    remove(&layout.returned())
 }
 
-fn under_way(layout: &Layout) -> Option<Exchange> {
-    read_json(&layout.exchange())
+impl Ready<'_> {
+    pub fn swap(self) -> io::Result<()> {
+        // What is left after it is tidying, which dropping this does, or else the next launch.
+        take_step(self.layout)
+    }
 }
 
-fn write(layout: &Layout, exchange: &Exchange) -> io::Result<()> {
-    write_json(&layout.exchange(), exchange)?;
-    sync(&layout.exchange())?;
+impl Drop for Ready<'_> {
+    fn drop(&mut self) {
+        let _ = tidy(self.layout);
+    }
+}
+
+fn take_step(layout: &Layout) -> io::Result<()> {
+    let live = layout.data.join(STORE);
+    // Again, as even a read since then has put files beside it, and they must not meet another store.
+    store::settle(&live)?;
+    exchange(&layout.incoming(), &live)?;
+    let _ = live.parent().map(sync);
+    let _ = sync(&layout.updates);
+    Ok(())
+}
+
+/// First thing at launch, by `running`: ends the exchange a kill cut short. When the person agreed to go back to
+/// `running` with this copy, and it was killed after the builds changed places and before the stores did, the step is
+/// taken now. It is not if anything was written since they agreed, or while an Engine runs.
+pub(crate) fn resume(layout: &Layout, running: &str) -> io::Result<()> {
+    let record = read_json::<Exchange>(&layout.exchange());
+    if let Some(Exchange { copy, then: Some(then), .. }) = &record {
+        let live = layout.data.join(STORE);
+        if then.build == running && is(&layout.incoming(), *copy) {
+            if let Ok(_lock) = store::lock(&live) {
+                if store::state(&live).is_ok_and(|now| now == then.agreed) {
+                    // If it cannot be taken, `running` says that it cannot open the data, and asks.
+                    let _ = take_step(layout);
+                }
+                return tidy(layout);
+            }
+        }
+    }
+    tidy(layout)
+}
+
+fn is(path: &Path, inode: u64) -> bool {
+    fs::metadata(path).is_ok_and(|file| file.ino() == inode)
+}
+
+/// Ends the exchange on record, whichever side of its one step it stopped on, without touching the live store.
+fn tidy(layout: &Layout) -> io::Result<()> {
+    let incoming = layout.incoming();
+    if !layout.exchange().exists() {
+        // The record outlives a store that came out, so what is there now is a copy that was never finished.
+        for end in ["", "-journal", "-wal", "-shm"] {
+            remove(&PathBuf::from(format!("{}{end}", incoming.display())))?;
+        }
+        return Ok(());
+    }
+    // A store may have come out, so nothing is removed on a guess.
+    let record: Exchange = read_json(&layout.exchange()).ok_or_else(|| io::Error::other(format!("{} cannot be read", layout.exchange().display())))?;
+    let folder = layout.kept().join(&record.kept);
+    if is(&incoming, record.copy) {
+        remove(&incoming)?;
+    } else if incoming.exists() {
+        private_dir(&folder)?;
+        if folder.join(KEPT).exists() {
+            return Err(io::Error::other(format!("{} is already there", folder.join(KEPT).display())));
+        }
+        fs::rename(&incoming, folder.join(KEPT))?;
+        crate::step();
+        sync(&folder)?;
+        sync(&layout.kept())?;
+    }
+    if folder.join(KEPT).exists() {
+        attachments(&record.from, &layout.data)?;
+    }
+    remove(&layout.exchange())?;
     sync(&layout.updates)
 }
 
-/// The Engine's lock, held so that none starts on this home meanwhile. An error when one is running. None when no Engine
-/// has run here.
-pub(crate) fn engine_stopped(layout: &Layout) -> io::Result<Option<File>> {
-    let lock = match File::open(layout.data.join("Fleet/fleet.lock")) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        opened => opened?,
-    };
-    match lock.try_lock() {
-        Ok(()) => Ok(Some(lock)),
-        Err(TryLockError::WouldBlock) => Err(io::Error::other("the Engine is still running")),
-        Err(TryLockError::Error(error)) => Err(error),
+/// Puts back the files that reports attached and the Engine has removed since. It replaces none.
+fn attachments(from: &Path, data: &Path) -> io::Result<()> {
+    let (from, to) = (from.join(ATTACHED), data.join(ATTACHED));
+    if !from.is_dir() {
+        return Ok(());
     }
-}
-
-/// Moves everything in `from` except `leave` into `to`, which is on the same volume.
-fn move_all(from: &Path, to: &Path, leave: &Path) -> io::Result<()> {
-    let entries: Vec<PathBuf> = fs::read_dir(from)?.map(|entry| entry.map(|entry| entry.path())).collect::<io::Result<_>>()?;
-    for entry in entries {
-        if entry == leave {
-            continue;
-        }
-        let Some(name) = entry.file_name() else { continue };
-        let target = to.join(name);
-        if target.symlink_metadata().is_ok() {
-            return Err(io::Error::other(format!("{} is already there", target.display())));
-        }
-        fs::rename(&entry, target)?;
-    }
-    sync(to)?;
-    sync(from)
+    private_dir(&to)?;
+    copy_dir(&from, &to, &|_| false)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::tests::{engine_writing, pages};
 
+    /// A live store of 3 Pages and an earlier copy of 2.
     fn world(dir: &Path) -> (Layout, PathBuf) {
         let layout = Layout::new(&dir.join("data"), &dir.join("Marlotte.app"));
-        let source = dir.join("source");
-        for (root, words) in [(&layout.data, "new"), (&source, "old")] {
-            fs::create_dir_all(root.join("Fleet")).unwrap();
-            fs::write(root.join("Fleet/fleet.sqlite"), words).unwrap();
-            fs::write(root.join("settings.json"), words).unwrap();
-        }
-        fs::write(layout.data.join("only-new"), "new").unwrap();
+        let from = dir.join("snapshot");
+        drop(engine_writing(&layout.data.join(STORE)));
+        fs::create_dir_all(from.join("Fleet/reports/1")).unwrap();
+        fs::write(from.join("Fleet/reports/1/screenshot.png"), "old").unwrap();
+        store::copy(&layout.data.join(STORE), &from.join(STORE)).unwrap();
+        rusqlite::Connection::open(from.join(STORE)).unwrap().execute("DELETE FROM page_version WHERE page = 'c'", []).unwrap();
+        (layout, from)
+    }
+
+    fn ready<'a>(layout: &'a Layout, from: &Path) -> io::Result<Ready<'a>> {
+        let copy = Copy { store: &from.join(STORE), from, label: "61", then: None };
+        prepare(layout, store::lock(&layout.data.join(STORE))?, copy, SystemTime::now())
+    }
+
+    #[test]
+    fn the_folders_stay_the_same_ones_and_removed_pictures_come_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (layout, from) = world(dir.path());
+        fs::create_dir_all(layout.data.join("Fleet/reports/2")).unwrap();
+        fs::write(layout.data.join("Fleet/reports/2/screenshot.png"), "new").unwrap();
+        // The crew bridge is enrolled to this very folder.
+        let folder = || fs::metadata(layout.data.join("Fleet")).unwrap().ino();
+        let before = folder();
+        let ready = ready(&layout, &from).unwrap();
+        let kept = layout.kept().join(&ready.aside.kept).join(KEPT);
+        ready.swap().unwrap();
+        assert_eq!(folder(), before);
+        let picture = |report: u8| fs::read_to_string(layout.data.join(format!("Fleet/reports/{report}/screenshot.png"))).unwrap();
+        assert_eq!((picture(1), picture(2)), ("old".into(), "new".into()));
+        assert_eq!((pages(&layout.data.join(STORE)), pages(&kept)), (2, 3));
+        assert!(!layout.incoming().exists() && !layout.exchange().exists());
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_made_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (layout, from) = world(dir.path());
+        fs::write(from.join(STORE), "damaged").unwrap();
+        assert!(ready(&layout, &from).is_err());
+        assert!(!layout.incoming().exists() && !layout.exchange().exists());
+        assert_eq!(pages(&layout.data.join(STORE)), 3);
+    }
+
+    #[test]
+    fn no_engine_starts_while_the_copy_is_ready_and_one_not_used_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let (layout, from) = world(dir.path());
+        let ready = ready(&layout, &from).unwrap();
+        assert!(store::lock(&layout.data.join(STORE)).is_err());
+        drop(ready);
+        store::lock(&layout.data.join(STORE)).unwrap();
+        assert!(!layout.incoming().exists() && !layout.exchange().exists());
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_read_removes_no_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let (layout, from) = world(dir.path());
         fs::create_dir_all(&layout.updates).unwrap();
-        (layout, source)
-    }
-
-    fn read(path: PathBuf) -> String {
-        fs::read_to_string(path).unwrap()
-    }
-
-    /// The old data is in place and the new is whole in `kept`.
-    fn exchanged(layout: &Layout, kept: &str) {
-        let kept = layout.kept().join(kept);
-        for (root, words) in [(&layout.data, "old"), (&kept, "new")] {
-            assert_eq!(read(root.join("Fleet/fleet.sqlite")), words);
-            assert_eq!(read(root.join("settings.json")), words);
-        }
-        assert!(!layout.data.join("only-new").exists() && kept.join("only-new").exists());
-        assert!(!layout.exchange().exists() && !layout.incoming().exists());
-    }
-
-    #[test]
-    fn an_exchange_cut_short_anywhere_is_finished_at_the_next_launch() {
-        // How many renames were done before the app was killed, and which step the journal had reached.
-        for (step, moved) in [(Step::Ready, 0), (Step::Aside, 0), (Step::Aside, 1), (Step::Aside, 3), (Step::In, 0), (Step::In, 1), (Step::In, 2)] {
-            let dir = tempfile::tempdir().unwrap();
-            let (layout, source) = world(dir.path());
-            let mut exchange = prepare(&layout, &source, "60", "61", SystemTime::now()).unwrap();
-            exchange.step = step;
-            write(&layout, &exchange).unwrap();
-            let kept = layout.kept().join(&exchange.kept);
-            fs::create_dir_all(&kept).unwrap();
-            let names = ["Fleet", "settings.json", "only-new"];
-            let aside = if step == Step::In { 3 } else { moved };
-            for name in &names[..aside] {
-                fs::rename(layout.data.join(name), kept.join(name)).unwrap();
-            }
-            if step == Step::In {
-                for name in &names[..moved] {
-                    fs::rename(layout.incoming().join(name), layout.data.join(name)).unwrap();
-                }
-            }
-            resume(&layout, "60", SystemTime::now()).unwrap();
-            exchanged(&layout, &exchange.kept);
-        }
-    }
-
-    #[test]
-    fn an_exchange_whose_builds_were_never_switched_is_forgotten() {
-        let dir = tempfile::tempdir().unwrap();
-        let (layout, source) = world(dir.path());
-        prepare(&layout, &source, "60", "61", SystemTime::now()).unwrap();
-        resume(&layout, "61", SystemTime::now()).unwrap();
-        assert_eq!(read(layout.data.join("settings.json")), "new");
-        assert!(!layout.exchange().exists() && !layout.incoming().exists() && !layout.kept().exists());
-    }
-
-    #[test]
-    fn data_an_engine_has_open_is_not_moved() {
-        let dir = tempfile::tempdir().unwrap();
-        let (layout, source) = world(dir.path());
-        let lock = File::create(layout.data.join("Fleet/fleet.lock")).unwrap();
-        lock.try_lock().unwrap();
-        let exchange = prepare(&layout, &source, "60", "61", SystemTime::now()).unwrap();
-        assert!(finish(&layout, exchange.clone()).unwrap_err().to_string().contains("still running"));
-        assert_eq!(read(layout.data.join("settings.json")), "new");
-        drop(lock);
-        finish(&layout, exchange.clone()).unwrap();
-        exchanged(&layout, &exchange.kept);
+        fs::write(layout.exchange(), "{").unwrap();
+        fs::copy(from.join(STORE), layout.incoming()).unwrap();
+        assert!(resume(&layout, "60").is_err());
+        assert!(ready(&layout, &from).is_err());
+        assert_eq!(pages(&layout.incoming()), 2);
     }
 }

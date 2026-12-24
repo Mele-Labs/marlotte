@@ -147,9 +147,24 @@ impl Engine for FakeEngine {
     }
 }
 
+/// A folder that goes with this, or one that somebody else looks after.
+pub enum Dir {
+    Own(tempfile::TempDir),
+    Given(PathBuf),
+}
+
+impl Dir {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Own(dir) => dir.path(),
+            Self::Given(dir) => dir,
+        }
+    }
+}
+
 /// An installed app, a data dir and a feed, all in one temp dir.
 pub struct World {
-    pub dir: tempfile::TempDir,
+    pub dir: Dir,
     pub net: FakeHttp,
     pub launches: FakeRelaunch,
     /// Releases newest first, as GitHub lists them.
@@ -159,8 +174,16 @@ pub struct World {
 impl World {
     /// `installed` is the tag of the app in the fake /Applications.
     pub fn new(installed: &str) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let world = Self { dir, net: FakeHttp::default(), launches: FakeRelaunch::default(), releases: Vec::new() };
+        Self::new_in(Dir::Own(tempfile::tempdir().unwrap()), installed)
+    }
+
+    /// The World another process or test made in `dir`, without what it published.
+    pub fn at(dir: Dir) -> Self {
+        Self { dir, net: FakeHttp::default(), launches: FakeRelaunch::default(), releases: Vec::new() }
+    }
+
+    pub fn new_in(dir: Dir, installed: &str) -> Self {
+        let world = Self::at(dir);
         let app = world.app();
         fs::create_dir_all(app.join("Contents/Resources")).unwrap();
         fs::write(app.join("Contents/Resources/which"), installed).unwrap();

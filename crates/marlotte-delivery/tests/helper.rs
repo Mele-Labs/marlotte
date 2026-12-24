@@ -128,8 +128,9 @@ fn going_back_over_an_upgrade_asks_with_numbers_first_while_the_app_is_open() {
     assert_eq!(said.len(), 1, "it was never ready");
     let written = said[0]["written"].clone();
     assert_eq!(written, json!({ "pages": 2, "voyages": 0, "messages": 0, "reports": 0, "more": false }));
-    assert_eq!(run(&world, &["status"])["written"], written);
-    run(&world, &["back", "--app-pid", "42", "--agreed", &written.to_string()]);
+    let status = run(&world, &["status"]);
+    assert_eq!((&status["written"], &status["state"]), (&written, &said[0]["state"]));
+    run(&world, &["back", "--app-pid", "42", "--agreed", said[0]["state"].as_str().unwrap()]);
     assert_eq!(world.installed(), "local-9-abcdef0");
     assert_eq!(store().pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0)).unwrap(), 9);
     assert_eq!(run(&world, &["status"])["kept"].as_array().unwrap().len(), 1);
