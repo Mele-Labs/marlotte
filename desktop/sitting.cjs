@@ -159,8 +159,8 @@ function request(r) {
   // Accept and Send back name the handback they were drawn for.
   const result = ['accept', 'return'].includes(r?.action)
   const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
-  // An accept or a send-back says which result was on the page, and an answer about a plan which plan.
-  const on = r?.action !== 'answer' && Object.hasOwn(r ?? {}, 'handback'), plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
+  // An answer about a plan says which plan.
+  const on = result, plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
   need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(on ? ['handback'] : []), ...(plan ? ['plan'] : [])]))
   need((!on || id(r.handback)) && (!plan || id(r.plan)))
   need(!picks || r.pick === null || (Number.isInteger(r.pick) && r.pick >= 0))

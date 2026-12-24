@@ -1851,7 +1851,7 @@ function noPlan(v: Ready, attrs = '', asking?: Asking): string {
   const at = (html: string) => `<div data-work-at="plan"></div><div data-work-else>${html}</div>`
   if (quizOpen(v.quiz)) { const left = v.quiz!.answers!.filter(a => !a || ('skipped' in a && !a.passed)).length
     return at(say('First mate has questions for you before it plans.', `<div data-unplanned><button type="button" data-open-quiz>Answer ${left === 1 ? 'the question' : left + ' questions'}</button></div>`)) }
-  if (!v.lost && v.quiz?.working) return at(say(v.quiz.working === 'answers' ? 'First mate is reading your answers. The plan comes next.' : 'There’s no plan yet. First mate is working on this Voyage now.'))
+  if (!v.lost && v.quiz?.working) return at(say(v.quiz.working === 'answers' ? 'First mate is reading your answers. The plan comes next.' : v.quiz.working === 'plan' ? 'First mate is writing the plan now.' : 'There’s no plan yet. First mate is working on this Voyage now.'))
   if (asking === 'planning') return at(say('Asking First mate for a plan.'))
   return at(say(asking === 'plan-failed' ? 'That wasn’t sent. Try again.' : 'There’s no plan yet.', askPlan(v, (v.told ?? []).some(waitsToGo) || quizWaits(v.quiz))))
 }

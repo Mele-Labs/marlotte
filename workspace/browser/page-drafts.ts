@@ -1413,7 +1413,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   }
   // A Voyage's text, written in place under the Voyage: the Page its plan names, or until there is one, the
   // first of its own Pages, or a new one that is made with the first words. Nothing that is being read moves for it,
-  // and one with words of his own stays until he leaves the Voyage.
+  // and one with words of his own stays until he leaves the Voyage or closes the app. It is among the Voyage’s Pages after that.
   let beneath: { voyage: string; title: string; page?: string } | undefined
   let laid = 0
   const inVoyage = (p: { place?: PagePlace; archived?: boolean }, voyage: string) => p.place?.kind === 'voyage' && p.place.id === voyage && !p.archived

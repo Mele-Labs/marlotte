@@ -165,6 +165,17 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       if (one) check(at + 'the switch says First mate waits', await until(() => document.querySelector('[data-side=talk]')?.hasAttribute('data-waits') || !!document.querySelector('.journey [data-quiz-line]')))
       await side('talk')
       const asked = page.locator('[data-own-quiz]').last()
+      const askedInView = () => asked.locator('[data-quiz-choice]').first().evaluate(x => { const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!at && (x === at || x.contains(at) || !!at.closest('label')?.contains(x) || !!x.closest('li, label, fieldset')?.contains(at)) })
+      // Its closing words come after the questions.
+      for (let i = 0; i < 4; i++) { s.lines.push({ id: 'close' + i, at: new Date().toISOString(), kind: 'role', text: 'I have three questions before I plan this. Answer them above, and I will write the plan from what you say. '.repeat(4) }); await s.show() }
+      check(at + 'what First mate says after its questions leaves them in view', await askedInView(), await text(page.locator('[data-beside]')))
+      await page.locator('[data-beside] [data-own-scroll]').evaluate(x => { x.scrollTop = 0; x.dispatchEvent(new Event('scroll')) }); await page.waitForTimeout(200)
+      if (!one) {
+        await page.locator('.journey [data-unplanned] [data-open-quiz]').click(); await page.waitForTimeout(300)
+        check(at + 'and the page’s “Answer 3 questions” leads to them there', await askedInView() && await page.locator('#journal-title').isVisible(), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)))
+      } else await asked.scrollIntoViewIfNeeded()
+      for (let i = 0; i < 4; i++) s.lines.pop()
+      await s.show()
       if (shots) await s.shot(width + '-asked')
       await page.setViewportSize({ width, height: 667 }); await page.waitForTimeout(150)
       const seen = await page.evaluate(() => { const q = [...document.querySelectorAll('[data-own-quiz]')].at(-1), top = q.closest('[data-own-scroll]').getBoundingClientRect(), r = x => q.querySelector(x).getBoundingClientRect(); return [r('h2, h3').top - top.top, top.bottom - r('[data-quiz-answer]').bottom] })

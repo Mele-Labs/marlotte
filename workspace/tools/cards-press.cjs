@@ -141,8 +141,10 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await box.locator('[data-quiz-answer]').click()
         await title(page, quiz[2].question)
         await box.locator('[data-quiz-skip]').click()
-        await title(page, 'Your answers')
+        await title(page, 'You answered 2 questions, 1 skipped')
         await s.show()
+        check(`${name}: answered, it folds to a line at once`, /^You answered 2 questions, 1 skipped$/.test(await text(box)), await text(box))
+        await box.locator('summary').click()
         check(`${name}: answered, it shows what was chosen`, /Everyone with a class[\s\S]*Once a day at most[\s\S]*Skipped/.test(await text(box)), await text(box))
         check(`${name}: a choice and the words beside it are on their own lines`, await box.locator('[data-quiz-said]').evaluateAll(a => a.some(x => /\nOnce a day at most/.test(x.innerText))))
         await s.shot(file + '-3-answered')
@@ -153,7 +155,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await page.waitForTimeout(300)
         check(`${name}: only a press of theirs records anything`, given().length === before, given())
         await box.locator('[data-quiz-cancel]').click()
-        check(`${name}: Cancel goes back to what stands`, /Your answers/.test(await text(box)), await text(box))
+        check(`${name}: Cancel goes back to what stands`, /You answered 2 questions, 1 skipped/.test(await text(box)), await text(box))
 
         // The plan, with its Page, on the same Voyage.
         s.did('page_make', { title: 'How we make it', paragraphs: ['One.'] }, { page: 'pg_1', revision: 1, title: 'How we make it' })
@@ -259,7 +261,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.t.working = true; s.app.host.look?.(); await s.show()
         check(`no plan ${width}: at work on it, it says so and offers nothing twice`, /First mate is working on this Voyage now/.test(await text(plan)) && !await plan.locator('button').count(), await text(plan))
         const call = s.did('voyage_plan', { voyage: HERE, steps }, '', { running: true }); await s.show()
-        check(`no plan ${width}: writing it, it says that`, /First mate is working on this Voyage now\./.test(await text(plan)), await text(plan))
+        check(`no plan ${width}: writing it, it says that`, /First mate is writing the plan now\./.test(await text(plan)), await text(plan))
         await s.shot(`no-plan-${width}-2-writing`)
         await s.away(true)
         check(`no plan ${width}: with the Engine away it claims nothing is going on`, !/now\./.test(await text(plan)), await text(plan))
@@ -302,11 +304,10 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
           else { await press(box.locator('[data-quiz-choice]').first()); await box.locator('[data-quiz-answer]').click() }
           if (i < 2) { await title(page, quiz[i + 1].question); await page.waitForTimeout(100); check(`${name}: question ${i + 2} is in view`, await inView(heading), await top()) }
         }
-        await title(page, 'That’s settled').catch(() => {})
+        await title(page, 'You answered 3 questions')
         s.t.working = true; s.app.host.look(); await s.show()
-        const you = page.locator('[data-own-item=you]').last()
-        check(`${name}: what was answered is one line in the conversation`, /You answered 3 questions$/.test(await text(you)), await text(you))
-        check(`${name}: each answer is there once`, (await text(thread)).split('Everyone with a class').length === 2, await text(thread))
+        check(`${name}: what was answered is one line in the conversation, said once`, /^You answered 3 questions$/.test(await text(box)) && (await text(thread)).split('You answered').length === 2, await text(thread))
+        check(`${name}: each answer is there once`, (await thread.textContent()).split('Everyone with a class').length === 2, await text(thread))
         await s.shot(file + '-3-answered')
         s.j.plan(NEW, steps); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1 }); await s.show()
         const both = async () => await inView(plan.locator('strong').first()) && await inView(plan.locator('ol li').first())
@@ -315,7 +316,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(`${name}: and stay there`, await both(), await top())
         check(`${name}: with nothing over it`, !await below.isVisible())
         await s.shot(file + '-4-plan')
-        check(`${name}: the quiz folds to a line, with the way to the plan`, /^3 answers Read the plan$/.test(await text(box)), await text(box))
+        check(`${name}: the quiz folds to a line, with the way to the plan`, /^You answered 3 questions Read the plan$/.test(await text(box)), await text(box))
         await box.locator('summary').click(); check(`${name}: which opens to the answers, with Change`, await box.locator('[data-quiz-go]').count() === 3 && await box.locator('ul').isVisible(), await text(box))
         await box.locator('[data-to-plan]').click()
         check(`${name}: Read the plan goes to the plan here`, await both() && !s.calls.some(([c]) => c === 'journal-choose'), s.calls.map(c => c[0]))
