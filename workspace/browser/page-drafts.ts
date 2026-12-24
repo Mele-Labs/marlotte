@@ -1,3 +1,4 @@
+import { loading } from '../components/lamp'
 import {
   insertBlock,
   joinPage,
@@ -1171,6 +1172,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     signRows()
     box.hidden = !rows.length
     pane.querySelector<HTMLElement>('.life')!.hidden = !!rows.length || list?.state !== 'ok'
+    pane.querySelector<HTMLElement>('[data-lamp-load]')!.hidden = !!list || stopped
     const told = stopped ? STOPPED : listTold(list, all.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
     if (said.textContent !== told) said.textContent = told
     said.toggleAttribute('data-stopped', stopped)
@@ -1201,7 +1203,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       else if (at?.page) void openPage(at.page)
     }
     pane.replaceChildren(head, said, again, box, away)
-    said.insertAdjacentHTML('beforebegin', emptyPlace('pages'))
+    said.insertAdjacentHTML('beforebegin', emptyPlace('pages') + loading())
     drawRows()
     if (focus) h1.focus({ preventScroll: true })
   }

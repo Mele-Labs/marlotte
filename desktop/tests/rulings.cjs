@@ -31,7 +31,7 @@ function world({ since = PAST } = {}) {
       decisions: [{ entry: 've_ask', question: 'Go ahead?', options: ['Yes\nToday', 'Not yet'], waiting: 'owner' }] })
     w.sitting = require('../sitting.cjs').open(binding, { read: async () => ({ all: all(), partial: false }), changed: () => {} })
     w.rulings = require('../rulings.cjs').open({ pressed: x => w.mine.has(x.id) || w.sitting.pressed(x), saw: w.sitting.saw, told: x => w.sitting.told(x), now: () => shown === V ? { slug: V, title: 'Reminders', all: all() } : { slug: shown, title: 'Other', all: [] }, read: async () => { if (w.unreadable) throw Error('no'); return all() }, changed() { w.moved = (w.moved ?? 0) + 1 } })
-    w.rulings.connect({ asking: () => [], atWork: () => [], thread: () => w.seen ?? [], leave: key => { w.kept[key] = 'dropped'; return true }, since: () => w.since, began: () => w.began, load() {}, delivered: () => w.known ? { ...w.kept } : undefined,
+    w.rulings.connect({ asking: () => [], thread: () => w.seen ?? [], leave: key => { w.kept[key] = 'dropped'; return true }, since: () => w.since, began: () => w.began, load() {}, delivered: () => w.known ? { ...w.kept } : undefined,
       again: (key, by) => { w.again = key; w.by = by; w.kept[key] = 'sent'; return true },
       write: async (text, about, keys, by) => { w.by = by; if (w.takes) { w.thread.push(text); w.about = about; for (const k of keys) w.kept[k] = w.how } return w.takes } })
     // A poll that reached the Engine.
@@ -215,6 +215,28 @@ test('sixty Voyages are all read after one poll, three at a time, and Home isnâ€
   assert.deepEqual(f.of(), { finished: 0, unread: 0 })
   await f.sweep()
   assert.equal(f.read.length, 180, 'nothing is read again without a change')
+})
+test('a listed Voyage says who has a step in hand from the same read, and keeps it while a newer record is read', async () => {
+  let wait
+  const f = fleetOf(2, { reads: () => wait }), hands = () => f.listed().map(r => r.inHand)
+  assert.deepEqual(hands(), [undefined, undefined])
+  await f.sweep()
+  assert.deepEqual([hands(), f.read.length], [[[{ role: 'engineer' }], [{ role: 'engineer' }]], 2])
+  let go; wait = new Promise(done => { go = done })
+  f.add('v0', 'note', {}); f.land('v1')
+  const on = f.sweep()
+  assert.deepEqual(hands(), [[{ role: 'engineer' }], [{ role: 'engineer' }]])
+  go(); await on
+  assert.deepEqual([hands(), f.read.length], [[[{ role: 'engineer' }], undefined], 4])
+  // Done and started again, with nothing handed in since.
+  for (const [revision, status] of [[2, 'done'], [3, 'running']]) f.add('v1', 'plan', { revision, steps: [{ id: 's', title: 'Choose', status }] })
+  await f.sweep()
+  assert.deepEqual(hands()[1], [{ role: 'engineer' }])
+  f.failing.add('v1'); f.add('v1', 'note', {}); await f.sweep()
+  const [, row] = f.listed()
+  assert.deepEqual([row.unread, row.inHand], ['failed', [{ role: 'engineer' }]], 'last known, and said to be')
+  f.status.v0 = 'held'; await f.sweep()
+  assert.equal(hands()[0], undefined)
 })
 test('the Voyage read longest ago goes first, so busy ones canâ€™t keep a quiet one waiting', async () => {
   const waits = [], f = fleetOf(5, { reads: () => new Promise(go => waits.push(go)) })

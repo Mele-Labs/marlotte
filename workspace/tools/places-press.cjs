@@ -50,6 +50,22 @@ const dirs = []
   }
   try {
     for (const width of [1440, 390]) {
+      // Among Search's results a Page has the menu its row has, and moves and archives from there.
+      {
+        const s = await visit({ width }), at = width + ' in Search, ', box = s.page.locator('dialog[data-module-menu]')
+        const rows = () => box.locator('[role=menuitem]').allInnerTexts(), closed = () => s.page.locator('#palette-field').waitFor({ state: 'hidden' }).then(() => true, () => false)
+        const found = async t => { await s.page.evaluate(() => window.__press.menu('search')); await s.page.locator('#palette-field').fill(t); await s.page.waitForTimeout(250); await s.page.locator('#palette-list [role=option]', { hasText: t }).first().click({ button: 'right' }); await box.waitFor() }
+        await (await s.rail('[data-rail-page]:has-text("Pricing")')).click({ button: 'right' }); await box.waitFor()
+        const own = await rows(); await s.page.keyboard.press('Escape'); if (width < 1024) await s.page.keyboard.press('Escape')
+        await found('Pricing')
+        check(at + 'a Page has the menu of its row in the sidebar', /Move to.*Archive/s.test(own.join()) && JSON.stringify(await rows()) === JSON.stringify(own), [own, await rows()])
+        if (shots) await s.shoot(width + '-search-page')
+        await s.pick('Move to'); await s.page.keyboard.type('harb'); await s.page.waitForTimeout(100); await s.page.keyboard.press('Enter'); await s.says('Moved to Harbor charts')
+        check(at + 'Move to moves it, with Search closed', s.at('Pricing') === 'voyage harbor' && await closed(), s.at('Pricing'))
+        await found('Reading list'); await s.pick('Archive'); await s.says('Archived')
+        check(at + 'Archive archives it, with Search closed', s.at('Reading list').startsWith('archived') && await closed(), s.at('Reading list'))
+        check(at + 'no errors', !(await s.errors()).length, await s.errors()); await s.close()
+      }
       const s = await visit({ width }), at = width + ' '
       // Move to, by keyboard alone once the menu is open.
       await s.all(); await s.menu('Pricing')

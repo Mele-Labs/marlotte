@@ -3,6 +3,7 @@
 // Main holds the session (desktop/own-session.cjs). This only draws what main reports.
 import { escape as e, icon, type Icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
+import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { messageBody } from './presentation'
 import { plainWords } from './markdown'
 import { quizCard, type QuizCard } from './quiz'
@@ -193,7 +194,7 @@ function doubted(i: OwnItem & { kind: 'you' }, title: string, all: readonly OwnI
 }
 // Said once, under the last that waits.
 function upNext(i: OwnItem & { kind: 'you' }, page: OwnPage, all: readonly OwnItem[]): string {
-  if (page.state !== 'working' && page.state !== 'waiting') return '<small>Sending</small>'
+  if (page.state !== 'working' && page.state !== 'waiting') return `<small>${crewLamp('send')}Sending</small>`
   const waits = all.filter(x => x.kind === 'you' && x.queued && !x.sending)
   return waits.at(-1)?.id === i.id ? `<small>${e(page.title)} reads ${waits.length > 1 ? 'these' : 'this'} next</small>` : ''
 }
@@ -207,7 +208,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   switch (i.kind) {
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
-      + (i.sending ? '<small>Sending</small>' : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
+      + (i.sending ? `<small>${crewLamp('send')}Sending</small>` : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
       + (i.unanswered === 'removed' ? taken(i, page.title) : i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>${i.half ? `${halfMade(i.half)}, and this got no answer. Ask again, and ${e(page.title)} looks at what’s there first.` : `No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
@@ -222,7 +223,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       if (i.name === 'mcp__marlotte__voyage_report' && !i.running && !waiting && !i.error)
         return li('result', `<section data-quiz-line data-result-card><div><p class="journey-note">Result</p><p>${e(str(i.input.result))}</p></div><button type="button" class="primary" data-in-app="marlotte:result/${e(str(i.input.voyage))}/${e(str(i.input.step))}">See the result</button></section>`)
       const line = toolLine(i, page), delta = changes[i.name] && !i.error ? changed(i) : ''
-      const summary = `${icon(i.error ? 'refused' : line.icon)}<span>${line.verb}${line.subject ? ` ${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}</span>`
+      const summary = `${i.running && !waiting && !i.error ? crewLamp(toolLamp(i.name, page.name)) : icon(i.error ? 'refused' : line.icon)}<span>${line.verb}${line.subject ? ` ${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
         + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.error ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : '')
         + (cutOff(i) && i.ask?.state !== 'withdrawn' ? '<small>Cut off</small>' : '')
@@ -248,9 +249,17 @@ export function ownStateWords(p: OwnPage): string {
   return p.state === 'waiting' ? 'Needs your answer' : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.reading ? 'Loading' : p.sample ? 'Stand-in, no live agent' : 'Ready'
 }
 // Beside a Page it is a part of that page, and can be closed.
-export function ownHeadHTML(p: OwnPage, beside = false): string {
+// What it is doing now, from the last thing in the conversation that isn't finished.
+function ownLamp(p: OwnPage, items: readonly OwnItem[]): Lamp {
+  if (p.state === 'waiting') return 'wait'
+  if (p.state === 'starting') return 'think'
+  if (p.state !== 'working') return p.trouble ? p.trouble.why === 'declined' ? 'off' : 'block' : p.state === 'idle' ? 'lit' : 'off'
+  const now = items.filter(i => (i.kind === 'tool' && i.running) || (i.kind === 'role' && i.writing)).at(-1)
+  return now?.kind === 'tool' ? toolLamp(now.name, p.name) : now ? 'write' : 'think'
+}
+export function ownHeadHTML(p: OwnPage, beside = false, items: readonly OwnItem[] = p.items): string {
   const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''
-  return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status">${ownStateWords(p)}</p></div>`
+  return `${face({ name: p.name, title: p.title, status: p.state, running: p.state === 'working', thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status">${crewLamp(ownLamp(p, items), p.name, p.state === 'working' ? 'on' : p.state === 'idle' && items.at(-1)?.kind === 'role' ? 'done' : undefined)}${ownStateWords(p)}</p></div>`
     + (p.session ? beside ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"') : '')
     + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
 }
@@ -304,13 +313,13 @@ export function ownListHTML(roles: readonly CrewRole[]): string {
   const last = (r: CrewRole) => r.thread.at(-1) as { kind: string; text?: string; at?: string } | undefined
   return `<h1 tabindex="-1">Conversations</h1><ul data-own-list>${[...roles].sort((a, b) => (last(b)?.at ?? '').localeCompare(last(a)?.at ?? '')).map(r => {
     const l = last(r), state = r.status === 'waiting' ? 'Needs your answer' : r.status === 'working' ? 'Working' : ''
-    return `<li><button type="button" data-own-open="${e(r.name)}">${face(r, 'page')}<span><strong>${e(r.title)}</strong><span>${l?.text ? e((l.kind === 'you' ? 'You: ' : '') + plainWords(l.text).slice(0, 160)) : 'Start a conversation'}</span></span>${state ? `<small>${state}</small>` : ''}</button></li>`
+    return `<li><button type="button" data-own-open="${e(r.name)}">${face(r, 'page')}<span><strong>${e(r.title)}</strong><span>${l?.text ? e((l.kind === 'you' ? 'You: ' : '') + plainWords(l.text).slice(0, 160)) : 'Start a conversation'}</span></span>${state ? `<small>${crewLamp(r.status === 'waiting' ? 'wait' : 'think', r.name)}${state}</small>` : ''}</button></li>`
   }).join('')}</ul>`
 }
 
 // The page before anything is read: where each part goes.
 export const ownAboutHTML = (a: OwnAbout, remove = false) => `<span data-about>${e(a.kind)} <b>${e(a.name)}</b>${remove ? `<button type="button" data-own-act="about" aria-label="Don’t mention ${e(a.name)}">${icon('close')}</button>` : ''}</span>`
-export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-head></div><ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section></div>'
+export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-head></div>' + loading() + '<ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section></div>'
   + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-folder></div><div data-own-about></div><div data-own-pictures></div>`
   + `<textarea rows="1" data-crew-composer="${e(name)}" aria-controls="own-offers-${e(name)}" aria-autocomplete="list"></textarea>`
   + `<div data-own-bar><div data-own-picks></div><button type="button" data-own-act="stop" aria-label="Stop">${icon('stop')}</button><button type="button" data-own-act="send" class="primary" aria-label="Send">${icon('send')}</button></div>`

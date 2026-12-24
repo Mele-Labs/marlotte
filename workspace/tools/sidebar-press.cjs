@@ -117,15 +117,15 @@ const parts = {
     await s.close()
   },
   async 'what stays in sight'({ visit, check, shoot }) {
-    const list = [['one', 'First of the list'], ['two', 'Second of the list'], ['paper', 'Paper to look at', { finished: [{ n: 2, title: 'Choose the paper', by: 'engineer' }] }], ['busy', 'Crew are here'], ['asked', 'A question waits', { waiting: 1, oldest: { question: 'Which size?' } }], ['last', 'Last of the list', { unread: 'failed' }]]
-    const journal = showing([v('here', 'Example Voyage', 'mission:example-alpha', { started: true }), ...list.map(([slug, title, more]) => v(slug, title, 'ship', { started: true, ...more }))], 'here', { atWork: ['busy'] })
+    const list = [['one', 'First of the list'], ['two', 'Second of the list'], ['paper', 'Paper to look at', { finished: [{ n: 2, title: 'Choose the paper', by: 'engineer' }] }], ['busy', 'Crew are here', { inHand: [{ role: 'engineer' }] }], ['asked', 'A question waits', { waiting: 1, oldest: { question: 'Which size?' } }], ['last', 'Last of the list', { unread: 'failed' }]]
+    const journal = showing([v('here', 'Example Voyage', 'mission:example-alpha', { started: true }), ...list.map(([slug, title, more]) => v(slug, title, 'ship', { started: true, ...more }))], 'here')
     const names = s => s.page.evaluate(() => [...document.querySelectorAll('nav [data-voyage-row]')].filter(x => x.checkVisibility()).map(x => x.dataset.slug).join())
-    const s = await visit({ journal, side: arranged({ counts: { voyages: 1 } }) }), more = s.page.locator('nav [data-rail-more]:visible')
+    const s = await visit({ journal, crew: [crewRole('engineer', 'Engineer', 'working', { running: true, busy: true, on: { voyage: 'busy' } })], side: arranged({ counts: { voyages: 1 } }) }), more = s.page.locator('nav [data-rail-more]:visible')
     check('shortened to one: finished work, crew at work and a question stay in sight', await names(s) === 'one,paper,busy,asked', await names(s)); check('and the rest are counted', await more.innerText() === 'Show 2 more', await more.allInnerTexts()); await shoot(s, 'stays')
     await s.page.locator('[data-needs-all]').click(); await s.rest()
-    check('finished work says Needs you, there and on Home', (await s.page.locator('nav [data-slug=paper]').innerText()).includes('Needs you') && await s.page.locator('[data-home-needs]').getByText('Review step 2, Choose the paper').isVisible())
+    check('finished work says it waits on him, there and on Home', (await s.page.locator('nav [data-slug=paper]').innerText()).includes('Waiting on you') && await s.page.locator('[data-home-needs]').getByText('Review step 2, Choose the paper').isVisible())
     check('what couldn’t be checked is said under Needs you', await s.page.locator('[data-home-needs] > [data-home-unread]').innerText() === 'Marlotte couldn’t check “Last of the list” for finished work.' && await s.page.locator('[data-home-unread]').count() === 1)
-    check('no amber diamond stands beside a count of what is verified', await s.page.evaluate(() => [...document.querySelectorAll('nav [data-diamond]')].every(x => !/verified/.test(x.closest('[data-row], button, li').innerText))))
+    check('no amber diamond stands beside a count of what is verified', await s.page.evaluate(() => [...document.querySelectorAll('nav :is([data-diamond], [data-lamp=wait])')].every(x => !/verified/.test(x.closest('[data-row], button, li').innerText))))
     await s.choose('voyages', 'Hide'); check('hidden, what needs him still shows', await names(s) === 'paper,asked' && (await s.order()).includes('voyages'), await names(s)); await shoot(s, 'stays-hidden')
     await s.close()
   },
@@ -188,14 +188,14 @@ const parts = {
   let failed = 0
   for (const theme of ['midnight', 'fieldnotes']) for (const [name, part] of Object.entries(parts).filter(([name]) => name.includes(only))) {
     const lines = [], check = (what, ok, seen) => { if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
-    const visit = async ({ width = 1440, height = 1000, side, journal, pages = 3 } = {}) => {
+    const visit = async ({ width = 1440, height = 1000, side, journal, crew, pages = 3 } = {}) => {
       const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-press-'))), engine = pagesEngine('demo', 9, true), sender = {}
       dirs.push(dir)
       for (let i = pages; i > 3; i--) engine.write('Chart ' + i, 'First line')
       for (const title of ['Offline charts', 'Tide tables', 'Harbor notes']) engine.write(title, 'First line', 'Second line')
       const h = host({ native: engine.native, ship: 'demo', hostDir: dir, submit: write => write(), check() {}, stopped: () => false, join: joinDraft })
       const names = { list: h.list, latest: h.latest, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, arrange: h.arrange, link: () => true }
-      const { page, context } = await open(browser, { width, height, theme, side, ...(journal && { journal }), own: true, crew: { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
+      const { page, context } = await open(browser, { width, height, theme, side, ...(journal && { journal }), own: true, crew: { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }, ...(crew ?? [])] }, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
       const s = { page, head: id => page.locator('nav [data-rail-label]', { has: page.locator('#rail-' + id) }), grip: id => s.head(id).locator('[data-rail-grip]'),
         order: () => page.evaluate(() => [...document.querySelectorAll('nav [data-rail-label]')].filter(x => x.checkVisibility() && !x.matches('[data-rail-lift]')).map(x => x.firstElementChild.id.slice(5)).join()),
         rows: id => page.evaluate(id => { let n = 0; for (let x = document.getElementById('rail-' + id).parentElement.nextElementSibling; x && !x.matches('[data-rail-label]'); x = x.nextElementSibling) if (x.checkVisibility() && !x.matches('[data-ship-pages], [data-rail-more], [data-rail-size], [data-rail-line]')) n++; return n }, id),

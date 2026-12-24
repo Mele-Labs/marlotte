@@ -34,7 +34,7 @@ const returned = {...v,decisions:[],steps:[{...step,assignment:{...a,handback}},
 const writable = {...v,sitting:{}}
 for (const [name,view] of Object.entries({readonly:v,handback:returned,partial:{...writable,partial:true},crew:{...writable,decisions:[{...decision,waiting:'engineer'}]}})) {
   const html = homeHTML(view)+homeHTML(view,undefined,!!view.sitting,true)+journalHTML(view)
-  rule('REQUEST-'+name,!/\bNeeds you\b|data-home-needs|[0-9] needs? you/.test(html) && !journalWaiting(view),'Reserve Needs you for an available owner action.')
+  rule('REQUEST-'+name,!/\bNeeds you\b|\bWaiting on you\b|data-home-needs|[0-9] needs? you/.test(html) && !journalWaiting(view),'Reserve Needs you and Waiting on you for an available owner action.')
 }
 rule('ACTION',homeHTML(writable).includes('data-home-needs') && needsYouShortcut(writable).open==='sitting' && waitingIn(writable)[0].entry===decision.entry,'Open the exact owner question with ⌘⇧D.')
 const html = homeHTML(v)+journalHTML(v)

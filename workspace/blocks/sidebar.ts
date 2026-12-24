@@ -14,9 +14,9 @@ import { toaster } from './toast'
 export type Pinned = { name: string; html: string; here: boolean; open(): void }
 type Row = MenuRow | MenuItem
 const BLANK = '<svg width="16" height="16" aria-hidden="true"></svg>'
-const WAITS = '[data-diamond], [data-crew-glyph=attention]'
+const WAITS = '[data-diamond], [data-lamp=wait], [data-crew-glyph=attention]'
 // What stays however few show, though not in a hidden section: what is open, and where crew are at work.
-const STAYS = '[aria-current], [data-working-now], [data-at-work], [data-now]'
+const STAYS = '[aria-current], [data-working-now], [data-lamp=go], [data-lamp=review], [data-now]'
 const SHOW = [3, 8, 15]
 const within = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n))
 
@@ -141,7 +141,7 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
       b.addEventListener('focusin', ev => ev.stopPropagation())
       li.append(b)
     }
-    const row = rowOf(b), words = 'Actions for ' + ((row.querySelector(':scope > [data-row]') ?? row).querySelector(':scope > span:not([data-diamond], [data-glyph-slot], [data-rail-end], .visually-hidden)')?.textContent ?? 'this')
+    const row = rowOf(b), words = 'Actions for ' + ((row.querySelector(':scope > [data-row]') ?? row).querySelector(':scope > span:not([data-diamond], [data-lamp], [data-glyph-slot], [data-rail-end], .visually-hidden)')?.textContent ?? 'this')
     if (b.getAttribute('aria-label') !== words) b.setAttribute('aria-label', words)
   }
   // From a row, Tab goes to its own button.

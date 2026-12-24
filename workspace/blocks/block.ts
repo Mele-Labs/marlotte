@@ -1,4 +1,5 @@
 import type { PageFound } from '../application/page-editor'
+import { relight } from '../browser/patch'
 import type { Icon } from '../design/ui'
 import type { ListRow } from '../components/pages'
 import type { Shows } from './arrangement'
@@ -81,7 +82,7 @@ function rename(copy: HTMLElement, block: string) {
 // same Voyage, with its own names, and stays as it is until the section says something new. `fit` takes out what
 // there can only be one of.
 export const part = (name: string, fit?: (copy: HTMLElement) => void): Kind['show'] => (el, host) => {
-  let from: Element | undefined
+  let from: Element | undefined, drawn = ''
   return { draw() {
     const now = host.part(name), holder = now?.closest('[data-board-inner]')
     if (now && holder && holder !== el && holder.isConnected) {
@@ -91,9 +92,14 @@ export const part = (name: string, fit?: (copy: HTMLElement) => void): Kind['sho
       const copy = again.cloneNode(true) as HTMLElement
       rename(copy, el.closest<HTMLElement>('[data-board-block]')!.dataset.boardBlock!)
       fit?.(copy)
+      // Only who is at work has changed: the rest of it stays as it is, with the focus and what is open in it.
+      const was = drawn
+      drawn = copy.outerHTML
+      if (was && el.firstChild && relight(el, was, drawn)) return
       return el.replaceChildren(copy)
     }
     from = undefined
+    drawn = ''
     // The same section again stays put, with the caret and what is open in it.
     if (now ? now.parentElement !== el : el.firstChild) el.replaceChildren(...(now ? [now] : []))
   } }

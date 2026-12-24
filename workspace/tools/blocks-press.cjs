@@ -52,6 +52,31 @@ const parts = {
     check('and words being written there outlast a read', await box.locator('textarea').inputValue() === 'Tiles last')
     await s.add('Plan'); await s.rest(); check('a Plan put back takes it back', await inside('plan') === 1 && await box.count() === 1 && !await s.block('needs-you').locator('[data-plan]').count()); await s.close()
   },
+  async 'lanterns in the blocks'({ visit, check }) {
+    const engineer = (status, more = {}) => ({ state: 'ready', roles: [...crew.roles, crewRole('engineer', 'Engineer', status, { running: status === 'working', busy: status === 'working', ...more })] })
+    const steps = ['Keep the tiles', 'Coil the rope', 'Oil the winch', 'Paint the hull', 'Stow the oars', 'Trim the lamp', 'Tar the seams'].map((title, i) => ({ id: 's' + (i + 1), title, status: i ? 'queued' : 'running', ...by,
+      ...(i ? {} : { assignment: { entry: 've_a', step: 's1', holder: { role: 'engineer', provider: 'claude' }, ...by, checks: [] } }) }))
+    const s = await visit({ engine: quiet(), height: 2600, crew: engineer('working'), journal: { ...journal, steps } }), { page } = s
+    const g = await s.block('decided').boundingBox()
+    await page.keyboard.down('Alt'); await s.drag('plan', g.x + 60, g.y + g.height - 3); await page.keyboard.up('Alt'); await s.rest()
+    const now = () => page.evaluate(() => [...document.querySelectorAll('[data-board] article[data-step=s1]')].map(el => [el.getAnimations({ subtree: true }).length > 0, /Not working/.test(el.innerText)]))
+    const all = (moving, said) => JSON.stringify([[moving, said], [moving, said]])
+    check('they move in the Plan and in its second view', JSON.stringify(await now()) === all(true, false), [await s.order(), await now()])
+    // The focus and what was written stay in the second view, and in the first.
+    for (const i of [0, 1]) {
+      const block = s.block('plan').nth(i), box = block.locator('[data-plan-tools] input')
+      await box.fill('Keep'); await box.evaluate(el => { el.dataset.probe = 'same' }); await box.focus()
+      await page.evaluate(c => window.__press.setCrew(c), engineer('lost', { notice: 'lost' })); await s.rest()
+      check('a crash rests both, and says so', JSON.stringify(await now()) === all(false, true), await now())
+      check('with the caret, the words and the search where they were', await page.evaluate(() => document.activeElement?.dataset.probe + document.activeElement?.value) === 'sameKeep' && await block.locator('article[data-step]:visible').count() === 1)
+      await page.evaluate(c => window.__press.setCrew(c), engineer('working')); await s.rest()
+      check('and they move again with the session', JSON.stringify(await now()) === all(true, false), await now())
+      await box.evaluate(el => { el.dataset.probe = '' })
+    }
+    await page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: 9, steps: p.journal.steps.map(x => x.id === 's1' ? { ...x, assignment: { ...x.assignment, handback: { entry: 've_b', seq: 9, outcome: 'Kept', claims: [], commits: [], refs: [], level: 'recorded', by: 'engineer', agent: true, at: x.at } } } : x) }) }); await s.rest()
+    check('handed back, neither moves', (await now()).every(([moving]) => !moving), await now())
+    await s.close()
+  },
   async 'no Engine for it'({ visit, check }) {
     const s = await visit({ engine: null })
     check('without an Engine that keeps arrangements, nothing offers to arrange', await s.page.locator('[data-journal] [data-board-handle] >> visible=true').count() === 0 && !await s.page.locator('[data-journal] [data-board-add]').isVisible())

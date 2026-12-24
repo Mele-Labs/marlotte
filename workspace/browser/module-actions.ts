@@ -150,8 +150,5 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       show(e.target)
     }
   }, true)
-  // For a Page, in its row or on its own screen.
-  const askOf = (el: Element) => { const thing = thingAt(el.querySelector('[data-page]') ?? el, root, read(), currentStep()), id = thing.key.split(':')[1]
-    return thing.kind === 'page' && id.startsWith('pg_') ? ask({ kind: 'Page', id, name: thing.name }) : [] }
-  return { commands, on, ask: askOf, unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  return { commands, on, ask, unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

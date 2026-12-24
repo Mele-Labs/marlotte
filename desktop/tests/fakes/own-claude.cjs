@@ -277,7 +277,12 @@ async function next() {
 }
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const x = JSON.parse(line)
-  if (x.type === 'user') { queue.push(x); return void next() }
+  if (x.type === 'user') {
+    // All it was handed, under which id, for a test that compares that with Marlotte's own record.
+    if (fs.existsSync(join(process.env.HOME, 'handed'))) fs.appendFileSync(join(process.env.HOME, 'handed'), JSON.stringify({ uuid: x.uuid, text: [x.message.content].flat().map(b => b.text ?? b).filter(b => typeof b === 'string').join('\n') }) + '\n')
+    queue.push(x)
+    return void next()
+  }
   if (x.type === 'control_response') { asked.get(x.response.request_id)?.(x.response.response); return void asked.delete(x.response.request_id) }
   const ok = response => say({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response } })
   const { subtype } = x.request
