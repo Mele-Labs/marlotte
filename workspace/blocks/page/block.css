@@ -27,6 +27,10 @@
 .development [data-choose-part] h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--home-heading); overflow-wrap: anywhere; }
 .development [data-choose-part] > p { margin: 0; padding: 0 var(--talk-space-16) var(--talk-space-12); color: var(--ink-2); }
 .development [data-choose-part] :is(ul, ol) { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--talk-space-4) var(--talk-space-8) var(--talk-space-12); list-style: none; }
+.development [data-choose-part] [data-find] { flex: none; box-sizing: border-box; width: auto; min-width: 0; margin: 0 var(--talk-space-16) var(--talk-space-8); min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-sm); background: var(--canvas); color: var(--ink); font: inherit; }
+.development [data-choose-part] [data-find]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+.development [data-choose-part] ol { user-select: none; }
+.development [data-choose-part] [hidden] { display: none; }
 .development [data-choose-part] button { min-height: var(--desk-row); padding: 0 var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .development [data-choose-part] li button { display: flex; align-items: center; gap: var(--talk-space-10); width: 100%; padding-block: var(--talk-space-4); }
 .development [data-choose-part] li button > svg { flex: none; color: var(--ink-2); }

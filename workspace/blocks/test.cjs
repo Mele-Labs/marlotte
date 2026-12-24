@@ -57,6 +57,15 @@ test('a column goes no narrower than its blocks need, and the last block of one 
   assert.equal(ids(a.remove(start, 'c')), 'npu')
   assert.ok(!a.roomBeside([col(4, b('1')), col(4, b('2')), col(4, b('3'))], 'x', least))
 })
+test('a row with no room to give takes nothing wider, by either way in, and never sticks', () => {
+  const wide = { a: 5, b: 4, t: 5 }, need = k => wide[k] ?? 3, row = [col(5, b('1', 'a')), col(4, b('2', 'b')), col(3, b('3'))], x = [row, [col(0, b('t', 't'))]], rest = a.remove(x, 't')
+  assert.deepEqual([0, 1, 2].map(n => a.roomIn(row, n, 't', need)), [true, false, false])
+  assert.deepEqual(a.step(rest, 't', { in: 'column', row: 0, column: 0, at: 1 }, 'right', need, () => false), { in: 'column', row: 0, column: 0, at: 1 })
+  assert.deepEqual(a.widths(a.put(rest, b('t', 't'), { in: 'column', row: 0, column: 2, at: 1 }, need)[0]), [5, 4, 3], 'and one written elsewhere is left as it is')
+  assert.deepEqual(a.settled([[col(4, b('1', 'a')), col(4, b('2')), col(4, b('3'))]], need).map(a.widths), [[5, 3, 4]])
+  const full = [[col(4, b('1', 'b')), col(4, b('2', 'b')), col(4, b('3', 'b'))]]
+  assert.deepEqual(a.step(full, 't', { in: 'row', row: 1 }, 'up', need, () => false), { in: 'row', row: 0 }); assert.deepEqual(a.step(full, 't', { in: 'row', row: 0 }, 'down', need, () => false), { in: 'row', row: 1 })
+})
 test('with room for one column the default reads as it does today', () => {
   assert.equal(ids(a.stacked(start)), 'ncpu')
 })

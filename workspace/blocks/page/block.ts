@@ -27,7 +27,7 @@ export const said = {
 export const page: Kind = {
   kind: 'page', name: 'Part of a Page', icon: 'page',
   width: 3, height: { least: 80, first: 0 },
-  choose: choosePart,
+  copies: true, choose: choosePart, rechoose: 'Change the part',
   show(el, host, shows: Shows) {
     const id = String(shows.page), ids = [shows.paragraphs ?? []].flat()
     let found: PageFound | undefined, drawn = '', asked = 0

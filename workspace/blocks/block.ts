@@ -22,8 +22,13 @@ export type Kind = {
   stays?: true
   // Said in a block he added himself while it has nothing to show. The design's own take no room then.
   empty?: string
-  // Asks him what a new one shows. Nothing chosen, nothing added.
-  choose?(host: Host): Promise<Shows | undefined>
+  // Option-drag makes a second live view of the same thing, placed and sized on its own. A kind that
+  // can only be drawn once leaves this out, and says so while it is dragged.
+  copies?: true
+  // Asks him what a new one shows, or what this one shows instead. Nothing chosen, nothing changed.
+  choose?(host: Host, now?: Shows): Promise<Shows | undefined>
+  // The menu's words for choosing again.
+  rechoose?: string
   // Fills `el`. `draw` runs when the block is made, whenever the Voyage is read again, and when the
   // overview comes back on screen; `away` when it leaves; `close` when the block is removed.
   show(el: HTMLElement, host: Host, shows: Shows): { draw(): void; away?(): void; close?(): void }
@@ -43,9 +48,21 @@ export type Host = {
   // Puts the one conversation with a crew member in `el`, or says why it can't.
   conversation(role: string, el: HTMLElement): 'here' | 'loading' | 'none' | 'unreachable'
 }
-// A section of the Voyage as it is already drawn.
-export const part = (name: string): Kind['show'] => (el, host) => ({ draw() {
-  const now = host.part(name)
-  // The same section again stays put, with the caret and what is open in it.
-  if (now ? now.parentElement !== el : el.firstChild) el.replaceChildren(...(now ? [now] : []))
-} })
+// A section of the Voyage as it is already drawn. Only one block can hold it, so a second view of the
+// same section shows a copy, taken again whenever the section changes.
+export const part = (name: string): Kind['show'] => (el, host) => {
+  let copied = ''
+  return { draw() {
+    const now = host.part(name), holder = now?.closest('[data-board-inner]')
+    if (now && holder && holder !== el && holder.isConnected) {
+      if (copied === now.outerHTML) return
+      copied = now.outerHTML
+      const copy = now.cloneNode(true) as HTMLElement
+      for (const x of [copy, ...copy.querySelectorAll('*')]) for (const a of ['id', 'aria-labelledby']) if (x.hasAttribute(a)) x.setAttribute(a, x.getAttribute(a) + '-' + el.closest<HTMLElement>('[data-board-block]')!.dataset.boardBlock)
+      return el.replaceChildren(copy)
+    }
+    copied = ''
+    // The same section again stays put, with the caret and what is open in it.
+    if (now ? now.parentElement !== el : el.firstChild) el.replaceChildren(...(now ? [now] : []))
+  } }
+}

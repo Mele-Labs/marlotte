@@ -3,22 +3,26 @@ import type { Arrangement, Column, Spot } from './arrangement'
 // `one` is a page with room for one column, where a block only goes up and down.
 // A block picked up, by the pointer or the keyboard, until it is put down. Every place it can go is
 // measured once when it is picked up; after that a frame only moves the copy under the pointer and one line.
-export type Drag = { by: 'pointer' | 'keys'; rest: Arrangement; spot: Spot; to(x: number, y: number): void; aim(spot: Spot): void; drop(): void; cancel(): void }
+export type Drag = { by: 'pointer' | 'keys'; copying: boolean; rest: Arrangement; spot: Spot; to(x: number, y: number): void; aim(spot: Spot): void; drop(): void; cancel(): void; stop(): void }
 type Box = { left: number; right: number; top: number; bottom: number }
 type Given = {
-  by: Drag['by']; one: boolean; id: string; el: HTMLElement; grid: HTMLElement; line: HTMLElement; scroller: HTMLElement
-  // The arrangement without the block, and where the block stands in it.
-  rest: Arrangement; start: Spot; pointer?: PointerEvent
-  block(id: string): HTMLElement | undefined; unseen(id: string): boolean; room(row: Column[]): boolean
+  by: Drag['by']; copying: boolean; one: boolean; id: string; el: HTMLElement; grid: HTMLElement; line: HTMLElement; scroller: HTMLElement
+  // Why it can't be copied, said on the copy before it is let go.
+  refused?: string
+  // The arrangement without the block, and where the block stands in it. A copy leaves the block in.
+  // `first` is where the block was when the pointer took it.
+  rest: Arrangement; start: Spot; pointer?: PointerEvent; first?: DOMRect
+  block(id: string): HTMLElement | undefined; unseen(id: string): boolean; room(row: Column[], column?: number): boolean
   aimed(spot: Spot): void
   // `spot` is nothing when it was cancelled. `from` is where the copy was let go.
   end(spot: Spot | undefined, from?: DOMRect): void
 }
 // How near an edge scrolls, how far past a row makes a column on its left, and a line's room around it.
 const EDGE = 72, OUTSIDE = 28, AIR = 8
+const within = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n))
 
 export function drag(on: Given): Drag {
-  const { el, grid, line, scroller, rest, by } = on
+  const { el, grid, line, scroller, rest, by, copying } = on
   // All boxes are measured from the board's own top left, so scrolling changes none of them.
   const base = () => grid.getBoundingClientRect()
   const zero = base(), box = (x: Element): Box => { const r = x.getBoundingClientRect(); return { left: r.left - zero.left, right: r.right - zero.left, top: r.top - zero.top, bottom: r.bottom - zero.top } }
@@ -29,7 +33,7 @@ export function drag(on: Given): Drag {
       return { left: own.left, right: own.right, blocks, bottom: Math.max(own.top, ...blocks.map(b => b.box.bottom)), top: own.top }
     })
     const frame = box(on.block(row[0].blocks[0].id)!.closest('[data-board-row]')!)
-    return { ...frame, columns: columns.map((c, n) => ({ ...c, n })), room: !on.one && on.room(row) }
+    return { ...frame, columns: columns.map((c, n) => ({ ...c, n, room: on.one || on.room(row, n) })), room: !on.one && on.room(row) }
   })
   const same = (a: Spot, b: Spot) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -44,11 +48,13 @@ export function drag(on: Given): Drag {
     if (row.room && x > last.right - Math.max(40, (last.right - last.left) * .15)) return { in: 'side', row: r, column: row.columns.length }
     // The handles beside a column belong to it.
     const c = [...shown].reverse().find(c => x > c.left - OUTSIDE) ?? shown[0] ?? row.columns[0]
+    // A column too slim for it, in a row with no more to give, sends it past the row.
+    if (!c.room) return { in: 'row', row: y > (row.top + row.bottom) / 2 ? r + 1 : r }
     const above = c.blocks.filter(b => y > (b.box.top + b.box.bottom) / 2).at(-1)
     return { in: 'column', row: r, column: c.n, at: above ? above.at + 1 : 0 }
   }
   function draw(spot: Spot) {
-    line.hidden = same(spot, on.start)
+    line.hidden = !copying && same(spot, on.start)
     if (line.hidden) return
     const put = (x: number, y: number, long: number, way: 'across' | 'down') => {
       line.dataset.way = way
@@ -65,8 +71,8 @@ export function drag(on: Given): Drag {
     put(c.left, next ? next.box.top + AIR : last ? last.box.bottom + AIR : c.top + AIR, c.right - c.left, 'across')
   }
 
-  let copy: HTMLElement | undefined, x = 0, y = 0, frame = 0, over = false
-  const first = el.getBoundingClientRect()
+  let copy: HTMLElement | undefined, stood = new DOMRect(), x = 0, y = 0, frame = 0, over = false
+  const first = on.first ?? el.getBoundingClientRect()
   if (by === 'pointer') {
     copy = el.cloneNode(true) as HTMLElement
     copy.dataset.boardLift = ''
@@ -74,43 +80,55 @@ export function drag(on: Given): Drag {
     copy.inert = true
     copy.setAttribute('aria-hidden', 'true')
     for (const named of copy.querySelectorAll('[id]')) named.removeAttribute('id')
-    copy.style.width = first.width + 'px'
-    copy.style.left = first.left + 'px'
+    // Narrower than a column, so the line shows beside it, and never away from the pointer. What it
+    // shows keeps its own width, cut off at the edge, so the block still looks like itself.
+    const wide = Math.min(first.width, parseFloat(getComputedStyle(grid).getPropertyValue('--board-lift-wide')))
+    copy.style.width = wide + 'px'
+    copy.style.setProperty('--was', el.querySelector<HTMLElement>('[data-board-body]')!.offsetWidth + 'px')
+    copy.style.left = Math.max(first.left, on.pointer!.clientX - wide) + 'px'
     copy.style.top = first.top + 'px'
     const tag = document.createElement('span')
     tag.dataset.boardTag = ''
-    tag.textContent = 'Move'
+    tag.textContent = on.refused ?? (copying ? 'Copy' : 'Move')
     copy.append(tag)
     grid.append(copy)
     // What was scrolled to in it shows in the copy too.
     const from = [el, ...el.querySelectorAll('*')], to = [copy, ...copy.querySelectorAll('*')]
     from.forEach((node, i) => { if (node.scrollTop && to[i]) to[i].scrollTop = node.scrollTop })
+    stood = copy.getBoundingClientRect()
   }
-  el.dataset.held = by
+  el.dataset.held = copying && copy ? 'copy' : by
   grid.dataset.holding = by
+  if (copying && !on.refused) draw(on.start)
 
   function paint() {
     if (over) return
     frame = requestAnimationFrame(paint)
-    copy!.style.transform = `translate(${x - on.pointer!.clientX}px, ${y - on.pointer!.clientY}px)`
+    // The whole width stays in the window, and the top, where it says what it is doing.
+    const left = within(stood.left + x - on.pointer!.clientX, AIR, innerWidth - stood.width - AIR), top = within(stood.top + y - on.pointer!.clientY, AIR, innerHeight - EDGE)
+    copy!.style.transform = `translate(${left - stood.left}px, ${top - stood.top}px)`
     const view = scroller.getBoundingClientRect(), up = view.top + EDGE - y, down = y - (view.bottom - EDGE)
     if (up > 0 || down > 0) scroller.scrollTop += up > 0 ? -Math.min(up, EDGE) / 5 : Math.min(down, EDGE) / 5
+    if (on.refused) return
     const at = base()
     drag.aim(near(x - at.left, y - at.top))
   }
-  function finish(spot?: Spot) {
-    if (over) return
+  function stop() {
     over = true
     cancelAnimationFrame(frame)
-    const from = copy?.getBoundingClientRect()
     copy?.remove()
     line.hidden = true
     delete el.dataset.held
     delete grid.dataset.holding
+  }
+  function finish(spot?: Spot) {
+    if (over) return
+    const from = copy?.getBoundingClientRect()
+    stop()
     on.end(spot, from)
   }
   const drag: Drag = {
-    by, rest, spot: on.start,
+    by, copying, rest, spot: on.start,
     to(nextX, nextY) { x = nextX; y = nextY; frame ||= requestAnimationFrame(paint) },
     aim(spot) {
       if (same(spot, drag.spot)) return
@@ -119,8 +137,10 @@ export function drag(on: Given): Drag {
       if (by === 'keys') (line.hidden ? el : line).scrollIntoView({ block: 'nearest' })
       on.aimed(spot)
     },
-    drop() { if (copy && !over && frame) { cancelAnimationFrame(frame); paint() } finish(drag.spot) },
+    drop() { if (copy && !over && frame) { cancelAnimationFrame(frame); paint() } finish(on.refused ? undefined : drag.spot) },
     cancel() { finish() },
+    // Goes without a word, for the same press to start again as a move or a copy.
+    stop,
   }
   return drag
 }

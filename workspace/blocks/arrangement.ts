@@ -49,6 +49,8 @@ export function widths(row: Column[]): number[] {
 // Widens each column to what its blocks need, from the widest beside it.
 function settle(row: Column[], was: number[], least: Narrowest): Column[] {
   const next = [...was], needs = row.map(c => narrow(c, least))
+  // More than fits, which only something written elsewhere can hold, is left as it is.
+  if (needs.reduce((x, y) => x + y, 0) > TWELFTHS) return row
   for (let i = next.findIndex((w, i) => w < needs[i]); i >= 0; i = next.findIndex((w, i) => w < needs[i])) {
     const spare = next.map((w, i) => w - needs[i])
     next[i]++
@@ -92,6 +94,10 @@ export function home(a: Arrangement, id: string): Spot {
 export function move(a: Arrangement, id: string, spot: Spot, least: Narrowest): Arrangement {
   return same(spot, home(a, id)) ? a : put(remove(a, id), { ...find(a, id)!, place: 0 }, spot, least)
 }
+// A kept arrangement, with every column as wide as its blocks need now.
+export const settled = (a: Arrangement, least: Narrowest): Arrangement => a.map(row => row.length > 1 && row.every(c => c.width) ? settle(row, widths(row), least) : row)
+// Whether a column has room for one more kind, with what the others in its row need.
+export const roomIn = (row: Column[], n: number, kind: string, least: Narrowest) => row.reduce((sum, c, i) => sum + Math.max(narrow(c, least), i === n ? least(kind) : 0), 0) <= TWELFTHS
 // Whether a new column fits beside a row.
 export function roomBeside(row: Column[], kind: string, least: Narrowest) {
   return row.length < COLUMNS && row.reduce((sum, c) => sum + narrow(c, least), least(kind)) <= TWELFTHS
@@ -100,14 +106,17 @@ export function roomBeside(row: Column[], kind: string, least: Narrowest) {
 // The next place for a held block. `rest` is the arrangement without it. A block showing nothing is stepped over.
 export function step(rest: Arrangement, kind: string, spot: Spot, key: 'up' | 'down' | 'left' | 'right', least: Narrowest, unseen: (id: string) => boolean): Spot {
   const places = (r: number, n: number) => [0, ...rest[r][n].blocks.flatMap((b, i) => unseen(b.id) ? [] : [i + 1])]
-  const seen = (r: number, n: number) => rest[r]?.[n]?.blocks.some(b => !unseen(b.id))
+  const seen = (r: number, n: number) => rest[r]?.[n]?.blocks.some(b => !unseen(b.id)) && roomIn(rest[r], n, kind, least)
   const inColumn = (r: number, n: number, at: number): Spot => ({ in: 'column', row: r, column: n, at })
   if (key === 'up' || key === 'down') {
     const by = key === 'up' ? -1 : 1
     if (spot.in === 'side') return spot
     if (spot.in === 'row') {
       const r = by < 0 ? spot.row - 1 : spot.row
-      return rest[r] ? inColumn(r, 0, by < 0 ? places(r, 0).at(-1)! : 0) : spot
+      if (!rest[r]) return spot
+      // The first column with room for it, or past the row.
+      const n = rest[r].findIndex((_, n) => roomIn(rest[r], n, kind, least))
+      return n < 0 ? { in: 'row', row: spot.row + by } : inColumn(r, n, by < 0 ? places(r, n).at(-1)! : 0)
     }
     const next = places(spot.row, spot.column).filter(p => by < 0 ? p < spot.at : p > spot.at)
     return next.length ? { ...spot, at: by < 0 ? next.at(-1)! : next[0] } : { in: 'row', row: spot.row + (by > 0 ? 1 : 0) }
@@ -117,7 +126,7 @@ export function step(rest: Arrangement, kind: string, spot: Spot, key: 'up' | 'd
   const row = rest[spot.row]
   if (spot.in === 'side') {
     const n = by < 0 ? spot.column - 1 : spot.column
-    return row[n] ? inColumn(spot.row, n, 0) : spot
+    return row[n] && roomIn(row, n, kind, least) ? inColumn(spot.row, n, 0) : spot
   }
   let n = spot.column + by
   while (row[n] && !seen(spot.row, n)) n += by
@@ -139,6 +148,10 @@ export function widen(a: Arrangement, r: number, n: number, width: number, least
 export function tall(a: Arrangement, id: string, height: number): Arrangement {
   if (find(a, id)!.height === height) return a
   return a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b.id === id ? { ...b, height } : b) })))
+}
+
+export function showing(a: Arrangement, id: string, shows: Shows): Arrangement {
+  return a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b.id === id ? { ...b, shows } : b) })))
 }
 
 // One column's order when there is room for only one: what stands higher on the page comes first,
