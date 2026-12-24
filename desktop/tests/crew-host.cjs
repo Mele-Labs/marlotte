@@ -191,7 +191,7 @@ test('Start claims the role, runs one supervisor on the shared login, and the ow
   await until(() => h.view().state === 'ready')
   // One that would run outside the crew's sandbox, as the copy is made.
   const hook = join(t.repo, '.git/hooks/post-checkout'), ran = join(t.base, 'hook-ran')
-  fs.mkdirSync(dirname(hook), { recursive: true }); fs.writeFileSync(hook, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o700 })
+  fs.writeFileSync(hook, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o700 })
   assert.deepEqual(await h.act({ role: 'first-mate', action: 'start' }), { ok: true })
   const claimCall = calls().find(c => c.argv[1] === 'crew')
   assert.deepEqual(claimCall.argv, ['--json', 'crew', 'claim', '--ship', SHIP, '--role', 'first-mate', '--provider', 'Anthropic', '--harness', 'Claude Code', '--label', 'Marlotte on this Mac'])
@@ -199,14 +199,10 @@ test('Start claims the role, runs one supervisor on the shared login, and the ow
   assert.match(saved.claim, /^cl_/)
   assert.equal(fs.statSync(join(h.cfg.hostDir, 'first-mate.claim.json')).mode & 0o777, 0o600)
   // One supervisor, on the owner's normal login, with the claim's token file.
-  assert.equal(h.made.length, 1)
-  const o = h.made[0]
-  assert.equal(o.login, 'shared')
-  assert.equal(o.profile, undefined)
-  assert.equal(o.role, 'first-mate')
+  const [o, ...more] = h.made
+  assert.deepEqual([more.length, o.login, o.profile, o.role], [0, 'shared', undefined, 'first-mate'])
   assert.equal(o.bindingFile, join(t.home, 'bindings', `${saved.claim}.token`))
-  assert.equal(o.worktree, join(h.cfg.worktrees, 'first-mate'))
-  assert.equal(fs.existsSync(ran), false); fs.rmSync(hook)
+  assert.deepEqual([o.worktree, fs.existsSync(ran)], [join(h.cfg.worktrees, 'first-mate'), false]); fs.rmSync(hook)
   // The role's own worktree, linked to the checkout's crew folder.
   assert.equal(fs.realpathSync(join(o.worktree, '.marlotte', 'crew')), fs.realpathSync(join(t.repo, '.marlotte', 'crew')))
   // Not yet approved: the claim waits on the owner, and the conversation points to Needs you.

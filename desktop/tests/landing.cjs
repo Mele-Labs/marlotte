@@ -255,10 +255,10 @@ test('once taken out it stays out, whatever he does to its files next, until its
   git(project, 'reset', '-q', '--hard', 'HEAD^1'); git(project, 'revert', '--no-edit', 'HEAD'); await w.until(() => w.hand().hand?.placed)
   his('again\n', 'Again'); w.start(); await w.until(() => w.hand().hand); await w.rest(); assert.equal(w.hand().hand.placed, true)
 })
-test('a picture he changes after it went in is still in, and taken back it is out', async () => {
-  const picture = n => Buffer.from([0, n, 0, 255]), { w, project } = await ready_('picture', [ONE], copy => { fs.writeFileSync(join(copy, 'p.png'), picture(1)); git(copy, 'add', '.'); git(copy, 'commit', '-qm', 'Picture'); fs.rmSync(join(copy, 'p.png')); fs.writeFileSync(join(copy, 'p.png'), picture(1)) })
-  git(project, 'commit', '-q', '--allow-empty', '-m', 'His'); w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD')
-  fs.writeFileSync(join(project, 'p.png'), picture(2)); git(project, 'commit', '-qam', 'His'); await w.rest(); assert.equal(w.hand().hand.placed, true)
+test('a file that isn’t text is still in when he changes it, and out once taken back', async () => {
+  const bytes = n => Buffer.from([0, n, 0, 255]), { w, project } = await ready_('bytes', [ONE], copy => fs.writeFileSync(join(copy, 'a.txt'), bytes(1)))
+  w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD')
+  fs.rmSync(join(project, 'b.txt')); fs.writeFileSync(join(project, 'a.txt'), bytes(2)); git(project, 'commit', '-qam', 'His'); await w.rest(); assert.equal(w.hand().hand.placed, true)
   git(project, 'revert', '--no-edit', 'HEAD'); git(project, 'revert', '--no-edit', '-m', '1', merge); await w.until(() => w.hand().hand?.state === 'taken')
 })
 test('taken out on a branch that was merged since, it is out, and put into one commit it is still in', async () => {
@@ -266,6 +266,10 @@ test('taken out on a branch that was merged since, it is out, and put into one c
   git(project, 'checkout', '-q', '-b', 'aside'); git(project, 'revert', '--no-edit', '-m', '1', 'HEAD'); git(project, 'checkout', '-q', 'main')
   git(project, 'commit', '-q', '--allow-empty', '-m', 'His'); await w.rest(); assert.equal(w.hand().hand.placed, true)
   git(project, 'merge', '-q', '--no-edit', 'aside'); await w.until(() => w.hand().hand?.state === 'taken')
+  // And so it is when all that is brought into an older branch, which main then follows.
+  fs.writeFileSync(join(project, 'b.txt'), 'mine\n'); git(project, 'add', 'b.txt'); git(project, 'commit', '-qm', 'Mine'); git(project, 'checkout', '-q', '-b', 'older', git(project, 'rev-list', '--max-parents=0', 'HEAD'))
+  git(project, 'commit', '-q', '--allow-empty', '-m', 'Older'); git(project, 'merge', '-q', '--no-edit', 'main'); git(project, 'checkout', '-q', 'main'); git(project, 'merge', '-q', '--ff-only', 'older')
+  w.start(); await w.until(() => w.hand().hand); await w.rest(); assert.equal(w.hand().hand.state, 'taken')
   const one = await ready_('squashed'); one.w.accept(); await one.w.until(() => one.w.hand().hand?.placed)
   git(one.project, 'reset', '-q', '--soft', 'HEAD^1'); git(one.project, 'commit', '-qm', 'In one'); fs.writeFileSync(join(one.project, 'b.txt'), 'more\n'); git(one.project, 'commit', '-qam', 'More')
   one.w.start(); await one.w.until(() => one.w.hand().hand); await one.w.rest(); assert.equal(one.w.hand().hand.placed, true)
