@@ -14,7 +14,7 @@ after(() => fs.rmSync(out, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out,
   'workspace/components/journal.ts', 'workspace/components/attention.ts', 'workspace/components/missions.ts', 'workspace/components/crew-conversation.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
 const page = require(join(out, 'components/journal.js')), { attention } = require(join(out, 'application/attention.js'))
-const { crewRailRow } = require(join(out, 'components/crew-conversation.js'))
+const { crewRailRow, crewHomeMate } = require(join(out, 'components/crew-conversation.js'))
 const { noticesSettings, noticesTab, noticesKeys = () => '' } = require(join(out, 'components/attention.js'))
 
 const at = '2026-12-16T21:30:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }
@@ -202,6 +202,20 @@ test('closing takes the notification down, and nothing the crew does as it stops
   m.list.close()
   assert.deepEqual(m.log, ['clear'])
   assert.deepEqual([m.look([stuck('b')], true), m.log.filter(x => x.startsWith('show'))], [[], []])
+})
+
+test('Claude’s limit is listed last and not counted, on the mark, in the Dock or on Home', () => {
+  const limit = stuck('l', { kind: 'limit', title: 'First mate reached Claude’s limit', stuck: [], count: 0, at: 1 })
+  const m = mac([limit])
+  m.look()
+  assert.equal(m.list.read().needs.length, 1)
+  assert.ok(!m.log.includes('badge 1'))
+  m.needs = [limit, need('q')]; m.log.length = 0; m.list.look()
+  assert.deepEqual([m.log.filter(x => x.startsWith('badge')), m.list.read().needs.map(n => n.id)], [['badge 1'], ['q', 'l']])
+  const role = { name: 'first-mate', title: 'First mate', status: 'idle', halted: 'Reached Claude’s limit', thread: [{ kind: 'you', id: 'a', text: 'Hello' }] }
+  const line = crewHomeMate({ state: 'ready', roles: [role] })
+  assert.match(line, /Reached Claude’s limit/)
+  assert.doesNotMatch(line, /Available|Hello/)
 })
 
 test('at Claude’s limit nobody is interrupted, as only time helps', () => {

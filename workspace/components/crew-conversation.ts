@@ -596,7 +596,7 @@ export function crewComposer(role: CrewRole, said = '', read?: Read): string {
 // conversation. First mate stands apart from the rest; with no First mate, the line says why.
 export const firstMate = 'first-mate'
 const present = (r: CrewRole, before = '', after = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
-  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && r.status === 'idle' && !working(r) && !heldSession(r) ? after : `<span data-home-state>${working(r) ? activitySignal : roleMark(r)}<span>${e(inboxLabel(r) ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
+  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && !r.halted && r.status === 'idle' && !working(r) && !heldSession(r) ? after : `<span data-home-state>${working(r) ? activitySignal : r.halted ? mark('waiting') : roleMark(r)}<span>${e(inboxLabel(r) ?? r.halted ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
 export function crewHomeMate(view: CrewView): string {
   const mate = view.roles.find(r => r.name === firstMate)
   // The large portrait stands beside this line, so the monogram shows only without it.

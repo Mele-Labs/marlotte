@@ -1821,7 +1821,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   // The record last opened from search, until its Voyage is left, and the way back to the search.
   let found: Found | undefined, foundBack: (() => void) | undefined
   let openFound: ((record: Found) => void) | undefined
-  let sayHere = (_: string) => {}
+  let sayHere = (_: string, _how?: { long: boolean }) => {}
   let openPlace: { voyage(slug: string): unknown; mission(id: string): unknown; need(key: string): Promise<void> } | undefined
   if (port.journal) {
     const tools = document.createElement('div')
@@ -3191,11 +3191,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     root.append(said)
     let quiet = 0, failing = '', until = 0
     sayHere = say
-    // What went wrong stays up longer: it needs reading, and often acting on. What is said
+    // What went wrong stays up longer, as does what is said only once: it needs reading, and often acting on. What is said
     // while it is still up goes beside it, never in its place.
-    function say(text: string, { offScreen = false, failed = false } = {}) {
+    function say(text: string, { offScreen = false, failed = false, long = false } = {}) {
       const kept = failing && failing !== text ? failing + ' ' : ''
-      until = Math.max(failing ? until : 0, performance.now() + (failed ? 10000 : 4000))
+      until = Math.max(failing ? until : 0, performance.now() + (failed || long ? 10000 : 4000))
       if (failed) failing = kept + text
       said.toggleAttribute('data-off-screen', offScreen && !kept)
       said.textContent = kept + text
@@ -3274,7 +3274,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       finds: !!port.journal,
       view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, relist() { if (lastView) paintRail(lastView, shownSlug()) },
       // The one list changed: every place that reads it is drawn again.
-      recount() { paintBrief(); if (lastView) paintRail(lastView, shownSlug()); render(lastView); library.update(lastView) }, say: (words: string) => sayHere(words), openNeed: (key: string) => openPlace?.need(key), openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
+      recount() { paintBrief(); if (lastView) paintRail(lastView, shownSlug()); render(lastView); library.update(lastView) }, say: (words: string) => sayHere(words, { long: true }), openNeed: (key: string) => openPlace?.need(key), openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {

@@ -45,7 +45,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     const folded = !all && first > SHOWN + 1 ? first - SHOWN : 0
     const old = is.on ? '' : `<p>The Engine isn’t answering.${is.at ? ` This is from ${when(new Date(is.at).toISOString())}.` : ''}</p>`
     const missing = !is.on ? '' : (is.unchecked.length ? `<p>Marlotte couldn’t check ${is.unchecked.length > 2 ? `${is.unchecked.length} other Voyages` : e(names(is.unchecked))} for finished work.</p>` : '') + (is.checking ? '<p>Marlotte is still checking other Voyages for finished work.</p>' : '')
-    panel.innerHTML = `${rows.length ? `<header><h2>Needs you${n && sure ? ` <span data-count>${n}</span>` : ''}</h2></header>${old}<ul>${rows.filter((_, i) => !folded || i < SHOWN || i >= first).map(row).join('')}</ul>${folded ? `<button type="button" data-more>Show ${folded} more</button>` : ''}`
+    panel.innerHTML = `${rows.length ? `<header><h2>${!n && sure ? nothing : 'Needs you'}${n && sure ? ` <span data-count>${n}</span>` : ''}</h2></header>${old}<ul>${rows.filter((_, i) => !folded || i < SHOWN || i >= first).map(row).join('')}</ul>${folded ? `<button type="button" data-more>Show ${folded} more</button>` : ''}`
       : old || `<p>${checking ? 'Checking what needs you.' : nothing + '.'}</p>`}${missing}
       <footer>${is.mac === 'on' ? '' : `<p>${is.mac === 'blocked' ? 'Your Mac didn’t show Marlotte’s notification.' : 'Your Mac can tell you when work is stuck.'}</p>${macButton(is.mac)}`}<button type="button" data-preferences>Notification settings</button></footer>`
     panel.scrollTop = top

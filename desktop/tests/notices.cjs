@@ -151,6 +151,9 @@ test('notices', { timeout: 240_000 }, async t => {
   // Back in front, it says once that it stayed.
   await me.evaluate(`{ document.hasFocus = () => true; window.dispatchEvent(new Event('focus')) }`)
   await me.until(`document.querySelector('[data-shortcut-said]').innerText.includes('Marlotte stayed open')`, 'that it stayed')
+  // Long enough to read it.
+  await wait(6000)
+  assert.match(await me.evaluate(`document.querySelector('[data-shortcut-said]').innerText`), /Marlotte stayed open/)
   await me.shot('6-stayed')
   await me.run('close'); await wait(300)
   assert.equal(await me.evaluate(`window.offlineVoyage.attention.read().then(a => !!a.stayed)`), false)
@@ -179,6 +182,24 @@ test('notices', { timeout: 240_000 }, async t => {
   for (let i = 0; i < 15; i++) { assert.equal((await me.text(mark)), '2'); await wait(100) }
   await me.until(`document.querySelector('[data-crew-rail=first-mate]').innerText.includes('Stopped')`, 'the sidebar to mark who stopped')
   await me.shot('9-restart')
+  await me.keys()
+  // At Claude's limit the list says until when, and nothing counts it. An open list changes by itself as it ends.
+  await me.evaluate(`document.querySelector('[data-crew-rail=first-mate]').click()`)
+  await me.until(`document.querySelector('${box}')?.getClientRects().length`, 'the conversation')
+  await me.evaluate(`{ const b = document.querySelector('${box}'); b.focus(); b.select() }`)
+  await me.run('type', 'reach the limit until ' + (Math.ceil(Date.now() / 1000) + 20)); await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-crew-rail=first-mate]').innerText.includes('Reached Claude’s limit')`, 'the limit')
+  await me.until(number(1), 'only the question to count')
+  await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
+  await me.keys()
+  assert.match(await me.text(panel + ' li:last-child'), /^First mate reached Claude’s limit .*Until/)
+  assert.match(await me.text('[data-home-mate]'), /Reached Claude’s limit/)
+  assert.doesNotMatch(await me.text('[data-home-needs]'), /limit/)
+  await me.shot('9-limit')
+  await me.until(`document.querySelector('${panel}').innerText.includes('First mate can go on. Ask again.')`, 'the limit to end')
+  await me.until(number(2), 'it to count now')
+  assert.match(await me.text('[data-home-mate]'), /Can go on/)
+  await me.shot('9-limit-over')
   await me.keys()
   // The light theme.
   await me.click('header [data-do=settings]'); await me.click('dialog.prefs [data-section=appearance]'); await me.click('dialog.prefs [data-mode=fieldnotes]')

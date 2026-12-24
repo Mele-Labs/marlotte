@@ -55,8 +55,10 @@ let now: Attention | undefined
 export const attention = {
   now: () => now,
   take(next: Attention | undefined) { now = next },
+  // What the owner can act on. The rest is only in the list.
+  needs: (voyage?: string) => (now?.needs ?? []).filter(n => n.count !== 0 && (voyage === undefined || n.voyage === voyage)),
   // How many things need the owner, in one Voyage or in all.
-  count: (voyage?: string) => (now?.needs ?? []).reduce((n, x) => n + (voyage === undefined || x.voyage === voyage ? x.count ?? 1 : 0), 0),
+  count: (voyage?: string) => attention.needs(voyage).reduce((n, x) => n + (x.count ?? 1), 0),
   // Whether a number can be given as current.
   current: () => !!now?.known && now.on,
   // The same in words, for the sidebar. One that may have changed since isn't a number.

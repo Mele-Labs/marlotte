@@ -169,6 +169,7 @@ function open(cfg, o) {
     }
     r.recall = !r.session
     if (!r.project) try { r.project = records.readJson(shared).project } catch { /* none picked yet */ }
+    ending(r)
     void gather(r)
     return r
   }
@@ -727,6 +728,7 @@ function open(cfg, o) {
     if (signIn) refused(r, words)
     const last = r.thread.findLast(i => i.kind === 'you' && !i.queued && !i.sending)
     r.limit = !cutting && failed && r.failing === 'rate_limit' && last ? { of: last.id, ...(r.resets ? { until: r.resets } : {}) } : undefined
+    ending(r)
     // The line about signing in says how to go on.
     over(r, cutting || !failed || signIn)
     if (cutting) event(r, 'cut')
@@ -1075,23 +1077,29 @@ function open(cfg, o) {
   const ASKS = { __proto__: null, Bash: 'command', Edit: 'change', MultiEdit: 'change', Write: 'change', NotebookEdit: 'change', ExitPlanMode: 'plan' }
   const PLAIN = { __proto__: null, Bash: 'run a command', WebFetch: 'open a web page', WebSearch: 'search the web', Grep: 'search files', Glob: 'look for files', Skill: 'use a skill', Task: 'start a helper', Agent: 'start a helper' }
   function wants(r, i) {
-    const x = i.input ?? {}, short = s => cut(String(s).split('\n', 1)[0].trim(), 120).split('\n')[0]
+    const x = i.input ?? {}, short = s => { const t = String(s).split('\n', 1)[0].trim(); return t.length > 120 ? t.slice(0, 119).trimEnd() + '…' : t }
     if (i.name === 'AskUserQuestion') return short(x.questions?.[0]?.question || `${r.title} has a question for you`)
     if (i.name === 'ExitPlanMode') return `${r.title} has a plan for you to approve`
-    // The crew's own words for it. A command stays in the conversation: it is no title, and may name anything.
-    if (short(x.description ?? '')) return `${r.title} asks: ${short(x.description)}`
+    // The crew's own words for a command or a helper. Anywhere else `description` is what would be saved, as in an issue.
+    if (['Bash', 'Task', 'Agent'].includes(i.name) && short(x.description ?? '')) return `${r.title} asks: ${short(x.description)}`
     if (PLAIN[i.name]) return `${r.title} asks to ${PLAIN[i.name]}`
     if (VERBS[i.name] && (x.file_path ?? x.notebook_path)) return `${r.title} asks to ${VERBS[i.name]} ${basename(String(x.file_path ?? x.notebook_path))}`
-    const server = /^mcp__(.+?)__/.exec(i.name)?.[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')
-    return server === 'marlotte' ? `${r.title} asks to change something in Marlotte` : server ? `${r.title} asks to use ${short(server)}` : `${r.title} needs your permission`
+    const server = /^mcp__(.+?)__/.exec(i.name)?.[1].replace(/^(claude_ai|plugin_[^_]+)_/, '').replaceAll('_', ' ')
+    return server === 'marlotte' ? `${r.title} asks to change something in Marlotte` : server ? `${r.title} asks to use ${short(server[0].toUpperCase() + server.slice(1))}` : `${r.title} needs your permission`
+  }
+  // Says so when a limit ends. A timer stands still while the Mac sleeps, so it looks each minute.
+  function ending(r) {
+    clearTimeout(r.ending)
+    const left = r.limit?.until - Date.now()
+    if (left > 0) r.ending = setTimeout(() => { if (r.limit?.until <= Date.now()) changed(); else ending(r) }, Math.min(left, 60_000)).unref()
   }
   // How one ended that the owner is still waiting to hear from, by the last thing they said to it.
-  const FOR_WHAT = { limit: ['reached Claude’s limit', 'Reached Claude’s limit'], signIn: ['couldn’t sign in to Claude Code', 'Couldn’t sign in'], ended: ['stopped before answering you', 'Stopped'] }
+  const FOR_WHAT = { limit: ['reached Claude’s limit', 'Reached Claude’s limit'], again: ['can go on. Ask again.', 'Can go on'], signIn: ['couldn’t sign in to Claude Code', 'Couldn’t sign in'], ended: ['stopped before answering you', 'Stopped'] }
   function halted(r) {
     const last = r.thread.findLast(i => i.kind === 'you' && !i.sending)
     // A session that only starts again answers nothing. A message on its way does.
     if (working(r) || !last || r.thread.some(i => i.sending) || (r.unanswered[last.id] !== 'no' && !last.refused && !(last.unsent && r.trouble))) return
-    if (r.limit?.of === last.id) return { last, why: 'limit', until: r.limit.until }
+    if (r.limit?.of === last.id) return r.limit.until <= Date.now() ? { last, why: 'again' } : { last, why: 'limit', until: r.limit.until }
     return { last, why: last.refused || ['signed-out', 'no-plan'].includes(r.trouble?.why) ? 'signIn' : 'ended' }
   }
   function stopped() {
@@ -1101,8 +1109,10 @@ function open(cfg, o) {
       const its = { key: 'role:' + r.name, inConversation: true, stuck: [r.title], ...about }, end = halted(r)
       const asks = [...r.waiting.values()].filter(i => i.ask?.state === 'waiting').map(i => ({ ...its, id: i.id, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission', asks: ASKS[i.name] ?? 'tool', title: wants(r, i), at: Date.parse(i.at) }))
       if (asks.length || !end) return asks
-      // Only time helps at the limit, so nobody waits for the owner.
-      return [{ ...its, id: 'stopped:' + last.id, kind: end.why === 'limit' ? 'limit' : 'stopped', title: `${r.title} ${FOR_WHAT[end.why][0]}`, at: Date.parse(last.at), ...(end.why === 'limit' ? { stuck: [], ...(end.until ? { until: end.until } : {}) } : {}) }]
+      // Only time helps at the limit, so until it ends this is listed and not counted. Then the owner can ask again.
+      const limit = ['limit', 'again'].includes(end.why)
+      return [{ ...its, id: 'stopped:' + last.id, kind: limit ? 'limit' : 'stopped', title: `${r.title} ${FOR_WHAT[end.why][0]}`, at: Date.parse(last.at),
+        ...(limit ? { stuck: [] } : {}), ...(end.why === 'limit' ? { count: 0, ...(end.until ? { until: end.until } : {}) } : {}) }]
     })
     return { reading: known.some(r => !r.whole && !r.unheard), all }
   }

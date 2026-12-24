@@ -40,10 +40,10 @@ async function session(name, picks = project, tools) {
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()
   crews.set(name, crew)
-  const saved = [], s = open({ dir, program, key }, { changed() {}, pagesChanged: page => saved.push(page), engine: crew.engine, roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
+  const saved = [], s = open({ dir, program, key }, { changed() { me.changes++ }, pagesChanged: page => saved.push(page), engine: crew.engine, roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
-    s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
+    s, dir, crew, saved, changes: 0, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
     // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
     async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...more }); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ': ' + JSON.stringify(me.page()).slice(-1500)) },
@@ -176,10 +176,32 @@ test('who can’t go on is known from the conversation: a request, a question or
     assert.ok(!JSON.stringify([told(false), told(true)]).includes(S), tool)
     await me.act('answer', { id: ask.id, behavior: 'deny' }); await me.idle()
   }
+  // In the app: only a command and a helper are described by the crew. Anywhere else those words are what would be saved.
+  for (const [tool, input, title] of [
+    ['mcp__claude_ai_Linear__save_issue', { title: 'Tides', description: '## Problem\nThe tables are wrong' }, 'First mate asks to use Linear'],
+    ['mcp__plugin_work_linear__save_issue', { description: '## Problem' }, 'First mate asks to use Linear'],
+    ['WebFetch', { url: 'https://example.com', description: '## Problem' }, 'First mate asks to open a web page'],
+    ['Agent', { description: 'Check the tables', prompt: 'x' }, 'First mate asks: Check the tables'],
+    ['Bash', { command: 'x', description: 'a'.repeat(120) }, 'First mate asks: ' + 'a'.repeat(120)],
+    ['Bash', { command: 'x', description: 'a'.repeat(121) }, 'First mate asks: ' + 'a'.repeat(119) + '…'],
+  ]) {
+    await me.say('request ' + JSON.stringify([tool, input]))
+    ask = await me.asks()
+    assert.equal(me.s.stopped().all[0].title, title)
+    await me.act('answer', { id: ask.id, behavior: 'deny' }); await me.idle()
+  }
   // Claude's limit is said with when it ends, and is nobody's to answer.
   await me.say('reach the limit'); await me.idle()
-  assert.deepEqual(me.s.stopped().all.map(n => [n.kind, n.title, n.stuck, n.until]), [['limit', 'First mate reached Claude’s limit', [], Date.parse('2099-01-01T15:00:00Z')]])
+  assert.deepEqual(me.s.stopped().all.map(n => [n.kind, n.title, n.stuck, n.count, n.until]), [['limit', 'First mate reached Claude’s limit', [], 0, Date.parse('2099-01-01T15:00:00Z')]])
   assert.equal(me.s.seat('first-mate').halted, 'Reached Claude’s limit')
+  // When it ends the owner can ask again, and what is on screen hears of it with nothing else happening.
+  await me.say('reach the limit until ' + (Math.ceil(Date.now() / 1000) + 2)); await me.idle()
+  const was = me.changes
+  assert.equal(me.s.stopped().all[0].count, 0)
+  await new Promise(go => setTimeout(go, 3200))
+  assert.ok(me.changes > was)
+  assert.deepEqual(me.s.stopped().all.map(n => [n.title, n.count, n.until]), [['First mate can go on. Ask again.', undefined, undefined]])
+  assert.equal(me.s.seat('first-mate').halted, 'Can go on')
   await me.say('Hello'); await me.idle()
   assert.deepEqual([me.s.stopped().all, me.s.seat('first-mate').halted], [[], undefined])
   // One that was asked when the app closed is lost, and said as a turn that stopped.

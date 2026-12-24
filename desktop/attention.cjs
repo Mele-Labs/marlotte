@@ -11,7 +11,8 @@
 //   heard      the conversations have. What is asked in one is this app's own, so it is current whatever the Engine does
 //   on, at     whether the Engine answers, and when it last did
 //   needs      { id, key, title, kind, voyage?, name?, at?, stuck, count? }. `stuck` names who can't go on
-//              until the owner acts, and only where that is proved. `count` is there for one that stands for several.
+//              until the owner acts, and only where that is proved. `count` is there for one that stands for several,
+//              and is 0 for one the owner can do nothing about yet.
 //              A result has one id whichever Voyage is open.
 //   unchecked  Voyages that couldn't be read to look for finished work, by name. `checking` while that takes long
 // and settled(id), how one that is gone ended, when that is known.
@@ -103,8 +104,9 @@ const strings = (x, most) => Array.isArray(x) && x.length <= most && x.every(s =
 const fits = r => !!r && Object.keys(r).sort().join() === Object.keys(BLANK).sort().join() &&
   ['stuck', 'review', 'badge', 'asked', 'stayed'].every(k => typeof r[k] === 'boolean') && strings(r.quiet, 1000) && strings(r.told, TOLD)
 
-// Whoever has stopped comes first, then whatever has waited longest. One with no time comes after those.
-const inOrder = all => [...all].sort((a, b) => Number(!!b.stuck.length) - Number(!!a.stuck.length) || (a.at ?? Infinity) - (b.at ?? Infinity) || 0)
+// Whoever has stopped comes first, then whatever has waited longest. One with no time comes after those, and what
+// can only be waited for is last.
+const inOrder = all => [...all].sort((a, b) => Number(a.count === 0) - Number(b.count === 0) || Number(!!b.stuck.length) - Number(!!a.stuck.length) || (a.at ?? Infinity) - (b.at ?? Infinity) || 0)
 const total = all => all.reduce((n, x) => n + (x.count ?? 1), 0)
 
 // What somebody asks to do, in a notification. A request's title in the list may be the crew's own words, and those can

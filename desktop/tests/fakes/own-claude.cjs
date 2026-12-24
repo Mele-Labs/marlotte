@@ -213,7 +213,7 @@ async function turn(content) {
   } else if (/^take your time/.test(t)) await words('One thing after another. '.repeat(40), true)
   else if (/^reach the limit/.test(t)) {
     // As Claude Code says it: when the limit ends, then its own words under an error.
-    say(row({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.parse('2099-01-01T15:00:00Z') / 1000, rateLimitType: 'five_hour' } }))
+    say(row({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Number(/until (\d+)/.exec(t)?.[1]) || Date.parse('2099-01-01T15:00:00Z') / 1000, rateLimitType: 'five_hour' } }))
     say(row({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { role: 'assistant', content: [{ type: 'text', text: 'You’ve hit your limit' }] } }))
     return say(row({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', usage: {} }))
   }

@@ -991,7 +991,7 @@ export const needOpens = (n: Waiting) => `data-notice="${e(n.id)}"${n.voyage && 
 // A Voyage's own list, in the order of the one list, with what was asked in a conversation about it. A row here
 // knows more than the list does, so its own words stay.
 function inOneOrder(voyage: string, cards: Card[]): Card[] {
-  const all = attention.now()?.needs.filter(n => n.voyage === voyage) ?? [], entry = (n: Waiting) => n.key.split(':').pop()
+  const all = attention.needs(voyage), entry = (n: Waiting) => n.key.split(':').pop()
   const rows = all.flatMap((n): Card[] => {
     const card = cards.find(c => c.entry === entry(n))
     return card ? [{ ...card, note: [n.stuck.length ? needNote(n, []) : '', card.note].filter(Boolean).join(' · ') }]
@@ -2048,7 +2048,7 @@ function homePhase(s: Step, actionable: boolean): string {
 
 // Needs you on Home, from the one list. It has no number while that may have changed since.
 function homeNeeds(): string {
-  const { needs } = attention.now()!, n = attention.count(), on = attention.current()
+  const needs = attention.needs(), n = attention.count(), on = attention.current()
   return !n ? '' : `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span>${on ? `<span data-count>${n}</span>` : ''}</h2><ul>${needs.map((x, i) =>
     `<li>${diamond}<div><p id="home-need-${e(x.id)}">${e(x.title)}</p><p data-home-note>${needNote(x)}</p></div><button type="button" id="home-open-${e(x.id)}" ${needOpens(x)}${i ? '' : ' class="primary"'} aria-describedby="home-need-${e(x.id)}">Open</button></li>`).join('')}</ul>${needs.length > 2 ? `<button type="button" data-needs-all="${needs.length}">Show all${on ? ' ' + n : ''}</button>` : ''}</section>`
 }
