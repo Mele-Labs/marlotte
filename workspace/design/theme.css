@@ -2327,7 +2327,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development header :is([data-crumb], [data-crumb-gap], [data-crumb-mission], [data-crumb-mission-gap]) { display: none; }
   /* The step title already heads the page. Keep the way back to its Voyage. */
   .development:has(.journey:not([hidden]) > [data-view=step]) header [data-crumb]:not([hidden]) {
-    display:block; max-width:42vw; color:var(--primary); min-height:var(--desk-target);
+    display:block; flex-shrink:1; max-width:42vw; color:var(--primary); min-height:var(--desk-target);
   }
   .development:has(.journey:not([hidden]) > [data-view=step]) header [data-crumb]::before { content:'‹ '; }
   .development:has(.journey:not([hidden]) > [data-view=step]) header [data-crumb]:not([hidden]) ~ .current { display:none; }
@@ -2461,8 +2461,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* Accept and Send back are one choice: a row of peers, wrapping only when there is no room. */
 .development [data-journal] [data-sitting-actions] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); justify-self: start; }
 /* In flight: the pressed button keeps its ink and says what it's doing; the others give way, as .prefs button:disabled does. */
-.development [data-journal] button[data-sitting]:is(:disabled, [aria-disabled=true]) { cursor: default; background: transparent; }
-.development [data-journal] button[data-sitting]:disabled { color: var(--muted); border-color: var(--divider); }
+.development [data-journal] button:is([data-sitting], [data-return-open], [data-return-close]):is(:disabled, [aria-disabled=true]) { cursor: default; background: transparent; }
+.development [data-journal] button:is([data-sitting], [data-return-open], [data-return-close]):disabled { color: var(--muted); border-color: var(--divider); }
 .development [data-journal] :is([data-answer], [data-accept]) textarea:read-only { color: var(--ink-2); }
 /* A handback named in the Sitting opens in its step. */
 /* Buttons are flex boxes, so the line is one too: the press's state sits beside the name and wraps after it.
@@ -2620,14 +2620,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development[data-reduce=off]:not([data-no-identity]) [data-working-now] [data-crew-glyph] { animation: crew-breathe var(--t-crew-signal) steps(9) infinite; }
 /* A step, and the Review: read at the reading width. */
 .development .journey[data-journal=ready]:is([data-view=step], [data-view=review]) { max-width: var(--desk-width); }
-.development [data-view=step] [data-requirement] { border-inline-start: var(--talk-space-2) solid var(--primary); padding-inline-start: var(--talk-space-16); margin-block: var(--talk-space-16); }
-.development [data-view=step] [data-requirement] h2 { margin: 0; font: var(--desk-label); color: var(--ink-2); }
-.development [data-view=step] [data-requirement] p { margin: var(--talk-space-4) 0 0; color: var(--ink); }
 .development [data-view=step] [data-acceptance] { color: var(--attention); font-weight: 600; }
 .development [data-journal] [data-proof-summary] { margin-block: var(--talk-space-12); color: var(--ink); font-weight: 600; }
-.development [data-journal] [data-checks] { margin-block: var(--talk-space-16); border-block: var(--talk-rule) solid var(--divider); }
-.development [data-journal] [data-checks] summary { padding-block: var(--talk-space-12); font-weight: 600; color: var(--primary); cursor: pointer; }
-.development [data-journal] [data-checks] code:not([data-short]) { overflow-wrap: anywhere; white-space: pre-wrap; }
+.development [data-journal] :is([data-checks], [data-named]) code:not([data-short]) { overflow-wrap: anywhere; white-space: pre-wrap; }
 .development [data-view=step] > [data-meta] { margin-top: 0; }
 .development [data-view=step] > section[data-evidence] { margin-top: var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); }
 .development [data-view=step] > section[data-evidence] > h2 { margin-top: var(--talk-space-16); font-size: 1em; }
@@ -3089,9 +3084,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-change-list] { margin-block: var(--talk-space-12); min-width: 0; }
 .development [data-change-list] summary { cursor: pointer; color: var(--primary); padding-block: var(--talk-space-10); }
 .development [data-change-list] h3 { margin-block: var(--talk-space-12) 0; font-size: 1em; }
-.development [data-change-file] code { font-size: .92em; overflow-wrap: anywhere; }
 .development [data-lines] { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-inline-start: var(--talk-space-6); }
-.development [data-change-file] pre { font-size: .86em; max-height: 25em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 .development [data-line] { display: block; padding-inline: var(--talk-space-6); }
 .development [data-line=add] { background: color-mix(in srgb,var(--primary) 15%,transparent); }
 .development [data-line=remove] { background: color-mix(in srgb,var(--attention) 16%,transparent); }
@@ -3772,7 +3765,12 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-quiz-line] { display: flex; align-items: center; justify-content: space-between; gap: var(--talk-space-16); max-width: var(--desk-width); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development [data-quiz-line] p { margin: 0; overflow-wrap: anywhere; }
 .development [data-quiz-line] #quiz-line { font-weight: 600; }
-.development [data-quiz-line] button { flex: none; }
+.development [data-quiz-line] button { flex: none; padding-inline: var(--talk-space-12); }
+.development :is([data-quiz-line], [data-ways]) button:not(.primary), .development [data-journal] [data-ask-plan]:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
+.development [data-ways] { display: flex; flex: 0 1 auto; flex-wrap: wrap; gap: var(--talk-space-8); }
+.development [data-ways]:empty { display: none; }
+.development [data-untold] { flex-wrap: wrap; }
+.development [data-untold] > :first-child { flex: 1 1 18em; min-width: 0; }
 .development :is([data-quiz-line], [data-both], [data-ruling]) button:not(.primary) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
 .development :is([data-quiz-line], [data-both], [data-ruling]) button:not(.primary):hover { background: var(--selection); }
 .development [data-journal] article[data-ruling]:has(> button) { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
@@ -4101,6 +4099,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   --harbor-lead: 204px;
   --harbor-strip: 88px;
   --voyage-art: 272px;
+  --step-art: 208px;
   --place: 176px;
   --voyage-mark: 56px;
   --menu-drop: -6px;
@@ -4173,7 +4172,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development[data-reduce=off]:not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
 .development[data-reduce=off]:not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
 @media (max-width: 47.99em) {
-  :root { --harbor: 200px; --harbor-lead: 196px; --harbor-strip: 72px; --voyage-art: 170px; --place: 156px; }
+  :root { --harbor: 200px; --harbor-lead: 196px; --harbor-strip: 72px; --voyage-art: 170px; --step-art: 120px; --place: 156px; }
 }
 /* The owner's conversation with a crew member (components/own-session.ts). */
 .development main:has(> section.crew:not([hidden]) > [data-own]) { overflow: hidden; padding-block: 0; }
@@ -4495,8 +4494,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 }
 
 /* A link in a message to something in Marlotte. */
-.development button[data-in-app] { display:inline; min-height:0; padding:0; background:none; border:0; font:inherit; text-align:inherit; color:var(--primary); text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--primary) 45%,transparent); text-underline-offset:.2em; cursor:pointer; }
-.development button[data-in-app]:hover { text-decoration-color:currentColor; }
+.development button[data-in-app]:not(.primary) { display:inline; min-height:0; padding:0; background:none; border:0; font:inherit; text-align:inherit; color:var(--primary); text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--primary) 45%,transparent); text-underline-offset:.2em; cursor:pointer; }
+.development button[data-in-app]:not(.primary):hover { text-decoration-color:currentColor; }
 
 /* Marlotte's one fold (components/fold.ts). The row is the button. Turned back halfway, it turns from where it is. */
 .development [data-fold] { interpolate-size: allow-keywords; min-width: 0; }
@@ -4517,3 +4516,39 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development:not([data-reduce=on]) [data-fold]::details-content { transition: block-size var(--t-standard) var(--ease), opacity var(--t-standard) var(--ease), content-visibility var(--t-standard) allow-discrete; }
   .development:not([data-reduce=on]) [data-fold] > summary > svg:last-child { transition: rotate var(--t-standard) var(--ease); }
 }
+
+/* A result, where the owner judges it: what was done, what there is to see of it, then the two buttons. */
+.development [data-journal] [data-stands] { display: flex; align-items: baseline; gap: var(--talk-space-8); margin-block: var(--talk-space-12); color: var(--ink-2); }
+.development [data-journal] [data-stands][data-waits] { color: var(--ink); }
+.development [data-view=step] > section[data-evidence] { border-top: 0; margin-top: var(--talk-space-24); }
+.development [data-view=step] section[data-evidence] > [data-holder] h2 { margin: 0; font-size: 1em; }
+.development [data-journal] [data-evidence] > [data-holder] small { color: var(--ink-2); }
+.development [data-view=step] section[data-evidence] > [data-outcome] { font-size: 1.16em; line-height: 1.5; margin-block: var(--talk-space-8) var(--talk-space-16); }
+.development [data-journal] [data-evidence] h3 { margin-block: var(--talk-space-16) var(--talk-space-4); font-size: 1em; }
+.development [data-journal] [data-evidence] h3 > [data-lines] { font-weight: 400; }
+.development :is([data-past-result], [data-earlier-results]) > summary > span:first-child { flex: none; color: var(--ink); font-weight: 600; }
+.development :is([data-past-result], [data-earlier-results]) > summary > [data-gist] { color: var(--ink-2); }
+.development [data-no-lines] { display: flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); margin: 0; }
+.development [data-no-lines] > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .92em; }
+.development [data-no-lines] > :is(svg, small) { flex: none; color: var(--ink-2); }
+/* A step is read, not arrived at: its scene leaves room for the result. */
+.development main:has(> .journey:not([hidden]) > [data-view=step]) { --voyage-art: var(--step-art); }
+.development [data-journal] [data-sent-back] { width: fit-content; max-width: 85%; margin: var(--talk-space-16) 0 var(--talk-space-24) auto; padding: var(--talk-space-10) var(--talk-space-14); border-radius: var(--r-lg); background: var(--selection); color: var(--ink); }
+.development [data-journal] [data-sent-back] small { color: var(--ink-2); }
+.development [data-journal] [data-sent-back] p { margin: var(--talk-space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.development [data-journal] [data-reworded] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr)); gap: var(--talk-space-12); margin-block: var(--talk-space-16); }
+.development [data-journal] [data-reworded] > div { padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--divider); }
+.development [data-journal] [data-reworded] small { color: var(--ink-2); }
+.development [data-journal] [data-reworded] p { margin: var(--talk-space-2) 0 0; overflow-wrap: anywhere; }
+.development [data-result-pictures] { display: grid; gap: var(--talk-space-16); margin-block: var(--talk-space-16); }
+.development [data-result-pictures] figure { margin: 0; }
+.development [data-result-pictures] :is(img, video) { display: block; max-width: 100%; max-height: var(--fold-most); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); }
+.development [data-result-pictures] figcaption { margin-top: var(--talk-space-4); color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
+.development [data-view=step] [data-accept] > form { margin-top: var(--talk-space-24); }
+.development [data-journal] [data-send-back] { display: grid; gap: var(--talk-space-8); scroll-margin-block: var(--talk-space-16); }
+/* Room for the one line that says what the box still needs, so the buttons under it never move. */
+.development [data-journal] [data-send-back] > textarea + [data-sitting-actions] { margin-top: calc(1.5em + var(--talk-space-8)); }
+.development [data-journal] [data-send-back] > [data-invalid] { height: 1.5em; line-height: 1.5; font-size: 1em; }
+.development [data-journal] :is([data-send-back], [data-judge])[hidden] { display: none; }
+.development [data-journal] [data-accept] button:not(.primary):enabled { border: var(--talk-rule) solid var(--control-border); }
+.development [data-journal] [data-accept] button.primary:is(:enabled:not([aria-disabled=true])) { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }

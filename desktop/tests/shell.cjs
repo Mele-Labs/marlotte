@@ -50,7 +50,7 @@ test('the overview: the title as h1 with no label over it, that focus can land o
   // The markup runs in the stacked order; at 1200 pt and up the plan takes the right column.
   const order = ['<div data-columns>', 'data-waiting', '<div data-plan-column>', 'data-handoff', 'data-decided']
   order.reduce((last, s) => { const i = html.indexOf(s); assert.ok(i > last, s); return i }, -1)
-  assert.match(html, /<h2 id="journal-plan">Plan<\/h2>\s*<p class="journey-note" data-plan-count>1 step · Revision 1<\/p>/)
+  assert.match(html, /<h2 id="journal-plan">Plan<\/h2>\s*<p class="journey-note" data-plan-count>1 step<\/p>/)
   // No Underway list and no Outcomes so far: the Engine records neither yet.
   assert.doesNotMatch(html, /Underway|Outcomes so far|data-briefing/)
   // Every page's h1 takes focus after Open.
@@ -221,7 +221,7 @@ test('handbacks: open ones need you beside the decisions, oldest first, and open
   assert.match(band(journalHTML(view({ sitting: { 'as-s2': { ...held, state: 'refused' } }, steps: [s2] }))), /data-needs-you="one"[\s\S]*id="open-as-s2"/)
   // Recorded, or accepted: it no longer waits and isn't listed.
   for (const over of [{ sitting: { 'as-s2': { ...held, state: 'recorded' } }, steps: [s2] },
-    { sitting: {}, steps: [handback('s2', 'Lay out the overview', 5, { accepted: { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Good.' } })] }]) {
+    { sitting: {}, steps: [handback('s2', 'Lay out the overview', 5, { accepted: { level: 'recorded', at, acceptedBy: 'owner', own: true, judgment: 'Good.' } })] }]) {
     const b2 = band(journalHTML(view(over)))
     assert.match(b2, /data-needs-you="none"/)
     assert.doesNotMatch(b2, /Review step/)
@@ -249,7 +249,7 @@ test('plan glyphs: one per row from the v28 set; a waiting handback takes the di
   assert.match(plan, /<span class="phase" data-tone="attention"><span data-diamond>[\s\S]*?<\/span><span>Needs you<\/span><\/span>/)
   assert.equal(plan.match(/data-tone="attention"/g).length, 1)
   // Accepted, it no longer needs the owner.
-  const accepted = journalHTML(view({ sitting: {}, steps: [handback('s1', 'Build', 5, { accepted: { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Good.' } })] }))
+  const accepted = journalHTML(view({ sitting: {}, steps: [handback('s1', 'Build', 5, { accepted: { level: 'recorded', at, acceptedBy: 'owner', own: true, judgment: 'Good.' } })] }))
   assert.doesNotMatch(accepted.slice(accepted.indexOf('data-plan-column')), /data-tone="attention"/)
 })
 
@@ -622,11 +622,11 @@ test('plan rows open their step; the step holds the evidence, the handback and A
   const plan = html.slice(html.indexOf('data-plan-column'))
   assert.doesNotMatch(plan, /data-evidence|data-accept|data-sitting-action/)
   const step = stepHTML(v, 's1')
-  assert.match(step, /<section class="journey" data-journal="ready" data-view="step"[^>]*>\s*<h1 id="step-title" tabindex="-1">Build the rail<\/h1>/)
+  assert.match(step, /<section class="journey" data-journal="ready" data-view="step"[^>]*>[\s\S]*?<h1 id="step-title" tabindex="-1">Build the rail<\/h1>/)
   // The evidence is the page's content: shown, never folded behind a disclosure.
   assert.doesNotMatch(step, /<details data-evidence/)
-  assert.match(step, /<section data-evidence="as-s1" aria-labelledby="evidence-as-s1"><h2 id="evidence-as-s1" tabindex="-1">What the crew reported<\/h2>[\s\S]*Done\.[\s\S]*<div data-accept="as-s1">[\s\S]*data-sitting-action="accept">Accept<\/button>[\s\S]*data-sitting-action="return">Send back<\/button>/)
-  assert.match(step, /Step 1/)
+  assert.match(step, /<section data-evidence="as-s1" aria-labelledby="evidence-as-s1">[\s\S]*?<h2 id="evidence-as-s1" tabindex="-1">[^<]*’s result<\/h2>[\s\S]*Done\.[\s\S]*<div data-accept="as-s1">[\s\S]*data-sitting-action="accept">Accept<\/button>[\s\S]*data-sitting-action="return">Send back<\/button>/)
+  assert.match(step, /data-stands data-waits>[\s\S]*finished and waiting for you\./)
   // A step with no assignment says there is nothing to show; an unknown step is the overview.
   const bare = stepHTML(view({ sitting: {}, steps: [{ level: 'recorded', at, id: 's2', title: 'Plan', status: 'pending' }] }), 's2')
   assert.match(bare, /<p class="journey-note" data-no-evidence>No evidence recorded yet\.<\/p>/)
@@ -634,7 +634,7 @@ test('plan rows open their step; the step holds the evidence, the handback and A
   assert.equal(stepHTML(v, 'missing'), journalHTML(v))
   // Read only: the evidence, no Accept.
   const readonly = stepHTML(view({ steps: [s] }), 's1')
-  assert.match(readonly, /data-acceptance>Awaiting acceptance/)
+  assert.match(readonly, /finished and waiting to be accepted\./)
   assert.doesNotMatch(readonly, /data-accept(?:=|\s|>)|data-sitting-action|<form/)
 })
 
@@ -645,12 +645,12 @@ test('Review: each step with evidence, its receipts, a button to the step; Accep
   assert.match(html, /<section class="journey" data-journal="ready" data-view="review"[^>]*aria-labelledby="review-title">/)
   assert.equal(html.match(/<article data-review=/g).length, 1, 'only steps with something recorded')
   assert.match(html, /<article data-review="as-s1">[\s\S]*<h2><button type="button" data-open-step="s1"><span class="visually-hidden">Step 1, <\/span>Build the rail<\/button><\/h2>/)
-  assert.match(html, /<div data-receipts><h3>What the crew reported<\/h3>[\s\S]*Done\./)
+  assert.match(html, /<div data-receipts><p data-outcome>Done\.<\/p>/)
   assert.doesNotMatch(html, /data-accept|data-sitting-action|Not started/)
   // The window's title-bar rule styles every <header> in the app, so the card's head is a div.
   assert.doesNotMatch(html, /<header/)
   // Accepted: who accepted is said once, in the verification line; the receipts give the reason.
-  const ok = handback('s3', 'Shell', 6, { accepted: { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Matches the note.' } })
+  const ok = handback('s3', 'Shell', 6, { accepted: { level: 'recorded', at, acceptedBy: 'owner', own: true, judgment: 'Matches the note.' } })
   for (const page of [reviewHTML(view({ sitting: {}, steps: [ok] })), stepHTML(view({ sitting: {}, steps: [ok] }), 's3')]) {
     assert.equal(page.match(/Accepted by you/g).length, 1)
     assert.match(page, /<h3>Your reason<\/h3>\s*<p data-outcome>Matches the note\.<\/p>/)
