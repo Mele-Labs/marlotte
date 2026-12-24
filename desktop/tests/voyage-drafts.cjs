@@ -48,8 +48,10 @@ test('a file that can\'t be read is never written over', t => {
   fs.writeFileSync(file, '{"at":1,"fields":{"answer-a-text":"Half a thou')
   assert.equal(drafts.keep(words), false)
   assert.match(fs.readFileSync(file, 'utf8'), /Half a thou$/)
-  assert.equal(drafts.aside(), true)
+  const kept = drafts.aside()
+  assert.match(fs.readFileSync(kept, 'utf8'), /Half a thou$/)
   assert.equal(drafts.keep(words), true)
+  assert.match(fs.readFileSync(kept, 'utf8'), /Half a thou$/)
 })
 test('a folder that can\'t be written says so', t => {
   const { dir, folder } = place(t)
