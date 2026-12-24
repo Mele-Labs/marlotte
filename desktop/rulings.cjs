@@ -47,7 +47,7 @@ function rulingsOf(all, pressed) {
     while (byId.has(before.at(-1).supersedes)) before.push(byId.get(before.at(-1).supersedes))
     const asked = before.at(-1), question = before.find(y => y.body.status === 'requested') ?? asked
     const { choice, words } = decision.readAnswer(question.body.options ?? [], x.body.resolution)
-    return quizzed.has(asked.id) || approval.asks(asked) ? [] : made(asked.id, { target: x.supersedes, name: first(question.body.question), words: [choice, words].filter(Boolean).join('\n') })
+    return quizzed.has(asked.id) || approval.ofPlan(x, question, x.refs?.some(r => byId.get(r.id)?.kind === 'plan')) ? [] : made(asked.id, { target: x.supersedes, name: first(question.body.question), words: [choice, words].filter(Boolean).join('\n') })
   })
 }
 // Accept takes no words, and the Engine's record of one needs some (workspace/components/journal.ts sends these).
