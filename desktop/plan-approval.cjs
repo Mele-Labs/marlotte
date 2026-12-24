@@ -1,45 +1,53 @@
 'use strict'
-// Whether the owner approved a Voyage's plan, read from its journal. First mate's tool asks (tools-server.cjs) with one
-// decision that names the plan's entry, so an answer is always about exactly that revision. When the plan is recorded
-// again before they answer, the question is asked again of the new entry in the old one's place: there is only ever one.
+// What of a Voyage's plan the owner approved, read from its journal. The one rule: a step starts only while its exact
+// words, and what must be true when it is done, are in the plan the owner last approved by their own press. `approves`
+// is the only place that compares them. The tool that records a plan asks it (tools-server.cjs), and so does the page.
+//
+// First mate asks with one decision that names the plan's entry. The owner's press names the plan they had in front of
+// them too, so an answer is always about exactly that revision, whoever wrote it and whether or not it was asked about.
 const decision = require('./decision-text.cjs')
 
 const OWNER = 'person:owner'
 const APPROVE = 'Approve', CHANGES = 'Ask for changes'
 const QUESTION = { question: 'Approve this plan?', choices: [{ choice: APPROVE }, { choice: CHANGES }] }
 const mate = caller => /^agent:first-mate(@|$)/.test(caller)
-// What the plan is, however its steps stand.
-const step = ({ status, ...s }) => JSON.stringify(s)
-const work = plan => plan.body.steps.map(step).join('\n')
+// What the plan is, however its steps stand. The Engine gives a step's fields back in its own order.
+const work = plan => plan.body.steps.map(s => JSON.stringify([s.id, s.title, s.outcome ?? '', s.role ?? '', s.needs ?? []])).join('\n')
 
 const asks = x => x.kind === 'decision' && x.body.status === 'requested' && mate(x.caller) && x.body.question === QUESTION.question && x.body.options?.join() === [APPROVE, CHANGES].join() && !!x.refs?.length
 
-// The last such question, from where it was first asked (`asked`) to how it stands (`now`): with `answer` once settled,
-// `plan` the revision it is about and `from` the last one the owner answered before it. `current` is the plan in force.
-function approvalOf(all) {
+// The last such question, from where it was first asked (`asked`) to how it stands (`now`), and `current`, the plan in
+// force. `answers` is everything the owner said to any of them, oldest first, each with the `plan` it is about, and
+// `answer` the last when the question stands on it. `approved` is the last approval. `pressed(entry)` says whether an
+// entry is the owner's own press: an approval that isn't counts as none.
+function approvalOf(all, pressed) {
   const byId = new Map(all.map(x => [x.id, x])), next = new Map(all.filter(x => x.supersedes).map(x => [x.supersedes, x]))
-  const planOf = q => q.refs.map(r => byId.get(r.id)).find(x => x?.kind === 'plan')
+  const planOf = x => x?.refs?.map(r => byId.get(r.id)).find(p => p?.kind === 'plan')
   const rows = all.filter(x => asks(x) && !(x.supersedes && asks(byId.get(x.supersedes) ?? {})) && planOf(x)).map(asked => {
     const chain = [asked]
     while (next.has(chain.at(-1).id)) chain.push(next.get(chain.at(-1).id))
-    const now = chain.at(-1), q = chain.findLast(asks), settled = now.body.status === 'resolved'
-    return { asked, now, chain: chain.map(x => x.id), plan: planOf(q), options: q.body.options,
-      // The owner's own, or what First mate says they told it, with their words.
-      ...(settled && (now.caller === OWNER || (mate(now.caller) && now.body.source)) ? { answer: decision.readAnswer(q.body.options, now.body.resolution), mine: now.caller === OWNER } : {}) }
+    return { asked, chain }
   })
   const last = rows.at(-1)
   if (!last) return
-  return { ...last, from: rows.slice(0, -1).findLast(r => r.answer)?.plan, approved: rows.findLast(r => r.answer?.choice === APPROVE),
+  const options = last.asked.body.options, now = last.chain.at(-1)
+  const answers = rows.flatMap(({ asked, chain }) => chain.flatMap((x, i) => x.body.status === 'resolved' && x.caller === OWNER
+    ? [{ ...decision.readAnswer(options, x.body.resolution), entry: x, asked, plan: planOf(x) ?? planOf(chain.slice(0, i).findLast(asks)) }] : []))
+    .filter(a => a.choice !== APPROVE || pressed(a.entry)).sort((a, b) => a.entry.seq - b.entry.seq)
+  return { asked: last.asked, now, chain: last.chain.map(x => x.id), plan: planOf(last.chain.findLast(asks)), options, answers,
+    answer: answers.find(a => a.entry === now), approved: answers.findLast(a => a.choice === APPROVE),
     current: all.filter(x => x.kind === 'plan' && !next.has(x.id)).reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined) }
 }
 
-// Whether a step of the plan in force waits for the owner's approval. What they approved before carries on.
-function unapproved(all, id) {
-  const a = approvalOf(all), now = a?.current?.body.steps.find(s => s.id === id)
-  if (!now || a.answer?.choice === APPROVE) return false
-  // Asked for changes, and it has been changed since without a need to ask again.
-  if (a.answer && work(a.current) !== work(a.plan)) return false
-  return !a.approved?.plan.body.steps.some(s => step(s) === step(now))
+const same = (a, b) => a.id === b.id && a.title === b.title && (a.outcome ?? '') === (b.outcome ?? '')
+// Whether the owner approved a step as it is worded now.
+function approves(all, pressed) {
+  const yes = approvalOf(all, pressed)?.approved?.plan.body.steps ?? []
+  return step => yes.some(s => same(s, step))
 }
 
-module.exports = { asks, APPROVE, CHANGES, QUESTION, approvalOf, unapproved, work, step }
+const begun = s => ['queued', 'running', 'done', 'failed'].includes(s?.status)
+// Whether recording `step` in the place of `was` starts it. Reporting how started work ended starts nothing.
+const starts = (was, step) => begun(step) && !(begun(was) && same(was, step) && (was.status === step.status || ['done', 'failed'].includes(step.status)))
+
+module.exports = { asks, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, same, starts, work }

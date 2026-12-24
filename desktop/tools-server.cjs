@@ -13,6 +13,7 @@ const sleep = require('node:timers/promises').setTimeout
 const decision = require('./decision-text.cjs')
 const hold = require('./plan-hold.cjs')
 const approval = require('./plan-approval.cjs')
+const presses = require('./presses.cjs')
 const { planPage } = require('./ship-search.cjs')
 
 const { MARLOTTE_TOOLS_CLI: CLI, MARLOTTE_FLEET_HOME: HOME, MARLOTTE_BINDING_FILE: BINDING, MARLOTTE_TOOLS_FOLDER: FOLDER } = process.env
@@ -85,30 +86,50 @@ const slug = (words, max) => String(words).normalize('NFKD').toLowerCase().repla
 // The next revision takes the place of the one that was read. If another came first, the Engine refuses it.
 // What the plan refers to stays with it: `page` takes the place of the Page it named, and `reasons` says why a step is
 // held, by its id.
-// The owner is asked once to approve what is new in it. A question they haven't answered moves to this revision, so
-// they only ever approve the plan as it is.
-const STARTED = ['queued', 'running', 'done', 'failed']
+// Every plan passes here, so this is where a step can start, and it starts only as the owner approved it
+// (plan-approval.cjs). First mate's plan is put to them by itself, once for each that differs from what they answered
+// last. A question they haven't answered moves to this revision. Their answer is never replaced.
+const pressed = entry => presses.read(join(FOLDER, '..'))(entry)
 const requested = (v, plan_, old) => record({ voyage: v.voyage, kind: 'decision', ...(old ? { supersedes: old.id } : {}), refs: [{ kind: 'url', id: plan_ }], body: { ...decision.write(approval.QUESTION), status: 'requested', waiting_on: 'owner' } })
-async function plan(v, steps, { page, reasons, approve = true } = {}) {
-  const old = v.plan, was = hold.carry(old?.refs, steps, reasons)
+// Puts the plan `plan_` with these steps to them, unless they have already answered it.
+async function ask(v, plan_, steps) {
+  const a = approval.approvalOf(v.all ?? [], pressed), same = x => approval.work(x) === approval.work({ body: { steps } })
+  const waiting = a?.now.body.status === 'requested' ? a.now : undefined
+  if (waiting?.refs.some(r => r.id === plan_)) return true
+  if (!waiting && a?.answer && same(a.answer.plan)) return false
+  try { await requested(v, plan_, waiting) } catch (error) {
+    // They answered as this was recorded. An answer to the same work stands; anything else is asked anew.
+    if (!waiting || error.reason !== 'already_superseded') throw error
+    const said = approval.approvalOf((await read(v.voyage)).all, pressed)
+    if (said.answer && same(said.answer.plan)) return false
+    await requested(v, plan_)
+  }
+  return true
+}
+// Why a step can't start or be reported, and what to do about it.
+async function unapproved(v, step) {
+  const what = `The owner hasn’t approved “${step.title}” as it is worded now, so it can’t start. Nothing was recorded. `
+  const a = approval.approvalOf(v.all ?? [], pressed), said = a?.answer, now = v.plan?.body.steps.find(s => s.id === step.id)
+  if (!now || !approval.same(now, step)) return new Said(what + 'Record it with voyage_plan first, as a step that waits.')
+  if (v.me !== 'first-mate') return new Said(what + 'Only First mate can ask them to. Tell First mate.')
+  if (said?.choice === approval.CHANGES && approval.work(said.plan) === approval.work(v.plan)) return new Said(what + `They asked for changes to this plan: ${said.words} Change it with voyage_plan, and they are asked again.`)
+  try { await ask(v, v.plan.id, v.plan.body.steps) } catch { return new Said(what + 'They couldn’t be asked just now. Tell them in your reply, and try again.') }
+  return new Said(what + 'They are asked in the app, and only Approve there counts. Their answer comes to you as a message. End your turn if nothing else can go on.')
+}
+async function plan(v, steps, { page, reasons } = {}) {
+  const old = v.plan, was = hold.carry(old?.refs, steps, reasons), before = new Map(old?.body.steps.map(s => [s.id, s])), ok = approval.approves(v.all ?? [], pressed)
+  const early = steps.find(s => approval.starts(before.get(s.id), s) && !ok(s))
+  if (early) throw await unapproved(v, early)
   const refs = page ? [...was.filter(r => !planPage({ refs: [r] })), { kind: 'url', id: 'marlotte:page/' + page }] : was
-  const was_ = v.all && approval.approvalOf(v.all), waiting = was_ && !was_.answer && was_.now.body.status === 'requested' ? was_.now : undefined
   let entry, asked_
   try {
     entry = await record({ voyage: v.voyage, kind: 'plan', ...(old ? { supersedes: old.id } : {}), ...(refs.length ? { refs } : {}), body: { revision: (old?.body.revision ?? 0) + 1, steps } })
   } catch (error) { throw changed(error) }
-  if (v.me === 'first-mate' && (waiting || (approve && (!old || approval.work(old) !== approval.work({ body: { steps } }))))) {
-    try {
-      try { await requested(v, entry, waiting) } catch (error) {
-        // They answered as this was recorded. An approval of the same work still stands; anything else is asked anew.
-        if (!waiting || error.reason !== 'already_superseded') throw error
-        const said = approval.approvalOf((await read(v.voyage)).all)
-        if (said.answer?.choice !== approval.APPROVE || approval.work(said.plan) !== approval.work({ body: { steps } })) await requested(v, entry)
-      }
-      asked_ = 'The owner is asked to approve this plan. Don’t start a new step until they do. Their answer comes to you as a message.'
-    } catch { asked_ = 'The plan is recorded, but the owner couldn’t be asked to approve it. Ask them in your reply.' }
-  }
-  const asked = old && v.of('decision').filter(d => d !== waiting && d.body.status === 'requested' && d.refs?.some(r => r.id === old.id)).map(d => questionOf(d.body))
+  if (v.me === 'first-mate') {
+    try { if (await ask(v, entry, steps)) asked_ = 'The owner is asked to approve this plan. Don’t start a new step until they do. Their answer comes to you as a message.' }
+    catch { asked_ = 'The plan is recorded, but the owner couldn’t be asked to approve it, so nothing new in it can start. Record it again with voyage_plan to ask them.' }
+  } else if (steps.some(s => !ok(s))) asked_ = 'What the owner hasn’t approved can’t start. Tell First mate, who asks them.'
+  const asked = old && v.of('decision').filter(d => !approval.asks(d) && d.body.status === 'requested' && d.refs?.some(r => r.id === old.id)).map(d => questionOf(d.body))
   return { voyage: v.voyage, revision: (old?.body.revision ?? 0) + 1, steps, ...(asked_ ? { approval: asked_ } : {}),
     ...(asked?.length ? { ask_again: asked, note: 'These open questions were about the plan this replaced, so their answers no longer apply. Ask again if they still matter.' } : {}) }
 }
@@ -121,12 +142,14 @@ function answerOf(v, d) {
 }
 const changed = error => error.reason === 'already_superseded' ? new Said('Someone changed this Voyage since it was read, and nothing was recorded. Read it again, then make your change.') : error
 
+// A started step with other words is other work, which hasn't started.
+const reworded = (was, now) => approval.begun(was) && !approval.same(was, now)
 function outline(steps, was = []) {
   const kept = new Map(was.map(s => [s.id, s])), ids = new Set(steps.map(s => s.id).filter(Boolean))
   let n = 0
   const next = () => { let id; do id = 's' + ++n; while (ids.has(id) || kept.has(id)); return id }
   const made = steps.map(({ id = next(), title, outcome, role, needs, state }) => ({ id, title, ...(outcome ? { outcome } : {}), ...(role ? { role } : {}),
-    ...(needs?.length ? { needs } : {}), status: state ?? kept.get(id)?.status ?? 'waiting' }))
+    ...(needs?.length ? { needs } : {}), status: state ?? (reworded(kept.get(id), { id, title, outcome }) ? 'waiting' : kept.get(id)?.status) ?? 'waiting' }))
   const all = new Set(made.map(s => s.id))
   if (all.size !== made.length) throw new Said('Two steps have the same id. Nothing was recorded.')
   const lost = made.flatMap(s => s.needs ?? []).find(id => !all.has(id))
@@ -244,33 +267,25 @@ const tools = [
       return { voyage, title: body.title, brief: body.goal, status: body.status }
     } },
   { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(STEP, 'The whole plan in order, a few short steps. A step you leave out is dropped. Leave steps out only to link the Page.'), minItems: 1 },
-    page: S('The id of the Page with the reasoning behind this plan. The plan and the Page then link to each other. It stays until you name another.'),
-    approve: { type: 'boolean', description: 'Marlotte asks the owner to approve what is new. False only when you changed the wording and nothing about the work.' } }, ['voyage']),
-    description: 'Write or change a Voyage’s plan. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
-    async call({ voyage, steps, page, approve }) {
+    page: S('The id of the Page with the reasoning behind this plan. The plan and the Page then link to each other. It stays until you name another.') }, ['voyage']),
+    description: 'Write or change a Voyage’s plan. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. A step starts only as they approved it, so changing its words means asking again. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
+    async call({ voyage, steps, page }) {
       const v = await read(voyage)
       if (!steps && !page) throw new Said('Give steps, page or both. Nothing was recorded.')
       if (!steps && !v.plan) throw new Said('This Voyage has no plan yet, so it needs steps. Nothing was recorded.')
       if (page) await shownPage(page)
       const now = steps ? outline(steps, v.plan?.body.steps) : v.plan.body.steps, before = new Map(v.plan?.body.steps.map(s => [s.id, s]))
-      const early = now.find(s => STARTED.includes(s.status) && s.status !== before.get(s.id)?.status)
+      const early = now.find(s => approval.begun(s) && s.status !== before.get(s.id)?.status), stopped = now.filter(s => reworded(before.get(s.id), s)).map(s => s.title)
       if (early) throw new Said(`Use voyage_step to start “${early.title}”, once the owner has approved the plan. Nothing was recorded.`)
-      return { ...await plan(v, now, { page, approve }), page: page ?? planPage(v.plan) }
+      return { ...await plan(v, now, { page }), page: page ?? planPage(v.plan), ...(stopped.length ? { stopped, stop: 'These had started. Their words changed, so they wait for the owner again. Stop any work on them.' } : {}) }
     } },
-  { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }), why: S('For held: why it waits and what would let it go on, in a sentence the owner reads on the step.'),
-    go_ahead: S('Only when the plan still waits for their approval and they told you to start anyway: what they said, in their words. It is recorded as their approval.') }, ['voyage', 'step', 'state']),
-    description: 'Mark where one step stands. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on.',
-    async call({ voyage, step, state, why, go_ahead }) {
-      let v = await read(voyage), steps = v.plan?.body.steps ?? []
+  { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }), why: S('For held: why it waits and what would let it go on, in a sentence the owner reads on the step.') }, ['voyage', 'step', 'state']),
+    description: 'Mark where one step stands. It starts only once the owner pressed Approve on it as it is worded. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on.',
+    async call({ voyage, step, state, why }) {
+      const v = await read(voyage), steps = v.plan?.body.steps ?? []
       const now = steps.find(s => s.id === step)
       if (!now) throw new Said(`The plan has no step ${step}. Its steps: ${steps.map(s => s.id + ' ' + s.title).join('; ') || 'none'}.`)
       const held = state === 'held'
-      if (STARTED.includes(state) && approval.unapproved(v.all, step)) {
-        if (!go_ahead?.trim()) throw new Said('The owner hasn’t approved this step yet, so it can’t start. Their answer comes to you as a message. Nothing was recorded.')
-        const { now: open, options } = approval.approvalOf(v.all)
-        try { await record({ voyage, kind: 'decision', supersedes: open.id, refs: open.refs, body: { question: approval.QUESTION.question, status: 'resolved', resolution: decision.answer(options, approval.APPROVE, ''), source: go_ahead.trim().slice(0, 1000) } }) } catch (error) { throw changed(error) }
-        v = await read(voyage)
-      }
       if (held && !why?.trim()) throw new Said('Say why it is on hold. The owner reads it on the step. Nothing was recorded.')
       if (held && encodeURIComponent(why.trim()).length > 800) throw new Said('Say why in one short sentence. Nothing was recorded.')
       if (now.status === state && (!held || hold.why(v.plan, step) === why.trim())) return { voyage, step, state }
@@ -281,7 +296,9 @@ const tools = [
     description: 'Record the result of a step you worked on. It goes to the owner to accept or send back. Report failures too.',
     async call({ voyage, step, result, checked, commits }) {
       const v = await read(voyage)
-      if (!v.plan?.body.steps.some(s => s.id === step)) throw new Said(`The plan has no step ${step}. Nothing was recorded.`)
+      const now = v.plan?.body.steps.find(s => s.id === step)
+      if (!now) throw new Said(`The plan has no step ${step}. Nothing was recorded.`)
+      if (!approval.begun(now) && !approval.approves(v.all, pressed)(now)) throw await unapproved(v, now)
       const accepted = new Set(v.of('acceptance').map(x => x.body.assignment))
       const open = v.of('assignment').findLast(a => a.body.step === step && !accepted.has(a.id))
       if (open && open.body.holder.role !== v.me) throw new Said(`This step is with ${open.body.holder.role}, who reports it. Nothing was recorded.`)

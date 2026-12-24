@@ -128,21 +128,17 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.refused('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.', status: 'running' }] }, /Use voyage_step|status/)
   await fm.use('voyage_step', { voyage, step: 's2', state: 'held', why: 'It waits for the first.' })
   assert.deepEqual((await openApproval()).refs.map(x => x.id), [(await lastPlan()).id], 'asked of the plan as it is')
-  // Told to go ahead in the conversation, it records that in the owner's words.
-  await fm.use('voyage_step', { voyage, step: 's1', state: 'running', go_ahead: 'Just start with the first one.' })
+  // Only the owner's press approves it. A go-ahead First mate says they gave is no way in.
+  await fm.refused('voyage_step', { voyage, step: 's1', state: 'running', go_ahead: 'Just start with the first one.' }, /./)
+  await me.click('[data-approve-yes]'); await me.says('You approved this plan.')
   assert.equal(await openApproval(), undefined)
-  assert.deepEqual((await approvals()).at(-1).body.source, 'Just start with the first one.')
-  await me.says('First mate recorded that you said to go ahead')
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
   const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { title: 'Write the message' }] })
   assert.deepEqual(planned.steps.map(s => [s.id, s.status]), [['s1', 'running'], ['s3', 'waiting']])
   assert.match(planned.approval, /asked to approve/)
   await me.says('Write the message', 2000)
-  // Only what is new waits. The step already approved carries on, and a word put right asks nothing more.
-  // It changed while it was on show, so what changed comes before anything can be approved.
-  await me.says('First mate changed this plan since you last looked.')
-  assert.equal(await me.evaluate(`!!document.querySelector('[data-approve-yes]')?.getClientRects().length`), false)
-  await me.click('[data-approve-see]')
-  await me.says('Approve these changes?')
+  // Only what is new waits. The step already approved carries on, and its question comes once.
+  await me.says('Approve these changes?'); await me.says('None of this has started.')
   await fm.refused('voyage_step', { voyage, step: 's3', state: 'running' }, /hasn’t approved/)
   await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
   const asks = async () => (await approvals()).filter(x => x.body.status === 'requested' && !x.supersedes).length, was = await asks()
@@ -151,8 +147,8 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.click('[data-approve-yes]')
   await me.says('You approved this plan.')
   assert.equal((await approvals()).at(-1).caller, 'person:owner')
-  await fm.use('voyage_plan', { voyage, approve: false, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { id: 's3', title: 'Write the message.' }] })
-  await fm.use('voyage_plan', { voyage, approve: false, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { id: 's3', title: 'Write the message' }] })
+  // The same plan again asks nothing.
+  await fm.use('voyage_plan', { voyage, steps: planned.steps.map(({ status: _, ...x }) => x) })
   assert.deepEqual([await asks(), await openApproval()], [was, undefined])
 
   // The quiz: asked by First mate as decisions that wait on the owner, answered by the owner's own presses, read back by First mate.
@@ -227,9 +223,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.equal(all.length, count)
   // Every act of a tool is First mate's, and only the owner's own answers are the owner's.
   assert.deepEqual(new Set(all.filter(x => x.kind !== 'decision').map(x => x.caller)), new Set(['agent:first-mate@marlotte']))
-  // The one exception is being told to go ahead, which First mate records with the owner's words.
-  assert.deepEqual(all.filter(x => x.body.status === 'resolved' && x.caller !== 'person:owner').map(x => [x.body.question, x.body.source]), [['Approve this plan?', 'Just start with the first one.']])
-  assert.deepEqual(new Set(all.filter(x => x.kind === 'decision' && x.body.source !== 'Just start with the first one.').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))
+  assert.deepEqual(new Set(all.filter(x => x.kind === 'decision').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))
 
   // Pages: First mate's own, the owner's edit in between, and neither lost.
   assert.deepEqual(await fm.use('pages', {}), { pages: [] })
@@ -260,6 +254,8 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual((await entries(voyage)).findLast(x => x.kind === 'plan').refs, [{ kind: 'url', id: 'marlotte:page/' + page }])
   await me.until(`document.querySelector('.journey [data-in-app="marlotte:page/${page}"]')`, 'the plan’s link')
   await me.shot('6-plan-with-page')
+  // The new step waits, and the rest of the plan goes on.
+  await fm.refused('voyage_step', { voyage, step: 's2', state: 'running' }, /hasn’t approved/)
   await me.click(`.journey [data-in-app="marlotte:page/${page}"]`)
   await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'Wording'`, 'the plan’s Page')
   await wait(300)

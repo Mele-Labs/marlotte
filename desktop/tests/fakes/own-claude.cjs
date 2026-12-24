@@ -147,8 +147,8 @@ async function turn(content) {
       await use('voyage_plan', { voyage, steps: plans.next })
       await words('I changed the plan as you asked.')
     } else {
-      const { plan } = JSON.parse(await marlotte('voyage_read', { voyage })), said = /they said (.+)$/m.exec(t)?.[1], next = plan.steps.find(s => s.status === 'waiting')
-      const out = await use('voyage_step', { voyage, step: next.id, state: 'running', ...(said ? { go_ahead: said } : {}) })
+      const { plan } = JSON.parse(await marlotte('voyage_read', { voyage })), next = plan.steps.find(s => s.status === 'waiting')
+      const out = await use('voyage_step', { voyage, step: next.id, state: 'running' })
       await words(out ? 'Started: ' + next.title : 'It has to wait for your approval.')
     }
   } else if (/My answers for/.test(t)) {

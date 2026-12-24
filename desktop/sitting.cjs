@@ -24,6 +24,8 @@ const { join } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const decisionText = require('./decision-text.cjs')
+const presses = require('./presses.cjs')
+const { QUESTION } = require('./plan-approval.cjs')
 
 const CALLER = 'person:owner'
 const SOURCE = 'owner in the desktop'
@@ -59,12 +61,14 @@ function planOf(decision, all) {
 
 // The only three records this app may write, field for field.
 function permitted(input) {
-  need(exactly(input, input?.kind === 'decision' ? ['voyage', 'kind', 'level', 'supersedes', 'body'] : ['voyage', 'kind', 'level', 'body']))
+  need(exactly(input, input?.kind === 'decision' ? ['voyage', 'kind', 'level', 'supersedes', ...(input.refs ? ['refs'] : []), 'body'] : ['voyage', 'kind', 'level', 'body']))
   need(/^[a-z0-9-]{1,64}$/.test(input.voyage) && input.level === 'recorded')
   const b = input.body
   if (input.kind === 'decision') {
     need(id(input.supersedes) && exactly(b, ['question', 'status', 'resolution', 'source']) &&
       text(b.question) && b.status === 'resolved' && text(b.resolution) && b.source === SOURCE)
+    // Only the word on a plan names anything else: the plan it is about.
+    need(!input.refs || (b.question === QUESTION.question && input.refs.length === 1 && exactly(input.refs[0], ['kind', 'id']) && input.refs[0].kind === 'url' && id(input.refs[0].id)))
   } else if (input.kind === 'return') {
     need(exactly(b, ['assignment', 'handback', 'reason']) && id(b.assignment) && id(b.handback) && text(b.reason))
   } else {
@@ -140,13 +144,14 @@ function call(binding, op, input, key) {
 const LOOKUPS = 10
 
 // What the owner may say. Everything else about the record comes from the host.
-const wordsOf = body => digest(String(body.resolution ?? body.judgment ?? body.reason))
 const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
   // An answer from the card says which option is chosen, by number, or null for none. Beside an
   // option, the words may be empty.
   const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
-  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : [])]))
+  const plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
+  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(plan ? ['plan'] : [])]))
+  need(!plan || id(r.plan))
   need(!picks || r.pick === null || (Number.isInteger(r.pick) && r.pick >= 0))
   need(id(r.target) && (text(r[WORD[r.action]], WORDS) || (picks && r.pick !== null && r.answer === '')))
   return r
@@ -161,16 +166,12 @@ function open(binding, { read, changed }) {
   check()
   // Whether the file may differ from what is kept here, because a write failed. Any later write puts it right.
   let unsaved = false
-  // Each press made here, as its key and a digest of its words, one to a line, so what the Engine holds under the
-  // owner's name can be told from what was pressed in this app. It is kept beside the crew's conversations, which every
-  // build of the app reads, as a press made in one can go to First mate from the next. Lines are only added, so two
-  // builds open at once lose none. One that couldn't be written costs only their press on Send.
-  // This tells apart, it does not protect. A program running as the owner can add a line here and have its own words
-  // count as theirs, as one that can read the owner's credential can record in their name.
-  const proofs = join(binding.crew?.hostDir ?? binding.state, 'presses-v1.jsonl'), pressed = new Set()
-  const proof = (key, body) => JSON.stringify([key, wordsOf(body)])
+  // Each press made here (presses.cjs). It is kept beside the crew's conversations, which every build of the app reads,
+  // as a press made in one can go to First mate from the next. Lines are only added, so two builds open at once lose
+  // none. One that couldn't be written costs their press on Send, or on Approve again.
+  const proofs = presses.fileIn(binding.crew?.hostDir ?? binding.state), pressed = new Set()
   const prove = a => {
-    const line = proof(a.key, a.input.body)
+    const line = presses.proof({ key: a.key, body: a.input.body })
     if (!pressed.has(line)) try { pressed.add(line); records.append(proofs, JSON.parse(line)) } catch { /* known until the app stops */ }
   }
   try {
@@ -260,9 +261,10 @@ function open(binding, { read, changed }) {
     if (!x || all.some(y => y.supersedes === t)) return { waits: false }
     if (action.input.kind === 'decision') {
       // A quiz answer can be changed, so the owner's own answer from this app can be answered again.
-      const theirs = x.body?.status === 'resolved' && x.caller === CALLER && x.body.source === SOURCE
+      // So can whatever stands in the owner's name on a plan, once the plan is another.
+      const theirs = x.body?.status === 'resolved' && x.caller === CALLER && (x.body.source === SOURCE || !!action.input.refs)
       if (x.kind !== 'decision' || !(theirs || (x.body?.status === 'requested' && owner(x.body.waiting_on)))) return { waits: false }
-      const plan = planOf(x, all)
+      const plan = planOf(action.input.refs ? action.input : x, all)
       return plan?.current === false ? { waits: false, reason: plan.missing ? 'plan_missing' : 'plan_replaced' } : { waits: true }
     }
     const live = y => !all.some(z => z.supersedes === y.id)
@@ -397,7 +399,7 @@ function open(binding, { read, changed }) {
         // Its plan's standing is of the moment, so it isn't kept.
         const { plan, ...asked } = d
         shown = asked
-        input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry,
+        input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry, ...(r.plan ? { refs: [{ kind: 'url', id: r.plan }] } : {}),
           body: { question: d.question, status: 'resolved', resolution, source: SOURCE } })
       } else {
         const a = answerable(view, r.target)
@@ -439,7 +441,7 @@ function open(binding, { read, changed }) {
     },
     idle: () => Promise.all([busy, looking]),
     // Whether this entry is a press made in this app, word for word. Any program on this Mac can record as the owner.
-    pressed: entry => pressed.has(proof(entry.key, entry.body)),
+    pressed: entry => pressed.has(presses.proof(entry)),
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
     view(view) {
@@ -450,7 +452,7 @@ function open(binding, { read, changed }) {
         // Nothing is being checked until the connection is back, and the card says so.
         ...(stands(a) === 'unknown' && view.lost === 'unreachable' ? { offline: true } : {}),
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
-        ...(a.handback ? { handback: a.handback } : {}),
+        ...(a.handback ? { handback: a.handback } : {}), ...(a.input.refs ? { plan: a.input.refs[0].id } : {}),
         question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.state === 'stale' ? { at: a.at } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },

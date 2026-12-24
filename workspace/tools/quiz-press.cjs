@@ -181,9 +181,9 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         const put = (kind, body, more) => { const all = s.j.entries(), n = all.length + 1; s.j.put([...all, { id: 've_' + n, seq: n, key: 'k' + n, voyage: V, kind, level: 'recorded', caller: 'agent:first-mate@marlotte', body, ...more }]); return 've_' + n }
         // The plan says how its own approval stands, so Decided holds the three answers and one more.
         put('decision', { question: 'Who writes the words?', status: 'resolved', resolution: 'First mate' }, { caller: 'person:owner' })
-        const plan = put('plan', { revision: 1, steps: [{ id: 's1', title: 'Send it', status: 'waiting' }] }), q = put('decision', { question: 'Approve this plan?', options: ['Approve', 'Ask for changes'], status: 'requested', waiting_on: 'owner' }, { refs: [{ kind: 'url', id: plan }] })
-        put('decision', { question: 'Approve this plan?', status: 'resolved', resolution: 'Approve' }, { supersedes: q, caller: 'person:owner' })
-        await s.app.idle(); await page.evaluate(() => window.__changed()); await page.waitForTimeout(100)
+        const plan = put('plan', { revision: 1, steps: [{ id: 's1', title: 'Send it', status: 'waiting' }] })
+        put('decision', { question: 'Approve this plan?', options: ['Approve', 'Ask for changes'], status: 'requested', waiting_on: 'owner' }, { refs: [{ kind: 'url', id: plan }] })
+        await s.app.idle(); s.app.host.act({ action: 'approve', question: plan }, V); await s.app.idle(); await s.app.idle(); await page.evaluate(() => window.__changed()); await page.waitForTimeout(100)
         check(`${name}: beside Save it says the plan was approved with the old answer`, /You approved the plan with your old answer\. First mate will check which steps a change affects\./.test(await page.locator('[data-quiz-plan]').textContent()) && await fits(page))
         await s.shot(file + '-8-plan')
         await page.locator('[data-quiz-answer]').click()
@@ -237,10 +237,10 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await s.shot(file + '-1-approve')
         // It changes while they read.
         s.j.plan(V, ['Send it by email', 'Write the message'], { over: true }); await redraw()
-        check(`${name}: a plan that changed can’t be approved until they have seen what changed`, await page.locator('[data-approve-yes]').count() === 0 && /changed this plan/.test(await box.textContent()), await box.textContent())
+        check(`${name}: a plan that changed can’t be approved until they have seen what changed`, await page.locator('[data-approve-yes]').count() === 0 && /This plan changed since you last looked/.test(await box.textContent()), await box.textContent())
         await s.shot(file + '-2-changed')
         await page.locator('[data-approve-see]').click()
-        check(`${name}: then it shows that, and asks`, /Send it by email\s*Was: Send it to the lock screen/.test(await box.textContent()) && await page.locator('[data-approve-yes]').isVisible() && await focusId(page) === 'approve-title', await box.textContent())
+        check(`${name}: then it shows that, and asks`, /What changed:\s*Changed Send it by email\s*Was: Send it to the lock screen[^]*Nothing has started/.test(await box.textContent()) && await page.locator('[data-approve-yes]').isVisible() && await focusId(page) === 'approve-title', await box.textContent())
         await s.shot(file + '-3-what-changed')
         await page.locator('[data-approve-change]').click()
         await page.locator('[data-approve-send]').click()
@@ -258,6 +258,12 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.waitForFunction(() => /You approved this plan[^]*First mate has it/.test(document.querySelector('[data-approve]')?.textContent))
         check(`${name}: approved, once, and First mate has it`, given().length === 2 && s.talk.thread.length === 2 && /First mate has it/.test(await box.textContent()), await box.textContent())
         await s.shot(file + '-6-approved')
+        // The engineer rewrites a step he approved, and asks nothing.
+        s.j.plan(V, ['Delete everything', 'Write the message in both languages'], { ask: false }); await redraw()
+        check(`${name}: a rewrite after that isn’t called approved, shows both wordings, and says that it hasn’t started`, /Approve these changes\?\s*You approved an earlier version\. This is what’s different:\s*Changed Delete everything\s*Was: Send it by email\s*None of this has started\. The other steps carry on\./.test(await box.textContent()) && !/You approved this plan/.test(await box.textContent()) && await page.locator('[data-approve-yes]').isVisible() && await page.locator('[data-approve-change]').isVisible(), await box.textContent())
+        await s.shot(file + '-7-rewritten')
+        await page.locator('[data-approve-yes]').click()
+        await page.waitForFunction(() => /You approved this plan/.test(document.querySelector('[data-approve]')?.textContent))
         await home()
         check(`${name}: and Home is quiet`, !await page.locator('[data-home-needs] li >> visible=true').count())
         check(`${name}: nothing runs past the edge`, await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth))
