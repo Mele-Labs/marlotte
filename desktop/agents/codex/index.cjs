@@ -8,6 +8,8 @@ const about = {
   id: 'codex', name: 'Codex', provider: 'OpenAI', harness: 'Codex', plan: 'ChatGPT plan',
   // Said where the person chooses it.
   without: 'In Marlotte, Codex doesn’t use a project’s own Codex model, hooks or command rules, even ones you approved.',
+  // Which names it sets for the programs it starts hasn't been looked at.
+  inside: [],
   signIn: 'codex login', install: 'https://learn.chatgpt.com/docs/cli',
 }
 // Starting it writes nothing.
