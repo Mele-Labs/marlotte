@@ -24,6 +24,8 @@ pub enum UpdateError {
     /// Going back means going back to an earlier copy of the data too, and this was written since. The person agrees to
     /// exactly this before it is done, so data that changed meanwhile in any way is refused with the new count.
     WrittenSince(Since),
+    /// Another program is replacing the app, or the last update is not settled yet. Nothing was changed.
+    UnderWay,
     /// Reading, writing or moving a file failed.
     Io { cause: String },
     /// The Engine a switch replaced could not be stopped, or the new one could not be started.
@@ -53,13 +55,16 @@ impl fmt::Display for UpdateError {
             Self::NoPreviousBuild => write!(f, "no previous build is kept"),
             Self::WrittenSince(Since { written, .. }) => write!(
                 f,
-                "written since the copy: {} Pages, {} Voyages, {} messages, {} reports{}",
+                "going back would leave {} Pages, {} Voyages, {} messages, {} reports, {} decisions, {} rules{}",
                 written.pages,
                 written.voyages,
                 written.messages,
                 written.reports,
+                written.decisions,
+                written.rules,
                 if written.more { " and more" } else { "" }
             ),
+            Self::UnderWay => write!(f, "another update is under way; nothing was changed"),
             Self::Io { cause } => write!(f, "{cause}"),
             Self::EngineRestartFailed { cause } => write!(f, "Engine restart failed: {cause}"),
         }

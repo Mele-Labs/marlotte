@@ -41,6 +41,10 @@ impl Delivery {
                 eprintln!("marlotte: {}; relaunched {}", recovery.message(), recovery.restored);
                 std::process::exit(0);
             }
+            Ok(marlotte_delivery::Launch::Replaced) => {
+                eprintln!("marlotte: another Marlotte was installed here while this one opened; open it again");
+                std::process::exit(0);
+            }
             Err(error) => {
                 eprintln!("marlotte: update check at launch failed: {error}");
                 false

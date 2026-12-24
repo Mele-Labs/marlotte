@@ -163,9 +163,9 @@ fn revert_with_no_previous_build_changes_nothing() {
 }
 
 #[test]
-fn a_launch_of_another_build_leaves_the_marker_alone() {
+fn a_launch_of_the_build_left_quits_and_leaves_the_marker_alone() {
     let world = switched_to_61();
-    assert_eq!(world.updater("build-60-abcdef0").on_launch().unwrap(), Launch::Normal);
+    assert_eq!(world.updater("build-60-abcdef0").on_launch().unwrap(), Launch::Replaced);
     assert_eq!(world.updater("build-61-abcdef0").on_launch().unwrap(), Launch::Pending);
 }
 
@@ -176,6 +176,8 @@ fn snapshots_keep_only_the_newest() {
     world.publish("build-63-abcdef0", &["nightly"]);
     for (running, next) in [("build-61-abcdef0", "build-62-abcdef0"), ("build-62-abcdef0", "build-63-abcdef0")] {
         let updater = world.updater(running);
+        updater.on_launch().unwrap();
+        updater.confirm_healthy().unwrap();
         let build = updater.check(Channel::Nightly).unwrap().builds.into_iter().find(|b| b.tag == next).unwrap();
         let staged = updater.stage(&updater.download(&build, &mut |_, _| {}).unwrap()).unwrap();
         updater.switch(&staged, Vec::new()).unwrap();
@@ -184,4 +186,36 @@ fn snapshots_keep_only_the_newest() {
     let snapshots = world.updater("build-63-abcdef0").snapshots();
     let labels: Vec<String> = snapshots.iter().map(|path| path.file_name().unwrap().to_string_lossy().split_once('-').unwrap().1.to_string()).collect();
     assert_eq!(labels, ["build-61-abcdef0", "build-62-abcdef0"], "the World keeps two");
+}
+
+#[test]
+fn two_helpers_at_once_replace_the_app_once_and_keep_the_way_back() {
+    let world = World::new("local-9-abcdef0");
+    world.offer_local(10);
+    let (first, second) = (world.updater("local-9-abcdef0"), world.updater("local-9-abcdef0"));
+    let build = first.check(Channel::Local).unwrap().offer().unwrap().clone();
+    let staged = first.stage(&first.download(&build, &mut |_, _| {}).unwrap()).unwrap();
+    first.switch(&staged, Vec::new()).unwrap();
+    assert_eq!(second.switch(&staged, Vec::new()), Err(UpdateError::UnderWay));
+    assert_eq!(second.revert(Vec::new()), Err(UpdateError::UnderWay));
+
+    let new = world.updater("local-10-abcdef0");
+    assert_eq!(new.previous_build().as_deref(), Some("local-9-abcdef0"));
+    assert_eq!(new.on_launch().unwrap(), Launch::Pending);
+    new.confirm_healthy().unwrap();
+    // Settled, and still not the second one's to replace.
+    assert_eq!(second.switch(&staged, Vec::new()), Err(UpdateError::UnderWay));
+    new.revert(Vec::new()).unwrap();
+    assert_eq!(world.installed(), "local-9-abcdef0");
+}
+
+#[test]
+fn a_build_put_there_by_hand_opens_and_ends_the_update() {
+    let world = switched_to_61();
+    fs::rename(world.app(), world.dir.path().join("away")).unwrap();
+    let other = World::new("build-70-abcdef0");
+    fs::rename(other.app(), world.app()).unwrap();
+    assert_eq!(world.updater("build-70-abcdef0").on_launch().unwrap(), Launch::Normal);
+    assert!(!world.data().join("Updates/launch-pending.json").exists());
+    assert_eq!(world.installed(), "build-70-abcdef0");
 }

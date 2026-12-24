@@ -26,6 +26,9 @@ pub struct Written {
     pub voyages: u64,
     pub messages: u64,
     pub reports: u64,
+    /// The Ship's.
+    pub decisions: u64,
+    pub rules: u64,
     /// Something else in the store is new or different. The confirmation says so, as the counts above would not.
     pub more: bool,
 }
@@ -41,9 +44,13 @@ impl Written {
 pub struct Since {
     /// For the person to read.
     pub written: Written,
-    /// The store's exact state when it was counted. This is what the person agrees to: a store in any other is asked
-    /// about again.
+    /// The store's exact state when it was counted, and whether the older copy goes in. This is what the person agrees to:
+    /// anything else is asked about again.
     pub state: String,
+    /// Set when the Engine could not take the data back to the older build's schema with everything that one can hold, so
+    /// the copy from before the update goes in whole: when that copy was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied: Option<String>,
 }
 
 /// Whether `path` is the store at `live` or one of the files SQLite keeps beside it.
@@ -169,7 +176,7 @@ pub(crate) fn state(path: &Path) -> io::Result<String> {
 pub(crate) fn since(was: &Path, now: &Path) -> io::Result<Since> {
     // The state first: something written between the two is then asked about again, never passed over.
     let state = state(now)?;
-    Ok(Since { written: written(was, now)?, state })
+    Ok(Since { written: written(was, now)?, state, copied: None })
 }
 
 fn check(conn: &Connection) -> rusqlite::Result<()> {
@@ -218,6 +225,8 @@ fn compare(was: &Path, now: &Path) -> rusqlite::Result<Written> {
             "voyage_entries" => (&mut written.voyages, "voyage", "voyage, id"),
             "crew_message" => (&mut written.messages, "id", "id"),
             "reports" => (&mut written.reports, "number", "number"),
+            "ship_decision" => (&mut written.decisions, "ship, decision", "ship, decision, revision"),
+            "ship_rule" => (&mut written.rules, "ship, rule", "ship, rule, revision"),
             _ => {
                 if !written.more && !PASSING.contains(&table.as_str()) && !BOOKS.contains(&table.as_str()) {
                     written.more = if known { differs(&conn, table)? } else { exists(&conn, &format!("SELECT 1 FROM main.\"{table}\""))? };
@@ -241,7 +250,10 @@ fn differs(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
     if shared.is_empty() {
         return Ok(true);
     }
-    let rows = |of: &str| format!("SELECT {} FROM {of}.\"{table}\"", shared.join(", "));
+    // The Engine raises this limit in a store it takes back, so that the older one removes no report. Nobody loses by it.
+    let raised = table == "settings" && ["\"key\"", "\"value\""].iter().all(|name| shared.iter().any(|shared| shared == name));
+    let but = if raised { "WHERE key IS NOT 'retention.report_max_age_days' OR (SELECT value FROM was.settings WHERE key = 'retention.report_max_age_days') IS NOT '36500'" } else { "" };
+    let rows = |of: &str| format!("SELECT {} FROM {of}.\"{table}\" {but}", shared.join(", "));
     let (now, was) = (rows("main"), rows("was"));
     Ok(exists(conn, &format!("{now} EXCEPT {was}"))? || exists(conn, &format!("{was} EXCEPT {now}"))?)
 }

@@ -5,13 +5,18 @@
 //!     marlotte-update confirm --data <dir>                  once its window is up
 //!     marlotte-update status  --data <dir> [--channel local]
 //!     marlotte-update dismiss --data <dir>                  the person has read `recovery`
+//!     marlotte-update count   --data <dir> [--name <name>]   with the Engine stopped: what going back would leave
 //!     marlotte-update return  --data <dir> --agreed <state>  before the Engine starts, after a failed upgrade
 //!
-//! `<state>` is the `state` that came with `written`, the counts the person read. It is the data's exact state, so when
-//! anything has changed since, the answer is an error with the new `written` and `state`, to ask again. `aside` names data
-//! that a failed way back left aside, for the person to bring back with `kept`.
+//! `count` answers with `written`, the counts for the person to read, `copied` when the copy from before the update goes in
+//! whole, and `state`, which is what they agree to. That is the data's exact state, so when anything has changed since, the
+//! answer is an error with all three anew, to ask again. `status` only says with `dataGoesBack` whether to count.
 //!
-//! `launch` that ends well and says nothing has put the previous build back and opened it, so the app quits at once.
+//! `aside` names data that a failed way back left aside, for the person to bring back with `kept`. `launch` and `status`
+//! both have it until then, whether or not `message` was dismissed.
+//!
+//! After `launch` ends, open nothing unless it answered `normal` or `pending`. With `rolledBack` the previous build is back
+//! and opened, and with `replaced` another program has put a build in this one's place: quit at once.
 //!
 //!     marlotte-update rollback --data <dir> --app <bundle>  what the watchdog runs, from the previous build's bundle
 //!     marlotte-update offer --data <dir> --from <dir>       what scripts/offer-build runs, from the build it made
@@ -32,7 +37,8 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::{local_number, offer_here, run_number, Build, Change, Channel, Config, Engine, Launch, Manifest, Op, Parts, UpdateError, Updater};
+use crate::stage::says_the_same;
+use crate::{local_number, offer_here, run_number, Build, Change, Channel, Config, Engine, Held, Launch, Manifest, Op, Parts, Since, UpdateError, Updater};
 
 /// What the helper asks of the Mac beside [`Parts`]. `System` is the real one; tests pass their own.
 pub trait Host {
@@ -124,7 +130,11 @@ pub fn run(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
     let result = command(args, app, build, host, input, out);
     if let Err(error) = &result {
         say(out, &match error {
-            Failure::Update(UpdateError::WrittenSince(since)) => json!({ "error": error.to_string(), "written": since.written, "state": since.state }),
+            Failure::Update(UpdateError::WrittenSince(since)) => {
+                let mut line = leaving(Some(since));
+                line["error"] = Value::from(error.to_string());
+                line
+            }
             _ => json!({ "error": error.to_string() }),
         });
     }
@@ -171,11 +181,12 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
     match command.as_str() {
         "launch" => {
             let (launch, message) = match updater.on_launch()? {
-                Launch::Normal => ("normal", None),
+                Launch::Normal => ("normal", updater.recovery().map(|recovery| recovery.message())),
                 Launch::Pending => ("pending", None),
                 Launch::RolledBack(recovery) => ("rolledBack", Some(recovery.message())),
+                Launch::Replaced => ("replaced", None),
             };
-            say(out, &json!({ "launch": launch, "message": message }));
+            say(out, &json!({ "launch": launch, "message": message, "aside": updater.aside() }));
         }
         "rollback" => {
             let recovery = updater.roll_back_unconfirmed()?;
@@ -193,22 +204,29 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             };
             let had = changes_in(&app);
             let builds: Vec<Value> = builds.iter().rev().map(|build| offered(build, &had)).collect();
-            let back = updater.going_back()?;
             let recovery = updater.recovery();
+            let kept: Vec<Value> = updater.kept_data().iter().map(|name| json!({ "name": name, "at": crate::log::stamped(name), "back": updater.opens(name).unwrap_or(false) })).collect();
             say(out, &json!({
                 "build": build,
                 "label": label(build),
                 "offer": builds.first(),
                 "builds": builds,
                 "problem": problem,
-                "previous": back.build.map(|tag| json!({ "tag": tag, "label": label(&tag) })),
-                "written": back.since.as_ref().map(|since| since.written),
-                "state": back.since.map(|since| since.state),
+                "previous": updater.previous_build().map(|tag| json!({ "tag": tag, "label": label(&tag) })),
+                "dataGoesBack": updater.data_goes_back()?,
                 "recovery": recovery.as_ref().map(|recovery| recovery.message()),
-                "aside": recovery.and_then(|recovery| recovery.aside).map(|aside| aside.kept),
-                "kept": updater.kept_data(),
+                "restored": recovery.as_ref().map(|recovery| label(&recovery.restored)),
+                "aside": updater.aside(),
+                "kept": kept,
                 "history": history(&updater),
             }));
+        }
+        "count" => {
+            let since = match args.name {
+                Some(name) => Some(updater.written_beside(&name)?),
+                None => updater.going_back()?.since,
+            };
+            say(out, &leaving(since.as_ref()));
         }
         "offer" => {
             let from = args.from.ok_or_else(|| needs("--from"))?;
@@ -219,6 +237,7 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             if manifest.build != build {
                 return Err(Failure::Usage(format!("{} is in {}, not {build}", manifest.build, from.display())));
             }
+            says_the_same(&app, &manifest)?;
             let offer = offer_here(&args.data, &from, &manifest).map_err(|error| error.to_string())?;
             say(out, &json!({ "offered": manifest.build, "label": label(build), "offer": offer }));
         }
@@ -232,15 +251,17 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
         }
         "apply" => {
             let (tag, pid) = (args.tag.ok_or_else(|| needs("--tag"))?, args.app_pid.ok_or_else(|| needs("--app-pid"))?);
+            let _whole = updater.begin()?;
             let check = updater.check(args.channel)?;
             let build = check.builds.iter().find(|build| build.tag == tag).ok_or_else(|| format!("{tag} is not offered"))?;
             let downloaded = updater.download(build, &mut |bytes, total| say(out, &json!({ "bytes": bytes, "total": total })))?;
             let staged = updater.stage(&downloaded)?;
-            once_quit(host, pid, input, out)?;
+            let _over = once_quit(&updater, host, pid, input, out)?;
             reopening(host, &app, updater.switch(&staged, Vec::new()))?;
         }
         "back" => {
             let pid = args.app_pid.ok_or_else(|| needs("--app-pid"))?;
+            let _whole = updater.begin()?;
             // Refused while the app is still open, when there is nothing to go back to or nobody was asked.
             let back = updater.going_back()?;
             if back.build.is_none() {
@@ -250,7 +271,7 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             if let Some(since) = back.since.filter(|since| args.agreed.as_ref() != Some(&since.state)) {
                 return Err(UpdateError::WrittenSince(since).into());
             }
-            once_quit(host, pid, input, out)?;
+            let _over = once_quit(&updater, host, pid, input, out)?;
             reopening(host, &app, match args.agreed.filter(|_| with_data) {
                 Some(agreed) => updater.revert_with_data(Vec::new(), &AppsOwn, &agreed),
                 None => updater.revert(Vec::new()),
@@ -259,11 +280,12 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
         "kept" => {
             let pid = args.app_pid.ok_or_else(|| needs("--app-pid"))?;
             let (name, agreed) = (args.name.ok_or_else(|| needs("--name"))?, args.agreed.ok_or_else(|| needs("--agreed"))?);
+            let _whole = updater.begin()?;
             let since = updater.written_beside(&name)?;
             if since.state != agreed {
                 return Err(UpdateError::WrittenSince(since).into());
             }
-            once_quit(host, pid, input, out)?;
+            let _over = once_quit(&updater, host, pid, input, out)?;
             let result = updater.bring_back(&name, &AppsOwn, &agreed);
             // The same build opens again either way.
             let _ = host.parts().relaunch.relaunch(&app);
@@ -274,23 +296,30 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
     Ok(())
 }
 
-/// Says it is ready, waits for `go`, then for the app to quit.
-fn once_quit(host: &dyn Host, pid: u32, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<(), String> {
+/// Says it is ready, waits for `go`, then for the app to quit. From `go` on, an app opened again waits for the outcome.
+fn once_quit<'a>(updater: &'a Updater, host: &dyn Host, pid: u32, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<(Held<'a>, Held<'a>), Failure> {
     say(out, &json!({ "ready": true }));
     let mut line = String::new();
     input.read_line(&mut line).map_err(|error| error.to_string())?;
     if line.trim_end() != "go" {
-        return Err("cancelled; nothing was changed".into());
+        return Err(Failure::Usage("cancelled; nothing was changed".into()));
     }
+    let over = updater.take_over()?;
     let mut waited = Duration::ZERO;
     while host.running(pid) {
         if waited >= QUIT_WAIT {
-            return Err("Marlotte is still open; nothing was changed".into());
+            return Err(Failure::Usage("Marlotte is still open; nothing was changed".into()));
         }
         host.sleep(LOOK_EVERY);
         waited += LOOK_EVERY;
     }
-    Ok(())
+    Ok(over)
+}
+
+/// What would be left behind: `written`, the `state` it was counted in and, when the copy from before the update goes in
+/// whole, `copied`, when that was made. All null when the data stays as it is.
+fn leaving(since: Option<&Since>) -> Value {
+    json!({ "written": since.map(|since| since.written), "state": since.map(|since| &since.state), "copied": since.and_then(|since| since.copied.as_ref()) })
 }
 
 /// The app has quit by now, so one that could not be replaced is opened again.

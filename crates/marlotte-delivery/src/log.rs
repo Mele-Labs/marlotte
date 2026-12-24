@@ -102,6 +102,12 @@ pub(crate) fn stamp(time: SystemTime) -> String {
     format!("{}T{h:02}{m:02}{s:02}.{millis:03}Z", date.replace('-', ""))
 }
 
+/// The time `name` starts with, if a [`stamp`] does, as [`utc`] writes one.
+pub(crate) fn stamped(name: &str) -> Option<String> {
+    let part = |at: std::ops::Range<usize>| name.get(at).filter(|part| part.bytes().all(|b| b.is_ascii_digit()));
+    Some(format!("{}-{}-{}T{}:{}:{}Z", part(0..4)?, part(4..6)?, part(6..8)?, part(9..11)?, part(11..13)?, part(13..15)?))
+}
+
 fn parts(time: SystemTime) -> (String, (u64, u64, u64), u32) {
     let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
     let secs = since.as_secs();

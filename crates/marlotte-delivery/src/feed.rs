@@ -300,6 +300,10 @@ pub(crate) fn local_builds(dir: &Path, running: &str, skipped: &[String]) -> Che
 /// would be.
 pub(crate) fn local_offers(dir: &Path, channel: Channel, running: &str, skipped: &[String]) -> Check {
     let mut found = Check { channel, builds: Vec::new(), rejected: Vec::new() };
+    if linked(dir) {
+        found.rejected.push(Rejected { tag: String::new(), reason: "the offers folder is a link to somewhere else".into() });
+        return found;
+    }
     let Ok(entries) = fs::read_dir(dir) else { return found };
     for entry in entries.flatten() {
         let tag = entry.file_name().to_string_lossy().into_owned();
@@ -318,10 +322,16 @@ pub(crate) fn local_offers(dir: &Path, channel: Channel, running: &str, skipped:
 
 /// The build in one offer folder, if it is ours and on `channel`.
 fn local_offer(dir: &Path, tag: &str, channel: Channel) -> Result<Option<Build>, String> {
+    if linked(dir) || linked(&dir.join("manifest.json")) {
+        return Err("the offer is a link to somewhere else".into());
+    }
     let body = fs::read(dir.join("manifest.json")).map_err(|_| "the offer has no manifest.json".to_string())?;
     let manifest: Manifest = serde_json::from_slice(&body).map_err(|error| format!("manifest.json is malformed: {error}"))?;
     ours(&manifest, tag)?;
     let zip = dir.join(&manifest.zip);
+    if linked(&zip) {
+        return Err("the offer is a link to somewhere else".into());
+    }
     if !zip.is_file() {
         return Err(format!("the offer has no {}", manifest.zip));
     }
@@ -332,9 +342,19 @@ fn local_offer(dir: &Path, tag: &str, channel: Channel) -> Result<Option<Build>,
     Ok(Some(Build { tag: tag.to_string(), run, channel, zip_url: format!("file://{}", zip.display()), manifest }))
 }
 
-/// The number of a local build whose own commit passed its checks.
+fn linked(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|meta| meta.is_symlink())
+}
+
+/// The number of a local build whose own commit passed its checks. The manifest is only a file that anything here can
+/// write, so this is what to offer. [`stage`](crate::Updater::stage) holds the signed app to the same words.
 fn passed(manifest: &Manifest) -> Result<u64, String> {
     let run = local_number(&manifest.build).ok_or_else(|| format!("{} is not a local build's name", manifest.build))?;
+    let named = manifest.build.rsplit('-').next().unwrap_or_default();
+    let commit = &manifest.commit;
+    if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) || named.len() < 7 || !commit.starts_with(named) {
+        return Err(format!("{} is not named after its commit {commit}", manifest.build));
+    }
     match &manifest.checked {
         Some(checked) if checked.commit == manifest.commit && !checked.commands.is_empty() => Ok(run),
         Some(checked) if checked.commit != manifest.commit => Err(format!("its checks passed on {}, not {}", checked.commit, manifest.commit)),

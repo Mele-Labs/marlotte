@@ -120,7 +120,7 @@ mod tests {
     use super::*;
     use crate::feed::Channel;
     use crate::common::{Dir, World};
-    use crate::install::{inode, read_json, write_json, Pending, Recovery, State};
+    use crate::install::{inode, read_json, write_json, Pending, Recovery, SetAside, State};
     use crate::log::{self, Op, Outcome};
     use std::fs;
     use std::path::PathBuf;
@@ -164,6 +164,11 @@ mod tests {
 
     impl Switched {
         fn new(limit: u32) -> Self {
+            Self::opened(limit, 1)
+        }
+
+        /// 61 was opened `launches` times.
+        fn opened(limit: u32, launches: u32) -> Self {
             let world = World::new("build-61-abcdef0");
             let layout = Layout::new(&world.data(), &world.app());
             // As a real bundle has it, but for running the test below in place of `marlotte-update`.
@@ -178,14 +183,17 @@ mod tests {
                 build: "build-61-abcdef0".into(),
                 channel: Some(Channel::Nightly),
                 previous: "build-60-abcdef0".into(),
-                launches: 1,
+                launches,
                 revert: false,
                 engined_changed: false,
                 bundle: inode(&layout.app),
+                left: inode(&layout.previous()),
+                before: Some("before-61".into()),
+                undoing: false,
                 aside: Some(crate::Aside { kept: "newer".into(), state: "as left".into() }),
             };
             write_json(&layout.pending(), &pending).unwrap();
-            let state = State { previous: Some("build-60-abcdef0".into()), skipped: vec!["build-59-abcdef0".into()], before: Some("before-61".into()) };
+            let state = State { previous: Some("build-60-abcdef0".into()), skipped: vec!["build-59-abcdef0".into()], before: Some("before-61".into()), aside: None };
             write_json(&layout.state(), &state).unwrap();
             let script = layout.updates.join("watchdog.sh");
             fs::write(&script, super::script(&layout, std::process::id(), limit)).unwrap();
@@ -228,7 +236,8 @@ mod tests {
         assert!(!layout.previous().exists());
         assert!(!layout.pending().exists());
         let state: State = read_json(&layout.state()).unwrap();
-        assert_eq!(state, State { previous: None, skipped: vec!["build-59-abcdef0".into(), "build-61-abcdef0".into()], before: Some("before-61".into()) });
+        let aside = SetAside { build: "build-60-abcdef0".into(), aside: crate::Aside { kept: "newer".into(), state: "as left".into() } };
+        assert_eq!(state, State { previous: None, skipped: vec!["build-59-abcdef0".into(), "build-61-abcdef0".into()], before: Some("before-61".into()), aside: Some(aside) });
         let recovery: Recovery = read_json(&layout.recovery()).expect("recovered.json, as on_launch writes it");
         assert_eq!(recovery.message(), "Nightly 61 didn't start");
         assert_eq!(recovery.restored, "build-60-abcdef0");
@@ -255,8 +264,6 @@ mod tests {
         assert!(switched.start_app("/usr/bin/true", &[]).wait().unwrap().success());
         let took = switched.watch();
         assert!(took >= Duration::from_secs(2), "waited the limit for it to start: {took:?}");
-        let recovery: Recovery = read_json(&switched.layout.recovery()).unwrap();
-        assert_eq!(recovery.aside.unwrap().kept, "newer", "the build put back learns which data was its own");
         assert_rolled_back_and_logged(&switched);
     }
 
@@ -336,8 +343,8 @@ mod tests {
 
     #[test]
     fn a_watchdog_killed_anywhere_leaves_marlotte_installed_and_the_next_launch_settles_it() {
-        for steps in 1.. {
-            let switched = Switched::new(0);
+        for (launches, steps) in [0, 1].into_iter().flat_map(|launches| (1..20).map(move |steps| (launches, steps))) {
+            let switched = Switched::opened(0, launches);
             let status = Command::new("/bin/sh").arg(&switched.script).env("MARLOTTE_KILL_AFTER", steps.to_string()).stdout(std::process::Stdio::null()).status().unwrap();
             let ended = status.success();
             // Whichever build is there, it is whole, and opening it once or twice ends with the previous one.
@@ -346,10 +353,8 @@ mod tests {
                 switched.world.updater(&build).on_launch().unwrap();
             }
             assert_rolled_back(&switched);
-            if ended {
-                assert!(steps > 4, "there was nothing to kill");
-                return;
-            }
+            assert!(!ended || steps > 4, "there was nothing to kill");
+            assert!(ended || steps < 19, "it never ends");
         }
     }
 

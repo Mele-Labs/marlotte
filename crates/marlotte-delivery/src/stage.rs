@@ -8,7 +8,7 @@ use std::process::Command;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
-use crate::feed::{Build, Channel, Http, Manifest};
+use crate::feed::{Build, Channel, Checked, Http, Manifest};
 use crate::paths::{Layout, BUNDLE_ID, SIGNER_SHA1};
 use crate::UpdateError;
 
@@ -211,7 +211,33 @@ pub(crate) fn stage(layout: &Layout, disk: &dyn Disk, verify: &dyn Verify, downl
         let _ = fs::remove_dir_all(&dir);
         return Err(UpdateError::SignatureMismatch { cause });
     }
+    if let Err(cause) = says_the_same(&app, manifest) {
+        let _ = fs::remove_dir_all(&dir);
+        return Err(UpdateError::SignatureMismatch { cause });
+    }
     Ok(Staged { build: downloaded.build.clone(), app })
+}
+
+/// Holds the manifest to what the app's own `build.json` says. The app is signed and the manifest is not, so a manifest
+/// put beside another build, or one that claims checks the build was not made with, ends here. Whoever can sign as
+/// Marlotte can still sign a false one.
+pub(crate) fn says_the_same(app: &Path, manifest: &Manifest) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    struct Made {
+        build: String,
+        commit: String,
+        checked: Option<Checked>,
+    }
+    let body = fs::read(app.join("Contents/Resources/build.json")).map_err(|error| format!("build.json: {error}"))?;
+    let made: Made = serde_json::from_slice(&body).map_err(|error| format!("build.json: {error}"))?;
+    if made.build != manifest.build || made.commit != manifest.commit {
+        return Err(format!("the app is {} at {}, not {} at {}", made.build, made.commit, manifest.build, manifest.commit));
+    }
+    let local = manifest.channels.iter().any(|name| name == Channel::Local.name());
+    if local && (made.checked.is_none() || made.checked != manifest.checked) {
+        return Err("the app was not made with the checks its manifest says it passed".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn sha256(path: &Path) -> io::Result<String> {

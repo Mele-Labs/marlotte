@@ -101,6 +101,11 @@ impl Layout {
         self.updates.join("exchange.json")
     }
 
+    /// The app unpacked in [`staging`](Self::staging).
+    pub fn staged(&self, tag: &str) -> PathBuf {
+        self.staging(tag).join("Marlotte.app")
+    }
+
     /// Where a build is unpacked: `.Marlotte-updates/staged/<tag>/`.
     pub fn staging(&self, tag: &str) -> PathBuf {
         self.beside.join("staged").join(tag)
@@ -111,7 +116,17 @@ impl Layout {
         self.beside.join("previous/Marlotte.app")
     }
 
-    /// Held while a rollback, or the confirming that rules one out, is under way.
+    /// The scratch home in which the Engine makes a store that an older one can open.
+    pub fn older(&self) -> PathBuf {
+        self.updates.join("older")
+    }
+
+    /// Held by one helper from before it downloads anything until it is done.
+    pub fn updating(&self) -> PathBuf {
+        self.updates.join("updating.lock")
+    }
+
+    /// Held by the one program that is replacing, confirming or putting back a build.
     pub fn settling(&self) -> PathBuf {
         self.updates.join("settling.lock")
     }

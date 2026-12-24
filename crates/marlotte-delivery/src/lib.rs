@@ -13,9 +13,11 @@ mod engine;
 pub mod helper;
 mod install;
 mod log;
+mod older;
 mod paths;
 mod snapshot;
 mod stage;
+mod standing;
 mod store;
 mod watchdog;
 
@@ -33,8 +35,10 @@ pub(crate) fn step() {}
 #[cfg(test)]
 pub(crate) use kill::step;
 
+use std::cell::RefCell;
 use std::fs;
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -44,14 +48,17 @@ pub use feed::{local_number, offer_here, run_number, Build, Change, Channel, Che
 pub use engine::{Engine, EngineRestart, BUNDLED_ENGINED};
 pub use install::{Aside, Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
+pub use older::{Older, StepDown};
 pub use paths::{data_dir, installed_app, offers_dir, BUNDLE_ID, FEED, SIGNER_SHA1};
 pub use store::{Since, Written};
 pub use stage::{Codesign, Df, Disk, Downloaded, Staged, Verify};
 
-use install::{read_json, remove, write_json, Pending, State};
+use install::{read_json, remove, write_json, Pending, SetAside, State};
 use exchange::{Copy, Then, KEPT};
+use older::Candidate;
 use paths::Layout;
 use snapshot::Keep;
+use standing::Standing;
 use store::STORE;
 
 /// Where the updater reads and writes.
@@ -80,12 +87,13 @@ pub struct Parts {
     pub disk: Box<dyn Disk>,
     pub verify: Box<dyn Verify>,
     pub relaunch: Box<dyn Relaunch>,
+    pub older: Box<dyn Older>,
 }
 
 impl Parts {
-    /// The real network, `df`, `codesign` and `open -n`.
+    /// The real network, `df`, `codesign`, `open -n` and `marlotte-fleetd rollback`.
     pub fn system() -> Self {
-        Self { http: Box::new(Ureq), disk: Box::new(Df), verify: Box::new(Codesign), relaunch: Box::new(OpenNew) }
+        Self { http: Box::new(Ureq), disk: Box::new(Df), verify: Box::new(Codesign), relaunch: Box::new(OpenNew), older: Box::new(StepDown) }
     }
 }
 
@@ -94,7 +102,7 @@ impl Parts {
 pub struct GoingBack {
     /// The build Revert goes back to. None when none is kept.
     pub build: Option<String>,
-    /// Set when the data has to go back too: what was written since, which is set aside.
+    /// Set when the data has to go back too: what the older build has no place for, which is set aside.
     pub since: Option<Since>,
 }
 
@@ -103,13 +111,104 @@ pub struct Updater {
     layout: Layout,
     running: String,
     parts: Parts,
+    /// The bundle at the app's place when this was made, which is the running one.
+    bundle: Option<u64>,
+    updating: RefCell<Option<fs::File>>,
+    settling: RefCell<Option<fs::File>>,
+}
+
+/// A lock this updater holds until this is dropped. None when it held it already.
+#[must_use]
+pub struct Held<'a>(Option<&'a RefCell<Option<fs::File>>>);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        if let Some(held) = self.0 {
+            held.take();
+        }
+    }
 }
 
 impl Updater {
     /// `running` is the running build's release tag, such as `build-60-a681ef3`, or `dev`.
     pub fn new(config: Config, running: impl Into<String>, parts: Parts) -> Self {
         let layout = Layout::new(&config.data_dir, &config.app);
-        Self { config, layout, running: running.into(), parts }
+        let bundle = install::inode(&layout.app);
+        Self { config, layout, running: running.into(), parts, bundle, updating: RefCell::default(), settling: RefCell::default() }
+    }
+
+    /// Keeps every other helper from replacing the app or its data until the answer is dropped. Take it before a download:
+    /// two helpers would unpack into one folder. An error when another has it, or when the last update is not settled.
+    pub fn begin(&self) -> Result<Held<'_>, UpdateError> {
+        self.sound()?;
+        let held = self.hold(&self.updating, &self.layout.updating(), false)?;
+        self.settled()?;
+        Ok(held)
+    }
+
+    /// [`begin`](Self::begin), and the lock that a launch waits for. Take it before the app is asked to quit: one that is
+    /// opened again meanwhile then sees what became of it.
+    pub fn take_over(&self) -> Result<(Held<'_>, Held<'_>), UpdateError> {
+        let held = (self.begin()?, self.settling()?);
+        self.settled()?;
+        Ok(held)
+    }
+
+    /// An error unless the running build is the installed one, with no update to settle.
+    fn settled(&self) -> Result<(), UpdateError> {
+        if self.layout.pending().exists() || self.bundle != install::inode(&self.layout.app) {
+            return Err(UpdateError::UnderWay);
+        }
+        Ok(())
+    }
+
+    fn settling(&self) -> Result<Held<'_>, UpdateError> {
+        self.hold(&self.settling, &self.layout.settling(), true)
+    }
+
+    fn hold<'a>(&self, held: &'a RefCell<Option<fs::File>>, path: &Path, wait: bool) -> Result<Held<'a>, UpdateError> {
+        if held.borrow().is_some() {
+            return Ok(Held(None));
+        }
+        fs::create_dir_all(&self.layout.updates)?;
+        let lock = fs::OpenOptions::new().create(true).truncate(false).write(true).open(path)?;
+        if wait {
+            lock.lock()?;
+        } else {
+            match lock.try_lock() {
+                Ok(()) => {}
+                Err(fs::TryLockError::WouldBlock) => return Err(UpdateError::UnderWay),
+                Err(fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
+        *held.borrow_mut() = Some(lock);
+        Ok(Held(Some(held)))
+    }
+
+    /// An error when the store cannot change places with a copy in one step, said before anyone is asked anything.
+    fn sound(&self) -> Result<(), UpdateError> {
+        let refuse = |path: &Path, why: &str| Err(UpdateError::Io { cause: format!("{} {why}; nothing was changed", path.display()) });
+        let (live, updates) = (self.live(), &self.layout.updates);
+        for path in [updates, &live] {
+            if path.symlink_metadata().is_ok_and(|meta| meta.is_symlink()) {
+                return refuse(path, "is a link, and Marlotte's data has to be there itself");
+            }
+        }
+        let disk = |path: &Path| fs::metadata(path).ok().map(|meta| meta.dev());
+        match (disk(updates), disk(&live)) {
+            (Some(one), Some(other)) if one != other => refuse(updates, "is on another disk than Marlotte's data"),
+            _ => self.one_name(),
+        }
+    }
+
+    /// An error while an Engine rollback that somebody ran on this home is only half done.
+    fn one_name(&self) -> Result<(), UpdateError> {
+        let live = self.live();
+        if fs::metadata(&live).is_ok_and(|meta| meta.nlink() > 1) {
+            let cause = format!("a rollback of Marlotte's data was stopped halfway: {} has a second name. Nothing is lost. Run the same marlotte-fleetd rollback again to finish it, then open Marlotte", live.display());
+            return Err(UpdateError::Io { cause });
+        }
+        Ok(())
     }
 
     /// The ready builds on `channel` that pass the running build and are not skipped. A channel change offers
@@ -147,45 +246,93 @@ impl Updater {
     /// keeps the installed app as the previous build, moves the staged one in, relaunches it, leaves the watchdog
     /// running and exits.
     pub fn switch(&self, staged: &Staged, windows: Vec<WindowState>) -> Result<(), UpdateError> {
-        let result = self.install(staged, windows);
+        let held = self.take_over();
+        let result = held.as_ref().map_err(Clone::clone).and_then(|_| self.install(staged, windows));
         self.note(Op::Install, Some(&staged.build.tag), &result);
         result?;
         self.restart(Op::Install, &staged.build.tag, true)
     }
 
     /// What going back would take. The Engine of the previous build cannot open data that a later one upgraded, so then
-    /// the copy from before that comes back too.
+    /// the data goes back too. This makes the store that would go in, to count what it lacks: ask when the person does.
     pub fn going_back(&self) -> Result<GoingBack, UpdateError> {
         let build = self.previous_build();
         let since = match self.earlier_data(build.as_deref().unwrap_or(&self.running))? {
-            Some(copy) => Some(store::since(&copy.join(STORE), &self.live())?),
+            Some(copy) => {
+                let _alone = self.begin()?;
+                let since = self.candidate(&copy).map(|candidate| candidate.since);
+                let _ = older::clear(&self.layout);
+                Some(since?)
+            }
             None => None,
         };
         Ok(GoingBack { build, since })
     }
 
-    /// As [`revert`](Self::revert), with the data from before the upgrade. `agreed` is the
+    /// Whether the data has to go back before the previous build or, after a failed update, this one can open it. It reads
+    /// two numbers. [`going_back`](Self::going_back) says what that leaves.
+    pub fn data_goes_back(&self) -> Result<bool, UpdateError> {
+        Ok(self.earlier_data(self.previous_build().as_deref().unwrap_or(&self.running))?.is_some())
+    }
+
+    /// The store that goes in for `copy`'s build. The Engine that wrote the data makes it: the running build's or, after
+    /// that one failed and was rolled back, the failed build's, which is kept for this.
+    fn candidate(&self, copy: &Path) -> Result<Candidate, UpdateError> {
+        let bundle = if self.previous_build().is_some() { self.layout.app.clone() } else { self.layout.previous() };
+        older::candidate(&self.layout, &*self.parts.older, &bundle.join(BUNDLED_ENGINED), copy)
+    }
+
+    /// As [`revert`](Self::revert), with the data taken back too. `agreed` is the
     /// [`state`](Since::state) in which [`going_back`](Self::going_back) counted what was written since, which the person
     /// agreed to leave. It is set aside, never removed, and [`kept_data`](Self::kept_data) lists it. The Engine is
     /// stopped, and the build gone back to starts its own.
     pub fn revert_with_data(&self, windows: Vec<WindowState>, engine: &dyn Engine, agreed: &str) -> Result<(), UpdateError> {
-        let result = self.go_back_with_data(windows, engine, agreed);
+        let held = self.take_over();
+        let result = held.as_ref().map_err(Clone::clone).and_then(|_| self.go_back_with_data(windows, engine, agreed));
         self.note(Op::Revert, Some(&self.running), &result);
         let previous = result?;
         self.restart(Op::Revert, &previous, true)
     }
 
-    /// After a build that upgraded the data failed to start and was rolled back: brings back the data from before it, as
-    /// [`revert_with_data`](Self::revert_with_data) does. Then starts the Engine.
+    /// After a build that upgraded the data failed to start and was rolled back: takes the data back to what this build
+    /// opens, as [`revert_with_data`](Self::revert_with_data) does. Then starts the Engine.
     pub fn return_data(&self, engine: &dyn Engine, agreed: &str) -> Result<(), UpdateError> {
+        let _held = self.take_over()?;
         let copy = self.earlier_data(&self.running)?.ok_or_else(|| UpdateError::Io { cause: "the data is not from a later build".into() })?;
-        self.exchange_data(&copy.join(STORE), &copy, engine, agreed)
+        let ask = || Ok(self.candidate(&copy)?.since);
+        self.with_engine_stopped(engine, agreed, &ask, |lock| {
+            let candidate = self.agreed(&copy, agreed)?;
+            self.exchange_data(&candidate.store, &candidate.from, lock)
+        })?;
+        let _ = older::clear(&self.layout);
+        // Kept for its Engine, which has done its work.
+        if self.state().previous.is_none() {
+            let _ = fs::remove_dir_all(self.layout.previous());
+        }
+        started(engine)
+    }
+
+    /// The store that goes in, if it leaves what was `agreed` to.
+    fn agreed(&self, copy: &Path, agreed: &str) -> Result<Candidate, UpdateError> {
+        let candidate = self.candidate(copy)?;
+        if candidate.since.state != agreed {
+            return Err(UpdateError::WrittenSince(candidate.since));
+        }
+        if let Some(why) = &candidate.why {
+            self.append(Record::now(Op::Revert, Some(&self.running), Outcome::Ok, Some(format!("the copy from before the update goes in whole: {why}"))));
+        }
+        Ok(candidate)
     }
 
     /// The data set aside, by name, oldest first.
     pub fn kept_data(&self) -> Vec<String> {
         let kept = snapshot::list(&self.layout.kept()).unwrap_or_default();
         kept.iter().filter_map(|path| Some(path.file_name()?.to_str()?.to_string())).collect()
+    }
+
+    /// Whether the running build can open the kept data `name`: it wrote it, or it is no later than the data it has now.
+    pub fn opens(&self, name: &str) -> Result<bool, UpdateError> {
+        Ok(self.aside().as_deref() == Some(name) || store::schema(&self.kept_named(name)?.join(KEPT))? <= store::schema(&self.live())?)
     }
 
     /// What is in the data now and not in the kept data `name`.
@@ -196,19 +343,37 @@ impl Updater {
     /// Puts the kept data `name` back, setting aside what is there now, then starts the Engine. `agreed` is the state in
     /// which [`written_beside`](Self::written_beside) counted. Data from a later build than the running one is refused.
     pub fn bring_back(&self, name: &str, engine: &dyn Engine, agreed: &str) -> Result<(), UpdateError> {
+        let _held = self.take_over()?;
         let folder = self.kept_named(name)?;
         let copy = folder.join(KEPT);
-        if store::schema(&copy)? > store::schema(&self.live())? {
+        if !self.opens(name)? {
             return Err(UpdateError::Io { cause: format!("{name} is from a later build; update first") });
         }
-        self.exchange_data(&copy, &folder, engine, agreed)
+        self.with_engine_stopped(engine, agreed, &|| self.written_beside(name), |lock| self.exchange_data(&copy, &folder, lock))?;
+        if self.aside().as_deref() == Some(name) {
+            self.nothing_aside()?;
+        }
+        started(engine)
+    }
+
+    /// The data that a way back set aside, when the build gone back to did not start, by its name in
+    /// [`kept_data`](Self::kept_data). It is named until it is in use again, whether or not the message is dismissed.
+    pub fn aside(&self) -> Option<String> {
+        let aside = self.state().aside.filter(|aside| aside.build == self.running)?.aside.kept;
+        self.layout.kept().join(&aside).join(KEPT).is_file().then_some(aside)
+    }
+
+    fn nothing_aside(&self) -> Result<(), UpdateError> {
+        let state = State { aside: None, ..self.state() };
+        Ok(write_json(&self.layout.state(), &state)?)
     }
 
     /// Goes back to the kept previous build, and skips the one being left so it is never offered again. The build left
     /// is kept until the one gone back to confirms it started, so a rollback can still put it back. When the data has to go
     /// back too, this does nothing and says what was written since: see [`revert_with_data`](Self::revert_with_data).
     pub fn revert(&self, windows: Vec<WindowState>) -> Result<(), UpdateError> {
-        let result = self.going_back().and_then(|back| match back.since {
+        let held = self.take_over();
+        let result = held.as_ref().map_err(Clone::clone).and_then(|_| self.going_back()).and_then(|back| match back.since {
             Some(since) => Err(UpdateError::WrittenSince(since)),
             None => self.go_back(windows, None),
         });
@@ -221,51 +386,122 @@ impl Updater {
     /// [`confirm_healthy`](Self::confirm_healthy) means its first did not start properly: the previous build is put
     /// back and relaunched, and the new one is skipped.
     ///
-    /// It first ends what a kill cut short, and gives a build put back by a rollback the data it had. After an error, open
-    /// no data and start no Engine.
+    /// It first ends what a kill cut short, state by state as the table in `src/standing.rs` has it, and gives a build put
+    /// back by a rollback the data it had. After an error, open no data and start no Engine.
     pub fn on_launch(&self) -> Result<Launch, UpdateError> {
+        let _settling = self.settling()?;
+        if self.bundle != install::inode(&self.layout.app) {
+            // Another program settled it while this one waited.
+            return Ok(self.recovery().filter(|recovery| recovery.failed == self.running).map_or(Launch::Replaced, Launch::RolledBack));
+        }
+        let launch = self.settle()?;
+        if matches!(launch, Launch::RolledBack(_) | Launch::Replaced) {
+            return Ok(launch);
+        }
         if let Err(error) = exchange::resume(&self.layout, &self.running) {
             // The live store is whole either way, and what came out stays where it is until this works.
             self.note::<()>(Op::Revert, Some(&self.running), &Err(error.into()));
         }
-        let pending = read_json::<Pending>(&self.layout.pending());
-        if let Some(pending) = pending.as_ref().filter(|pending| pending.build != self.running && pending.previous == self.running && pending.launches > 0) {
-            // The rollback to this build was cut short once the builds had changed places.
-            self.rolled_back(pending)?;
-        }
+        let _ = older::clear(&self.layout);
+        self.one_name()?;
         self.take_data_back()?;
-        let Some(mut pending) = pending.filter(|pending| pending.build == self.running) else { return Ok(Launch::Normal) };
-        if pending.launches == 0 {
-            pending.launches = 1;
-            write_json(&self.layout.pending(), &pending)?;
-            return Ok(Launch::Pending);
+        Ok(launch)
+    }
+
+    /// One row of the table each.
+    fn settle(&self) -> Result<Launch, UpdateError> {
+        let layout = &self.layout;
+        let Some(mut pending) = read_json::<Pending>(&layout.pending()) else { return Ok(Launch::Normal) };
+        match Standing::of(&pending, layout, &self.running) {
+            Standing::Waiting => {
+                let _ = remove(&layout.session());
+                let _ = fs::remove_dir_all(layout.staging(&pending.build));
+                remove(&layout.pending())?;
+            }
+            Standing::Placed | Standing::Opened | Standing::Undoing if self.running == pending.previous => return Ok(Launch::Replaced),
+            Standing::Placed => {
+                self.placed(&pending)?;
+                pending.launches = 1;
+                write_json(&layout.pending(), &pending)?;
+                return Ok(Launch::Pending);
+            }
+            Standing::Opened | Standing::Undoing => {
+                let previous = pending.previous.clone();
+                let result = self.roll_back(pending);
+                if let Err(error) = &result {
+                    self.note::<()>(Op::Recovered, Some(&previous), &Err(error.clone()));
+                }
+                let recovery = result?;
+                self.restart(Op::Recovered, &recovery.restored, false)?;
+                return Ok(Launch::RolledBack(recovery));
+            }
+            Standing::Undone => {
+                self.rolled_back(&pending)?;
+            }
+            Standing::Another => {
+                if let Some(state) = pending.set_aside(self.state()) {
+                    write_json(&layout.state(), &state)?;
+                }
+                remove(&layout.pending())?;
+            }
         }
-        let result = self.roll_back(&pending.previous);
-        if let Err(error) = &result {
-            self.note::<()>(Op::Recovered, Some(&pending.previous), &Err(error.clone()));
+        Ok(Launch::Normal)
+    }
+
+    /// What follows the exchange that installed `pending.build`, as often as it is asked: the build that was running goes in
+    /// the previous slot, and the state says so.
+    fn placed(&self, pending: &Pending) -> Result<(), UpdateError> {
+        let layout = &self.layout;
+        let (staged, previous) = (layout.staged(&pending.build), layout.previous());
+        if pending.left.is_some() && install::inode(&staged) == pending.left {
+            if previous.exists() {
+                install::exchange(&staged, &previous)?;
+            } else {
+                previous.parent().map_or(Ok(()), fs::create_dir_all)?;
+                fs::rename(&staged, &previous)?;
+                step();
+            }
         }
-        let recovery = result?;
-        self.restart(Op::Recovered, &recovery.restored, false)?;
-        Ok(Launch::RolledBack(recovery))
+        let was = self.state();
+        let mut state = was.clone();
+        if pending.revert {
+            state.skip(&pending.previous);
+            state.previous = None;
+        } else {
+            state.previous = Some(pending.previous.clone());
+            state.before = pending.before.clone().or(state.before);
+        }
+        if state != was {
+            write_json(&layout.state(), &state)?;
+        }
+        // Empty by now, or it holds a build that is no longer kept.
+        let _ = fs::remove_dir_all(layout.staging(&pending.build));
+        Ok(())
     }
 
     /// The running build has started and is healthy: clears its launch-pending marker, after a revert removes the
     /// build reverted from, and leaves [`restart_engine`](Self::restart_engine) to act when the switch changed Engine.
     pub fn confirm_healthy(&self) -> Result<(), UpdateError> {
+        if !self.layout.pending().exists() {
+            return Ok(());
+        }
         let _settling = self.settling()?;
         let Some(pending) = read_json::<Pending>(&self.layout.pending()).filter(|pending| pending.build == self.running) else {
             return Ok(());
         };
-        if pending.revert {
-            self.left(&pending.previous)?;
+        if !matches!(Standing::of(&pending, &self.layout, &self.running), Standing::Placed | Standing::Opened) {
+            return Ok(());
+        }
+        self.placed(&pending)?;
+        if pending.engined_changed {
+            fs::write(self.layout.engined_changed(), "")?;
+            step();
         }
         // The one step that settles it. What the marker says was set aside is from here on only kept.
         remove(&self.layout.pending())?;
-        if pending.engined_changed {
-            fs::write(self.layout.engined_changed(), "")?;
-        }
         if pending.revert {
             let _ = fs::remove_dir_all(self.layout.previous());
+            step();
         }
         Ok(())
     }
@@ -293,10 +529,15 @@ impl Updater {
     /// What the watchdog runs, from the previous build's own bundle, once a new build has stopped without confirming that it
     /// started: puts the previous build, which is this one, back and opens it. Nothing when that was settled meanwhile.
     pub fn roll_back_unconfirmed(&self) -> Result<Option<Recovery>, UpdateError> {
-        if read_json::<Pending>(&self.layout.pending()).is_none_or(|pending| pending.previous != self.running) {
-            return Ok(None);
-        }
-        let result = self.roll_back(&self.running);
+        let _settling = self.settling()?;
+        let layout = &self.layout;
+        let Some(pending) = read_json::<Pending>(&layout.pending()).filter(|pending| pending.previous == self.running) else { return Ok(None) };
+        // This runs beside the installed build, which is taken to be the new one unless the inodes say otherwise.
+        let result = match Standing::of(&pending, layout, &pending.build) {
+            Standing::Placed | Standing::Opened | Standing::Undoing => self.roll_back(pending),
+            Standing::Undone => self.rolled_back(&pending),
+            Standing::Waiting | Standing::Another => return Ok(None),
+        };
         if let Err(error) = &result {
             self.note::<()>(Op::Recovered, Some(&self.running), &Err(error.clone()));
         }
@@ -375,33 +616,28 @@ impl Updater {
             engined_changed: engine::engined_changed(&layout.app, &staged.app),
             aside: None,
             bundle: install::inode(&staged.app),
+            left: self.bundle,
+            before: before.file_name().and_then(|name| name.to_str()).map(str::to_string),
+            undoing: false,
         };
-        write_json(&layout.pending(), &pending)?;
-        // True on both sides of the step below: until then the previous build is the running one, which is none.
-        let mut state = self.state();
-        state.previous = Some(self.running.clone());
-        state.before = before.file_name().and_then(|name| name.to_str()).map(str::to_string);
-        write_json(&layout.state(), &state)?;
-        let previous = layout.previous();
-        let moved = (|| {
-            if previous.exists() {
-                fs::remove_dir_all(&previous)?;
-            }
-            previous.parent().map_or(Ok(()), fs::create_dir_all)?;
-            fs::rename(&staged.app, &previous)?;
-            step();
-            install::exchange(&layout.app, &previous).inspect_err(|_| {
-                let _ = fs::rename(&previous, &staged.app);
-            })
-        })();
-        if let Err(error) = moved {
+        self.exchange_builds(&pending, &staged.app)?;
+        let _ = fs::remove_file(layout.downloads().join(&staged.build.manifest.zip));
+        Ok(())
+    }
+
+    /// Puts the bundle at `with` in the app's place, with `pending` written before it.
+    fn exchange_builds(&self, pending: &Pending, with: &Path) -> Result<(), UpdateError> {
+        let layout = &self.layout;
+        write_json(&layout.pending(), pending)?;
+        if let Err(error) = install::exchange(&layout.app, with) {
             let _ = remove(&layout.pending());
             let _ = remove(&layout.session());
             return Err(error.into());
         }
-        // The staged dir is empty now and the zip is installed; neither is needed again.
-        let _ = staged.app.parent().map(fs::remove_dir_all);
-        let _ = fs::remove_file(layout.downloads().join(&staged.build.manifest.zip));
+        // The new build is installed whatever comes of this, and its launch does it again.
+        if let Err(error) = self.placed(pending) {
+            self.note::<()>(Op::Install, Some(&pending.build), &Err(error));
+        }
         Ok(())
     }
 
@@ -433,10 +669,11 @@ impl Updater {
     fn go_back_with_data(&self, windows: Vec<WindowState>, engine: &dyn Engine, agreed: &str) -> Result<String, UpdateError> {
         let previous = self.previous_build().ok_or(UpdateError::NoPreviousBuild)?;
         let from = self.earlier_data(&previous)?.ok_or_else(|| UpdateError::Io { cause: "the data does not have to go back".into() })?;
-        let copy = from.join(STORE);
-        self.with_engine_stopped(&copy, engine, agreed, |lock| {
-            let then = Some(Then { build: previous.clone(), agreed: agreed.to_string() });
-            let copy = Copy { store: &copy, from: &from, label: &self.running, then };
+        let ask = || Ok(self.candidate(&from)?.since);
+        self.with_engine_stopped(engine, agreed, &ask, |lock| {
+            let candidate = self.agreed(&from, agreed)?;
+            let then = Some(Then { build: previous.clone(), agreed: older::live_state(agreed).to_string() });
+            let copy = Copy { store: &candidate.store, from: &candidate.from, label: &self.running, then };
             let ready = exchange::prepare(&self.layout, lock, copy, SystemTime::now())?;
             // The builds first: the earlier one refuses later data, where the later one would upgrade earlier data.
             self.go_back(windows, Some(ready.aside.clone()))?;
@@ -446,24 +683,22 @@ impl Updater {
             }
             Ok(())
         })?;
+        let _ = older::clear(&self.layout);
         Ok(previous)
     }
 
-    fn exchange_data(&self, copy: &Path, from: &Path, engine: &dyn Engine, agreed: &str) -> Result<(), UpdateError> {
-        self.with_engine_stopped(copy, engine, agreed, |lock| {
-            let copy = Copy { store: copy, from, label: &self.running, then: None };
-            Ok(exchange::prepare(&self.layout, lock, copy, SystemTime::now())?.swap()?)
-        })?;
-        engine.start().map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("starting the Engine: {cause}") })
+    fn exchange_data(&self, copy: &Path, from: &Path, lock: fs::File) -> Result<(), UpdateError> {
+        let copy = Copy { store: copy, from, label: &self.running, then: None };
+        Ok(exchange::prepare(&self.layout, lock, copy, SystemTime::now())?.swap()?)
     }
 
-    /// Stops the Engine and runs `then` with its lock, if the data is still in the state that was `agreed` to. When any of
-    /// it fails, the Engine is started again.
-    fn with_engine_stopped(&self, copy: &Path, engine: &dyn Engine, agreed: &str, then: impl FnOnce(fs::File) -> Result<(), UpdateError>) -> Result<(), UpdateError> {
+    /// Stops the Engine and runs `then` with its lock, if the data is still in the state that was `agreed` to. If it is not,
+    /// the error is what to `ask` now. When any of it fails, the Engine is started again.
+    fn with_engine_stopped(&self, engine: &dyn Engine, agreed: &str, ask: &dyn Fn() -> Result<Since, UpdateError>, then: impl FnOnce(fs::File) -> Result<(), UpdateError>) -> Result<(), UpdateError> {
         let live = self.live();
         let unchanged = || match store::state(&live)? {
-            now if now == agreed => Ok(()),
-            _ => Err(UpdateError::WrittenSince(store::since(copy, &live)?)),
+            now if now == older::live_state(agreed) => Ok(()),
+            _ => Err(UpdateError::WrittenSince(ask()?)),
         };
         unchanged()?;
         if let Ok(pid) = engine.pid() {
@@ -480,24 +715,19 @@ impl Updater {
     }
 
     /// Once the build gone back to never started and this one is back: takes back the data it had, if what took its place
-    /// is still as it was put there. If something was written meanwhile, [`Recovery::aside`] stays and the person decides.
+    /// is still as it was put there. If anything changed meanwhile, [`aside`](Self::aside) names it and the person decides.
     fn take_data_back(&self) -> Result<(), UpdateError> {
-        let Some(mut recovery) = self.recovery().filter(|recovery| recovery.restored == self.running) else { return Ok(()) };
-        let Some(aside) = recovery.aside.take() else { return Ok(()) };
-        let folder = self.layout.kept().join(&aside.kept);
+        let Some(name) = self.aside() else { return Ok(()) };
+        let Some(SetAside { aside, .. }) = self.state().aside else { return Ok(()) };
+        let folder = self.layout.kept().join(&name);
         let (copy, live) = (folder.join(KEPT), self.live());
-        // With nothing kept, the stores never changed places.
-        if copy.exists() {
-            let now = store::state(&live)?;
-            if now == aside.state {
-                let lock = store::lock(&live)?;
-                let copy = Copy { store: &copy, from: &folder, label: &recovery.failed, then: None };
-                exchange::prepare(&self.layout, lock, copy, SystemTime::now())?.swap()?;
-            } else if now != store::state(&copy)? {
-                return Ok(());
-            }
+        let now = store::state(&live)?;
+        if now == aside.state {
+            self.exchange_data(&copy, &folder, store::lock(&live)?)?;
+        } else if now != store::state(&copy)? {
+            return Ok(());
         }
-        Ok(write_json(&self.layout.recovery(), &recovery)?)
+        self.nothing_aside()
     }
 
     /// Returns the tag of the build gone back to.
@@ -515,65 +745,43 @@ impl Updater {
             engined_changed: engine::engined_changed(&layout.app, &layout.previous()),
             aside,
             bundle: install::inode(&layout.previous()),
+            left: self.bundle,
+            before: None,
+            undoing: false,
         };
-        write_json(&layout.pending(), &pending)?;
-        if let Err(error) = install::exchange(&layout.app, &layout.previous()) {
-            let _ = remove(&layout.pending());
-            let _ = remove(&layout.session());
-            return Err(error.into());
-        }
-        // Confirming the build gone back to does this again, if it fails here.
-        let _ = self.left(&self.running);
+        self.exchange_builds(&pending, &layout.previous())?;
         Ok(previous)
     }
 
-    /// `build` was reverted from: it is skipped, and nothing is kept for Revert.
-    fn left(&self, build: &str) -> Result<(), UpdateError> {
-        let mut state = self.state();
-        state.skip(build);
-        state.previous = None;
-        Ok(write_json(&self.layout.state(), &state)?)
-    }
-
-    /// Puts `previous` back, whoever asks first: the watchdog and the new build's next launch can both.
-    fn roll_back(&self, previous: &str) -> Result<Recovery, UpdateError> {
+    /// Puts `pending.previous` back in place of `pending.build`, which is installed.
+    fn roll_back(&self, mut pending: Pending) -> Result<Recovery, UpdateError> {
         let layout = &self.layout;
-        let _settling = self.settling()?;
-        let Some(mut pending) = read_json::<Pending>(&layout.pending()).filter(|pending| pending.previous == previous) else {
-            // The other one has done it, or the new build confirmed after all.
-            return self.recovery().filter(|recovery| recovery.restored == previous).ok_or(UpdateError::NoPreviousBuild);
-        };
-        let installed = pending.installed(&layout.app);
-        if installed && !layout.previous().is_dir() {
+        self.placed(&pending)?;
+        let previous = install::inode(&layout.previous());
+        if previous.is_none() || (pending.left.is_some() && previous != pending.left) {
             remove(&layout.pending())?;
             return Err(UpdateError::NoPreviousBuild);
         }
-        if pending.launches == 0 {
-            // Seen by the build put back, if this is cut short: see `on_launch`.
-            pending.launches = 1;
+        if !pending.undoing {
+            pending.undoing = true;
             write_json(&layout.pending(), &pending)?;
         }
-        if installed {
-            install::exchange(&layout.app, &layout.previous())?;
-        }
+        install::exchange(&layout.app, &layout.previous())?;
         self.rolled_back(&pending)
     }
 
-    fn settling(&self) -> Result<fs::File, UpdateError> {
-        fs::create_dir_all(&self.layout.updates)?;
-        let lock = fs::OpenOptions::new().create(true).truncate(false).write(true).open(self.layout.settling())?;
-        lock.lock()?;
-        Ok(lock)
-    }
-
-    /// What follows once the builds have changed places.
+    /// What follows once the builds have changed places back, as often as it is asked.
     fn rolled_back(&self, pending: &Pending) -> Result<Recovery, UpdateError> {
         let layout = &self.layout;
         write_json(&layout.state(), &pending.rolled_back(self.state()))?;
         let now = log::utc(SystemTime::now());
         let recovery = pending.recovery(now.clone());
         write_json(&layout.recovery(), &recovery)?;
-        let _ = fs::remove_dir_all(layout.previous());
+        remove(&layout.engined_changed())?;
+        // While the data is the failed build's, its Engine is the one that can take it back: see `candidate`.
+        if self.earlier_data(&pending.previous).is_ok_and(|copy| copy.is_none()) {
+            let _ = fs::remove_dir_all(layout.previous());
+        }
         remove(&layout.pending())?;
         for record in pending.rollback_records(&now) {
             self.append(record);
@@ -634,4 +842,8 @@ impl Updater {
     fn append(&self, record: Record) {
         let _ = log::append(&self.layout.log(), &record);
     }
+}
+
+fn started(engine: &dyn Engine) -> Result<(), UpdateError> {
+    engine.start().map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("starting the Engine: {cause}") })
 }

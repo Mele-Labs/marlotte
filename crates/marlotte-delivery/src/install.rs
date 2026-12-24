@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::feed::{local_number, run_number, Channel};
 use crate::log::{Op, Outcome, Record};
+use crate::snapshot::sync;
 
 /// One open window, as the app describes it. Both strings are the app's own and opaque here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,11 +42,6 @@ pub struct Recovery {
     /// The build put back.
     pub restored: String,
     pub time: String,
-    /// The failed build was one gone back to with earlier data, and this is the data `restored` had. The next launch
-    /// takes it back, and then this is none. It stays when something was written meanwhile, so the person decides:
-    /// see [`Updater::bring_back`](crate::Updater::bring_back).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aside: Option<Aside>,
 }
 
 /// Data set aside so that earlier data could take its place.
@@ -76,6 +72,8 @@ pub enum Launch {
     /// This build was launched before and never confirmed healthy, so the previous build is back in its place and has
     /// been relaunched. The caller quits.
     RolledBack(Recovery),
+    /// Another build is installed in this one's place, and opens by itself or already has. The caller quits.
+    Replaced,
 }
 
 /// The "launch pending" marker, written before a swap and cleared by `confirm_healthy`.
@@ -98,10 +96,18 @@ pub(crate) struct Pending {
     /// The data a revert sets aside, written before either changes place. It ends with this marker, in one step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aside: Option<Aside>,
-    /// `build`'s bundle, by its inode, which moves with it. A rollback puts the previous build back only while this one is
-    /// installed: done twice, it would undo itself.
+    /// The bundles of `build` and `previous`, by inode, which moves with them. Which one is installed says how far a kill
+    /// let it get: see [`Standing`](crate::standing::Standing).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<u64>,
+    /// [`State::before`] once `build` is installed. None for a revert, which leaves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// `previous` is being put back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undoing: bool,
 }
 
 impl Pending {
@@ -109,16 +115,19 @@ impl Pending {
     pub fn rolled_back(&self, mut state: State) -> State {
         state.skip(&self.build);
         state.previous = None;
-        state
+        state.before = self.before.clone().or(state.before);
+        self.set_aside(state.clone()).unwrap_or(state)
+    }
+
+    /// `state` with the data this set aside named in it. None when it set none aside.
+    pub fn set_aside(&self, mut state: State) -> Option<State> {
+        let aside = self.aside.clone()?;
+        state.aside = Some(SetAside { build: self.previous.clone(), aside });
+        Some(state)
     }
 
     pub fn recovery(&self, time: String) -> Recovery {
-        Recovery { failed: self.build.clone(), channel: self.channel, restored: self.previous.clone(), time, aside: self.aside.clone() }
-    }
-
-    /// Whether `build` is the one installed at `app`.
-    pub fn installed(&self, app: &Path) -> bool {
-        self.bundle.is_none() || self.bundle == inode(app)
+        Recovery { failed: self.build.clone(), channel: self.channel, restored: self.previous.clone(), time }
     }
 
     /// The log records of a rollback: `build` failed, `previous` recovered.
@@ -148,6 +157,17 @@ pub(crate) struct State {
     /// which ends in that build's tag. It outlives a rollback, as the build that failed may have upgraded the data first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
+    /// The data that a way back set aside, when the build gone back to did not start. It is here until that data is in
+    /// use again: see [`Updater::aside`](crate::Updater::aside).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aside: Option<SetAside>,
+}
+
+/// What was set aside, and the build that had it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SetAside {
+    pub build: String,
+    pub aside: Aside,
 }
 
 impl State {
@@ -209,14 +229,16 @@ pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
-/// Writes through a temporary file and a rename, so a reader never sees half a file.
+/// Writes through a temporary file and a rename, so a reader never sees half a file. It is on disk before what comes next.
 pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
     let temporary = path.with_extension("json.new");
     fs::write(&temporary, serde_json::to_vec_pretty(value).map_err(io::Error::other)?)?;
+    sync(&temporary)?;
     fs::rename(temporary, path)?;
+    path.parent().map_or(Ok(()), sync)?;
     crate::step();
     Ok(())
 }
@@ -239,7 +261,7 @@ mod tests {
     #[test]
     fn a_recovery_names_the_channel_and_run() {
         let mut recovery =
-            Recovery { failed: "build-61-abcdef0".into(), channel: Some(Channel::Nightly), restored: "build-60-abcdef0".into(), time: String::new(), aside: None };
+            Recovery { failed: "build-61-abcdef0".into(), channel: Some(Channel::Nightly), restored: "build-60-abcdef0".into(), time: String::new() };
         assert_eq!(recovery.message(), "Nightly 61 didn't start");
         recovery.channel = None;
         assert_eq!(recovery.message(), "Build 61 didn't start");

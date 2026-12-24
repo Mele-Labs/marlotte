@@ -20,7 +20,7 @@ struct Mac<'a> {
 
 impl helper::Host for Mac<'_> {
     fn parts(&self) -> Parts {
-        Parts { http: Box::new(self.world.net.clone()), disk: Box::new(FakeDisk(1 << 40)), verify: Box::new(AcceptAll), relaunch: Box::new(self.world.launches.clone()) }
+        Parts { http: Box::new(self.world.net.clone()), disk: Box::new(FakeDisk(1 << 40)), verify: Box::new(AcceptAll), relaunch: Box::new(self.world.launches.clone()), older: Box::new(self.world.older.clone()) }
     }
 
     fn running(&self, pid: u32) -> bool {
@@ -104,9 +104,13 @@ fn an_app_that_could_not_be_replaced_opens_again() {
 fn going_back_is_one_step_when_nothing_would_be_left_behind() {
     let world = updated();
     let status = run(&world, &["status"]);
-    assert_eq!((&status["previous"]["label"], &status["written"]), (&json!("Build 9"), &Value::Null));
+    assert_eq!((&status["previous"]["label"], &status["dataGoesBack"]), (&json!("Build 9"), &json!(false)));
+    assert_eq!(run(&world, &["count"]), json!({ "written": null, "state": null, "copied": null }));
     run(&world, &["back", "--app-pid", "42"]);
     assert_eq!(world.installed(), "local-9-abcdef0");
+    *world.launches.0.borrow_mut() = Default::default();
+    run(&world, &["launch"]);
+    run(&world, &["confirm"]);
     let (none, _) = run_on(&world, Some(0), "go\n", &["back", "--app-pid", "42"]);
     assert_eq!(none.unwrap_err(), "no previous build is kept");
 }
@@ -114,6 +118,7 @@ fn going_back_is_one_step_when_nothing_would_be_left_behind() {
 #[test]
 fn going_back_over_an_upgrade_asks_with_numbers_first_while_the_app_is_open() {
     let world = world();
+    world.older.refuses.set(true);
     fs::create_dir_all(world.data().join("Fleet")).unwrap();
     let store = || Connection::open(world.data().join("Fleet/fleet.sqlite")).unwrap();
     store().execute_batch("CREATE TABLE page_version (ship, page, revision); PRAGMA user_version = 9;").unwrap();
@@ -127,13 +132,17 @@ fn going_back_over_an_upgrade_asks_with_numbers_first_while_the_app_is_open() {
     assert!(result.is_err());
     assert_eq!(said.len(), 1, "it was never ready");
     let written = said[0]["written"].clone();
-    assert_eq!(written, json!({ "pages": 2, "voyages": 0, "messages": 0, "reports": 0, "more": false }));
-    let status = run(&world, &["status"]);
-    assert_eq!((&status["written"], &status["state"]), (&written, &said[0]["state"]));
+    assert_eq!(written, json!({ "pages": 2, "voyages": 0, "messages": 0, "reports": 0, "decisions": 0, "rules": 0, "more": false }));
+    let count = run(&world, &["count"]);
+    assert_eq!((&count["written"], &count["state"], &count["copied"]), (&written, &said[0]["state"], &said[0]["copied"]));
+    assert!(count["copied"].as_str().unwrap().ends_with('Z'), "it says that the older copy goes in whole");
+    assert_eq!(run(&world, &["status"])["dataGoesBack"], true);
     run(&world, &["back", "--app-pid", "42", "--agreed", said[0]["state"].as_str().unwrap()]);
     assert_eq!(world.installed(), "local-9-abcdef0");
     assert_eq!(store().pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0)).unwrap(), 9);
-    assert_eq!(run(&world, &["status"])["kept"].as_array().unwrap().len(), 1);
+    let status = run(&world, &["status"]);
+    assert_eq!(status["kept"].as_array().unwrap().len(), 1);
+    assert_eq!((&status["kept"][0]["back"], status["kept"][0]["at"].as_str().unwrap().len()), (&json!(false), 20));
 }
 
 #[test]
@@ -176,7 +185,7 @@ fn a_build_that_did_not_start_is_in_the_history_and_is_told_until_it_is_dismisse
     run(&world, &["launch"]);
     assert_eq!(world.installed(), "local-9-abcdef0");
     let status = run(&world, &["status"]);
-    assert_eq!(status["recovery"], "Build 10 didn't start");
+    assert_eq!((&status["recovery"], &status["restored"]), (&json!("Build 10 didn't start"), &json!("Build 9")));
     let history: Vec<Value> = status["history"].as_array().unwrap().iter().map(|entry| json!([entry["op"], entry["label"], entry["outcome"]])).collect();
     assert_eq!(history, [json!(["recovered", "Build 9", "ok"]), json!(["failed", "Build 10", "failed"]), json!(["install", "Build 10", "ok"])]);
     assert_eq!(run(&world, &["dismiss"]), json!({ "dismissed": true }));
@@ -191,16 +200,74 @@ fn only_a_checked_build_offers_itself() {
     fs::create_dir_all(&from).unwrap();
     let mut manifest = World::new("local-8-abcdef0").offer_local(9);
     fs::write(from.join(&manifest.zip), "zip").unwrap();
+    // Said of itself, and not what the app was signed with.
+    let mut typed = manifest.clone();
+    typed.checked.as_mut().unwrap().commands = vec!["true".into()];
     let offer = |manifest: &marlotte_delivery::Manifest| {
         fs::write(from.join("manifest.json"), serde_json::to_vec(manifest).unwrap()).unwrap();
         run_on(&world, None, "", &["offer", "--from", from.to_str().unwrap()]).0
     };
+    assert!(offer(&typed).unwrap_err().contains("was not made with the checks"));
     let checked = manifest.checked.take();
-    assert!(offer(&manifest).unwrap_err().contains("no checks passed"));
+    assert!(offer(&manifest).unwrap_err().contains("was not made with the checks"));
     manifest.checked = checked;
     let other = World::new("local-8-abcdef0").offer_local(10);
     assert!(offer(&other).unwrap_err().contains("local-10-abcdef0 is in"));
     assert!(!world.data().join("Updates/offers/local-9-abcdef0").exists() && !world.data().join("Updates/offers/local-10-abcdef0").exists());
     offer(&manifest).unwrap();
     assert!(world.data().join("Updates/offers/local-9-abcdef0/manifest.json").is_file());
+}
+
+#[test]
+fn a_second_helper_is_refused_while_one_gets_ready() {
+    let world = updated();
+    world.offer_local(11);
+    let first = world.updater("local-10-abcdef0");
+    let held = first.begin().unwrap();
+    for args in [&["apply", "--app-pid", "42", "--tag", "local-11-abcdef0"][..], &["back", "--app-pid", "42"]] {
+        let (result, said) = run_on(&world, Some(0), "go\n", args);
+        assert_eq!(result.unwrap_err(), "another update is under way; nothing was changed");
+        assert_eq!(said.len(), 1, "it was never ready");
+    }
+    // The app itself still opens meanwhile, and says what there is.
+    assert_eq!(run(&world, &["launch"])["launch"], "normal");
+    assert_eq!(run(&world, &["status"])["previous"]["label"], "Build 9");
+    drop(held);
+    run(&world, &["back", "--app-pid", "42"]);
+    assert_eq!(world.installed(), "local-9-abcdef0");
+}
+
+#[test]
+fn data_left_aside_by_a_failed_way_back_is_said_until_it_is_back() {
+    let world = world();
+    fs::create_dir_all(world.data().join("Fleet")).unwrap();
+    let store = || Connection::open(world.data().join("Fleet/fleet.sqlite")).unwrap();
+    store().execute_batch("CREATE TABLE page_version (ship, page, revision); PRAGMA user_version = 9;").unwrap();
+    run(&world, &APPLY);
+    *world.launches.0.borrow_mut() = Default::default();
+    run(&world, &["launch"]);
+    run(&world, &["confirm"]);
+    store().execute_batch("PRAGMA user_version = 11; CREATE TABLE ship_decision (ship, decision, revision); INSERT INTO ship_decision VALUES ('cafe', 'd', 1);").unwrap();
+    let state = run(&world, &["count"])["state"].as_str().unwrap().to_string();
+    run(&world, &["back", "--app-pid", "42", "--agreed", &state]);
+    // The older Engine changes the data only by starting, and the older build never confirms.
+    run(&world, &["launch"]);
+    store().execute_batch("CREATE TABLE crew_alias (session)").unwrap();
+    assert_eq!(run(&world, &["launch"])["launch"], "rolledBack");
+    assert_eq!(world.installed(), "local-10-abcdef0");
+
+    let said = run(&world, &["launch"]);
+    assert_eq!((&said["launch"], &said["message"]), (&json!("normal"), &json!("Build 9 didn't start")));
+    let aside = said["aside"].as_str().expect("the newer data is named").to_string();
+    run(&world, &["dismiss"]);
+    let said = run(&world, &["launch"]);
+    assert_eq!((&said["message"], &said["aside"]), (&Value::Null, &json!(aside)));
+    let status = run(&world, &["status"]);
+    assert_eq!((&status["aside"], &status["kept"][0]["name"]), (&json!(aside), &json!(aside)));
+
+    let state = run(&world, &["count", "--name", &aside])["state"].as_str().unwrap().to_string();
+    *world.launches.0.borrow_mut() = Default::default();
+    run(&world, &["kept", "--app-pid", "42", "--name", &aside, "--agreed", &state]);
+    assert_eq!(run(&world, &["launch"])["aside"], Value::Null);
+    assert_eq!(store().query_row("SELECT count(*) FROM ship_decision", [], |row| row.get::<_, u32>(0)).unwrap(), 1);
 }

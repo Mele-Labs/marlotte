@@ -10,7 +10,7 @@ use marlotte_delivery::{Channel, GoingBack, Launch, Since, UpdateError, Written}
 use rusqlite::Connection;
 
 const STORE: &str = "Fleet/fleet.sqlite";
-const ONE_PAGE: Written = Written { pages: 1, voyages: 0, messages: 0, reports: 0, more: false };
+const ONE_PAGE: Written = Written { pages: 1, voyages: 0, messages: 0, reports: 0, decisions: 0, rules: 0, more: false };
 
 fn store(world: &World) -> Connection {
     Connection::open(world.data().join(STORE)).unwrap()
@@ -27,8 +27,15 @@ fn pages(world: &World) -> Vec<String> {
     pages
 }
 
-/// 60 wrote Page `a` at schema 9. 61 is installed and healthy, and moved the store to `schema`.
+/// As [`updated_with_rollback`], with an Engine that cannot take the data back, so the copy from before goes in whole.
 fn updated(schema: u32) -> World {
+    let world = updated_with_rollback(schema);
+    world.older.refuses.set(true);
+    world
+}
+
+/// 60 wrote Page `a` at schema 9. 61 is installed and healthy, and moved the store to `schema`.
+fn updated_with_rollback(schema: u32) -> World {
     let mut world = World::new("build-60-abcdef0");
     fs::create_dir_all(world.data().join("Fleet")).unwrap();
     store(&world).execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE page_version (ship, page, revision); PRAGMA user_version = 9;").unwrap();
@@ -152,7 +159,7 @@ fn when_the_build_gone_back_to_never_starts_the_newer_one_has_its_data_again() {
     assert!(matches!(failed.on_launch().unwrap(), Launch::RolledBack(_)));
     let updater = world.updater("build-61-abcdef0");
     assert_eq!(updater.on_launch().unwrap(), Launch::Normal);
-    assert_eq!(updater.recovery().unwrap().aside, None);
+    assert_eq!(updater.aside(), None);
     assert_eq!(updater.going_back().unwrap(), GoingBack { build: None, since: None }, "61 can open what it has");
     assert_eq!((world.installed().as_str(), pages(&world)), ("build-61-abcdef0", vec!["a".into(), "b".into()]));
 }
@@ -304,6 +311,90 @@ fn what_was_written_before_a_failed_way_back_is_the_persons_to_decide() {
     let updater = world.updater("build-61-abcdef0");
     assert_eq!(updater.on_launch().unwrap(), Launch::Normal);
     assert_eq!(pages(&world), ["a", "z"]);
-    let aside = updater.recovery().unwrap().aside.expect("the app says so");
-    assert_eq!(updater.kept_data(), [aside.kept]);
+    let aside = updater.aside().expect("the app says so");
+    assert_eq!(updater.kept_data(), std::slice::from_ref(&aside));
+    updater.dismiss_recovery().unwrap();
+    assert_eq!(world.updater("build-61-abcdef0").aside(), Some(aside), "whatever is dismissed");
+}
+
+// What the recheck of 7cca1f7d found, and the Engine's own rollback.
+
+#[test]
+fn the_engine_takes_the_data_back_with_everything_the_older_build_can_hold() {
+    let world = updated_with_rollback(11);
+    healthy(&world, "build-61-abcdef0");
+    write_page(&world, "b");
+    store(&world).execute_batch("CREATE TABLE ship_decision (ship, decision, revision); CREATE TABLE ship_rule (ship, rule, revision); CREATE TABLE ship_look (look); INSERT INTO ship_decision VALUES ('cafe', 'd', 1), ('cafe', 'd', 2);").unwrap();
+    let since = since(&world, "build-61-abcdef0");
+    assert_eq!((since.written, since.copied.clone()), (Written { decisions: 1, ..Written::default() }, None), "only what 60 has no place for");
+    assert!(world.older.ran.borrow().iter().all(|engined| *engined == world.app().join(marlotte_delivery::BUNDLED_ENGINED)));
+    assert_eq!(pages(&world), ["a", "b"], "counting changes nothing");
+    world.updater("build-61-abcdef0").revert_with_data(Vec::new(), &running(), &since.state).unwrap();
+    healthy(&world, "build-60-abcdef0");
+    assert_eq!((world.installed().as_str(), schema(&world), pages(&world)), ("build-60-abcdef0", 9, vec!["a".into(), "b".into()]));
+    assert_eq!(world.updater("build-60-abcdef0").kept_data().len(), 1);
+    assert!(!world.data().join("Updates/older").exists());
+}
+
+#[test]
+fn what_the_person_agreed_to_is_not_swapped_for_the_whole_copy() {
+    let world = updated_with_rollback(11);
+    healthy(&world, "build-61-abcdef0");
+    write_page(&world, "b");
+    let agreed = since(&world, "build-61-abcdef0");
+    world.older.refuses.set(true);
+    let result = world.updater("build-61-abcdef0").revert_with_data(Vec::new(), &running(), &agreed.state);
+    let Err(UpdateError::WrittenSince(now)) = result else { panic!("{result:?}") };
+    assert_eq!(now.written, ONE_PAGE, "they are told of the Page that would go");
+    assert!(now.copied.is_some());
+    assert_eq!((world.installed().as_str(), pages(&world)), ("build-61-abcdef0", vec!["a".into(), "b".into()]));
+}
+
+#[test]
+fn after_a_failed_update_the_failed_builds_engine_takes_the_data_back() {
+    let world = updated_with_rollback(11);
+    let failed = world.updater("build-61-abcdef0");
+    failed.on_launch().unwrap();
+    write_page(&world, "b");
+    assert!(matches!(failed.on_launch().unwrap(), Launch::RolledBack(_)));
+    let updater = world.updater("build-60-abcdef0");
+    assert_eq!(updater.on_launch().unwrap(), Launch::Normal);
+    assert_eq!(updater.previous_build(), None, "61 is kept for its Engine, not to go back to");
+    let since = since(&world, "build-60-abcdef0");
+    assert_eq!((since.written, since.copied), (Written::default(), None));
+    let kept = world.dir.path().join("Applications/.Marlotte-updates/previous/Marlotte.app");
+    assert_eq!(fs::read_to_string(kept.join("Contents/Resources/which")).unwrap(), "build-61-abcdef0");
+    updater.return_data(&running(), &since.state).unwrap();
+    assert!(world.older.ran.borrow().iter().all(|engined| *engined == kept.join(marlotte_delivery::BUNDLED_ENGINED)));
+    assert!(!kept.exists(), "and gone once it is done");
+    assert_eq!((schema(&world), pages(&world)), (9, vec!["a".into(), "b".into()]));
+}
+
+#[test]
+fn data_that_is_not_there_itself_is_refused_before_anyone_is_asked() {
+    use std::os::unix::fs::symlink;
+    let refused = |world: &World, why: &str| {
+        let updater = world.updater("build-61-abcdef0");
+        for error in [updater.going_back().map(drop), updater.revert(Vec::new()), updater.revert_with_data(Vec::new(), &running(), "any")] {
+            let cause = error.unwrap_err().cause();
+            assert!(cause.contains(why), "{cause}");
+        }
+        assert_eq!((world.installed().as_str(), pages(world)), ("build-61-abcdef0", vec!["a".into()]));
+    };
+    let world = updated_with_rollback(11);
+    healthy(&world, "build-61-abcdef0");
+    let (store, real) = (world.data().join(STORE), world.data().join("Fleet/real.sqlite"));
+    fs::rename(&store, &real).unwrap();
+    symlink("real.sqlite", &store).unwrap();
+    refused(&world, "is a link");
+    fs::remove_file(&store).unwrap();
+    // As the Engine's own rollback leaves it when it is stopped.
+    fs::hard_link(&real, &store).unwrap();
+    refused(&world, "stopped halfway");
+    assert!(world.updater("build-61-abcdef0").on_launch().unwrap_err().cause().contains("Run the same marlotte-fleetd rollback again"));
+    fs::remove_file(&real).unwrap();
+    let (updates, away) = (world.data().join("Updates"), world.dir.path().join("away"));
+    fs::rename(&updates, &away).unwrap();
+    symlink(&away, &updates).unwrap();
+    refused(&world, "is a link");
 }

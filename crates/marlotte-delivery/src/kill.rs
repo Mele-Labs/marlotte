@@ -42,9 +42,17 @@ fn write(world: &World, page: &str) {
     store(world).execute("INSERT INTO page_version VALUES ('cafe', ?1, 1)", [page]).unwrap();
 }
 
+/// A decision, which only 61 has a place for.
+fn decide(world: &World, decision: &str) {
+    store(world).execute("INSERT INTO ship_decision VALUES ('cafe', ?1, 1)", [decision]).unwrap();
+}
+
+/// The Pages in a store, and the decisions.
 fn pages_in(path: &Path) -> Vec<String> {
     let conn = Connection::open(path).unwrap();
-    let mut read = conn.prepare("SELECT page FROM page_version ORDER BY page").unwrap();
+    let decides: bool = conn.query_row("SELECT count(*) FROM sqlite_schema WHERE name = 'ship_decision'", [], |row| row.get(0)).unwrap();
+    let decisions = if decides { "UNION ALL SELECT decision FROM ship_decision" } else { "" };
+    let mut read = conn.prepare(&format!("SELECT page FROM page_version {decisions} ORDER BY 1")).unwrap();
     let pages = read.query_map([], |row| row.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
     pages
 }
@@ -58,6 +66,7 @@ fn engine_starts(world: &World) {
     assert!(world.data().join(STORE).exists(), "it would make an empty home");
     let opens = if world.installed() == B60 { 9 } else { 11 };
     if schema(world) < opens {
+        store(world).execute_batch("CREATE TABLE IF NOT EXISTS ship_decision (ship, decision, revision)").unwrap();
         store(world).pragma_update(None, "user_version", opens).unwrap();
     }
 }
@@ -83,23 +92,26 @@ fn switch(world: &World) -> Result<(), crate::UpdateError> {
 enum Doing {
     /// 60 with Page `a` installs 61.
     Switch,
-    /// 61 upgraded the data and wrote `b`. It goes back.
+    /// 61 upgraded the data, and wrote `b` and the decision `d`. It goes back.
     Back,
     /// 60, gone back to, confirms it started.
     Confirm,
     /// 60, gone back to, never did, and 61 is put back and opens.
     BackAgain,
+    /// 60, gone back to, was never even opened, and the watchdog puts 61 back.
+    NeverOpened,
     /// 61 failed after it upgraded the data, and 60 returns to its own.
     Return,
     /// 61 has what 60 wrote, `z`, and brings back its own.
     BringBack,
 }
 
-const ALL: [Doing; 6] = [Doing::Switch, Doing::Back, Doing::Confirm, Doing::BackAgain, Doing::Return, Doing::BringBack];
+const ALL: [Doing; 7] = [Doing::Switch, Doing::Back, Doing::Confirm, Doing::BackAgain, Doing::NeverOpened, Doing::Return, Doing::BringBack];
 
-/// The world just before.
-fn before(doing: Doing, dir: Dir) -> World {
+/// The world just before. With `whole`, the Engine cannot take data back, so the copy from before goes in whole.
+fn before(doing: Doing, whole: bool, dir: Dir) -> World {
     let mut world = World::new_in(dir, B60);
+    world.older.refuses.set(whole);
     fs::create_dir_all(world.data().join("Fleet")).unwrap();
     store(&world).execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE page_version (ship, page, revision); PRAGMA user_version = 9;").unwrap();
     write(&world, "a");
@@ -117,11 +129,15 @@ fn before(doing: Doing, dir: Dir) -> World {
     }
     healthy(&world, B61);
     write(&world, "b");
+    decide(&world, "d");
     if doing == Doing::Back {
         return world;
     }
     let updater = world.updater(B61);
     updater.revert_with_data(Vec::new(), &FakeEngine::default(), &state(&updater)).unwrap();
+    if doing == Doing::NeverOpened {
+        return world;
+    }
     assert_eq!(world.updater(B60).on_launch().unwrap(), Launch::Pending);
     if doing == Doing::BringBack {
         write(&world, "z");
@@ -145,13 +161,17 @@ fn act(doing: Doing, world: &World) -> Result<(), crate::UpdateError> {
             world.updater(B60).on_launch()?;
             world.updater(B61).on_launch().map(drop)
         }
+        Doing::NeverOpened => {
+            world.updater(B61).roll_back_unconfirmed()?.expect("it puts 61 back");
+            world.updater(B61).on_launch().map(drop)
+        }
         Doing::Return => {
             let updater = world.updater(B60);
             updater.return_data(&engine, &updater.going_back()?.since.unwrap().state)
         }
         Doing::BringBack => {
             let updater = world.updater(B61);
-            let kept = updater.recovery().unwrap().aside.unwrap().kept;
+            let kept = updater.aside().unwrap();
             updater.bring_back(&kept, &engine, &updater.written_beside(&kept)?.state)
         }
     }
@@ -175,11 +195,13 @@ fn opened(doing: Doing, world: &World, crew: bool, what: &str) {
     let say = format!("{what}: {} has {live:?} at {}, kept {kept:?}", world.installed(), schema(world));
     assert!(live.contains(&"a".to_string()), "{say}");
     assert!(!crew || live.contains(&"crew".to_string()) || kept.iter().flatten().any(|page| page == "crew"), "{say}");
-    if doing != Doing::Switch && doing != Doing::Return && !live.contains(&"b".to_string()) {
-        assert!(kept.iter().flatten().any(|page| page == "b"), "{say}");
-        let told = updater.recovery().is_some_and(|recovery| recovery.aside.is_some());
-        assert!(world.installed() == B60 || told, "61 has lost its data and does not say so. {say}");
+    for mine in ["b", "d"] {
+        if doing != Doing::Switch && doing != Doing::Return && !live.contains(&mine.to_string()) {
+            assert!(kept.iter().flatten().any(|page| page == mine), "{say}");
+            assert!(world.installed() == B60 || updater.aside().is_some(), "61 has lost its data and does not say so. {say}");
+        }
     }
+    assert!(!world.data().join("Updates/launch-pending.json").exists() || world.installed() != B61 || doing == Doing::Switch, "{say}");
     if world.installed() == B60 && schema(world) > 9 {
         let back = updater.going_back().unwrap();
         assert!(back.since.is_some(), "60 cannot open its data and does not say so. {say}");
@@ -201,20 +223,25 @@ fn opened(doing: Doing, world: &World, crew: bool, what: &str) {
 #[test]
 fn child() {
     let Ok(asked) = std::env::var("MARLOTTE_KILL") else { return };
-    let mut asked = asked.splitn(3, ' ');
+    let mut asked = asked.splitn(4, ' ');
     let mut next = || asked.next().unwrap();
-    let (doing, steps, dir) = (ALL[next().parse::<usize>().unwrap()], next().parse().unwrap(), next().to_string());
-    let world = before(doing, Dir::Given(dir.into()));
+    let (doing, whole, steps, dir) = (ALL[next().parse::<usize>().unwrap()], next() == "true", next().parse().unwrap(), next().to_string());
+    let world = before(doing, whole, Dir::Given(dir.into()));
     LEFT.set(Some(steps));
     act(doing, &world).unwrap();
     LEFT.set(None);
 }
 
-/// One at a time, as tests beside these measure time.
-static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 fn killed_everywhere(doing: Doing) {
-    let _alone = ALONE.lock();
+    for whole in [false, true] {
+        // The others take the same steps either way.
+        if !whole || !matches!(doing, Doing::Switch | Doing::Confirm | Doing::BringBack) {
+            killed(doing, whole);
+        }
+    }
+}
+
+fn killed(doing: Doing, whole: bool) {
     let index = ALL.iter().position(|each| *each == doing).unwrap();
     for steps in 1.. {
         assert!(steps < 60, "it never ends");
@@ -224,13 +251,14 @@ fn killed_everywhere(doing: Doing) {
             let dir = tempfile::tempdir().unwrap();
             let status = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "kill::child"])
-                .env("MARLOTTE_KILL", format!("{index} {steps} {}", dir.path().display()))
+                .env("MARLOTTE_KILL", format!("{index} {whole} {steps} {}", dir.path().display()))
                 .stdout(Stdio::null())
                 .status()
                 .unwrap();
             assert!(status.success() || std::os::unix::process::ExitStatusExt::signal(&status) == Some(9), "{doing:?} {steps}: {status}");
             ended = status.success();
             let world = World::at(Dir::Given(dir.path().to_path_buf()));
+            world.older.refuses.set(whole);
             if engine_first {
                 engine_starts(&world);
             }
@@ -238,7 +266,7 @@ fn killed_everywhere(doing: Doing) {
             if crew && !refused {
                 write(&world, "crew");
             }
-            opened(doing, &world, crew && !refused, &format!("{doing:?}, killed after step {steps}, Engine first {engine_first}, crew {crew}"));
+            opened(doing, &world, crew && !refused, &format!("{doing:?}, whole {whole}, killed after step {steps}, Engine first {engine_first}, crew {crew}"));
         }
         if ended {
             eprintln!("{doing:?} was killed after each of {} steps", steps - 1);
@@ -266,6 +294,11 @@ fn confirming_killed_anywhere() {
 #[test]
 fn a_failed_way_back_killed_anywhere() {
     killed_everywhere(Doing::BackAgain);
+}
+
+#[test]
+fn a_watchdog_putting_the_newer_build_back_killed_anywhere() {
+    killed_everywhere(Doing::NeverOpened);
 }
 
 #[test]
@@ -324,14 +357,14 @@ fn fill(path: &Path, room: usize) {
 }
 
 #[test]
-#[ignore = "makes a small disk and fills it 48 times, about 100 seconds"]
+#[ignore = "makes a small disk and fills it 56 times, about 100 seconds"]
 fn a_full_disk_stops_everything_with_nothing_lost() {
     let disk = SmallDisk::new();
     for doing in ALL {
         let (mut failed, mut done) = (0, 0);
         for room in [0, 128, 256, 512, 768, 1024, 1280, 4096].map(|kilobytes| kilobytes * 1024) {
             let root = disk.root().join("world");
-            let world = before(doing, Dir::Given(root.clone()));
+            let world = before(doing, false, Dir::Given(root.clone()));
             // Pages enough that a copy of them does not fit in what is left on any small disk.
             store(&world).execute_batch("CREATE TABLE IF NOT EXISTS filler (words); INSERT INTO filler VALUES (hex(zeroblob(100000)));").unwrap();
             let filler = disk.root().join("filler");
