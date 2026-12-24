@@ -58,8 +58,8 @@ try {
   if (!fs.existsSync(path.join(base, 'crew.json')) || !setup.done(base) || !['bringing', at.home + '/fleet.sqlite'].some(file => fs.existsSync(path.join(base, file)))) refuse('Open the installed Marlotte once, quit it, and run this again', 'Nothing was changed.')
   if (setup.take({ ...at, repo: '/' }) === undefined || busy(path.join(base, at.home))) refuse('Quit the installed Marlotte, then run this again', 'Nothing was changed.')
   // For the tests: a kill at one of its steps, or a disk that is full there.
-  let left = Number(process.env.BRING_STOP ?? process.env.BRING_FULL)
-  const step = given.into && Number.isInteger(left) ? () => { if (!left--) { if (process.env.BRING_STOP) process.kill(process.pid, 'SIGKILL'); throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }) } } : undefined
+  let steps = Number(process.env.BRING_STOP ?? process.env.BRING_FULL)
+  const step = given.into && Number.isInteger(steps) ? () => { if (!steps--) { if (process.env.BRING_STOP) process.kill(process.pid, 'SIGKILL'); throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }) } } : undefined
   const keep = keeper({ ...at, warn: line => console.error(line) })
   for (const part of keep.names(at.copies)) if (/^\.partial-[0-9a-f-]{36}$/.test(part)) fs.rmSync(path.join(at.copies, part), { recursive: true, force: true })
   work = bringer(at, keep, step)
