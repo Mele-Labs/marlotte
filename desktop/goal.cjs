@@ -38,6 +38,14 @@ const instructions = (role, title) => [role === 'first-mate'
 role === 'first-mate' ? planning : doing,
 ].join('\n\n')
 
+// What its tools say to a session, whoever opened it.
+const tools = role => 'You work in Marlotte with the owner. A Ship holds Missions, which hold Voyages. A Voyage is one goal with its brief, plan, decisions and results. ' +
+  'The owner sees Voyages in the app beside this chat, so keep plans, progress and results there and keep the chat short. ' +
+  (role === 'first-mate' ? 'For a new goal: look at voyages, create or read the Voyage, ask a quiz only if the answers would change the plan, write the plan, then keep each step’s state true as you work. '
+    : 'First mate writes the plan. Read the Voyage, keep the state of your own steps true as you work, and tell First mate when the plan should change. ') +
+  'To show them something, link to it as the tools say: you can’t open it for them. ' +
+  'Pages hold what the owner will read again. Reports are the notes and issues they left in the app: read them when they say they left some, and reply to each one you deal with.'
+
 // Who Marlotte can start here, before anyone has added them to the Ship, and so who a plan's step can name.
 const CREW = { 'first-mate': 'First mate', engineer: 'Engineer' }
 // Why a plan can't go to the owner as it is, by who does its steps: `made` as written now, and `kept` its steps before, by id.
@@ -49,4 +57,4 @@ function unmanned(made, kept, same, slug) {
   const idle = made.find(s => s.role && s.status !== 'done' && !Object.hasOwn(CREW, slug(s.role, 64)))
   if (idle) return `Marlotte can’t start ${idle.role}, so “${idle.title}” would never begin. Those who can do a step here are ${Object.keys(CREW).join(' and ')}. Name one of them. Nothing was recorded.`
 }
-module.exports = { instructions, unmanned, CREW }
+module.exports = { instructions, tools, unmanned, CREW }
