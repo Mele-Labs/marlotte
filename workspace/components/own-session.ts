@@ -584,7 +584,7 @@ export function ownBarHTML(p: OwnPage): string {
     + pick('mode', mode.name, '⌥P', icon(mode.icon) + (p.mode === 'bypassPermissions' ? `<span>${e(mode.name)}</span>` : ''))
 }
 // What it is doing, on top of the box, and the way to stop it. While it asks, the question says it and has Stop.
-// `line` is what it is doing and for how long (components/at-work.ts).
+// `line` is what it is doing and for how long (components/waits.ts).
 export function ownNowHTML(p: OwnPage, items: readonly OwnItem[], line: string, esc = true): string {
   if (!['starting', 'working'].includes(p.state) && !(p.state === 'waiting' && !items.some(ownAsks))) return ''
   return line + stopHTML(esc)

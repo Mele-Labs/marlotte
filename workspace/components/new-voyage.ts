@@ -1,7 +1,7 @@
 // A Voyage that isn't one yet: its Page while the owner tells First mate the goal, beside the conversation.
 // Nothing here is recorded. Once First mate has recorded the Voyage, its own page (journal.ts) takes this one's place.
 import { escape as e, icon } from '../design/ui'
-import { pressOf, type Work, working } from './at-work'
+import { pressOf, type Work, working } from './waits'
 import type { OwnItem, OwnTool } from './own-session'
 
 type You = Extract<OwnItem, { kind: 'you' }>

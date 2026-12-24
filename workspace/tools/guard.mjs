@@ -188,7 +188,7 @@ export function bundle(dir, snapshot, desktop = false) {
   }
   add(desktop ? 'browser/development.ts' : 'browser/main.ts')
   if (desktop && [...modules.keys()].some((id) =>
-    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/at-work.ts','browser/beside.ts','browser/customize.ts','browser/cut-names.ts','browser/deck.ts','browser/edge.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/reports.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/own-cards.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/quiz.ts','browser/settles.ts','browser/thing-menus.ts','browser/menu.ts'].includes(id))
+    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/waits.ts','browser/beside.ts','browser/customize.ts','browser/cut-names.ts','browser/deck.ts','browser/edge.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/reports.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/own-cards.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/quiz.ts','browser/settles.ts','browser/thing-menus.ts','browser/menu.ts'].includes(id))
   )) throw Error('Desktop includes a simulation or browser bridge')
   return [...modules.values()].join(',')
 }

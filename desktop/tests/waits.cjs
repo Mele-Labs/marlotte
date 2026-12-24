@@ -1,16 +1,16 @@
 'use strict'
-// scripts/heavy node --test desktop/tests/at-work.cjs
-// What the owner is told while they wait for First mate (workspace/components/at-work.ts): only what its session reported.
+// scripts/heavy node --test desktop/tests/waits.cjs
+// What the owner is told while they wait for First mate (workspace/components/waits.ts): only what its session reported.
 const { test, after } = require('node:test')
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
-const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'at-work-test-'))
+const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'waits-test-'))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out,
-  'workspace/components/at-work.ts', 'workspace/components/new-voyage.ts'], { cwd: path.resolve(__dirname, '../..'), stdio: 'inherit' })
-const { owedTo, pressOf, shortOf, steadyClock, workOn, workTitle, workHTML, workLineHTML, clock, quietWords } = require(path.join(out, 'components/at-work.js'))
+  'workspace/components/waits.ts', 'workspace/components/new-voyage.ts'], { cwd: path.resolve(__dirname, '../..'), stdio: 'inherit' })
+const { owedTo, pressOf, shortOf, steadyClock, workOn, workTitle, workHTML, workLineHTML, clock, quietWords } = require(path.join(out, 'components/waits.js'))
 const { goalNeeds, goalsStand, goalTitle, newVoyageSays } = require(path.join(out, 'components/new-voyage.js'))
 
 const T = Date.parse('2026-12-20T10:00:00Z'), at = s => new Date(T + s * 1000).toISOString()

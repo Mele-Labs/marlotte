@@ -2,7 +2,7 @@
 // around it, so an answer half written, and the keyboard, stay where they are.
 import { ownCardHTML, type CardPart } from '../components/own-cards'
 import type { OwnTool } from '../components/own-session'
-import type { Waits } from '../components/at-work'
+import type { Waits } from '../components/waits'
 import { planAsks, type PlanStep, type Unsent } from '../components/plan-approval'
 import type { KeptWords, Quiz, Unsaid } from '../components/quiz'
 import { attachQuiz } from './quiz'

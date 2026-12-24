@@ -4396,7 +4396,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-now] small { color: var(--ink-2); }
 .development [data-own-now] :is(strong, [data-work-quiet]) { white-space: normal; }
 .development [data-work-time] { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-/* First mate at work on what is waited for, where it will appear (components/at-work.ts). */
+/* First mate at work on what is waited for, where it will appear (components/waits.ts). */
 .development [data-work-at]:not(:empty) + [data-work-else] { display: none; }
 .development [data-new-acts]:not(:empty) { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); margin-top: var(--talk-space-12); }
 .development [data-new-name] { display: none; margin: 0; color: var(--ink-2); }

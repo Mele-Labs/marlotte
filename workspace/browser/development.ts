@@ -38,8 +38,8 @@ import { UNNAMED, type OwnAbout } from '../components/own-session'
 import { ownConversation, sentFrom } from './own-session'
 import type { CardHost } from './own-cards'
 import { attachBeside, besideBounds } from './beside'
-import { watchWork } from './at-work'
-import { shortOf, steadyClock, type Waits, type Work, workHTML, workTitle, working as atWork } from '../components/at-work'
+import { watchWork } from './waits'
+import { shortOf, steadyClock, type Waits, type Work, workHTML, workTitle, working as atWork } from '../components/waits'
 import { attachEdge } from './edge'
 import { PLAN_HERE } from '../components/plan-approval'
 import { goalNeeds, goalsStand, goalTitle, newVoyageActs, newVoyageHTML, newVoyageSays, NAMED, unsentOf, type Kept, type NewVoyage } from '../components/new-voyage'
@@ -3169,7 +3169,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (plan) { const at = pane.querySelector<HTMLElement>('#approve-title'); at?.closest('[data-approve]')?.scrollIntoView({ block: 'nearest' }); at?.focus({ preventScroll: true }) }
       },
     })
-    // ---- First mate at work on what the owner waits for (components/at-work.ts) ----
+    // ---- First mate at work on what the owner waits for (components/waits.ts) ----
     // Which of its waits a Voyage's page is in. `plan` says First mate is writing one now.
     const waitsFor = (view: Ready, plan: boolean): Waits => {
       const a = view.quiz?.approval
