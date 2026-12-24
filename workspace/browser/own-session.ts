@@ -282,7 +282,8 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   let nowKey = '', workKey = ''
   const still = (html: string) => html.replace(/>\d+(:\d\d)+</g, '><').replace(/Nothing new for [^<]+/, '')
   function nowLine(p: OwnPage, all: readonly OwnItem[]) {
-    const card = within() ? host()?.work?.() : undefined, cardKey = still(card?.html ?? '')
+    // In the Voyage's own page, the page says it where the plan will be.
+    const card = within() && el.dataset.view !== 'block' ? host()?.work?.() : undefined, cardKey = still(card?.html ?? '')
     if (cardKey !== workKey) { workKey = cardKey; put(get('[data-own-work]'), card?.html ?? '') }
     // Said there, it isn't said again over the box, unless First mate is on something else first.
     if (card && !(card.next && p.state === 'working')) { nowKey = ''; return put(get('[data-own-now]'), '') }

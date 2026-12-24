@@ -222,7 +222,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
 
       // With more steps, or First mate still finishing its reply, nothing covers the plan and Approve stays in view
       for (const n of [3, 6, 12]) {
-        if (n > 3) { s.j.plan(NEW, Array.from({ length: n }, (_, i) => ({ ...steps[i % 3], title: `${steps[i % 3].title} ${i + 1}` })), { page: pg }); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 2, steps }); await s.show(); await page.waitForTimeout(700) }
+        if (n > 3) { const steps_ = Array.from({ length: n }, (_, i) => ({ ...steps[i % 3], title: `${steps[i % 3].title} ${i + 1}` })); s.j.plan(NEW, steps_, { page: pg }); s.did('voyage_plan', { voyage: NEW, steps: steps_ }, { voyage: NEW, revision: 2, steps: steps_ }); await s.show(); await page.waitForTimeout(700) }
         await s.mate('working'); await page.locator('main').evaluate(x => { x.scrollTop = 0 }); await page.waitForTimeout(200)
         const again = page.locator('.journey [data-approve] button').first(), rows = await page.evaluate(() => { const dock = document.querySelector('[data-plan-dock]').getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect(); return [Math.round(main.bottom - dock.bottom), document.querySelectorAll('.journey [data-work]').length] })
         check(at + `${n} steps: Approve is in view at the top of the page, and no strip lies over them`, await inView(again) && rows[0] >= 0 && rows[1] === 0, rows)

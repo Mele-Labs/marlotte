@@ -2905,6 +2905,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           if (!pane.hidden && place.view === 'step' && place.step === prior.step)
             say('Assignment changed. The previous private review is hidden.', { offScreen: true })
         } else if (!next || next.entry !== reassigned?.entry) reassigned = undefined
+        // Everything that names this Voyage is drawn again here, and what he writes under the plan stays where it is.
+        const stays = place.view === 'overview' ? beneathPlan(false) : undefined
         standNow(view)
         lastView = view
         homeScope = scopeOf(view)
@@ -2953,6 +2955,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         }
         if (news.length) say(news.join(' '), { offScreen: quietly && news.length === 1, failed: bad })
         render(view)
+        if (stays) { stays(); requestAnimationFrame(stays) }
         if (onward) document.getElementById(onward)?.focus()
         else if (message) pane.querySelector<HTMLElement>('[data-sitting-card] [data-sitting-state]')?.focus()
         return
@@ -3186,7 +3189,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (host) {
         const key = html.replace(/>\d+(:\d\d)+</, '><').replace(/Nothing new for [^<]+/, '')
         if (host.dataset.key !== key) {
-          const on = host.contains(document.activeElement) ? document.activeElement as HTMLElement : null, stays = beneathPlan()
+          const on = host.contains(document.activeElement) ? document.activeElement as HTMLElement : null, stays = beneathPlan(place.view === 'overview' && lastView?.state === 'ready' && !lastView.steps.length)
           host.dataset.key = key
           host.innerHTML = html
           stays?.()
@@ -3195,7 +3198,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       }
       if (spoken.textContent !== title) spoken.textContent = title
       railWorking()
+      const stays = place.view === 'overview' ? beneathPlan(false) : undefined
       crew?.worked()
+      stays?.()
     }
     pane.addEventListener('click', event => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
@@ -3291,6 +3296,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       },
       waits: (slug: string, plan: boolean) => lastView?.state === 'ready' && lastView.voyage.slug === slug ? waitsFor(lastView, plan) : plan ? 'plan' as const : 'reply' as const,
       work() { const on = nowOn(); return on && atWork(on.w) ? { html: workHTML(on.w, on.waits, Date.now()), next: on.w.now === 'next' } : undefined },
+      planRead: (slug: string) => quiz.shown(slug),
       approves: (slug: string) => approveSeen || shownSlug() !== slug,
       awaited: () => !!starting?.sent && place.view === 'new' && !pane.hidden,
       // First mate has recorded one since. It opens only where the owner is still waiting for it, and never
@@ -3345,16 +3351,18 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     main.addEventListener('scroll', () => { if (!planHere.hidden && !above(planTop())) planHere.hidden = true }, { passive: true })
     const above = (at: Element | null) => !!at && at.getBoundingClientRect().top < main.getBoundingClientRect().top
     let planKey = ''
-    const beneathPlan = () => {
+    const beneathPlan = (pointer: boolean) => {
       const plan = pane.querySelector('[data-plan]'), end = plan?.getBoundingClientRect().bottom
       if (end === undefined || pane.hidden) return
-      const caret = document.activeElement?.closest('[contenteditable], textarea, input'), over = [...main.querySelectorAll(':hover')].at(-1)
+      const caret = document.activeElement?.closest('[contenteditable], textarea, input'), over = pointer ? [...main.querySelectorAll(':hover')].at(-1) : undefined
       const on = [caret, over].find(x => x && main.contains(x) && !plan!.contains(x) && x.getBoundingClientRect().top >= end - 1)
-      // Both stay the same elements while the page is drawn again around them.
-      const at = on?.closest('[data-board-block], .pages')
-      if (!at) return
-      const was = at.getBoundingClientRect().top
-      return () => { if (at.getClientRects().length) main.scrollTop += at.getBoundingClientRect().top - was }
+      if (!on) return
+      // Drawn again itself, what it is in stands for it.
+      const at = on.closest('[data-board-block], .pages'), was = on.getBoundingClientRect().top, off = was - (at?.getBoundingClientRect().top ?? 0)
+      return () => {
+        const now = on.isConnected ? on.getBoundingClientRect().top : at?.getClientRects().length ? at.getBoundingClientRect().top + off : was
+        main.scrollTop += now - was
+      }
     }
     const render = (view: JournalView | null) => {
       if (!port.journal) return
@@ -3413,7 +3421,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       reviewShown = crewReviewKey(view)
       closePlayer()
       placeTabs(true)
-      const stays = place.view === 'overview' ? beneathPlan() : undefined, plans = planKey
+      const plans = planKey, plansNow = place.view === 'overview' && view?.state === 'ready' ? view.voyage.slug + ' ' + (view.quiz?.approval?.open ?? '') : ''
+      // What the pointer is over keeps its place when a plan arrives. What the owner pressed themselves is what moves.
+      const stays = place.view === 'overview' ? beneathPlan(plansNow !== plans && !plansNow.endsWith(' ')) : undefined
       overview.draw(place.view === 'mission' ? missionHTML(view, place.mission)
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
         : place.view === 'review' ? reviewHTML(view, quiz.asking(shownSlug()))
@@ -3497,12 +3507,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         again.scrollTop = typing.top
       }
       if (!pane.hidden) main.scrollTop = top
-      planKey = place.view === 'overview' && view?.state === 'ready' ? view.voyage.slug + ' ' + (view.quiz?.approval?.open ?? '') : ''
+      planKey = plansNow
       const slugWas = plans.split(' ', 1)[0], cameNow = planKey !== plans && !planKey.endsWith(' ') && planKey.startsWith(slugWas + ' ')
-      if (!pane.hidden) stays?.()
       // What gets shorter as he presses it, at the end of the page, keeps its room, so nothing under his pointer moves.
-      const short = pane.hidden || stays ? 0 : top - main.scrollTop, dock = pane.querySelector<HTMLElement>('[data-plan-dock]')
+      const short = pane.hidden || cameNow ? 0 : top - main.scrollTop, dock = pane.querySelector<HTMLElement>('[data-plan-dock]')
       if (short > 0 && dock) { dock.style.minHeight = dock.offsetHeight + short + 'px'; main.scrollTop = top }
+      // The Page under the plan is put right in a moment of its own, before anything is painted.
+      if (!pane.hidden && stays) { stays(); requestAnimationFrame(stays) }
       // Where its start is out of sight, the way to it is said.
       if (cameNow && !pane.hidden) planHere.hidden = !above(planTop())
       else if (!planKey) planHere.hidden = true

@@ -24,6 +24,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   // The plan as it was last on show here, by Voyage. A conversation's cards have it together: the next card is about
   // the same plan.
   plans?: Map<string, PlanAt>
+  // The plan as they last read it whole somewhere else, which is where they read what changed.
+  readThere?(slug: string): PlanStep[] | undefined
   // What the owner has written to First mate about this Voyage that it hasn't got, and the way to it.
   unsaid?: (slug: string) => { what: Unsent; go(): unknown } | undefined
   // What they ask to change stays theirs until the journal has it: `sending` as it goes, after so many answers of theirs,
@@ -230,10 +232,12 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       if (at?.changing && !wroteOn(at) && ((answer && !planAsks(now?.quiz?.approval)) || at.after !== answered())) at.changing = false
       if (!now || !at || !planAsks(now.quiz?.approval)) return at
       const { shown: was, after: _, sent: _sent, ...rest } = at
-      if (was && !samePlan(was, now.steps)) return { ...rest, seen: was }
+      const there = host.readThere?.(now.slug)
+      if (was && !samePlan(was, now.steps) && !(there && samePlan(there, now.steps))) return { ...rest, seen: was }
       if (visible) at.shown = now.steps
       return rest
     },
+    shown: (slug: string) => plans.get(slug)?.shown,
     asking: (slug: string) => asked?.slug === slug ? asked.now : undefined,
   }
 }
