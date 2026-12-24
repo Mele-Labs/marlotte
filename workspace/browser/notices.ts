@@ -1,10 +1,14 @@
 import { attention, names, type AttentionPort, type AttentionSettings, type Need } from '../application/attention'
 import { macButton } from '../components/attention'
 import { ago, diamond, when } from '../components/journal'
+import { askHere } from '../components/hand'
 import { needNote, needOpens } from '../components/needs'
 import { escape as e, icon } from '../components/module-menu'
+import { released } from './released'
 
 const SHOWN = 5
+// Whose conversation a step that stands still is seen to in, when no press of its own moves it on.
+export const talkOf = (n: Need) => n.ask && !askHere(n.ask) ? n.ask.role : undefined
 const el = (html: string) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as HTMLElement }
 
 // The corner mark and the list it opens, over the work (docs/design/notifications/README.md). The list itself is
@@ -85,7 +89,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     for (const box of root.querySelectorAll<HTMLElement>('.crew form:is([data-own-box], [data-crew-compose])')) {
       const role = box.closest<HTMLElement>('[data-own], [data-crew-page]'), name = role?.dataset.own ?? role?.dataset.crewPage
       const title = role?.querySelector('h1')?.textContent?.trim() ?? ''
-      const html = attention.current() ? now()!.needs.filter(n => n.key !== 'role:' + name && n.stuck.includes(title))
+      const html = attention.current() ? now()!.needs.filter(n => n.key !== 'role:' + name && talkOf(n) !== name && n.stuck.includes(title))
         .map(n => `<li data-held="${e(n.id)}">${diamond}<div><p>${e(n.title)}</p><p data-home-note>${needNote(n)}</p></div><button type="button" ${needOpens(n)}>Open</button></li>`).join('') : ''
       let list = box.previousElementSibling?.matches('[data-notices-held]') ? box.previousElementSibling as HTMLElement : undefined
       if (!html) { list?.remove(); continue }
@@ -174,7 +178,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
   window.addEventListener('focus', stayed)
   let asked = 0
   const read = async () => {
-    const mine = ++asked, next = await port.read().catch(() => undefined)
+    const mine = ++asked, next = await port.read().catch(() => undefined).finally(released)
     if (mine !== asked || !next) return
     attention.take(next)
     draw()

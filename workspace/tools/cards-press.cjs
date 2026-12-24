@@ -14,7 +14,7 @@ const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixt
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
-const { ended } = require('./ending.cjs')
+const pieces = require('./pieces.cjs')
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-really-cool', COOL = 'Build something really cool'
 
@@ -52,7 +52,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { if (broken) throw Error('broken'); x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
-    items: lines.map(i => { const card = host.card(i), answers = host.given(i); return { ...i, rev, ...(answers ? { answers } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
+    items: lines.map(i => { const card = host.card(i), given = host.given(i); return { ...i, rev, ...given, ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   await context.addInitScript(({ preload }) => {
     const on = {}, sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
     const profile = { schema: 1, revision: 0, application: {}, device: {} }, draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
@@ -109,11 +109,12 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
 const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/.exec(document.querySelector('[data-own-thread]').innerText)?.[0])
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
 
-;(async () => {
-  const only = process.env.CARDS_ONLY && new RegExp(process.env.CARDS_ONLY)
+;pieces(6, 650, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
-  const names = [], part = async (name, fn) => { names.push(name); if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
-  const tools = { part, start, check, text, title, steps, quiz, NEW, HERE }
+  const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
+  // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
+  const into = async at => { for (let i = 0; ; i++) try { return await at.scrollIntoViewIfNeeded() } catch (error) { if (i > 20 || !/not attached/.test(error.message)) throw error } }
+  const tools = { part, start, check, text, title, into, steps, quiz, NEW, HERE }
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) await part(`${width} ${theme}`, async () => {
       const name = `${width} ${theme}`, file = `${width}-${theme}`, s = await start(browser, { width, theme }), { page } = s
@@ -145,7 +146,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await s.shot(file + '-2-chosen')
         await page.keyboard.press('Meta+Enter')
         // The next question is there at once, and the answer is saved a moment later.
-        await title(page, quiz[1].question); await page.waitForTimeout(300)
+        await title(page, quiz[1].question); await page.waitForFunction(() => /Everyone with a class\s*Change/.test([...document.querySelectorAll('[data-own-quiz]')].at(-1)?.innerText)).catch(() => {})
         const given = () => s.j.entries().filter(x => x.body.status === 'resolved')
         check(`${name}: ⌘↵ records the choice on that Voyage, as the Voyage’s own page does`, given().length === 1 && given()[0].voyage === NEW && given()[0].caller === 'person:owner' && given()[0].body.resolution === 'Everyone with a class', given())
         check(`${name}: and the keyboard is on the next question`, await page.evaluate(() => /quiz-title$/.test(document.activeElement.id)), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 100)))
@@ -160,8 +161,10 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await box.locator('[data-quiz-answer]').click()
         await title(page, quiz[2].question)
         await box.locator('[data-quiz-skip]').click()
-        await title(page, 'Your answers')
+        await title(page, 'You answered 2 questions, 1 skipped')
         await s.show()
+        check(`${name}: answered, it folds to a line at once`, /^You answered 2 questions, 1 skipped$/.test(await text(box)), await text(box))
+        await box.locator('summary').click()
         check(`${name}: answered, it shows what was chosen`, /Everyone with a class[\s\S]*Once a day at most[\s\S]*Skipped/.test(await text(box)), await text(box))
         check(`${name}: a choice and the words beside it are on their own lines`, await box.locator('[data-quiz-said]').evaluateAll(a => a.some(x => /\nOnce a day at most/.test(x.innerText))))
         await s.shot(file + '-3-answered')
@@ -172,7 +175,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await page.waitForTimeout(300)
         check(`${name}: only a press of theirs records anything`, given().length === before, given())
         await box.locator('[data-quiz-cancel]').click()
-        check(`${name}: Cancel goes back to what stands`, /Your answers/.test(await text(box)), await text(box))
+        check(`${name}: Cancel goes back to what stands`, /You answered 2 questions, 1 skipped/.test(await text(box)), await text(box))
 
         // The plan, with its Page, on the same Voyage.
         s.did('page_make', { title: 'How we make it', paragraphs: ['One.'] }, { page: 'pg_1', revision: 1, title: 'How we make it' })
@@ -183,7 +186,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         const plan = page.locator('[data-own-plan]')
         check(`${name}: the plan has its steps, who does each and what it comes to`, /Draw three versions[\s\S]*Design[\s\S]*You can compare[\s\S]*Build the one you pick[\s\S]*Engineer/.test(await text(plan)), await text(plan))
         check(`${name}: its Page opens from it, and has a card of its own`, await plan.locator('[data-in-app="marlotte:page/pg_1"]').count() === 1 && await page.locator('[data-own-page]').count() === 1, await text(thread))
-        await plan.scrollIntoViewIfNeeded()
+        await into(plan)
         await s.shot(file + '-4-plan')
         check(`${name}: nothing of the plan is raw or past the edge`, !await raw(page) && await fits(page), await raw(page))
         await plan.locator('[data-approve-change]').click()
@@ -207,7 +210,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await page.evaluate(() => { let x = document.querySelector('[data-own-thread]'); while (x && !(x.scrollHeight > x.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(x).overflowY))) x = x.parentElement; (x ?? document.scrollingElement).scrollTop = 220 })
         check(`${name}: lines fade under First mate’s name`, await page.locator('[data-own-head] >> visible=true').first().evaluate(x => { const a = getComputedStyle(x, '::after'); return /gradient/.test(a.backgroundImage) && parseFloat(a.height) >= 12 }))
         await s.shot(file + '-7-scrolled')
-        await card.scrollIntoViewIfNeeded()
+        await into(card)
         await card.locator('button').click(); await page.waitForTimeout(200)
         check(`${name}: one press opens the Voyage`, s.calls.some(([c, x]) => c === 'journal-choose' && x === NEW), s.calls.map(c => c[0]))
         check(`${name}: no errors`, !s.errors.length, s.errors)
@@ -291,6 +294,8 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         call.running = false; call.error = true; s.t.working = false; await s.show()
         check(`no plan ${width}: stopped with none, it is offered again`, await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
         s.j.plan(HERE, steps); await s.show()
+        check(`no plan ${width}: the plan opens in its own tab`, await page.locator('[data-voyage-views] [data-view=plan][aria-current=page]').count() === 1 && await page.locator('[data-approve-yes]').first().isVisible())
+        await tab(page, 'overview')
         check(`no plan ${width}: with one, none of it is left`, /First mate wrote a plan\. It waits for you\. Read the plan/.test(await text(plan)) && !/no plan yet/.test(await text(plan)), await text(plan))
         await plan.locator('[data-voyage-tab=plan]').click(); check(`no plan ${width}: and it is one press away`, /Draw three versions/.test(await text(page.locator('[data-plan]'))))
         check(`no plan ${width}: no errors`, !s.errors.length && !!said, s.errors)
@@ -302,9 +307,23 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       const name = `goal to plan ${width}${keys ? ' by keys' : ''}`, file = `goal-${width}${keys ? '-keys' : ''}`, s = await start(browser, { width, theme: keys ? 'midnight' : 'fieldnotes' }), { page } = s
       const thread = page.locator('[data-own-thread]'), box = page.locator('[data-own-quiz]'), plan = page.locator('[data-own-plan]'), below = page.locator('[data-own-below] button'), scroller = page.locator('[data-own-scroll]')
       const LONG = 'First mate says a good deal here, in two or three lines, so that what came before it has to give way to it in a narrow window. '.repeat(3)
-      // Where it is, between First mate's name and the message box.
-      const inView = at => at.evaluate(x => { const s = x.closest('[data-own-scroll]'), r = x.getBoundingClientRect(), top = s.querySelector('[data-own-head]').getBoundingClientRect().bottom, foot = s.getBoundingClientRect().bottom; return r.top >= top - 1 && r.bottom <= foot + 1 })
-      const press = async at => { const b = await at.boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2) }
+      // Where it is once it stands still. What is drawn anew or still moves is looked at again.
+      const still = async at => {
+        for (let i = 0; i < 50; i++) {
+          const found = await at.evaluate(async x => {
+            const box = () => x.isConnected && JSON.stringify(x.getBoundingClientRect()), was = box()
+            await new Promise(done => setTimeout(done, 100))
+            if (!was || box() !== was) return null
+            const s = x.closest('[data-own-scroll]'), r = x.getBoundingClientRect()
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, top: r.top, bottom: r.bottom, head: s.querySelector('[data-own-head]').getBoundingClientRect().bottom, foot: s.getBoundingClientRect().bottom }
+          })
+          if (found) return found
+        }
+        throw Error('It never stood still')
+      }
+      // Whether it is between First mate's name and the message box.
+      const inView = async at => { const r = await still(at); return r.top >= r.head - 1 && r.bottom <= r.foot + 1 }
+      const press = async at => { const r = await still(at); await page.mouse.click(r.x, r.y) }
       const top = () => scroller.evaluate(x => x.scrollTop)
       try {
         await s.talk()
@@ -326,11 +345,10 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
           else { await press(box.locator('[data-quiz-choice]').first()); await box.locator('[data-quiz-answer]').click() }
           if (i < 2) { await title(page, quiz[i + 1].question); await page.waitForTimeout(100); check(`${name}: question ${i + 2} is in view`, await inView(heading), await top()) }
         }
-        await title(page, 'That’s settled').catch(() => {})
+        await title(page, 'You answered 3 questions')
         s.t.working = true; s.app.host.look(); await s.show()
-        const you = page.locator('[data-own-item=you]').last()
-        check(`${name}: what was answered is one line in the conversation`, /You answered 3 questions$/.test(await text(you)), await text(you))
-        check(`${name}: each answer is there once`, (await text(thread)).split('Everyone with a class').length === 2, await text(thread))
+        check(`${name}: what was answered is one line in the conversation, said once`, /^You answered 3 questions$/.test(await text(box)) && (await text(thread)).split('You answered').length === 2, await text(thread))
+        check(`${name}: each answer is there once`, (await thread.textContent()).split('Everyone with a class').length === 2, await text(thread))
         await s.shot(file + '-3-answered')
         s.j.plan(NEW, steps); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1 }); await s.show()
         const both = async () => await inView(plan.locator('strong').first()) && await inView(plan.locator('ol li').first())
@@ -339,7 +357,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(`${name}: and stay there`, await both(), await top())
         check(`${name}: with nothing over it`, !await below.isVisible())
         await s.shot(file + '-4-plan')
-        check(`${name}: the quiz folds to a line, with the way to the plan`, /^3 answers Read the plan$/.test(await text(box)), await text(box))
+        check(`${name}: the quiz folds to a line, with the way to the plan`, /^You answered 3 questions Read the plan$/.test(await text(box)), await text(box))
         await box.locator('summary').click(); check(`${name}: which opens to the answers, with Change`, await box.locator('[data-quiz-go]').count() === 3 && await box.locator('ul').isVisible(), await text(box))
         await box.locator('[data-to-plan]').click()
         check(`${name}: Read the plan goes to the plan here`, await both() && !s.calls.some(([c]) => c === 'journal-choose'), s.calls.map(c => c[0]))
@@ -752,5 +770,5 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       } finally { await s.close() }
     })
   } finally { await browser.close() }
-  ended(results.length, results.filter(x => !x).length, process.env.CARDS_ONLY, names)
-})()
+  return results
+})

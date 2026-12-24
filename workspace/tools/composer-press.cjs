@@ -10,7 +10,7 @@ const { open, crew, pw, EXE } = require('./mission-press.cjs')
 const { buttons, low, waits } = require('./composer-measures.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
-const { ended } = require('./ending.cjs')
+const pieces = require('./pieces.cjs')
 const results = []
 const check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle', thread: [{ kind: 'role', text: 'It’s right for nine of eleven harbors.', at: r.since }] } : r) }
@@ -35,7 +35,7 @@ const standIn = ({ models }) => {
     if (r.action !== 'open') p.own.push(r)
     if (p.refuse) return { refused: p.refuse }
     const item = m.items.find(i => i.id === r.id)
-    if (r.action === 'send') { p.add({ kind: 'you', text: r.text, ...(r.later ? { later: true } : {}) }); if (!r.later) m.state = 'working' }
+    if (r.action === 'send') { const id = p.add({ kind: 'you', text: r.text, ...(r.later ? { later: true } : {}) }); if (!r.later) Object.assign(m, { state: 'working', on: [id], began: new Date().toISOString() }) }
     if (r.action === 'stop') { m.state = 'idle'; for (const i of m.items) { delete i.running; if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'; if (i.later) i.later = 'held' } }
     if (r.action === 'answer') { item.ask.state = r.behavior === 'deny' ? 'denied' : 'allowed'; delete item.running; if (r.answers) item.answers = r.answers; if (!m.items.some(i => i.ask?.state === 'waiting')) m.state = 'working' }
     if (r.action === 'again') delete item.later
@@ -47,7 +47,7 @@ const standIn = ({ models }) => {
   }
   p.tell('own')
 }
-;(async () => {
+;pieces(4, 808, process.env.COMPOSER_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   async function start({ width = 1440, theme = 'fieldnotes', place = 'conversation', own = talk, pages } = {}) {
     const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own, pages })
@@ -73,7 +73,7 @@ const standIn = ({ models }) => {
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) {
       // ---- The row and its menus ----
-      let s = await start({ width, theme })
+      if (!await takes(`${width} ${theme}`)) continue; let s = await start({ width, theme })
       check(`the row is icons with names, and the model's name, ${s.at}`, (await s.names('[data-own-bar] button')).join(' / ') === 'Add a picture, file, Page or Voyage / Model: Opus 2.1, thinking: High / Asks only if risky / Send' && (await s.box.locator('[data-own-bar]').innerText()).trim() === 'Opus 2.1', await s.names('[data-own-bar] button'))
       await s.shot('ready'); await s.sound()
       for (const [name, did] of await buttons(s, width)) check(`${name}, ${s.at}`, did.fine, did)
@@ -139,7 +139,7 @@ const standIn = ({ models }) => {
       check(`and what always allowing covers, its rule and how long, ${s.at}`, /^Any command that starts with npm test, for Claude Code in this Ship’s folder\. Saved as Bash\(npm test \*\) in \.claude\/settings\.local\.json\.$/.test((await s.box.locator('[data-own-keeps]').innerText()).trim()) && !await s.seen('[data-own-keeps] li') && await s.box.locator('[data-own-ask]').evaluate(a => [...a.querySelectorAll('[data-own-answers] button, [data-own-keeps] *')].every(b => b.scrollWidth <= b.clientWidth + 1 || getComputedStyle(b).display === 'inline')), await s.box.locator('[data-own-keeps]').innerText())
       await s.ripe(); await s.shot('permission'); await s.sound()
       await s.page.evaluate(() => { window.__press.refuse = 'state' })
-      await s.box.locator('[data-own-act=allow]').click(); await s.rest()
+      await s.box.locator('[data-own-act=allow]').click(); await s.ripe()
       check(`an answer that didn't go can be pressed again, ${s.at}`, await s.box.locator('[data-own-act=allow]').isEnabled() && /no longer waiting/.test(await s.box.innerText()))
       await s.page.evaluate(() => { window.__press.refuse = undefined })
       await s.ripe(); await s.box.locator('[data-own-words]').fill('Only the two harbors'); await s.page.keyboard.press('Enter'); await s.rest()
@@ -455,5 +455,5 @@ const standIn = ({ models }) => {
       await s.sound(); await s.close()
     }
   } catch (error) { check('it could not go on', false, error.stack.split('\n').slice(0, 6).join('\n')) } finally { await browser.close() }
-  ended(results.length, results.filter(x => !x).length)
-})()
+  return results
+})
