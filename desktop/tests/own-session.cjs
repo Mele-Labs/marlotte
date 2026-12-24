@@ -1577,7 +1577,7 @@ test('what Always allow would save, and for how long, in words', () => {
   assert.deepEqual(always([edits, npm]).updates, [npm], 'never a mode nobody chose')
   assert.deepEqual(said([npm]), ['Always allow npm test', 'Any command that starts with|npm test|Bash(npm test *)|folder'])
   assert.deepEqual(said([rule('Bash', 'rm -rf build')], 'touch a && rm -rf build'), ['Always allow rm -rf build', 'Exactly the command|rm -rf build|Bash(rm -rf build)|folder'], 'a part of it is named on the button')
-  assert.deepEqual(said([rule('Bash', 'npm test\nrm  -rf ~')], 'npm test\nrm  -rf ~'), ['Always allow this command', 'Exactly this command||Bash(npm test\nrm  -rf ~)|folder'])
+  assert.deepEqual(said([rule('Bash', 'npm test\nrm  -rf ~')], 'npm test\nrm  -rf ~'), ['Always allow this command', 'Exactly this command|||folder'])
   assert.deepEqual(said([rule('Bash', 'mv files and folders in Accept edits this session', 'session')], 'mv c d')[0], 'Always allow this kind of command')
   assert.deepEqual(said([rule('WebFetch', 'domain:example.invalid')]), ['Always allow pages on example.invalid', 'Opening any page on|example.invalid|WebFetch(domain:example.invalid)|folder'])
   assert.deepEqual(said([rule('Read', '//private/etc/**', 'session')]), ['Always allow reading in /private/etc', 'Reading anything in|/private/etc|Read(//private/etc/**)|session'])

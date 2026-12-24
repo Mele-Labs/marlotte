@@ -247,11 +247,17 @@ function lasting(a: Ask): string {
 }
 // `esc` is whether Escape stops the work where this is shown.
 const stopHTML = (esc: boolean) => tool('stop', 'stop', 'Stop', esc ? 'esc' : '')
+// How much there is, for something that may not all be in view.
+function length(i: OwnTool): string {
+  if (changes[i.name] && i.name !== 'Write') { const d = changed(i); return `+${sum(d, '+')} −${sum(d, '-')}` }
+  const text = str(i.name === 'Bash' ? i.input.command : i.name === 'Write' ? i.input.content : '').trimEnd(), lines = text.split('\n').length
+  return lines > 1 ? `${lines.toLocaleString('en-US')} lines` : text.length > 200 ? `${text.length.toLocaleString('en-US')} characters` : ''
+}
 export function ownAskHTML(i: OwnTool, page: OwnPage, n = 0, more = 0, kept = false, esc = true): string {
   const all = ownQuestions(i), q = all[n], a = i.ask!, plan = i.name === 'ExitPlanMode', of = all.length + more
   const words = (label: string, holder: string) => `<textarea rows="1" data-own-words aria-label="${e(label)}" placeholder="${e(holder)}"></textarea>`
   const behind = kept ? '<small>What you were writing is kept, and comes back after this.</small>' : ''
-  const head = (said: string, count: string, id = '') => `<div data-own-asked><strong${id}>${said}</strong>${count ? `<small>${count}</small>` : ''}${stopHTML(esc)}</div>`
+  const head = (said: string, count: string, id = '') => `<div data-own-asked><strong${id}>${said}</strong>${plan || q ? '' : ((n: string) => n && `<small data-own-length>${n}</small>`)(length(i))}${count ? `<small>${count}</small>` : ''}${stopHTML(esc)}</div>`
   // The button names what it allows, with a line break shown as one: two commands never read as one.
   const lasts = a.always && !plan ? act('always', `<span>${e(a.always.replace(/\r?\n/g, ' ⏎ '))}</span>`) : ''
   if (q) return head(e(q.question), of > 1 ? `${n + 1} of ${of}` : '', ' id="own-asked"')

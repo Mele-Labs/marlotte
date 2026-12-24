@@ -114,12 +114,13 @@ function means({ toolName, ruleContent: c }, asked) {
   if (under) return { short: `${toolName === 'Read' ? 'reading' : 'editing'} in ${under}`, words: `${toolName === 'Read' ? 'Reading' : 'Editing'} anything in`, code: under }
   return { short: `${toolName}(${c})`, words: `${toolName} for`, code: c }
 }
+// The command itself is in view already, so a rule for exactly that isn't said again.
 function always(suggestions, asked = '') {
   const all = (Array.isArray(suggestions) ? suggestions : []).filter(s => Object.hasOwn(KEPT, s?.destination))
   const rules = all.filter(s => s.type === 'addRules' && s.behavior === 'allow' && Array.isArray(s.rules) && s.rules.length)
   if (rules.length) {
     const more = all.filter(s => s.type === 'addDirectories' && Array.isArray(s.directories) && s.directories.length)
-    const each = rules.flatMap(s => s.rules.map(x => ({ ...means(x, asked), rule: x.ruleContent ? `${x.toolName}(${x.ruleContent})` : x.toolName, kept: KEPT[s.destination] })))
+    const each = rules.flatMap(s => s.rules.map(x => ({ ...means(x, asked), ...(x.toolName === 'Bash' && x.ruleContent && x.ruleContent === asked.trim() && !x.ruleContent.includes('*') ? {} : { rule: x.ruleContent ? `${x.toolName}(${x.ruleContent})` : x.toolName }), kept: KEPT[s.destination] })))
     return { updates: [...rules, ...more], words: each.length === 1 ? `Always allow ${each[0].short}` : `Always allow these ${each.length}`,
       keeps: [...each.map(({ short, ...x }) => x), ...more.flatMap(s => s.directories.map(d => ({ words: 'Working in the folder', code: d, kept: KEPT[s.destination] })))] }
   }

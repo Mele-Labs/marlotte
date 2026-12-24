@@ -210,10 +210,10 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       for (const [lines, high] of [[1], [10], [60], [500], [500, 420]]) {
         s = await start({ width, theme }); if (high) await s.page.setViewportSize({ width: width < 500 ? 360 : width, height: high })
         const command = Array.from({ length: lines }, (_, n) => `echo "line  ${n + 1} of the tide tables"`).join('\n')
-        await s.add({ ...permission, input: { command }, ask: { state: 'waiting', why: 'It reads outside the folder. '.repeat(20), always: 'Always allow this command', keeps: [{ words: 'Exactly this command', rule: `Bash(${command})`, kept: 'folder' }] } }); await s.state('waiting'); await s.rest()
+        await s.add({ ...permission, input: { command }, ask: { state: 'waiting', why: 'It reads outside the folder. '.repeat(20), always: 'Always allow this command', keeps: [{ words: 'Exactly the command', code: command, rule: `Bash(${command})`, kept: 'folder' }] } }); await s.state('waiting'); await s.rest()
         const view = await s.box.evaluate(b => ({ buttons: [...b.querySelectorAll('[data-own-ask] button')].filter(x => x.checkVisibility()).map(x => { const r = x.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [x.dataset.ownAct, r.top >= 0 && r.bottom <= innerHeight && x.contains(hit)] }) }))
         check(`with ${lines} lines ${high ? `in a window ${high} tall ` : ''}Stop and every answer are in view, ${s.at}`, view.buttons.length === 5 && view.buttons.every(b => b[1]), view)
-        const whole = await s.box.evaluate(b => [b.querySelector('[data-own-detail] pre').textContent, b.querySelector('[data-own-keeps] code').textContent]); check(`and all of the command and its rule, ${s.at} ${lines}`, whole[0] === command && whole[1] === `Bash(${command})`)
+        const whole = await s.box.evaluate(b => [b.querySelector('[data-own-detail] pre').textContent, b.querySelector('[data-own-keeps]').querySelectorAll('code')[1].textContent, b.querySelector('[data-own-length]')?.textContent]); check(`and all of the command and its rule, ${s.at} ${lines}`, whole[0] === command && whole[1] === `Bash(${command})` && whole[2] === (lines > 1 ? `${lines} lines` : undefined), whole[2])
         const down = {}
         for (const [part, at] of [['detail', '[data-own-detail] pre'], ['keeps', '[data-own-keeps]']]) { await s.box.locator(at).focus(); await s.page.keyboard.press('End'); await s.page.waitForTimeout(300); down[part] = await s.box.locator(`[data-own-${part}]`).evaluate(x => x.scrollHeight - x.scrollTop - x.clientHeight) }
         check(`which the keyboard reads to the end, ${s.at} ${lines}`, down.detail <= 1 && down.keeps <= 1, down)
@@ -301,6 +301,17 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       check(`where a place in Marlotte is a way there, ${s.at}`, await s.page.locator('[data-own-item=you] [data-in-app]').last().innerText() === 'First example Voyage')
       await s.close()
 
+      // ---- From Home, before the conversation is opened there ----
+      for (const lines of [2, 10, 500]) for (const own of [true, false]) {
+        s = await start({ width, theme, place: 'home' })
+        const command = Array.from({ length: lines }, (_, n) => `echo "line  ${n + 1} of the tide tables, for each of the harbors"`).join('\n')
+        await s.add({ ...permission, input: { command }, ask: { state: 'waiting', always: 'Always allow this command', keeps: [own ? { words: 'Exactly this command', kept: 'folder' } : { words: 'Any command that starts with', code: command, rule: `Bash(${command} *)`, kept: 'folder' }] } })
+        await s.page.evaluate(() => { const p = window.__press; p.crew.roles.find(r => r.name === 'first-mate').status = 'waiting'; p.now('waiting'); p.tell('crew') }); await s.rest(); await s.rest()
+        const at = await s.box.evaluate(b => { const r = b.getBoundingClientRect(), line = document.querySelector('#home-crew-first-mate').getBoundingClientRect(); return { closed: !document.querySelector('[data-home-talk] [data-own]'), under: r.top - line.bottom, foot: innerHeight - r.bottom, hidden: [...b.querySelectorAll('[data-own-ask] button, [data-own-bar] button')].filter(x => x.checkVisibility()).filter(x => { const r = x.getBoundingClientRect(); return !x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }).length, seen: document.querySelector('[data-own-detail]').clientHeight } })
+        check(`on Home as it starts, ${lines} lines leave First mate's line clear and the whole box in the window, ${own ? 'said once' : 'with a long rule'}, ${s.at}`, at.closed && at.under >= 0 && at.foot >= 0 && !at.hidden && at.seen >= 38 && (!own || (await s.box.innerText()).match(/line {2}1 of/g).length === 1), at)
+        await s.shot(`closed-${lines}${own ? '' : '-rule'}`); await s.close()
+      }
+
       // ---- From Home ----
       s = await start({ width, theme, place: 'home' })
       const line = s.page.locator('#home-crew-first-mate'), boxes = () => s.page.evaluate(() => [...document.querySelectorAll('textarea')].filter(t => t.checkVisibility()).length)
@@ -312,7 +323,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       check(`nothing covers the Ship's name, ${s.at}`, await s.page.evaluate(() => { const h = document.querySelector('.home-brief h1, main h1').getBoundingClientRect(), b = document.querySelector('#home-crew-first-mate').getBoundingClientRect(); return b.top >= h.bottom }), await s.page.evaluate(() => [document.querySelector('.home-brief h1, main h1').getBoundingClientRect().bottom, document.querySelector('#home-crew-first-mate').getBoundingClientRect().top]))
       const says = async status => { await s.page.evaluate(status => { const p = window.__press; p.crew.roles.find(r => r.name === 'first-mate').status = status; p.now(status); p.tell('crew') }, status); await s.rest(); await s.rest(); return line.innerText() }
       const seen = [await says('working'), await says('waiting'), await says('idle')]
-      check(`its line on Home says when it works and asks, ${s.at}`, !/Available/.test(seen[0] + seen[1]) && /in progress/.test(seen[0]) && /Waiting on you/.test(seen[1]), seen)
+      check(`its line on Home says when it works and asks, ${s.at}`, !/Available/.test(seen[0] + seen[1]) && /Working/.test(seen[0]) && /Waiting on you/.test(seen[1]), seen)
       const rules = { ...permission, ask: { ...permission.ask, always: 'Always allow these 2', keeps: [...permission.ask.keeps, { words: 'Any command that starts with', code: 'git push', rule: 'Bash(git push *)', kept: 'folder' }] } }
       const several = await s.add(rules); await s.state('waiting'); await s.rest()
       check(`several rules are a list with bullets on Home too, ${s.at}`, await s.seen('[data-own-keeps] li') === 2 && await s.box.locator('[data-own-keeps] ul').evaluate(u => getComputedStyle(u).listStyleType) === 'disc', await s.box.locator('[data-own-keeps]').innerText()); await s.shot('several')

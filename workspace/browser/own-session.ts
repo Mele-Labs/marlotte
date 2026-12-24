@@ -219,6 +219,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         lists(all)
         if (on2 && document.activeElement === document.body) field.focus({ preventScroll: true })
         drawAsks(all)
+        fit()
         if (on && el.contains(picks) && !picks.contains(document.activeElement)) picker(on)?.focus({ preventScroll: true })
         field.placeholder = working() ? 'Add to what it’s doing' : `Message ${next.title}`
         field.setAttribute('aria-label', `Message ${next.title}`)
@@ -387,7 +388,18 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   const askedItem = () => { const i = asked && items.get(asked.id); return ownAsks(i) ? i : undefined }
   const reply = () => askBox.querySelector<HTMLTextAreaElement>('[data-own-words]')
   const chosen = () => [...askBox.querySelectorAll<HTMLElement>('[data-own-choice][aria-checked=true]')].map(b => b.dataset.ownChoice!)
-  const note = () => { if (asked && reply()) asked.replies[asked.n] = { choices: chosen(), words: reply()!.value }; ready() }
+  const note = () => { if (asked && reply()) asked.replies[asked.n] = { choices: chosen(), words: reply()!.value }; ready(); fit() }
+  // At the foot of Home the box stays under First mate's line, so who is asking is in view. What is long gives way.
+  function fit() {
+    const main = el.closest('main'), line = main?.querySelector('[data-home-mate]'), long = askBox.querySelector<HTMLElement>(':is([data-own-detail], [data-own-choices])'), keeps = askBox.querySelector<HTMLElement>('[data-own-keeps]')
+    if (el.dataset.view !== 'box' || !asked || !line || !long || !shown()) { el.style.removeProperty('--own-asked-most'); el.style.removeProperty('--own-keeps-most'); return }
+    const room = main!.getBoundingClientRect().bottom - line.getBoundingClientRect().bottom - main!.scrollTop - 16
+    const free = room - (get('[data-own-box]').offsetHeight - long.offsetHeight - (keeps?.offsetHeight ?? 0)), least = 40
+    const some = keeps ? Math.min(keeps.scrollHeight, Math.max(least, free * .4)) : 0
+    el.style.setProperty('--own-asked-most', `min(18em, ${Math.max(least, free - some)}px)`)
+    el.style.setProperty('--own-keeps-most', `min(11em, ${some}px)`)
+  }
+  addEventListener('resize', () => { if (asked) fit() })
   function drawAsks(all: readonly OwnItem[]) {
     const waits = all.filter(ownAsks), i = waits.find(x => x.id === asked?.id) ?? waits[0], had = asked?.id
     const from = document.activeElement, here = askBox.contains(from), typing = from === field
@@ -776,7 +788,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
       el.dataset.view = view
       tags()
       if (page) { put(get('[data-own-now]'), ownNowHTML(page, page.order.flatMap(id => items.get(id) ?? []), stops())); const i = askedItem(); if (i) drawAsked(i, page.order.filter(id => ownAsks(items.get(id))).length - 1) }
-      if (el.parentElement === host) return
+      if (el.parentElement === host) return fit()
       looked()
       // Moved with the keyboard in it, it keeps it.
       const on = el.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
@@ -785,6 +797,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
       last = 0
       pinned = true
       on?.focus({ preventScroll: true })
+      fit()
       void show()
     },
     // The Voyages moved, so their cards may have too.

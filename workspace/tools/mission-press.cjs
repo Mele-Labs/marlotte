@@ -289,7 +289,7 @@ if (require.main === module) (async () => {
       await goHome(page)
       await field.fill('Half a message')
       await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'architecture' ? { ...r, status: 'idle', busy: false } : r) }) })
-      await page.waitForFunction(() => ![...document.querySelectorAll('nav [data-crew-rail]')].some(x => x.innerText.includes('Turn in progress')))
+      await page.waitForFunction(() => ![...document.querySelectorAll('nav [data-crew-rail]')].some(x => x.innerText.includes('Working')))
       check('a crew change keeps the words and focus', (await field.inputValue()) === 'Half a message' && (await focus(page)) === 'crew-say-first-mate', await focus(page))
       await page.locator('#home-crew-first-mate').click()
       await page.waitForSelector('[data-crew-page=first-mate] >> visible=true')
