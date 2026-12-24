@@ -539,4 +539,12 @@ First mate asked both in one prompt, and Nick answered each with a press.
 
 **Codex.** Asked whether their ChatGPT account has credits and whether automatic top-up is on, Nick answered "I have a subscription". Whether there are credits, or a top-up, is still unknown. A live Codex try still needs Nick's yes by name.
 
+### Who reviews for which team is shown as data, without guesses (24 Dec 2026)
+
+Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who to talk to. Lots of probably and the teams read as prose instead of structured data." On reading who is in each GitHub team: "My organization stuff is in my work computer so no you can't read it yet from here."
+
+- Teams, people and where each review stands are shown as structured fields, in the pull request, the block and the list, and not as sentences.
+- Marlotte may not read GitHub team membership for now. The design works without it.
+- First mate's reading: "probably" goes. A person stands beside a team only where GitHub credited a review to that team or Nick matched them. Otherwise it says the team isn't matched yet. Remembering a match is stored data and is asked separately.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
