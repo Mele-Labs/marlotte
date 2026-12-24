@@ -258,9 +258,10 @@ async function start(root) {
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
-  crewHost?.join?.(voyage?.quiz)
+  crewHost?.join?.(voyage?.quiz, voyage?.rulings)
+  if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
-  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage) : undefined
+  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage, crewHost?.work) : undefined
   if (dialogue) {
     try {
       crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
@@ -403,9 +404,9 @@ async function start(root) {
     })
   })
   let up
-  const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).some(Boolean)
+  const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).filter(Boolean)
   const update = mine && require('./updates.cjs').updates({ installed: mine, say: note, changed: (view) => broadcast('updates-changed', view),
-    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: await unkept([...views]) }), quit: () => closing.close([...views], true), relaunch: () => app.relaunch() })
+    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: (await unkept([...views])).length > 0 }), quit: () => closing.close([...views], true), relaunch: () => app.relaunch() })
   if (update) {
     handle('updates-read', () => update.read())
     handle('updates-act', (_, verb, argument) => update.act(verb, argument))
@@ -418,9 +419,13 @@ async function start(root) {
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
   async function close(list, quit) {
     if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
-    if (!await unkept(list)) return
+    const left = await unkept(list)
+    if (!left.length) return
+    // Only how a Voyage is arranged, when no words are at stake.
+    const words = left.some(u => u !== 'arrangement')
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
-      message: 'Quit without your latest words?', detail: 'Marlotte can’t save them. Copy them out first, or they are lost.' })
+      message: words ? 'Quit without your latest words?' : 'Quit without saving how you arranged this Voyage?',
+      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'It opens as it was saved last.' })
     if (response !== 1) return
     await Promise.allSettled([crewHost?.close(), voyage?.close()])
     await end?.()
@@ -445,7 +450,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? [...(mine ? ['--updates'] : []), '--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? [...(mine ? ['--updates'] : []), '--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasLayouts ? ['--layouts'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
