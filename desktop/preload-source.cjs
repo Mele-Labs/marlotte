@@ -5,6 +5,6 @@ const fs = require('node:fs'), { join } = require('node:path'), { stripTypeScrip
 const read = name => fs.readFileSync(join(__dirname, name), 'utf8')
 function inspectionPreload() {
   const reader = stripTypeScriptTypes(read('../workspace/model/page-text.ts')).replace(/^export /gm, '')
-  return [read('preload.cjs'), `const pageText = (() => {\n${reader}\nreturn { readText, stretches }\n})()\n`, read('attention-preload.cjs'), read('inspection-preload.cjs')].join('\n')
+  return [read('preload.cjs'), `const pageText = (() => {\n${reader}\nreturn { readText, stretches }\n})()\n`, read('link-press.cjs'), read('attention-preload.cjs'), read('inspection-preload.cjs')].join('\n')
 }
 module.exports = { inspectionPreload }

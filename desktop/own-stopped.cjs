@@ -17,9 +17,9 @@ function wants(r, i) {
   const server = /^mcp__(.+?)__/.exec(i.name)?.[1].replace(/^(claude_ai|plugin_[^_]+)_/, '').replaceAll('_', ' ')
   return server === 'marlotte' ? `${r.title} asks to change something in Marlotte` : server ? `${r.title} asks to use ${short(server[0].toUpperCase() + server.slice(1))}` : `${r.title} needs your permission`
 }
-// `known` gives every conversation there may be, `carried` the decisions a message has with it, and `workingOn` what a
-// request is about. Nothing here changes a conversation.
-module.exports = ({ known, working, carried, workingOn, changed }) => {
+// `known` gives every conversation there may be, `carried` the decisions a message has with it, `workingOn` what a
+// request is about, and `command` whether a message is a command of Claude Code's own. Nothing here changes a conversation.
+module.exports = ({ known, working, carried, workingOn, command, changed }) => {
   // Says so when a limit ends. A timer stands still while the Mac sleeps, so it looks each minute.
   function ending(r) {
     clearTimeout(r.ending)
@@ -31,7 +31,7 @@ module.exports = ({ known, working, carried, workingOn, changed }) => {
   // What they said that has no answer until they act. A press not known to be with the Engine is in `astray`.
   const owed = (r, i) => i.unanswered === 'no' || i.refused || i.unsure || !!(i.unsent && r.trouble)
   // The last of those, or what was answered after them. A command answers nothing before it, nor does one nobody read.
-  const heldBy = r => r.thread.findLast(i => i.kind === 'you' && !i.sending && !i.stuck && !i.later && i.unanswered !== 'removed' && (owed(r, i) || !i.unsent && !i.text.startsWith('/')))
+  const heldBy = r => r.thread.findLast(i => i.kind === 'you' && !i.sending && !i.stuck && !i.later && i.unanswered !== 'removed' && (owed(r, i) || !i.unsent && !command(r, i)))
   function halted(r) {
     const last = heldBy(r)
     // A session that only starts again answers nothing. A message on its way does.

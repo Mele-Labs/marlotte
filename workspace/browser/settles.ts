@@ -1,7 +1,7 @@
-// A press meant for what stood there before must not answer for the owner. So nothing that answers for them takes a
+// A press meant for what stood there before must not answer for the owner, nor play a command. So nothing that does takes a
 // press in the first moment after it is drawn, or after it moved by anything but their own scrolling. The one rule
-// for all of it: a new button that answers is added here.
-const ANSWERS = 'button:is([data-quiz-press], [data-sitting-action], [data-crew-action=answer], [data-own-act=allow], [data-own-act=always], [data-own-act=deny], [data-own-act=answers], [data-own-act=instead]), :is([data-quiz-foot], [data-approve-foot]) button'
+// for all of it: a new button that answers or runs something is added here.
+const ANSWERS = 'button:is([data-quiz-press], [data-sitting-action], [data-crew-action=answer], [data-own-act=allow], [data-own-act=always], [data-own-act=deny], [data-own-act=answers], [data-own-act=instead], [data-own-act=run]), :is([data-quiz-foot], [data-approve-foot]) button'
 export const MOMENT = 600
 const NEAR = 8
 // Each by its own markup. One that he turned on by choosing or writing is the same one.

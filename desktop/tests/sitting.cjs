@@ -467,7 +467,8 @@ test('Voyages are listed, and another one is shown in place', async () => {
   assert.equal(h.read().voyage.slug, 'second-voyage')
   await assert.rejects(async () => h.handlers['journal-choose'](null, 'not-listed'), /Unavailable/)
   await assert.rejects(async () => h.handlers['journal-choose'](null, { slug: 'second-voyage' }), /Unavailable/)
-  assert.equal(h.read().voyage.slug, 'second-voyage')
+  // Staying keeps the one on show, whatever the page names, even once the other has opened here and the page hasn't been given it.
+  for (const opened of [false, true]) { const late = h.handlers['journal-choose'](null, 'build-marlotte'); if (opened) await late; assert.deepEqual([await h.handlers['journal-stay'](null, 'build-marlotte'), await late, h.read().voyage.slug], [true, opened, 'second-voyage']) }
   // The packager's choice is only where it starts.
   const t = setup()
   const started = await host({ ...t, binding: { ...t.binding, voyage: 'second-voyage' } })

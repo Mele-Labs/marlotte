@@ -139,8 +139,8 @@ test('a command hides no message without an answer, and nor does one nobody read
   me.crew.offline = false
   await me.act('drop', { id: me.order().find(i => i.stuck).id })
   assert.deepEqual(listed(me), [STOPPED])
-  // One they did answer settles it.
-  await me.say('Hello'); await me.idle()
+  // One they did answer settles it, also one that starts with a file's path.
+  await me.say('/srv/tides/june.txt is the file'); await me.idle()
   assert.deepEqual([listed(me), me.s.settled(id)], [[], 'You wrote again'])
 })
 

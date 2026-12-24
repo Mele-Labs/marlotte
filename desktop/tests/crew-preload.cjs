@@ -556,7 +556,7 @@ test('a note or a report is sent only by his own press, once, with the words its
 
   note = undefined
   const field = { value: 'It jumps', dataset: { reportWords: 'r1' } }, panel = { querySelector: () => field }
-  const within = button => ({ closest: sel => sel.startsWith('dialog') ? panel : button ? { dataset: {} } : null })
+  const within = button => ({ closest: sel => sel.startsWith('dialog') ? panel : button && !sel.includes('data-in-app') ? { dataset: {} } : null })
   const save = () => api.save({ id: 'r1', words: 'It jumps', without: [] }).then(said => said.state)
   field.closest = within(false).closest
   fire('keydown', { target: field })
