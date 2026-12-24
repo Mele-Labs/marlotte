@@ -153,12 +153,8 @@ function drawnWork(d: Lent) {
     },
   }
 }
-export function foldedWork(d: Lent) {
-  const { el, scroller, thread, items, opened } = d, work = drawnWork(d)
-  // What they open is what they want to read, so what comes next no longer moves the page, until they are at its end again.
-  const letGo = () => { d.moved(); d.letGo() }
-  // How long it has been is said each second, while that can be seen.
-  // Said once, as the card itself is read only when they go to it: its clock would be said each second.
+// Said once, as the card itself is read only when they go to it: its clock would be said each second.
+function spoken(el: HTMLElement, thread: HTMLElement) {
   const aloud = document.createElement('p')
   aloud.dataset.shipSaid = ''
   aloud.setAttribute('role', 'status')
@@ -167,6 +163,19 @@ export function foldedWork(d: Lent) {
     const card = thread.querySelector('[data-own-item=work][data-on]'), words = [card?.querySelector('[data-work-bad]')?.textContent, card?.querySelector('[data-late]') ? 'Nothing new for five minutes' : ''].filter(Boolean).join('. ')
     if (aloud.textContent !== words) aloud.textContent = words
   }).observe(thread, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-late', 'data-on'] })
+}
+// To the question itself, never to one of its buttons: Return pressed again must not answer it, or stop the work.
+function reach(at: HTMLElement | null) {
+  at?.scrollIntoView({ block: 'nearest' })
+  if (at && !at.hasAttribute('tabindex')) at.tabIndex = -1
+  at?.focus({ preventScroll: true })
+}
+export function foldedWork(d: Lent) {
+  const { el, scroller, thread, items, opened } = d, work = drawnWork(d)
+  // What they open is what they want to read, so what comes next no longer moves the page, until they are at its end again.
+  const letGo = () => { d.moved(); d.letGo() }
+  spoken(el, thread)
+  // How long it has been is said each second, while that can be seen.
   setInterval(() => { if (work.now() && !document.hidden && el.getClientRects().length) work.look() }, 1000)
   new MutationObserver(() => work.look()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   // Draws a line opened or closed, by itself or in the work it is part of.
@@ -209,13 +218,7 @@ export function foldedWork(d: Lent) {
     const s = work.has(id), i = items.get(id)
     if (!s || i?.kind !== 'tool') return
     letGo()
-    // To the question itself, never to one of its buttons: Return pressed again must not answer it, or stop the work.
-    if (stateOf(i) === 'wait') {
-      const at = el.querySelector<HTMLElement>('[data-own-ask]:not([hidden])') ?? line(id)
-      at?.scrollIntoView({ block: 'nearest' })
-      if (at && !at.hasAttribute('tabindex')) at.tabIndex = -1
-      return void at?.focus({ preventScroll: true })
-    }
+    if (stateOf(i) === 'wait') return reach(el.querySelector<HTMLElement>('[data-own-ask]:not([hidden])') ?? line(id))
     const path: string[] = [id]
     for (let up = i.parent; up;) { const p = [...items.values()].find((x): x is OwnTool => x.kind === 'tool' && x.use === up); if (p) path.unshift(p.id); up = p?.parent }
     const group = groupsOf(s, work.toolsOf(s)).find(g => g.all.some(x => x.id === path[0]))
