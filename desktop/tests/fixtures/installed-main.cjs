@@ -12,6 +12,8 @@ const folderOf = installed.base.replace('d21-crew-', 'd21-apps-'), broken = fs.e
 const hangs = broken && fs.existsSync(path.join(folderOf, 'hangs'))
 if (hangs) require('./installed.cjs').open = () => new Promise(() => {})
 else if (broken) process.exit(1)
+// Electron would put a box on the screen for it, and wait.
+process.on('uncaughtException', error => { fs.writeFileSync(path.join(folderOf, 'thrown'), error.stack); process.exit(8) })
 const asked = []
 let answer = 0
 dialog.showMessageBox = async (...args) => { const { message, detail } = args.at(-1); asked.push({ message, detail }); return { response: answer } }

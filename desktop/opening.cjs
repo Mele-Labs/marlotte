@@ -18,14 +18,17 @@ const STILL = 'What you wrote is still on this Mac.'
 
 // What the next start does with a build that didn't open the first time (`ahead` in marlotte-update), whoever presses what.
 const GOES = {
-  back: { title: 'The update didn’t open', to: 'the earlier version' },
-  return: { title: 'Going back didn’t work', to: 'the later version' },
+  back: { title: 'The update didn’t open', then: 'goes back to the earlier version', again: 'Go back to the earlier version', going: 'Going back to the earlier version' },
+  return: { title: 'The earlier version didn’t open', then: 'changes to the newer version', again: 'Use the newer version', going: 'Changing to the newer version' },
 }
 
 /** What a failure is to a person: a title, one sentence, what goes behind the fold, and what the button does. */
 function words(error, log, goes) {
   const reason = String(error?.message ?? error), more = [reason, goes && error?.detail, log && 'Marlotte’s log: ' + log].filter(Boolean).join('\n\n')
-  if (goes) return { title: GOES[goes].title, text: `Your work is safe on this Mac. If you quit, Marlotte still goes back to ${GOES[goes].to}, and may open it by itself.`, more, again: 'Go back to ' + GOES[goes].to, going: 'Going back to ' + GOES[goes].to }
+  if (goes) {
+    const { then, ...said } = GOES[goes]
+    return { ...said, text: `Your work is safe on this Mac. If you quit, Marlotte still ${then}, and may open it by itself.`, more }
+  }
   return { again: 'Try again', going: 'Trying again', ...why(error, log, more) }
 }
 /** The same for a plain box, which has no fold. */
@@ -97,7 +100,7 @@ function opening({ silent, root, now = false, leave, goes }) {
     tell()
     if (left) finishing()
   }
-  const finishing = () => run(`(${finish})(${JSON.stringify(goes ? `Then it goes back to ${GOES[goes].to}, and may open it by itself.` : '')})`)
+  const finishing = () => run(`(${finish})(${JSON.stringify(goes ? `Then it ${GOES[goes].then}, and may open it by itself.` : '')})`)
   const front = () => { if (wanted && win && !silent && !win.isVisible() && app.isActive()) win.show() }
   const reveal = () => { make(); wanted = true; void loaded.then(front) }
   const gone = () => { wanted = false; win?.destroy(); win = undefined }
@@ -139,6 +142,7 @@ function opening({ silent, root, now = false, leave, goes }) {
       const pressed = silent ? 'quit' : await answer
       if (left || !pressed) return new Promise(none)
       left = true
+      if (pressed === 'quit') void finishing()
       await stop()
       return pressed === 'again'
     },
