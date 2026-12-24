@@ -150,6 +150,8 @@ function bringer(at, keep, step = () => {}) {
   const NOT = /^(receipts|events|idempotency|schema_migrations|settings|meta|ship_look|crew_owner|crew_owner_replaced|crew_role|crew_claim|crew_binding)$/
   // An empty message box has `since`, when its record began.
   const blank = value => value === '' || value === null || ['number', 'boolean'].includes(typeof value) || typeof value === 'object' && Object.entries(value).every(([key, x]) => key === 'since' || blank(x))
+  // An answer that reached the Engine, or that nothing asks for any more. One in any other state has not been sent.
+  const unsent = ({ state }) => !['recorded', 'stale'].includes(state)
   /** What a file beside the store has of the owner's, in words, or undefined. */
   function wrote(file, bytes) {
     if (file.startsWith(profile + '/') || file === crew + '/own-project.json') return
@@ -158,6 +160,7 @@ function bringer(at, keep, step = () => {}) {
     const talk = /\/[a-z-]+(?<!-messages)\.own\.json$/.test(file)
     let value
     try { value = JSON.parse(bytes) } catch { value = 'something' }
+    if (/\/sitting-[^/]+\/pending\.json$/.test(file) && Array.isArray(value?.actions)) value = value.actions.filter(unsent)
     if (talk ? typeof value !== 'object' || value?.session : !blank(value?.actions ?? value?.messages ?? value)) return talk ? 'a conversation' : `words that aren’t sent or saved yet (${path.basename(path.dirname(file))})`
   }
   const NAMES = { page_version: 'a Page', crew_message: 'a message to your crew', voyage_entries: 'a Voyage', reports: 'a note' }
@@ -183,7 +186,7 @@ function bringer(at, keep, step = () => {}) {
     if (gone.length) refuse('Something you wrote in the trial is a link to a file that isn’t there', `Nothing was changed.\n${gone.map(file => path.join(from, file)).join('\n')}`)
     const there = path.join(from, `${names.home}.crew-hosts/${ship}`)
     const waiting = keep.names(there).filter(name => /^sitting-[A-Za-z0-9]{6}$/.test(name)).map(name => path.join(there, name, 'pending.json')).filter(file => fs.existsSync(file))
-      .filter(file => { try { return JSON.parse(fs.readFileSync(file)).actions.some(({ state }) => !['recorded', 'stale'].includes(state)) } catch { return refuse('An answer you gave can’t be read', `Nothing was changed.\n${file}`) } })
+      .filter(file => { try { return JSON.parse(fs.readFileSync(file)).actions.some(unsent) } catch { return refuse('An answer you gave can’t be read', `Nothing was changed.\n${file}`) } })
     if (waiting.length > 1) refuse('Answers you gave haven’t reached the trial’s Engine', 'Nothing was changed. Open the trial, wait until each shows as recorded, quit it, and run this again.')
     const part = path.join(copies, '.partial-' + randomUUID()), dir = path.join(part, 'fixture'), copy = path.join(dir, 'fleet.sqlite'), was = path.join(part, 'was.sqlite')
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })

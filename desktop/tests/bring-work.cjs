@@ -261,6 +261,18 @@ test('what was written since on the side that would be left out is named, with w
   try { assert.deepEqual(db.prepare('SELECT page FROM page_version ORDER BY page').all().map(row => row.page), [PAGE, 'new-there', 'other']) } finally { db.close() }
 })
 
+test('answers that were sent are not called unsent, and one in any other state is', () => {
+  for (const states of [['recorded', 'stale'], ['recorded', 'waiting'], ['stale', 'a state from later'], ['recorded', undefined]]) {
+    const base = fresh()
+    fs.rmSync(moved, { force: true })
+    well(run(base))
+    fs.writeFileSync(path.join(base, HOSTS, 'sitting-abc123/pending.json'), JSON.stringify({ actions: states.map(state => ({ state, input: 'an answer' })) }), { mode: 0o600 })
+    well(run(base, ['--back']))
+    if (states[1] === 'stale') well(run(base))
+    else refuses(base, /before you went back\.\nThat was words that aren’t sent or saved yet \(sitting-abc123\)/)
+  }
+})
+
 test('with the copy of what was brought gone, it can’t tell what was written since, so it says so and stops, in both directions', () => {
   const base = fresh(), copies = path.join(base, 'Copies')
   fs.rmSync(moved, { force: true })
