@@ -2037,10 +2037,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     player?.close()
   }
   let forgetReading: (() => void) | undefined
-  // Counts each place gone to. What is still opening a place when the owner goes to another leaves them there.
-  let moves = 0
+  // Counts each place gone to, and those outside a Voyage. What is still opening when the owner goes elsewhere
+  // leaves them there.
+  let moves = 0, away = 0
   function leave() {
     moves++
+    away++
     forgetReading?.()
     closePlayer()
     if (!pane.hidden) scroll = main.scrollTop
@@ -2375,8 +2377,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (['voyage', 'decision', 'result'].includes(kind) && listed().some(v => v.slug === id)) {
         if (!entry || shownSlug() !== id) {
           await openListed(id)
-          // Opening the Voyage is one move. Any other is the owner's.
-          if (moves !== at + 1) return
+          if (pane.hidden || shownSlug() !== id || place.view !== 'overview') return
           at = moves
         }
         if (kind === 'result') {
@@ -2449,7 +2450,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // A Voyage row in the rail opens that Voyage on its overview, its one view.
     tree.addEventListener('click', event => {
       const row = (event.target as Element).closest<HTMLElement>('[role=treeitem][data-slug]')
-      if (row && !row.closest('[aria-disabled=true]')) void choose(row.dataset.slug!)
+      if (row) void choose(row.dataset.slug!)
       // A Mission's row opens its page and unfolds it; its chevron only folds or unfolds.
       const mission = (event.target as Element).closest<HTMLElement>('[role=treeitem]')
       if (!mission?.dataset.railMission) return
@@ -2460,20 +2461,22 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         void go({ view: 'mission', mission: mission.dataset.railMission })
       }
     })
+    // The Voyage pressed last is the one that opens. The row pressed says so while it does.
+    let opening = 0
     const choose = async (slug: string, decisions = false, record?: Found) => {
       if (!port.choose) return
       found = record
-      const from = document.activeElement?.id
-      const rows = [home, pane].flatMap(el => [...el.querySelectorAll<HTMLButtonElement>('button[data-slug]')])
-      for (const b of rows) b.disabled = true
-      for (const r of railItems.values()) r.setAttribute('aria-disabled', 'true')
-      const at = moves
+      moves++
+      const mine = ++opening, at = away, on = document.activeElement, from = on?.id
+      const rows = [tree, home, pane].flatMap(el => [...el.querySelectorAll<HTMLButtonElement>('button[data-slug]')])
+      const pressed = rows.some(b => b === on && b.dataset.slug === slug)
+      for (const b of rows) b.toggleAttribute('data-opening', b.dataset.slug === slug && (!pressed || b === on))
       const ok = await port.choose(slug).catch(() => false)
       await observe()
-      // A list that didn't change keeps its rows, so they work again either way.
-      for (const b of rows) b.disabled = false
-      for (const r of railItems.values()) r.removeAttribute('aria-disabled')
-      if (moves !== at) return
+      if (mine !== opening) return
+      for (const b of rows) b.removeAttribute('data-opening')
+      // A press inside the Voyage that was on show doesn't keep it there.
+      if (away !== at) return
       if (ok) {
         // A list count authorizes no answer. Recheck the destination's current
         // journal before opening the Sitting. It may have changed in transit.
@@ -2918,6 +2921,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const field = kept ? editing() : undefined
       if (next.view !== place.view || next.step !== place.step || next.view === 'mission') scroll = 0
       moves++
+      if (next.view === 'mission') away++
       place = next
       unfolded = false
       render(lastView)

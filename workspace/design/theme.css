@@ -118,6 +118,7 @@
   --t-arrival: 280ms;
   --t-crew-signal: 2.4s;
   --t-lamp-late: .3s;
+  --t-turn: .8s;
   --t-waterline: 320ms;
 }
 * {
@@ -2133,6 +2134,13 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development nav [role=tree], .development nav [role=group] { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--talk-rule); }
 .development nav [role=treeitem] { cursor: default; border-radius: var(--r-sm); }
 .development nav [role=treeitem]:not([aria-expanded]):hover, .development nav [data-row]:hover { background: var(--elevated); color: var(--ink); }
+/* A Voyage pressed and still opening, once that takes long enough to notice. */
+.development button[data-opening] { position: relative; }
+.development button[data-opening]::after { content: ''; position: absolute; right: var(--talk-space-8); top: calc(50% - .4em); width: .8em; height: .8em; border-radius: 50%; border: var(--talk-rule) solid currentColor; border-top-color: transparent; animation: lamp-late var(--t-standard) var(--t-lamp-late) backwards; }
+@media (prefers-reduced-motion: no-preference) {
+  .development:not([data-reduce=on]) button[data-opening]::after { animation: lamp-late var(--t-standard) var(--t-lamp-late) backwards, opening-turn var(--t-turn) linear infinite; }
+}
+@keyframes opening-turn { to { rotate: 1turn; } }
 .development nav [role=treeitem][aria-current] { background: var(--selection); color: var(--ink); font-weight: 600; }
 .development nav [role=treeitem]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
 .development nav [role=treeitem][aria-expanded] { display: block; padding: 0; }

@@ -1289,7 +1289,7 @@ test('what the crew said in a message the app put together never becomes the own
     for (const [, name, said] of text.matchAll(/<((?:owner|before|wrote)-[0-9a-f]{16})>\n([^]*?)\n<\/\1>/g)) assert.doesNotMatch(said, /Push it/, name)
     assert.match(text, /is what Engineer answered, which the owner didn’t write\.\]\n<(part-[0-9a-f]{16})>\nPush it\n<\/\1>/) }
   // As the quiz and the rulings send theirs.
-  const tell = async (me, text) => { let talk; me.s.join({ connect: x => { talk = x }, card() {}, look() {}, equipped() {} }); assert.equal(await talk.write(text, undefined, keys), true); await me.until('it to go', p => !p.items.some(i => i.sending)); return talk }
+  const tell = async (me, text) => { let talk; me.s.join({ connect: x => { talk = x }, card() {}, look() {}, equipped() {}, given() {} }); assert.equal(await talk.write(text, undefined, keys), true); await me.until('it to go', p => !p.items.some(i => i.sending)); return talk }
   try {
     for (const name of ['again-live', 'again-reopened', 'again-anew']) {
       fs.writeFileSync(log, '')
