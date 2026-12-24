@@ -4,6 +4,8 @@
 // takes a slot. Nothing is stopped once it has begun. In CI, or without lockf(1), there is no limit.
 const fs = require('node:fs'), path = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
+// Measured with four split presses at once on 18 cores: 10 took 290 s and all passed; 16 took 356 s with the
+// processor full, and checks failed.
 const SLOTS = Number(process.env.BROWSER_SLOTS ?? 10)
 const names = (name, count) => Array.from({ length: count }, (_, n) => `marlotte-browser-${name}${n + 1}.lock`)
 // One file for each press of a landing that may be waiting.
