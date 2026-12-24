@@ -6,7 +6,7 @@ import { released } from './released'
 import { sends } from '../application/preferences'
 import { quietHints } from './hints'
 import { longQuotes } from './long-quotes'
-import { MOMENT, renew, settled } from './settles'
+import { MOMENT, renew, settled, wrote } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { onlyVoyageWords } from '../components/crew-conversation'
@@ -687,6 +687,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (asked !== mine) return
     for (const x of askBox.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button, textarea')) x.disabled = false
     ready()
+    // What it says may be something else now, so no second press goes before he has seen it.
+    looked()
     if (document.activeElement === askBox && on?.isConnected) on.focus({ preventScroll: true })
   }
 
@@ -888,6 +890,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   el.addEventListener('input', ev => {
     if (ev.target === field) edited(field.value.length)
     ev.stopPropagation()
+    wrote()
     if (ev.target === reply()) return note()
     if (ev.target !== field) return
     controls()

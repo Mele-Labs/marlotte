@@ -6,13 +6,11 @@ const ANSWERS = 'button:is([data-quiz-press]:not([data-again]), [data-sitting-ac
 export const MOMENT = 600
 const NEAR = 8
 // Each by its own markup. One that he turned on by choosing or writing is the same one.
-const named = (b: Element) => b.outerHTML.replace(' disabled=""', '').replace(SOON, '')
-// What lets work go on is large and first to hand, and what puts work in the project or keeps it out changes it. So for that
-// moment they look as unready as they are, from the first time they are drawn, and not again when drawn anew where they stood.
-const YES = ':is([data-sitting-action=accept], [data-own-act=allow], [data-approve-yes], [data-quiz-press=start], [data-quiz-press=bring]:not([data-again]), [data-quiz-press=leave])'
-const SOON = ' aria-disabled="true" data-settling=""'
+const named = (b: Element) => b.outerHTML.replace(/ (?:disabled|data-settling)=""| aria-disabled="[a-z]*"/g, '')
+// For as long as one takes no press it looks unready, from the first time it is drawn, and not again when drawn anew where it
+// stood. One that is unready for its own reasons is left as it is.
 function shows(b: Element, soon: boolean) {
-  if (!b.matches(YES) || soon === b.hasAttribute('data-settling') || (soon && b.ariaDisabled)) return
+  if (soon === b.hasAttribute('data-settling') || (soon && b.ariaDisabled === 'true')) return
   if (soon) { b.setAttribute('aria-disabled', 'true'); b.setAttribute('data-settling', '') }
   else for (const name of ['aria-disabled', 'data-settling']) b.removeAttribute(name)
 }
@@ -22,15 +20,18 @@ const seen = (b: Element) => b.checkVisibility({ visibilityProperty: true })
 // Each by its own markup, as the page is drawn again around it: where it is, since when, and when it was drawn.
 type Spot = { x: number; y: number; at: number; drawn: number }
 let spots = new Map<string, Spot[]>(), changed = true, scrolled = false, reached = -Infinity, until = 0, soon = false, frame = 0
-function look(pressing = false) {
+// What he is writing in, from before a key's change to after everything it did.
+let form: Element | null = null
+function look(pressing = false, wrote: Element | null = null) {
   const now = performance.now(), next = new Map<string, Spot[]>()
   soon = false
   for (const b of document.querySelectorAll<HTMLElement>(ANSWERS)) {
     if (!seen(b)) { shows(b, false); continue }
     const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, key = named(b), was = spots.get(key) ?? []
     const same = was.find(s => Math.hypot(s.x - x, s.y - y) <= NEAR), had = same ?? was[0]
-    // Moved with nothing drawn since, it was their own scrolling, or it slid there some time ago.
-    const theirs = !changed && (scrolled || pressing)
+    // Moved with nothing drawn since, it was their own scrolling, or it slid there some time ago. Moved by what they write in
+    // the same form, it is theirs too.
+    const theirs = wrote?.contains(b) || !changed && (scrolled || pressing)
     const spot = same ?? { x, y, at: had && theirs ? had.at : now, drawn: had?.drawn ?? now }
     if (!same && spot.at === now) until = now + MOMENT
     next.set(key, [...next.get(key) ?? [], spot])
@@ -50,6 +51,15 @@ const follow = () => { frame = 0; look(); if (soon || performance.now() < until)
 const watch = () => { frame ||= requestAnimationFrame(follow) }
 const moved = () => { changed = true; until = performance.now() + MOMENT; watch() }
 
+// Around one change of his to a form: where things stood before it, so that what anything else moved is told apart, and after.
+const writes = (event: Event) => {
+  const at = event.target as Element
+  if (event.type === 'click' && !at.matches?.('input')) return
+  form = at.closest?.('[data-quiz], [data-approve]') ?? at.closest?.('form') ?? null
+  if (form) look()
+}
+export const wrote = () => { if (form) look(false, form); form = null; moved() }
+
 // Whether this button takes a press now. The keyboard is on a button wherever it moves, so for a key only when it was
 // drawn counts.
 export function settled(b: Element, key = false): boolean {
@@ -63,15 +73,17 @@ export function settled(b: Element, key = false): boolean {
 export function renew(region: Element) {
   for (const b of region.querySelectorAll(ANSWERS)) spots.delete(named(b))
   moved()
+  look()
 }
 
 export function guardAnswers() {
   // Before it is painted.
-  const drawn = () => { const now = performance.now(); for (const b of document.querySelectorAll(YES)) if (!spots.get(named(b))?.some(s => now - s.at >= MOMENT) && seen(b)) shows(b, true) }
+  const drawn = () => { const now = performance.now(); for (const b of document.querySelectorAll(ANSWERS)) if (!spots.get(named(b))?.some(s => now - s.at >= MOMENT) && seen(b)) shows(b, true) }
   new MutationObserver(() => { drawn(); moved() }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
   for (const type of ['resize', 'load']) window.addEventListener(type, moved, true)
   // On its way up: a listener before the page editor's own would let it see the browser's typing as someone else's edit.
-  window.addEventListener('input', moved)
+  window.addEventListener('input', wrote)
+  for (const type of ['beforeinput', 'click']) window.addEventListener(type, writes, true)
   // A scroll bar is held for as long as it is dragged.
   window.addEventListener('pointerdown', event => { const at = event.target as HTMLElement; dragging = at.scrollHeight > at.clientHeight && event.offsetX >= at.clientWidth }, true)
   window.addEventListener('pointerup', () => { dragging = false }, true)

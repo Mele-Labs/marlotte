@@ -54,19 +54,24 @@ async function pressAll(where, go, but = 'x-none') {
   for (const [i, name] of names.entries()) {
     const nth = names.slice(0, i).filter(x => x === name).length
     await go(); await wait(800)
+    // Home and a Voyage may be drawn again before the press. The new button is then the one to press, and what was new is said.
     const there = await me.evaluate(`(() => {
+      const lines = () => document.querySelector('main').innerText.split('\\n')
       for (const b of document.querySelectorAll('[data-press-here]')) b.removeAttribute('data-press-here')
-      const b = ${listed}.filter(b => ${NAME}(b) === ${JSON.stringify(name)})[${nth}]; if (!b) return false
-      b.setAttribute('data-press-here', ''); b.scrollIntoView({ block: 'center' })
       window.looks = () => [document.body.innerText, [...document.querySelectorAll('textarea,input')].map(x => x.value).join(), document.querySelectorAll('dialog[open],[popover]:popover-open,[role=menu]').length, document.querySelectorAll('main [aria-expanded=true],main details[open]').length, document.activeElement?.id, document.activeElement?.tagName, window.copied].join('|')
-      window.pressed = false; window.was = looks(); window.watch?.disconnect()
-      window.watch = new MutationObserver(() => { window.pressed = true }); watch.observe(b, { attributes: true, attributeFilter: ['disabled', 'aria-expanded', 'aria-pressed'] })
-      return true })()`)
+      window.pressed = false; window.redrawn = []; window.watch?.disconnect(); window.again?.disconnect()
+      window.watch = new MutationObserver(() => { window.pressed = true })
+      const mark = () => { const b = ${listed}.filter(b => ${NAME}(b) === ${JSON.stringify(name)})[${nth}]; if (!b) return false
+        b.setAttribute('data-press-here', ''); b.scrollIntoView({ block: 'center' }); window.had = lines(); watch.disconnect(); watch.observe(b, { attributes: true, attributeFilter: ['disabled', 'aria-expanded', 'aria-pressed'] }); return true }
+      window.again = new MutationObserver(() => { if (document.querySelector('[data-press-here]')) return; const had = window.had; if (mark()) redrawn.push(lines().filter(x => !had.includes(x)).join(' / ')) })
+      again.observe(document, { subtree: true, childList: true }); window.addEventListener('pointerdown', () => again.disconnect(), { capture: true, once: true })
+      return mark() })()`)
     if (!there) { dead.push(name + ' (not there a second time)'); continue }
     await me.still('[data-press-here]')
     const over = await me.evaluate(`(() => { const b = document.querySelector('[data-press-here]'), r = b?.getBoundingClientRect(), top = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); window.was = looks(); return !top || b.contains(top) ? '' : top.outerHTML.slice(0, 120) })()`)
     if (over) dead.push(name + ' (under ' + over + ')')
     await me.click('[data-press-here]')
+    const redrawn = await me.evaluate('window.redrawn'); if (redrawn.length) console.log(`# ${where}: drawn again before ${name} was pressed, with: ${redrawn.join(' | ').slice(0, 400)}`)
     let did
     for (let n = 0; n < 30 && !did; n++) { await wait(50); did = await me.evaluate(`window.pressed || window.looks() !== window.was`) }
     if (!did) { dead.push(name); await me.shot('dead-' + i) }

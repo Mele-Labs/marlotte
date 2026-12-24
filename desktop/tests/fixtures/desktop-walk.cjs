@@ -92,5 +92,7 @@ module.exports = ({ electron, fleetd, base, shots, env, home }) => {
     await until(`document.querySelector('[data-place=home]')`, 'the app to be drawn')
     return me
   }
+  // Ended from outside, it leaves nothing running either.
+  for (const end of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(end, () => { for (const p of [app, engine]) p?.kill('SIGKILL'); process.exit(1) })
   return { wait, start, open, stop: async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } } }
 }

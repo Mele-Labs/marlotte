@@ -253,6 +253,8 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
         await page.keyboard.press('Space')
         await page.waitForTimeout(80)
         check(`${name}: stays on the question, focus on why`, await card(page) === 've_7' && await told(page) === why[reply], [await card(page), await told(page)])
+        // The line that says why moved it, so it takes a press again a moment later.
+        await page.waitForTimeout(700)
         check(`${name}: the answer is kept and can be pressed again`, await kept() && await page.locator(record).innerHTML() === label &&
           !await page.locator(record).getAttribute('aria-disabled') && await page.locator(text).isEditable())
         await push(page); await page.waitForTimeout(80)

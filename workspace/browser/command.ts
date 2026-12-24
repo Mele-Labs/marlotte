@@ -70,7 +70,9 @@ export function paintRun(block: HTMLElement, run: OwnRun, { open }: { open: bool
   host.dataset.state = state
   if (!run.running && at === halt) rest()
   halt.hidden = !run.running
-  button.setAttribute('aria-disabled', String(!!run.running))
+  // Its first moment (settles.ts) is over once it runs, and is left alone until then.
+  if (run.running) { button.setAttribute('aria-disabled', 'true'); button.removeAttribute('data-settling') }
+  else if (!button.hasAttribute('data-settling')) button.removeAttribute('aria-disabled')
   button.setAttribute('aria-label', 'Run again')
   button.title = run.running ? 'Running' : 'Run again (⌘↵)'
   out.hidden = !run.output

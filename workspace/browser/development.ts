@@ -3350,7 +3350,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // A press may disable its button until the page is drawn again.
     const pressed = new Set<Element>()
     pane.addEventListener('click', e => { const b = (e.target as Element).closest('button'); if (b) pressed.add(b) }, true)
-    const spent = () => [...pressed].some(b => b.isConnected && b.matches(':disabled, [aria-disabled=true]'))
+    const spent = () => [...pressed].some(b => b.isConnected && b.matches(':disabled, [aria-disabled=true]:not([data-settling])'))
     const paintLights = (view: JournalView | null) => {
       if (spent() || !overview.relight(drawnFor(view))) render(view)
     }
