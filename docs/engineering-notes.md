@@ -184,6 +184,16 @@ Read in the source on 23 Dec 2026. The app says the owner did something only whe
 2. **A send-back recorded under the owner's name with no press still takes Accept away.** It no longer says who did it.
 3. **Pages and reports go by the owner's name.** "Also written by you", "You saved another version" and "Resolved by you" are shown for any program that saves or resolves as `person:owner`. No press is kept for either.
 
+### What a row can't tell about accepted work that went in
+
+| Field | Record |
+|---|---|
+| Applies to | `inside`, `takenOut` and `standing` in `desktop/landing.cjs` |
+| Observed | Run by the delivery review in throwaway projects. Reverting the one commit inside a "Work reported" merge, or the owner's own merge that carried ours, reads "in the project, its files have changed since", as Git records those reverts under another name. When Git has cleaned up a commit that the owner squashed away, the question about it is gone after a restart and the row says nothing |
+| Interpretation | Known and rare. Nothing is lost or merged twice. A row claims "taken out" only when a commit says so and the files were never back since. Past 2,000 commits or 100 comparisons it claims nothing |
+| Revision and environment | `8cf0971b` and `94c132bd`, macOS 27.0, Git 2.54.0 |
+| Recheck when | Either is met in use |
+
 ### Git settings that name a program, open until hosted crew can start
 
 | Field | Record |

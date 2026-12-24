@@ -275,6 +275,8 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       await page.keyboard.press('Space')
       await page.waitForTimeout(80)
       check(`${reply} ${action}: focus on why`, await told(page) === why[reply], await told(page))
+      // The line that says why moved them, so they take a press again a moment later.
+      await page.waitForTimeout(700)
       check(`${reply} ${action}: the words are kept and both buttons work`, (action === 'accept' || await page.locator('[data-accept] textarea').inputValue() === said) &&
         await button.innerHTML() === label && await page.locator('[data-accept] button[data-sitting]:enabled:not([aria-disabled=true])').count() === 2)
       await push(page); await page.waitForTimeout(80)

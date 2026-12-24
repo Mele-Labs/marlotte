@@ -74,7 +74,15 @@ function world({ steps = [ONE], project } = {}) {
   w.told = name => w.crew[name].thread.filter(i => i.kind === 'you').map(i => i.text.split('\n')[0])
   // The project is looked at beside all this.
   w.until = async t => { for (let i = 0; i < 1500 && !t(); i++) { w.h.look(); await new Promise(go => setTimeout(go, 20)) } assert.ok(t(), 'it never came') }
-  w.rest = async (ms = 400) => { const end = Date.now() + ms; while (Date.now() < end) { w.h.look(); await new Promise(go => setTimeout(go, 25)) } }
+  w.rest = async (ms = 400) => { const end = Date.now() + ms; while (Date.now() < end) { w.h.look(); await new Promise(go => setTimeout(go, 25)) } w.sound() }
+  // Whatever says it waits for an answer of the owner's: what it names is asked of them, at the same moment.
+  w.sound = () => {
+    const asked = w.h.asking().map(a => `“${a.title}”`)
+    for (const slug of Object.keys(w.all).filter(s => !w.gone.has(s) && w.planOf(s))) for (const s of w.planOf(slug).body.steps) {
+      const h = w.hand(s.id, slug)?.hand
+      if (h?.state === 'under' && ['asked', 'dropped', 'half'].includes(h.why)) for (const of of h.of) assert.ok(asked.includes(of), `“${s.title}” waits for an answer about ${of}, which isn’t asked`)
+    }
+  }
   w.plan(steps); w.start()
   return w
 }
