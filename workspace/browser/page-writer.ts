@@ -1,4 +1,5 @@
 import { groups, openMenu, type MenuItem } from './menu'
+import { changedIn, sameBlocks, type Discuss, type Passage } from './passage'
 import {
   changeBlock,
   cutRich,
@@ -96,18 +97,12 @@ export type Step = { doc: PageDocument; before: Place; after: Place }
 // A Page or a Voyage a link can go to, and what the writer asks of links.
 export type Linked = { href: string; name: string; what: string }
 export type Links = { list(): Promise<Linked[]>; open(href: string): void }
-// The part of `from` that is not in `to`: where it starts, and where it ends in `from`.
-export function changedIn(from: string, to: string): [number, number] {
-  let head = 0, tail = 0
-  const most = Math.min(from.length, to.length)
-  while (head < most && from[head] === to[head]) head++
-  while (tail < most - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++
-  return [head, from.length - tail]
+const press = (label: string, act: (e: MouseEvent) => void) => {
+  const b = element('button', label)
+  b.type = 'button'
+  b.onclick = act
+  return b
 }
-// What he picked to ask about: whole blocks as they are saved, or only some `words`. `keys` are the blocks it is in.
-export type Passage = { text: string; keys: string[]; words?: true; at?: [number, number] }
-// Takes a passage to First mate, while they can be asked.
-export type Discuss = { can(): boolean; start(passage: Passage): void }
 // `more` is what the app offers on any part of the window.
 export type Asks = { discuss?: Discuss; comment?: Discuss; more?(line: HTMLElement): MenuItem[] }
 export type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
@@ -1188,14 +1183,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     slashMenu({ key: to, from: 0, mark: 0, added })
   }
 
-  // The same blocks when an item of a menu is pressed as when it opened, wherever they are by then, or nothing.
-  function same(range: [number, number]) {
-    const keys = now().blocks.slice(range[0], range[1] + 1).map((b) => b.key)
-    return (act: (range: [number, number]) => void) => () => {
-      const i = index(now(), keys[0])
-      if (i >= 0 && keys.every((k, n) => now().blocks[i + n]?.key === k)) act([i, i + keys.length - 1])
-    }
-  }
+  const same = (range: [number, number]) => sameBlocks(now, range)
   const turnsOf = (range: [number, number]): MenuItem[] => { const its = same(range); return TURNS.map(({ kind, name, icon }) => ({ edits: true, name, svg: icon, on: now().blocks.slice(range[0], range[1] + 1).every((b) => b.kind === kind), run: its((range) => { turn(range, kind); focus(0, true) }) })) }
   // The app's menu, with the text ready again before an item does its work.
   let choosing = false
@@ -1306,12 +1294,6 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     slashed(e)
   }
 
-  const press = (label: string, act: (e: MouseEvent) => void) => {
-    const b = element('button', label)
-    b.type = 'button'
-    b.onclick = act
-    return b
-  }
   // A small bar over what is selected. For a link it holds the address instead.
   const bar = element('div')
   bar.dataset.formatBar = ''

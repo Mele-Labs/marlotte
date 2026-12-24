@@ -21,8 +21,8 @@ import {
 } from '../application/page-editor'
 import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
-import { follow, type Chosen } from './passage'
-import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Passage, type Place, type Step } from './page-writer'
+import { follow, type Chosen, type Passage } from './passage'
+import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Place, type Step } from './page-writer'
 import type { OwnOpen } from '../components/own-session'
 import type { MenuItem } from './menu'
 import { archivedHTML, awayHTML, backHTML, conflictHTML, wroteIt, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
@@ -875,10 +875,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       }, { list: linked, open: (href) => void followLink(w, href) }, () => {
         w.told = 'Nothing was pasted. This Page would be too long to save. Paste less, or split it into two Pages.'
         refreshStatus()
-      }, mate && { discuss: { can: mate.can, start: (passage) => mate.discuss(discussed(w, passage)) }, more: mate.more, comment: mate.comment && { can: () => !!mate.comments?.(), start(passage) {
-        const line = body.querySelector<HTMLElement>(`[data-page-block="${CSS.escape(passage.keys[0])}"]`)
-        if (line) mate.comment!(line, passage, selected(w, passage).save!)
-      } } })
+      }, mate && { discuss: { can: mate.can, start: (passage) => mate.discuss(discussed(w, passage)) }, more: mate.more, comment: mate.comment && { can: () => !!mate.comments?.(), start: (passage) => commented(w, body, passage) } })
       steps = own
       // After the text, where a notice stands at the foot of the view.
       const foot = element('div')
@@ -1464,6 +1461,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         return { about: about && { ...about, ...(p ? { passage: p } : {}) }, behind }
       },
     }
+  }
+  function commented(w: Writing, body: HTMLElement, passage: Passage) {
+    const line = body.querySelector<HTMLElement>(`[data-page-block="${CSS.escape(passage.keys[0])}"]`)
+    if (line) mate!.comment!(line, passage, selected(w, passage).save!)
   }
   function discussed(w: Writing, passage: Passage) {
     const about = selected(w, passage)

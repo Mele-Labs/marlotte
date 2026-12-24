@@ -11,6 +11,10 @@ export function outline(at: Aim, root: HTMLElement) {
   const x = Math.min(...all.map(r => r.left)), y = Math.min(...all.map(r => r.top))
   return new DOMRect(x, y, Math.max(...all.map(r => r.right)) - x, Math.max(...all.map(r => r.bottom)) - y)
 }
+function called(box: HTMLElement, field: HTMLTextAreaElement, { name, comment }: Aim) {
+  for (const el of [box, field]) el.setAttribute('aria-label', (comment ? 'Comment on ' : 'Note on ') + name)
+  field.placeholder = comment ? 'Write a comment' : 'Write a note'
+}
 type Kept = Sent & { picture?: boolean }
 
 // Where its outline goes. Words with no box of their own can stand in a row far wider than they are.
@@ -160,10 +164,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
       await Promise.race([port.picture(mine).catch(() => {}), pause(600)])
       if (over || at !== mine) return
       box.hidden = false
-      const what = (mine.comment ? 'Comment on ' : 'Note on ') + mine.name
-      box.setAttribute('aria-label', what)
-      field.setAttribute('aria-label', what)
-      field.placeholder = mine.comment ? 'Write a comment' : 'Write a note'
+      called(box, field, mine)
       hint.textContent = 'Return sends. Shift-Return is a new line.'
       delete hint.dataset.failed
       draw()

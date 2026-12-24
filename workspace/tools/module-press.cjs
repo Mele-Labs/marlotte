@@ -520,16 +520,6 @@ async function menus(browser,width,theme){
         await find(words); assert.deepEqual(await names(),[...first,'Add a note','Below Deck','Report an issue'],words); await shoot('search-page'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
       }
     })
-    await part('The handle of a block has Below Deck, and it opens on that block',async()=>{
-      await find('Harbor pilots'); await item('Open').click(); await settle()
-      const line=page.locator('.pages [data-page-block]:visible').first(), grip=page.locator('.pages [data-block-grip]:visible').first(), names=()=>box().locator('[role=menuitem] > span:not([data-face])').allInnerTexts()
-      await line.hover(); await grip.click(); await box().waitFor()
-      assert.deepEqual((await names()).slice(-3),['Delete','Below Deck','Report an issue']); assert.deepEqual((await names()).slice(0,2),['Discuss with First mate','Comment'])
-      await shoot('handle-menu')
-      await item(/^Below Deck/).click()
-      const side=page.locator('[data-deck]'); await side.getByText('Each one carries a lantern.').first().waitFor()
-      assert.equal(await held(),'deck'); await shoot('handle-deck')
-    })
     await part('A note and a report stay over Search',async()=>{
       await find('Chart the harbor'); await item(/^Report an issue/).click(); await page.locator('dialog[data-panel]').waitFor()
       assert.equal(await searching(),1)

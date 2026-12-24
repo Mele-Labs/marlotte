@@ -1,5 +1,17 @@
 import type { PageDocument } from '../application/page-editor'
-import { changedIn } from './page-writer'
+
+// The part of `from` that is not in `to`: where it starts, and where it ends in `from`.
+export function changedIn(from: string, to: string): [number, number] {
+  let head = 0, tail = 0
+  const most = Math.min(from.length, to.length)
+  while (head < most && from[head] === to[head]) head++
+  while (tail < most - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++
+  return [head, from.length - tail]
+}
+// What he picked to ask about: whole blocks as they are saved, or only some `words`. `keys` are the blocks it is in.
+export type Passage = { text: string; keys: string[]; words?: true; at?: [number, number] }
+// Takes a passage to First mate, while they can be asked.
+export type Discuss = { can(): boolean; start(passage: Passage): void }
 
 // What he picked in a Page to ask about: the blocks it is in, in order, and for only some `words` where they
 // start in the first of them and end in the last.
@@ -64,4 +76,13 @@ function nearest(now: string, text: string, from: number, to: number, least: num
   for (let i = now.indexOf(picked, least); picked && i >= 0 && i + picked.length <= most; i = now.indexOf(picked, i + 1))
     if (edge(now, i, i + picked.length) === edge(text, from, to) && (best < 0 || Math.abs(i - from) < Math.abs(best - from))) best = i
   return best
+}
+
+// The same blocks when an item of a menu is pressed as when it opened, wherever they are by then, or nothing.
+export function sameBlocks(now: () => PageDocument, [from, to]: [number, number]) {
+  const keys = now().blocks.slice(from, to + 1).map((b) => b.key)
+  return (act: (range: [number, number]) => void) => () => {
+    const { blocks } = now(), i = blocks.findIndex((b) => b.key === keys[0])
+    if (i >= 0 && keys.every((k, n) => blocks[i + n]?.key === k)) act([i, i + keys.length - 1])
+  }
 }

@@ -7,6 +7,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { open, showing, v, pw, EXE } = require('./mission-press.cjs')
 const { reports, history } = require('../../desktop/reports.cjs')
 const { reportStore } = require('../../desktop/report-store.cjs')
+const { deck } = require('../../desktop/deck.cjs'), below = require('../../desktop/tests/fixtures/deck.cjs')
 const { reportsEngine } = require('../../desktop/tests/fakes/reports-engine.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: pagesHost } = require('../../desktop/pages-main.cjs')
@@ -24,10 +25,11 @@ async function comments(browser, width, theme) {
   const store = reportStore({ native: crew.native, ship: 'demo', hostDir: root, check() {}, submit: write => write(), stopped: () => false, standing: x => h.standing(x) })
   const host = reports({ store, build: { version: '1', channel: 'test', commit: 'abc' }, parts, log: history(), engineHome: root, capture: () => page.screenshot({ type: 'jpeg' }) })
   h = pagesHost({ native: engine.native, ship: 'demo', hostDir: drafts, submit: write => write(), check() {}, stopped: () => false, join: joinDraft, placed: (draft, page) => store.placed(draft, page) })
+  const under = deck({ engine: below.engine, ...below.session(root, 'engineer'), log: history(), app: { build: 'abc', profile: 'test', pid: 7, runtime: '45', engineHome: null, folder: '/example' } })
   const calls = { list: h.list, latest: h.latest, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
   const { page, context } = await open(browser, { width, height: 844, theme, own: true, statusOnly: true, crew: { state: 'ready', roles: [{ name: 'first-mate', title: 'First mate', status: 'idle', own: true, running: true, thread: [] }] },
     journal: showing([v('build', 'Deliver messages', 'ship')], 'build', { steps: [], decisions: [], sitting: undefined }),
-    pages: (name, ...args) => calls[name]({}, ...args.map(x => x ?? undefined)), feedback: (name, ...args) => host[name]({}, ...args) })
+    pages: (name, ...args) => calls[name]({}, ...args.map(x => x ?? undefined)), feedback: (name, ...args) => name.startsWith('deck-') ? under[name.slice(5)]({}, ...args.map(x => x ?? undefined)) : host[name]({}, ...args) })
   const log = name => console.log('PASS', width, name), keys = page.keyboard, shoot = name => shots && page.screenshot({ path: path.join(shots, `${width}-${theme}-${name}.png`) })
   const block = page.locator('section.pages [data-words]'), bar = page.locator('[data-format-bar]'), field = page.locator('[data-note-mode] textarea'), pop = page.locator('[data-note-pop]'), marks = page.locator('[data-note-marks] button:visible'), panel = page.locator('dialog[data-panel]')
   const until = async ok => { for (let i = 0; i < 100 && !await ok(); i++) await page.waitForTimeout(30); assert.ok(await ok()) }
@@ -63,7 +65,9 @@ async function comments(browser, width, theme) {
     await page.locator('[data-block-grip]').click(); await page.getByRole('menuitem', { name: 'Comment' }).waitFor()
     const names = await page.locator('dialog[data-module-menu] [role=menuitem] > span').allInnerTexts()
     assert.deepEqual(names, ['Discuss with First mate', 'Comment', ...(width < 700 ? ['Add below'] : []), 'Turn into', 'Duplicate', 'Move up', 'Move down', 'Delete', 'Below Deck', 'Report an issue'])
-    await shoot('4-menu'); await page.getByRole('menuitem', { name: 'Comment' }).click(); await say('Today, please.')
+    await shoot('4-menu'); await page.getByRole('menuitem', { name: /^Below Deck/ }).click()
+    await page.locator('[data-deck]').getByText('Ask the pilots.').first().waitFor(); await shoot('4-below-deck'); await keys.press('Escape'); await page.locator('[data-deck]').waitFor({ state: 'hidden' })
+    await block.nth(6).click(); await keys.press('Escape'); await page.locator('[data-block-grip]').click(); await page.getByRole('menuitem', { name: 'Comment' }).click(); await say('Today, please.')
     assert.deepEqual(refs(2, 'paragraph'), ids(6, 7)); assert.ok(refs(2, 'paragraph')[0] && Number(refs(2, 'revision')[0]) > 1)
     log('Words go by a key, and a new block from its handle once it is saved')
 
