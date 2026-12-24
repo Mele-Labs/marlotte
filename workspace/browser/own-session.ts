@@ -1,7 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './menu'
 import { sends } from '../application/preferences'
-import { byHand } from './settles'
+import { MOMENT, renew, settled } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWork } from '../components/at-work'
@@ -36,12 +36,21 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
   // `given` is what was open here when `about` was given, if anything was.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, drew = 0, images: OwnPicture[] = [], pieces: OwnPiece[] = [], pinned = true, reading: Promise<void> | undefined, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, most = 0, images: OwnPicture[] = [], pieces: OwnPiece[] = [], pinned = true, reading: Promise<void> | undefined, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
-  const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
-    steady, near, toPlan, onward: () => { held = undefined; pinned = true; last = 0; follow() }, unsaid: slug => unsaid(slug) })
+  const cards = ownCards(host, { read: () => refresh(), write: text => {
+    field.focus()
+    if (text === undefined) return
+    const at = field.value.length
+    field.setSelectionRange(at, at)
+    if (!text) return
+    edited(at)
+    field.setRangeText((at && !/\s$/.test(field.value) ? ' ' : '') + text, at, at, 'end')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
+    steady, near, toPlan, onward: () => { onto(); follow() }, unsaid: slug => unsaid(slug) })
   // The plan waiting for a word goes back to the end when First mate has answered what was said since, so Approve is
   // under the answer. It is moved only then, and never while it writes.
   let planned: { id: string; after?: string } | undefined
@@ -55,26 +64,32 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   below.hidden = true
   scroller.after(below)
   const edge = () => { const top = scroller.getBoundingClientRect().top; return { top: top + head.offsetHeight + 16, foot: top + scroller.clientHeight - 16 } }
-  const move = (by: number) => { scroller.scrollTop += by; last = scroller.scrollTop }
+  // Where the page is, and the furthest it can go.
+  const noted = () => { last = scroller.scrollTop; most = scroller.scrollHeight - scroller.clientHeight }
+  const move = (by: number) => { scroller.scrollTop += by; noted() }
+  // On to the newest line, wherever they are now.
+  const onto = () => { held = undefined; pinned = true; noted() }
   const paintBelow = () => {
     const row = unseen && rows.get(unseen)
     if (!row || row.getBoundingClientRect().top < edge().foot - 24) unseen = undefined
     below.hidden = !unseen
     if (unseen) put(below, belowHTML(cards.waits(unseen)))
   }
-  // A card that gets shorter as it is drawn moves the page too, and that is no word of theirs. Assistive technology
-  // scrolls with no wheel or key, so a move with nothing drawn just before it is theirs as well.
-  scroller.addEventListener('scroll', () => {
+  // Whether they moved the page since it was last looked at, and so let go of what it follows. It is also moved with no
+  // word of theirs: what got shorter leaves it at its end. How they moved it doesn't matter, as assistive technology and
+  // the scroll bar use no wheel or key. Looked at before anything is drawn, as the event for it can come later.
+  function moved() {
     if (!shown()) return
-    if (Math.abs(scroller.scrollTop - last) > 1) {
-      last = scroller.scrollTop
-      if (byHand() || performance.now() - drew > 300) {
-        held = undefined
-        pinned = last + scroller.clientHeight >= scroller.scrollHeight - 24
-      }
-    }
-    paintBelow()
-  }, { passive: true })
+    const at = scroller.scrollTop, end = scroller.scrollHeight - scroller.clientHeight, up = at < last
+    if (Math.abs(at - last) <= 1) return
+    const shorter = up && end < most && at >= end - 1
+    noted()
+    if (shorter) return
+    held = undefined
+    // The first of a scroll up is only a little way, and a reply being written would pull them back from it.
+    pinned = at >= end - (up ? 1 : 24)
+  }
+  scroller.addEventListener('scroll', () => { moved(); paintBelow() }, { passive: true })
   // The part of a line that asks, at the top of the view. A press on it needs the keyboard there too.
   const asks = (id: string) => rows.get(id)?.querySelector<HTMLElement>(cards.waits(id) === 'plan' ? '[data-own-plan]' : '[data-own-quiz]') ?? rows.get(id)
   function bring(id: string) {
@@ -89,7 +104,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     // The answers settled follow the conversation, as what comes next is under them.
     if (!shown() || (pinned && at.matches('[data-quiz]:not([data-question])'))) return
     const r = at.getBoundingClientRect(), { top, foot } = edge()
-    if (r.top < top || r.bottom > foot) move(r.top < top || r.height > foot - top ? r.top - top : r.bottom - foot)
+    // Words of theirs on a question that is gone stay in view with the next one, if need be nearer the edges.
+    const kept = at.closest('[data-own-quiz]')?.querySelector('[data-kept-words]')?.getBoundingClientRect(), high = top - 12, low = foot + 12
+    if (kept && r.bottom - kept.top <= low - high) move(kept.top - Math.max(high, Math.min(kept.top, low - r.bottom + kept.top)))
+    else if (r.top < top || r.bottom > foot) move(r.top < top || r.height > foot - top ? r.top - top : r.bottom - foot)
     held = at.closest<HTMLElement>('[data-own-item]')?.dataset.id
     pinned = false
     paintBelow()
@@ -105,9 +123,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   }
   // Drawn again, what they are looking at stays where it is.
   function steady(draw: () => void) {
-    drew = performance.now()
-    // Where a card that got shorter left the page, read now, as its scroll event can come late.
-    if (pinned || !shown()) { draw(); if (!byHand()) last = scroller.scrollTop; return }
+    moved()
+    if (pinned || !shown()) { draw(); noted(); return }
     const { top } = edge(), id = held ?? [...thread.children].find(x => x.getBoundingClientRect().bottom > top)?.getAttribute('data-id')
     const where = () => id ? rows.get(id)?.getBoundingClientRect().top : undefined, was = where()
     draw()
@@ -121,7 +138,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     const on = document.activeElement, writing = thread.contains(on) && !!on!.closest('[data-question], [data-approve-form], section[data-waiting]')
     const now = new Set(page.order.filter(id => cards.waits(id)))
     // Answered: what comes of it is what they want to see next.
-    if ([...waiting].some(id => !now.has(id) && (held === id || rows.get(id)?.contains(on)))) { held = undefined; pinned = true; last = 0 }
+    if ([...waiting].some(id => !now.has(id) && (held === id || rows.get(id)?.contains(on)))) onto()
     waiting = now
     // One they have written past is one they have left.
     const said = page.order.map(id => { const i = items.get(id); return i?.kind === 'you' && !i.answers }).lastIndexOf(true)
@@ -135,25 +152,24 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   below.onclick = () => {
     const id = unseen
     if (id && cards.waits(id)) { bring(id); asks(id)?.querySelector<HTMLElement>(':is([id$=quiz-title], [id$=approve-title])')?.focus({ preventScroll: true }) }
-    else { held = undefined; pinned = true; last = 0; field.focus({ preventScroll: true }); follow() }
+    else { onto(); field.focus({ preventScroll: true }); follow() }
     paintBelow()
   }
   const follow = () => {
+    moved()
     if (!pinned || !shown()) return
     held = undefined
     // Nor while they answer a question here, which would move under them.
-    if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) { if (!byHand()) last = scroller.scrollTop; return }
-    // Scrolled up since, though its event hasn't come yet.
-    if (scroller.scrollTop < Math.min(last, scroller.scrollHeight - scroller.clientHeight) - 1 && byHand()) { pinned = false; return }
+    if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
     scroller.scrollTop = scroller.scrollHeight
-    last = scroller.scrollTop
-    drew = performance.now()
+    noted()
   }
 
   // Shown again, or made smaller: what came meanwhile is brought up, and what they are asked stays in view.
   new ResizeObserver(() => {
-    // More or less room moves the end up to them, and that isn't them scrolling.
-    drew = performance.now()
+    // What the keyboard reaches is brought below the name at the top, never under it.
+    scroller.style.scrollPaddingTop = head.offsetHeight + 16 + 'px'
+    moved()
     arrive([])
     // What they are writing in stays where it is.
     const at = held && cards.waits(held) && !thread.contains(document.activeElement) && asks(held)
@@ -164,7 +180,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // What First mate is doing gets longer by itself: a minute of nothing new is said under it.
   new ResizeObserver(() => follow()).observe(get('[data-own-work]'))
 
-  const put = (host: HTMLElement, html: string) => { if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
+  const put = (host: HTMLElement, words: string) => { const html = how() === 'command' ? words.replaceAll('  ↵"', '  ⌘↵"') : words; if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
   // What a helper does is folded under its line. What waits for the owner never is.
   const above = (i?: OwnItem) => i?.kind === 'tool' && i.parent && i.ask?.state !== 'waiting' ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
   // In the message box, not in the conversation: what is asked of the owner now, and what waits its turn.
@@ -430,8 +446,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       images = images.filter(p => !sent.includes(p))
       pieces = pieces.filter(p => !given.includes(p))
       kept = ''
-      pinned = true
-      last = 0
+      onto()
       if (el.dataset.view === 'box') then?.()
       // The next ones are about whatever is open then.
       say(undefined)
@@ -477,7 +492,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // `key` is the one request it is for: the same call can be asked about again, with something else in it.
   type Asked = { key: string; id: string; request?: string; n: number; replies: Reply[]; sent?: boolean; spare?: boolean }
   const replies = new Map<string, Asked>()
-  let asked: Asked | undefined, askedAt = 0, stepped = false, writing = false
+  let asked: Asked | undefined, stepped = false, writing = false
   function writes(on: boolean) {
     if (writing === on) return
     writing = on
@@ -487,14 +502,13 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     controls()
   }
   const toEnd = (x: HTMLTextAreaElement) => { x.focus({ preventScroll: true }); x.setSelectionRange(x.value.length, x.value.length) }
-  // A press that was meant for what stood there before must not answer what has only just appeared.
-  const SETTLES = 600
-  const fresh = () => performance.now() - askedAt < SETTLES
-  const looked = () => { askedAt = performance.now(); stepped = false }
+  // A press that was meant for what stood there before must not answer what has only just appeared (settles.ts). Presses on
+  // its buttons are held there, and a Return in the box, which is on none of them, here.
+  const fresh = () => [...askBox.querySelectorAll('button')].some(b => !settled(b, true))
+  const looked = () => { renew(askBox); stepped = false }
   // When what was asked went away under his hands: a Return or an Escape meant for it comes here.
-  let goneAt = -SETTLES
-  const left = () => performance.now() - goneAt < SETTLES
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') looked() })
+  let goneAt = -MOMENT
+  const left = () => performance.now() - goneAt < MOMENT
   const askedItem = () => { const i = asked && items.get(asked.id); return ownAsks(i) ? i : undefined }
   const reply = () => askBox.querySelector<HTMLTextAreaElement>('[data-own-words]')
   const chosen = () => [...askBox.querySelectorAll<HTMLElement>('[data-own-choice][aria-checked=true]')].map(b => b.dataset.ownChoice!)
@@ -505,10 +519,12 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   function fit() {
     const main = el.closest('main'), view = el.dataset.view!, long = askBox.querySelector<HTMLElement>(':is([data-own-detail], [data-own-choices])'), keeps = askBox.querySelector<HTMLElement>('[data-own-keeps]')
     const set = (name: string, px?: number) => px === undefined ? el.style.removeProperty(name) : el.style.setProperty(name, Math.max(0, Math.floor(px)) + 'px'), at = askBox.scrollTop
-    askBox.removeAttribute('data-own-tight')
-    if (!asked || !main || !shown()) { for (const name of ['--own-room', '--own-long', '--own-keeps', '--own-ask', '--own-said']) set(name); return }
+    for (const name of ['data-own-tight', 'data-own-least']) askBox.removeAttribute(name)
+    if (!asked || !main || !shown()) { for (const name of ['--own-room', '--own-long', '--own-keeps', '--own-ask', '--own-said', '--own-top']) set(name); return }
     const line = view === 'box' ? main.querySelector('[data-home-mate]') : undefined, inside = ['box', 'here'].includes(view) ? main.getBoundingClientRect() : el.getBoundingClientRect()
-    const room = inside.height - (line ? line.getBoundingClientRect().bottom - inside.top + main.scrollTop + 16 : 4), box = get('[data-own-box]')
+    // On a Voyage who asks is named above the box, whole, unless the block is made too low for both.
+    const name = view === 'block' ? get('[data-own-head]').offsetHeight : 0, above = inside.height - name >= 300 ? name : 0
+    const room = inside.height - (line ? line.getBoundingClientRect().bottom - inside.top + main.scrollTop + 16 : above + 4), box = get('[data-own-box]')
     set('--own-room', room)
     set('--own-ask')
     const share = (least: number) => {
@@ -523,8 +539,11 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     askBox.setAttribute('data-own-tight', '')
     share(24)
     if (box.offsetHeight > most) {
-      const rest = most - (box.offsetHeight - askBox.offsetHeight), high = (part: string) => askBox.querySelector<HTMLElement>(part)?.offsetHeight ?? 0, said = high('[data-own-reply]')
-      set('--own-ask', rest)
+      const left = () => most - (box.offsetHeight - askBox.offsetHeight), high = (part: string) => askBox.querySelector<HTMLElement>(part)?.offsetHeight ?? 0
+      // Stop and the answers come before what is written, which scrolls in one line then.
+      if (high('[data-own-asked]') + high('[data-own-answers]') + high('[data-own-reply]') > left()) askBox.toggleAttribute('data-own-least', true)
+      const rest = left(), said = high('[data-own-reply]')
+      set('--own-ask', rest); set('--own-top', high('[data-own-asked]'))
       // His own words are held in view too, when there is room for them under the answers.
       if (high('[data-own-asked]') + high('[data-own-answers]') + said <= rest) { askBox.setAttribute('data-own-tight', 'all'); set('--own-said', said) }
     }
@@ -825,7 +844,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       // Held down, it is still the press that came before.
       if (ev.key === 'Enter' && ev.repeat) return ev.preventDefault()
       const option = at.closest<HTMLElement>('[data-own-choice]')
-      if (at === reply()) { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); if (!fresh()) answer() } }
+      if (at === reply()) { if (sends(ev, how())) { ev.preventDefault(); if (!fresh()) answer() } }
       // Return chooses what isn't chosen, and answers with what is.
       else if (ev.key === 'Enter' && (option || at === askBox && options.length)) { ev.preventDefault(); if (option && option.ariaChecked !== 'true') pickOne(option); else if (!fresh()) answer() }
       else if (/^[1-9]$/.test(ev.key) && options[+ev.key - 1]) { ev.preventDefault(); pickOne(options[+ev.key - 1]); options[+ev.key - 1].focus() }
@@ -912,7 +931,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       ...(page?.project ? [[`Change this Ship’s folder (${page.name_of_project})`, () => void act({ action: 'project' }), busy()] as [string, () => void, boolean]] : [])])
     if (action === 'read') return then?.()
     // Nor the second press of a double-click, which was for what stood there before.
-    if (action === 'stop' ? ev.detail > 1 : askBox.contains(b) && action !== 'read' && (fresh() || ev.detail > 1)) return
+    if (action === 'stop' ? ev.detail > 1 : askBox.contains(b) && action !== 'read' && ev.detail > 1) return
     if (action === 'whole' && asked) return void act({ action, id: asked.id, request: asked.request })
     if (action === 'back') return step(asked!.n - 1)
     if (action === 'answers' || action === 'instead') return answer()
@@ -967,8 +986,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       const on = el.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
       shut()
       host.replaceChildren(el)
-      last = 0
-      pinned = true
+      onto()
       on?.focus({ preventScroll: true })
       fit()
       void show()

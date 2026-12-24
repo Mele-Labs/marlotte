@@ -49,9 +49,8 @@ function world({ since = PAST } = {}) {
   }
   w.start()
   w.press = async (action, words, target = action === 'answer' ? 've_ask' : 've_work') => {
-    // Accept and Send back name the result they were drawn for.
-    const handback = w.view().steps.find(s => s.assignment?.entry === target)?.assignment.handback.entry
-    w.sitting.act({ action, target, [{ answer: 'answer', accept: 'judgment', return: 'reason' }[action]]: words, ...(action === 'answer' ? {} : { handback }) }, w.view())
+    const view = w.view(), on = view.steps?.find(s => s.assignment?.entry === target)?.assignment.handback?.entry
+    w.sitting.act({ action, target, [{ answer: 'answer', accept: 'judgment', return: 'reason' }[action]]: words, ...(action === 'answer' ? {} : { handback: on }) }, view)
     await w.sitting.idle(); w.rulings.follow(); await new Promise(go => setImmediate(go))
   }
   w.told = () => w.rulings.beside(w.sitting.view(w.view())).told.map(t => [t.kind, t.how])

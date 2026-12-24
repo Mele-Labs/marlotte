@@ -8,6 +8,7 @@ import { palette } from './palette'
 import { board } from '../blocks/board'
 import type { LayoutsPort } from '../blocks/state'
 import { menuUnder, type MenuItem } from './menu'
+import { short } from './things'
 import { openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
@@ -1266,7 +1267,8 @@ async function start() {
     const discard = (id: string) => void own.openDraft(id).then(() => root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click())
     const items = pageItems = (r: { draft?: string; page?: string }, row?: HTMLElement): MenuItem[][] => {
       const at = root.querySelector<HTMLElement>('.pages:not([hidden]) [data-page-editor]'), shown = !row && !!at && [r.page, r.draft].includes(at.dataset.pageOf || at.dataset.pageEditor)
-      return [[...(shown ? [] : [{ icon: 'open' as const, name: 'Open', run: () => { leaveRail(); void openRow(own, r) } }]), ...(r.page && (row ?? at) ? actions?.ask((row ?? at)!) ?? [] : [])],
+      const title = (shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.value : [...store.rows(), ...store.archived()].find(x => x.page === r.page)?.title)?.trim()
+      return [[...(shown ? [] : [{ icon: 'open' as const, name: 'Open', run: () => { leaveRail(); void openRow(own, r) } }]), ...(r.page ? actions?.ask({ kind: 'Page', id: r.page, name: short(title ?? '') || 'Untitled' }) ?? [] : [])],
         [{ icon: 'pen', name: 'Rename', run: () => shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.select() : (leaveRail(), rename(r)) }], placing!.menu(r, row),
         r.draft ? [{ icon: 'trash', name: 'Discard draft', risk: true, run: () => discard(r.draft!) }] : []]
     }
@@ -2189,6 +2191,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       forget(gone)
       return true
     },
+    written: slug => String(drafts.get('approve-words-' + slug) ?? '').trim(),
     sending(slug, after) { drafts.set('approve-sent-' + slug, String(after)); void keep() },
     recorded(slug, said, words) {
       const sent = 'approve-sent-' + slug, key = 'approve-words-' + slug, after = drafts.get(sent)
@@ -2553,7 +2556,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         sit.setAttribute('aria-disabled', 'true')
         text.readOnly = true
         sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
-        const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words, ...(action === 'answer' ? { pick: pick < 0 ? null : pick } : form.dataset.on ? { handback: form.dataset.on } : {}) }
+        const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words, ...(action === 'answer' ? { pick: pick < 0 ? null : pick } : sit.dataset.handback ? { handback: sit.dataset.handback } : {}) }
         if (action === 'answer' && place.view === 'sitting') advancing.add(sit.dataset.sitting!)
         const about = action === 'answer' ? document.getElementById('q-' + sit.dataset.sitting)?.textContent : viewTitle
         // Nothing was recorded or sent: said here, on the same question, and the form given back as it was.
@@ -3156,7 +3159,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // The questions are in the conversation when that is beside it.
       open: async () => { if (!crew?.answerHere(lastView?.state === 'ready' ? lastView.quiz?.covers ?? [] : [])) await go({ view: 'quiz' }) }, leave: () => void go({ view: 'overview' }),
       converse: () => void crew?.start(), unsaid: slug => crew?.unsaid(slug),
-      sending: words.sending, recorded: words.recorded,
+      sending: words.sending, recorded: words.recorded, written: words.written,
       openIn: async (slug, there, plan) => {
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) await choose(slug)
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) return

@@ -736,7 +736,7 @@ test('a quiz request leaves the page only on a real press, once', async () => {
   press('skip'); assert.equal(await ask(skip), true); assert.equal(await ask(skip), false)
   for (const other of [answer, { ...skip, question: 've_2' }, { action: 'tell' }, { action: 'answer', words: '' }]) { press('skip'); assert.equal(await ask(other), false, 'his Skip is only a skip of that question'); assert.equal(await ask(skip), false) }
   for (const other of [{ ...answer, pick: 0 }, { ...answer, words: 'Never' }, { ...answer, question: 've_2' }, { ...answer, pick: undefined }, skip]) { press('answer'); assert.equal(await ask(other), false) }
-  press('answer'); field.value = 'Changed under the press'; assert.equal(await ask(answer), true); field.value = 'Once a day'
+  press('answer'); field.value = 'Moved under the press'; assert.equal(await ask(answer), true); field.value = 'Once a day'
   press('tell'); assert.equal(await ask({ action: 'tell' }), true)
   press('ruling'); assert.equal(await ask({ action: 'ruling', question: 've_2' }), false)
   press('ruling'); assert.equal(await ask({ action: 'ruling' }), true); assert.equal(await ask({ action: 'ruling' }), false)

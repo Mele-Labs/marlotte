@@ -114,6 +114,10 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.keyboard.press('Meta+Enter')
         await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent === 'How should it arrive?')
         check(`${name}: ⌘↵ goes to the next question and focuses it`, await focusId(page) === 'quiz-title', await focusId(page))
+        // Typed before they look, it goes in this question's box and answers nothing.
+        await page.keyboard.press('Space'); await page.keyboard.type('Quietly, please')
+        check(`${name}: typed on the question, words go in its box`, await page.locator('[data-quiz-form] textarea').inputValue() === 'Quietly, please' && await page.evaluate(() => document.activeElement.tagName) === 'TEXTAREA' && await page.locator('[data-quiz-form] input:checked').count() === 0 && await heading(page) === 'How should it arrive?')
+        await page.locator('[data-quiz-form] textarea').fill('')
         // A choice and words with it, by pointer and typing.
         await page.locator('[data-quiz-choice]').nth(2).click()
         await page.locator('[data-quiz-form] textarea').click()
@@ -256,6 +260,11 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: they go to First mate as written, once`, s.talk.thread.length === 1 && s.talk.thread[0].text.endsWith('\n\nUse both.') && given()[0]?.body.resolution === 'Ask for changes\nUse both.', s.talk.thread)
         await s.shot(file + '-5-asked')
         s.j.plan(V, ['Send it by email', 'Write the message in both languages']); await redraw()
+        // A press meant for what stood there before.
+        const early = await page.locator('[data-approve-yes]').boundingBox(), spot = [early.x + early.width / 2, early.y + early.height / 2]
+        const landed = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-approve-yes]'), spot)
+        await page.mouse.click(...spot); await page.waitForTimeout(150)
+        check(`${name}: a press as Approve arrives on the Voyage’s own page approves nothing`, landed && given().length === 1, [landed, given().length])
         await page.locator('[data-approve-yes]').click()
         await page.waitForFunction(() => /You approved this plan/.test(document.querySelector('[data-decided]')?.textContent))
         const page_ = async () => (await page.locator('main').innerText())

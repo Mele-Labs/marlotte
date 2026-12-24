@@ -13,7 +13,7 @@ const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
+const ANSWERS = /data-(quiz-|approve-|sitting-action|crew-action=answer|own-act=(allow|always|answers|deny))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 // Up once it answers, however busy the Mac is.
@@ -63,11 +63,17 @@ async function open(stage) {
     throw Error('waited for ' + what + ' | ' + await evaluate('document.querySelector("main").innerText.slice(0, 1500)') + ' | ' + JSON.stringify(await run('questions')))
   }
   const seen = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
+  // As long as the app takes no press on it: the same button, in view and in the same place, for that moment.
+  // Counted from a frame that showed it: a window that is out of sight can go a second without one.
+  const still = selector => evaluate(`new Promise(done => { let was, since = performance.now(), n = 0; const look = () => {
+    const b = document.querySelector(${JSON.stringify(selector)}); b?.scrollIntoView({ block: 'nearest' }); const r = b?.getBoundingClientRect(), now = b && [b.outerHTML, Math.round(r.x), Math.round(r.y)].join()
+    if (now !== was) { was = now; since = performance.now() }
+    if (b && performance.now() - since > 700 || ++n > 200) done(1); else requestAnimationFrame(() => setTimeout(look, 50)) }; requestAnimationFrame(look) })`)
   const me = {
     run, evaluate, until,
-    async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await wait(700); await run('click', selector) },
+    async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await still(selector); await run('click', selector) },
     // A request takes no press until it has been on screen for a moment.
-    async answer(action) { const button = `[data-own-ask] [data-own-act=${action}]`; await until(seen(button), button); await new Promise(go => setTimeout(go, 700)); await run('click', button) },
+    async answer(action) { const button = `[data-own-ask] [data-own-act=${action}]`; await me.click(button) },
     says: words => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words)),
     async write(selector, words) { await until(seen(selector), selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`); await run('type', words) },
     shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) },
@@ -86,7 +92,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await start()
   let me = await open('own')
   const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
-  const box = '[data-own=first-mate] textarea'
+  const box = '[data-own=first-mate] textarea[data-crew-composer]'
   const emptied = () => me.until(`!document.querySelector('${box}').value`, 'the box to empty')
   const say = async words => { await me.write(box, words); await me.run('key', ['Return']); await emptied() }
   const idle = async () => { for (let i = 0; i < 300; i++) { const p = await page(); if (p.state === 'idle' && !p.items.some(i => i.queued || i.sending)) return p; await wait(30) } assert.fail('still working') }
@@ -229,7 +235,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-thread] > li')].slice(-2).map(e => e.dataset.ownItem)`), ['role', 'you'])
   await me.shot('5-waiting')
   // Scrolled away, the page stays where it is while the reply comes.
-  await me.evaluate(`document.querySelector('[data-own-scroll]').scrollTop = 0`)
+  await me.run('top', '[data-own-scroll]')
+  await me.until(`document.querySelector('[data-own-scroll]').scrollTop === 0`, 'the top')
   await wait(300)
   assert.equal(await me.evaluate(`document.querySelector('[data-own-scroll]').scrollTop`), 0)
   await me.click('[data-own-act=stop]')
@@ -369,6 +376,10 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.says('First mate has them')
   await me.shot('12-quiz-answers')
   await me.click('.journey [data-quiz-talk]')
+  // His message is one line, with all of it inside.
+  const opened = n => me.click(`[data-own-item=you]:nth-last-child(${n} of [data-own-item=you]) summary`)
+  await me.says('You answered 2 questions and skipped 1')
+  await opened(1)
   await me.says('My answers for')
   await me.says('Skipped. You recommended')
   // It reads them back with quiz_answers: the choice and the note apart, his own words, and the one still open.
@@ -388,6 +399,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('.journey [data-quiz-answer]')
   await me.says('First mate has them')
   await me.click('.journey [data-quiz-talk]')
+  await me.says('You answered')
+  await wait(500)
+  await opened(1)
   await me.says('Before: By post')
   await idle()
   // A plan is made with that answer, then the owner changes it: only the step it affects is held, and says why. Approving
@@ -408,6 +422,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('.journey [data-quiz-answer]')
   await me.until(`document.querySelector('.journey [data-quiz-talk]')?.getClientRects().length`, 'it to go')
   assert.equal(given().at(-1).body.resolution, quiz[1].choices[0].choice)
+  // The line is drawn again as First mate gets to it, and takes no press for a moment after.
+  await me.says('Your plan is ready. On hold: Send it By phone.')
+  await idle()
   await me.click('.journey [data-quiz-talk]')
   await me.says('On hold: Send it By phone. The rest carry on.')
   await idle()
@@ -497,7 +514,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('[data-own-pick=mode]')
   await me.run('key', ['Up'])
   await me.run('key', ['Return'])
-  await me.until(`document.querySelector('[data-own-pick=mode]').innerText.trim() === 'Manual'`, 'asking before each change')
+  await me.until(`document.querySelector('[data-own-pick=mode]').ariaLabel.startsWith('Asks before changes')`, 'asking before each change')
   const home = () => me.evaluate(`[...document.querySelectorAll('[role=treeitem], nav button')].find(x => x.innerText.trim() === 'Home').click()`)
   await linkTo('voyage/' + N)
   await journey('Count them')
@@ -522,6 +539,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await overview()
   await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Needs you'))`, 'the Voyage and its step need him')
   assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /Needs you/)
+  assert.ok(await me.evaluate(`(() => { const r = x => document.querySelector('[data-kind=conversation] ' + x).getBoundingClientRect(), scroll = r('[data-own-scroll]'), head = r('[data-own-head]'); return head.top >= scroll.top - 1 && head.bottom <= scroll.bottom + 1 })()`), 'its name is whole above what it asks')
   await both('17a-asks'); await narrow('17a-asks')
   await home()
   await me.until(`/First mate needs your permission\\s+Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
@@ -535,7 +553,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   const plain = counted()
   assert.match(plain, /^\d+$/)
   // While First mate is busy his press waits, and nothing says it has it.
-  const busy = async () => { await back(); await say('wait for me'); await me.until(`document.querySelector('[data-own=first-mate] [data-waiting] [data-own-act=allow]')`, 'First mate waiting') }
+  const busy = async () => { await back(); await say('wait for me'); await me.until(`document.querySelector('[data-own=first-mate] [data-own-ask] [data-own-act=allow]')`, 'First mate waiting') }
   const free = async () => { await back(); await me.click('[data-own-act=allow]') }
   await busy()
   // What First mate asks waits on Home too, and its button goes to the conversation.

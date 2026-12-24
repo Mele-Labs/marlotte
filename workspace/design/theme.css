@@ -1291,7 +1291,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   box-shadow: var(--desk-shadow); overflow-wrap: anywhere; pointer-events: none;
 }
 /* Every panel that floats over the window: flat, a raised fill, a thin edge and the large corner. Set here alone. */
-.development :where([role=menu], dialog[data-module-menu], [data-sub-menu], dialog[data-panel], [data-deck], [data-palette], [data-page-library], [data-format-bar], [data-block-menu], [data-note-pop], [data-note-write], [data-note-bar], [data-page-told]) { background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); box-shadow: none; }
+.development :where([role=menu], [data-own-menu], dialog[data-module-menu], [data-sub-menu], dialog[data-panel], [data-deck], [data-palette], [data-page-library], [data-format-bar], [data-block-menu], [data-note-pop], [data-note-write], [data-note-bar], [data-page-told]) { background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); box-shadow: none; }
 .development [role=menu] {
   position: fixed;
   top: var(--desk-path);
@@ -4249,7 +4249,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own] summary:hover { color: var(--ink); }
 .development [data-own] :is(summary, [data-own-line]) svg { flex: none; }
 .development [data-own] :is(summary, [data-own-line]) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.development [data-own] :is(summary, [data-own-line]) small { flex: none; }
+.development [data-own] :is(summary, [data-own-line]) small { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .development [data-own] details[open] > summary > svg:last-child { transform: rotate(var(--own-open)); }
 .development [data-own-item] code { font-family: var(--mono); font-size: .92em; }
 .development [data-own] details > div { display: grid; gap: var(--talk-space-6); padding: var(--talk-space-4) 0 var(--talk-space-8) var(--talk-space-24); }
@@ -4310,11 +4310,12 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-quiz] { isolation: isolate; }
 .development [data-own-quiz] [data-quiz-foot] { position: static; padding-bottom: 0; }
 .development [data-own-quiz] [data-question] [data-quiz-foot] { position: sticky; margin-bottom: calc(-1 * var(--talk-space-16)); padding-bottom: var(--talk-space-16); }
+.development [data-own-quiz]:has([data-kept-words]) [data-quiz-foot] { margin-top: var(--talk-space-8); }
 .development [data-own-plan] ol { display: grid; gap: var(--talk-space-10); counter-reset: step; }
-.development [data-own-plan] li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); counter-increment: step; overflow-wrap: anywhere; }
-.development [data-own-plan] li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.development [data-own-plan] li > * { grid-column: 2; }
-.development [data-own-plan] li > span { font-weight: 500; }
+.development [data-own-plan] ol > li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); counter-increment: step; overflow-wrap: anywhere; }
+.development [data-own-plan] ol > li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.development [data-own-plan] ol > li > * { grid-column: 2; }
+.development [data-own-plan] ol > li > span { font-weight: 500; }
 .development [data-own-plan] [data-own-link] { justify-self: start; }
 .development [data-own-brief] > p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--talk-space-2) var(--talk-space-12); }
 .development [data-own-brief] small { color: var(--ink-2); }
@@ -4326,9 +4327,11 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-card] [data-own-fold] > div { margin: 0; padding: var(--talk-space-12) 0 0; display: grid; gap: var(--talk-space-12); }
 .development [data-own-quiz] [data-lost] { margin-bottom: var(--talk-space-12); }
 /* Words of theirs on a question that is gone. */
-.development [data-kept-words] { display: grid; justify-items: start; gap: var(--talk-space-8); margin-block: var(--talk-space-12); overflow-wrap: anywhere; }
+.development [data-kept-words] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-items: start; gap: var(--talk-space-8); margin-block: var(--talk-space-12); overflow-wrap: anywhere; }
 .development [data-own-card] [data-kept-words] { margin: 0; }
+.development [data-approve] [data-kept-words] { margin-top: var(--talk-space-8); }
 .development [data-kept-words] :is(p, blockquote) { margin: 0; color: var(--ink-2); }
+.development [data-kept-words] p { grid-column: 1 / -1; }
 .development [data-kept-words] blockquote { padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); color: var(--ink); white-space: pre-line; }
 .development [data-own-page] strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .development [data-own-page] small { display: block; }
@@ -4355,7 +4358,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-menu] i { font-style: normal; font-weight: 400; color: var(--ink-2); }
 .development [data-own] [data-own-menu] button { border-color: transparent; }
 /* What is chosen: a fill, a thin outline and a semibold name. */
-.development [data-own] [data-own-menu] [aria-checked=true] { background: var(--selection); color: var(--ink); outline: var(--talk-rule) solid var(--control-border); outline-offset: calc(-1 * var(--talk-rule)); font-weight: 600; }
+.development [data-own] [data-own-menu] button[aria-checked=true] { background: var(--selection); color: var(--ink); outline: var(--talk-rule) solid var(--selection-edge); outline-offset: calc(-1 * var(--talk-rule)); font-weight: 600; }
 .development [data-own] [data-own-menu] [aria-checked=true] small { font-weight: 400; }
 .development [data-own] [data-own-levels] { display: flex; flex-wrap: wrap; gap: var(--talk-space-2); padding: 0 var(--talk-space-6) var(--talk-space-6); }
 .development [data-own] [data-own-levels] button { flex: 1 0 auto; width: auto; justify-content: center; padding-inline: var(--talk-space-8); color: var(--ink-2); }
@@ -4487,7 +4490,17 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-ask][data-own-tight] { max-height: var(--own-ask, none); overflow: auto; gap: var(--talk-space-4); padding-top: 0; }
 .development [data-own-tight] > :is([data-own-asked], [data-own-answers], [data-own-choices] ~ [data-own-reply]) { position: sticky; z-index: 1; background: var(--elevated); }
 .development [data-own-tight] > [data-own-asked] { top: 0; }
+/* What always allowing covers goes above the answers, or at the end they would be pushed over Stop. */
+.development [data-own-tight] > [data-own-keeps] { order: 1; }
+.development [data-own-tight] > [data-own-answers] { order: 2; }
+.development [data-own-tight] > :is([data-own-reply], small) { order: 3; }
 .development [data-own-tight] > :is([data-own-answers], [data-own-choices] ~ [data-own-reply]) { bottom: 0; padding-block: var(--talk-space-4); }
+.development [data-own-box] [data-asking]:has([data-own-least]) textarea[data-crew-composer] { max-height: calc(1lh + var(--talk-space-16)); margin-top: 0; }
+.development [data-own-box] [data-own-least] [data-own-reply] textarea { max-height: calc(1lh + var(--talk-space-16)); padding-block: var(--talk-space-8); }
+.development [data-own-box] [data-own-ask][data-own-least] { gap: 0; }
+.development [data-own-box] [data-own-least] > [data-own-answers] { padding-block: 0; }
+/* Scrolled to the end, the answers still stay under the question and Stop. */
+.development [data-own-tight] > [data-own-answers] { top: var(--own-top, auto); }
 .development [data-own-tight=all][data-own-ask] > [data-own-answers] { bottom: var(--own-said); }
 .development [data-own-tight=all] > [data-own-reply] { position: sticky; z-index: 1; bottom: 0; background: var(--elevated); }
 .development [data-own-detail] > p { margin: 0 0 var(--talk-space-6); color: var(--ink-2); }

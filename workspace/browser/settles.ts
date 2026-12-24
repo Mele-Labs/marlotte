@@ -2,7 +2,10 @@
 // press in the first moment after it is drawn, or after it moved by anything but their own scrolling. The one rule
 // for all of it: a new button that answers is added here.
 const ANSWERS = 'button:is([data-quiz-press], [data-sitting-action], [data-crew-action=answer], [data-own-act=allow], [data-own-act=always], [data-own-act=deny], [data-own-act=answers], [data-own-act=instead]), :is([data-quiz-foot], [data-approve-foot]) button'
-const MOMENT = 600, NEAR = 8
+export const MOMENT = 600
+const NEAR = 8
+// Each by its own markup. One that he turned on by choosing or writing is the same one.
+const named = (b: Element) => b.outerHTML.replace(' disabled=""', '')
 
 // Each by its own markup, as the page is drawn again around it: where it is, since when, and when it was drawn.
 type Spot = { x: number; y: number; at: number; drawn: number }
@@ -10,7 +13,7 @@ let spots = new Map<string, Spot[]>(), changed = true, scrolled = false, reached
 function look(pressing = false) {
   const now = performance.now(), next = new Map<string, Spot[]>()
   for (const b of document.querySelectorAll<HTMLElement>(ANSWERS)) if (b.checkVisibility({ visibilityProperty: true })) {
-    const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, key = b.outerHTML, was = spots.get(key) ?? []
+    const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, key = named(b), was = spots.get(key) ?? []
     const same = was.find(s => Math.hypot(s.x - x, s.y - y) <= NEAR), had = same ?? was[0]
     // Moved with nothing drawn since, it was their own scrolling, or it slid there some time ago.
     const theirs = !changed && (scrolled || pressing)
@@ -35,13 +38,13 @@ const moved = () => { changed = true; until = performance.now() + MOMENT; watch(
 export function settled(b: Element, key = false): boolean {
   look(true)
   const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
-  const spot = spots.get(b.outerHTML)?.find(s => Math.hypot(s.x - x, s.y - y) <= NEAR)
+  const spot = spots.get(named(b))?.find(s => Math.hypot(s.x - x, s.y - y) <= NEAR)
   return !spot || performance.now() - (key ? spot.drawn : spot.at) >= MOMENT
 }
 
 // What is asked here is another thing now, though its buttons may look the same: their moment starts again.
 export function renew(region: Element) {
-  for (const b of region.querySelectorAll(ANSWERS)) spots.delete(b.outerHTML)
+  for (const b of region.querySelectorAll(ANSWERS)) spots.delete(named(b))
   moved()
 }
 
