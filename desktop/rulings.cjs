@@ -42,10 +42,12 @@ function rulingsOf(all, pressed) {
     if (x.kind === 'acceptance') return made(x.body.assignment, { target: x.body.assignment, name: step(x.body.assignment), words: x.body.judgment })
     if (x.kind === 'return') return made(x.body.handback, { target: x.body.assignment, name: step(x.body.assignment), words: x.body.reason })
     if (x.kind !== 'decision' || x.body.status !== 'resolved' || !byId.has(x.supersedes)) return []
-    let asked = byId.get(x.supersedes)
-    while (byId.has(asked.supersedes)) asked = byId.get(asked.supersedes)
-    const { choice, words } = decision.readAnswer(asked.body.options ?? [], x.body.resolution)
-    return quizzed.has(asked.id) || approval.asks(asked) ? [] : made(asked.id, { target: x.supersedes, name: first(asked.body.question), words: [choice, words].filter(Boolean).join('\n') })
+    // The question they answered is the last one asked. The first of its line may have asked something else.
+    const before = [byId.get(x.supersedes)]
+    while (byId.has(before.at(-1).supersedes)) before.push(byId.get(before.at(-1).supersedes))
+    const asked = before.at(-1), question = before.find(y => y.body.status === 'requested') ?? asked
+    const { choice, words } = decision.readAnswer(question.body.options ?? [], x.body.resolution)
+    return quizzed.has(asked.id) || approval.asks(asked) ? [] : made(asked.id, { target: x.supersedes, name: first(question.body.question), words: [choice, words].filter(Boolean).join('\n') })
   })
 }
 // Accept takes no words, and the Engine's record of one needs some (workspace/components/journal.ts sends these).
