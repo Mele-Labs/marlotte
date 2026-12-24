@@ -376,4 +376,6 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 
 **The pull request view is on the right track, and its quizzes stay.** After trying the third round at b1baf029 on `design/pull-requests`: "For pull requests this is looking much better. I love the idea of adding little quizzes into it. that is perfect". The short questions in the guide are part of the view when it is built.
 
+**Tasks look good, and need people and a way to talk about them.** After trying the prototype at 1c9be8bd on `design/databases`: "Tasks looks good, I should be able to tag assignees or an agent should somehow. So a task could tag me or a crew member. then it shows who needs to perform that item." And: "i also need a quick way to start discussing a task with whoever created it or the first mate. I should also be able to request changes to it or ask for an update". Still open: whether naming a crew member on a task also starts them on it. The design proposes an answer.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
