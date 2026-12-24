@@ -296,4 +296,6 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **Decisions get a real place in the app.** "Also I wish decisions were more of a first class citizen somewhere".
 
+**The sidebar can be customized.** "I should be able to customize the side rail a bit more": "Pin certain pages, voyages", "Snooze/Pause voyages", "Customize the number of things that show", "Hide sections".
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
