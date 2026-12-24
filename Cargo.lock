@@ -3804,7 +3804,6 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "marlotte-delivery",
- "marlotte-engine-api",
  "marlotte-engine-client",
  "serde_json",
  "tempfile",

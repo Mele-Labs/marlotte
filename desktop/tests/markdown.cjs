@@ -31,6 +31,11 @@ for (const raw of ['2 * 3 * 4','2*3*4','a ** b ** c','*not closed','**unfinished
 }
 assert.equal(markdown('**clear** and *brief*'),'<p><strong>clear</strong> and <em>brief</em></p>')
 
+// A comparison often leaves its corner empty: still a table, and that corner is no heading.
+const corner = markdown('| | State |\n|---|---|\n| Main copy | Unchanged |')
+assert(corner.includes('<table><thead><tr><td></td><th scope="col">State</th></tr></thead>') && corner.includes('<td>Main copy</td><td>Unchanged</td>'), corner)
+assert(!markdown('| | |\n|---|---|\n| a | b |').includes('<table'))
+
 const rich = [
   '> **Review** the [query](https://example.invalid/?a=1&b=2)',
   '> <iframe src="file:///secret"></iframe>',

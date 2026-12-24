@@ -16,11 +16,11 @@ export type Definition = {
 )
 const personal: Scope[] = ['application']
 const local: Scope[] = ['device']
-const toggle = (label: Word, section: Section, initial = true): Definition => ({
+const toggle = (label: Word, section: Section, initial = true, allowed: readonly Scope[] = scopes): Definition => ({
   label,
   section,
   kind: 'choice',
-  allowed: scopes,
+  allowed,
   initial,
   options: [
     [true, 'on'],
@@ -131,6 +131,10 @@ const fixed = {
   press: toggle('press', 'motion'),
   answer: toggle('answer', 'motion'),
   identity: toggle('identity', 'motion'),
+  underway: toggle('underway', 'motion', true, personal),
+  atwork: toggle('atwork', 'motion', true, personal),
+  sending: toggle('sending', 'motion', true, personal),
+  loading: toggle('loading', 'motion', true, personal),
   evidence: toggle('evidence', 'behavior', false),
   // The key that sends a message. The other one starts a new line.
   send: {
@@ -175,7 +179,8 @@ export const ids = Object.keys(catalog) as Id[]
 // An older copy of the app refuses all its preferences when they hold one it doesn't know. So what came
 // after the first ones is kept in a file of its own (desktop/profile.cjs), which that copy leaves alone.
 // Add every new preference and every new word here. desktop/tests/choices.cjs holds what the first ones were.
-const later: readonly Id[] = ['send', 'word.sendWith', 'word.returnKey', 'word.commandReturn', 'word.changed', 'word.notes', 'word.notesAge', 'word.notesRoom']
+const later: readonly Id[] = ['send', 'underway', 'atwork', 'sending', 'loading', 'word.sendWith', 'word.returnKey', 'word.commandReturn', 'word.changed', 'word.notes', 'word.notesAge', 'word.notesRoom',
+  'word.underway', 'word.atwork', 'word.sending', 'word.loading']
 export const first = ({ id, value }: Edit) => !later.includes(id) && (value === undefined || catalog[id].kind !== 'binding' || firstChords.includes(value as string))
 // What he chose since, by name. null is one taken back. One this copy doesn't know is kept and not used.
 export type Choices = { revision: number; set: Record<string, Scalar | null> }

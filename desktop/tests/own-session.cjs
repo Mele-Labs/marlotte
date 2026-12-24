@@ -991,6 +991,24 @@ test('it works in the project itself when the owner chooses that', { timeout: 60
   await assert.rejects(me.act('place', { value: 'elsewhere' }))
 })
 
+test('a step in the owner’s session’s hands reads at work only during a turn: stopped, failed, crashed, or closed with the app', { timeout: 60_000, skip: real && 'needs the fake' }, async () => {
+  const { asRead, doing } = await import('../../workspace/components/at-work.ts')
+  const now = me => { asRead.crew = { state: 'ready', roles: [me.s.seat('first-mate')] }; return doing({ role: 'first-mate' }) }
+  const me = await session('hands')
+  await me.act('project')
+  const turn = async () => { await me.say('take your time'); await me.until('writing', p => p.items.some(i => i.writing)); assert.equal(now(me), 'work') }
+  await turn()
+  await me.act('stop'); await me.idle()
+  assert.equal(now(me), 'rest')
+  await me.say('reach the limit'); await me.until('the turn to fail', p => p.state === 'idle' && p.items.some(i => i.event === 'failed'))
+  assert.equal(now(me), 'rest')
+  await me.say('crash'); await me.until('the end', p => p.trouble)
+  assert.equal(now(me), 'rest')
+  await turn()
+  await me.s.close()
+  assert.equal(now(await session('hands')), 'rest')
+})
+
 test('a start or a session that fails says why, and the next message carries on', { timeout: 60_000 }, async () => {
   const me = await session('trouble')
   await me.act('project')
@@ -2737,6 +2755,7 @@ test('what waits on the owner names the Voyage and step it was on when it asked'
   ]) {
     await me.say('work through ' + JSON.stringify(calls), more); await me.asks()
     assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission', ...where }], JSON.stringify([calls, more]))
+    assert.deepEqual(me.s.seat('first-mate').on, where, 'and its row says the same')
     await answer()
   }
   // One from an earlier turn says nothing of this one.
