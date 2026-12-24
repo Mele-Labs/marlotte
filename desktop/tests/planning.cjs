@@ -43,7 +43,8 @@ test('planning', { timeout: 240_000 }, async t => {
   }
   const again = async () => { await me.quit(); me = await open('own'); await me.run('size', [1280, 900]) }
   const home = async () => { await me.evaluate(`document.querySelector('nav [data-place=home]').click()`); await me.until(`document.querySelector('[data-home-ask]')?.getClientRects().length`, 'Home') }
-  const voyage = async () => { await home(); await me.click(await me.evaluate(`document.querySelector('[role=treeitem][data-slug="${V}"]')?.getClientRects().length ? '[role=treeitem][data-slug="${V}"]' : '[data-journey-row]'`)); await me.click('[data-voyage-views] [data-view=overview]'); await me.until(`document.querySelector('#journal-title')?.getClientRects().length`, 'the Voyage') }
+  // The tabs show once there is more than the Overview.
+  const voyage = async () => { await home(); await me.click(await me.evaluate(`document.querySelector('[role=treeitem][data-slug="${V}"]')?.getClientRects().length ? '[role=treeitem][data-slug="${V}"]' : '[data-journey-row]'`)); await me.until(`document.querySelector('#journal-title')?.getClientRects().length`, 'the Voyage'); if (await me.evaluate(`!!document.querySelector('[data-voyage-views] [data-view=overview]')?.getClientRects().length`)) await me.click('[data-voyage-views] [data-view=overview]'); await me.until(`document.querySelector('#journal-title')?.getClientRects().length`, 'the Voyage') }
   const mate = async () => { await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`); await me.click('[data-own-open=first-mate]') }
   const said = words => me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.text?.includes(${JSON.stringify(words)})))`, 'First mate: ' + words)
   const say = async words => { const box = '[data-own=first-mate] textarea'; await me.write(box, words); await me.run('key', ['Return']); await me.until(`!document.querySelector('${box}').value`, 'it to go') }
@@ -54,46 +55,57 @@ test('planning', { timeout: 240_000 }, async t => {
   await me.run('folder', path.join(base, 'work'))
   // The Ship's folder, once. His own Send starts First mate, and nothing is asked.
   await me.click('[data-own-folder] [data-own-act=project]')
-  await me.until(`document.querySelector('[data-own-pick=project]')?.innerText.trim() === 'work'`, 'the folder')
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.name_of_project === 'work')`, 'the folder')
+  await me.until(`!document.querySelector('[data-own-folder] button')`, 'the question to go')
+  // From then on its folder is in the conversation's menu, where it can be changed.
+  await mate()
+  await me.click('[data-own=first-mate] [data-own-act=more]')
+  await me.until(`[...document.querySelectorAll('[role=menuitem]')].some(x => x.checkVisibility() && x.textContent.includes('Change this Ship’s folder (work)'))`, 'the folder in the menu')
+  await me.run('key', ['Escape'])
+  await home()
 
   // A goal, from the sidebar. First mate starts the Voyage and asks.
   await me.shot('0-home')
   await me.click('[data-rail-add=voyage]')
-  await me.until(`document.activeElement?.value?.startsWith('New Voyage: ')`, 'the box')
+  await me.until(`document.activeElement?.matches('textarea[data-crew-composer]') && document.activeElement.closest('form').innerText.includes('New Voyage')`, 'the box')
   await me.shot('1-new-voyage')
   await me.run('type', 'Nobody forgets a class.')
   await me.run('key', ['Return'])
+  // Its page says what waits, and one press opens the questions.
+  await me.says('First mate has 3 questions')
+  await me.shot('1b-asks')
+  await me.click('[data-unplanned] [data-open-quiz]')
   await me.says('1 of 3')
   await idle()
   await both('2-asked')
   await again()
-  await needs(['First mate has 3 questions'])
+  await needs([quiz[0].question])
   await both('3-home-quiz')
-  await me.click('[data-home-needs] [data-quiz-open]')
+  await me.click('[data-home-needs] [data-notice]')
   await heading(quiz[0].question)
   await both('4-quiz')
   await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]')
   await heading(quiz[1].question)
   await again()
-  await needs(['2 questions left from First mate'])
-  await me.click('[data-home-needs] [data-quiz-open]')
+  await needs([quiz[1].question])
+  await me.click('[data-home-needs] [data-notice]')
   await heading(quiz[1].question)
   await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]')
   await heading(quiz[2].question)
   await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]')
   await heading('That’s settled')
   await both('5-settled')
-  // Staying there, he sees the plan arrive.
-  await me.says('Your plan is ready.'); await me.shot('5b-plan-ready')
+  // Staying there, he is taken to the plan when it comes.
+  await me.says('Approve this plan?'); await me.shot('5b-plan-ready')
   await said('The plan has two steps.'); await idle()
   assert.equal(journal().filter(x => x.kind === 'decision' && x.body.status === 'resolved' && x.caller === 'person:owner').length, 3)
 
   // The plan waits for his word, in the plan and in Home's one row.
   await me.shot('6-after-quiz')
   await again()
-  await needs(['A plan to approve'])
+  await needs(['Approve First mate’s plan'])
   await both('7-home-plan')
-  await me.click('[data-home-needs] [data-quiz-open]')
+  await me.click('[data-home-needs] [data-notice]')
   await me.says('Approve this plan?')
   assert.equal(await me.evaluate(`[...document.querySelectorAll('[data-approve]')].filter(x => x.getClientRects().length).length`), 1, 'it is asked nowhere else')
   await wait(400)
@@ -129,8 +141,8 @@ test('planning', { timeout: 240_000 }, async t => {
   await said('On hold: Show it on the lock screen. The rest carry on.')
   await idle()
   await me.shot('13-after-change')
-  await again(); await needs(['A plan to approve'])
-  await me.click('[data-home-needs] [data-quiz-open]')
+  await again(); await needs(['Approve First mate’s plan'])
+  await me.click('[data-home-needs] [data-notice]')
   await wait(400)
   await both('14-on-hold')
   assert.deepEqual(statuses(), ['held', 'waiting'])
@@ -162,7 +174,7 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
   const idle = () => me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending || i.running))`, 'its turn to end')
   const last = selector => `[...document.querySelectorAll('[data-own-thread] ${selector}')].findLast(x => x.checkVisibility())`
   const heading = words => me.until(`${last('[id$=quiz-title]')}?.textContent === ${JSON.stringify(words)}`, words)
-  const given = () => me.evaluate(`[...document.querySelectorAll('[data-own-item=you]')].map(x => /You (answered|skipped) [^\\n]*/.exec(x.textContent)?.[0].trim()).findLast(Boolean)`)
+  const given = () => me.evaluate(`[...document.querySelectorAll('[data-own-item=you], [data-own-quiz]')].filter(x => x.checkVisibility()).map(x => /You (?:answered|skipped) \\w+ questions?(?:, \\d+ skipped| and skipped \\d+)?/.exec(x.textContent)?.[0]).filter(Boolean).join(' | ')`)
   // Where something is, between First mate's name and the message box.
   const place = selector => me.evaluate(`(() => { const x = ${last('[data-own-plan]')}?.querySelector(${JSON.stringify(selector)}), s = document.querySelector('[data-own-scroll]'); if (!x) return; const r = x.getBoundingClientRect(); return [Math.round(r.top - s.querySelector('[data-own-head]').getBoundingClientRect().bottom), Math.round(s.getBoundingClientRect().bottom - r.bottom)] })()`)
   const inView = at => !!at && at.every(n => n >= -1)
@@ -192,9 +204,9 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
     check(name + ': nothing is said to be below', !await me.evaluate(`document.querySelector('[data-own-below]').checkVisibility()`))
     // Its turn is over, and so is what the quiz said of it.
     const box = await me.evaluate(`${last('[data-own-quiz]')}.innerText.replace(/\\s+/g, ' ').trim()`)
-    check(name + ': its turn over, the quiz folds', (skips ? /^2 answers, 1 skipped/ : /^3 answers/).test(box) && !/changing the plan|writing your plan/.test(box), box)
+    check(name + ': its turn over, the quiz folds', (skips ? /^You answered 2 questions, 1 skipped/ : /^You answered 3 questions/).test(box) && !/changing the plan|writing your plan/.test(box), box)
     const said = await given()
-    check(name + ': what was answered is counted', said === (skips ? 'You answered 2 questions and skipped 1' : 'You answered 3 questions'), said)
+    check(name + ': what was answered is counted', said.split(' | ').at(-1) === (skips ? 'You answered 2 questions, 1 skipped' : 'You answered 3 questions'), said)
     const plan = await me.evaluate(`${last('[data-own-plan]')}.innerText`)
     if (skips) check(name + ': the plan names what was skipped', /You skipped “Which classes should send one first\?” First mate recommended “Weekly classes”\./.test(plan), plan)
     await me.click('[data-own-thread] [data-own-plan] [data-approve-yes]'); await wait(300)

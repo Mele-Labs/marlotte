@@ -345,7 +345,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   marlotte('--caller', 'person:owner', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'voyage-1', '--input',
     JSON.stringify({ voyage: V, kind: 'voyage', level: 'recorded', body: { title: 'Remind students before class', goal: 'Nobody forgets a class.', scope: 'ship', status: 'open' } }))
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
-  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click(await me.evaluate(`document.querySelector('[role=treeitem][data-slug=${V}]')?.getClientRects().length ? '[role=treeitem][data-slug=${V}]' : '[data-journey-row]'`)); await me.click('[data-voyage-views] [data-view=overview]'); await me.says('Nobody forgets a class.') }
+  // The tabs show once there is more than the Overview.
+  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click(await me.evaluate(`document.querySelector('[role=treeitem][data-slug=${V}]')?.getClientRects().length ? '[role=treeitem][data-slug=${V}]' : '[data-journey-row]'`)); await me.until(`document.querySelector('#journal-title')?.getClientRects().length`, 'the Voyage'); if (await me.evaluate(`!!document.querySelector('[data-voyage-views] [data-view=overview]')?.getClientRects().length`)) await me.click('[data-voyage-views] [data-view=overview]'); await me.says('Nobody forgets a class.') }
   // It can be asked for right after a restart, before First mate has been talked to.
   await me.quit()
   me = await open('own')
@@ -399,12 +400,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.says('First mate has them')
   await me.shot('12-quiz-answers')
   await me.click('.journey [data-quiz-talk]')
-  // His message is one line, with all of it inside.
-  const opened = n => me.click(`[data-own-item=you]:nth-last-child(${n} of [data-own-item=you]) summary`)
-  await me.says('You answered 2 questions and skipped 1')
-  await opened(1)
-  await me.says('My answers for')
-  await me.says('Skipped. You recommended')
+  // His answers are in the quiz's own card, once, and First mate is told them in his message.
+  const hears = words => me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.findLast(i => i.kind === 'you')?.text.includes(${JSON.stringify(words)}))`, 'First mate to be told: ' + words)
+  await me.says('You answered 2 questions, 1 skipped')
+  await hears('My answers for')
+  await hears('Skipped. You recommended')
   // It reads them back with quiz_answers: the choice and the note apart, his own words, and the one still open.
   await me.says('Everyone with a class, and you added: Not in August')
   await me.says('In your words: By post')
@@ -423,9 +423,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.says('First mate has them')
   await me.click('.journey [data-quiz-talk]')
   await me.says('You answered')
-  await wait(500)
-  await opened(1)
-  await me.says('Before: By post')
+  await hears('Before: By post')
   await idle()
   // A plan is made with that answer, then the owner changes it: only the step it affects is held, and says why. Approving
   // one is First mate's to ask for, and is walked in planning.cjs.
@@ -578,11 +576,21 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     await me.until(`document.documentElement.dataset.theme === '${theme}'`, theme)
     for (const width of [390, 480, 600, 768, 900, 1024, 1280]) {
       await me.run('size', [width, 900])
+      await me.until(`innerWidth === ${width}`, width + ' wide')
+      // With room for one side, the title bar says which is on show, and the block gives the conversation up to it.
+      const one = await me.evaluate(`document.querySelector('main').parentElement.clientWidth < 950`)
+      await me.until(`document.querySelector('[data-beside-switch] [data-side=both]').hidden === ${one}`, 'the title bar to know the width')
+      if (one) {
+        await me.until(`!document.querySelector('[data-kind=conversation] [data-own]')`, `${theme} ${width}: the block to give the conversation up`)
+        assert.ok(await me.evaluate(`document.querySelector('[data-beside-switch] [data-side=talk]').checkVisibility()`), `${theme} ${width}: First mate is one press away`)
+        continue
+      }
       // A window out of sight draws about once a second.
       let seen
       for (let i = 0; i < 20; i++) {
         await wait(300)
-        seen = await me.evaluate(`(() => { const all = x => document.querySelector('[data-kind=conversation] ' + x); all('[data-own-head]').scrollIntoView({ block: 'center' })
+        seen = await me.evaluate(`(() => { const all = x => document.querySelector('[data-kind=conversation] ' + x), missing = ['[data-own-head]', '[data-own-frame]', '[data-own-thread]', '[data-own]', '[data-board-body]'].filter(x => !all(x)); if (missing.length) return { missing, blocks: [...document.querySelectorAll('[data-kind]')].map(x => x.dataset.kind).join(), head: document.querySelector('header')?.innerText, main: document.querySelector('main').innerText.slice(0, 300) }
+        all('[data-own-head]').scrollIntoView({ block: 'center' })
         const head = all('[data-own-head]').getBoundingClientRect(), box = all('[data-own-frame]').getBoundingClientRect(), found = []
         for (let y = head.bottom + .5; y < box.top; y++) for (const part of [.1, .5, .9]) found.push(document.elementFromPoint(head.left + head.width * part, y))
         return { looked: found.length, shows: found.filter(x => !x || all('[data-own-thread]').contains(x)).length, gap: Math.round(box.top - head.bottom), sizes: all('[data-own]').getAttribute('style') + ' | ' + all('[data-board-body]').getAttribute('style'), behind: getComputedStyle(all('[data-own-head]'), '::after').backgroundColor === getComputedStyle(all('[data-own-head]')).backgroundColor } })()`)
@@ -853,7 +861,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     const words = `Killed after ${ms}.`, pictured = ms % 4 === 0
     await me.write(box, words)
     if (pictured) await paste()
-    await wait(60)
+    // In the box means kept, however busy this Mac is.
+    for (let n = 0; ; n++) { const b = JSON.parse(fs.readFileSync(saved, 'utf8'))['first-mate']; if (b?.text === words && (b.pictures?.length ?? 0) === (pictured ? 1 : 0)) break; assert.ok(n < 200, 'the box to be kept: ' + JSON.stringify(b)); await wait(30) }
     me.run('key', ['Return']).catch(() => {})
     await wait(ms)
     app.kill('SIGKILL')
@@ -1028,7 +1037,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.deepEqual(await crashes(), ['no'])
   await me.evaluate(`[...document.querySelectorAll('[data-own-act=repeat]')].at(-1).dataset.newest = ''`)
   await me.click('[data-own-act=repeat][data-newest]')
-  await me.says('No answer. Asked again.')
+  await me.says('Asked again.')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.filter(i => i.kind === 'you' && i.text === 'crash').at(-1).unanswered === 'no')`, 'the second to end too')
   assert.deepEqual(await crashes(), ['asked', 'no'])
   await me.shot('8c-no-answer')

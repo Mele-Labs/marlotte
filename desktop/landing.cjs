@@ -173,6 +173,10 @@ class Landing {
     if (!was?.in && !was?.out && !was?.asks && this.came(s)?.how !== 'in') return set({ in: false })
     return await holds(dir, tip, this.log?.made(key)?.commit ?? was?.at) ? tells({ out: true }) : set({ asks: true })
   }
+  // Looks for accepted work that wasn't looked for yet.
+  async seen(dir, list) {
+    for (const { v, s } of list) { const sha = s.accepted && workOf(s.back?.refs); if (sha && !this.placed.has(sha)) await this.inside(dir, { v, s, sha }).catch(() => {}) }
+  }
   // The files that a step's own work changed, over every time it was reported.
   async own(dir, { v, s, sha }) {
     const ours = new Set(v.all.filter(a => a.kind === 'assignment' && a.body.step === s.step.id).map(a => a.id)), files = new Set(await changedIn(dir, sha + '^1', sha))

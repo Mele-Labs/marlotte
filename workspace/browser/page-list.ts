@@ -119,7 +119,7 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
       const fold = open && JSON.parse(before || '[]')[1] !== pageName(open) && rows.get(pageName(open))?.closest<HTMLElement>('[data-rail-mission][aria-expanded=false]')
       if (fold) expand(fold, true)
     }
-    if (open || pane.hidden) all.removeAttribute('aria-current')
+    if (open || pane.hidden || pane.dataset.under) all.removeAttribute('aria-current')
     else all.setAttribute('aria-current', 'page')
     rove(tree)
   }

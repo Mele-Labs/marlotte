@@ -15,9 +15,23 @@ test('once taken out it stays out, whatever he does to its files next, until its
   git(project, 'revert', '--no-edit', '-m', '1', merge); await w.until(() => state() === 'taken')
   his('his next\n', 'Next'); await w.rest(); assert.equal(state(), 'taken')
   assert.equal((await w.h.bring({ voyage: 'tides', step: 's1' })).in_the_project, false)
-  w.start(); await w.rest(); assert.equal(state(), 'taken')
+  // Until the project was looked at, nothing is said of it.
+  w.start(); assert.deepEqual([w.hand().hand, w.asks()], [undefined, []]); await w.until(() => w.hand().hand); assert.equal(state(), 'taken')
   git(project, 'reset', '-q', '--hard', 'HEAD^1'); git(project, 'revert', '--no-edit', 'HEAD'); await w.until(() => w.hand().hand?.placed)
   his('again\n', 'Again'); w.start(); await w.until(() => w.hand().hand); await w.rest(); assert.equal(w.hand().hand.placed, true)
+})
+test('opened again after he took work out, the next step isn’t told to build on it, however soon it is given', async () => {
+  for (const how of ['revert', 'reset']) {
+    const { w, project } = await ready_('opened-out-' + how, [ONE, { ...TWO, needs: ['s1'] }])
+    w.crew.engineer.known = false; w.accept(); await w.until(() => w.hand().hand?.placed)
+    if (how === 'revert') git(project, 'revert', '--no-edit', '-m', '1', 'HEAD'); else git(project, 'reset', '-q', '--hard', 'HEAD^1')
+    await w.until(() => w.hand().hand?.state === 'taken'); assert.equal(w.told('engineer').length, 1)
+    // Given at the first moment, before the project was looked at.
+    w.crew.engineer.known = true; w.start(); await w.until(() => w.told('engineer').length > 1)
+    const said = w.crew.engineer.thread.at(-1).text
+    assert.match(said, /left out of the project or taken out since\. Don’t build on it[^]*\n- “Send the reminder”/, how); assert.doesNotMatch(said, /the accepted work on “Send the reminder”/, how)
+    await w.rest(); assert.equal(w.told('first-mate').some(t => t.includes('taken out since')), false, how)
+  }
 })
 test('moved, edited or deleted by hand it is still in the project, its files are said to have changed, and nothing more is made of it', async () => {
   const his = { moved: p => git(p, 'mv', 'b.txt', 'c.txt'), edited: p => fs.writeFileSync(join(p, 'b.txt'), 'his\n'), deleted: p => git(p, 'rm', '-q', 'b.txt') }
@@ -163,14 +177,14 @@ test('he says it’s there after a squash: that ends the asking, and the next st
   // The app still says only what Git does.
   assert.deepEqual([row(), w.hand().hand.placed, git(project, 'rev-parse', 'HEAD'), (await about()).in_the_project], [undefined, false, tip, 'unknown'])
   assert.match((await about()).owner_said, /The owner said it is in the project\./)
-  const count = Number(merges()); await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed); w.start(); await w.until(() => w.hand().hand?.placed); await w.rest()
+  const count = Number(merges()); await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed); w.start(); await w.until(() => w.hand().hand?.placed && w.hand('s2').hand?.placed); await w.rest()
   // The squash had it all, so nothing more came in with it.
   assert.deepEqual([put('b.txt'), put('c.txt'), Number(merges()) - count, w.hand('s2').hand.also, row()], [true, true, 1, undefined, undefined])
   assert.equal((await about()).in_the_project, true)
 })
 test('after a wrong word the next step brings the earlier work along, and says so', async () => {
   const { w, project, put, next, about } = await said('wrong-word', drop); assert.equal(put('b.txt'), false)
-  await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed); w.start(); await w.until(() => w.hand().hand?.placed); await w.rest()
+  await next({ 'c.txt': 'c\n' }); await w.until(() => w.hand('s2').hand?.placed); w.start(); await w.until(() => w.hand().hand?.placed && w.hand('s2').hand?.placed); await w.rest()
   assert.deepEqual([put('b.txt'), put('c.txt'), w.hand('s2').hand.also, w.hand().hand.also, (await about('s2')).also_put_in], [true, true, FIRST, undefined, FIRST])
   assert.equal(git(project, 'status', '--porcelain', '--untracked-files=no'), '')
 })

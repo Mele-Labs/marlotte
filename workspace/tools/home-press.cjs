@@ -40,6 +40,30 @@ const parts = {
       await s.close()
     }
   },
+  // First mate's box is docked over the foot of Home. The page can always go far enough to clear it, and the keyboard
+  // never lands on something under it, with the box as it is or tall with a long message.
+  async 'the box and the end of the page'({ visit, check, shoot }) {
+    for (const [width, height] of [[1440, 900], [1440, 600], [360, 420]]) for (const tall of [false, true]) {
+      const s = await visit({ width, height }), at = ` at ${width} by ${height}` + (tall ? ', with a long message' : ''), field = s.page.locator('[data-home-ask] textarea')
+      if (tall) { await field.fill('A line of it\n'.repeat(8)); await s.rest() }
+      // How far each control in the page is under the box, or above the window, when the keyboard is on it.
+      const on = () => s.page.evaluate(() => { const x = document.activeElement, main = document.querySelector('main'), box = document.querySelector('[data-home-ask] > :not([hidden])').getBoundingClientRect(), r = x.getBoundingClientRect(), here = x.closest('.home-brief') && !x.closest('[data-home-ask]')
+        return { here: !!here, asks: !!x.closest('[data-home-ask]'), under: Math.round(r.bottom - box.top), over: Math.round(main.getBoundingClientRect().top - r.top), tall: r.height, what: (x.getAttribute('aria-label') || x.innerText || x.tagName).slice(0, 40), top: Math.round(main.scrollTop) } })
+      const room = await s.page.evaluate(() => { const main = document.querySelector('main'), box = document.querySelector('[data-home-ask] > :not([hidden])').getBoundingClientRect(); return main.getBoundingClientRect().height - box.height })
+      await s.page.evaluate(() => { document.querySelector('main').scrollTop = 0; const all = [...document.querySelectorAll('.home-brief :is(button, a, input, [tabindex="0"])')].filter(x => x.checkVisibility() && !x.closest('[data-home-ask]')); all[0].focus() })
+      const met = [await on()]
+      for (let i = 0; i < 80; i++) { await s.page.keyboard.press('Tab'); const x = await on(); if (!x.here) break; met.push(x) }
+      const hidden = met.filter(x => x.under > 0 && x.tall < room)
+      check('no control the keyboard reaches is under the box' + at, met.length > 5 && !hidden.length, hidden); await shoot(s, `foot-${width}-${height}${tall ? '-tall' : ''}`)
+      const last = met.at(-1), into = await on(); check('from the last one it goes into the box, and the page stays' + at, into.asks && Math.abs(into.top - last.top) <= 1, [last, into])
+      if (into.asks) { await field.focus(); await s.page.keyboard.type('Now'); const typed = await on(); check('and writing there moves nothing' + at, Math.abs(typed.top - last.top) <= 1, [last.top, typed.top]) }
+      for (let i = 0; i < 80 && (await on()).what !== last.what; i++) await s.page.keyboard.press('Shift+Tab')
+      const back = await on(); check('nor on the way back' + at, back.what === last.what && back.under <= 0, back)
+      const end = await s.page.evaluate(() => { const main = document.querySelector('main'); main.scrollTop = main.scrollHeight; const rows = [...document.querySelectorAll('.home-brief [data-board-block], .home-brief [data-board-add]')].filter(x => x.checkVisibility()).map(x => x.getBoundingClientRect().bottom); return Math.round(Math.max(...rows) - document.querySelector('[data-home-ask] > :not([hidden])').getBoundingClientRect().top) })
+      check('the end of the page scrolls clear of the box' + at, end <= 0, end)
+      await s.close()
+    }
+  },
   // What the design review of 24 Dec asked for.
   async 'side by side, and what it says'({ visit, check, shoot }) {
     // Under 75em the page is one column, so 1240 is about the slimmest with two.

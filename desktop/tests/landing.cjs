@@ -8,6 +8,8 @@ const { open } = require('../handover.cjs')
 const { keep, refTo, under } = require('../work.cjs')
 const { log } = require('../merge.cjs')
 const { world, repo, ready_, until, git, base, MATE, ONE, TWO } = require('./fixtures/handing-over.cjs')
+require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
+const { handHTML, moveHTML } = require('../../workspace/components/hand.ts')
 
 test('a second result that has all it was to be built on is said to have it, and shows only their own changes', async () => {
   const { project, copy, make } = repo('second'), w = world({ steps: [ONE, TWO], project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
@@ -150,13 +152,14 @@ test('work he took out again is said to be out, with what can still bring it bac
     w.crew.engineer.busy = false; w.accept(); await w.until(() => w.hand().hand?.placed)
     if (how === 'revert') git(project, 'revert', '--no-edit', '-m', '1', 'HEAD'); else git(project, 'reset', '-q', '--hard', 'HEAD^1')
     await w.until(() => w.hand().hand?.state === 'taken')
+    const drawn = () => { const s = w.hand(); return (handHTML(s) + moveHTML(s, true)).replace(/<[^>]+>/g, '') }, says = 'The work was in main, and has been taken out since.' + (how === 'reset' ? 'Put it in' : 'Discuss with First mate')
     // Git would do nothing with the same commit after a revert, so that is First mate's to undo.
     const gone = git(project, 'rev-parse', 'HEAD'), out = () => { const { branch, bring, discuss } = w.hand().hand; return [branch, !!bring, discuss] }
     const shows = ['main', how === 'reset', how === 'reset' ? undefined : `“Send the reminder” was taken out of the project by commit ${gone.slice(0, 7)}. Can you bring it back?`]
-    assert.deepEqual([out(), row()], [shows, undefined], how)
+    assert.deepEqual([out(), drawn(), row()], [shows, says, undefined], how)
     w.start(); await w.until(() => w.hand().hand?.state === 'taken'); await w.rest()
     assert.equal(put('b.txt'), false, how)
-    assert.deepEqual(out(), shows, how)
+    assert.deepEqual([out(), drawn()], [shows, says], how)
     const { taken_out } = await w.h.bring({ voyage: 'tides', step: 's1' }); assert.match(taken_out, /it has been taken out since/); assert.equal(taken_out.includes(`reverted in ${gone}. If the owner asks`), how === 'revert')
   }
   const { w, project } = await ready_('out-next', [ONE, { ...TWO, needs: ['s1'] }])

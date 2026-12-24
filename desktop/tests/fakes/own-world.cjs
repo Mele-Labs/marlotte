@@ -94,6 +94,8 @@ const part = (text, name) => new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</
 const parts = (text, name) => [...text.matchAll(new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</\\1>`, 'g'))].map(m => m[2]).join('\n\n')
 const inside = said => [parts(said, 'before'), (part(said, 'owner') ?? said.split('[The owner now says:]\n').at(-1)).split('\n\n').at(-1)].flatMap(x => x.match(/M\d+x/g) ?? [])
 const lines = file => fs.readFileSync(path.join(home, file), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
+// A message that is taken says which one it is.
+const went = ({ id, ...said }) => { assert.match(id, /^[0-9a-f-]{36}$/); return said }
 const { uuidOf } = require('../../own-messages.cjs')
 const runsOf = me => me.order().filter(i => i.kind === 'run')
 // The messages in what Claude Code was handed: what went along, and the message itself. Not what it was told to leave.
@@ -165,4 +167,4 @@ function cut(me, text) {
   return last >= 0 && last < rows.length - 1
 }
 const hooks = { set onSaved(fn) { onSaved = fn }, set beforeSaved(fn) { beforeSaved = fn }, get beforeSaved() { return beforeSaved } }
-module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, comments, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, cut, get provider() { return provider } }
+module.exports = { hooks, went, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, comments, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, cut, get provider() { return provider } }

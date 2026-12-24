@@ -27,6 +27,8 @@ const MODELS = [{ value: 'default', resolvedModel: 'claude-opus-0', displayName:
   { value: 'sonnet', resolvedModel: 'claude-sonnet-0', displayName: 'Sonnet 0', description: 'For simpler work', overflow: true, supportsAutoMode: true, ...LEVELS }]
 const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf8')) : []
 const rules = new Set(), asked = new Map()
+// A goal, typed in his own words or sent from the page a Voyage is started on (`starting` in own-session.cjs).
+const NEW = /^(?:New Voyage(?: in [^:\n]*)?: |\[From Marlotte: the owner is starting a new Voyage here[^\n]*\]\n\n)(.+)$/m
 let stopped = false, helper = null
 const signedOut = fs.existsSync(join(process.env.HOME, 'signed-out'))
 const row = x => ({ ...x, session_id: session, uuid: randomUUID() })
@@ -359,10 +361,10 @@ async function turn(content) {
     const input = { voyage: voyageIn(t), questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) }
     await tool('mcp__marlotte__quiz_ask', input, { free: () => true, run: async () => [await marlotte('quiz_ask', input)] })
     await words('Three things would change the plan.')
-  } else if (/^New Voyage(?: in [^:]*)?: ./m.test(t)) {
+  } else if (NEW.test(t)) {
     // From a goal to a quiz, each through its own tool. The questions are the test's own.
     const use = async (name, input) => JSON.parse(await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }))
-    const { voyage } = await use('voyage_create', { title: 'Remind students before class', brief: /^New Voyage(?: in [^:]*)?: (.*)$/m.exec(t)[1] })
+    const { voyage } = await use('voyage_create', { title: 'Remind students before class', brief: NEW.exec(t)[1] })
     await use('quiz_ask', { voyage, questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) })
     await words(`I started [Remind students before class](marlotte:voyage/${voyage}). Three things would change the plan.`)
   } else if (/My answers for|I approve the plan|I’d like changes to the plan|^start step/.test(t) && fs.existsSync(join(process.env.HOME, 'plan.json'))) {
@@ -378,9 +380,11 @@ async function turn(content) {
       await words('I changed the plan as you asked.')
     } else {
       const { plan } = JSON.parse(await marlotte('voyage_read', { voyage })), next = plan.steps.find(s => s.status === 'waiting')
-      if (next.role) return words('Marlotte gives it to them.')
-      const out = await use('voyage_step', { voyage, step: next.id, state: 'running' })
-      await words(out ? 'Started: ' + next.title : 'It has to wait for your approval.')
+      if (next.role && next.role !== 'first-mate') await words('Marlotte gives it to them.')
+      else {
+        const out = await use('voyage_step', { voyage, step: next.id, state: 'running' })
+        await words(out ? 'Started: ' + next.title : 'It has to wait for your approval.')
+      }
     }
   } else if (/My answers for/.test(t)) {
     const input = { voyage: voyageIn(t) }, out = await tool('mcp__marlotte__quiz_answers', input, { free: () => true, run: async () => [await marlotte('quiz_answers', input)] })
@@ -416,6 +420,19 @@ async function turn(content) {
     const input = { page, revision, paragraphs: [...paragraphs.map(({ id, text }) => ({ id, text })), { text: 'Ten minutes before is enough.' }] }
     await tool('mcp__marlotte__page_save', input, { free: () => true, run: async () => [await marlotte('page_save', input)] })
     await words('I added a line.')
+  } else if (/^plan slowly/.test(t)) {
+    // As the real one sends it with fakes/provider.cjs behind it: each block opens, comes in pieces and closes before
+    // the row that has it whole.
+    const event = event => say(row({ type: 'stream_event', parent_tool_use_id: null, event })), input = require('./provider.cjs').PLAN, name = 'mcp__marlotte__voyage_plan'
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } })
+    await sleep(300)
+    event({ type: 'content_block_stop', index: 0 })
+    await tool('Read', { file_path: resolve('notes.txt') }, { free: () => true, run: () => [fs.readFileSync(resolve('notes.txt'), 'utf8')] })
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_plan', name, input: {} } })
+    for (const partial_json of JSON.stringify(input).match(/[\s\S]{1,24}/g)) { if (stopped) break; event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } }); await sleep(60) }
+    event({ type: 'content_block_stop', index: 0 })
+    if (!stopped) await tool(name, input, { free: () => true, run: async () => [await marlotte('voyage_plan', input)] })
+    if (!stopped) await words('The plan has two steps.')
   } else if (/^list the work/.test(t)) {
     await tool('TodoWrite', { todos: [{ content: 'Read the notes', status: 'completed' }, { content: 'Change them', status: 'in_progress' }, { content: 'Check the result', status: 'pending' }] }, { free: () => true, run: () => ['ok'] })
     await words('That is the list.')

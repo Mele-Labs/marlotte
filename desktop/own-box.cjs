@@ -7,7 +7,7 @@ const need = ok => { if (!ok) throw Error('Unavailable') }
 // One record for each crew member (voyage-drafts.cjs), and the only place that knows whether words were sent:
 // in the box they weren't, and in `sent` the owner has pressed. So nothing is in both, wherever the app stops.
 module.exports = dir => {
-  const KINDS = ['Mission', 'Voyage', 'Page', 'Decision', 'Result']
+  const KINDS = ['New Voyage', 'Mission', 'Voyage', 'Page', 'Decision', 'Result']
   const fits = about => KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500) && (about.passage === undefined || about.kind === 'Page' && passage(about.passage))
   const picked = ({ text, blocks, words, revision, behind }) => ({ text, blocks, ...(words ? { words } : {}), ...(revision ? { revision } : {}), ...(behind ? { behind } : {}) })
   const same = about => about ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: picked(about.passage) } : {}) } } : {}

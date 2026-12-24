@@ -83,6 +83,9 @@ function today({ journal, own }) {
   let seen, whole = false
   // The results last found in each Voyage, for while it is being read again, and the entries they stand on.
   const found = new Map(), entries = new Map()
+  // What of First mate's each open Voyage still waits for, by its records when they were last read: a plan, or the changes
+  // to one that the owner asked for. '' for neither.
+  const awaits = new Map()
   function inside(v, r) {
     const mine = r.slug === v.voyage.slug, all = mine ? shown(v) : listed(r), results = all.filter(n => n.kind === 'review')
     for (const n of results) if (n.entry) entries.set(n.id, n.entry)
@@ -100,13 +103,29 @@ function today({ journal, own }) {
         late: rows.filter(r => r.quiz?.unsent || r.quiz?.plan === 'unsent').map(r => r.slug),
         voyages: rows.map(r => ({ slug: r.slug, name: named(r) })), unchecked: rows.filter(r => r.unread === 'failed').map(named), checking: rows.some(r => r.unread === 'slow') }
       whole ||= !rows.some(r => r.unread === 'reading')
+      for (const slug of awaits.keys()) if (!rows.some(r => r.slug === slug && r.status === 'open')) awaits.delete(slug)
+      for (const r of rows) if (r.status === 'open') {
+        const has = r.slug === v.voyage.slug ? v.partial || v.steps.length > 0 : r.planned
+        if (r.changing || has !== undefined) awaits.set(r.slug, r.changing ? 'changes' : has ? '' : 'plan')
+      }
     } else if (v?.state === 'empty') { seen = { read: v.read, asking: [], needs: [], late: [], voyages: [], unchecked: [] }; whole = true }
     // A message that carries a decision, a quiz's answers or a step is on the list as that, where that says it didn't go.
     const listed = (keys, voyage) => keys.length > 0 && (keys.every(k => seen?.needs.some(n => n.id === 'unsent:' + k) || seen?.asking.some(a => a.message === k)) || !!seen?.late.includes(voyage))
     const talks = own?.stopped(listed) ?? { reading: false, all: [] }
     const name = slug => seen?.voyages.find(r => r.slug === slug)?.name
-    return { known: whole && !talks.reading, heard: !talks.reading, on, at: time(seen?.read), voyages: seen?.voyages ?? [], unchecked: seen?.unchecked ?? [], checking: !!seen?.checking,
-      needs: [...stepNeeds(seen?.asking ?? [], talks.all.map(n => ({ ...n, name: name(n.voyage) })), name), ...seen?.needs ?? []] }
+    const needs = [...stepNeeds(seen?.asking ?? [], talks.all.map(n => ({ ...n, name: name(n.voyage) })), name), ...seen?.needs ?? []]
+    // One that First mate has left with no plan, or with the plan as it was after the owner asked for changes, where nothing
+    // else here would bring them to that. At Claude's limit only time helps.
+    const limit = talks.all.some(n => n.key === 'role:first-mate' && n.kind === 'limit' && n.count === 0)
+    const left = [...awaits].flatMap(([voyage, what]) => {
+      const says = n => n.voyage === voyage && (what === 'plan' || n.inConversation || /^(plan|quiz):/.test(n.id))
+      const how = what && !limit && !needs.some(says) && own?.planless(voyage, what === 'changes')
+      // The conversation can have the same stop, without having said which Voyage it was about.
+      const same = how && needs.find(n => n.id === 'stopped:' + how.id)
+      if (same) Object.assign(same, { voyage, name: name(voyage) })
+      return how && !same ? [{ id: `${what === 'changes' ? 'unchanged' : 'planless'}:${voyage}:${how.id}`, key: 'voyage:' + voyage, title: how.title, kind: 'stopped', voyage, name: name(voyage), at: how.at, stuck: [] }] : []
+    })
+    return { known: whole && !talks.reading, heard: !talks.reading, on, at: time(seen?.read), voyages: seen?.voyages ?? [], unchecked: seen?.unchecked ?? [], checking: !!seen?.checking, needs: [...needs, ...left] }
   }
   const said = { decision: 'You answered', acceptance: 'You accepted it', return: 'You sent it back' }
   source.settled = id => { const p = seen?.sitting?.[entries.get(id) ?? id]; return own?.settled(id) ?? (p?.state === 'recorded' ? said[p.kind] : undefined) }
@@ -271,12 +290,12 @@ function onMac({ silent, front, reach, id = 'marlotte-attention' }) {
   }
 }
 
-// The journal with the questions of each other Voyage. `read` is that Voyage's records, when they are as it is now.
+// The journal with the questions of each other Voyage, and whether it has a plan. `read` is that Voyage's records, when they are as it is now.
 function withQuestions(v, read, brief) {
   if (v?.state !== 'ready') return v
   return { ...v, voyages: v.voyages?.map(r => {
     const all = r.slug === v.voyage.slug ? undefined : read(r.slug), asked = all && brief(r.slug)
-    return !all ? r : { ...r, questions: all.filter(x => x.kind === 'decision' && x.body.status === 'requested' && x.body.waiting_on === 'owner' && !all.some(y => y.supersedes === x.id) && !asked?.has(x.body.question))
+    return !all ? r : { ...r, planned: all.some(x => x.kind === 'plan'), questions: all.filter(x => x.kind === 'decision' && x.body.status === 'requested' && x.body.waiting_on === 'owner' && !all.some(y => y.supersedes === x.id) && !asked?.has(x.body.question))
       .map(x => ({ entry: x.id, question: x.body.question, at: x.occurred_at ?? x.recorded_at })) }
   }) }
 }

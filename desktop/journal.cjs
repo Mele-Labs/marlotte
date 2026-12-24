@@ -297,7 +297,7 @@ function fold(voyage, brief, journal, check) {
   const steps = shared(planned.map(s => {
     need(text(s.id, 128) && text(s.title, 1024) && maybe(s.outcome, 4096) && maybe(s.role, 128) && list(s.needs, 64) &&
       ['waiting', 'queued', 'running', 'done', 'failed', 'held'].includes(s.status))
-    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, status: s.status, ...(work.again(s) ? { again: true } : {}), ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...source(planEntry),
+    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, ...(s.needs?.length ? { needs: [...s.needs] } : {}), status: s.status, ...(work.again(s) ? { again: true } : {}), ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...source(planEntry),
       // Nothing is called accepted from a journal read in part.
       ...(planEntry && !journal.partial && work.step(s) ? { accepted: true } : {}),
       assignment: assignment(deciding(s.id), s) }
@@ -709,6 +709,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   const going = v => v.started || !(v.slug === view.voyage.slug ? view.steps : inForce(others.get(v.slug)?.all ?? [])?.body.steps ?? []).some(begun) ? v : { ...v, started: true }
   const quizzed = v => {
     const q = quiz.brief(v.slug)
+    if (quiz.changing(v.slug)) v = { ...v, changing: true }
     if (!q) return v
     const { waiting, has, none, ...shown } = q, { oldest, ...row } = v
     return { ...row, waiting: Math.max(0, (v.waiting ?? 0) - waiting) + (none ? 0 : 1), ...(oldest && !has(oldest.question) ? { oldest } : {}), ...(none ? {} : { quiz: shown }) }
@@ -1135,6 +1136,9 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
   handle('journal-choose', async (_, slug) => { need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug)); return show(slug) })
   handle('journal-stay', async () => !!view?.voyages?.some(v => v.slug === handed) && show(handed))
+  // The one First mate has just recorded for the owner takes the place of the page it was started on, so no
+  // press names it. No other Voyage opens this way.
+  handle('journal-follow-new', async (_, slug) => { need(typeof slug === 'string' && quiz?.made(slug) && view?.voyages?.some(v => v.slug === slug)); return show(slug) })
   // Every Voyage's records, for Search. It takes nothing from the page, and asks only
   // what observe() asks.
   const search = require('./ship-search.cjs').open({ mark, offline: error => error instanceof Unreachable || error instanceof Outdated,

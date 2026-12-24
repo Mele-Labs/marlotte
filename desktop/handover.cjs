@@ -210,6 +210,8 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     let dirty = false
     if (dir && !m.direct()) try {
       const head = await git(dir, ['rev-parse', '--short', 'HEAD'])
+      // Just opened, the project may not have been looked at yet, and what they took out must not be built on.
+      await landing.seen(dir, v.steps.filter(x => (step.needs ?? []).includes(x.step.id)).map(x => ({ v, s: x })))
       // Accepted, and perhaps not in the project yet.
       const needs = (step.needs ?? []).flatMap(id => { const x = v.steps.find(x => x.step.id === id), sha = workOf(x?.back?.refs); return sha && !landing.keptOut(x) ? [`- ${sha.slice(0, 12)}, the accepted work on “${name(x.step.title)}”`] : [] })
       // What came back may be someone else's, as when First mate settled a clash.

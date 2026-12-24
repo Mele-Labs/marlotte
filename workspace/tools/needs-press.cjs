@@ -50,7 +50,7 @@ async function reverted(visit, step) {
     check(`None of the three is the filled one, each can be pressed${width > 390 ? '' : ', and all are under the words and 44 high'}, at ${width}`, well(home), home)
     await page.locator('nav [role=treeitem]', { hasText: 'Harbor map' }).evaluate(x => x.click())
     await page.waitForSelector('[data-needs] li button >> visible=true'); await page.waitForFunction(() => !document.querySelector('[data-settling]'))
-    const inIt = await drawn('[data-needs] li[data-need]')
+    const inIt = await drawn('[data-needs] li:has([data-leave-out])')
     check(`and so in the Voyage, at ${width}`, well(inIt), inIt)
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reverted-voyage-${width}.png` })
     await context.close()
