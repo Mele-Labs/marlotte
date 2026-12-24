@@ -177,7 +177,7 @@ function open({ sitting, now, voyages, changed: tell }) {
   // it answers something else said of the Voyage.
   function working(z) {
     if (!z || !talk?.working()) return
-    const thread = talk.thread(), at = thread.findLastIndex(i => i.kind === 'you' && !i.stuck && !i.sending && !i.queued && !i.unsent), last = thread[at]
+    const thread = talk.thread(), at = thread.findLastIndex(i => i.kind === 'you' && !i.stuck && !i.sending && !i.queued && !i.unsent && !i.later), last = thread[at]
     if (!last) return
     const uses = name => thread.slice(at + 1).filter(i => i.kind === 'tool' && i.name === 'mcp__marlotte__' + name && !i.error && (i.input?.voyage ?? i.input?.place?.id) === z.voyage)
     const plan = uses('voyage_plan')

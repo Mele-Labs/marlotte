@@ -829,7 +829,7 @@ main button {
   --talk-space-7: 7px;
   --talk-label: 13px;
   --talk-collapsed: -90deg;
-  --own-open: 90deg;
+  --own-open: 90deg; --own-over: 180deg; --own-here: 70vh;
   --fold-most: min(60vh, 34em);
   --talk-pending-inset: 58px;
   --talk-space-10: 10px;
@@ -3854,6 +3854,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 
 /* First mate's box, docked at the foot of Home on the conversation's own column, so opening the conversation leaves it where it is. */
 .development main > .home-brief:not([hidden]) { flex: 1 0 auto; grid-template-rows: auto auto 1fr auto; }
+.development main > .home-brief:has(> [data-home-talk]:not([hidden])) { grid-template-rows: auto auto auto 1fr auto; }
 .development [data-home-ask] { position: sticky; bottom: calc(-1 * var(--talk-space-12)); z-index: 3; align-self: end; margin: var(--home-gap) calc(-1 * var(--desk-pad)) calc(-1 * var(--talk-space-12)); padding: var(--talk-space-24) var(--desk-pad) 0; background: linear-gradient(transparent, var(--canvas) var(--talk-space-24)); pointer-events: none; }
 .development [data-home-ask]:empty { display: none; }
 .development [data-home-ask][data-home-ask]:not(:has(> [data-own])) { padding-bottom: var(--talk-space-12); }
@@ -4150,15 +4151,20 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-scroll] > [data-own-head] { padding-top: var(--talk-space-24); }
 .development [data-own][data-view=box] { height: auto; }
 .development [data-own][data-view=box] [data-own-scroll] { display: none; }
+/* Open on Home, under First mate's line, which already says who this is. The box stays in sight and what was said scrolls. */
+.development [data-home-talk] { margin-top: var(--talk-space-12); }
+.development [data-home-talk][hidden] { display: none; }
+.development [data-own][data-view=here] { height: auto; max-height: min(34em, var(--own-here)); }
+.development [data-view=here] [data-own-head] { display: none; }
+.development [data-home-whole] { margin-inline-start: auto; }
+.development [data-home-mate] > button[aria-expanded] > svg:last-child { flex: none; }
+.development [data-home-mate] > button[aria-expanded=true] > svg:last-child { transform: rotate(var(--own-over)); }
 /* The same conversation beside what is open. A narrow window has room for one of them. */
 .development [data-beside] { flex: none; box-sizing: border-box; width: var(--desk-beside); max-width: calc(100% - var(--desk-beside-room)); min-width: 0; padding-inline: var(--talk-space-16); border-inline-start: var(--talk-rule) solid var(--divider); }
 .development [data-beside][hidden], .development [data-beside-edge]:has(+ [hidden]) { display: none; }
 .development [data-view=beside] [data-own-head] { position: sticky; top: 0; z-index: 1; padding-block: var(--talk-space-12); background: var(--canvas); }
 .development [data-view=beside] [data-own-head] h2 { font-size: 1em; }
 .development [data-view=beside] [data-own-head] > button { display: grid; place-items: center; width: var(--desk-target); margin: 0; padding: 0; border: 0; }
-.development [data-view=beside] [data-own-picks] { flex-wrap: nowrap; gap: 0; }
-.development [data-view=beside] [data-own-picks] button { flex: 0 1 auto; }
-.development [data-view=beside] [data-own-picks] button > svg:last-child:not(:first-child) { display: none; }
 @media (max-width: 47.99em) {
   .development [data-beside] { position: absolute; inset: 0; z-index: 3; width: 100%; max-width: none; border: 0; background: var(--canvas); }
   .development main:has(~ [data-beside]:not([hidden])) { visibility: hidden; }
@@ -4237,15 +4243,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-thread] section[data-waiting] > [data-own-line] { color: var(--ink); font-weight: 600; }
 .development [data-own-answers] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); }
 .development [data-own-answers] button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.development [data-own] input[type=text] { font: inherit; color: var(--ink); background: var(--canvas); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); min-height: var(--desk-target); padding: 0 var(--talk-space-10); min-width: 0; }
-.development [data-own-answers] input[type=text] { flex: 1 1 12em; }
-.development [data-own-question] { display: grid; gap: var(--talk-space-16); }
-.development [data-own-question] fieldset { display: grid; gap: var(--talk-space-6); border: 0; margin: 0; padding: 0; min-width: 0; }
-.development [data-own-question] legend { font-weight: 600; padding: 0 0 var(--talk-space-8); }
-.development [data-own-question] label { display: flex; align-items: baseline; gap: var(--talk-space-10); padding: var(--talk-space-8) var(--talk-space-12); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); cursor: pointer; }
-.development [data-own-question] label:is(:hover, :has(:checked)) { background: var(--selection); }
-.development [data-own-question] label strong { font-weight: 500; }
-.development [data-own-question] label small { display: block; }
 .development [data-own-item] dl { margin: 0; display: grid; gap: var(--talk-space-4); }
 .development [data-own-item] dt { color: var(--ink-2); }
 .development [data-own-item] dd { margin: 0; overflow-wrap: anywhere; }
@@ -4259,30 +4256,84 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-notice] > div { display: flex; gap: var(--talk-space-8); }
 .development [data-own-notice][hidden] { display: none; }
 .development [data-own-box] { position: relative; flex: none; padding-bottom: var(--talk-space-12); }
-.development [data-own-box] textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; color: var(--ink); background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding: var(--talk-space-12) var(--talk-space-14) var(--talk-space-4); resize: none; outline: 0; field-sizing: content; max-height: 24em; }
-.development [data-own-bar] { display: flex; align-items: center; gap: var(--talk-space-4); padding: var(--talk-space-4) var(--talk-space-6) var(--talk-space-6); background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-top: 0; border-radius: 0 0 var(--r-lg) var(--r-lg); }
-.development [data-own-box] textarea:focus, .development [data-own-box] textarea:focus ~ [data-own-bar] { border-color: var(--focus); }
+.development [data-own-frame] { background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); }
+.development [data-own-frame]:focus-within { border-color: var(--focus); }
+.development [data-own-box] textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; color: var(--ink); background: none; border: 0; padding: var(--talk-space-12) var(--talk-space-14) var(--talk-space-4); resize: none; outline: 0; field-sizing: content; max-height: 24em; }
+.development [data-own-bar] { display: flex; align-items: center; gap: var(--talk-space-4); padding: var(--talk-space-4) var(--talk-space-6) var(--talk-space-6); }
 .development [data-own-picks] { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-4); }
 .development [data-own] [data-block-menu] { width: max-content; max-width: min(24em, 100%); }
 .development [data-own] [data-block-menu] button { height: auto; padding-block: var(--talk-space-6); border: 0; border-radius: var(--r-sm); }
 .development [data-own] [data-block-menu] button:focus { background: var(--selection); outline: 0; }
-.development [data-own] [data-block-menu] small { display: block; }
-.development [data-own-picks] button { font: inherit; font-size: max(.91em, var(--desk-min-type)); color: var(--ink-2); background: none; border: 0; border-radius: var(--r-sm); min-height: var(--desk-target); min-width: 0; max-width: 16em; padding: 0 var(--talk-space-8); text-overflow: ellipsis; }
-.development [data-own-picks] button { display: flex; align-items: center; gap: var(--talk-space-6); }
+.development [data-own] [data-block-menu] small { display: block; color: var(--ink-2); }
+.development [data-own-menu] i { font-style: normal; font-weight: 400; color: var(--ink-2); }
+.development [data-own] [data-own-menu] button { border-color: transparent; }
+.development [data-own] [data-own-levels] { display: flex; flex-wrap: wrap; gap: var(--talk-space-2); padding: 0 var(--talk-space-6) var(--talk-space-6); }
+.development [data-own] [data-own-levels] button { flex: 1 0 auto; width: auto; justify-content: center; padding-inline: var(--talk-space-8); color: var(--ink-2); }
+.development [data-own] [data-own-levels] [aria-checked=true] { background: var(--selection); color: var(--ink); font-weight: 600; }
+.development [data-own] [data-own-levels] [aria-checked=true]::after { content: none; }
+.development [data-own] [data-own-menu] [data-own-version] { padding: var(--talk-space-8) var(--talk-space-10) var(--talk-space-4); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-own-picks] button { display: flex; align-items: center; justify-content: center; gap: var(--talk-space-6); min-width: var(--desk-target); padding: 0 var(--talk-space-8); }
 .development [data-own-picks] button svg { flex: none; }
-.development [data-own-picks] button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.development [data-own-picks] button:is(:enabled:hover, [aria-expanded=true]) { color: var(--ink); background: var(--selection); }
-.development [data-own-bar] > button { flex: none; display: grid; place-items: center; width: var(--desk-target); padding: 0; }
-.development [data-own-bar] > button.primary:disabled { background: none; border-color: transparent; }
-.development [data-own-bar] > button[hidden] { display: none; }
+.development [data-own-picks] button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-own] :is([data-own-picks] button, [data-own-icon]:not(.primary)) { color: var(--ink-2); background: none; border-color: transparent; border-radius: var(--r-md); }
+.development [data-own] :is([data-own-picks] button, [data-own-icon]:not(.primary)):is(:enabled:hover, [aria-expanded=true]) { color: var(--ink); background: var(--selection); }
+.development [data-own] [data-own-icon] { flex: none; display: grid; place-items: center; width: var(--desk-target); padding: 0; }
+.development [data-own] [data-own-icon].primary:disabled { background: none; border-color: transparent; }
+.development [data-own] [data-own-icon][hidden] { display: none; }
+.development [data-own-bars] { fill: currentColor; }
+.development [data-own-bars] [data-off] { opacity: .35; }
+/* A picture's name, once it is pointed at for a moment or reached with the keyboard. */
+.development [data-own] [data-tip] { position: relative; }
+.development [data-own] [data-tip]::after { content: attr(data-tip) / ''; position: absolute; z-index: 4; bottom: calc(100% + var(--talk-space-6)); inset-inline-start: 0; padding: var(--talk-space-4) var(--talk-space-8); border-radius: var(--r-sm); background: var(--ink); color: var(--canvas); font: var(--desk-label); font-weight: 400; white-space: pre; pointer-events: none; visibility: hidden; }
+.development [data-own] :is([data-own-bar] > button, [data-own-now], [data-own-later], [data-own-reply])[data-tip]::after, .development [data-own] :is([data-own-now], [data-own-later], [data-own-reply]) [data-tip]::after { inset-inline: auto 0; }
+.development [data-own] [data-tip]:is(:hover, :focus-visible):not([aria-expanded=true])::after { visibility: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  .development:not([data-reduce=on]):not([data-no-identity]) [data-own] [data-tip]:hover:not([aria-expanded=true])::after { animation: menu-arrival var(--t-fast) var(--ease-enter) var(--t-standard) backwards; }
+}
+/* What it is doing, and what waits until it's done, on top of the box. */
+.development :is([data-own-now], [data-own-later]):empty { display: none; }
+.development [data-own-now] { display: flex; align-items: center; gap: var(--talk-space-8); padding: var(--talk-space-4) var(--talk-space-6) var(--talk-space-4) var(--talk-space-14); border-bottom: var(--talk-rule) solid var(--divider); }
+.development [data-own-now] > span:not([data-own-dot]), .development [data-own-later] li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-own-dot] { flex: none; width: var(--talk-space-8); height: var(--talk-space-8); border-radius: 50%; background: var(--primary); }
+.development [data-own-later] { padding: var(--talk-space-8) var(--talk-space-6) var(--talk-space-4) var(--talk-space-14); border-bottom: var(--talk-rule) solid var(--divider); }
+.development [data-own-later] ul { list-style: none; margin: 0; padding: 0; }
+.development [data-own-later] li { display: flex; align-items: center; gap: var(--talk-space-4); min-width: 0; }
+/* What it asks takes the place of the words. */
+.development [data-own-frame][data-asking] > :is(textarea, [data-own-about], [data-own-pieces]) { display: none; }
+.development [data-own-ask] { display: grid; gap: var(--talk-space-10); padding: var(--talk-space-12) var(--talk-space-14) 0; outline: 0; }
+.development [data-own-ask][hidden] { display: none; }
+.development [data-own-ask] > * { min-width: 0; margin: 0; }
+.development [data-own-ask] > p { color: var(--ink-2); }
+.development [data-own-asked] { display: flex; align-items: baseline; justify-content: space-between; gap: var(--talk-space-12); }
+.development [data-own-asked] strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.development [data-own-asked] small { flex: none; }
+.development [data-own-detail] { max-height: 18em; overflow: auto; }
+.development [data-own-detail] > p { display: none; }
+.development [data-own-detail] pre { max-height: none; }
+.development [data-own-choices] { display: grid; margin-inline: calc(-1 * var(--talk-space-8)); }
+.development [data-own] [data-own-choice] { display: flex; align-items: baseline; gap: var(--talk-space-10); height: auto; padding: var(--talk-space-8); border: 0; text-align: start; }
+.development [data-own] [data-own-choice][aria-checked=true] { background: var(--selection); }
+.development [data-own-choice] small { display: block; }
+.development [data-own-key] { flex: none; width: var(--talk-space-24); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-sm); text-align: center; font: var(--desk-label); line-height: 1.6; }
+.development [data-own-choice][aria-checked=true] > [data-own-key] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.development [data-own-reply] { display: flex; align-items: end; gap: var(--talk-space-4); margin-inline-end: calc(-1 * var(--talk-space-8)); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-own-box] [data-own-reply] textarea { flex: 1; width: auto; min-width: 0; padding: var(--talk-space-10) 0; max-height: 8em; }
+.development [data-own-answers] [data-own-act=read] { display: none; }
+.development [data-view=box] [data-own-answers] [data-own-act=read] { display: inline-block; }
 .development [data-own-feedback] { margin: var(--talk-space-6) var(--talk-space-14) 0; color: var(--ink-2); }
 .development [data-own-feedback]:empty { display: none; }
-.development [data-own-pictures] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); }
-.development [data-own-pictures]:not(:empty) { padding-bottom: var(--talk-space-8); }
-.development [data-own-pictures] button { padding: 0; overflow: hidden; height: auto; }
-.development [data-own-pictures] > div { display: grid; gap: var(--talk-space-4); justify-items: start; max-width: 14em; }
-.development [data-own-pictures] small { color: var(--ink-2); }
-.development [data-own-pictures] img { display: block; height: 4em; }
+.development [data-own-pieces] { display: flex; flex-wrap: wrap; gap: var(--talk-space-6); padding: var(--talk-space-10) var(--talk-space-12) 0; }
+.development [data-own-pieces]:empty { display: none; }
+.development [data-own-piece] { display: flex; align-items: center; max-width: 100%; border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); background: var(--canvas); }
+.development [data-own-piece] > :is(span, button:not(:last-child)) { display: flex; align-items: center; gap: var(--talk-space-6); min-width: 0; padding-inline-start: var(--talk-space-8); }
+.development [data-own-piece] svg { flex: none; }
+.development [data-own-piece] b { min-width: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.development [data-own-piece] img { display: block; width: calc(1.6 * var(--talk-space-24)); height: calc(1.6 * var(--talk-space-24)); object-fit: cover; border-radius: var(--r-md) 0 0 var(--r-md); }
+.development [data-own-piece] small { flex: none; max-width: 14em; padding-inline-start: var(--talk-space-6); white-space: normal; }
+.development [data-own] [data-own-piece] button { border: 0; background: none; color: var(--ink-2); }
+.development [data-own] [data-own-piece] button:hover { color: var(--ink); }
+.development [data-own] [data-own-piece] button:last-child { flex: none; display: grid; place-items: center; width: var(--desk-target); padding: 0; }
+.development [data-own-pieces] pre { flex: 1 0 100%; box-sizing: border-box; max-height: 12em; }
 .development [data-own-offers] { position: absolute; z-index: 2; bottom: calc(100% + var(--talk-space-4)); inset-inline: 0; list-style: none; margin: 0; padding: var(--talk-space-4); max-height: 20em; overflow: auto; background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); }
 .development [data-own-offers][hidden] { display: none; }
 .development [data-own-offers] li { display: flex; gap: var(--talk-space-12); align-items: baseline; padding: var(--talk-space-6) var(--talk-space-10); border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; }

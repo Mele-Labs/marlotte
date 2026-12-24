@@ -82,6 +82,8 @@ let filed: ReturnType<typeof railPages>['filed'] | undefined
 const whereName = (place: PagePlace) => placing?.name(place) ?? ''
 // The Ship's Voyages a Page can link to, and the way to one, false when it is not there.
 let shipVoyages = (): { slug: string; title: string }[] => []
+// What @ can name in the message box besides files.
+let shipThings = (): { href: string; name: string; what: string }[] => []
 let toVoyage = (_slug: string) => false
 // The selected open Voyage and the work its chat would address, as the Voyage
 // page draws it. Home's messaging-only chat opens only when the role's own
@@ -1199,7 +1201,7 @@ async function startConversation(role = firstMate, given: { text?: string; about
 async function newVoyage(goal = '', mission = '') {
   await root.querySelector<HTMLElement>('nav [data-place=home]')!.onclick!(new MouseEvent('click') as PointerEvent)
   if (home.hidden) return
-  const field = root.querySelector<HTMLTextAreaElement>('[data-home-ask] textarea[data-crew-composer]:enabled')
+  const field = root.querySelector<HTMLTextAreaElement>(':is([data-home-ask], [data-home-talk]) textarea[data-crew-composer]:enabled')
   if (!field) return void startConversation()
   if (!field.value.trim()) {
     field.value = voyageWords(mission) + goal
@@ -1364,6 +1366,8 @@ async function start() {
   const host = (window as Window & { offlineVoyage?: Port }).offlineVoyage
   const store = host?.journal && host.pages ? pageStore(host.pages) : undefined
   journey = attachJourney(root, canLeave, store)
+  shipThings = () => [...shipVoyages().map(v => ({ href: 'marlotte:voyage/' + v.slug, name: v.title, what: 'Voyage' })),
+    ...(store?.rows() ?? []).flatMap(p => p.page ? [{ href: 'marlotte:page/' + p.page, name: p.title.trim() || 'Untitled', what: 'Page' }] : [])]
   crew = attachCrew(root, canLeave)
   if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), planOf: async (page) => await host.planOf?.(page) ?? [] }, async () => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
@@ -1919,9 +1923,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         home.append(title, brief, duties, notes)
       } else {
         // First mate's box, docked at the foot as it is in the conversation.
-        const ask = document.createElement('div')
+        const ask = document.createElement('div'), here = document.createElement('div')
         ask.dataset.homeAsk = ''
-        home.append(hero, brief, notes, ask)
+        // Where the conversation opens, under First mate's line, taking the box with it.
+        here.dataset.homeTalk = ''
+        here.hidden = true
+        home.append(hero, here, brief, notes, ask)
       }
     } else {
       const columns = document.createElement('div')
@@ -4100,13 +4107,21 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // focus, a half-typed word and what a screen reader has already read all survive.
   // Home's part of the crew: First mate's state and composer, and the rest as rows. The
   // composer is there only while Home is, so a role never has two in the document.
-  const mateHost = home.querySelector<HTMLElement>('[data-home-mate]'), ask = home.querySelector<HTMLElement>('[data-home-ask]')
+  const mateHost = home.querySelector<HTMLElement>('[data-home-mate]'), ask = home.querySelector<HTMLElement>('[data-home-ask]'), here = home.querySelector<HTMLElement>('[data-home-talk]')
+  let open = false
   const painted = new Map<HTMLElement, string>()
+  // First mate's line on Home opens the conversation under it, and the one message box goes with it.
+  function opens(next: boolean) {
+    open = next
+    paintHome()
+    if (open) { home.closest('main')!.scrollTo({ top: 0 }); talk(firstMate).start() }
+    else document.getElementById('home-crew-' + firstMate)?.focus({ preventScroll: true })
+  }
   function paintHome() {
     offer()
     journey?.crewChanged()
     if (!mateHost || !ask) return
-    for (const [el, html] of [[mateHost, crewHomeMate(view)]] as const) {
+    for (const [el, html] of [[mateHost, crewHomeMate(view, ownRole(firstMate) && here ? open : undefined)]] as const) {
       if (painted.get(el) === html) continue
       const id = el.contains(document.activeElement) ? document.activeElement!.id : ''
       painted.set(el, html)
@@ -4118,7 +4133,11 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let prev = ask.firstElementChild
     if (home.hidden || !pane.hidden || !mate || (mate.status === 'nobody' && !mate.own)) return ask.replaceChildren()
     // The conversation's own box. What is sent from here is answered there.
-    if (mate.own && port!.own) return talk(firstMate).place(ask, 'box', () => void visit(firstMate).then(() => talk(firstMate).start()))
+    if (mate.own && port!.own) {
+      if (!here) return talk(firstMate).place(ask, 'box', () => void visit(firstMate).then(() => talk(firstMate).start()))
+      here.hidden = !open
+      return open ? talk(firstMate).place(here, 'here', () => opens(false)) : talk(firstMate).place(ask, 'box', () => opens(true))
+    }
     // A messaging-only First mate takes no unscoped message: the host refuses a send
     // without a work key and conversation. Home offers its Voyage chat instead, only
     // while the role's scope names exactly the selected open Voyage and its work.
@@ -4166,7 +4185,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // The owner's own sessions draw themselves. Each keeps its place and unsent words while the app is open.
   const talks = new Map<string, ReturnType<typeof ownConversation>>()
   const talk = (name: string) => {
-    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name))
+    if (!talks.has(name)) talks.set(name, ownConversation(port!.own!, name, () => shipThings()))
     return talks.get(name)!
   }
   page.addEventListener('click', ev => {
@@ -4636,6 +4655,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Return sends; Shift-Return starts a new line.
   if (mateHost) home.addEventListener('click', ev => {
     const b = (ev.target as Element).closest<HTMLButtonElement>('[data-home-hero] button:enabled, [data-home-ask] button:enabled')
+    if (b && 'homeWhole' in b.dataset) return void visit(firstMate).then(() => talk(firstMate).start())
+    if (b?.dataset.homeRole === firstMate && here && ownRole(firstMate)) return opens(!open)
     if (b?.dataset.homeRole) return void visit(b.dataset.homeRole)
     // A scoped chat sends through its own press, with its work key. Never twice, never unscoped.
     if (b?.closest('[data-voyage-contact]')) return
