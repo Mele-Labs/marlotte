@@ -10,7 +10,7 @@ exports.start = async () => {
     if (!/^\/v1\/messages(\?|$)/.test(req.url)) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"input_tokens":1}') }
     const body = JSON.parse(Buffer.concat(parts))
     const said = m => typeof m.content === 'string' ? [m.content] : m.content.filter(b => b.type === 'text').map(b => b.text)
-    const own = body.messages.filter(m => m.role === 'user').flatMap(said).map(t => (/<(owner-[0-9a-f]{16})>\n([^]*)\n<\/\1>$/.exec(t)?.[2] ?? t).replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')).filter(t => /^(Hello|look at the Voyages|change notes|make a file|ask me|take your time|what have I said|send a helper|make a Page|save a (?:lost )?Page|read |cat )/.test(t))
+    const own = body.messages.filter(m => m.role === 'user').flatMap(said).map(t => (/<(owner-[0-9a-f]{16})>\n([^]*)\n<\/\1>$/.exec(t)?.[2] ?? t).replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')).filter(t => /^(Hello|look at the Voyages|change notes|make a file|ask me|take your time|what have I said|send a helper|make a Page|save a (?:lost )?Page|read |open note |cat )/.test(t))
     const t = (own.at(-1) ?? '').trim(), last = body.messages.findLast(m => m.role === 'user')
     const results = Array.isArray(last.content) ? last.content.filter(b => b.type === 'tool_result') : []
     const system = JSON.stringify(body.system), cwd = /Primary working directory: ([^\\"]+)/.exec(system + JSON.stringify(body.messages))?.[1] ?? process.cwd()
@@ -28,6 +28,7 @@ exports.start = async () => {
     else if (t.startsWith('ask me')) content = steps ? words('You answered ' + answer) : use('AskUserQuestion', { questions: [{ question: 'Who gets a reminder?', header: 'Who', multiSelect: false, options: [{ label: 'Everyone', description: 'Anyone with a class' }, { label: 'Only people who ask', description: 'They turn it on' }] }] })
     else if (t.startsWith('send a helper')) content = steps ? words('The helper is done.') : use('Agent', { description: 'Change the notes', prompt: 'change notes', subagent_type: 'general-purpose' })
     else if (t.startsWith('read ')) content = steps ? words('It says ' + answer) : use('Read', { file_path: t.slice(5) })
+    else if (t.startsWith('open note ')) content = steps ? words('That is the note.') : use('mcp__marlotte__report_read', { report: Number(t.slice(10)) })
     else if (t.startsWith('cat ')) content = steps ? words('It says ' + answer) : use('Bash', { command: t, description: 'Show a file' })
     else if (t.startsWith('what have I said')) content = words(JSON.stringify(body.messages).includes('<earlier-') ? /\n<(earlier-[0-9a-f]{16})>\n([^]*?)\n<\/\1>/.exec(body.messages.flatMap(said).join('\n'))[2] : own.map(x => '- ' + x).join('\n'))
     const slow = t.startsWith('take your time')

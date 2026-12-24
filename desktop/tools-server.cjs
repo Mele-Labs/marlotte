@@ -15,6 +15,7 @@ const presses = require('./presses.cjs')
 const acceptance = require('./acceptance.cjs')
 const { refTo } = require('./work.cjs')
 const { planPage } = require('./ship-search.cjs')
+const reportFiles = require('./report-files.cjs')
 
 const { cli: CLI, home: HOME, binding: BINDING, presses: PRESSES } = workerData ?? {}
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
@@ -24,6 +25,8 @@ const NEWER = { 'pages.list': 3, 'pages.read': 3, 'reports.list': 2, 'reports.sh
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const STATES = ['waiting', 'queued', 'running', 'done', 'failed', 'held']
 
+// Pictures that go with a tool's answer, after its words.
+const IMAGES = Symbol('images')
 // Said to First mate as the tool's failure.
 class Said extends Error { constructor(message, reason) { super(message); this.reason = reason } }
 
@@ -430,12 +433,12 @@ const tools = [
       return { reports: reports.map(x => x.expired ? { report: x.report, removed: x.note } : { report: x.report, first_line: x.summary, from: x.sent_by && by(x.sent_by), on: x.created_at, state: x.state, picture: x.has_screenshot || undefined }), next_before: next_before ?? undefined }
     } },
   { name: 'report_read', reads: true, input: O({ report: REPORT }, ['report']),
-    description: 'Read one note or issue in full: the owner’s words, where in the app they were, the files with its picture and logs, and what you already replied. Open the picture before you judge how something looks.',
+    description: 'Read one note or issue in full: the owner’s words, where in the app they were, its picture and logs, and what you already replied. Look at the picture before you judge how something looks.',
     async call({ report }) {
       const { expired, attachments, sent_by, ...said } = (await run('reports.show', { report })).result
       if (expired) return { report, removed: said.note }
-      const { mine } = await replies(), start = `Report ${report}:`
-      return { ...said, from: by(sent_by), files: attachments.filter(a => !a.pruned).map(a => ({ kind: a.kind, path: a.path })),
+      const { mine } = await replies(), start = `Report ${report}:`, { files, images } = await reportFiles.files(attachments)
+      return { ...said, from: by(sent_by), files, [IMAGES]: images,
         replied: mine.filter(m => m.body.startsWith(start)).map(m => ({ reply: m.body.slice(start.length).trim(), on: m.posted_at })) }
     } },
   { name: 'report_reply', also: { op: 'reports.resolve', input: { resolve: { type: 'boolean', description: 'true only when the thing the note asked for is done.' } }, says: ' Resolve the note with it only when the thing it asked for is done, never because you replied or started. The owner can open it again.' }, input: O({ report: REPORT, reply: S('What you did about it or need to know, in plain language.') }, ['report', 'reply']),
@@ -495,7 +498,7 @@ async function call({ name, arguments: input = {} }) {
     shaped(input, tool.input)
     // One change at a time, so a second never builds on a plan the first replaced.
     const result = tool.reads ? await tool.call(input) : await (writing = writing.catch(() => {}).then(() => tool.call(input)).then(show))
-    return { content: [{ type: 'text', text: JSON.stringify(result) }] }
+    return { content: [{ type: 'text', text: JSON.stringify(result) }, ...(result?.[IMAGES] ?? [])] }
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: error instanceof Said ? error.message : tool.reads ? 'Marlotte couldn’t read the Engine’s answer. Try again.'
       : 'Marlotte couldn’t read the Engine’s answer, so this may be done, or partly. Look at what’s there before you do it again.' }] }

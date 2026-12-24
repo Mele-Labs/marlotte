@@ -101,6 +101,16 @@ A fifth mode, "Work anywhere", was built and is **out**. Its security review got
 
 Every session is also started read-only, and the wider permission goes with each turn. Started with one that may write, Codex marks the project as trusted in the person's own settings (run).
 
+**What a tool may hand over.** The Engine's folder is shut, so `report_read` gives a note's picture and logs in its answer and no longer says where they lie (`desktop/report-files.cjs`). They fit the tightest limit of each kind, all read on 24 December 2026:
+
+| Limit | Where it was read |
+|---|---|
+| Claude Code: 25,000 tokens an answer, and text over 50,000 characters goes to a file instead | code.claude.com/docs/en/mcp, "MCP output limits and warnings" |
+| Codex: 10,000 tokens of text by default, pictures not counted. The rest is left out | `codex-rs/utils/output-truncation/src/lib.rs` says how, seen in the source. The 10,000 is from reports of others, not from its maker's reference |
+| Claude's API: 3,000 pixels a side in a request with over 20 pictures, and 5 MB in base64 at the strictest | platform.claude.com/docs/en/build-with-claude/vision |
+
+So a picture is at most 2,000 pixels a side and 3.7 MB, or is made smaller. Of each log the last 10,000 bytes are given. The answer says which was done. Both installed programs handed their model the picture and the ends of both logs, offline with a stand-in for the model (`own-session-notes.cjs`, `agent-codex.cjs`). Claude Code also keeps the picture it is given among its own records, so a note's picture stays there as long as they do.
+
 **What a card says.** Everything that Allow gives: the command, its folder, what comes with it, and a lasting rule in full. A request with any part Marlotte doesn't know is told no, and the person gets a line about it. So is a request to type into a program that is running, as its card would look like a command. So is one for the Engine's folder, or a folder that it is in. One that comes outside a turn gets no card, and a number used twice is refused.
 
 **What is left running.** Codex ends its ordinary commands on a stop. One that detached itself goes on, and all of them do when Codex is killed (run, by the review). `desktop/agents/strays.cjs` starts an agent in its own process group and looks at what runs below it.

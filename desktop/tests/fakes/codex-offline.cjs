@@ -5,6 +5,7 @@
 // changed on the way: whose account it is, what is left of the plan, and whose model answers.
 // Codex's own limits on commands can't run inside macOS's, so its two permissions are opened here, unless CODEX_HELD is
 // set. Then they are as Marlotte sets them, and no command runs. What they hold is in agent-codex-reach.cjs.
+const fs = require('node:fs'), { join } = require('node:path')
 const http = require('node:http'), { spawn } = require('node:child_process'), readline = require('node:readline')
 const { find } = require('../../agents/codex/launch.cjs')
 const ONLY_HERE = '(version 1)(allow default)(deny network*)(allow network* (local unix-socket))(allow network-outbound (remote ip "localhost:*"))'
@@ -13,6 +14,8 @@ function reply(input, say) {
   const users = input.filter(i => i.role === 'user' && !(i.content?.[0]?.text ?? '').startsWith('<')), last = input.at(-1)
   const id = 'x' + input.length + Date.now(), [word, ...rest] = (users.at(-1)?.content?.map(c => c.text ?? '').join(' ') ?? '').split(' '), more = rest.join(' ')
   const call = (name, args, namespace) => say.item({ type: 'function_call', id: 'fc_' + id, call_id: 'call_' + id, name, ...(namespace ? { namespace } : {}), arguments: JSON.stringify(args) })
+  // What it was handed for its last call, for the test to read.
+  if (/_output$/.test(last?.type ?? '')) fs.writeFileSync(join(process.env.CODEX_HOME, 'handed.json'), JSON.stringify(last.output))
   if (/_output$/.test(last?.type ?? '')) return say.words(id, 'That is done, as you asked.')
   if (word === 'slow') return say.words(id, 'one two three four five six seven eight nine ten eleven twelve', 150)
   if (word === 'run') return call('exec_command', { cmd: more })

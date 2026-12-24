@@ -537,7 +537,7 @@ function open(cfg, o) {
     let how
     try {
       how = await agent.launch({ env: mine, home, dir: cfg.dir, keep: [dirname(cfg.key), cfg.key], session: r.session, copy: tree ? r.tree : undefined, instructions: instructions(r.name, r.title), mode: r.asked.mode, model: r.asked.model, thinking: r.asked.effort })
-    } catch { return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
+    } catch (error) { console.error(error); return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
     const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; return save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; return save(r) } })
     if (seat.refused) { how.forget(); return failed(seat.refused) }
     // A reply offered under the claim before this one may have said so meanwhile.

@@ -4,6 +4,8 @@
 // account is used (fakes/codex-offline.cjs).
 const { test, after } = require('node:test'), assert = require('node:assert/strict')
 const { place, start, clean, wait, real } = require('./fakes/codex-run.cjs')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const { png, note } = require('./fakes/report-notes.cjs')
 const { launch } = require('../agents/codex/launch.cjs'), { agents } = require('../agents/index.cjs')
 const alone = real ? { skip: 'only the stand-in does this' } : {}
 after(clean)
@@ -235,6 +237,19 @@ test('Marlotte’s own tools go over the same pipe', async () => {
   await c.close()
   await start(c.at, { session: c.opened.session, tools })
   assert.match(c.at.rows('heard.jsonl').find(r => r.method === 'thread/resume').params.developerInstructions, /HOW-TO-USE-THEM/)
+})
+
+test('a note’s picture and logs reach its model whole', real ? {} : { skip: 'only the installed one says what its model is handed' }, async t => {
+  const engine = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-note-')), long = 'one line of a log\n'.repeat(4000)
+  const cli = note(engine, 1, [['screenshot', 'image/png', 'screenshot.png', png(2600, 1500)], ['wire_events', 'application/x-ndjson', 'wire-events.jsonl', '{"event":"it was pressed"}\n'.repeat(4000) + '{"event":"THE-LAST-EVENT"}\n'], ['engine_log', 'text/plain', 'fleet-log.txt', long + 'THE-LAST-LINE']])
+  const served = require('../tools-main.cjs').session({ cli, home: engine }, path.join(engine, 'binding'))
+  t.after(async () => { await served.close(); fs.rmSync(engine, { recursive: true, force: true }) })
+  const c = await open(undefined, { tools: { answer: m => served.answer(m.method === 'tools/call' ? { ...m, params: { ...m.params, arguments: { report: 1 } } } : m) } })
+  await c.say('tool report_read'); await c.next('turn')
+  const handed = JSON.parse(fs.readFileSync(path.join(c.at.home, 'handed.json'), 'utf8'))
+  assert.deepEqual(handed.map(x => x.type), ['input_text', 'input_image'])
+  assert.deepEqual(JSON.parse(handed[0].text).files.map(f => [f.kind, /THE-LAST/.test(f.text), !!f.cut]), [['screenshot', false, false], ['wire_events', true, true], ['engine_log', true, true]])
+  assert.match(handed[1].image_url, /^data:image\/jpeg;base64,.{50000}/)
 })
 
 test('helpers, plans, steps, a shorter memory, another model and a lost network are each told', alone, async () => {
