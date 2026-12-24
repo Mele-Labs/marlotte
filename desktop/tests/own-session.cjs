@@ -587,6 +587,25 @@ test('words Claude Code never had say so, and go with the next message', { timeo
   assert.ok(!back.page().items.some(i => i.unsent))
 })
 
+test('a message it never had still says what it was about, beside the one it goes with', { timeout: 60_000 }, async () => {
+  const me = await session('unread-about')
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  me.crew.deaf = true
+  await me.say('Use the blue one', { about: { kind: 'Voyage', id: 'harbor', name: 'Harbor charts' } })
+  me.crew.deaf = false
+  await me.s.close()
+  const back = await session('unread-about')
+  await back.act('open')
+  assert.equal(back.page().items.find(i => i.text === 'Use the blue one').unsent, true)
+  await back.say('What next?', { about: { kind: 'Voyage', id: 'tides', name: 'Tide alerts' } })
+  await back.idle()
+  if (real) return
+  const had = back.last(), order = ['the owner has the Voyage "Harbor charts" open, id "harbor"', 'Use the blue one', '[The owner now says:]', 'the owner has the Voyage "Tide alerts" open, id "tides"', 'What next?'].map(x => had.indexOf(x))
+  assert.ok(order.every((n, i) => n > (order[i - 1] ?? -1)), had)
+})
+
 test('the role is asked for at a press, once, and nothing of Claude Code runs without it', { timeout: 60_000 }, async () => {
   const ran = path.join(base, 'ran'), good = fs.readFileSync(program)
   fs.writeFileSync(program, good.toString().replace('#!/bin/sh\n', `#!/bin/sh\ntouch "${ran}"\n`))
