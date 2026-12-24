@@ -83,7 +83,7 @@ Pictures were taken from the staged pages in a hidden browser and from the real 
 | Checks run by the reviewer | `decide-press.cjs` 109 of 109. `mission-press.cjs` 1012 of 1012 without pictures | Run | With a pictures folder, `mission-press.cjs` gave 983 of 985: `path` is used before it is declared near line 2130, and one fill timed out |
 | `conversation.cjs` | The reviewer's own copy, which stops after its measurements | Run | The branch's own copy wasn't run. Its failing line now reads the step page |
 
-The prototype shows invented data and calls nothing, so timing, limits and anything behind the screen are the README's claims, not checked here.
+The staged pages show invented data. The real app ran beside a disposable Engine with a stand-in for Claude Code, so no provider was called.
 
 ## Engineering handoff
 
@@ -91,7 +91,7 @@ None.
 
 ## Independence
 
-A subagent of the coordinating session, with its own context. It pressed the prototype itself. This is a recheck, by the reviewer of the last one.
+A subagent of the coordinating session, with its own context. It ran the checks and the real app itself. This is a recheck, by the reviewer of the last one.
 
 ## Resolution
 
