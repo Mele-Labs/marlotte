@@ -2021,10 +2021,13 @@ async function sendAll(me, mine, settle) {
     if (waiting) await me.act('again', { id: waiting.id })
   }
 }
+// What each run tries whatever the random orders come to: one held is sent while the turn goes on, one is taken back, and
+// one is still held when the app opens again and is sent then.
+const SURE = ['hold', 'now', 'kill', 'again', 'hold', 'unhold', 'hold', 'reopen', 'now']
 test('whatever the order, no message or played command is lost, and none is given twice or run twice', { timeout: 900_000, skip: real && 'counts the stand-in’s work' }, async t => {
   const out = path.join(home, 'signed-out'), log = path.join(home, 'acted'), from = Number(process.env.MESSAGES_FROM ?? 1), seeds = Number(process.env.MESSAGES_SEEDS ?? 10)
   let ran = 0, held = 0, released = 0, gone = 0, twice = 0
-  for (let seed = from; seed < from + seeds; seed++) {
+  for (const seed of [0, ...Array.from({ length: seeds }, (_, n) => from + n)]) {
     let x = seed * 2654435761 % 2 ** 32
     const rnd = n => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n }, any = list => list[rnd(list.length)]
     const name = 'random-' + seed, moves = [], said = [], left = new Map(), spare = new Map(), dropped = [], before = new Map()
@@ -2055,22 +2058,26 @@ test('whatever the order, no message or played command is lost, and none is give
         assert.ok(crashed || !i.unsure, `${w} is known, ${say()}`)
       }
     }
-    for (let n = 0; n < 14; n++) {
+    // With 0 for a seed nothing is random: `rnd` always gives 0.
+    const sure = seed ? undefined : SURE, turns = sure?.length ?? 14
+    for (let n = 0; n < turns; n++) {
       // What is held is mostly gone by the next move, so one that does something about it often comes right after.
-      const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'now', 'unhold', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold', 'middle', 'ask', 'ask', 'twice', 'play', 'play'])
+      const move = sure ? sure[n] : moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'now', 'unhold', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold', 'middle', 'ask', 'ask', 'twice', 'play', 'play'])
       moves.push(move)
+      if (sure && ['now', 'unhold'].includes(move)) assert.equal(mine().filter(i => i.later).length, 1, 'one is held, ' + say())
       const act = (action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
       if (move === 'crash') { me.dies(1 + rnd(9)); crashed = true }
       // Killed in that very press, it was sent if the box's record has it.
       const tell = async more => { const text = `M${said.length + dropped.length + 1}x${more}`; if ((await act('send', { text })).ok || wrote(me, text)) said.push(text.split(' ')[0]) }
       const ask = async i => { const goes = i && await asked(me, mine(), i, act); if (goes) { said.push(word(i)); left.delete(word(i)); for (const w of new Set(goes.map(word))) { before.set(w, times(acted(), w)); spare.set(w, (spare.get(w) ?? 0) + 1) } } return goes }
       if (['send', 'busy', 'crash'].includes(move)) await tell(move === 'busy' ? ' stay busy' : '')
-      // Held until the turn is done: one or two, in a turn that goes on.
+      // Held until the turn is done: one or two, in a turn that goes on. Nothing is held unless it is asked for in that turn, so
+      // only what becomes of this message ends the wait: not an older one that didn’t go, and not this one on its way.
       if (move === 'hold') {
-        if (me.page().state !== 'working') { const text = `M${said.length + dropped.length + 1}x stay busy`; if ((await act('send', { text })).ok || wrote(me, text)) { said.push(text.split(' ')[0]); await me.until('it to begin', p => me.died || p.state === 'working' || p.items.some(i => i.stuck || i.unsent)).catch(() => {}) } }
+        if (me.page().state !== 'working') { const text = `M${said.length + dropped.length + 1}x stay busy`; if ((await act('send', { text })).ok || wrote(me, text)) { said.push(text.split(' ')[0]); await me.until('it to begin', p => me.died || p.state === 'working' || p.items.some(i => i.text === text && !i.sending && (i.stuck || i.unsent))).catch(() => {}) } }
         for (let k = 0; k <= rnd(2); k++) { const text = `M${said.length + dropped.length + 1}x`; if (!me.died && ((await act('send', { text, later: true })).ok || wrote(me, text))) said.push(text) }
       }
-      if (move === 'now') { const i = any(mine().filter(i => i.later)); if (i) { if (rnd(3) === 0) { me.dies(1 + rnd(9)); crashed = true } released++; await act('again', { id: i.id }) } }
+      if (move === 'now') { const i = any(mine().filter(i => i.later)); if (i) { if (!sure && rnd(3) === 0) { me.dies(1 + rnd(9)); crashed = true } released++; await act('again', { id: i.id }) } }
       if (move === 'stop') await act('stop')
       if (move === 'unhold') { const i = any(mine().filter(i => i.later)); if (i && ((await act('drop', { id: i.id })).ok || me.died && !wrote(me, i.text))) { said.splice(said.indexOf(word(i)), 1); dropped.push(word(i)) } }
       if (move === 'command') await act('send', { text: '/context' })
@@ -2120,9 +2127,10 @@ test('whatever the order, no message or played command is lost, and none is give
     await reopen(); check()
     await me.close()
     gone += dropped.length
+    if (sure) { assert.deepEqual([held > 0, released, gone], [true, 2, 1], 'each was tried, ' + moves.join(', ')); t.diagnostic(`the fixed order: ${held} times one was seen held, ${released} sent now, ${gone} removed while held`) }
     if (said.length > 3) assert.ok(lines('handed').length, `seed ${seed}: nothing ever went, so nothing was tried`)
   }
-  t.diagnostic(`${seeds} orders: ${held} times one was seen held, ${released} sent now, ${gone} removed while held, ${twice} asked again twice`)
+  t.diagnostic(`${seeds} orders and the fixed one: ${held} times one was seen held, ${released} sent now, ${gone} removed while held, ${twice} asked again twice`)
   assert.ok(ran && (seeds <= 5 || held && released && gone) && (seeds <= 20 || twice), 'commands were played, and the ones held and asked again twice were tried')
   for (const x of ['acted', 'handed', 'played']) fs.rmSync(path.join(home, x))
 })
