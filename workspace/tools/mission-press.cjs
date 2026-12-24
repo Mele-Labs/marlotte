@@ -53,7 +53,7 @@ const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch
 
 // A Ship that keeps no conversation on its Voyages: there, a Voyage has the way to ask First mate instead.
 const noTalk = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7], ['plan', 0, 1, 7], ['crew', 1, 0, 5]].map(([kind, column, order, width], i) => ({ id: 'q' + i, kind, shows: {}, column, order, width, height: 0 })) } }] } : { state: 'unavailable' }
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false, unsent, updates } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false, unsent, updates, prepare } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -137,6 +137,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
     }
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, kept, own, updates })
+  await prepare?.(context)
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')

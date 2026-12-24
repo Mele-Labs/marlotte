@@ -3,6 +3,8 @@ import { when } from '../components/journal'
 import { node, press } from './reports'
 
 type Build = { tag: string; label: string }
+// What went wrong, as the updater sorts it. `details` is its own text, for a closer look.
+export type Problem = { kind: string; details?: string | null; needed?: number; free?: number }
 type Offer = Build & { builtAt: string; changes: string[] }
 // What was written that a way back leaves behind. `more` is something else that these counts don't cover.
 type Written = { pages: number; voyages: number; messages: number; reports: number; decisions: number; rules: number; more: boolean }
@@ -11,18 +13,21 @@ export type UpdateView = {
   build: Build
   offer: Offer | null
   // Why the last check or press came to nothing.
-  problem: string | null
+  problem: Problem | null
   progress: { bytes: number; total: number } | null
   held: { crew: string[]; words: boolean } | null
+  // What it waits to do, while `waiting`.
+  waitingFor?: 'restart' | 'count' | null
   // Set on a new build's first launch.
   finished: { label: string } | null
   previous: Build | null
   // Counted, and waiting for a yes to exactly `state`. `kept` names the data to bring back, or null for a way back to
   // `previous`. The Engine is stopped until that yes or `cancel`. With `copied`, the copy from that time goes in whole and
-  // all since is set aside. Without it, `written` is only what the older build can't hold, and the rest stays.
-  leaving: { written: Written; state: string | null; copied: string | null; kept: string | null } | null
-  // A build didn't start, and `label` was put back.
-  recovery: { message: string; label: string } | null
+  // all since is set aside. Without it, `written` is only what the older build can't hold, and the rest stays. With
+  // `resends`, the older build may still send messages he removed, or that First mate already had.
+  leaving: { written: Written; state: string | null; copied: string | null; kept: string | null; resends?: boolean } | null
+  // The build `failed` didn't start, and `label` was put back. `unseen` until this window has shown it by itself.
+  recovery: { kind: string; label: string; failed?: string | null; unseen?: boolean } | null
   // `label` was put back and its data wasn't, so it can't open what is here.
   returns?: boolean
   // Data that a failed way back set aside. It is named until it is brought back, whatever is dismissed.
@@ -35,8 +40,8 @@ export type UpdateView = {
 export type UpdatesPort = {
   read(): Promise<UpdateView>
   watch(fn: (view: UpdateView) => void): () => void
-  // Rejects with a sentence to show.
-  act(verb: 'check' | 'update' | 'cancel' | 'count' | 'back' | 'countKept' | 'bringBack' | 'dismiss', argument?: unknown): Promise<UpdateView>
+  // Where it rejects, the view's `problem` says why.
+  act(verb: 'check' | 'update' | 'cancel' | 'count' | 'back' | 'countKept' | 'bringBack' | 'seen' | 'dismiss', argument?: unknown): Promise<UpdateView>
 }
 
 const RESTART = 'Update and restart'
@@ -45,23 +50,49 @@ const FEW = 4
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const list = (all: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(all)
 const megabytes = (n: number) => (n / 1e6).toFixed(n < 1e7 ? 1 : 0)
-const sentence = (text: string) => /[.!?]$/.test(text) ? text : text + '.'
+// Rounded up, so that freeing this much is enough.
+const room = (n: number) => n > 95e7 ? `${(Math.ceil(n / 1e8) / 10).toFixed(1).replace('.0', '')} GB` : `${Math.max(1, Math.ceil(n / 1e7)) * 10} MB`
+const names = (crew: string[], title: (name: string) => string) => `${list(crew.map(title))} ${crew.length === 1 ? 'is' : 'are'} still working.`
+
+// One plain sentence for each kind of failure, and one for any kind not known here. Never the updater's own text.
+export function problemSays(p: Problem, v: Pick<UpdateView, 'build' | 'offer'>): string {
+  const it = v.offer?.label ?? 'The new build'
+  switch (p.kind) {
+    case 'offline': return 'Marlotte couldn’t look for a newer build. Try again later.'
+    case 'interrupted': return 'The download stopped. Try again to carry on from there.'
+    case 'noRoom': return `There isn’t enough room on this Mac. ${p.needed! > p.free! ? `Free up about ${room(p.needed! - p.free!)}` : 'Free up some space'} and try again.`
+    case 'damaged': return `${it} arrived damaged, so it wasn’t installed. Try again.`
+    case 'notMarlotte': return `${it} couldn’t be confirmed as Marlotte, so it wasn’t installed.`
+    case 'noEarlier': return 'There’s no earlier build to go back to.'
+    case 'writtenSince': return 'Something was written since you looked, so look again.'
+    case 'underWay': return 'Another update is under way. Try again once it’s finished.'
+    case 'engineStopped': return 'Marlotte’s Engine didn’t start again. Nothing was changed. Restart Marlotte to go on.'
+    case 'engineBusy': return 'Your data is still in use, so nothing was changed. Try again in a moment.'
+  }
+  // What happened isn't known, so nothing more is said of it.
+  return `That didn’t work. You’re still on ${v.build.label}.`
+}
+// Something to look at again. Nothing went wrong.
+const CALM = 'writtenSince'
 
 // What the row at the foot of the sidebar says. It stands for its state by icon and words, never by colour alone.
 export function strip(v: UpdateView): { mark: Icon; words: string; tone?: 'ready' | 'trouble' } {
   const to = v.offer?.label ?? 'a build'
   if (v.state === 'downloading') return { mark: 'running', words: `Getting ${to}` }
   if (v.state === 'preparing') return { mark: 'running', words: `Checking ${to}` }
-  if (v.state === 'waiting') return { mark: 'held', words: 'Waiting to restart' }
+  if (v.state === 'waiting') return { mark: 'held', words: v.waitingFor === 'count' ? 'Waiting for your crew' : 'Waiting to restart' }
   if (v.state === 'closing') return { mark: 'running', words: 'Restarting' }
   if (v.state === 'counting') return { mark: 'running', words: 'Checking your data' }
   if (v.leaving) return { mark: 'held', words: 'Waiting for your answer' }
   if (v.recovery) return { mark: 'reset', words: `Back on ${v.recovery.label}`, tone: 'trouble' }
-  if (v.problem) return { mark: 'refused', words: 'Update problem', tone: 'trouble' }
+  if (v.problem && v.problem.kind !== CALM) return { mark: 'refused', words: 'Update problem', tone: 'trouble' }
+  // Before a newer build, which comes most days, until it is back.
+  if (canTake(v)) return { mark: 'held', words: 'Data set aside' }
   if (v.offer) return { mark: 'update', words: `${v.offer.label} ready`, tone: 'ready' }
-  if (v.aside) return { mark: 'held', words: 'Data set aside' }
   return { mark: 'done', words: v.finished ? `Updated to ${v.finished.label}` : v.build.label }
 }
+
+const canTake = (v: UpdateView) => !!v.aside && v.kept.some(k => k.name === v.aside && k.back)
 
 // The counts, as lines. Nothing when nothing would be left.
 export function leftBehind(w: Written): string[] {
@@ -70,17 +101,18 @@ export function leftBehind(w: Written): string[] {
   return w.more ? [...lines, lines.length ? 'Other changes that Marlotte can’t count' : 'Changes that Marlotte can’t count'] : lines
 }
 
-export function waitingFor(held: UpdateView['held'], title: (name: string) => string): string[] {
-  const crew = held?.crew.map(title) ?? []
-  return [...(crew.length ? [`${list(crew)} ${crew.length === 1 ? 'is' : 'are'} still working. Marlotte restarts when they finish.`] : []),
-    ...(held?.words ? ['Some of your words aren’t saved yet.'] : [])]
+export function waitingFor(held: UpdateView['held'], title: (name: string) => string, counting = false): string[] {
+  if (counting) return [(held?.crew.length ? names(held.crew, title) : 'Your crew is still working.') + ' When they finish, you’ll see what would be set aside.']
+  const crew = held?.crew ?? [], words = 'Some of your words aren’t saved yet.'
+  if (crew.length && held?.words) return [names(crew, title), words, 'Marlotte restarts when both are done.']
+  return crew.length ? [names(crew, title) + ' Marlotte restarts when they finish.'] : held?.words ? [words + ' Marlotte restarts when they are.'] : []
 }
 
 // Updates, from the foot of the sidebar. `enter` puts the page shown away, or refuses.
 export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, title }: { enter(): Promise<boolean>; title(name: string): string }) {
   const nav = root.querySelector('nav')!, main = root.querySelector('main')!
   const foot = node('button', '', 'updates'), box = node('div', '', 'updatesPop'), told = node('p', '', 'updatesTold'), pane = node('section')
-  let view: UpdateView | undefined, drawn = '', busy = false, refused = ''
+  let view: UpdateView | undefined, drawn = '', busy = false, refused = false, said = false, asked = false
   foot.type = 'button'
   foot.setAttribute('aria-haspopup', 'dialog')
   box.popover = 'auto'
@@ -102,10 +134,10 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
   async function act(verb: Parameters<UpdatesPort['act']>[0], argument?: unknown) {
     if (busy && verb !== 'cancel') return
     busy = true
-    refused = ''
+    refused = false
     draw()
     try { view = await (argument === undefined ? port.act(verb) : port.act(verb, argument)) }
-    catch (error) { refused = sentence(String((error as Error)?.message ?? error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); view = await port.read().catch(() => view) }
+    catch { refused = true; view = await port.read().catch(() => view) }
     busy = false
     draw()
   }
@@ -122,11 +154,13 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
 
   function inside(v: UpdateView): HTMLElement[] {
     const h = (text: string) => node('h2', text), p = (text: string) => node('p', text)
-    const failed = [...new Set([refused, v.problem ? sentence(v.problem) : ''])].filter(Boolean).map(x => { const el = node('p', x, 'failed'); el.setAttribute('role', 'alert'); return el })
+    const problem = v.problem ?? (refused ? { kind: 'unknown' } : null), calm = problem?.kind === CALM
+    const failed = problem ? [node('p', problemSays(problem, v), calm ? '' : 'failed'), ...(calm || !problem.details ? [] : [closer(problem.details)])] : []
+    failed[0]?.setAttribute('role', 'alert')
     if (v.state === 'checking') return [h(v.build.label), p('Looking for a newer build')]
     if (v.state === 'counting') return [h('Checking your data'), row(cancel())]
     if (v.state === 'closing') return [h('Restarting'), p('Marlotte closes now and opens again by itself.')]
-    if (v.state === 'waiting') return [h('Waiting to restart'), ...waitingFor(v.held, title).map(p), row(cancel())]
+    if (v.state === 'waiting') return [h(strip(v).words), ...waitingFor(v.held, title, v.waitingFor === 'count').map(p), row(cancel())]
     if (v.state === 'downloading' || v.state === 'preparing') {
       const to = v.offer?.label ?? 'the new build', bar = node('progress'), much = node('small')
       bar.setAttribute('aria-label', 'Downloaded')
@@ -136,8 +170,11 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     if (v.leaving) return asking(v, v.leaving, h, p, failed)
     if (v.recovery) {
       const { label } = v.recovery, away = (text: string, primary = false) => does(text, () => { box.hidePopover(); void act('dismiss') }, primary ? 'primary' : 'dismiss', primary)
-      if (v.returns) return [h(v.recovery.message), ...failed, p(`${label} is running again, but can’t open your data until it’s put back the way it was.`), row(does('Put it back', () => void act('count'), 'primary', true)), ...more(v, false)]
-      return [h(v.recovery.message), ...failed, p(`${label} is running again.` + (v.aside ? ' The data you had before is set aside on this Mac.' : ' Your data is on this Mac, and none of it was removed.')),
+      const what = h(v.recovery.failed ? `${v.recovery.failed} didn’t start` : 'The update didn’t start')
+      // Not after a failed way back, where that is an older build.
+      const gone = v.recovery.failed && !v.aside ? [p(`${v.recovery.failed} won’t be offered again.`)] : []
+      if (v.returns) return [what, p(`Your data is safe on this Mac, but ${label} can’t open it yet.`), ...gone, ...failed, row(does('Put it back', () => void act('count'), 'primary', true)), ...more(v, false)]
+      return [what, p(v.aside ? 'Nothing is lost. You’re seeing an older copy of your work. The newer one is on this Mac.' : `Your work is safe. You’re on ${label} again.`), ...gone, ...failed,
         row(...(canTake(v) ? [away('Not now'), does('Bring it back', () => void act('countKept', v.aside), 'primary', true)] : [away('OK', true)])), ...more(v, false)]
     }
     if (v.offer) {
@@ -149,18 +186,26 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     return [h(v.finished ? `Updated to ${v.finished.label}` : v.build.label), ...(failed.length ? failed : v.finished ? [] : [p('This is the newest build.')]),
       row(does('Check again', () => void act('check'), 'primary')), ...more(v)]
   }
-  const canTake = (v: UpdateView) => !!v.aside && v.kept.some(k => k.name === v.aside && k.back)
   // A yes to exactly what was counted. Anything written since asks again with the new counts.
-  function asking(v: UpdateView, { written, state, copied, kept }: NonNullable<UpdateView['leaving']>, h: (t: string) => HTMLElement, p: (t: string) => HTMLElement, failed: HTMLElement[]): HTMLElement[] {
+  function asking(v: UpdateView, { written, state, copied, kept, resends }: NonNullable<UpdateView['leaving']>, h: (t: string) => HTMLElement, p: (t: string) => HTMLElement, failed: HTMLElement[]): HTMLElement[] {
     const lines = leftBehind(written), to = v.previous?.label, at = v.kept.find(k => k.name === kept)?.at
     return kept
       ? [h('Bring back the data set aside' + (at ? ` ${when(at)}` : '') + '?'), ...failed, ...(lines.length ? [p('This takes its place, and is set aside instead:'), bullets(lines)] : [p('Nothing you have now is missing from it.')]),
         row(does('Keep what’s here', () => void act('cancel'), 'cancel'), does('Bring it back and restart', () => void act('bringBack', { name: kept, state }), 'primary', true))]
       : [h(to ? `Go back to ${to}?` : 'Put your data back?'), ...failed,
-        ...(copied ? [p(`Your data goes back to how it was ${when(copied)}.` + (lines.length ? ' What changed since is set aside:' : ' Nothing was written since.'))]
-          : [p(lines.length ? `${to ?? v.build.label} can’t open these, so they’re set aside:` : 'Everything you wrote stays.')]),
-        ...(lines.length ? [bullets(lines), p((copied ? '' : 'Everything else stays. ') + 'What’s set aside stays on this Mac. A build that can open it can bring it back from Build history.')] : []),
+        p(copied ? `None of your work is deleted. Your data goes back to how it was ${when(copied)}.` + (lines.length ? ' What changed since is set aside on this Mac:' : ' Nothing was written since.')
+          : lines.length ? `None of your work is deleted. ${to ?? v.build.label} can’t open these, so they’re set aside on this Mac:` : 'Everything you wrote stays.'),
+        ...(lines.length ? [bullets(lines)] : []), ...(lines.length && !copied ? [p('Everything else stays.')] : []),
+        ...(resends ? [p(`${to ?? 'The older version'} may send messages you removed, and may send some again that First mate already had, together with your next one.`)] : []),
+        // Going back skips this build for good, and the older one can't open what is set aside.
+        ...(to || lines.length ? [p([to ? `${v.build.label} won’t be offered again.` : '', lines.length ? 'What’s set aside stays on this Mac until a newer build can open it.' : ''].filter(Boolean).join(' '))] : []),
         row(does(to ? `Stay on ${v.build.label}` : 'Not now', () => void act('cancel'), 'cancel'), does(to ? 'Go back and restart' : 'Put it back and restart', () => void act('back', state), 'primary', true))]
+  }
+  // The updater's own text, for whoever wants it.
+  function closer(text: string): HTMLElement {
+    const el = node('details')
+    el.append(node('summary', 'Details'), node('small', text))
+    return el
   }
   function more(v: UpdateView, back = true): HTMLElement[] {
     const el = node('footer')
@@ -188,7 +233,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
       ...part('Ready', v.builds.map(b => line(b.label, when(b.builtAt), b.tag === v.offer?.tag ? asks(RESTART, 'update', b.tag, 'ready', true) : undefined, b.changes.length ? bullets(b.changes) : undefined))),
       ...part('On this Mac', [line(v.build.label, 'Running now'), ...(v.previous ? [line(v.previous.label, 'The build before it', asks('Go back', 'count', undefined, 'goback'))] : [])]),
       ...part('Data set aside', [...v.kept].reverse().map(k => line(when(k.at), k.back ? '' : 'Needs a newer build than this one', k.back ? asks('Bring it back', 'countKept', k.name, 'kept ' + k.name) : undefined))),
-      ...part('Earlier', v.history.map(r => line(`${past[r.op][r.outcome === 'ok' ? 0 : 1]} ${r.label ?? 'a build'}`, [when(r.time), r.cause ? sentence(r.cause) : ''].filter(Boolean).join(' · '))))]
+      ...part('Earlier', v.history.map(r => line(`${past[r.op][r.outcome === 'ok' ? 0 : 1]} ${r.label ?? 'a build'}`, when(r.time), undefined, r.cause ? closer(r.cause) : undefined)))]
   }
   // Pressed on the page, and answered in the popover.
   const asks = (text: string, verb: 'update' | 'count' | 'countKept', argument: unknown, name: string, primary = false) => does(text, () => { void act(verb, argument); show() }, name, primary)
@@ -237,8 +282,8 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
   })
   box.addEventListener('toggle', e => {
     if ((e as ToggleEvent).newState === 'open') { place(); return draw() }
-    refused = ''
-    // The counting stopped the Engine. Closed without a yes, it starts again.
+    refused = false
+    // The counting stopped the Engine. Closed without a yes, it starts again. Waiting goes on, and this opens when there is a question.
     if (view && (view.leaving || view.state === 'counting') && view.state !== 'closing' && view.state !== 'waiting') void act('cancel')
   })
   // Escape closes this, and not the sidebar under it.
@@ -268,8 +313,20 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     pane.replaceChildren()
   }).observe(main, { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['hidden'] })
 
-  port.watch(v => { view = v; draw() })
-  void port.read().then(v => { view ??= v; draw() }, () => {})
+  // Two things open this by themselves, once each and wherever the sidebar is: a build that didn't start, and the
+  // question he went on waiting for, since the Engine is stopped until he answers it.
+  function unasked() {
+    const question = !!view?.leaving && !asked, failure = !said && !!view?.recovery?.unseen && view.state === 'idle' && !view.leaving
+    asked = !!view?.leaving
+    if (!question && !failure || box.matches(':popover-open')) return
+    // Whoever is typing keeps the keyboard.
+    box.autofocus = !document.activeElement?.matches('input, textarea, [contenteditable]')
+    show()
+    box.autofocus = true
+    if (failure) { said = true; void port.act('seen').catch(() => {}) }
+  }
+  port.watch(v => { view = v; draw(); unasked() })
+  void port.read().then(v => { view ??= v; draw(); unasked() }, () => {})
   return {
     page: () => void open(),
     // From the Mac's menu and the command palette.
