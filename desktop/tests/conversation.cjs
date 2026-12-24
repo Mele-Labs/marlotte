@@ -140,7 +140,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await say('show me the commands')
   await me.until(`document.querySelectorAll('[data-own-code]').length === 5 && document.querySelector('[data-own-act=run]')`, 'the commands')
   await idle()
-  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-code]')].map(b => [...b.querySelectorAll('button:not([hidden])')].map(x => x.dataset.ownAct).join())`), ['copy,run', 'copy', 'copy,run', 'copy,run', 'copy'])
+  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-own-code]')].map(b => [...b.querySelectorAll('button:not([hidden])')].map(x => x.dataset.ownAct).join())`), ['run,copy', 'copy', 'run,copy', 'run,copy', 'copy'])
   const code = n => `[data-own-block="${n}"]`, state = (n, to) => me.until(`document.querySelector('${code(n)} [data-own-run]').dataset.state === '${to}'`, `command ${n} to be ${to}`)
   await me.shot('1c-ready')
   // The page asking for it is not a press.

@@ -189,7 +189,7 @@ function words(i: Extract<OwnItem, { kind: 'role' }>, page: OwnPage): string {
   let n = 0
   const name = page.name_of_project ?? '', place = page.works === page.project ? name : `${name}, separate copy`
   return messageBody(i.text, (text, language, whole) => {
-    const block = /^(bash|sh|zsh|shell|)$/i.test(language) && whole && i.commands?.[n] === text ? n++ : -1
+    const block = /^(bash|sh|zsh|shell)$/i.test(language) && whole && i.commands?.[n] === text ? n++ : -1
     return codeHTML(text, language, block >= 0 && page.works && text.trim() ? { block, folder: page.works, place } : undefined)
   })
 }

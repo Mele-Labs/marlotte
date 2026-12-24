@@ -58,8 +58,9 @@ export function codeHTML(text: string, language: string, play?: Play): string {
     + (play ? `<span data-own-place title="Runs in ${e(play.folder)}">${icon('folder')}<span>${e(play.place)}</span></span>` : '')
     // Stop has a place of its own, so a press meant for it can't land on Run.
     + (play ? `<button type="button" data-own-act="halt" aria-label="Stop" title="Stop (⌃C)" hidden>${icon('stop')}</button>` : '')
-    + `<button type="button" data-own-act="copy" data-text="${e(text)}" aria-label="Copy" title="Copy">${icon('copy')}</button>`
+    // Before Copy, which keeps its place when the message ends and Run comes: a press meant for it can’t run anything.
     + (play ? `<button type="button" data-own-act="run" aria-label="Run" title="Run (⌘↵)">${icon('play')}</button>` : '')
+    + `<button type="button" data-own-act="copy" data-text="${e(text)}" aria-label="Copy" title="Copy">${icon('copy')}</button>`
     + `</div>${bodyHTML(text)}`
     + (play ? '<div data-own-run hidden><button type="button" data-own-act="fold" hidden></button><pre data-own-out tabindex="0" aria-label="Output" hidden><code></code></pre>'
       + '<input data-own-type type="text" autocomplete="off" spellcheck="false" hidden><p><span data-own-how role="status"></span><time></time><small></small></p></div>' : '')

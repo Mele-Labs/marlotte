@@ -8,9 +8,10 @@ const mac = { timeout: 20_000, skip: process.platform !== 'darwin' && 'needs mac
 test('a message’s commands are its whole shell blocks, as they are written', () => {
   const text = 'Do:\n```bash\nnpm test\n```\n```json\n{}\n```\n```\nplain\n```\n1. Then\n   ```SH\n   a\n     b\u202e\n   ```\n```zsh\ncut off'
   assert.deepEqual(commands(text), ['npm test', 'a\n  b\u202e'])
-  // As First mate wrote one: under a list item, with no language named.
-  assert.deepEqual(commands('- run this in Terminal:\n  ```\n  git -C /path/to/project merge --no-ff f985251\n  ```\n'), ['git -C /path/to/project merge --no-ff f985251'])
-  for (const no of ['git: command not found', 'Already up to date.', '/Users/sam/project', 'make sure it is on', 'rm']) assert.deepEqual(commands('```\n' + no + '\n```'), [], no)
+  // Under a list item too, as First mate writes one.
+  assert.deepEqual(commands('- run this:\n  ```bash\n  git -C /path/to/project merge --no-ff f985251\n  ```\n'), ['git -C /path/to/project merge --no-ff f985251'])
+  // With no language named, nobody can tell a command from output or prose.
+  for (const no of ['npm ERR! code ELIFECYCLE', 'rm the old folder, then rebuild', 'git status']) assert.deepEqual(commands('```\n' + no + '\n```'), [], no)
 })
 test('output is what a terminal leaves on it', () => {
   const show = (...parts) => { const s = screen(); for (const p of parts) s.write(p); return s.text() }

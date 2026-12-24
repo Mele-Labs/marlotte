@@ -129,7 +129,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       // What was said, from now on.
       p.say = said => { items = said; rev++; heard.forEach(f => f()) }
       window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, now) => window.unsentHost?.('keep', now) ?? true, picture: async () => false }, changed: f => { heard.push(f); return () => {} }, files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
-        page: async () => ({ rev, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+        page: async () => ({ rev, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor', works: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
     }
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, kept, own })
