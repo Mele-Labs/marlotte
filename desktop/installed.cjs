@@ -8,7 +8,9 @@
 //
 // THE ORDER, first to last. Each step stops the ones after it.
 //     hold     one app has the folder, whichever copy of the app it is
-//     launch   marlotte-update puts a build that did not start back, before anything is opened
+//     launch   marlotte-update puts a build that did not start back, before anything is opened. That can take a minute, so
+//              when it says there is something to put back, a small window says so. Then this app lets go of the folder,
+//              opens the app that is installed by then, and quits
 //     setup    the folder is made, or checked. Until it is, Electron has a private temporary folder: its own choice would be
 //              the daily app's. So a folder that is refused has nothing written in it, and no log either
 //     keep     the Engine starts, on exactly this folder and with nothing of the app's environment
@@ -17,7 +19,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
-const { execFile, spawnSync } = require('node:child_process')
+const { execFile, execFileSync, spawnSync } = require('node:child_process')
 const setup = require('./setup.cjs')
 const startup = require('./startup.cjs')
 
@@ -59,8 +61,21 @@ function begin(pkg, { where, paths, lock }) {
     const first = !setup.done(base)
     if (first) { whole(); setup.prepare(it, own.enrolment, held) }
     // Before the check, so that a damaged update is still put back.
-    launch = answer(spawnSync(own.update, ['launch', '--data', base], updating()))
-    if (!['normal', 'pending'].includes(launch.launch)) return { action: 'busy', cleanup }
+    const data = ['--data', base], again = () => {
+      fs.closeSync(held)
+      // A new one, as this one still runs. If that build is open already, the new one brings it forward.
+      execFileSync('/usr/bin/open', ['-n', path.resolve(process.resourcesPath, '../..')], { stdio: 'ignore' })
+    }
+    const { ahead } = answer(spawnSync(own.update, ['ahead', ...data], updating()))
+    if (ahead !== 'clear') return { action: 'back', ahead, cleanup, async settle() {
+      let now = ahead
+      for (; now === 'busy'; ({ ahead: now } = await updater(own.update, ['ahead', ...data]))) await new Promise(go => setTimeout(go, 250))
+      if (now === 'back') await updater(own.update, ['launch', ...data])
+      again()
+    } }
+    launch = answer(spawnSync(own.update, ['launch', ...data], updating()))
+    // The watchdog was quicker.
+    if (!['normal', 'pending'].includes(launch.launch)) { again(); return { action: 'busy', cleanup } }
     if (!first) { whole(); setup.prepare(it, own.enrolment, held) }
     if (!fs.existsSync(root)) fs.mkdirSync(root, { mode: 0o700 })
     if (!privately(root)) throw Object.assign(new setup.Refused('Marlotte’s folder isn’t private'), { detail: root })
@@ -71,7 +86,7 @@ function begin(pkg, { where, paths, lock }) {
   return { action: 'open', root, cleanup }
 }
 
-const updating = () => ({ env: { HOME: require('node:os').userInfo().homedir, PATH: '/usr/bin:/bin' }, timeout: 120_000, maxBuffer: 1 << 24, encoding: 'utf8' })
+const updating = () => ({ env: { HOME: require('node:os').userInfo().homedir, PATH: '/usr/bin:/bin' }, timeout: 600_000, maxBuffer: 1 << 24, encoding: 'utf8' })
 function answer({ status, stdout }) {
   let line
   try { line = JSON.parse(stdout.trim().split('\n').at(-1)) } catch { /* it said nothing */ }

@@ -62,6 +62,17 @@ impl Recovery {
     }
 }
 
+/// What `on_launch` has before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ahead {
+    /// Nothing that takes time.
+    Clear,
+    /// A build, or its data, is put back.
+    Back,
+    /// Another program is putting one in place, or back.
+    Busy,
+}
+
 /// What `on_launch` found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Launch {

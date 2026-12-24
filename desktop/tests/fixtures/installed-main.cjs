@@ -7,7 +7,11 @@ const fs = require('node:fs'), net = require('node:net'), path = require('node:p
 const { installed } = require('./package.json')
 app.setActivationPolicy('prohibited')
 // A build that does not start: it ends before it has a window, each time.
-if (fs.existsSync(path.join(process.resourcesPath, 'broken'))) process.exit(1)
+const folderOf = installed.base.replace('d21-crew-', 'd21-apps-'), broken = fs.existsSync(path.join(process.resourcesPath, 'broken'))
+// Or one that hangs before it has a window, when the test asks for that.
+const hangs = broken && fs.existsSync(path.join(folderOf, 'hangs'))
+if (hangs) require('./installed.cjs').open = () => new Promise(() => {})
+else if (broken) process.exit(1)
 const asked = []
 let answer = 0
 dialog.showMessageBox = async (...args) => { const { message, detail } = args.at(-1); asked.push({ message, detail }); return { response: answer } }
@@ -28,12 +32,15 @@ const steps = {
   folder(dir) { folder = dir },
   quit() { setImmediate(() => app.quit()) },
 }
-app.once('browser-window-created', (_, made) => {
+app.on('browser-window-created', (_, made) => {
+  made.show = made.focus = () => {}
+  // The one that says an update is put back. Only what it says is kept.
+  made.webContents.once('did-finish-load', () => { if (made.webContents.getURL().startsWith('data:')) fs.appendFileSync(path.join(folderOf, 'said-while-back'), made.getTitle() + '\n') })
+  if (win) return
   win = made
-  win.show = win.focus = () => {}
-  win.webContents.once('did-finish-load', () => { loaded = true })
+  win.webContents.once('did-finish-load', () => { loaded = !win.webContents.getURL().startsWith('data:') })
 })
-const at = installed.base.replace('d21-crew-', 'd21-apps-') + '/driver'
+const at = folderOf + '/driver'
 listen()
 function listen() {
   net.createServer(socket => {

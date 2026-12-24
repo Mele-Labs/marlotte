@@ -58,10 +58,20 @@ if (plan.action === 'exit') {
   process.exit(plan.code)
 } else if (plan.action === 'busy') {
   // Another Marlotte has this folder, from here or from another copy of the app, and it comes forward. Or an update
-  // was put back, and that build is open already.
+  // was put back, and that build is opening.
   plan.cleanup()
   app.exit(0)
   process.exit(0)
+} else if (plan.action === 'back') {
+  app.on('window-all-closed', () => {})
+  app.whenReady().then(() => {
+    const { page, title } = require('./putting-back.cjs')(plan.ahead)
+    const win = new BrowserWindow({ width: 320, height: 128, title, show: false, closable: false, minimizable: false, maximizable: false, resizable: false, fullscreenable: false,
+      webPreferences: { sandbox: true, contextIsolation: true, javascript: false, partition: 'back' } })
+    if (!silent) win.once('ready-to-show', () => win.show())
+    void win.loadURL(page)
+    return plan.settle()
+  }).then(() => 0, async error => { await failed(error); return 1 }).then(code => { plan.cleanup(); app.exit(code) })
 } else if (plan.action === 'problem') {
   app.whenReady().then(() => failed(plan.error)).finally(() => { plan.cleanup(); app.exit(1) })
 } else if (plan.action === 'open') {

@@ -1,6 +1,7 @@
 //! The updater as a program beside the desktop app, which has no network of its own and cannot replace itself while it
 //! runs. It answers with one JSON object a line. [`run`] is the whole of `marlotte-update`:
 //!
+//!     marlotte-update ahead   --data <dir>                  what `launch` has to do, before it is asked to
 //!     marlotte-update launch  --data <dir>                  first, before the app opens anything
 //!     marlotte-update confirm --data <dir>                  once its window is up
 //!     marlotte-update engine  --data <dir> --pid <pid>      each time the app has started its Engine
@@ -16,8 +17,12 @@
 //! `aside` names data that a failed way back left aside, for the person to bring back with `kept`. `launch` and `status`
 //! both have it until then, whether or not `message` was dismissed.
 //!
-//! After `launch` ends, open nothing unless it answered `normal` or `pending`. With `rolledBack` the previous build is back
-//! and opened, and with `replaced` another program has put a build in this one's place: quit at once.
+//! `ahead` changes nothing and answers `clear`, `back` when a build or its data is to be put back, which can take a minute,
+//! or `busy` while another program is at it.
+//!
+//! After `launch` ends, open nothing unless it answered `normal` or `pending`. With `rolledBack` the previous build is back,
+//! and with `replaced` another program has put a build in this one's place. Neither is opened by `launch`, as the app that
+//! asks still holds its folder: it lets go of that, opens the app that is installed now, and quits.
 //!
 //!     marlotte-update rollback --data <dir> --app <bundle>  what the watchdog runs, from the previous build's bundle
 //!     marlotte-update offer --data <dir> --from <dir>       what scripts/offer-build runs, from the build it made
@@ -30,8 +35,8 @@
 //!     marlotte-update back    --data <dir> --app-pid <pid> [--agreed <state>]
 //!     marlotte-update kept    --data <dir> --app-pid <pid> --name <name> --agreed <state>
 
-use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
@@ -39,7 +44,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::stage::says_the_same;
-use crate::{local_number, offer_here, run_number, Build, Change, Channel, Config, Engine, Held, Launch, Manifest, Op, Parts, Since, UpdateError, Updater};
+use crate::{Ahead, local_number, offer_here, run_number, Build, Change, Channel, Config, Engine, Held, Launch, Manifest, Op, OpenNew, Parts, Relaunch, Since, UpdateError, Updater};
 
 /// What the helper asks of the Mac beside [`Parts`]. `System` is the real one; tests pass their own.
 pub trait Host {
@@ -83,6 +88,21 @@ impl Engine for AppsOwn {
     fn start(&self) -> Result<(), String> {
         Ok(())
     }
+}
+
+/// For `launch`. The app that asks opens the build that was put back, once it has let go of its folder.
+struct AppOpens;
+
+impl Relaunch for AppOpens {
+    fn relaunch(&self, _app: &Path) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn watch(&self, script: &Path) -> io::Result<()> {
+        OpenNew.watch(script)
+    }
+
+    fn exit(&self) {}
 }
 
 const QUIT_WAIT: Duration = Duration::from_secs(60);
@@ -181,9 +201,21 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
         Some(app) if command == "rollback" && app.is_absolute() => app,
         Some(_) => return Err(Failure::Usage("--app is only for rollback, and a full path".into())),
     };
-    let updater = Updater::new(Config::new(args.data.clone(), app.clone()), build, host.parts());
+    let mut parts = host.parts();
+    if command == "launch" {
+        parts.relaunch = Box::new(AppOpens);
+    }
+    let updater = Updater::new(Config::new(args.data.clone(), app.clone()), build, parts);
     let needs = |what: &str| format!("{command} needs {what}");
     match command.as_str() {
+        "ahead" => {
+            let ahead = match updater.ahead()? {
+                Ahead::Clear => "clear",
+                Ahead::Back => "back",
+                Ahead::Busy => "busy",
+            };
+            say(out, &json!({ "ahead": ahead }));
+        }
         "launch" => {
             let (launch, message) = match updater.on_launch()? {
                 Launch::Normal => ("normal", updater.recovery().map(|recovery| recovery.message())),

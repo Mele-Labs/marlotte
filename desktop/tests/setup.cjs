@@ -202,6 +202,9 @@ test('a damaged, linked or shared record or lock is refused in words, and left a
   for (const [name, make] of Object.entries({
     'setup.json, cut short': file => fs.writeFileSync(file, '{"do', { mode: 0o600 }),
     'setup.json, not a record': file => fs.writeFileSync(file, 'null', { mode: 0o600 }),
+    'setup.json, a number for a list': file => fs.writeFileSync(file, '{"begun":7}', { mode: 0o600 }),
+    'setup.json, a name it never made': file => fs.writeFileSync(file, '{"begun":["home","other"]}', { mode: 0o600 }),
+    'setup.json, neither': file => fs.writeFileSync(file, '{}', { mode: 0o600 }),
     'setup.json, a link': (file, mine) => fs.symlinkSync(mine, file),
     'setup.json, a second name': (file, mine) => fs.linkSync(mine, file),
     'setup.json, a folder': file => fs.mkdirSync(file, { mode: 0o700 }),
