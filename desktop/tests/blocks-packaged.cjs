@@ -256,11 +256,9 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
   })
 
   await step('the conversation in a block is Home’s own, on one unsent message', async () => {
-    await me.click('[data-journal] [data-board-add]')
-    await me.press('First mate conversation')
+    await me.click('[data-journal] [data-board-add]'); await me.press('First mate conversation')
     const box = '[data-journal] [data-board-block][data-kind=conversation] textarea'
-    await me.click(box)
-    await me.run('type', 'Is the channel deep enough')
+    await me.click(box); await me.run('type', 'Is the channel deep enough')
     await me.shoot('6-conversation')
     await me.click('nav [data-place=home]')
     await me.until(`[...document.querySelectorAll('textarea')].some(t => t.getClientRects().length && t.value === 'Is the channel deep enough')`, 'the same words in Home')
