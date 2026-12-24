@@ -52,7 +52,7 @@ function recall(thread, title, made) {
   for (const i of said.toReversed()) {
     // Each in marks of its own, so that one that quotes "The owner wrote:" can't pass for another.
     // What the app cited in one of the owner's stays apart from their words.
-    const [name, who] = i.kind === 'run' ? ['ran', 'This is ' + RAN] : i.kind === 'you' ? ['wrote', 'The owner wrote'] : ['answered', `${title} answered`]
+    const [name, who] = i.kind === 'run' ? ['ran', 'This is ' + RAN] : i.kind === 'you' ? ['wrote', `${i.from ?? 'The owner'} wrote`] : ['answered', `${title} answered`]
     const line = (i.kind === 'you' && made(i) ? pieces(i.text) : [{ text: i.kind === 'run' ? runWords(i, cut) : i.text }]).map(p => { if (p.who) return part(p).trimEnd(); const { open, close } = marks(name, [p.text]); return `${who}:\n${open}\n${p.text}\n${close}` }).join('\n\n')
     if ((size += Buffer.byteLength(line)) > RECALL) break
     const on = retold(i, room)

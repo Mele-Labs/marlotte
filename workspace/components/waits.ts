@@ -11,10 +11,12 @@ export type Work =
   // `next` is a message it hasn't begun on, while it is on another or on its way there.
   // `from` is the owner's press, and `answers` that what is on its way is answers of theirs.
   | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; again?: true; heard?: string; doing?: string; lamp?: Lamp; did: Told[]; count?: number; steps?: string[]; plan?: true; busy?: true }
-  | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; took?: number; said?: string; again?: string }
+  | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; took?: number; said?: string; wrote?: true; again?: string }
 
 const PLANS = /^mcp__marlotte__(voyage_plan|page_make|page_save)$/
 const makes: Record<string, string> = { voyage_create: 'Starting the Voyage', voyage_plan: 'Writing the plan', quiz_ask: 'Writing questions for you', page_make: 'Writing the Page', page_save: 'Writing the Page' }
+
+const wrote = (all: readonly OwnItem[]) => all.some(i => i.kind === 'role' && !!i.text.trim())
 
 // First mate hasn't begun on it, or nobody can tell.
 const unread = (i: You) => !!(i.sending || i.queued || i.later || i.unsent || i.stuck || i.unsure)
@@ -70,7 +72,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
     const you = [...yours].reverse().find(i => its(i, turn([i.id]).done))
     if (!you) return
     const how = you.unanswered === 'stopped' ? 'cut' : you.unanswered === 'no' ? 'closed' : you.unanswered ? undefined : 'done'
-    return how && { now: 'over', how, ...(how === 'done' ? {} : { again: you.id }) }
+    return how && { now: 'over', how, ...(wrote(turn([you.id]).all) ? { wrote: true } : {}), ...(how === 'done' ? {} : { again: you.id }) }
   }
   if (busy && page.on?.length) {
     const { said, done, all } = turn(page.on)
@@ -98,7 +100,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
   if (busy && page.on?.length || !said.some(you => its(you, done))) return before()
   const why = all.find(i => i.kind === 'event' && i.event === 'failed'), again = said.find(i => i.unanswered === 'no' || i.unanswered === 'stopped')
   return { now: 'over', how: ended.how, ...(ended.began ? { took: Date.parse(ended.at) - Date.parse(pressed(said, done) ?? ended.began) } : {}),
-    ...(why?.kind === 'event' && why.text ? { said: why.text } : {}), ...(again ? { again: again.id } : {}) }
+    ...(why?.kind === 'event' && why.text ? { said: why.text } : {}), ...(wrote(all) ? { wrote: true } : {}), ...(again ? { again: again.id } : {}) }
 }
 
 // A clock that never goes back while one thing is waited for: a press can be known by a later time once the Engine has it.
@@ -149,8 +151,8 @@ const faceOf = (moves: boolean) => `<span data-work-face>${roleFace('first-mate'
 // In a Voyage's own page, where the thing waited for will appear. `button` is the way on once it has ended.
 export function workHTML(w: Work, waits: Waits, now: number, button = ''): string {
   if (w.now === 'over') {
-    const why = w.how === 'closed' ? 'Claude Code closed.' : w.how === 'off' ? 'The conversation says why.' : w.how === 'failed' ? e(w.said ? failureWords(w.said) ?? w.said : 'The conversation has the rest.') : w.how === 'done' ? 'What it said is in the conversation.' : ''
-    return `<section data-work="over" id="work-over" tabindex="-1" aria-label="First mate">${faceOf(false)}<div><strong>${workTitle(w, waits)}</strong>${w.took !== undefined ? ` <small>after ${clock(w.took)}</small>` : ''}<p>${(why + without[waits]).trim()}</p>${w.how === 'failed' && w.said && failureWords(w.said) ? `<details data-own-why><summary>Details</summary><p>${e(w.said)}</p></details>` : ''}</div>${w.again ? `<button type="button" class="primary" data-work-again="${e(w.again)}">Ask again</button>` : button}</section>`
+    const why = w.how === 'closed' ? 'Claude Code closed.' : w.how === 'off' ? 'The conversation says why.' : w.how === 'failed' ? e(w.said ? failureWords(w.said) ?? w.said : 'The conversation has the rest.') : w.how === 'done' && w.wrote ? 'What it said is in the conversation.' : ''
+    return `<section data-work="over" id="work-over" tabindex="-1" aria-label="First mate">${faceOf(false)}<div><strong>${workTitle(w, waits)}</strong>${w.took !== undefined && w.took >= 1000 ? ` <small>after ${clock(w.took)}</small>` : ''}<p>${(why + without[waits]).trim()}</p>${w.how === 'failed' && w.said && failureWords(w.said) ? `<details data-own-why><summary>Details</summary><p>${e(w.said)}</p></details>` : ''}</div>${w.again ? `<button type="button" class="primary" data-work-again="${e(w.again)}">Ask again</button>` : button}</section>`
   }
   const steps = w.steps?.length ? `<ol data-work-steps aria-label="Steps written so far">${w.steps.map(s => `<li>${e(s)}</li>`).join('')}</ol>` : ''
   // What it is doing now keeps its line between two things, so nothing under it moves. The lantern goes with it, and

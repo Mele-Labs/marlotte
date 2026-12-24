@@ -5,6 +5,7 @@
 //
 // Prints one line per check and exits 1 if any fails.
 const { pw, EXE, X, NEW, COOL, HERE, quiz, steps, start, text, lit, blends, check, results } = require('./voyage-press.cjs')
+const drawing = name => new RegExp(`^  ${name}: '(.*)',$`, 'm').exec(require('node:fs').readFileSync(require('node:path').join(__dirname, '../design/ui.ts'), 'utf8'))[1]
 
 // The wait itself: left and come back to, cut off, answered on the page, and the plan it ends in.
 async function waiting(scene, at, one) {
@@ -96,6 +97,37 @@ async function counted(scene, at) {
     s.j.plan(NEW, steps); await s.mate('idle'); await s.show(); await says([need('plan:' + NEW, 'voyage:' + NEW, 'Approve First mate’s plan', { voyage: NEW, name: COOL })])
     await s.mate('working'); const row = (await page.locator('nav [role=treeitem]', { hasText: COOL }).allTextContents()).join(' | ')
     check(at + 'the sidebar keeps the list’s count while First mate is at work', /1 needs you/.test(row) && !/on it|Being planned|No Voyage yet/.test(row), row)
+  }, { list })
+  await scene('asked for changes and got the same plan, with the one list', async ({ s, page, fresh, home, create, side }) => {
+    const says = async needs => { list.needs = needs; await page.evaluate(() => window.__listed()); await page.waitForTimeout(250) }
+    await says([]); await fresh('Build something really cool. Now.'); await s.mate('working'); await create(); s.j.plan(NEW, steps); await s.mate('idle'); await s.show(); await side('page')
+    await page.locator('[data-voyage-views] [data-view=plan]').click(); await page.waitForTimeout(900)
+    await page.locator('.journey [data-approve-change]').click(); await page.locator('.journey [data-approve-form] textarea').fill('Use email.'); await page.waitForTimeout(700); await page.locator('.journey [data-approve-send]').click(); await page.waitForTimeout(400)
+    await s.mate('working'); await s.mate('idle'); await s.show()
+    await says([need('unchanged:' + NEW + ':m1', 'voyage:' + NEW, 'First mate finished without changing the plan', { kind: 'stopped', voyage: NEW, name: COOL })])
+    const quiet = await home(); check(at + 'the same plan after changes were asked for: Home has it under what needs him', /Needs you 1 .*First mate finished without changing the plan/.test(quiet), quiet)
+    await page.locator('[data-home-needs] button', { hasText: 'Open' }).first().click(); await page.waitForTimeout(600)
+    const card = page.locator('.journey [data-work=over]')
+    check(at + 'and Open goes to First mate’s card, with the way on', await card.count() === 1 && /finished without changing the plan/.test(await text(card)) && await card.getByRole('button', { name: 'Message First mate' }).isVisible() && await page.evaluate(() => !!document.activeElement?.closest('[data-work=over]')), [await card.count() && await text(card), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160))])
+    const all = await text(page.locator('.journey').first()); check(at + 'and nothing on the page says it is still changing it', !/is changing the plan/.test(all), all)
+    await s.shot(at.slice(0, -2) + '-unchanged')
+    if (at !== '390: ') return
+    // The title bar at its fullest: the switch, what waits on First mate, the count, and on a step the way back.
+    const bar = () => page.evaluate(() => [...document.querySelectorAll('header button, header [data-beside-switch]')].filter(b => b.checkVisibility()).map(b => { const r = b.getBoundingClientRect(); return [b.getAttribute('aria-label') || b.textContent.trim(), Math.round(r.left), Math.round(Math.max(r.right, ...[...b.querySelectorAll('svg, .mark')].filter(x => x.checkVisibility()).map(x => x.getBoundingClientRect().right))), b.parentElement.matches('header')] }))
+    // The two that need a host this press has none of, as they stand there (browser/module-actions.ts).
+    await page.evaluate(all => { for (const [name, svg] of all) { const b = document.createElement('button'); b.setAttribute(name, ''); b.ariaLabel = name; b.innerHTML = document.querySelector('header [data-do=settings]').innerHTML; b.querySelector('svg').innerHTML = svg; document.querySelector('[data-beside-toggle]').before(b) } }, [['data-note-start', drawing('note')], ['data-deck-start', drawing('layers')]])
+    for (const where of ['the Overview', 'a step']) {
+      if (where === 'a step') { await page.locator('.journey [data-open-step]').first().click(); await page.waitForTimeout(400) }
+      for (const width of [560, 390, 360]) {
+        await page.setViewportSize({ width, height: 844 }); await page.waitForTimeout(250)
+        // The window's new width is noticed first, which looks again at what waits.
+        await page.evaluate(() => document.querySelector('[data-side=talk]').setAttribute('data-waits', ''))
+        const all = await bar(), top = all.filter(b => b[3]).sort((a, b) => a[1] - b[1])
+        check(`${width}: on ${where} every button in the title bar is inside the window, and none lies over another`, top.length > 3 && all.every(b => b[1] >= 0 && b[2] <= width) && top.every((b, i) => !i || b[1] >= top[i - 1][2]), all)
+        await s.shot(`${width}-bar-${where.at(-1)}`)
+      }
+      await page.setViewportSize({ width: 390, height: 844 })
+    }
   }, { list })
   await scene('left without a plan, with the one list', async ({ s, page, fresh, home, create, side }) => {
     const says = async needs => { list.needs = needs; await page.evaluate(() => window.__listed()); await page.waitForTimeout(250) }

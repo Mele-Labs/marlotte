@@ -3,10 +3,11 @@
 import { ownCardHTML, type CardPart } from '../components/own-cards'
 import type { OwnTool } from '../components/own-session'
 import type { Waits } from '../components/waits'
-import { planAsks, type PlanStep, type Unsent } from '../components/plan-approval'
+import { planAsks, type Unsent } from '../components/plan-approval'
 import type { KeptWords, Quiz, Unsaid } from '../components/quiz'
 import { attachQuiz, sameWords } from './quiz'
 import { midway } from './released'
+import { attachSteps } from './step-presses'
 
 // What the Voyage pane has, once there is one.
 export type CardHost = {
@@ -22,12 +23,9 @@ export type CardHost = {
   awaited?(): boolean
   // What is on its way for what stands beside the conversation, or being done about it, as the page there says it.
   work?(): { html: string; next: boolean } | undefined
-  // Whether that Voyage's own Approve is in view.
-  approves?(slug: string): boolean
-  // The plan as they last read it on that page.
-  planRead?(slug: string): PlanStep[] | undefined
   // What the owner waits for of this Voyage, while First mate is on it. `plan` says it is writing one now.
   waits?(slug: string, plan: boolean): Waits | undefined
+  failed(text: string): void
   // The owner's unsent words, the same here as on the Voyage's own page.
   words: { capture(from: HTMLElement): void; restore(to: HTMLElement): void; typed(from: HTMLElement, field: HTMLElement): void; pressed(target: Element): boolean; sending(slug: string, after: number): void; recorded(slug: string, said: number, words: string): void; written(slug: string): string
     // What was typed for the entry an answer took the place of.
@@ -46,7 +44,7 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     if (pressed) theirs?.words.capture(c.el)
     theirs?.words.became(k?.quiz)
     const place = c.quiz.place(k?.quiz), on = k?.quiz?.questions?.[place.at ?? -1]?.entry
-    const html = ownCardHTML(c.i, c.parts, { at, voyage: k && theirs?.voyage(k.voyage, k.goal), page: c.page, quiz: place, plan: c.parts.includes('plan') ? c.quiz.approving(talk.shown()) : undefined, kept: k && theirs?.words.kept(k.voyage, k.unsaid, k.state === 'closed', on), on: k && theirs?.beside?.(k.voyage) ? c.said || theirs.approves?.(k.voyage) === false ? 'said' : 'beside' : undefined })
+    const html = ownCardHTML(c.i, c.parts, { at, voyage: k && theirs?.voyage(k.voyage, k.goal), page: c.page, quiz: place, plan: c.parts.includes('plan') ? c.quiz.approving(talk.shown()) : undefined, kept: k && theirs?.words.kept(k.voyage, k.unsaid, k.state === 'closed', on), on: k && theirs?.beside?.(k.voyage) ? c.said ? 'said' : 'beside' : undefined })
     if (html === c.html) { if (!c.el.contains(document.activeElement)) theirs?.words.restore(c.el); return }
     c.html = html
     const active = c.el.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
@@ -75,9 +73,10 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
       else if (to) host()?.open(to)
       else if (host()?.words.pressed(target) && target.closest('[data-kept-remove]')) talk.steady(() => draw(c))
     })
+    attachSteps([el], { quiz: r => host()?.quiz?.(r) ?? Promise.resolve(false) }, { slug: () => c.i.card?.voyage, draw: () => talk.steady(() => draw(c, true)), read: talk.read, failed: text => host()?.failed(text) })
     c.quiz = attachQuiz(el, { quiz: r => host()?.quiz?.(r) ?? Promise.resolve(false) }, {
       now: () => c.i.card && { slug: c.i.card.voyage, quiz: c.i.card.quiz ?? { approval: c.i.card.plan?.approval }, steps: c.i.card.plan?.steps ?? [] },
-      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: talk.write, near: talk.near, onward: talk.onward, unsaid: talk.unsaid, plans, readThere: slug => host()?.planRead?.(slug), sending: (slug, after) => host()?.words.sending(slug, after), recorded: (slug, said, words) => host()?.words.recorded(slug, said, words), written: slug => host()?.words.written(slug) ?? '',
+      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: talk.write, near: talk.near, onward: talk.onward, unsaid: talk.unsaid, plans, sending: (slug, after) => host()?.words.sending(slug, after), recorded: (slug, said, words) => host()?.words.recorded(slug, said, words), written: slug => host()?.words.written(slug) ?? '',
     })
     return c
   }

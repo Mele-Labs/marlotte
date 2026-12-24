@@ -79,6 +79,9 @@ async function tool(name, input, { suggestions, run, free, hook, late }) {
       if (u.type === 'addRules') for (const r of u.rules) rules.add(r.ruleContent)
     }
   }
+  // A session in its own copy of a project isn't let into the project itself, as the real one isn't.
+  const at = name === 'Bash' && / -C (\S+)/.exec(input.command)?.[1], copy = process.cwd()
+  if (at && copy.includes('/.claude/worktrees/') && at !== copy && !at.startsWith(copy + '/')) return result('This session is limited to its own copy, and that folder is outside it.', undefined, true)
   try { const [content, more] = await run(input, id); result(content, more); return content } catch (error) { result(error.message, undefined, true) }
 }
 // One call to the server its --mcp-config names, reached as the real one reaches it.
@@ -130,6 +133,37 @@ async function count(voyage, content) {
   if (!await tool('Write', { file_path: file, content }, { suggestions: EDITS, free: () => mode === 'acceptEdits', run: () => { fs.writeFileSync(file, content); return ['Written', { type: 'create', filePath: file, content, structuredPatch: [] }] } })) return
   await use('voyage_report', { voyage, step: 's1', result: `count.txt now says “${content}”.`, checked: ['I counted the lines in notes.txt.'] })
   await words('It’s ready for you to look at.')
+}
+// What Marlotte itself gives a crew member (handover.cjs): a step to do, or what came of one. `handing.json` has the step
+// to ask First mate about first, and the one to be in the middle of for ever.
+const HANDING = join(process.env.HOME, 'handing.json')
+async function handed(t) {
+  const [, voyage] = /^Voyage: .*, id (\S+)$/m.exec(t), step = /^Step: \d+, id (\S+)$/m.exec(t)?.[1], { ask, busy } = JSON.parse(fs.readFileSync(HANDING, 'utf8'))
+  if (/\nTo do: /.test(t)) {
+    await use('voyage_step', { voyage, step, state: 'running' })
+    if (step === ask && !/First mate’s note/i.test(t)) {
+      await use('voyage_step', { voyage, step, state: 'held', why: 'Which phone should it reach?' })
+      return words('I asked First mate which phone.')
+    }
+    if (step === busy) return new Promise(() => {}) // until it is killed
+    const file = resolve(step + '.txt'), content = 'Done: ' + step
+    if (!await tool('Write', { file_path: file, content }, { suggestions: EDITS, free: () => mode === 'acceptEdits', run: () => { fs.writeFileSync(file, content); return ['Written', { type: 'create', filePath: file, content, structuredPatch: [] }] } })) return words('I need to write that file first.')
+    await use('voyage_report', { voyage, step, result: `${step}.txt is there to read.`, checked: ['I read it back.'] })
+    return words('It’s reported.')
+  }
+  if (/on hold\n/.test(t)) {
+    await use('voyage_handoff', { voyage, next: 'Either phone will do.' })
+    await use('voyage_step', { voyage, step: ask, state: 'waiting' })
+    return words('I answered Engineer.')
+  }
+  await words(/reported/.test(t) ? 'There is a file for you to read.' : 'All right.')
+}
+// The usage limit as Claude Code says it.
+function limited(t) {
+  // When the limit ends, then its own words under an error.
+  say(row({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Number(/until (\d+)/.exec(t)?.[1]) || Date.parse('2099-01-01T15:00:00Z') / 1000, rateLimitType: 'five_hour' } }))
+  say(row({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { role: 'assistant', content: [{ type: 'text', text: 'You’ve hit your limit' }] } }))
+  say(row({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', usage: {} }))
 }
 const lines = () => fs.readFileSync(resolve('notes.txt'), 'utf8').trim().split('\n').length
 // Messages with commands in them, for a test to play.
@@ -329,8 +363,10 @@ async function turn(content) {
   } else if (/^look at the Voyages/.test(t)) {
     await tool('mcp__marlotte__voyages', {}, { free: () => true, run: async () => [await marlotte('voyages', {})] })
     await words('Those are the Voyages.')
-  } else if (/^My goal: /.test(t)) {
-    const { voyage } = await use('voyage_create', { title: 'Count the notes', brief: t.slice(9), steps: [{ title: 'Count them', outcome: 'count.txt has the number.' }] })
+  } else if (/^\[From Marlotte, not the owner\.\]\n/.test(t) && fs.existsSync(HANDING)) await handed(t)
+  else if (/^I accepted a result\./m.test(t) && fs.existsSync(HANDING)) await words('Marlotte puts it in.')
+  else if (/^My goal: /.test(t)) {
+    const { voyage } = await use('voyage_create', { title: 'Count the notes', brief: t.slice(9), steps: [{ title: 'Count them', outcome: 'count.txt has the number.', role: 'first-mate' }] })
     const { page } = await use('page_make', { title: 'How I’d count them', paragraphs: ['One line is one note.'] })
     await use('voyage_plan', { voyage, page })
     await use('quiz_ask', { voyage, questions: [{ question: 'Shall I start?', choices: [{ choice: 'Start' }, { choice: 'Not yet' }] }] })
@@ -365,8 +401,11 @@ async function turn(content) {
       await words('I changed the plan as you asked.')
     } else {
       const { plan } = JSON.parse(await marlotte('voyage_read', { voyage })), next = plan.steps.find(s => s.status === 'waiting')
-      const out = await use('voyage_step', { voyage, step: next.id, state: 'running' })
-      await words(out ? 'Started: ' + next.title : 'It has to wait for your approval.')
+      if (next.role && next.role !== 'first-mate') await words('Marlotte gives it to them.')
+      else {
+        const out = await use('voyage_step', { voyage, step: next.id, state: 'running' })
+        await words(out ? 'Started: ' + next.title : 'It has to wait for your approval.')
+      }
     }
   } else if (/My answers for/.test(t)) {
     const input = { voyage: voyageIn(t) }, out = await tool('mcp__marlotte__quiz_answers', input, { free: () => true, run: async () => [await marlotte('quiz_answers', input)] })
@@ -420,10 +459,7 @@ async function turn(content) {
     await words('That is the list.')
   } else if (/(^|\n)take your time/.test(t)) await words('One thing after another. '.repeat(/take your time over it/.test(t) ? 400 : 40), true)
   else if (/^reach the limit/.test(t)) {
-    // As Claude Code says it: when the limit ends, then its own words under an error.
-    say(row({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Number(/until (\d+)/.exec(t)?.[1]) || Date.parse('2099-01-01T15:00:00Z') / 1000, rateLimitType: 'five_hour' } }))
-    say(row({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { role: 'assistant', content: [{ type: 'text', text: 'You’ve hit your limit' }] } }))
-    return say(row({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', usage: {} }))
+    return limited(t)
   }
   else if (/^crash/.test(t)) { process.stderr.write('Something broke inside.\n'); process.exit(3) }
   else if (/(^|now says:\]\n)what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))

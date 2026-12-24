@@ -65,16 +65,18 @@ module.exports = ({ known, working, carried, workingOn, on, command, changed }) 
       if (asks.length || !end) return [...asks, ...unread]
       // Only time helps at the limit, so until it ends this is listed and not counted. Then the owner can ask again.
       const limit = ['limit', 'again'].includes(end.why)
-      return [{ ...its, id: 'stopped:' + last.id, kind: limit ? 'limit' : 'stopped', title: `${r.title} ${FOR_WHAT[end.why][0]}`, at: Date.parse(last.at),
+      return [{ ...its, keys: last.keys ?? carried(r).filter(a => a.press === last.id).map(a => a.key), why: FOR_WHAT[end.why][1], id: 'stopped:' + last.id, kind: limit ? 'limit' : 'stopped', title: `${r.title} ${FOR_WHAT[end.why][0]}`, at: Date.parse(last.at),
         ...(limit ? { stuck: [] } : {}), ...(end.why === 'limit' ? { count: 0, ...(end.until ? { until: end.until } : {}) } : {}) }, ...unread]
     })
     return { reading: rows.some(r => !r.whole && !r.unheard), all }
   }
-  // How First mate ended with a Voyage that still has no plan, which only the owner can move on: the last message that was
+  // How First mate ended with a Voyage that still has no plan, or with `changes` one whose plan it was asked to change and
+  // hasn't, which only the owner can move on: the last message that was
   // about it, or that it did something there for. Nothing while one is on its way or being worked on, and where First mate
   // was never asked. The page says the same (`workOn` in workspace/components/waits.ts).
   const SHORT = { stopped: 'You stopped First mate before the plan was done', no: 'First mate stopped before the plan was done', done: 'First mate finished without a plan' }
-  function planless(voyage) {
+  const SAME = { stopped: 'You stopped First mate before it changed the plan', no: 'First mate stopped before it changed the plan', done: 'First mate finished without changing the plan' }
+  function planless(voyage, changes = false) {
     const r = known().find(r => r.name === 'first-mate')
     if (!r?.whole) return
     const unread = i => i.sending || i.queued || i.later || i.unsent || i.stuck || i.unsure
@@ -86,7 +88,7 @@ module.exports = ({ known, working, carried, workingOn, on, command, changed }) 
       return i.about?.kind === 'Voyage' && i.about.id === voyage || !unread(i) && turn(i).some(x => voyageOf(x) === voyage) || !!first && r.thread.some(x => x.id === first && its(x))
     }
     if (r.thread.some(i => i.kind === 'you' && (i.sending || i.queued || i.later === true || now.includes(i.id)) && its(i))) return
-    const last = said.findLast(its), title = SHORT[last?.unanswered ?? 'done']
+    const last = said.findLast(its), title = (changes ? SAME : SHORT)[last?.unanswered ?? 'done']
     return last && title && { id: last.id, title, at: Date.parse(turn(last).at(-1).at ?? last.at) }
   }
   // How one that is gone ended, in the conversation's words.

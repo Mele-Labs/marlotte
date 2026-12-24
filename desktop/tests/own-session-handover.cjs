@@ -1,0 +1,39 @@
+'use strict'
+// A step Marlotte hands over, in the owner's own Claude Code sessions, against fakes/own-claude.cjs. The other tests of it
+// are in own-session.cjs, and those of handing over itself in handover.cjs.
+const { test } = require('node:test'), assert = require('node:assert/strict')
+const { wait, session } = require('./fakes/own-world.cjs')
+
+test('a step Marlotte hands over is no message of the owner’s, starts its crew member once, and both sides know it after a restart', { timeout: 60_000 }, async () => {
+  const { step, approve, connect } = require('./fixtures/one-step.cjs')()
+  let me = await session('handover')
+  let h = connect(me)
+  await me.act('project')
+  await me.say('Hello'); await me.idle()
+  h.look(); await wait(100)
+  assert.equal(me.crew.assigned, undefined)
+  approve(); h.look()
+  const given = () => me.s.page('engineer').items.filter(i => i.kind === 'you')
+  // No window it can be asked in, so it isn't started, and the step says so rather than Queued.
+  await me.until('the message', () => { h.look(); return given()[0]?.stuck === 'not-sent' })
+  assert.deepEqual([h.steps('tides', [{ ...step }])[0].hand.state, h.asking().map(a => a.kind)], ['not-sent', ['not-sent']])
+  // The app opened again has one, and the press on Approve is on record, so the same message goes and the role is given.
+  await me.s.close()
+  me.crew.window = {}
+  me = await session('handover'); h = connect(me)
+  await me.until('it to be tried', () => { h.look(); return me.s.page('engineer').state !== 'off' })
+  await me.until('its turn to end', () => { const p = me.s.page('engineer'); return p.state === 'idle' && p.items.some(i => i.kind === 'role') })
+  assert.deepEqual([given().length, given()[0].from, given()[0].text.split('\n')[0]], [1, 'Marlotte', 'To do: Say hello'])
+  assert.deepEqual(me.crew.assigned.map(a => a.slice(1)), [['tides', 's1', 'engineer']])
+  // What it was told, and what the Engine keeps, both say it isn't the owner's.
+  const kept = me.crew.messages.filter(m => m.body.includes('To do: Say hello') && m.from === 'owner')
+  assert.equal(kept.length, 1)
+  assert.match(kept[0].body, /\[From: \["Marlotte"\]\]/)
+  // The records gone, the Engine's message still says who had it and what it carried.
+  const before = given()[0].id
+  await me.s.close()
+  me = await session('handover'); h = connect(me)
+  await me.until('it to be read', () => given().length === 1 && h.steps('tides', [{ ...step }])[0].hand)
+  h.look(); await wait(300)
+  assert.deepEqual([given().length, given()[0].id === before || given()[0].from, me.crew.assigned.length], [1, true, 1])
+})

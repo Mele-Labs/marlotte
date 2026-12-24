@@ -186,9 +186,9 @@ function open(binding, { read, changed }) {
   // Cut off by a stop, the last line would spoil the next.
   if (kept && !kept.endsWith('\n')) try { records.append(proofs, '') } catch { /* known until the app stops */ }
   const book = presses.parse(kept)
-  // Nothing pressed here was on record when the app opened.
-  const blank = !kept
-  const keep = line => { book.add(line); try { records.append(proofs, line) } catch { /* known until the app stops */ } }
+  const blank = !kept // nothing pressed here was on record when the app opened
+  const add = presses.adds(proofs)
+  const keep = line => { book.add(line); try { add(line) } catch { /* known until the app stops */ } }
   if (!book.telling()) keep(presses.TOLD)
   const prove = a => {
     const entry = { key: a.key, body: a.input.body }, target = presses.targetOf(a.input)
@@ -197,6 +197,7 @@ function open(binding, { read, changed }) {
     // One an older build held goes from this one, so it counts from here, even when that build kept its proof.
     if (!book.told(entry)) keep(JSON.parse(presses.proof(entry)))
   }
+  const lets = presses.lets(book, keep, line => { add(line); book.add(line) })
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
@@ -459,6 +460,7 @@ function open(binding, { read, changed }) {
       try { save([...next, action]) } catch { try { save(actions) } catch { unsaved = true } throw new Unsaved() }
       actions = [...next, action]
       prove(action)
+      if (input.kind === 'acceptance') lets.letIn(action.key, input.voyage) // never for one an older build kept
       changed()
       void serial(() => deliver(action))
       return action.key
@@ -476,11 +478,9 @@ function open(binding, { read, changed }) {
     idle: () => Promise.all([busy, looking]),
     // Whether this entry is a press made in this app, word for word, and what was on show at it. Any program on this
     // Mac can record as the owner.
-    pressed: book.pressed,
-    saw: book.saw,
-    blank,
-    // Whether it was made in a build that would have told First mate.
-    told: book.told,
+    pressed: book.pressed, saw: book.saw,
+    lets, blank,
+    told: book.told, // whether it was made in a build that would have told First mate
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
     view(view) {

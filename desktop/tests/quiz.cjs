@@ -8,11 +8,8 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { TOOL } = require('../quiz.cjs')
 const { TooLong, Moved } = require('../sitting.cjs')
-const { quiz, journal, worlds, conversation: talk } = require('./fixtures/quiz-journal.cjs')
-
-const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'quiz-')))
-after(() => fs.rmSync(base, { recursive: true, force: true }))
-const V = 'reminders', world = worlds(base, V), { TITLED } = world
+const { quiz, journal, conversation: talk } = require('./fixtures/quiz-journal.cjs')
+const { world, base, V, TITLED } = require('./fixtures/quiz-world.cjs')
 
 test('the quiz is First mate’s requested decisions, in the order it asked', async () => {
   const w = await world()
@@ -545,9 +542,11 @@ test('after he asks for changes he can still approve that plan as it is', async 
   w.app.host.act({ action: 'change', question: a().open, words: 'Why email?' }, V); await w.app.idle(); await w.app.idle()
   // It is First mate's turn, so nothing needs him, but he can.
   assert.deepEqual([a().answer.choice, a().open, w.app.host.brief(V), !!a().anyway], ['Ask for changes', undefined, undefined, true])
+  assert.equal(w.app.host.changing(V), true, 'and First mate has yet to change it')
   assert.throws(() => w.app.host.act({ action: 'change', question: a().anyway, words: 'x' }, V))
   w.app.host.act({ action: 'approve', question: a().anyway }, V); await w.app.idle(); await w.app.idle()
   assert.deepEqual([w.given().length, a().answer.choice, a().told, a().anyway], [2, 'Approve', 'sent', undefined])
+  assert.equal(w.app.host.changing(V), false)
   assert.deepEqual(t.heard(), ['I’d like changes to the plan for “Reminders”.\n\nWhy email?', 'I approve the plan for “Reminders”.'])
 })
 test('while his approval waits for the Engine, nothing says that First mate has it', async () => {
@@ -820,12 +819,13 @@ test('First mate hears an approval, a change asked for and an ordinary answer on
 // Another crew member puts a question of its own in the place of one the owner was asked.
 const swap = (w, id, body) => w.put([...w.entries(), { id: 've_swap', seq: w.entries().length + 1, key: 'swap', voyage: V, kind: 'decision', caller: 'agent:engineer@marlotte', recorded_at: new Date().toISOString(), supersedes: id, body: { status: 'requested', waiting_on: 'owner', ...body } }])
 test('his answer to a question put in the place of First mate’s is no answer to that one', async () => {
-  const w = await world({ asked: false })
+  const w = await world({ asked: false }), { rulingsOf } = require('../rulings.cjs')
   w.ask(V, [quiz[0]]); await w.app.idle()
   swap(w, 've_1', { question: 'Delete the old backups?', options: ['Yes', 'No'] }); await w.app.idle()
   w.app.sitting.act({ action: 'answer', target: 've_swap', answer: 'Yes' }, w.app.view()); await w.app.idle(); await w.app.idle()
   assert.equal(w.quiz()?.questions, undefined)
   assert.equal(w.entries().at(-1).supersedes, 've_swap')
+  assert.deepEqual(rulingsOf(w.entries(), w.app.sitting.pressed).map(r => [r.name, r.words]), [['Delete the old backups?', 'Yes']], 'First mate hears it under the question he answered')
 })
 test('his “Approve” to something put in the place of the plan’s question approves no plan', async () => {
   const w = await world({ asked: false }), { approvalOf, approves } = require('../plan-approval.cjs')

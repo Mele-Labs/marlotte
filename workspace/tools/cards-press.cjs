@@ -119,10 +119,12 @@ async function fades(s, name, file) {
   await s.shot(file + '-7-scrolled')
 }
 
-;pieces(6, 626, process.env.CARDS_ONLY, async takes => {
+;pieces(6, 650, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
-  const tools = { part, start, check, text, title, steps, quiz, NEW, HERE }
+  // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
+  const into = async at => { for (let i = 0; ; i++) try { return await at.scrollIntoViewIfNeeded() } catch (error) { if (i > 20 || !/not attached/.test(error.message)) throw error } }
+  const tools = { part, start, check, text, title, into, steps, quiz, NEW, HERE }
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) await part(`${width} ${theme}`, async () => {
       const name = `${width} ${theme}`, file = `${width}-${theme}`, s = await start(browser, { width, theme }), { page } = s
@@ -154,7 +156,7 @@ async function fades(s, name, file) {
         await s.shot(file + '-2-chosen')
         await page.keyboard.press('Meta+Enter')
         // The next question is there at once, and the answer is saved a moment later.
-        await title(page, quiz[1].question); await page.waitForTimeout(300)
+        await title(page, quiz[1].question); await page.waitForFunction(() => /Everyone with a class\s*Change/.test([...document.querySelectorAll('[data-own-quiz]')].at(-1)?.innerText)).catch(() => {})
         const given = () => s.j.entries().filter(x => x.body.status === 'resolved')
         check(`${name}: ⌘↵ records the choice on that Voyage, as the Voyage’s own page does`, given().length === 1 && given()[0].voyage === NEW && given()[0].caller === 'person:owner' && given()[0].body.resolution === 'Everyone with a class', given())
         check(`${name}: and the keyboard is on the next question`, await page.evaluate(() => /quiz-title$/.test(document.activeElement.id)), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 100)))
@@ -194,7 +196,7 @@ async function fades(s, name, file) {
         const plan = page.locator('[data-own-plan]')
         check(`${name}: the plan has its steps, who does each and what it comes to`, /Draw three versions[\s\S]*Design[\s\S]*You can compare[\s\S]*Build the one you pick[\s\S]*Engineer/.test(await text(plan)), await text(plan))
         check(`${name}: its Page opens from it, and has a card of its own`, await plan.locator('[data-in-app="marlotte:page/pg_1"]').count() === 1 && await page.locator('[data-own-page]').count() === 1, await text(thread))
-        await plan.scrollIntoViewIfNeeded()
+        await into(plan)
         await s.shot(file + '-4-plan')
         check(`${name}: nothing of the plan is raw or past the edge`, !await raw(page) && await fits(page), await raw(page))
         await plan.locator('[data-approve-change]').click()
@@ -218,7 +220,7 @@ async function fades(s, name, file) {
         check(`${name}: a Voyage changed later has its card there, and a line where it started`, await card.count() === 1 && /Started the Voyage Build something really cool/.test(await text(thread)), await text(thread))
         await finishes(s, name, file)
         await fades(s, name, file)
-        await card.scrollIntoViewIfNeeded()
+        await into(card)
         await card.locator('button').click(); await page.waitForTimeout(200)
         check(`${name}: one press opens the Voyage`, s.calls.some(([c, x]) => c === 'journal-choose' && x === NEW), s.calls.map(c => c[0]))
         check(`${name}: no errors`, !s.errors.length, s.errors)
@@ -315,11 +317,23 @@ async function fades(s, name, file) {
       const name = `goal to plan ${width}${keys ? ' by keys' : ''}`, file = `goal-${width}${keys ? '-keys' : ''}`, s = await start(browser, { width, theme: keys ? 'midnight' : 'fieldnotes' }), { page } = s
       const thread = page.locator('[data-own-thread]'), box = page.locator('[data-own-quiz]'), plan = page.locator('[data-own-plan]'), below = page.locator('[data-own-below] button'), scroller = page.locator('[data-own-scroll]')
       const LONG = 'First mate says a good deal here, in two or three lines, so that what came before it has to give way to it in a narrow window. '.repeat(3)
-      // Where it is, between First mate's name and the message box.
-      // A question on its way in is drawn again, and what is measured is the one that stays.
-      const stays = async look => { for (let n = 0; ; n++) { const seen = await look(); if (seen !== null || n > 20) return seen; await page.waitForTimeout(50) } }
-      const inView = at => stays(() => at.evaluate(x => { const s = x.closest('[data-own-scroll]'); if (!s) return null; const r = x.getBoundingClientRect(), top = s.querySelector('[data-own-head]').getBoundingClientRect().bottom, foot = s.getBoundingClientRect().bottom; return r.top >= top - 1 && r.bottom <= foot + 1 }))
-      const press = async at => { const b = await stays(() => at.boundingBox()); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2) }
+      // Where it is once it stands still. What is drawn anew or still moves is looked at again.
+      const still = async at => {
+        for (let i = 0; i < 50; i++) {
+          const found = await at.evaluate(async x => {
+            const box = () => x.isConnected && JSON.stringify(x.getBoundingClientRect()), was = box()
+            await new Promise(done => setTimeout(done, 100))
+            if (!was || box() !== was) return null
+            const s = x.closest('[data-own-scroll]'), r = x.getBoundingClientRect()
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, top: r.top, bottom: r.bottom, head: s.querySelector('[data-own-head]').getBoundingClientRect().bottom, foot: s.getBoundingClientRect().bottom }
+          })
+          if (found) return found
+        }
+        throw Error('It never stood still')
+      }
+      // Whether it is between First mate's name and the message box.
+      const inView = async at => { const r = await still(at); return r.top >= r.head - 1 && r.bottom <= r.foot + 1 }
+      const press = async at => { const r = await still(at); await page.mouse.click(r.x, r.y) }
       const top = () => scroller.evaluate(x => x.scrollTop)
       try {
         await s.talk()

@@ -581,6 +581,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     await me.until(`document.documentElement.dataset.theme === '${theme}'`, theme)
     for (const width of [390, 480, 600, 768, 900, 1024, 1280]) {
       await me.run('size', [width, 900])
+      await me.until(`innerWidth === ${width}`, width + ' wide')
       // With room for one side, the title bar says which is on show, and the block gives the conversation up to it.
       const one = await me.evaluate(`document.querySelector('main').parentElement.clientWidth < 950`)
       await me.until(`document.querySelector('[data-beside-switch] [data-side=both]').hidden === ${one}`, 'the title bar to know the width')
@@ -865,7 +866,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     const words = `Killed after ${ms}.`, pictured = ms % 4 === 0
     await me.write(box, words)
     if (pictured) await paste()
-    await wait(60)
+    // In the box means kept, however busy this Mac is.
+    for (let n = 0; ; n++) { const b = JSON.parse(fs.readFileSync(saved, 'utf8'))['first-mate']; if (b?.text === words && (b.pictures?.length ?? 0) === (pictured ? 1 : 0)) break; assert.ok(n < 200, 'the box to be kept: ' + JSON.stringify(b)); await wait(30) }
     me.run('key', ['Return']).catch(() => {})
     await wait(ms)
     app.kill('SIGKILL')
@@ -1040,7 +1042,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.deepEqual(await crashes(), ['no'])
   await me.evaluate(`[...document.querySelectorAll('[data-own-act=repeat]')].at(-1).dataset.newest = ''`)
   await me.click('[data-own-act=repeat][data-newest]')
-  await me.says('No answer. Asked again.')
+  await me.says('Asked again.')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.filter(i => i.kind === 'you' && i.text === 'crash').at(-1).unanswered === 'no')`, 'the second to end too')
   assert.deepEqual(await crashes(), ['asked', 'no'])
   await me.shot('8c-no-answer')

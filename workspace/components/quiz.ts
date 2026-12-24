@@ -55,7 +55,7 @@ function standing(a: QuizAnswer): string {
 }
 const row = (q: Asked, i: number, mark = '', fixed = false) => {
   const a = q.answers[i]
-  return `<li>${mark}<span data-quiz-asked>${e(q.questions[i].question)}</span><span data-quiz-said>${answered(a) ? e(saidOf(q.questions[i], a)) : 'Skipped'}${answered(a) && a.by ? `<small>Answered by ${e(a.by)}</small>` : ''}${standing(a)}</span>
+  return `<li>${mark}<span data-quiz-asked>${e(q.questions[i].question)}</span><span data-quiz-said>${answered(a) ? e(saidOf(q.questions[i], a)) : 'Skipped'}${answered(a) && a.by ? `<small>${a.by === 'someone' ? 'Recorded under your name, not pressed here' : `Answered by ${e(a.by)}`}</small>` : ''}${standing(a)}</span>
     ${fixed ? '' : `<button type="button" data-quiz-go="${i}" aria-label="${answered(a) ? 'Change' : 'Answer'}: ${e(q.questions[i].question)}">${answered(a) ? 'Change' : 'Answer'}</button>`}</li>`
 }
 

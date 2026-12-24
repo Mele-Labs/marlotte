@@ -235,6 +235,14 @@ test('how it ended is still said after reopening, or once it went on to somethin
   assert.equal(of({ unanswered: 'stopped' }).how, 'cut')
   assert.equal(of({ unanswered: 'no' }).how, 'closed')
   assert.equal(of({}).how, 'done')
+  // It is sent to the conversation only for words that are there, and a turn that ended at once has no time to say.
+  const says = (items, more) => workHTML(workOn(page({ state: 'idle', on: undefined, ...more }), [you('a', 1), ...items], mine), 'changes', T + 9e6), at1 = s => ({ ended: { how: 'done', at: at(s), began: at(1), on: ['a'] } })
+  const role = text => ({ kind: 'role', id: 'r', at: at(1), text })
+  for (const more of [{}, at1(65)]) {
+    assert.match(says([role('Nothing to change.')], more), /What it said is in the conversation\. The plan is as it was\./)
+    for (const items of [[], [role(' ')]]) { const html = says(items, more); assert(!/What it said/.test(html) && html.includes('The plan is as it was.'), html) }
+  }
+  assert(says([], at1(65)).includes('after 1:04')); assert(!/after/.test(says([], at1(1.4))))
   const other = you('b', 70, { about: { kind: 'Voyage', id: 'other', name: 'Other' } })
   assert.equal(workOn(page({ on: ['b'] }), [you('a', 1, { unanswered: 'no' }), other], mine).how, 'closed')
   assert.deepEqual([shortOf(of({ unanswered: 'no' }), false), shortOf(of({}), false), shortOf(of({}), true), shortOf(of({ unanswered: 'stopped' }), true)],

@@ -10,7 +10,6 @@ import { voyageLamp } from '../components/lamp'
 import { doingText } from '../components/at-work'
 import { quizOpen } from '../components/quiz'
 import { UNNAMED } from '../components/own-session'
-import type { PlanStep } from '../components/plan-approval'
 import type { watchWork } from './waits'
 
 // Where in the Voyage the pane is: a tab, one step, opened from `from`, or the Sitting. `quiz` keeps the quiz on show
@@ -36,14 +35,13 @@ export interface Desk {
   show(place: Place): void // the Voyage just read, from its top
   followNew(slug: string): Promise<boolean | undefined>
   observe(): Promise<unknown>
-  planShown(slug: string): PlanStep[] | undefined
   under(at?: { voyage: string; title: string; page?: string }): void
   editing(): Element | null | undefined
   select(): void; paintBrief(): void; paintRail(view: JournalView | null, slug: string): void; placeTabs(away?: boolean): void; keep(): Promise<void>
   say(text: string, how?: { failed?: boolean }): void
 }
 // What a plan that comes has to say here (plan-arrives.ts).
-type PlanArrives = { approveSeen(): boolean; beneathPlan(pointer: boolean): (() => void) | undefined }
+type PlanArrives = { beneathPlan(pointer: boolean): (() => void) | undefined }
 
 const GOAL = 'goal:'
 // The goals First mate has, as the conversation has them.
@@ -150,7 +148,7 @@ function workNow(d: Desk, work: Goals['work']) {
     const waits = waitsFor(view, atWork(on) && !!on.plan)
     // With the plan there, more talk is the conversation's. What ended says so only while what was waited for hasn't come.
     const shows = view.steps.length ? waits !== 'reply' && (atWork(on) || !view.quiz?.approval?.unsent) : !quizOpen(view.quiz) && (atWork(on) || waits === 'plan' && !view.quiz?.unsent)
-    return shows ? { w: on, waits, button: waits === 'plan' ? askPlan(view) : waits === 'changes' ? '' : talkTo } : undefined
+    return shows ? { w: on, waits, button: waits === 'plan' ? askPlan(view) : talkTo } : undefined
   }
   return { waitsFor, onItsWay, nowOn }
 }
@@ -299,8 +297,6 @@ function startHost(d: Desk, goals: Goals, page: StartPage, now: Now, arrives: Pl
     },
     waits: (slug: string, plan: boolean) => d.view?.state === 'ready' && d.view.voyage.slug === slug ? now.waitsFor(d.view, plan) : plan ? 'plan' as const : 'reply' as const,
     work() { const on = now.nowOn(); return on && atWork(on.w) ? { html: workHTML(on.w, on.waits, Date.now()), next: on.w.now === 'next' } : undefined },
-    planRead: (slug: string) => d.planShown(slug),
-    approves: (slug: string) => arrives.approveSeen() || d.slug() !== slug,
     awaited: () => !!s.starting?.sent && d.place.view === 'new' && !pane.hidden,
   }
 }

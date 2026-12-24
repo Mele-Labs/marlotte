@@ -6,7 +6,7 @@ import { released } from './released'
 import { sends } from '../application/preferences'
 import { quietHints } from './hints'
 import { longQuotes } from './long-quotes'
-import { MOMENT, renew, settled } from './settles'
+import { MOMENT, renew, settled, wrote } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { answeredIn, belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { foldedWork } from './folded-work'
@@ -947,6 +947,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   el.addEventListener('input', ev => {
     if (ev.target === field) edited(field.value.length)
     ev.stopPropagation()
+    wrote()
     if (ev.target === reply()) return note()
     if (ev.target !== field) return
     controls()

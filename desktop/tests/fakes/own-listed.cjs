@@ -52,7 +52,8 @@ test('who can’t go on is known from the conversation: a request, a question or
     ['Skill', { skill: S }, 'asks to use a tool'],
     [`mcp__${S}__send`, { description: S }, 'asks to use a tool'],
     [S, { description: S }, 'asks to use a tool'],
-  ]) {
+  // The real one asks only for tools it has, and not for a command that only reads or to change a file that isn't there.
+  ].filter(([tool, input]) => !real || ['Write', 'Read', 'WebFetch'].includes(tool) || tool === 'Bash' && input.description)) {
     await me.say('request ' + JSON.stringify([tool, input]))
     ask = await me.asks()
     assert.deepEqual(told(false), { title: 'First mate can’t go on', subtitle: undefined, body: `First mate ${does}` }, tool)
@@ -67,26 +68,13 @@ test('who can’t go on is known from the conversation: a request, a question or
     ['Agent', { description: 'Check the tables', prompt: 'x' }, 'First mate asks: Check the tables'],
     ['Bash', { command: 'x', description: 'a'.repeat(120) }, 'First mate asks: ' + 'a'.repeat(120)],
     ['Bash', { command: 'x', description: 'a'.repeat(121) }, 'First mate asks: ' + 'a'.repeat(119) + '…'],
-  ]) {
+  // Of these the real one takes only the commands: it has no such servers, and refuses a page or a helper with those words.
+  ].filter(([tool]) => !real || tool === 'Bash')) {
     await me.say('request ' + JSON.stringify([tool, input]))
     ask = await me.asks()
     assert.equal(me.s.stopped().all[0].title, title)
     await me.act('answer', { id: ask.id, behavior: 'deny' }); await me.idle()
   }
-  // Claude's limit is said with when it ends, and is nobody's to answer.
-  await me.say('reach the limit'); await me.idle()
-  assert.deepEqual(me.s.stopped().all.map(n => [n.kind, n.title, n.stuck, n.count, n.until]), [['limit', 'First mate reached Claude’s limit', [], 0, Date.parse('2099-01-01T15:00:00Z')]])
-  assert.equal(me.s.seat('first-mate').halted, 'Reached Claude’s limit')
-  // When it ends the owner can ask again, and what is on screen hears of it with nothing else happening.
-  await me.say('reach the limit until ' + (Math.ceil(Date.now() / 1000) + 2)); await me.idle()
-  const was = me.changes
-  assert.equal(me.s.stopped().all[0].count, 0)
-  await new Promise(go => setTimeout(go, 3200))
-  assert.ok(me.changes > was)
-  assert.deepEqual(me.s.stopped().all.map(n => [n.title, n.count, n.until]), [['First mate can go on. Ask again.', undefined, undefined]])
-  assert.equal(me.s.seat('first-mate').halted, 'Can go on')
-  await me.say('Hello'); await me.idle()
-  assert.deepEqual([me.s.stopped().all, me.s.seat('first-mate').halted], [[], undefined])
   // One that was asked when the app closed is lost, and said as a turn that stopped.
   await me.say('ask me'); await me.asks()
   // Something said meanwhile, as an answer to a question is, waits its turn and hides nothing.
@@ -100,6 +88,26 @@ test('who can’t go on is known from the conversation: a request, a question or
   assert.equal(back.s.seat('first-mate').halted, 'Stopped')
   await back.say('Hello'); await back.idle()
   assert.deepEqual(back.s.stopped().all, [])
+})
+}
+
+function limited({ session, real }) {
+test('a limit is said with when it ends, and is nobody’s to answer', { timeout: 60_000, skip: real && 'the real one needs an account at its limit' }, async () => {
+  const me = await session('limited')
+  await me.act('project')
+  await me.say('reach the limit'); await me.idle()
+  assert.deepEqual(me.s.stopped().all.map(n => [n.kind, n.title, n.stuck, n.count, n.until]), [['limit', 'First mate reached Claude’s limit', [], 0, Date.parse('2099-01-01T15:00:00Z')]])
+  assert.equal(me.s.seat('first-mate').halted, 'Reached Claude’s limit')
+  // When it ends the owner can ask again, and what is on screen hears of it with nothing else happening.
+  await me.say('reach the limit until ' + (Math.ceil(Date.now() / 1000) + 2)); await me.idle()
+  const was = me.changes
+  assert.equal(me.s.stopped().all[0].count, 0)
+  await new Promise(go => setTimeout(go, 3200))
+  assert.ok(me.changes > was)
+  assert.deepEqual(me.s.stopped().all.map(n => [n.title, n.count, n.until]), [['First mate can go on. Ask again.', undefined, undefined]])
+  assert.equal(me.s.seat('first-mate').halted, 'Can go on')
+  await me.say('Hello'); await me.idle()
+  assert.deepEqual([me.s.stopped().all, me.s.seat('first-mate').halted], [[], undefined])
 })
 }
 
@@ -140,6 +148,7 @@ test('how First mate left a Voyage with no plan is known until it is on it again
   assert.equal(how(), undefined, 'on it now')
   await me.act('stop'); await me.idle()
   assert.equal(how(), 'You stopped First mate before the plan was done')
+  assert.equal(me.s.planless('maps', true)?.title, 'You stopped First mate before it changed the plan', 'and with a plan it was asked to change')
   // Asked again, it is still about the Voyage.
   await me.act('repeat', { id: me.s.planless('maps').id }); await me.asks()
   assert.equal(how(), undefined)
@@ -280,4 +289,4 @@ function withQuiz(me) {
   assert.deepEqual(asked[0], [['ve_1:ve_4', 've_2:ve_5', 've_3:ve_6'], 'reminders'])
 }
 
-module.exports = own => { asked(own); unanswered(own); lostOnes(own); return { withQuiz } }
+module.exports = own => { asked(own); limited(own); unanswered(own); lostOnes(own); return { withQuiz } }

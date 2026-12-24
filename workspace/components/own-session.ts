@@ -6,7 +6,7 @@ import { face, type CrewRole } from './crew-conversation'
 import { briefly } from './commands'
 import { commanded, diff, pre, label, readable, words } from './tool-text'
 import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
-import { messageBody } from './presentation'
+import { halfMade, messageBody } from './presentation'
 import { codeHTML, type OwnRun } from './command'
 import { aboutHTML, said, type OwnAbout, type OwnPart } from './own-said'
 export { UNNAMED, type OwnAbout, type OwnOpen, type OwnPassage } from './own-said'
@@ -22,7 +22,8 @@ type Input = Record<string, unknown>
 // `ends` is the last line of a turn.
 export type OwnItem = { id: string; at: string; rev: number; ends?: true } & (
   // `press` is the owner's own press it came from, and `repeats` the message it asks again.
-  | { kind: 'you'; text: string; parts?: OwnPart[]; unsplit?: boolean; press?: string; repeats?: string; answers?: string; of?: string[]; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'stopped' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
+  // `from` is who wrote it, when that is Marlotte and not the owner.
+  | { kind: 'you'; text: string; from?: string; parts?: OwnPart[]; unsplit?: boolean; press?: string; repeats?: string; answers?: string; of?: string[]; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'stopped' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused'; kept?: string; commands?: string[] }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
@@ -114,6 +115,7 @@ const ours: Record<string, [Icon, (x: Input, name: string | undefined, i: OwnToo
   voyage_plan: ['overview', (_, n) => about(['Writing the plan', 'Wrote the plan'], ' for', n)],
   voyage_step: ['overview', (x, n, i) => i.card?.step ? (moved[str(x.state)] ?? (s => ['Marking as not started:', 'Marked as not started:', s] as Line))(i.card.step) : about(['Updating a step', 'Updated a step'], ' in', n)],
   voyage_report: ['done', (_, n) => about(['Reporting a result', 'Reported a result'], ' in', n)],
+  work_ready: ['overview', () => ['Checking accepted work', 'Checked accepted work']],
   voyage_handoff: ['overview', (_, n) => about(['Writing what comes next', 'Wrote what comes next'], ' in', n)],
   quiz_ask: ['sitting', (_, n) => about(['Asking you some questions', 'Asked you some questions'], ' about', n)],
   quiz_answers: ['sitting', (_, n) => about(['Reading your answers', 'Read your answers'], ' about', n)],
@@ -383,12 +385,6 @@ function next(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnIt
   if (i.begun) return all.slice(n + 1).some(x => x.kind === 'you') ? '' : `tell ${e(title)} to carry on`
   return mine?.kind !== 'you' || mine.sending ? '' : mine.refused ? all.slice(0, n).filter(x => x.kind === 'you' && x.unsent).length > 1 ? 'send these again' : 'send this again' : mine.unsent ? 'send your next message' : ''
 }
-// What was being changed when it was cut off, by title where it has one.
-const halfMade = (titles: readonly string[]) => {
-  const named = [...new Set(titles.filter(Boolean))].map(t => `“${e(t)}”`)
-  return `${titles.length > 1 ? 'Changes' : 'A change'}${named.length ? ` to ${named.join(' and ')}` : ''} may be half made`
-}
-// What the provider or the network said, as the owner needs it. Its own text stays a press away.
 export function failureWords(text: string): string | undefined {
   const code = /\b(?:API Error|status(?: code)?|HTTP)[:\s]*(\d{3})\b/i.exec(text)?.[1]
   if (code === '529' || /overloaded/i.test(text)) return 'Claude is busy. Try again in a while.'
@@ -456,11 +452,12 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
   switch (i.kind) {
     // With the answers in a quiz's card, they are said again only when something is wrong with the message.
-    case 'you': return li('you', i.of && !trouble(i) && answered(i.of) ? '' : `${aboutHTML(i.about)}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts || i.unsplit ? said(i, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`
+    case 'you': return li(i.from ? 'from' : 'you', i.of && !trouble(i) && answered(i.of) ? '' : (i.from ? `<details${opened ? ' open' : ''}><summary>${icon('voyage')}<span>${e(i.text.split('\n', 1)[0])}</span>${icon('chev')}</summary><div>${opened ? `<pre tabindex="0">${e(i.text)}</pre>` : ''}</div></details>`
+      : `${aboutHTML(i.about)}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts || i.unsplit ? said(i, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`)
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? `<small>${crewLamp('send')}Sending</small>` : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
-      + (i.unanswered === 'removed' ? taken(i, page.title) : i.unanswered === 'asked' ? '<small>Asked again.</small>' : i.unanswered ? `<small>${i.unanswered === 'stopped' ? `Not done, you stopped it.${i.half ? ` ${halfMade(i.half)}.` : i.ran ? ' Some of it may be done.' : ''}` : i.half ? `${halfMade(i.half)}, and this got no answer. Ask again, and ${e(page.title)} looks at what’s there first.` : `No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
+      + (i.unanswered === 'removed' ? taken(i, page.title) : i.unanswered === 'asked' ? `<small>${i.from ? `${e(page.title)} stopped here. Carried on below.` : 'Asked again.'}</small>` : i.unanswered ? `<small>${i.unanswered === 'stopped' ? `Not done, you stopped it.${i.half ? ` ${halfMade(i.half)}.` : i.ran ? ' Some of it may be done.' : ''}` : i.half ? `${halfMade(i.half)}, and ${i.from ? `${e(page.title)} stopped here. Carry on` : 'this got no answer. Ask again'}, and ${e(page.title)} looks at what’s there first.` : `${i.from ? `${e(page.title)} stopped here.` : 'No answer.'}${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', i.from ? 'Carry on' : 'Ask again')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${replyHTML(i, page)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
     case 'run': return '' // drawn in its command's own block
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
