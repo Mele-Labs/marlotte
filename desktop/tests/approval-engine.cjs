@@ -62,6 +62,19 @@ async function press(voyage, action, more = {}) {
 const steps = voyage => { const all = journal(voyage); return all.filter(x => x.kind === 'plan').at(-1).body.steps }
 const status = (voyage, id = 's1') => steps(voyage).find(s => s.id === id)?.status
 
+// First mate and Engineer, each in a session of its own.
+async function signIn(tools, at) {
+  const crew = {}
+  for (const [role, title] of [['first-mate', 'First mate'], ['engineer', 'Engineer']]) {
+    await owner('crew.register', { scope: { ship: 'marlotte' }, role, title })
+    const { claim, code } = run('crew', 'claim', '--ship', 'marlotte', '--role', role, '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
+    await owner('crew.bind', { claim, code })
+    crew[role] = session(tools.session(at, join(home, 'bindings', claim + '.token')))
+    await crew[role].rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
+  }
+  return crew
+}
+
 test('approval against the Engine', { timeout: 600_000 }, async t => {
   t.after(async () => { stop?.(); await Promise.all(sessions.map(s => s.close())); engine?.kill('SIGKILL') })
   engine = spawn(fleetd, { env, stdio: 'ignore' })
@@ -72,14 +85,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
   const deaf = join(base, 'approval-deaf')
   fs.writeFileSync(at.cli, `#!/bin/sh\nif [ -e '${deaf}' ]; then case "$*" in *'"status":"requested"'*) exit 9;; esac; fi\nexec '${cli}' "$@"\n`, { mode: 0o700 })
   stop = tools.serve(at, { refresh: async () => {} })
-  const crew = {}
-  for (const [role, title] of [['first-mate', 'First mate'], ['engineer', 'Engineer']]) {
-    await owner('crew.register', { scope: { ship: 'marlotte' }, role, title })
-    const { claim, code } = run('crew', 'claim', '--ship', 'marlotte', '--role', role, '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
-    await owner('crew.bind', { claim, code })
-    crew[role] = session(tools.session(at, join(home, 'bindings', claim + '.token')))
-    await crew[role].rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
-  }
+  const crew = await signIn(tools, at)
   const fm = crew['first-mate'], eng = crew.engineer
   const send = { id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'first-mate' }, bad = { id: 's1', title: 'Delete everything', outcome: 'It is gone.', role: 'first-mate' }, NOT = /hasn’t approved/, ONLY = /Only First mate writes the plan/, THEIRS = /is with first-mate/
   let n = 0

@@ -45,5 +45,14 @@ function refuses({ me, all }, now, state) {
   const who = has(all, now.id)
   if (who && who !== me) return `“${now.title}” is with ${who}, who marks where it stands. If that isn’t right, tell First mate. Nothing was recorded.`
 }
+// Who reports the step `id` when it isn't this role, or nobody. `by` is who its open result is with. Whoever has it now
+// comes before whoever had it, but a result First mate recorded waits for the owner first.
+function reports({ me, all }, id, by) {
+  const who = has(all, id)
+  if (me === MATE) return who !== MATE && by !== MATE ? by : undefined
+  return who && who !== me ? who : by === MATE ? by : undefined
+}
+// Only First mate writes a plan. Any other crew member marks its own steps in it.
+const writes = (me, Said) => { if (me !== MATE) throw new Said('Only First mate writes the plan. Tell First mate what should change. Nothing was recorded.') }
 
-module.exports = { carry, has, refuses, why }
+module.exports = { carry, has, refuses, reports, why, writes }
