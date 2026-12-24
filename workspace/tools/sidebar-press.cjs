@@ -171,7 +171,7 @@ const parts = {
     }
   },
   async 'not kept'({ visit, check }) {
-    const s = await visit(); await s.page.evaluate(() => { window.__press.unkept = true }); await s.choose('pages', 'Hide'); check('it says it couldn’t be kept', (await s.toast().allInnerTexts()).join().includes('couldn’t be kept')); await s.page.evaluate(() => { window.__press.unkept = false }); await s.toast().getByRole('button', { name: 'Try again' }).click(); await s.rest(); check('and Try again keeps it', JSON.parse(await s.kept()).ship.hidden.join() === 'pages')
+    const s = await visit(); await s.page.evaluate(() => { window.__press.unkept = true }); await s.choose('pages', 'Hide'); check('it says it couldn’t be kept', (await s.toast().allInnerTexts()).join().includes('couldn’t be kept')); check('and a quit would name the sidebar', String(await s.page.evaluate(() => window.unkept())) === 'the sidebar'); await s.page.evaluate(() => { window.__press.unkept = false }); await s.toast().getByRole('button', { name: 'Try again' }).click(); await s.rest(); check('and Try again keeps it', JSON.parse(await s.kept()).ship.hidden.join() === 'pages')
     const other = await visit({ side: JSON.stringify({ other: { order: ['pinned', 'pages', 'missions', 'voyages', 'other', 'crew'], hidden: [], counts: {}, pins: [] } }) }); check('another Ship’s is not this one’s', await other.order() === usual, await other.order()); await other.close()
     await s.close()
   },
