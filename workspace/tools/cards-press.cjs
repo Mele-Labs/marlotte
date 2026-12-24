@@ -305,9 +305,23 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       const name = `goal to plan ${width}${keys ? ' by keys' : ''}`, file = `goal-${width}${keys ? '-keys' : ''}`, s = await start(browser, { width, theme: keys ? 'midnight' : 'fieldnotes' }), { page } = s
       const thread = page.locator('[data-own-thread]'), box = page.locator('[data-own-quiz]'), plan = page.locator('[data-own-plan]'), below = page.locator('[data-own-below] button'), scroller = page.locator('[data-own-scroll]')
       const LONG = 'First mate says a good deal here, in two or three lines, so that what came before it has to give way to it in a narrow window. '.repeat(3)
-      // Where it is, between First mate's name and the message box.
-      const inView = at => at.evaluate(x => { const s = x.closest('[data-own-scroll]'), r = x.getBoundingClientRect(), top = s.querySelector('[data-own-head]').getBoundingClientRect().bottom, foot = s.getBoundingClientRect().bottom; return r.top >= top - 1 && r.bottom <= foot + 1 })
-      const press = async at => { const b = await at.boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2) }
+      // Where it is once it stands still. What is drawn anew or still moves is looked at again.
+      const still = async at => {
+        for (let i = 0; i < 50; i++) {
+          const found = await at.evaluate(async x => {
+            const box = () => x.isConnected && JSON.stringify(x.getBoundingClientRect()), was = box()
+            await new Promise(done => setTimeout(done, 100))
+            if (!was || box() !== was) return null
+            const s = x.closest('[data-own-scroll]'), r = x.getBoundingClientRect()
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, top: r.top, bottom: r.bottom, head: s.querySelector('[data-own-head]').getBoundingClientRect().bottom, foot: s.getBoundingClientRect().bottom }
+          })
+          if (found) return found
+        }
+        throw Error('It never stood still')
+      }
+      // Whether it is between First mate's name and the message box.
+      const inView = async at => { const r = await still(at); return r.top >= r.head - 1 && r.bottom <= r.foot + 1 }
+      const press = async at => { const r = await still(at); await page.mouse.click(r.x, r.y) }
       const top = () => scroller.evaluate(x => x.scrollTop)
       try {
         await s.talk()
