@@ -36,7 +36,16 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const shown = () => el.isConnected && !el.closest('[hidden]')
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
-  const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
+  const cards = ownCards(host, { read: () => refresh(), write: text => {
+    field.focus()
+    if (text === undefined) return
+    const at = field.value.length
+    field.setSelectionRange(at, at)
+    if (!text) return
+    edited(at)
+    field.setRangeText((at && !/\s$/.test(field.value) ? ' ' : '') + text, at, at, 'end')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
     steady, near, toPlan, onward: () => { onto(); follow() } })
 
   // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new

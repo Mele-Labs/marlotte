@@ -418,6 +418,13 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await box.locator('textarea').fill(''); await box.locator('input').first().focus(); await page.keyboard.press('Space'); s.refuse(true)
         await page.keyboard.press('Meta+Enter'); await page.keyboard.type('On second thoughts', { delay: 10 }); await page.waitForTimeout(700)
         check(`${name}: not saved, what was typed is in the box and it says so`, await box.locator('textarea').inputValue() === 'On second thoughts' && /Not saved/.test(await text(box)) && given() === 2, [await box.locator('textarea').inputValue(), await text(box)])
+        // After the last one there is no question for it, so it waits in the message box, unsent.
+        s.refuse(false); await box.locator('textarea').fill(''); await box.locator('input').first().focus()
+        const LAST = 'Also, thank you for asking', message = page.locator('[data-own-box] textarea')
+        await page.keyboard.press('Meta+Enter'); await page.keyboard.type(LAST, { delay: 25 }); await page.waitForTimeout(600)
+        check(`${name}: typed after the last question, it is in the message box, and not sent`, await message.inputValue() === LAST && given() === 3 && !s.lines.some(x => x.text?.includes(LAST)), [await message.inputValue(), given(), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200))])
+        await page.keyboard.type(' again'); check(`${name}: and they can write on there`, await message.inputValue() === LAST + ' again', await message.inputValue())
+        await s.shot(`type-on-${width}-last`)
         check(`${name}: no errors`, !s.errors.length, s.errors)
       } finally { await s.close() }
     })

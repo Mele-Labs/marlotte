@@ -21,6 +21,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   near?: (el: Element) => void
   // The last question is answered, so what comes of it is what they follow next.
   onward?: () => void
+  // To the message box beside it, with words that have no question left to go to.
+  write?: (text: string) => void
   // The plan as it was last on show here, by Voyage. A conversation's cards have it together: the next card is about
   // the same plan.
   plans?: Map<string, PlanAt>
@@ -57,7 +59,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   const land = () => {
     const box = field(), text = early
     early = ''
-    if (!text || !box) return
+    if (!text) return
+    if (!box) return host.write?.(text)
     box.focus()
     box.setRangeText(text, box.value.length, box.value.length, 'end')
     box.dispatchEvent(new Event('input', { bubbles: true }))
@@ -208,6 +211,9 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       if (go) { event.preventDefault(); if (settled(go, true)) void settle('change', go.dataset.quizOn!) }
       return
     }
+    const letter = ([...event.key].length === 1 || ['Dead', 'Process'].includes(event.key)) && event.key !== ' ' && !event.metaKey && !event.ctrlKey
+    // Nothing is asked here any more, and they write on.
+    if (letter && !sending && !field() && (at === pane || at === title())) return host.write?.('')
     if (!at.closest('[data-quiz]')) return
     if (event.key === 'Enter' && event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.repeat) {
       const go = pane.querySelector<HTMLButtonElement>('[data-quiz-answer]')
@@ -215,7 +221,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     } else if (sending && !(at instanceof HTMLTextAreaElement) && !event.metaKey && !event.ctrlKey && (early || event.key !== ' ') && ([...event.key].length === 1 || (early && event.key === 'Backspace'))) {
       event.preventDefault()
       early = event.key === 'Backspace' ? early.slice(0, -1) : early + event.key
-    } else if (at.matches('[id$=quiz-title], [id$=quiz-said]') && field() && ([...event.key].length === 1 || ['Dead', 'Process'].includes(event.key)) && event.key !== ' ' && !event.metaKey && !event.ctrlKey) {
+    } else if (at.matches('[id$=quiz-title], [id$=quiz-said]') && field() && letter) {
       // They write on, so what they write goes where they can see it. The key itself lands there too.
       const box = field()!
       box.focus()
