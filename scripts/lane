@@ -19,9 +19,10 @@ case $kind in
 build)
     [ -z "${WALK_HELD:-}" ] || { echo "lane: build before the walk, not in it" >&2; exit 64; }
     # scripts/heavy waits on itself when it is run inside itself, so look for its lock above this one.
+    # A lockf that has started something holds its lock. A shell can have the same words in its text.
     above=$PPID
     while [ "${above:-0}" -gt 1 ]; do
-        case $(ps -ww -o command= -p "$above") in *lock*marlotte-heavy.lock\ *) exec "$@" ;; esac
+        case $(ps -ww -o command= -p "$above") in /usr/bin/lockf\ *marlotte-heavy*.lock\ *|flock\ *marlotte-heavy*.lock\ *) exec "$@" ;; esac
         above=$(ps -o ppid= -p "$above" | tr -d ' ')
     done
     exec "$(dirname "$0")/heavy" "$@" ;;

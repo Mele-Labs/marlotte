@@ -1,12 +1,14 @@
 #!/bin/sh
-# Runs one heavy command at a time across every worktree of this repository on this machine.
+# Runs one heavy command at a time, or two while there is room, across every worktree of this repository on this machine.
 #
 #     scripts/heavy cargo test --workspace
 #     scripts/heavy cargo build --release -p marlotte-app
 #
-# Sets CARGO_BUILD_JOBS=2 and RUST_TEST_THREADS=2 unless they are already set, then waits
-# for a lock in the repository's shared git directory, which every worktree sees.
-# HEAVY_WAIT is the longest wait in seconds (default 3600). In CI it runs the command at once.
+# Waits for a lock in the repository's shared git directory, which every worktree sees. A second one may run
+# beside the first when scripts/room says four cores are free. Then it sets
+# CARGO_BUILD_JOBS and RUST_TEST_THREADS, unless they are already set, to the cores scripts/room finds
+# free: at least 2 and at most 10. While memory is short it waits.
+# HEAVY_WAIT is the longest wait in seconds (default 3600). In CI it runs the command at once, at 2.
 # It refuses to start with less than HEAVY_MIN_FREE_GB free on this disk (default 10, about one
 # full build). Build output is in each worktree's target/ and is safe to delete once its work landed.
 #
@@ -15,23 +17,41 @@
 # the two never meet, because a repository's worktrees share one machine.
 set -eu
 [ $# -gt 0 ] || { echo "usage: scripts/heavy <command> [args...]" >&2; exit 64; }
-: "${CARGO_BUILD_JOBS:=2}" "${RUST_TEST_THREADS:=2}"
-export CARGO_BUILD_JOBS RUST_TEST_THREADS
-[ -z "${CI:-}" ] || exec "$@"
+if [ -n "${CI:-}" ]; then
+    export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" RUST_TEST_THREADS="${RUST_TEST_THREADS:-2}"
+    exec "$@"
+fi
 free=$(df -Pk . | awk 'NR==2 { print int($4 / 1048576) }')
 if [ "$free" -lt "${HEAVY_MIN_FREE_GB:-10}" ]; then
     echo "heavy: only $free GB free, and this needs ${HEAVY_MIN_FREE_GB:-10}. Delete the target/ of work that has landed." >&2
     exit 75
 fi
 # The lock may have been a long wait, so this script runs again under it and looks once more.
-if [ -n "${HEAVY_HELD:-}" ]; then unset HEAVY_HELD; exec "$@"; fi
-export HEAVY_HELD=1
-lock="$(git rev-parse --path-format=absolute --git-common-dir)/marlotte-heavy.lock"
-wait="heavy: another worktree is running a heavy command; waiting up to ${HEAVY_WAIT:-3600}s"
-if [ -x /usr/bin/lockf ]; then
-    /usr/bin/lockf -k -s -t 0 "$lock" true || echo "$wait" >&2
-    exec /usr/bin/lockf -k -t "${HEAVY_WAIT:-3600}" "$lock" "$0" "$@"
+if [ -n "${HEAVY_HELD:-}" ]; then
+    unset HEAVY_HELD
+    exec 8>&-
+    until cores=$("$(dirname "$0")/room"); [ "$cores" -ge 0 ]; do echo "heavy: memory is short; waiting" >&2; sleep 30; done
+    [ "$cores" -ge 2 ] || cores=2
+    [ "$cores" -le 10 ] || cores=10
+    export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$cores}" RUST_TEST_THREADS="${RUST_TEST_THREADS:-$cores}"
+    exec "$@"
 fi
-command -v flock >/dev/null || { echo "heavy: needs /usr/bin/lockf or flock" >&2; exit 69; }
-flock -n "$lock" true || echo "$wait" >&2
-exec flock -w "${HEAVY_WAIT:-3600}" "$lock" "$0" "$@"
+export HEAVY_HELD=1
+locks="$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)/marlotte-heavy"
+left=${HEAVY_WAIT:-3600}
+if [ -x /usr/bin/lockf ]; then hold() { /usr/bin/lockf -k -s "$@"; }; begin="/usr/bin/lockf -k -t"
+elif command -v flock >/dev/null; then hold() { shift; flock -w "$@"; }; begin="flock -w"
+else echo "heavy: needs /usr/bin/lockf or flock" >&2; exit 69; fi
+hold -t 0 "$locks.lock" true && exec $begin "$left" "$locks.lock" "$0" "$@"
+echo "heavy: another worktree is running a heavy command; waiting up to ${left}s" >&2
+full() { echo "heavy: there was no turn for ${left}s" >&2; exit 75; }
+# One at a time looks for a turn, and the others wait behind it. The next one looks once this one has its turn.
+exec 8>"$locks-door.lock"
+began=$(date +%s)
+if [ -x /usr/bin/lockf ]; then /usr/bin/lockf -s -t "$left" 8 || full; else flock -w "$left" 8 || full; fi
+until hold -t 0 "$locks.lock" true; do
+    if hold -t 0 "$locks-2.lock" true && [ "$("$(dirname "$0")/room")" -ge 4 ]; then exec $begin 0 "$locks-2.lock" "$0" "$@"; fi
+    [ $(($(date +%s) - began)) -lt "$left" ] || full
+    sleep 1
+done
+exec $begin "$left" "$locks.lock" "$0" "$@"

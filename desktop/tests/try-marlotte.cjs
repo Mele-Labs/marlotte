@@ -134,10 +134,10 @@ test.beforeEach(async () => {
 })
 test.afterEach(async () => { sweep(); await wait(500); eject() })
 // Whether a build of ours is still queued for the lock that scripts/heavy keeps for every worktree on
-// this Mac. Once it has the lock, `lockf` runs scripts/assemble-desktop as a program of its own.
+// this Mac. Once it has its turn, scripts/heavy becomes scripts/assemble-desktop.
 const queued = () => {
   const ours = spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout.split('\n').filter(line => [base, before].some(at => line.includes(`scripts/assemble-desktop build ${at} `)))
-  return ours.some(line => line.startsWith('/usr/bin/lockf ')) && !ours.some(line => /^\S*sh scripts\/assemble-desktop /.test(line))
+  return ours.some(line => line.includes('scripts/heavy ')) && !ours.some(line => /^\S*sh scripts\/assemble-desktop /.test(line))
 }
 // Five minutes for each, not counting that queue: how long it is depends on the other worktrees.
 const LIMIT = 300_000
