@@ -585,3 +585,10 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-conversation-cards-2-3 | Minor | After a restart it says he answered 6 questions | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-2-implementation.md) |
 | UXR-20261224-conversation-cards-2-4 | Minor | A skipped question keeps the Voyage under "Needs you" after he has approved the plan | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-2-implementation.md) |
 | UXR-20261224-conversation-cards-2-5 | Minor | When a question is taken back, his words land below the fold | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-2-implementation.md) |
+| UXR-20261224-customize-home-1 | Major | Moving, two blocks in a row: putting Pages beside Missions makes Home longer and half empty | open | The Customize build | [Implementation](2026-12-24-customize-home-implementation.md) |
+| UXR-20261224-customize-home-2 | Major | Sizing, every block with a height: a block made shorter stops the page from scrolling | open | The Customize build | [Implementation](2026-12-24-customize-home-implementation.md) |
+| UXR-20261224-customize-home-3 | Major | Handles, Add a block, Search: nothing on Home says it can be arranged | open | The Customize build | [Implementation](2026-12-24-customize-home-implementation.md) |
+| UXR-20261224-customize-home-4 | Minor | Sizing: a new size doesn’t offer Undo | open | The Customize build | [Implementation](2026-12-24-customize-home-implementation.md) |
+| UXR-20261224-customize-home-5 | Minor | Sizing, Needs you: needs you can be made too short to show what waits | open | The Customize build | [Implementation](2026-12-24-customize-home-implementation.md) |
+| UXR-20261224-customize-home-6 | Minor | Menus and messages: the words don’t match what he sees | open | The Customize build | [Implementation](2026-12-24-customize-home-implementation.md) |
+| UXR-20261224-customize-home-7 | Suggestion | Edges: three marks light up while he only reads | open | The Customize build | [Implementation](2026-12-24-customize-home-implementation.md) |
