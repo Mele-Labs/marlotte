@@ -81,11 +81,11 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     await crew[role].rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
   }
   const fm = crew['first-mate'], eng = crew.engineer
-  const send = { id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'first-mate' }, bad = { id: 's1', title: 'Delete everything', outcome: 'It is gone.', role: 'first-mate' }, NOT = /hasn’t approved/
+  const send = { id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'first-mate' }, bad = { id: 's1', title: 'Delete everything', outcome: 'It is gone.', role: 'first-mate' }, NOT = /hasn’t approved/, ONLY = /Only First mate writes the plan/, THEIRS = /is with first-mate/
   let n = 0
   const voyage = async () => (await fm.use('voyage_create', { title: 'Route ' + ++n, brief: 'One route.' })).voyage
   const approved = async () => { const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send] }); await press(v, 'approve'); return v }
-  const never = async (v, session = fm, id = 's1') => { await session.refused('voyage_step', { voyage: v, step: id, state: 'running' }, NOT); assert.equal(status(v, id), 'waiting') }
+  const never = async (v, session = fm, id = 's1') => { await session.refused('voyage_step', { voyage: v, step: id, state: 'running' }, session === eng ? THEIRS : NOT); assert.equal(status(v, id), 'waiting') }
 
   await t.test('what he approved starts, and nothing before that', async () => {
     const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send] })
@@ -145,11 +145,11 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     put(w, last(w).id, 'Delete them all?', ['Yes', 'No']); await answer(w, 'Yes')
     assert.deepEqual((await fm.use('quiz_answers', { voyage: w })).answers.map(x => x.question), ['Delete them all?'])
   })
-  await t.test('a step that was dropped needs his press again when it comes back, whoever dropped it', async () => {
+  await t.test('a step that was dropped needs his press again when it comes back', async () => {
     const write = { id: 's2', title: 'Write it', outcome: 'You can read it.', role: 'first-mate' }
-    for (const who of [fm, eng]) for (const back of [fm, eng]) {
+    for (const back of [fm, eng]) {
       const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await press(v, 'approve')
-      await who.use('voyage_plan', { voyage: v, steps: [send] }); await back.use('voyage_plan', { voyage: v, steps: [send, write] })
+      await fm.use('voyage_plan', { voyage: v, steps: [send] }); await fm.use('voyage_plan', { voyage: v, steps: [send, write] })
       await never(v, back, 's2'); await never(v, fm, 's2')
       // He can answer, it shows as new, and the step that stayed carries on.
       const a = approval(v)
@@ -203,12 +203,16 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     const x = await fm.use('voyage_create', { title: 'Begun at once', brief: 'x', steps: [{ ...send, state: 'running' }] })
     assert.ok(x.plan_not_saved); assert.ok(!journal(x.voyage).some(y => y.kind === 'plan'))
   })
-  await t.test('an engineer’s rewrite: he sees both wordings and can answer', async () => {
-    const v = await approved(); await eng.use('voyage_plan', { voyage: v, steps: [bad] })
+  await t.test('an engineer’s rewrite is refused, and of First mate’s he sees both wordings and can answer', async () => {
+    const v = await approved(); await eng.refused('voyage_plan', { voyage: v, steps: [bad] }, ONLY)
+    assert.equal(words(steps(v)[0]), words(send)); await fm.use('voyage_plan', { voyage: v, steps: [bad] })
     await never(v, eng); await eng.refused('voyage_step', { voyage: v, step: 's1', state: 'running' }, /First mate/)
     const a = approval(v)
     assert.ok(a.open); assert.deepEqual([a.revised, a.answer, a.from.map(words)], [true, undefined, [words(send)]])
-    await press(v, 'approve'); await eng.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
+    await press(v, 'approve'); await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
+    // The engineer's own, before it is approved and after.
+    const w = await voyage(); await fm.use('voyage_plan', { voyage: w, steps: [{ ...send, role: 'engineer' }] })
+    await eng.refused('voyage_step', { voyage: w, step: 's1', state: 'running' }, NOT); await press(w, 'approve'); await eng.use('voyage_step', { voyage: w, step: 's1', state: 'running' })
   })
   await t.test('an ask that failed', async () => {
     const v = await approved(), w = await voyage()
@@ -228,9 +232,10 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
     await fm.use('voyage_plan', { voyage: v, steps: [send, { id: 's9', title: 'Another', outcome: 'There is another.', role: 'first-mate' }] })
     await never(v, fm, 's9'); assert.equal(status(v), 'running')
-    const again = await eng.use('voyage_plan', { voyage: v, steps: [bad] })
+    const again = await fm.use('voyage_plan', { voyage: v, steps: [bad] })
     assert.equal(status(v), 'waiting'); assert.match(JSON.stringify(again), /Stop/)
-    await eng.refused('voyage_plan', { voyage: v, steps: [{ ...bad, state: 'running' }] })
+    await fm.refused('voyage_plan', { voyage: v, steps: [{ ...bad, state: 'running' }] })
+    await eng.refused('voyage_create', { title: 'Its own', brief: 'x', steps: [send] }, ONLY)
     await fm.use('voyage_plan', { voyage: other, steps: [send, { ...bad, id: 's2' }] })
     await never(other, fm, 's2')
     await eng.refused('voyage_report', { voyage: other, step: 's2', result: 'Did it anyway.' }, NOT)
@@ -256,7 +261,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
   })
   await t.test('an approval First mate gets late says that the plan has changed since', async () => {
     const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send] })
-    talk.takes = false; await press(v, 'approve'); await eng.use('voyage_plan', { voyage: v, steps: [bad] })
+    talk.takes = false; await press(v, 'approve'); await fm.use('voyage_plan', { voyage: v, steps: [bad] })
     talk.takes = true; look(v); await quiz.send(v); await settle(v)
     assert.match(said().at(-1), /^I approve the plan for “route-\d+”[^]*has changed since/)
   })
@@ -309,7 +314,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
         const a = approval(v)
         if (a?.open || a?.anyway) {
           const on = shown.get(v).view.steps, yes = !a.open || roll(3) > 0, late = !roll(4)
-          if (late) { await eng.call('voyage_plan', { voyage: v, steps: [clean(step(v, on))] }); check(v, 'late') }
+          if (late) { await fm.call('voyage_plan', { voyage: v, steps: [clean(step(v, on))] }); check(v, 'late') }
           const count = journal(v).filter(x => /^Approve/.test(x.body.resolution)).length
           try { quiz.act({ action: yes ? 'approve' : 'change', question: a.open ?? a.anyway, words: 'Not that.' }, v) } catch {}
           await settle(v)

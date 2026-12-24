@@ -63,7 +63,8 @@ async function change(op, input, lost) {
 const record = async entry => (await change('voyage.record', { level: 'recorded', ...entry }, 'Read the Voyage')).id
 // The Ship is the role's own, as the Engine names it.
 let own
-const ship = async () => own ??= (await run('threads.list', {})).receipt.caller.id.split('@')[1]
+const me = async () => own ??= (await run('threads.list', {})).receipt.caller.id.split('@')
+const ship = async () => (await me())[1]
 
 async function list() { return (await run('voyage.list', {})).result.voyages }
 // A Voyage as its journal stands: what nothing has replaced.
@@ -148,6 +149,9 @@ function answerOf(v, d) {
   return { ...(choice ? { choice } : {}), ...(words ? { words } : {}) }
 }
 const changed = error => error.reason === 'already_superseded' ? new Said('Someone changed this Voyage since it was read, and nothing was recorded. Read it again, then make your change.') : error
+
+// Any other crew member marks its own steps in it (plan-hold.cjs).
+const planner = me => { if (me !== 'first-mate') throw new Said('Only First mate writes the plan. Tell First mate what should change. Nothing was recorded.') }
 
 // A started step with other words is other work, which hasn't started.
 const reworded = (was, now) => approval.begun(was) && !approval.same(was, now)
@@ -277,6 +281,7 @@ const tools = [
     steps: L(STEP, 'The plan, if you have one: a few short steps.') }, ['title', 'brief']),
     description: 'Start a Voyage when the owner gives you a goal that takes more than a quick reply. The brief and plan then live there, where the owner can see and change them, and not in the chat.',
     async call({ title, brief, mission: m, steps }) {
+      if (steps?.length) planner((await me())[0])
       const made = steps?.length ? outline(steps) : undefined, taken = new Set((await list()).map(v => v.voyage)), name = slug(title, 48) || 'voyage'
       const scope = m && slug(m, 48)
       if (m && !scope) throw new Said('Give the Mission a name with letters or digits. Nothing was recorded.')
@@ -296,9 +301,10 @@ const tools = [
     } },
   { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(STEP, 'The whole plan in order, a few short steps. A step you leave out is dropped. Leave steps out only to link the Page.'), minItems: 1 },
     page: S('The id of the Page with the reasoning behind this plan. The plan and the Page then link to each other. It stays until you name another.') }, ['voyage']),
-    description: 'Write or change a Voyage’s plan. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. A step starts only as they approved it, so changing its words means asking again. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
+    description: 'Write or change a Voyage’s plan, which only First mate does. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. A step starts only as they approved it, so changing its words means asking again. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
     async call({ voyage, steps, page }) {
       const v = await read(voyage)
+      planner(v.me)
       if (!steps && !page) throw new Said('Give steps, page or both. Nothing was recorded.')
       if (!steps && !v.plan) throw new Said('This Voyage has no plan yet, so it needs steps. Nothing was recorded.')
       if (page) await shownPage(page)
@@ -311,7 +317,7 @@ const tools = [
       return { ...await plan(v, now, { page, reasons }), page: page ?? planPage(v.plan), ...(stopped.length ? { stopped, stop: 'These had started. Their words changed, so they wait for the owner again. Stop any work on them.' } : {}) }
     } },
   { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }), why: S('For held: why it waits and what would let it go on, in a sentence the owner reads on the step.') }, ['voyage', 'step', 'state']),
-    description: 'Mark where one step stands. It starts only once the owner pressed Approve on it as it is worded. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on.',
+    description: 'Mark where one step stands. It starts only once the owner pressed Approve on it as it is worded. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on. Anyone but First mate marks only their own steps, and puts one on hold to ask First mate, who alone lets it go on.',
     async call({ voyage, step, state, why }) {
       const v = await read(voyage), steps = v.plan?.body.steps ?? []
       const now = steps.find(s => s.id === step)
@@ -319,7 +325,8 @@ const tools = [
       // Marlotte gives each step to the crew member it names (handover.cjs), and they say how it goes.
       if (v.me === 'first-mate' && ['queued', 'running'].includes(state) && now.role && slug(now.role, 64) !== v.me)
         throw new Said(`Marlotte gives “${now.title}” to ${now.role} by itself, once the owner has approved it and what it needs is done. A plan they approved before Marlotte did that waits for them to press Start on the step. Don’t start it. Set it waiting if it’s on hold and can go on. Nothing was recorded.`)
-      const held = state === 'held'
+      const no = hold.refuses(v, now, state), held = state === 'held'
+      if (no) throw new Said(no)
       if (held && !why?.trim()) throw new Said('Say why it is on hold. The owner reads it on the step. Nothing was recorded.')
       if (held && encodeURIComponent(why.trim()).length > 800) throw new Said('Say why in one short sentence. Nothing was recorded.')
       if (now.status === state && (!held || hold.why(v.plan, step) === why.trim())) return { voyage, step, state }
@@ -338,13 +345,19 @@ const tools = [
       if (!approval.begun(now) && !approval.approves(v.all, pressed)(now)) throw await unapproved(v, now)
       const judgments = acceptance.open(v.all)
       const last = judgments.deciding(step), open = last && !judgments.of(last.id) ? last : undefined
-      if (open && open.body.holder.role !== v.me) throw new Said(`This step is with ${open.body.holder.role}, who reports it. Nothing was recorded.`)
-      let assignment = open?.id
-      if (!assignment) try { assignment = await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } }) } catch (error) {
+      const has = hold.has(v.all, step), by = open?.body.holder.role, mate = 'first-mate'
+      // Who has it now, and not who had it before, but a result First mate recorded waits for the owner first.
+      const other = v.me === mate ? (has !== mate && by !== mate ? by : undefined) : has && has !== v.me ? has : by === mate ? by : undefined
+      if (other && by) throw new Said(`This step is with ${other}, who reports it. Nothing was recorded.`)
+      let assignment = by === v.me ? open.id : undefined
+      if (!assignment) try {
+        if (other) throw new Said('', 'prohibited')
+        assignment = await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
+      } catch (error) {
         // Only First mate gives out work, so what anyone else did of their own accord is First mate's to take in.
         if (error.reason !== 'prohibited') throw error
         const { told } = await app({ op: 'untold', role: v.me, voyage, step, result }).catch(() => ({}))
-        throw new Said(`Nobody gave you “${now.title}”, so it can’t go on the Voyage as its result. ${told ? 'First mate has been told what you did, and decides whether it becomes part of the plan.' : 'First mate couldn’t be told.'} Tell the owner in your reply what you did and where it is${told ? '' : ', and that First mate doesn’t know yet'}.`)
+        throw new Said(`${other ? `“${now.title}” is with ${other}, who reports it` : `Nobody gave you “${now.title}”`}, so it can’t go on the Voyage as its result. ${told ? 'First mate has been told what you did, and decides whether it becomes part of the plan.' : 'First mate couldn’t be told.'} Tell the owner in your reply what you did and where it is${told ? '' : ', and that First mate doesn’t know yet'}.`)
       }
       // Where the app can't keep the files, the result is recorded without them and its screen says so.
       const { work, missing } = await app({ op: 'work', role: v.me, commits }, 60_000).catch(() => ({}))
@@ -477,9 +490,10 @@ const tools = [
     } },
 ]
 
-const INSTRUCTIONS = 'You work in Marlotte with the owner. A Ship holds Missions, which hold Voyages. A Voyage is one goal with its brief, plan, decisions and results. ' +
+const instructions = role => 'You work in Marlotte with the owner. A Ship holds Missions, which hold Voyages. A Voyage is one goal with its brief, plan, decisions and results. ' +
   'The owner sees Voyages in the app beside this chat, so keep plans, progress and results there and keep the chat short. ' +
-  'For a new goal: look at voyages, create or read the Voyage, ask a quiz only if the answers would change the plan, write the plan, then keep each step’s state true as you work. ' +
+  (role === 'first-mate' ? 'For a new goal: look at voyages, create or read the Voyage, ask a quiz only if the answers would change the plan, write the plan, then keep each step’s state true as you work. '
+    : 'First mate writes the plan. Read the Voyage, keep the state of your own steps true as you work, and tell First mate when the plan should change. ') +
   'To show them something, link to it as the tools say: you can’t open it for them. ' +
   'Pages hold what the owner will read again. Reports are the notes and issues they left in the app: read them when they say they left some, and reply to each one you deal with.'
 
@@ -526,8 +540,9 @@ async function call({ name, arguments: input = {} }) {
   }
 }
 const methods = {
-  initialize: p => ({ protocolVersion: PROTOCOLS.includes(p?.protocolVersion) ? p.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} },
-    serverInfo: { name: 'marlotte', version: '1' }, instructions: INSTRUCTIONS }),
+  // Without the Engine's word on who this is, nobody is told to write the plan.
+  initialize: async p => ({ protocolVersion: PROTOCOLS.includes(p?.protocolVersion) ? p.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} },
+    serverInfo: { name: 'marlotte', version: '1' }, instructions: instructions((await me().catch(() => []))[0]) }),
   ping: () => ({}),
   // Asked afresh, as the Engine may have been replaced by a newer one.
   'tools/list': async () => (listed = undefined, { tools: (await offered()).map(({ name, description, input, reads }) => ({ name, description, inputSchema: input, annotations: { readOnlyHint: !!reads, destructiveHint: false, openWorldHint: false } })) }),
