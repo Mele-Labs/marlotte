@@ -10,6 +10,8 @@
 // A record with one line has only the first part, so earlier decisions read as they always did.
 const one = s => String(s ?? '').replace(/\s+/g, ' ').trim()
 const join = (first, rest) => { const more = String(rest ?? '').trim(); return one(first) + (more ? '\n' + more : '') }
+// Whether it says anything once what was redacted is left out.
+const legible = s => typeof s === 'string' && /[^\s.…]/.test(s.replace(/\[redacted\]/gi, ''))
 function split(text) {
   const s = String(text ?? ''), at = s.indexOf('\n')
   return at < 0 ? [s.trim(), ''] : [s.slice(0, at).trim(), s.slice(at + 1).trim()]
@@ -51,4 +53,4 @@ function optionsOf(d, replaced) {
 // A title is somebody else's words. On one line, and no longer than it needs, it can't be read as more of the owner's.
 const line = s => { const all = Array.from(String(s ?? '').replace(/[\p{C}\p{Z}\s]+/gu, ' ').trim()); return all.length > 200 ? all.slice(0, 200).join('') + '…' : all.join('') }
 
-module.exports = { split, write, read, answer, readAnswer, optionsOf, line }
+module.exports = { legible, split, write, read, answer, readAnswer, optionsOf, line }

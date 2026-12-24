@@ -1,0 +1,27 @@
+/* What needs the owner: the mark, its list, and the line in a conversation. */
+.development header [data-notices] { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-width: var(--desk-row); height: var(--desk-row); padding: 0 var(--talk-space-10); justify-content: center; border-radius: var(--r-sm); font: 600 var(--talk-label)/1 var(--font); font-variant-numeric: tabular-nums; color: var(--ink); }
+.development header [data-notices][data-none] { color: var(--muted); }
+.development header [data-notices][data-none] svg path { fill: none; stroke: currentColor; }
+.development [data-notices-panel] { --ntc-wide: 400px; --ntc-top: 58px; position: absolute; z-index: 30; top: var(--ntc-top); right: var(--talk-space-12); width: min(var(--ntc-wide), calc(100% - 2 * var(--talk-space-12))); max-height: calc(100% - var(--ntc-top) - var(--talk-space-12)); overflow: auto; overscroll-behavior: contain; padding: var(--talk-space-12); color: var(--ink); font: var(--talk-label)/1.4 var(--font); }
+.development [data-notices-panel] h2 { display: flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); margin: 0; padding: 0 0 var(--talk-space-4) var(--talk-space-8); font: 600 var(--talk-space-14)/1.4 var(--font); color: var(--ink); }
+.development :is([data-notices-panel] ul, [data-notices-held] p) { list-style: none; margin: 0; padding: 0; }
+.development [data-notices-panel] :is(button, p) { display: flex; align-items: flex-start; gap: var(--talk-space-10); width: 100%; min-height: var(--desk-row); height: auto; margin: 0; padding: var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: start; }
+.development :is([data-notices-panel] li span:not([data-diamond]), [data-notices-held] div) { flex: 1; min-width: 0; display: grid; gap: var(--talk-space-2); }
+.development :is([data-notices-panel] strong, [data-notices-held] p:first-child) { font-weight: 600; font-size: var(--talk-space-14); overflow-wrap: anywhere; color: var(--ink); }
+.development [data-notices-panel] svg { flex: none; width: var(--talk-space-16); height: var(--talk-space-16); margin-top: var(--talk-space-2); }
+.development :is(header [data-notices], [data-notices-panel], [data-notices-held]) [data-diamond] { flex: none; color: var(--attention); }
+.development [data-notices-panel] footer { margin-top: var(--talk-space-8); padding-top: var(--talk-space-4); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-notices-held] { flex: none; list-style: none; width: 100%; max-width: var(--talk-column); box-sizing: border-box; margin: auto auto var(--talk-space-8); padding: 0; font: var(--talk-label)/1.4 var(--font); }
+.development [data-notices-held] li { display: flex; align-items: center; gap: var(--talk-space-12); padding: var(--talk-space-8) 0; }
+.development [data-notices-held] li + li { border-top: var(--talk-rule) solid var(--divider); }
+.development [data-notices-held] button { flex: none; height: auto; min-height: var(--desk-row); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-sm); background: none; color: var(--ink); }
+.development article[data-crew-page] > [data-notices-held] + [data-crew-compose] { margin-top: 0; }
+.development :is([data-notices-panel] :is(small, p:not(li > p), [data-more], footer button, [data-gone] strong), [data-notices-held] p + p) { align-items: center; font-size: inherit; font-weight: 400; color: var(--ink-2); }
+.development [data-home-needs] + [data-home-work] [data-empty-place] button { background: none; color: var(--ink); border: var(--talk-rule) solid var(--control-border); }
+.development :is(header [data-notices][aria-expanded=true], :is(header [data-notices], [data-notices-panel] button, [data-notices-held] button, [data-home-needs] + [data-home-work] [data-empty-place] button):hover) { background: var(--selection); }
+.development :is([data-needs] .journey-note, [data-notices-panel] small) strong { font-weight: 500; font-size: inherit; color: var(--ink); }
+/* In a narrow window the Ship's name gives way, so the mark stays on the header. */
+@media (max-width: 40em) {
+  .development .ship > :not([data-ship-name]) { flex: none; }
+  .development .ship [data-ship-name] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

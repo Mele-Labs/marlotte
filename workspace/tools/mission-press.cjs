@@ -2501,7 +2501,7 @@ if (require.main === module) (async () => {
       const row = page.locator('li[data-need=ve_7]')
       check(`Dismiss collapses the row but keeps it, its Open and the count ${at}`, (await row.getAttribute('data-dismissed')) !== null
         && (await page.locator('#journal-waiting [data-count]').innerText()) === '2' && await page.locator('#open-ve_7').isVisible()
-        && (await row.innerText()).includes('Still waiting on you') && await quiet())
+        && (await row.innerText()).includes('Still needs you') && await quiet())
       check(`the primary Open moves to the next row ${at}`, (await page.locator('[data-needs] .primary').count()) === 1 && (await page.locator('#open-ve_3').getAttribute('class')) === 'primary')
       await page.keyboard.press('Enter'); await until(page, `talk-more-${D}`)
       check(`Reopen undoes it, back to More ${at}`, (await row.getAttribute('data-dismissed')) === null && (await page.locator('#open-ve_7').getAttribute('class')) === 'primary')
@@ -2741,7 +2741,7 @@ if (require.main === module) (async () => {
       check(`a note keeps the option ${at}`, await begun())
       await dismiss(page, D); await until(page, `talk-reopen-${D}`)
       check(`Dismiss on the card keeps the decision, its answer and a way back ${at}`, (await talk.getAttribute('data-dismissed')) !== null
-        && (await talk.innerText()).includes('Dismissed for now. Still waiting on you.') && await form.isVisible() && await page.locator('[data-sitting-action=answer]').isVisible()
+        && (await talk.innerText()).includes('Dismissed for now. Still needs you.') && await form.isVisible() && await page.locator('[data-sitting-action=answer]').isVisible()
         && await begun() && (await card.locator('h2').innerText()).includes('Keep the example?') && await quiet())
       await page.locator(`#talk-reopen-${D}`).click(); await until(page, `talk-more-${D}`)
       await page.locator(`#talk-discuss-${D}`).click(); await talking(page)

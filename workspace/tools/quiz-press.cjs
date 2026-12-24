@@ -96,7 +96,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: the Voyage doesn’t say nothing needs you`, !/Nothing needs you/.test(await page.locator('[data-view=overview], [data-journal=ready]').first().textContent()))
         // One thing that waits, on Questions, whatever the number of its questions.
         const mark = await page.locator('[data-voyage-views] [data-waits]').evaluateAll(all => all.map(x => x.closest('[data-view]').dataset.view + ' ' + x.textContent))
-        check(`${name}: it waits once, on Questions`, mark.join() === 'questions 1 waiting for you' && await page.locator('#voyage-waiting').innerText() === '1 waiting', mark)
+        check(`${name}: it waits once, on Questions`, mark.join() === 'questions 1 needs you' && await page.locator('#voyage-waiting').innerText() === '1 needs you', mark)
         const said = await waiting(page)
         check(`${name}: and the head names it`, said.join() === 'Go through them,First mate has 3 questions', said)
         await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: 'First mate has 3 questions' }).click()
