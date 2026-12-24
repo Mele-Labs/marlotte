@@ -358,6 +358,25 @@ test('one with a picture, asked again and that copy removed, can be asked again 
   } finally { fs.rmSync(out, { force: true }); await me.close() }
 })
 
+// The answer's words and that the message had one are in two files, so either can fail alone.
+for (const [which, name, words] of [['the answer', 'first-mate.own.json', ''], ['that it was answered', 'first-mate-messages.own.json', '"answered"']]) test(`a picture stays until its message is fully saved, when ${which} can’t be written`, { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {
+  const src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+  const me = await session('picture-full-' + name), sent = () => saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))['first-mate'].sent ?? []
+  try {
+    await me.act('project')
+    await me.say('wait for me', { pictures: [{ name: 'a.png', src }] }); const ask = await me.asks(); await me.settled()
+    let failed = 0
+    hooks.beforeSaved = (file, value) => { if (file === path.join(me.dir, name) && JSON.stringify(value).includes(words)) { failed++; throw Error('Full') } }
+    await me.act('answer', { id: ask.id, behavior: 'allow' }); await me.idle(); await me.settled(); await wait(100)
+    assert.ok(failed); assert.equal(sent().length, 1)
+    assert.deepEqual(fs.readdirSync(path.join(me.dir, 'own-pictures-v1')).length, 1)
+    // There is room again, and the next thing said saves it all.
+    hooks.beforeSaved = undefined
+    await me.say('Hello'); await me.idle(); await me.settled(); await wait(100)
+    assert.deepEqual([sent(), fs.readdirSync(path.join(me.dir, 'own-pictures-v1'))], [[], []])
+  } finally { hooks.beforeSaved = undefined; await me.close() }
+})
+
 test('a message isn’t written down as answered before the answer is, so with the power gone between the two it is offered again', { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {
   let me = await session('answered-first')
   try {
