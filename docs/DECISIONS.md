@@ -143,6 +143,8 @@ These are product direction. They do not change a contract, or approve installin
 - A plan is short steps to approve, linked to an editable Page that holds the reasoning, sketches and answers.
 - Finished quiz answers become Ship decisions that people and crew can find. Later Voyages follow them and do not ask again.
 - Past decisions can go stale, and the quiz is where that is caught. The owner: "This is where quizzes shine, when building something new, aligning it with past decisions to detect what might possibly be stale". So a settled decision is asked about again only when something suggests it may no longer fit the new work. A reviewed design proposes what counts as a sign and how the quiz asks: [Goal to result](design/goal-to-result/README.md).
+- An open question has one place. While a quiz holds it, it is counted and answered under Quiz, and the Sitting leaves it out. First mate's reading of the owner's pictures of the trial.
+- What First mate was told of the owner's answers is known from the press that carried them. The press keeps a key for each answer in the Mac's drafts, beside the message still to go, and the answers themselves stay in the Engine.
 - When crew find something that changes an approved plan, pause the affected steps and ask. Unrelated steps continue.
 
 **First use of the trial app.** The owner called it "severely dissapointing". What he asked for:

@@ -609,7 +609,10 @@ function names(html) {
 }
 
 test('every answer form and option group is named by its question, and each Accept by its step', async () => {
-  const s = setup()
+  const s = setup(), file = join(s.home, 'fixture.json'), data = JSON.parse(fs.readFileSync(file, 'utf8'))
+  // A choice the engineer asks for: one First mate asks for is answered in the quiz.
+  data.entries['build-marlotte'].find(x => x.id === s.asked.id).caller = 'agent:engineer'
+  fs.writeFileSync(file, JSON.stringify(data))
   const h = await host(s)
   const v = h.read()
   const html = pages(v)

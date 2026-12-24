@@ -1553,7 +1553,8 @@ async function start() {
     if (id === 'crew-quit') return void crew?.quit()
     // Notes go on whatever is showing, a dialog too.
     if (id === 'do:note') return actions?.commands.find(c => c.id === 'note')?.run()
-    if (dialog.open || scope.open || journey?.inspecting() || composing || frozen) return
+    const size = ['larger', 'smaller', 'normal'].includes(id)
+    if ((dialog.open && !size) || scope.open || journey?.inspecting() || composing || frozen) return
     if (id === 'search' && finder) return finder.toggle()
     const action = actions?.commands.find(c => 'do:' + c.id === id)
     if (action) return action.run()

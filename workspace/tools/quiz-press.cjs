@@ -139,6 +139,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: a change goes to First mate when the owner sends it, alone`, s.thread.length === 2 && /changed an answer[\s\S]*Only people who ask for one$/.test(s.thread[1].text), s.thread)
         await page.locator('[data-quiz-done]').click()
         check(`${name}: and the Voyage says one is still open, and lists it once`, await page.locator('#quiz-line').textContent() === 'A question is still open' && await page.locator('[data-need]').count() === 0, await page.locator('#quiz-line').textContent())
+        const under = (a, b) => page.evaluate(([a, b]) => { const [x, y] = [a, b].map(q => document.querySelector(q)?.getBoundingClientRect()); return !!x && !!y && y.top >= x.bottom - 1 }, [a, b])
         check(`${name}: Decided puts what a question says more under it`, await under('[data-ruling]:has([data-about]) strong', '[data-ruling] [data-about]'))
         await s.shot(file + '-6-open')
         check(`${name}: no errors`, !s.errors.length, s.errors)
