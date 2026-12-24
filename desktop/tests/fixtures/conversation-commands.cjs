@@ -174,6 +174,8 @@ async function withdrawn({ me, say, idle, page, box, act }) {
   await idle()
   assert.deepEqual([await me.evaluate(`document.querySelector('${box}').value`), await sent()], ['Because of that', before])
   await me.evaluate(`{ const it = document.querySelector('${box}'); it.value = ''; it.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  // A Return is his again once the moment is over.
+  await wait(700)
   // Said before it went, they answer the request, and the file isn't changed.
   await say('change notes')
   await me.click(words)
