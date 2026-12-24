@@ -183,7 +183,8 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await page.locator('.journey [data-unplanned] [data-open-quiz]').click(); await page.waitForTimeout(300)
         check(at + 'and the page’s “Answer 3 questions” opens them in their own tab, with First mate still beside', await lit(page) === 'questions' && await page.locator('.journey [data-quiz] [data-quiz-answer]').isVisible() && await box.isVisible() && await page.evaluate(() => document.activeElement.id === 'quiz-title'), [await lit(page), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120))])
         await page.locator('[data-voyage-views] [data-view=overview]').click(); await page.waitForTimeout(200)
-      } else await asked.scrollIntoViewIfNeeded()
+      }
+      await asked.scrollIntoViewIfNeeded()
       for (let i = 0; i < 4; i++) s.lines.pop()
       await s.show()
       if (shots) await s.shot(width + '-asked')

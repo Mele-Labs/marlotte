@@ -4559,7 +4559,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 /* With First mate beside it, a Voyage's page leaves the talking to the conversation. */
 .development[data-beside-on] .journey [data-quiz-line], .development[data-beside-open] .journey [data-voyage-ask] { display: none; }
 .development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }
-.development [data-now] { display: inline-flex; align-items: center; gap: var(--talk-space-6); }
+.development [data-now]:not(section) { display: inline-flex; align-items: center; gap: var(--talk-space-6); }
 .development :is(button, a, [data-home-continue], [data-voyage-row]):has(> [data-now]) > :is([data-rail-work], [data-home-report], [data-voyage-state], .visually-hidden):not([data-now]),
 .development :is(.home-brief, .journey, [data-own-card]) [data-home-work] li > button:has(> [data-now]) > :is([data-voyage-state], [data-home-report]) { display: none; }
 .development [data-own-later] { padding: var(--talk-space-8) var(--talk-space-6) var(--talk-space-4) var(--talk-space-14); border-bottom: var(--talk-rule) solid var(--divider); }
