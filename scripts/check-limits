@@ -207,10 +207,11 @@ def pair(old, new, renames):
     return [(row, given[i] and given[i][2], bool(given[i]) and given[i][2] >= row[2]) for i, row in enumerate(rows)]
 
 
-def newly_covered(old, rule, row, renames):
-    """Whether the base did not hold this: it had no such rule, left the file out, or allowed the size."""
+def newly_covered(old, new, rule, row, renames):
+    """Whether these limits hold what the base's did not: by a new rule, a shorter leave_out or a lower limit."""
     was = next((was for was in old["rules"] if was["id"] == rule), None) if old else None
-    return not was or row[2] <= was["limit"] or any(fnmatch.fnmatchcase(renames.get(row[0], row[0]), glob) for glob in old["leave_out"])
+    return not was or row[2] <= was["limit"] or any(fnmatch.fnmatchcase(renames.get(row[0], row[0]), glob)
+                                                         for glob in set(old["leave_out"]) - set(new["leave_out"]))
 
 
 def entries(limits):
@@ -236,7 +237,7 @@ def loosened(old, new, renames):
         if now["limit"] > was["limit"] or now["unit"] != was["unit"]:
             problem(was["id"], f"The limit went from {was['limit']:,} {was['unit']} to {now['limit']:,} {now['unit']}. Put it back.")
         for row, cap, covered in pair(old["caps"].get(was["id"], {}), new["caps"].get(was["id"], {}), renames):
-            if covered or newly_covered(old, was["id"], row, renames):
+            if covered or newly_covered(old, new, was["id"], row, renames):
                 continue
             file, name, size = row
             why = [entry for entry in spare if entry["rule"] == was["id"] and entry["name"] == name
@@ -263,7 +264,7 @@ def record(limits, measured, old, renames, files):
                if row["value"] > rule["limit"] and (not files or row["file"] in files)]
         kept = [row for row in caps if row not in mine]
         for row, cap, covered in pair(nest(mine), nest(now), renames):
-            if covered or cap is None and newly_covered(old, rule["id"], row, renames):
+            if covered or cap is None and newly_covered(old, limits, rule["id"], row, renames):
                 kept.append(row)
             elif cap is not None:
                 kept.append((row[0], row[1], cap))

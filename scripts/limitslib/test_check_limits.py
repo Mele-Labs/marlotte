@@ -272,6 +272,18 @@ class Limits(unittest.TestCase):
         self.write("c.txt", "x\n" * 25)
         self.assert_holds()
 
+    def test_code_moved_out_of_a_left_out_place_gets_no_cap(self):
+        self.write("docs/a.py", function("big", 18) + "y = 1\n" * 12)
+        self.limits()
+        self.land()
+        self.git("mv", "docs/a.py", "a.py")
+        self.assert_broken("a.py  [file-lines]", args=("--record", "a.py"))
+        self.assertEqual(self.caps(), {"file-lines": {}, "function-lines": {}})
+        # Unless the place itself is no longer left out.
+        self.limits(leave_out=["*.json"])
+        self.assertEqual(self.run_check("--record", "a.py")[0], 0)
+        self.assert_holds()
+
     # What Lizard would skip
 
     def test_nothing_hides_a_long_function(self):
