@@ -228,6 +228,26 @@ test('only a resolved decision, an acceptance and a return, field for field, are
     assert.throws(() => sitting.request(r), /Refused/, JSON.stringify(r))
 })
 
+test('an answer keeps the option chosen and the words with it', async () => {
+  for (const [pick, answer, resolution] of [[1, 'after lunch', '\nafter lunch'], [1, '', ''], [null, 'Neither', '\nNeither']]) {
+    const s = setup(), h = await host(s), options = h.read().decisions.find(d => d.entry === s.asked.id).options
+    await assert.rejects(async () => h.act({ action: 'answer', target: s.asked.id, answer: 'x', pick: options.length }), /Refused/)
+    await h.act({ action: 'answer', target: s.asked.id, answer, pick })
+    await h.settle()
+    assert.equal(s.records()[0].input.body.resolution, (pick === null ? '' : options[pick]) + resolution)
+  }
+  // Nothing to choose from, so nothing is said about a choice.
+  const s = setup(), h = await host(s)
+  await h.act({ action: 'answer', target: s.open.id, answer: ' Marlotte ', pick: null })
+  // Already written as the record holds it, as the quiz sends it.
+  await h.act({ action: 'answer', target: s.asked.id, answer: '\nNeither' })
+  await h.settle()
+  assert.deepEqual(s.records().map(r => r.input.body.resolution).sort(), ['\nNeither', 'Marlotte'])
+  for (const r of [{ answer: '', pick: null }, { answer: ' ', pick: 0 }, { answer: 'x', pick: -1 }, { answer: 'x', pick: '0' }, { answer: 'x', pick: 1.5 }, { answer: '' }])
+    assert.throws(() => sitting.request({ action: 'answer', target: 've_1', ...r }), /Refused/, JSON.stringify(r))
+  assert.throws(() => sitting.request({ action: 'accept', target: 've_1', judgment: 'ok', pick: 0 }), /Refused/)
+})
+
 test('an answer is written down with its key before it is sent, and recorded once as the owner', async () => {
   const s = setup()
   const h = await host(s)
@@ -589,7 +609,10 @@ function names(html) {
 }
 
 test('every answer form and option group is named by its question, and each Accept by its step', async () => {
-  const s = setup()
+  const s = setup(), file = join(s.home, 'fixture.json'), data = JSON.parse(fs.readFileSync(file, 'utf8'))
+  // A choice the engineer asks for: one First mate asks for is answered in the quiz.
+  data.entries['build-marlotte'].find(x => x.id === s.asked.id).caller = 'agent:engineer'
+  fs.writeFileSync(file, JSON.stringify(data))
   const h = await host(s)
   const v = h.read()
   const html = pages(v)
@@ -694,14 +717,17 @@ test('read only, a handback the Engine shows waiting is listed and counted, as q
 test('the recommended option is marked when the recommendation names it', async () => {
   const s = setup()
   const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
-  data.entries['build-marlotte'].find(x => x.id === s.asked.id).body.recommendation = 'Wait for review'
+  // Asked by the engineer: a choice First mate asks for is on the quiz's line instead of in Needs you.
+  const asked = data.entries['build-marlotte'].find(x => x.id === s.asked.id)
+  asked.caller = 'agent:engineer'
+  asked.body.recommendation = 'Wait for review'
   data.entries['build-marlotte'].find(x => x.id === s.open.id).body.recommendation = 'Something new'
   fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
   const h = await host(s)
   const v = h.read()
   const html = pages(v)
   const card = sittingHTML(v, s.asked.id)
-  assert.match(card, /value="Wait for review" data-draft> Wait for review <span data-recommended>Recommended<\/span>/)
+  assert.match(card, /value="Wait for review" data-draft> <span>Wait for review <span data-recommended>Recommended<\/span>/)
   assert.doesNotMatch(card, /Recommended: Wait for review/, 'Said on the option, not again as a line')
   assert.match(sittingHTML(v, s.open.id), /<p data-recommendation>Recommended: Something new<\/p>/, 'Kept as a line when it names no option')
   // The overview's Needs you row has no options to mark, so it says the recommendation on its line.
@@ -709,6 +735,20 @@ test('the recommended option is marked when the recommendation names it', async 
   // Marked once, on its Sitting card.
   assert.equal(html.match(/data-recommended>/g).length, 1)
   for (const page of html.split(/(?=<section class="journey")/)) assert.ok((page.match(/data-recommended>/g) ?? []).length <= 1)
+})
+
+test('a decision that says more is shown by its first line, with the rest under it', async () => {
+  const s = setup(), file = join(s.home, 'fixture.json'), data = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const asked = data.entries['build-marlotte'].find(x => x.id === s.asked.id)
+  asked.caller = 'agent:engineer'
+  Object.assign(asked.body, { question: 'Publish tonight?\nIt is the last night before the break.', options: ['Publish\nPeople get it by morning.', 'Wait for review'], recommendation: 'Publish\nThe checks passed.' })
+  fs.writeFileSync(file, JSON.stringify(data))
+  const h = await host(s), v = h.read(), card = sittingHTML(v, s.asked.id)
+  assert.match(card, /<h2 [^>]*>Publish tonight\?<\/h2><p data-about>It is the last night before the break\.<\/p>/)
+  assert.match(card, /value="Publish" data-draft> <span>Publish <span data-recommended>Recommended<\/span><small data-about>People get it by morning\.<\/small>/)
+  assert.match(card, /<strong>Why it’s recommended:<\/strong> The checks passed\./)
+  assert.match(journalHTML(v), new RegExp(`<p id="need-${s.asked.id}">Publish tonight\\?</p>`))
+  for (const html of [pages(v), card]) assert.doesNotMatch(html, /(tonight\?|Publish)\s+(It is the last|People get|The checks)/, 'never run together')
 })
 
 test('every call is pinned to the version this host knows, and a second supersede refused by the Engine reads as stale', async () => {
@@ -1134,7 +1174,8 @@ test('an acceptance that was superseded no longer counts: the handback can still
 const approval = (s, extra = {}) => {
   let asked
   edit(s, (data, all) => {
-    asked = e('build-marlotte', 'decision', { question: 'Approve this plan?', status: 'requested', waiting_on: 'owner' },
+    // Any decision about a plan. The one voyage_plan asks is answered in the plan itself (tests/planning.cjs).
+    asked = e('build-marlotte', 'decision', { question: 'Approve this release plan?', status: 'requested', waiting_on: 'owner' },
       { refs: [{ kind: 'url', id: all.find(x => x.kind === 'plan').id }], ...extra })
     all.push(asked)
     data.briefs['build-marlotte'].decisions.push({ entry: asked.id, question: asked.body.question, waiting_on: 'owner' })
@@ -1278,7 +1319,7 @@ test('an answer the plan outran says the plan changed, keeps the owner\'s words,
   // The owner's words are labelled, and the options they no longer apply to are gone.
   assert.match(html, /Your words, not recorded[\s\S]*“Approve, but/)
   assert.doesNotMatch(html, /type="radio"|data-recommended|revision/)
-  assert.match(journalHTML(h.read()), /Approve this plan\? <span>· Not recorded · The plan changed</)
+  assert.match(journalHTML(h.read()), /Approve this release plan\? <span>· Not recorded · The plan changed</)
 })
 
 test('a question about a replaced plan says so before the owner answers, with nothing to press', async () => {
@@ -1296,7 +1337,7 @@ test('a question about a replaced plan says so before the owner answers, with no
   assert.match(html, new RegExp(`<textarea id="answer-${asked.id}-text"[^>]* readonly[^>]* data-draft`))
   assert.equal(sittingCount(h.read()), waiting - 1)
   assert.match(sittingHTML(h.read(), s.open.id), new RegExp(`data-choose="${asked.id}"`))
-  assert.match(journalHTML(h.read()), /Approve this plan\? <span>· The plan changed</)
+  assert.match(journalHTML(h.read()), /Approve this release plan\? <span>· The plan changed</)
   // One that names no plan keeps its form.
   assert.match(card(h, s.open.id), /data-sitting-action="answer"/)
 })
@@ -1307,7 +1348,7 @@ test('an answer someone else gave first still says it was answered elsewhere, al
   h.read()
   replan(s)
   edit(s, (data, all) => {
-    all.push(e('build-marlotte', 'decision', { question: 'Approve this plan?', status: 'resolved', resolution: 'No' }, { supersedes: asked.id }))
+    all.push(e('build-marlotte', 'decision', { question: 'Approve this release plan?', status: 'resolved', resolution: 'No' }, { supersedes: asked.id }))
     data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== asked.id)
   })
   await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
@@ -1409,7 +1450,7 @@ test('a question whose plan is in force again can be answered again, with the ow
   assert.equal(sittingCount(v), waiting)
   assert.match(sittingHTML(v, s.open.id), new RegExp(`data-choose="${asked.id}"`))
   assert.equal(sittingNext({ ...v, decisions: v.decisions.filter(d => d.entry === asked.id) }), asked.id)
-  assert.doesNotMatch(journalHTML(v), /Approve this plan\?(?:<\/button>)? <span>· Not recorded/)
+  assert.doesNotMatch(journalHTML(v), /Approve this release plan\?(?:<\/button>)? <span>· Not recorded/)
   await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
   await h.settle()
   assert.equal(s.records().length, 1)
@@ -1526,7 +1567,7 @@ test('an answer recorded just as its plan is replaced is shown as about the plan
   assert.equal(v.sitting[asked.id].state, 'recorded')
   assert.deepEqual(v.decided.find(d => d.asked === asked.id).plan, { entry: asked.refs[0].id, revision: 1, current: false, changed: all().find(x => x.kind === 'plan' && x.id !== asked.refs[0].id).recorded_at })
   assert.match(card(h, asked.id), /<strong>Recorded\.<\/strong>[\s\S]*The plan has changed since/)
-  assert.match(journalHTML(v), /Approve this plan\?<\/button> <span>· Recorded · The plan has changed since/)
+  assert.match(journalHTML(v), /Approve this release plan\?<\/button> <span>· Recorded · The plan has changed since/)
   assert.match(journalHTML(v).match(/<article data-ruling>[\s\S]*?<\/article>/)[0], /The plan has changed since/)
 })
 
@@ -1541,7 +1582,7 @@ test('a decision naming an entry the whole journal lacks records nothing, and sa
     assert.match(card(h, asked.id), /<strong>Its plan can’t be found, so you can’t answer this here\.<\/strong>/)
     assert.match(card(h, asked.id), /<button type="button" data-slug="build-marlotte">Open Voyage<\/button>/)
     assert.doesNotMatch(card(h, asked.id), /See the current plan|plan changed/)
-    assert.match(journalHTML(h.read()), /Approve this plan\? <span>· Its plan can’t be found</)
+    assert.match(journalHTML(h.read()), /Approve this release plan\? <span>· Its plan can’t be found</)
     assert.doesNotMatch(card(h, asked.id), /data-sitting-action/)
     await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
     await h.settle()
@@ -1625,10 +1666,10 @@ test('an earlier answer recorded first is named by its own words, and never gues
   assert.match(html, /Your words, not recorded[\s\S]*“Ask for changes”/)
   // Nothing left to choose, and no note that this one is recorded.
   assert.doesNotMatch(html, /data-asserted|type="radio"|data-sitting-action|Not recorded/)
-  assert.match(journalHTML(v), /Approve this plan\?<\/button> <span>· Earlier answer recorded</)
+  assert.match(journalHTML(v), /Approve this release plan\?<\/button> <span>· Earlier answer recorded</)
   const draw = view => sittingHTML(view, asked.id).match(/<article data-decision[\s\S]*?<\/article>/)[0]
   // Not read back yet: that it was recorded is known, what it said isn't.
-  const early = draw({ ...v, decided: [], decisions: [{ entry: asked.id, question: 'Approve this plan?', waiting: 'owner', options }] })
+  const early = draw({ ...v, decided: [], decisions: [{ entry: asked.id, question: 'Approve this release plan?', waiting: 'owner', options }] })
   assert.match(early, /Your earlier answer was recorded\.<\/strong> This one wasn’t\./)
   assert.doesNotMatch(early, /6 PM|can’t be read/)
   // Read back, and not there.
@@ -1743,7 +1784,7 @@ test('an answer refused, then outrun by a plan, says only that the plan changed 
     // A quote, as in the other states. The field for words typed since starts empty, so it isn't shown.
     assert.match(html, answer === 'Approve' ? /Your words, not recorded[\s\S]*“Approve”/ : /Your words, not recorded[\s\S]*“My &lt;own&gt; words”/)
     assert.match(html, /<textarea[^>]*><\/textarea>/)
-    assert.match(journalHTML(h.read()), /Approve this plan\? <span>· Not recorded · The plan changed</)
+    assert.match(journalHTML(h.read()), /Approve this release plan\? <span>· Not recorded · The plan changed</)
     assert.equal(s.records().length, 1, 'Never sent again')
   }
 })
@@ -2044,7 +2085,7 @@ test('the overview line of an answer whose question is gone opens its card', asy
   await h.settle()
   const v = h.read()
   assert.equal(v.decisions.some(d => d.entry === asked.id), false)
-  assert.match(journalHTML(v), new RegExp(`<button type="button" id="open-${asked.id}" data-open-sitting="${asked.id}">Approve this plan\\?</button> <span>· Earlier answer recorded</span></li>`))
+  assert.match(journalHTML(v), new RegExp(`<button type="button" id="open-${asked.id}" data-open-sitting="${asked.id}">Approve this release plan\\?</button> <span>· Earlier answer recorded</span></li>`))
   assert.match(sittingHTML(v, asked.id), /“Approve”[\s\S]*“Wait”/)
 })
 

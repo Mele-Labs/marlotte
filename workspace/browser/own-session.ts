@@ -3,7 +3,7 @@ import { menuUnder } from './page-list'
 import { copyText, paintRun, time, typedKey, openRest, restOn, ANSWER } from './command'
 import { icon, type OwnRun } from '../components/command'
 import { onlyVoyageWords } from '../components/crew-conversation'
-import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
+import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
@@ -23,7 +23,7 @@ export function ownConversation(port: OwnPort, name: string) {
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
   // `given` is what was open here when `about` was given, if anything was.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnAbout | undefined, removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
   // The page follows its newest line until the owner scrolls away from it.
@@ -172,6 +172,8 @@ export function ownConversation(port: OwnPort, name: string) {
     images = [...was.pictures, ...images]
     if (was.about && !about) say(was.about)
     if (was.text) field.value = [was.text, field.value].filter(Boolean).join('\n')
+    if (was.missing) feedback.textContent = `${was.missing.join(', ')} ${was.missing.length === 1 ? 'is' : 'are'} missing from this Mac, so ${was.missing.length === 1 ? 'it' : 'they'} won’t be sent. Attach ${was.missing.length === 1 ? 'it' : 'them'} again.`
+    if (was.unread) feedback.textContent = 'Marlotte couldn’t read the words you hadn’t sent. The file is still on this Mac.'
     paintPictures()
     controls()
   }, () => {})
@@ -204,13 +206,22 @@ export function ownConversation(port: OwnPort, name: string) {
     if (on && !(ok && (on.matches(ANSWER) || field.value || images.length)) && [document.body, on].includes(document.activeElement as HTMLElement)) (ok ? field : on).focus({ preventScroll: true })
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
-  type Pressed = { text: string; images: OwnPicture[]; beside?: OwnAbout; there: boolean }
+  type Pressed = { text: string; images: OwnPicture[]; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>> }
   const says = (p: Pressed) => p.images.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
   async function send(press: Pressed = { text: field.value, images, beside: tagged(), there: true }) {
     if (!says(press) || !page) return
     // Pressed again before main has answered the last one: it goes next.
+    // First mate reads a Page from the Engine, so what is written there goes first. Asked for in the press itself.
+    press.saved ??= press.beside?.save?.()
     if (going) { pressed.push(press); return }
     going = press
+    let behind = false
+    if (press.saved) {
+      feedback.textContent = 'Saving this Page first'
+      ;({ about: press.beside, behind } = await press.saved.catch(() => ({ about: undefined, behind: true })))
+      feedback.textContent = press.beside ? '' : 'Not sent: this Page couldn’t be saved, so First mate can’t read it. Your words are still here.'
+      if (!press.beside) { going = undefined; pressed = []; return }
+    }
     // Sending is reason enough to ask where. The words wait in the box, and what is there then is what goes.
     if (!page.project) {
       const chosen = await act({ action: 'project' })
@@ -225,6 +236,7 @@ export function ownConversation(port: OwnPort, name: string) {
     // It is in the conversation now. What was added meanwhile is the next one's, and words he wrote over it stay whole.
     const off = press.there ? text.length : 0
     if (ok) {
+      if (behind) feedback.textContent = 'Sent, but your latest changes to this Page aren’t saved. First mate reads the last saved version.'
       field.value = field.value.slice(off)
       images = images.filter(p => !sent.includes(p))
       kept = ''
@@ -473,15 +485,15 @@ export function ownConversation(port: OwnPort, name: string) {
       return void reply(row!, { action: 'answer', id, behavior: 'allow', answers })
     }
     if (['allow', 'always', 'deny'].includes(action) && id) return void reply(row!, { action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
-    if (['again', 'drop'].includes(action) && id) return void reply(row!, { action, id })
+    if (['again', 'drop', 'repeat'].includes(action) && id) return void reply(row!, { action, id })
     void act({ action }).then(() => { if (action === 'project') field.focus() })
   })
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
-  const key = (a: OwnAbout) => `${a.kind} ${a.id}`
+  const key = (a: OwnOpen) => `${a.kind} ${a.key ?? a.id}`
   const within = () => !!open && el.dataset.view === 'beside'
   // Beside a page, that is what it is about, whatever was asked about before he opened it.
-  const tagged = () => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
+  const tagged = (): OwnOpen | undefined => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
   function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
@@ -497,7 +509,7 @@ export function ownConversation(port: OwnPort, name: string) {
       void show()
     },
     // What the owner has open beside it. Another one brings the tag back.
-    beside(next?: OwnAbout) {
+    beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''
       open = next
       tags()
@@ -505,7 +517,7 @@ export function ownConversation(port: OwnPort, name: string) {
     // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
     start({ text, about }: { text?: string; about?: OwnAbout } = {}) {
       if (about) say(about, within() ? key(open!) : '')
-      if (text) { field.value = [text, field.value].filter(Boolean).join('\n'); edited(0) }
+      if (text && !field.value.includes(text)) { field.value = [text, field.value].filter(Boolean).join('\n'); edited(0) }
       controls()
       field.focus()
       field.setSelectionRange(field.value.length, field.value.length)

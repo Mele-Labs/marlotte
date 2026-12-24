@@ -17,6 +17,14 @@ assert(markdown(source).includes('&lt;/code&gt;&lt;img src=x&gt;'))
 assert(markdown('**unfinished').includes('**unfinished'))
 assert(!markdown('[go](javascript:alert(1))').includes('<a'))
 assert.equal(markdown('['.repeat(65536)).length,65543)
+// A link to something in Marlotte is a button that names it, in its one form only.
+const id = '01KDCW9V3S8XJ2M4N6P7Q8R9TA', button = (to, name) => `<button type="button" data-in-app="marlotte:${to}">${name}</button>`
+for (const to of ['page/pg_' + id, 'voyage/class-reminders', 'mission/studio', 'decision/class-reminders/ve_' + id]) {
+  assert.equal(markdown(`See [the <plan>](marlotte:${to}).`), `<p>See ${button(to, 'the &lt;plan&gt;')}.</p>`)
+  assert.equal(markdown(`**[Plan](marlotte:${to})**`), `<p><strong>${button(to, 'Plan')}</strong></p>`)
+}
+for (const to of ['page/x', 'voyage/A b', 'voyage/a"onclick="x', 'settings/all', 'voyage/a/b', 'decision/a', '//voyage/a'])
+  assert(!markdown(`[go](marlotte:${to})`).includes('<button'), to)
 console.log('PASS Markdown prefixes, partial fences, escaped HTML, inactive links, long delimiter input')
 for (const raw of ['2 * 3 * 4','2*3*4','a ** b ** c','*not closed','**unfinished*']) {
   assert.equal(markdown(raw),'<p>'+raw+'</p>')

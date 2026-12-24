@@ -28,16 +28,39 @@ function parts(text) {
   return out.filter(p => p.trim())
 }
 
-// What the owner attached or had open is part of what they said, so it is written under the words.
+// What the owner attached or had open is part of what they said, so it is written under the words. So are the
+// `keys` of what the message carries (own-session.cjs), which leaves the Engine's own record of what reached them.
 const line = (word, value) => `[${word}: ${JSON.stringify(value)}]`
-const said = (text, { pictures, about }) => [text.trim(), [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : [])].join('\n')].filter(Boolean).join('\n\n')
 // The owner ran a command from a crew member's message: which one, and in a reply to that, how it ended and
 // what it printed. `ran.of` is the Engine's id for the message it was in.
 const ran = run => `[Ran: ${JSON.stringify(run)}]`, ended = end => `[Ended: ${JSON.stringify(end)}]`
 // Read back without a pattern that can start over: this is every message saved, whatever a command printed.
-const more = line => (line.startsWith('[Attached: [') || line.startsWith('[Open: [')) && line.endsWith(']]')
+const more = line => ['Attached', 'Open', 'Carries', 'Typed'].some(word => line.startsWith(`[${word}: [`)) && line.endsWith(']]')
+// The words, and the lines under them, after an empty one. Undefined when there are none.
+function split(body) {
+  const lines = body.split('\n')
+  let at = lines.length
+  while (at && more(lines[at - 1])) at--
+  if (at === lines.length || at === 1 || at && lines[at - 1]) return
+  return { words: lines.slice(0, Math.max(0, at - 1)).join('\n'), under: lines.slice(at) }
+}
+// Words that look like one of Marlotte's own lines themselves are the owner's, so the last line says where theirs
+// end: `Typed`, their length. It is the last one written, so nothing they type can stand in for it.
+function said(text, { pictures, about, keys }) {
+  const words = text.trim()
+  const under = [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : []), ...(keys?.length ? [line('Carries', keys)] : []),
+    ...(split(words) || words.startsWith('[Ran: {') ? [line('Typed', [words.length])] : [])]
+  return [words, under.join('\n')].filter(Boolean).join('\n\n')
+}
+function typed(body) {
+  const at = body.lastIndexOf('\n') + 1, n = +(/^\[Typed: \[(\d{1,9})\]\]$/.exec(body.slice(at))?.[1] ?? NaN)
+  if (!(n + 2 <= at) || body.slice(n, n + 2) !== '\n\n') return
+  const under = body.slice(n + 2, at).split('\n').filter(Boolean)
+  return under.every(l => more(l) && !l.startsWith('[Typed')) ? { words: body.slice(0, n), under } : undefined
+}
 function heard(body) {
-  if (body.startsWith('[Ran: {')) try {
+  const own = typed(body)
+  if (!own && body.startsWith('[Ran: {')) try {
     // Inside the first part every quote is escaped, so this can only be where the second begins.
     const at = body.indexOf('}][Ended: {"'), first = at < 0 ? body : body.slice(0, at + 2)
     if (first.endsWith('}]')) {
@@ -50,18 +73,17 @@ function heard(body) {
       }
     }
   } catch { /* words like any other */ }
-  const out = { text: body }, lines = body.split('\n')
-  let at = lines.length
-  while (at && more(lines[at - 1])) at--
-  if (at === lines.length || at === 1 || at && lines[at - 1]) return out
-  const words = lines.slice(0, Math.max(0, at - 1)).join('\n'), under = lines.slice(at)
+  const { words, under } = own ?? split(body) ?? {}
+  if (!under) return { text: body }
+  const out = { text: words }
   try {
     for (const l of under) {
+      if (l.startsWith('[Typed')) return { text: body }
       const value = JSON.parse(l.slice(l.indexOf(' ') + 1, -1))
       if (l.startsWith('[Attached')) out.pictures = value.map(String)
+      else if (l.startsWith('[Carries')) out.keys = value.map(String)
       else out.about = { kind: String(value[0]), name: String(value[1]), id: String(value[2]) }
     }
-    out.text = words
   } catch { return { text: body } }
   return out
 }
