@@ -344,9 +344,10 @@ if (process.argv.includes('--operator-view')) {
     let taken
     window.addEventListener('click', event => {
       const button = event.isTrusted && event.target.closest?.('[data-block-menu] button:enabled, button[data-block-add]:enabled, dialog[data-module-menu] button[data-edits]:enabled')
+      if (!button) return
       // The app's menu stands over the Page, outside its editor.
-      if (button?.closest('dialog')) edit(undefined, document.querySelectorAll('dialog[open]').length === 1 ? editorOnScreen() : undefined)
-      else if (button) edit(button)
+      if (button.closest('dialog')) edit(undefined, document.querySelectorAll('dialog[open]').length === 1 ? editorOnScreen() : undefined)
+      else edit(button)
     }, true)
     window.addEventListener('pointerdown', event => {
       taken = event.isTrusted && event.target.closest?.('button[data-block-grip]') ? [event.clientX, event.clientY] : undefined
