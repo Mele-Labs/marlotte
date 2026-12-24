@@ -14,16 +14,26 @@ const row = hand => plain(journalHTML(view({ status: hand.status ?? 'waiting', h
 test('a step that stands still says why and needs the owner, and one that goes on doesn’t', () => {
   for (const [hand, words, needs] of [
     [{ state: 'giving' }, /Starting/, false],
-    [{ state: 'ready', start: 've_1 s1' }, /Engineer Start Ready to start/, false],
+    [{ state: 'ready', start: 'v ve_1 s1' }, /Engineer Start The steps after it start when it’s their turn\. .*Ready to start/, false],
     [{ state: 'working', status: 'running' }, /In progress/, false],
+    [{ state: 'queued', status: 'queued' }, /Engineer gets this when it finishes what it’s doing\. .*Queued/, false],
     [{ state: 'queued', status: 'queued', after: 'Pick a sound' }, /Engineer does “Pick a sound” first\. .*Queued/, false],
-    [{ state: 'stopped', why: 'You’ve hit your limit.' }, /Engineer stopped before it finished\. You’ve hit your limit\./, true],
+    [{ state: 'queued', status: 'queued', after: 'Add snooze', in: 'Tide reminders', at: 'tides', stuck: true }, /Waiting for “Add snooze” in Tide reminders, which needs you\. .*Open/, false],
+    [{ state: 'stopped', said: 'You’ve hit your limit.' }, /Engineer stopped before it finished\. You’ve hit your limit\./, true],
     [{ state: 'stopped', cut: true }, /You stopped Engineer before it finished\./, true],
-    [{ state: 'not-sent' }, /Engineer hasn’t started\./, true],
+    [{ state: 'halted', start: 'v ve_1 s1' }, /You stopped Engineer\. .*Carry on/, true],
+    [{ state: 'back', start: 'v ve_1 s1' }, /You took this back from Engineer\. .*Start/, false],
+    [{ state: 'not-sent', why: 'no-claude' }, /Engineer hasn’t started\. Claude Code isn’t installed on this Mac\./, true],
+    [{ state: 'no-start', why: 'engine' }, /Engineer couldn’t be started\. Marlotte’s Engine didn’t take it\./, true],
+    [{ state: 'nobody' }, /Nobody has started this\./, true],
+    [{ state: 'unheard' }, /First mate hasn’t heard about this\./, true],
+    [{ state: 'bare', bare: true, status: 'done' }, /Engineer marked this done without reporting a result\./, false],
     [{ state: 'unsure' }, /can’t tell whether Engineer has this/, true],
     [{ state: 'cannot' }, /can’t start Engineer/, true],
     [{ state: 'no-mate' }, /once First mate has started/, true],
-    [{ state: 'working', status: 'running', behind: true }, /copy doesn’t have the changes that weren’t committed/, false],
+    [{ state: 'working', status: 'running', behind: true }, /Engineer started without your uncommitted changes\./, false],
+    [{ state: 'accepted', status: 'done', placed: true, branch: 'main' }, /The work is in the project, on main\./, false],
+    [{ state: 'accepted', status: 'done', placed: false, waits: true }, /The work waits until your own changes in the project are committed\./, false],
   ]) {
     const said = row(hand)
     assert.match(said, words); assert.equal(/Needs you/.test(said), needs, said)
@@ -40,4 +50,21 @@ test('Home and the Voyage name the step and open whoever has it, with nothing of
   assert.equal(journalHTML(view({ hand: { role: 'engineer', state: 'ready', start: 've_1 s1' } })).match(/data-quiz-press="start" data-quiz-on="ve_1 s1"/g).length, 1)
   // First mate is who the owner asks when a role can't be started.
   assert.match(journalHTML(view({ hand: { role: 'reviewer', state: 'cannot' } }, [{ role: 'first-mate', of: 'reviewer', kind: 'cannot', voyage: 'v', step: 's1', title: 'Send it' }])), /data-open-asker="first-mate"/)
+})
+test('each thing that stands still is named under Needs you with the one press that moves it', () => {
+  const ask = (kind, more) => ({ role: 'first-mate', of: 'engineer', kind, voyage: 'v', step: 's1', title: 'Send it', ...more })
+  for (const [a, words, button] of [
+    [ask('no-start', { role: 'engineer', press: 'retry', on: 'k' }), /Engineer couldn’t be started on “Send it”/, /data-quiz-press="retry" data-quiz-on="k"[^>]*>Try again</],
+    [ask('ready', { role: 'engineer', press: 'start', on: 'v e s1' }), /Start “Send it”/, /data-quiz-press="start" data-quiz-on="v e s1"[^>]*>Start</],
+    [ask('halted', { role: 'engineer', press: 'start', on: 'v e s1' }), /You stopped Engineer before “Send it”/, /data-quiz-press="start"[^>]*>Carry on</],
+    [ask('nobody'), /Nobody has started “Send it”/, /data-open-asker="first-mate"[^>]*>Open</],
+    [ask('unheard'), /First mate hasn’t heard that “Send it” is on hold/, /data-open-asker="first-mate"/],
+    [ask('unheard', { bare: true }), /First mate hasn’t heard that “Send it” has no result/, /data-open-asker="first-mate"/],
+    [ask('cannot'), /Marlotte can’t start Engineer for “Send it”/, /data-open-asker="first-mate"/],
+  ]) for (const html of [homeHTML(view({}, [a])), journalHTML(view({}, [a]))]) { assert.match(plain(html), words); assert.match(html, button) }
+})
+test('what a result was made without is said where it is accepted, and First mate only once it was told', () => {
+  const said = lacks => plain(journalHTML(view({ lacks, status: 'done' })))
+  assert.match(said({ of: ['Pick a sound'], told: true }), /made without your accepted work on “Pick a sound”\. First mate has been told\./)
+  assert.doesNotMatch(said({ of: ['Pick a sound'], told: false }), /has been told/)
 })

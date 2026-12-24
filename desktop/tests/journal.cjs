@@ -206,7 +206,8 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(text(html), /journey-note">Read only</)
   assert.doesNotMatch(text(html), /journey-note">[^<]*Last recorded/)
   assert.doesNotMatch(text(html), /journey-note">[^<]*Reported by/)
-  assert.match(html, /data-step="r1".*data-source>Assignment reported by First mate</s)
+  // First mate gives out every step, so its doing that is no news on the row.
+  assert.doesNotMatch(html, /Assignment reported by/)
   assert.match(text(sitting), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
   // The recorder is named when it is not the verifier.
   assert.match(text(html), /data-step="r1".*Engine implementer · Claude<\/p>/s)

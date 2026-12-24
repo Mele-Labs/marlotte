@@ -2202,6 +2202,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (field instanceof HTMLInputElement && form.hasAttribute('data-own-words') && !form.hasAttribute('data-picked') && text.value === text.defaultValue) text.value = ''
     both(text)
   }
+  let quizzes: ReturnType<typeof attachQuiz> | undefined
   if (port.operator) {
     // An earlier result is in a fold, or in two, which open on it.
     const focusHandback = (entry: string) => {
@@ -2219,6 +2220,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
       const { mission, openSitting, openHandback, openAsker, recordsSeen } = button.dataset
+      if (button.dataset.quizPress) return void quizzes?.go(button)
       if (recordsSeen !== undefined && lastView?.state === 'ready') return void port.quiz?.({ action: 'records-seen', voyage: lastView.voyage.slug }).catch(() => false).then(ok => {
         if (ok !== true) say('Not dismissed. Try again.', { failed: true })
         return observe()
@@ -3069,9 +3071,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     undo = overview.undo
     crewSeen = overview.refresh
     blocks = overview
-    const quiz = attachQuiz(pane, port, {
+    const quiz = quizzes = attachQuiz(pane, port, {
       now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz, steps: lastView.steps } : undefined,
-      draw: () => render(lastView), read: () => observe(),
+      draw: () => render(lastView), read: () => observe(), failed: text => say(text, { failed: true }),
       open: () => go({ view: 'quiz' }), leave: () => void go({ view: 'overview' }),
       converse: () => void crew?.start(),
       openIn: async (slug, there, plan) => {

@@ -29,11 +29,14 @@ const does = (role?: string) => role ? `${e(person(role))} does it.` : 'First ma
 function changes(from: PlanStep[], to: PlanStep[]): string[] {
   const was = new Map(from.map(s => [s.id, s])), row = (what: string, s: PlanStep, more = '') => `<li><strong>${what}</strong> ${e(s.title)}${more}</li>`
   const out = to.flatMap(s => {
-    const old = was.get(s.id)
-    return !old ? [row('New', s)] : work(old) === work(s) ? []
+    const old = was.get(s.id), needs = s.requires ?? s.needs ?? []
+    // One that no longer waits for another starts sooner than they approved.
+    const freed = (old?.needs ?? []).filter(id => !needs.includes(id)).map(id => to.find(t => t.id === id) ?? was.get(id)).filter(t => !!t)
+    return !old ? [row('New', s)] : work(old) === work(s) && !freed.length ? []
       : [row('Changed', s, (old.title !== s.title ? `<small>Was: ${e(old.title)}</small>` : '') +
         ((old.role ?? '') !== (s.role ?? '') ? `<small>${does(s.role)}</small>` : '') +
-        ((old.outcome ?? '') !== (s.outcome ?? '') ? `<small>Done when: ${e(s.outcome ?? 'not said')}</small><small>Was: ${e(old.outcome ?? 'not said')}</small>` : ''))]
+        ((old.outcome ?? '') !== (s.outcome ?? '') ? `<small>Done when: ${e(s.outcome ?? 'not said')}</small><small>Was: ${e(old.outcome ?? 'not said')}</small>` : '') +
+        freed.map(t => `<small>No longer waits for “${e(t!.title)}”</small>`).join(''))]
   }).concat(from.filter(s => !to.some(t => t.id === s.id)).map(s => row('Dropped', s)))
   return out.length ? out : ['<li>The order of the steps</li>']
 }
@@ -49,7 +52,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
     const yes = said.choice === 'Approve'
     const what = yes ? 'You approved this plan.' : 'You asked for changes.'
     return box(`<div><p>${said.state === 'waiting' ? yes ? 'You approved this plan. Not recorded yet.' : 'You asked for changes. Not recorded yet.' : what}</p>
-      ${!yes && said.words ? `<p data-approve-words>${e(said.words)}</p>` : ''}${a.told ? note(reached[a.told]) : ''}</div>
+      ${!yes && said.words ? `<p data-approve-words>${e(said.words)}</p>` : ''}${yes ? '' : '<p class="journey-note">Work that’s under way carries on. Nothing new starts until you approve.</p>'}${a.told ? note(reached[a.told]) : ''}</div>
       ${!a.unsent && a.told !== 'unproved' ? '' : a.told === 'held' ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button"${a.unsent ? ' class="primary"' : ''} data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`}${a.anyway ? `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.anyway)}" data-approve-yes>Approve as it is</button>` : ''}
       ${place.said ? `<p data-approve-said role="status">${e(place.said)}</p>` : ''}`)
   }

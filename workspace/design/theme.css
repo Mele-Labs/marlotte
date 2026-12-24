@@ -3291,6 +3291,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-ship-home] [data-prerequisite] { color:var(--primary); text-align:left; padding:0 0 var(--talk-space-8); min-height:var(--desk-target); }
 .development [data-prerequisite] span { color:var(--ink-2); }
 .development [data-ship-home] [data-home-waits] strong { font-weight:500; line-height:1.45; }
+.development [data-home-waits] :is(strong, small) { display:block; overflow-wrap:anywhere; }
 .development [data-ship-home] [data-prerequisite] { display:block; line-height:1.45; }
 .development [data-ship-home] [data-prerequisite] span { white-space:nowrap; }
 .development [data-page-library] { color:var(--ink); max-height:90dvh; padding:var(--talk-space-16); margin:auto; width:min(38em,94vw); overflow:auto; }
