@@ -157,7 +157,7 @@ const parts = {
       await s.block('pages').waitFor({ state: 'attached' }).catch(() => {}); await page.waitForTimeout(400)
       return s
     }
-    const shoot = async (s, what) => { if (shots) await s.page.screenshot({ path: path.join(shots, `${theme}-${what}.png`) }) }
+    const shoot = async (s, what) => { if (shots) await s.page.waitForTimeout(350), await s.page.screenshot({ path: path.join(shots, `${theme}-${what}.png`) }) }
     await part({ visit, check, shoot }).catch(e => check('it went to its end', false, String(e).slice(0, 500)))
     console.log(`${name}, ${theme}\n  ${lines.join('\n  ')}`)
   }

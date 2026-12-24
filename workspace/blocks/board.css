@@ -64,6 +64,7 @@
 .development [data-board-block]::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(-1 * var(--board-gutter) - var(--talk-space-4)); width: calc(var(--board-gutter) + var(--talk-space-4)); }
 .development [data-board-block][data-unseen] > :is([data-board-handle], [data-board-edge]), .development [data-board-block][data-unseen]::before,
 .development [data-board][data-fixed] :is([data-board-handle], [data-board-edge], [data-board-split], [data-board-tools]),
+.development [data-board][data-lone] :is([data-board-handle], [data-board-edge], [data-board-split], [data-board-tools]),
 .development [data-board][data-one] [data-board-split] { display: none; }
 
 /* With no gutter beside the page, the handle ends the heading's line, and what scrolls has no room at its sides. */
@@ -152,6 +153,7 @@
 
 @media (max-width: 47.99em) {
   .development [data-home-brief] { margin-top: 0; }
+  .development [data-home-brief] [data-board-add] { min-height: var(--desk-target); }
   .development [data-home-brief] [data-board-block] > [data-board-handle] { top: var(--talk-space-14); width: var(--desk-target); height: var(--desk-target); inset-inline-end: calc(-1 * var(--talk-space-14)); }
   .development [data-home-brief] :is([data-home-head], section > h2, [data-ship-focus]) { padding-inline-end: calc(var(--desk-target) - var(--talk-space-4)); }
 }

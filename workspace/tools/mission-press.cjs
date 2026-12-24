@@ -2153,7 +2153,7 @@ if (require.main === module) (async () => {
         const { page, context } = await open(browser, { journal, crew: null })
         const text = await page.locator('[data-home-brief]').innerText()
         check(`${name} is said plainly`, says ? text.includes(says) : text.trim().length > 0, text)
-        check(`${name}: no empty heading or dead control`, await page.evaluate(() => ![...document.querySelectorAll('.home-brief h2, .home-brief button')].some(x => x.getClientRects().length && (!x.innerText.trim() || x.disabled))))
+        check(`${name}: no empty heading or dead control`, await page.evaluate(() => ![...document.querySelectorAll('.home-brief h2, .home-brief button')].some(x => x.getClientRects().length && (!(x.innerText.trim() || x.ariaLabel) || x.disabled))))
         await context.close()
       }
     })

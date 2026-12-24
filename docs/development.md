@@ -343,7 +343,7 @@ Right-click anything and choose Below Deck, or press ⌥⌘I. It only reads: a V
 
 ### Customize
 
-Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, in a `sections` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those and ignores this. Needs you and what waits on you can be moved and sized but not hidden.
+Home is made of blocks, as a Voyage's overview is (`workspace/blocks`). Point at a block for its handle: drag it, or press it to move, size or hide the block. Add a block, or a right-click, brings a hidden one back where it was. How Home stands is kept for each Ship on this Mac, in a `blocks` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those. The `sections` file from the Customize before it is only read: its order and hidden parts hold until something changes, and its sizes and spacing are left behind. Needs you and From the crew can't be hidden.
 
 ## Speeds
 

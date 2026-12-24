@@ -65,6 +65,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       el.toggleAttribute('data-unseen', !inner.offsetHeight)
       cut(body)
     }
+    // Until there are two things on the page, there is nothing to arrange. A picture that says there is nothing yet isn't one.
+    grid.toggleAttribute('data-lone', !core.own() && [...items].filter(([id, { inner }]) => !unseen(id) && !inner.querySelector('[data-empty-place]')).length < 2)
   }
   // An edge with more past it fades, so a block made shorter never looks like all there is.
   const cut = (body: HTMLElement) => {
@@ -464,7 +466,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const old = kind.once && all(core.now()).find(b => b.kind === kind.kind), base = old ? remove(core.now(), old.id) : core.now()
     // One he hid goes back where it was, unless he asked for it somewhere.
     const was = after || at !== undefined ? undefined : stood?.(slug, kind.kind), own = was && find(was, kind.kind)
-    const id = kind.once && find(usual, kind.kind) && !find(base, kind.kind) ? kind.kind : newId(core.now()), beside = after ?? looking?.id, under = beside && find(base, beside) ? beside : undefined
+    const id = stood && find(usual, kind.kind) && !find(base, kind.kind) ? kind.kind : newId(core.now()), beside = after ?? looking?.id, under = beside && find(base, beside) ? beside : undefined
     let next: Arrangement
     if (own) next = restore(base, was, own.id, least)
     else {
@@ -677,7 +679,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     look: () => void core.look(),
     // For the right-click menu: the block under it, if it is on this page, and what can be done there.
     at(hit: Element) {
-      if (!can() || !pane.contains(hit) || !grid.getClientRects().length) return
+      if (!can() || 'lone' in grid.dataset || !pane.contains(hit) || !grid.getClientRects().length) return
       const id = hit.closest<HTMLElement>('[data-board-block]')?.dataset.boardBlock
       return { name: id && called(id), add: (at?: { x: number; y: number }) => adding(plus, undefined, at), change: id ? (at?: { x: number; y: number }) => more(id, at) : undefined }
     },

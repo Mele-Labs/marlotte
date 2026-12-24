@@ -211,7 +211,7 @@ export function blocked(value: unknown): boolean {
     keys(b, 'id', 'kind', 'shows', 'column', 'order', 'width', 'height') && name(b.id) && name(b.kind) && [b.column, b.order, b.width, b.height].every(count) &&
     plain(b.shows) && Object.entries(b.shows).every(([k, x]) => name(k) && (shown(x) || Array.isArray(x) && x.length <= 512 && x.every(shown))))
   return plain(all) && Object.entries(all).every(([ship, x]) => name(ship) && keys(x, 'home') && keys(x.home, 'number', 'layout', 'away') &&
-    Number.isSafeInteger(x.home.number) && (x.home.layout === null || laid(x.home.layout)) &&
+    Number.isSafeInteger(x.home.number) && (x.home.number as number) >= 0 && (x.home.layout === null || laid(x.home.layout)) &&
     plain(x.home.away) && Object.entries(x.home.away).every(([id, l]) => name(id) && laid(l)))
 }
 export function valid(d: Definition, v: unknown) {
