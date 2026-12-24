@@ -550,7 +550,12 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     if (undo(ev.shiftKey)) ev.preventDefault()
   })
   // Home and other places can take the conversation while this is out of sight.
-  new MutationObserver(() => { if (grid.isConnected) { if (pane.hidden) leave(); else for (const it of items.values()) it.shows.draw() } }).observe(pane, { attributes: true, attributeFilter: ['hidden'] })
+  new MutationObserver(() => {
+    if (!grid.isConnected) return
+    if (pane.hidden) return leave()
+    for (const it of items.values()) it.shows.draw()
+    mark()
+  }).observe(pane, { attributes: true, attributeFilter: ['hidden'] })
 
   return {
     undo,
