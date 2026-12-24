@@ -647,7 +647,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
           ...(same(core.start(), usual) ? [] : [['Use Marlotte’s arrangement', () => change(usual, 'Marlotte’s arrangement', { undo: 'Back to Marlotte’s arrangement' }), same(core.now(), usual), icon('reset')]]),
           [words.everywhere, () => makeDefault(), core.shipNewer() || same(core.now(), core.start()), icon('check')],
         ]),
-        [narrow.matches || matchMedia('(hover: none)').matches ? 'Use the dots on a block to move, size or hide it.' : 'Point at a block to move, size or hide it.', () => {}, true, BLANK],
+        [matchMedia('(hover: none), (max-width: 47.99em)').matches ? 'Use the dots on a block to move, size or hide it.' : 'Point at a block to move, size or hide it.', () => {}, true, BLANK],
       ] as Row[])], after, at)
   }
   plus.onclick = () => adding(plus)

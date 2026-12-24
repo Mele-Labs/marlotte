@@ -42,10 +42,11 @@ const parts = {
   },
   // What the design review of 24 Dec asked for.
   async 'side by side, and what it says'({ visit, check, shoot }) {
-    for (const width of [1440, 1100]) {
+    // Under 75em the page is one column, so 1240 is about the slimmest with two.
+    for (const width of [1440, 1240, 1100]) {
       const s = await visit({ width, height: 2200 }), at = ' at ' + width, look = () => s.page.evaluate(() => { const li = [...document.querySelectorAll('.home-brief [data-home-work] li')].map(x => x.getBoundingClientRect()); return { boat: Math.round(Math.max(...li.map(b => b.width))), across: new Set(li.map(b => Math.round(b.left))).size, home: document.querySelector('.home-brief').offsetHeight } })
       const was = await look(), m = await s.block('missions').boundingBox(); await s.drag('pages', m.x + m.width - 20, m.y + 60); await s.rest()
-      const now = await look(); check('beside each other, two boats across, none larger, and Home no longer' + at, await s.order() === 'needs/missions|pages' && now.across >= 2 && now.boat <= was.boat + 1 && now.home <= was.home, [await s.order(), was, now]); await shoot(s, 'side-' + width); await s.close()
+      const now = await look(); check('beside each other, two boats across, none larger, and Home no longer' + at, await s.order() === (width > 1200 ? 'needs/missions|pages' : 'needs,pages,missions') && now.across >= 2 && now.boat <= was.boat + 1 && now.home <= was.home, [await s.order(), was, now]); await shoot(s, 'side-' + width); await s.close()
     }
     {
       const s = await visit({ height: 900 }), scroller = () => s.page.evaluate(() => document.querySelector('[data-home-brief]').closest('main').scrollTop), shown = (sel, kind) => s.block(kind).locator(sel).evaluate(el => getComputedStyle(el, '::after').opacity === '1')
@@ -59,8 +60,8 @@ const parts = {
       check('Needs you has no height to set', !await t.block('needs').locator('[data-board-edge]').count()); await t.grip('needs').focus(); await t.page.keyboard.press('Delete'); check('Delete on it says what its menu does', (await t.toast().innerText()).includes('Needs you stays while something needs you'), await t.toast().allInnerTexts())
       await t.close()
     }
-    for (const width of [1440, 390]) {
-      const s = await visit({ width, height: 900 }), hint = width > 1000 ? 'Point at a block to move, size or hide it.' : 'Use the dots on a block to move, size or hide it.'
+    for (const width of [1440, 1100, 390]) {
+      const s = await visit({ width, height: 900 }), hint = width > 768 ? 'Point at a block to move, size or hide it.' : 'Use the dots on a block to move, size or hide it.'
       await s.page.locator(s.board + '[data-board-add]').click(); check('Add a block says how to arrange Home at ' + width, await s.page.locator('[data-module-menu] button', { hasText: hint }).isDisabled()); await shoot(s, 'hint-' + width)
       check('and fits at ' + width, await s.page.locator('[data-module-menu]').evaluate(el => { const b = el.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && el.scrollWidth <= el.clientWidth })); await s.close()
     }
