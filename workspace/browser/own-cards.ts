@@ -54,8 +54,8 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     el.addEventListener('click', event => {
       const target = event.target as Element, to = target.closest<HTMLElement>('button[data-voyage-row]')?.dataset.slug
       const plan = target.closest<HTMLElement>('button[data-to-plan]')?.dataset.toPlan
-      if (to) host()?.open(to)
-      else if (plan) { if (!talk.toPlan(plan)) host()?.open(plan) }
+      if (plan) { if (!talk.toPlan(plan)) host()?.open(plan) }
+      else if (to) host()?.open(to)
       else if (host()?.words.pressed(target) && target.closest('[data-kept-remove]')) talk.steady(() => draw(c))
     })
     c.quiz = attachQuiz(el, { quiz: r => host()?.quiz?.(r) ?? Promise.resolve(false) }, {

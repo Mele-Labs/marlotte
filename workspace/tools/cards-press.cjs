@@ -9,11 +9,12 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
-const { typing, saving } = require('./cards-typing-press.cjs')
+const { typing, saving, apart } = require('./cards-typing-press.cjs')
 const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
+const { ended } = require('./ending.cjs')
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-really-cool', COOL = 'Build something really cool'
 
@@ -111,7 +112,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
 ;(async () => {
   const only = process.env.CARDS_ONLY && new RegExp(process.env.CARDS_ONLY)
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
-  const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
+  const names = [], part = async (name, fn) => { names.push(name); if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   const tools = { part, start, check, text, title, steps, quiz, NEW, HERE }
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) await part(`${width} ${theme}`, async () => {
@@ -568,7 +569,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(`double skip, ${gap} ms: one question is skipped, and it stays on the next`, await box.locator('[id$=quiz-title]').textContent() === quiz[1].question && (await text(box)).split('Skipped').length === 2, await text(box))
       } finally { await s.close() }
     })
-    await saving(tools, browser)
+    await saving(tools, browser); await apart(tools, browser)
     // Taken back and asked again, with an answer half written.
     for (const later of [false, true]) await part(`asked again ${later}`, async () => {
       const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]'), kept = page.locator('[data-own-thread] [data-kept-words]'), HALF = 'Ask the teachers first', name = `asked again${later ? ' later' : ' at once'}`
@@ -750,6 +751,5 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       } finally { await s.close() }
     })
   } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length} of ${results.length} passed`)
-  process.exit(results.every(Boolean) ? 0 : 1)
+  ended(results.length, results.filter(x => !x).length, process.env.CARDS_ONLY, names)
 })()

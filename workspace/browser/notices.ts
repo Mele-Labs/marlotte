@@ -9,7 +9,7 @@ const el = (html: string) => { const t = document.createElement('template'); t.i
 
 // The corner mark and the list it opens, over the work (docs/design/notifications/README.md). The list itself is
 // main's. `changed` has every other place that reads it drawn again, and `go` opens what a row is about.
-export function attachNotices(root: HTMLElement, port: AttentionPort, host: { changed(): void; say(words: string): void; go(key: string): Promise<void> | undefined }) {
+export function attachNotices(root: HTMLElement, port: AttentionPort, host: { changed(): void; say(words: string): void; go(need: Need): Promise<void> | undefined }) {
   const mark = el('<button type="button" data-notices aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Meta+Shift+N"></button>')
   root.querySelector<HTMLElement>('header [data-do=settings]')!.before(mark)
   const panel = el('<section data-notices-panel role="dialog" aria-label="Notifications" tabindex="-1" hidden></section>')
@@ -77,7 +77,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     if (!n) return draw()
     hide(false)
     // First, while this press still counts for opening its Voyage.
-    void host.go(n.key)
+    void host.go(n)
     void port.saw([id])
   }
   // A conversation says above its message box who can't go on because of something asked elsewhere, one press away.
@@ -183,6 +183,6 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     stayed()
   }
   port.changed(() => void read())
-  port.opened(n => { hide(false); void host.go(n.key) })
+  port.opened(n => { hide(false); void host.go(n) })
   void read()
 }

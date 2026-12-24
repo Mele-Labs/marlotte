@@ -4,14 +4,14 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/palette-press.cjs [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), { ended } = require('./ending.cjs')
 const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
-let failed = 0
-const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+let failed = 0, ran = 0
+const check = (name, ok, seen) => { ran++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 
 const ago = hours => new Date(Date.now() - hours * 3600e3).toISOString()
 const r = (seq, type, title, lines, more = {}) => ({ seq, type, title, recorded: ago(40 - seq), replaced: false, lines, evidence: [], ...more })
@@ -212,5 +212,5 @@ const ownSession = () => {
       }
     }
   } catch (error) { check('could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } finally { await browser.close(); dirs.forEach(d => fs.rmSync(d, { recursive: true })) }
-  process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })()

@@ -10,6 +10,7 @@ const { open, crew, pw, EXE } = require('./mission-press.cjs')
 const { buttons, low, waits } = require('./composer-measures.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
+const { ended } = require('./ending.cjs')
 const results = []
 const check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle', thread: [{ kind: 'role', text: 'It’s right for nine of eleven harbors.', at: r.since }] } : r) }
@@ -454,6 +455,5 @@ const standIn = ({ models }) => {
       await s.sound(); await s.close()
     }
   } catch (error) { check('it could not go on', false, error.stack.split('\n').slice(0, 6).join('\n')) } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  process.exit(results.every(Boolean) ? 0 : 1)
+  ended(results.length, results.filter(x => !x).length)
 })()

@@ -4,12 +4,12 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/command-press.cjs [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), { ended } = require('./ending.cjs')
 const { open, pw, EXE } = require('./mission-press.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
-let failed = 0
-const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+let failed = 0, ran = 0
+const check = (name, ok, seen) => { ran++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const command = 'git merge --no-ff f985251', at = '2026-12-24T12:00:00.000Z', out = Array.from({ length: 40 }, (_, n) => `line ${n + 1}`).join('\n')
 const run = more => ({ id: 'r1', at, rev: 2, kind: 'run', of: 'i1', block: 0, folder: '/example/harbor', command, ...more })
 const states = { 'not run': undefined, running: run({ running: true, output: out }), 'asking for a password': run({ running: true, output: 'Password:', asks: 'secret', sure: true }), done: run({ output: 'Merged.', code: 0, ms: 2100 }), failed: run({ output: out, code: 1, ms: 900 }) }
@@ -122,7 +122,7 @@ async function stands(browser) {
       await context.close()
     }
     await stands(browser)
-  } catch (error) { failed++; console.log('FAIL could not go on: ' + error.stack.split('\n').slice(0, 4).join(' ')) }
+  } catch (error) { ran++; failed++; console.log('FAIL could not go on: ' + error.stack.split('\n').slice(0, 4).join(' ')) }
   await browser.close()
-  process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })()

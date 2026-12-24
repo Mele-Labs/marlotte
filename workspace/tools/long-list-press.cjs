@@ -49,3 +49,17 @@ exports.longList = async ({ openFull, journal, v, check, until, goHome, pressed 
   check('no errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
   await context.close()
 }
+// What opening with 200 Voyages takes is counted in times the whole page is restyled, so a busy Mac changes nothing. Each
+// is most of a second there. It is restyled as it is drawn, and once more when the lanterns are.
+exports.opening = async ({ launch, openFull, journal, v, check }) => {
+  const browser = await launch(), many = Array.from({ length: 200 }, (_, i) => v('load-' + i, 'Loading Voyage ' + i, 'ship', { started: true }))
+  try {
+    await browser.startTracing(undefined, { categories: ['devtools.timeline'] })
+    const { page } = await openFull({ journal: journal(many) }, browser)
+    await page.waitForTimeout(500)
+    const styled = JSON.parse(await browser.stopTracing()).traceEvents.filter(x => x.name === 'UpdateLayoutTree' && x.args.elementCount).map(x => x.args.elementCount)
+    const whole = styled.filter(n => n > Math.max(...styled) / 2)
+    check('opening with 200 Voyages restyles the whole page twice at most', styled.length > 0 && whole.length <= 2, whole)
+  } finally { await browser.close() }
+}
+if (require.main === module) { console.error('This is a part of mission-press.cjs, which runs it.'); process.exit(1) }

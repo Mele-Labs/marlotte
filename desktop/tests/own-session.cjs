@@ -222,7 +222,7 @@ test('a question is answered in place', { timeout: 60_000 }, async () => {
   assert.match(me.last(), /Who gets a reminder\?.*Everyone/)
 })
 
-require('./fakes/own-listed.cjs')({ session, home, program, real, wait, waits, bookOf, saved, became })
+const { withQuiz } = require('./fakes/own-listed.cjs')({ session, home, program, real, wait, waits, bookOf, saved, became })
 
 test('it starts in the mode their settings give, and the pickers change mode and model', { timeout: 60_000 }, async () => {
   const settings = path.join(home, '.claude/settings.json')
@@ -2586,9 +2586,21 @@ test('the file tools can’t read the Engine’s owner key, or the session’s s
   assert.equal(me.page().items.findLast(i => i.kind === 'tool').error, true)
 })
 
+const hidden = me => { const at = path.join(me.dir, 'own-settings'); return fs.existsSync(at) ? fs.readdirSync(at).map(name => path.join(at, name)) : [] }
+test('a session’s file tools are to ask before they change a file that names programs to start, new or gone back to', async () => {
+  for (const back of [false, true]) {
+    const me = await session('names-programs')
+    await me.act('project')
+    if (back) await me.read(); else { await me.say('Hello'); await me.idle() }
+    await me.act('retry')
+    const { permissions } = JSON.parse(fs.readFileSync(hidden(me)[0]))
+    assert.deepEqual(permissions.ask, ['Edit(//**/.mcp.json)', 'Edit(//**/.claude/settings*.json)'])
+    assert.ok(permissions.deny.includes(`Edit(/${key}/**)`))
+    await me.close()
+  }
+})
 // Where a session sends its messages, and with which headers. A project's settings can name both, and the
 // login goes along.
-const hidden = me => { const at = path.join(me.dir, 'own-settings'); return fs.existsSync(at) ? fs.readdirSync(at).map(name => path.join(at, name)) : [] }
 test('an address and headers are the owner’s own, and never the project’s', { timeout: 120_000 }, async () => {
   const { start } = require('./fakes/provider.cjs'), [his, theirs] = [await start(), await start()], shell = process.env.ANTHROPIC_BASE_URL
   const settings = path.join(home, '.claude/settings.json'), of = (server, from) => ({ ANTHROPIC_BASE_URL: server.url, ANTHROPIC_CUSTOM_HEADERS: 'x-from: ' + from }), none = { ANTHROPIC_BASE_URL: '', ANTHROPIC_CUSTOM_HEADERS: '' }
@@ -2812,10 +2824,7 @@ test('quiz answers that didn’t go say so, over a restart, and Send is the same
   await w.until('not-sent')
   const [{ press }] = w.key()
   assert.deepEqual(w.key().map(k => [k.key, k.press]), [['ve_1:ve_4', press], ['ve_2:ve_5', press], ['ve_3:ve_6', press]])
-  // The one list has the message, unless it has the quiz it carries (attention.cjs).
-  const asked = [], once = has => w.me.s.stopped((...of) => (asked.push(of), has)).all.map(n => n.title)
-  assert.deepEqual([once(false), once(true)], [['First mate doesn’t have your message'], []])
-  assert.deepEqual(asked[0], [['ve_1:ve_4', 've_2:ve_5', 've_3:ve_6'], 'reminders'])
+  withQuiz(w.me)
   await w.open(me => { me.crew.offline = false })
   await w.until('not-sent')
   assert.equal(w.mine(), 0)
@@ -2825,8 +2834,7 @@ test('quiz answers that didn’t go say so, over a restart, and Send is the same
   await w.until('unsure')
   await w.open(me => { me.crew.deaf = false })
   await w.until('held')
-  asked.length = 0
-  assert.deepEqual([once(false), once(true), asked[0]], [['First mate doesn’t have your message'], [], [['ve_1:ve_4', 've_2:ve_5', 've_3:ve_6'], 'reminders']])
+  withQuiz(w.me)
   assert.equal(await w.send(), false, 'the Engine has it, so it goes with his next message')
   await w.me.say('Hello')
   await w.until('sent')

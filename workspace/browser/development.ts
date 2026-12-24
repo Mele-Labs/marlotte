@@ -12,7 +12,7 @@ import { overview as voyagePlace } from '../blocks/kinds'
 import { latest } from '../blocks/latest'
 import { sidebar } from '../blocks/sidebar'
 import { menuUnder, type MenuItem } from './menu'
-import { short } from './things'
+import { short, voyageIn } from './things'
 import { openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
@@ -29,7 +29,7 @@ import { lights, relight } from './patch'
 import { released } from './released'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewMembers, crewDoes, crewStanding, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
-import { attention, type AttentionPort } from '../application/attention'
+import { attention, type AttentionPort, type Need } from '../application/attention'
 import { attachNotices } from './notices'
 import { missionItem, voyageItem } from './rail-rows'
 import { attachSaid } from './said'
@@ -1273,7 +1273,7 @@ function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefine
 
 // What needs the owner, once there is a crew to name.
 function withNotices<C>(root: HTMLElement, list: AttentionPort | undefined, crew: C): C {
-  if (list) attachNotices(root, list, { changed: () => journey?.recount(), say: words => journey?.say(words), go: key => journey?.openNeed(key) })
+  if (list) attachNotices(root, list, { changed: () => journey?.recount(), say: words => journey?.say(words), go: n => journey?.openNeed(n) })
   return crew
 }
 
@@ -1856,7 +1856,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   let found: Found | undefined, foundBack: (() => void) | undefined
   let openFound: ((record: Found) => void) | undefined
   let sayHere = (_: string, _how?: { long: boolean }) => {}
-  let openPlace: { voyage(slug: string): unknown; mission(id: string): unknown; need(key: string): Promise<void> } | undefined
+  let openPlace: { voyage(slug: string): unknown; mission(id: string): unknown; need(n: Need): Promise<void> } | undefined
   if (port.journal) {
     const tools = document.createElement('div')
     tools.dataset.shipTools = ''
@@ -2469,21 +2469,28 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         void openListed(row.dataset.slug)
       }
     }
+    // Whether that Voyage is the one on show, opened first if it isn't. It isn't when it can't open, or he has gone on elsewhere.
+    const reached = async (slug: string) => shownSlug() === slug || (await openListed(slug), !pane.hidden && shownSlug() === slug && place.view === 'overview')
+    // Something in the one list, where it is answered. A result in a Voyage that wasn't read is known by its step's number.
+    const toNeed = async (n: Need): Promise<void> => {
+      const [kind, slug] = n.key.split(':')
+      if (!['quiz', 'voyage', 'waiting'].includes(kind)) return goTo(n.key)
+      if (!await reached(slug)) return
+      if (kind === 'waiting') return showWaits()
+      const entry = n.kind === 'review' && lastView?.state === 'ready' ? lastView.steps[Number(n.id.split(':')[2]) - 1]?.assignment?.entry : undefined
+      const w = waitingIn(lastView).find(w => w.need?.id === n.id || entry && w.key === 'result:' + entry)
+      await (w ? showWaiting(w) : go({ view: 'overview' }))
+    }
     // Opens the screen a note's thing is on.
     const goTo = async (key: string): Promise<void> => {
       const [kind, a, b] = key.split(':')
       if (kind === 'part') return goTo(key.slice(5, key.lastIndexOf(':')))
-      // Something in the one list, where it is answered.
-      if (kind === 'need') {
-        const need = key.slice(5)
-        if (!['quiz', 'voyage', 'waiting'].includes(a)) return goTo(need)
-        if (shownSlug() !== b) await openListed(b)
-        const w = waitingIn(lastView).find(w => w.need?.key === need)
-        return void await (w ? showWaiting(w) : go({ view: a === 'waiting' && lastView?.state === 'ready' && lastView.sitting && waitingIn(lastView).some(inSitting) ? 'sitting' : 'overview' }))
-      }
+      if (kind === 'need') return attention.needs().filter(n => n.id === key.slice(5)).forEach(n => void toNeed(n))
       if (key === 'screen:home') return void await homeNav.onclick!(new MouseEvent('click') as PointerEvent)
       if (key === 'screen:pages') return void root.querySelector<HTMLElement>('nav [data-ship-pages]')?.click()
-      if (kind === 'screen' && shownSlug() === b) {
+      const voyage = voyageIn(key)
+      if (voyage && !await reached(voyage)) return
+      if (kind === 'screen' && voyage) {
         // Notes left before the tabs name the pages there were then.
         const view: string = { quiz: 'questions', review: 'results' }[a] ?? a
         return go({ view: view === 'sitting' || view in tabNames ? view as Tab | 'sitting' : 'overview' })
@@ -2491,12 +2498,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (kind === 'mission') return go({ view: 'mission', mission: a })
       if (kind === 'role') return void root.querySelector<HTMLElement>(`[data-crew-rail="${CSS.escape(a)}"]`)?.click()
       if (kind === 'page') return void (a.startsWith('pg_') ? pages?.openPage(a) : pages?.openDraft(a))
-      if (!['voyage', 'step', 'decision', 'handback'].includes(kind)) return
-      if (shownSlug() !== a) await openListed(a)
       if (kind === 'step') return go({ view: 'step', step: b })
       if (kind === 'decision') return go({ view: 'questions' }, 'q-' + b)
       if (kind === 'handback') return go({ view: 'step', step: handbackStep(lastView, b)?.id })
-      return go({ view: 'overview' })
+      if (voyage) return go({ view: 'overview' })
     }
     // Opens the record's Voyage, then the record: its place in a past Voyage's history,
     // or the record itself above an open one.
@@ -2516,7 +2521,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         target?.focus({ preventScroll: true })
       })
     }
-    openPlace = { voyage: openListed, mission: id => go({ view: 'mission', mission: id }), need: key => goTo('need:' + key) }
+    openPlace = { voyage: openListed, mission: id => go({ view: 'mission', mission: id }), need: toNeed }
     // A Voyage row in the rail opens that Voyage on its overview, its one view.
     tree.addEventListener('click', event => {
       const row = (event.target as Element).closest<HTMLElement>('[role=treeitem][data-slug]')
@@ -2540,8 +2545,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (!goes() || !ok) return
       // A list count authorizes no answer. Recheck the destination's current
       // journal before opening the Sitting. It may have changed in transit.
-      const waits = decisions && lastView?.state === 'ready' && !lastView.lost && lastView.voyage.slug === slug ? waitingIn(lastView).filter(inSitting) : []
-      await (waits.length > 1 ? go({ view: 'sitting' }) : waits.length ? showWaiting(waits[0]) : go({ view: 'overview' }))
+      await (decisions && lastView?.state === 'ready' && !lastView.lost && lastView.voyage.slug === slug ? showWaits() : go({ view: 'overview' }))
     }
     pane.onclick = event => {
       if (port.journal) {
@@ -2900,6 +2904,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // One thing that waits, in its own tab.
     const showWaiting = (w: Waiting) => w.asker ? void crew?.visit(w.asker) : go(w.key === 'quiz' ? { view: 'questions', quiz: true } : { view: w.tab as Tab },
       w.focus ?? (w.key === 'plan' ? 'approve-title' : w.key === 'quiz' ? 'quiz-title' : (w.tab === 'results' ? 'result-' : 'q-') + w.entry))
+    // All that waits in the Voyage: one is opened itself, and several are gone through in the Sitting, where there is one.
+    const showWaits = async () => {
+      const waits = waitingIn(lastView).filter(inSitting)
+      await (waits.length > 1 && lastView?.state === 'ready' && lastView.sitting ? go({ view: 'sitting' }) : waits.length ? showWaiting(waits[0]) : go({ view: 'overview' }))
+    }
     const stepBack = () => go(place.view === 'step' && place.from || { view: 'overview' }, undefined, true)
     // The questions on show in Questions, which stay until he leaves it.
     let asked: string[] = [], askedIn = ''
@@ -3575,7 +3584,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       railRow: (kind: string, id: string): HTMLElement | undefined => kind === 'mission' ? missionItems.get(id) : lastView?.state === 'ready' && id === shownSlug() ? rail : railItems.get(id)?.querySelector('button') ?? undefined,
       relist() { if (lastView) paintRail(lastView, shownSlug()) },
       // The one list changed: every place that reads it is drawn again.
-      recount() { paintBrief(); if (lastView) paintRail(lastView, shownSlug()); render(lastView); library.update(lastView) }, say: (words: string) => sayHere(words, { long: true }), openNeed: (key: string) => openPlace?.need(key), openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
+      recount() { paintBrief(); if (lastView) paintRail(lastView, shownSlug()); render(lastView); library.update(lastView) }, say: (words: string) => sayHere(words, { long: true }), openNeed: (n: Need) => openPlace?.need(n), openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {
