@@ -171,8 +171,5 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     if (id === 'note') notes?.add(pointed(), back())
     else below?.open(thingAt(pointed(), root, read(), currentStep()), back())
   }
-  // For a Page, in its row or on its own screen.
-  const askOf = (el: Element) => { const thing = thingAt(el.querySelector('[data-page]') ?? el, root, read(), currentStep()), id = thing.key.split(':')[1]
-    return thing.kind === 'page' && id.startsWith('pg_') ? ask({ kind: 'Page', id, name: thing.name }) : [] }
-  return { commands, on, ask: askOf, here, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  return { commands, on, ask, here, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }
