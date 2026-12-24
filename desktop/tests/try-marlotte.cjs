@@ -932,14 +932,16 @@ it('going back to a copy needs no build when the app here can read it', async ()
 // What goes wrong in the script itself, one at a time.
 const faults = path.join(HOME, 'faults.cjs')
 async function failing(what, ...args) {
-  fs.writeFileSync(faults, `const fs = require('node:fs'), { DatabaseSync: Db } = require('node:sqlite'), store = ${JSON.stringify(store)}, base = ${JSON.stringify(base)}
+  fs.writeFileSync(faults, `const fs = require('node:fs'), path = require('node:path'), { DatabaseSync: Db } = require('node:sqlite'), store = ${JSON.stringify(store)}, base = ${JSON.stringify(base)}
 if (process.argv[1] === ${JSON.stringify(script)}) {
-  const { rmSync, openSync, statfsSync } = fs, { exec, close } = Db.prototype, full = () => Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+  const { rmSync, openSync, statfsSync } = fs, { exec, close } = Db.prototype, full = () => Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }), once = () => { if (${what === 'full once'}) gone = false; throw full() }
   let gone = false, added = false, changed = false
-  if (${/killed|full/.test(what)}) fs.rmSync = (at, ...rest) => { rmSync(at, ...rest); if (at === store) { if (${what === 'killed'}) process.kill(process.pid, 'SIGKILL'); gone = true } }
-  fs.openSync = (at, how, ...rest) => { if (gone && String(at).startsWith(base) && how !== 'r') throw full(); return openSync(at, how, ...rest) }
+  if (${what === 'killed early'}) fs.rmSync = (at, ...rest) => { if (at === path.join(base, 'ready')) process.kill(process.pid, 'SIGKILL'); rmSync(at, ...rest) }
+  if (${what === 'killed late'}) fs.rmSync = (at, ...rest) => { if (at === path.join(base, 'filling')) process.kill(process.pid, 'SIGKILL'); rmSync(at, ...rest) }
+  if (${/^(killed|full|full once)$/.test(what)}) fs.rmSync = (at, ...rest) => { rmSync(at, ...rest); if (at === store) { if (${what === 'killed'}) process.kill(process.pid, 'SIGKILL'); gone = true } }
+  fs.openSync = (at, how, ...rest) => { if (gone && String(at).startsWith(base) && how !== 'r') once(); return openSync(at, how, ...rest) }
   const { writeFileSync, copyFileSync } = fs
-  fs.writeFileSync = (at, ...rest) => { if (gone && String(at).startsWith(base)) throw full(); return writeFileSync(at, ...rest) }
+  fs.writeFileSync = (at, ...rest) => { if (gone && String(at).startsWith(base)) once(); return writeFileSync(at, ...rest) }
   if (${what === 'no room'}) fs.statfsSync = at => ({ ...statfsSync(at), bsize: 4096, bavail: 10 })
   Db.prototype.exec = function (sql) { const out = exec.call(this, sql); if (sql === 'COMMIT' && this.location() === store) added = true; return out }
   Db.prototype.close = function () {
@@ -983,8 +985,33 @@ it('going back on a full disk changes nothing, or says where everything is', asy
   // The disk fills once it is emptied.
   ({ code, said } = await failing('full', 'restore', before))
   assert.equal(code, 1); assert.match(said, /disk is full. Make room[^]*isn’t whole now[^]*open/); assert.doesNotMatch(said, /ENOSPC/); held(folder(said))
+  assert.ok(said.includes(`try-marlotte open --name ${name}`)); assert.ok(said.includes(`${undo(said)} --name ${name}`))
   const me = await open(); assert.match(me.child.out, new RegExp('had been cut off.*' + folder(said))); assert.match(await me.rows(), /After/); assert.equal(await me.quit(), 0)
   assert.deepEqual(entries(store), whole)
+})
+it('going back after one write that failed leaves all as it was, with what no copy has', async () => {
+  const { before, was, full } = await since(), crew = path.join(base, 'fixture.crew-hosts/marlotte'), session = path.join(crew, 'first-mate.session.json')
+  // No copy has a session's file, or a key.
+  fs.writeFileSync(session, 'a session', { mode: 0o600 })
+  const all = () => ['fixture', 'test', 'fixture.crew-hosts/marlotte'].flatMap(dir => fs.readdirSync(path.join(base, dir), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name))).sort().map(file => [file, sha(fs.readFileSync(file))])
+  const those = all(), folders = fs.readdirSync(crew).filter(entry => entry.startsWith('sitting-')).map(entry => fs.statSync(path.join(crew, entry)).ino)
+  const { code, said } = await failing('full once', 'restore', before)
+  assert.equal(code, 1); assert.match(said, /disk is full[^]*Marlotte is as it was before/); assert.deepEqual(all(), those); assert.deepEqual(was(), full)
+  assert.deepEqual(fs.readdirSync(crew).filter(entry => entry.startsWith('sitting-')).map(entry => fs.statSync(path.join(crew, entry)).ino), folders)
+  assert.ok(those.some(([file]) => file.includes('/private/'))); assert.ok(!fs.existsSync(path.join(base, 'filling')))
+  const me = await open(); assert.doesNotMatch(me.child.out, /cut off|went back|Putting/); assert.match(await me.rows(), /After/); assert.equal(await me.quit(), 0)
+})
+it('going back that is killed before anything changed, or once all had, is told, and nothing is mixed', async () => {
+  const { mine, before, was, full } = await since()
+  const early = await failing('killed early', 'restore', before), at = /kept until you delete it: (\S+)/.exec(early.said)[1]
+  assert.deepEqual(was(), full)
+  let said = await does('stop'); assert.match(said, /cut off before anything was changed/); assert.ok(said.includes(at)); assert.doesNotMatch(said, /older/)
+  assert.deepEqual(was(), full); assert.ok(!fs.existsSync(path.join(base, 'filling')))
+  let me = await open(); assert.doesNotMatch(me.child.out, /cut off|older|Putting/); assert.match(await me.rows(), /After/); assert.equal(await me.quit(), 0)
+  await failing('killed late', 'restore', before)
+  said = await does('stop'); assert.match(said, /went back to an earlier copy/); assert.deepEqual(entries(store), mine)
+  assert.doesNotMatch(await does('prepare'), /cut off/); assert.deepEqual(entries(store), mine)
 })
 it('going back that is killed goes on at the next open, says where what was there is, and can be undone', async () => {
   const { mine, before, whole, held } = await since()
