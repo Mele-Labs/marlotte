@@ -869,12 +869,26 @@ it('going back to a copy needs no build when the app here can read it', async ()
   const mine = entries(store), draft = names(drafts), app = path.join(base, 'hidden/src/page.js'), made = fs.readFileSync(app)
   const before = undo(await does('bring', from))
   // The code here is no longer what the app was built from.
-  fs.writeFileSync(path.join(kept, 'parts/source'), 'other code')
+  const code = path.join(kept, 'parts/source'), source = fs.readFileSync(code)
+  fs.writeFileSync(code, 'other code')
+  // An answer that came back as not recorded is in no copy, so it has to stay where it is.
+  const crew = path.join(base, 'fixture.crew-hosts/marlotte'), file = path.join(crew, names(crew).find(name => name.startsWith('sitting-')), 'pending.json')
+  const answer = JSON.stringify({ version: 1, actions: [{ key: 'desktop-' + key(), target: 've_1', state: 'refused', reason: 'interrupted', tried: true, at: new Date().toISOString(),
+    input: { voyage: 'reminders', kind: 'decision', level: 'recorded', supersedes: 've_1', body: { question: 'Who?', resolution: 'Those who asked', status: 'resolved', source: 'owner in the desktop' } } }] })
+  fs.writeFileSync(file, answer)
   const said = await does('restore', before)
   assert.doesNotMatch(said, /Building/); assert.match(said, /Put back/)
+  assert.equal(fs.readFileSync(file, 'utf8'), answer)
   assert.deepEqual([entries(store), names(drafts)], [mine, draft]); assert.deepEqual(fs.readFileSync(app), made)
   const me = await open(); assert.match(await me.rows(), /Mine/); assert.equal(await me.quit(), 0)
   assert.match(await does('bring', from), /Added 2 Voyages/)
+  // Killed halfway, it is put back whole from that copy, and the answer is still in the folder set aside.
+  fs.writeFileSync(code, source)
+  await does('restore', before)
+  fs.rmSync(ready); fs.rmSync(store); fs.writeFileSync(file, answer)
+  const after = await open(); assert.match(await after.rows(), /Mine/); assert.equal(await after.quit(), 0)
+  assert.deepEqual(entries(store), mine)
+  assert.ok(aside().some(entry => names(path.join(trials, entry, path.relative(base, crew))).some(name => { const at = path.join(trials, entry, path.relative(base, crew), name, 'pending.json'); return fs.existsSync(at) && fs.readFileSync(at, 'utf8') === answer })))
 })
 it('a home at the first version’s path is left alone: passed over when empty, refused when it holds words', async () => {
   const refuses = async () => {

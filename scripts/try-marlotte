@@ -342,21 +342,22 @@ function load(copy) {
 }
 // The live folder with what `copy` holds in it, and the same app and Engine. The app is bound to these very
 // folders, so they are emptied and not replaced. All that goes is in the copy before this one, or is not to
-// be kept. If this ends early there is no `ready`, and the folder is made again from `copy`.
+// be kept. An answer that wasn't recorded is in no copy, and stays.
+// If this ends early there is no `ready`, and the folder is made again from `copy`.
 function back(copy) {
   const crew = `${home}.crew-hosts/${SHIP}`, empty = dir => { for (const entry of names(dir)) fs.rmSync(path.join(dir, entry), { recursive: true }) }
   fs.rmSync(ready, { force: true })
   sync(base)
   empty(home); empty(path.join(base, 'test'))
-  for (const entry of names(crew)) if (/^(claim-attempts-v1-|thread-posts-v1-|sitting-)/.test(entry)) empty(path.join(crew, entry)); else if (entry !== 'desktop-roots-v2') fs.rmSync(path.join(crew, entry), { recursive: true })
+  for (const entry of names(crew)) if (/^(claim-attempts-v1-|thread-posts-v1-)/.test(entry)) empty(path.join(crew, entry)); else if (!/^(desktop-roots-v2$|sitting-)/.test(entry)) fs.rmSync(path.join(crew, entry), { recursive: true })
   load(copy)
   write(ready, '')
   sync(base)
 }
 // A new base from the parts, holding what `copy` holds. The old one is set aside, and stays there.
 async function lay(copy) {
-  // One that was never finished holds nothing that its copy does not.
-  if (!fs.existsSync(ready)) fs.rmSync(base, { recursive: true, force: true })
+  // One that was never finished holds nothing that its copy does not, but for an answer that wasn't recorded.
+  if (!fs.existsSync(ready)) if (unsent(base).length) fs.renameSync(base, `${base}-kept-${Date.now()}`); else fs.rmSync(base, { recursive: true, force: true })
   const had = fs.existsSync(base)
   const old = `${base}-old-${Date.now()}`, empty = !names(home).some(file => file.startsWith('fleet.sqlite')) && !Object.keys(words(base)).length && !unknown(base).length
   if (had) fs.renameSync(base, old)
@@ -471,8 +472,9 @@ async function readable(dir, voyages) {
   // Both end with this process, however it ends. The command would start an Engine of its own if none was there.
   const script = `engine=$1 cli=$2 out=$3; shift 3
     "$engine" >/dev/null 2>&1 & e=$!; n=0
-    until [ -S "$MARLOTTE_FLEET_HOME/fleet.sock" ]; do n=$((n+1)); [ $n = 200 ] && { kill $e; exit 1; }; sleep 0.1; done
-    until "$cli" --json call fleet.status >/dev/null 2>&1; do n=$((n+1)); [ $n -ge 200 ] && { kill $e; exit 1; }; sleep 0.1; done
+    # As long as it runs, for up to three minutes.
+    until [ -S "$MARLOTTE_FLEET_HOME/fleet.sock" ] && "$cli" --json call fleet.status >/dev/null 2>&1
+    do n=$((n+1)); kill -0 $e 2>/dev/null && [ $n -lt 1800 ] || { kill $e; exit 1; }; sleep 0.1; done
     n=0; for input in "$@"; do "$cli" --json call voyage.brief --input "$input" > "$out$n" 2>/dev/null; n=$((n+1)); done
     kill $e; wait $e; exit 0`
   await tied('/bin/sh', ['-c', script, 'sh', path.join(base, 'marlotte-fleetd'), path.join(base, 'marlotte'), each, ...inputs], { ...engineEnv, MARLOTTE_FLEET_HOME: dir }).catch(() => { throw Error('Marlotte’s Engine did not start, so nothing could be checked.') })
