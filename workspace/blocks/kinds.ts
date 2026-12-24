@@ -16,7 +16,7 @@ const b = (id: string, kind: Kind) => ({ id, kind: kind.kind, shows: {}, height:
 // What a Voyage shows until he arranges it.
 export const usual: Arrangement = [[
   { width: 7, blocks: [b('needs', needsYou), b('plan', plan), b('update', update), b('decided', decided)] },
-  { width: 5, blocks: [{ ...b('talk', conversation), height: conversation.height.first }, b('crew', crew), b('pages', pages)] },
+  { width: 5, blocks: [{ ...b('talk', conversation), height: conversation.height.first, most: true }, b('crew', crew), b('pages', pages)] },
 ]]
 
 // What a page of blocks is made of, and how it speaks of itself.

@@ -1,9 +1,9 @@
 // The conversation with First mate beside what the owner has open: a Page, a Voyage or a Mission.
 // It is the same conversation as everywhere else, moved here while it shows.
-import type { OwnAbout } from '../components/own-session'
+import type { OwnOpen } from '../components/own-session'
 
-type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnAbout): void; start(): void }
-export function attachBeside(root: HTMLElement, o: { talk(): Conversation | undefined; open(): OwnAbout | undefined; elsewhere(): void }) {
+type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(): void }
+export function attachBeside(root: HTMLElement, o: { talk(): Conversation | undefined; open(): OwnOpen | undefined; elsewhere(): void }) {
   const main = root.querySelector('main')!, button = root.querySelector<HTMLButtonElement>('[data-beside-toggle]')!
   const host = document.createElement('aside')
   host.dataset.beside = ''
@@ -38,6 +38,8 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
   }
   button.onclick = toggle
   new MutationObserver(sync).observe(main, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] })
+  // A title is typed in a field, which changes nothing the observer sees.
+  main.addEventListener('input', sync)
   sync()
   return { host, toggle, sync }
 }

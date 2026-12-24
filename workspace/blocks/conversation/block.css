@@ -1,6 +1,13 @@
 /* The conversation fills its block: what was said scrolls inside, and the box stays at the foot. */
 .development [data-kind=conversation] [data-board-body] { overflow: hidden; }
 .development [data-kind=conversation] [data-board-inner] { box-sizing: border-box; height: 100%; padding-top: var(--talk-space-24); }
+/* Until he sizes it, it is as tall as what was said, up to its height, and then that scrolls. */
+.development [data-kind=conversation] [data-board-body][style*=max-height], .development [data-kind=conversation] [data-board-body][style*=max-height] > [data-board-inner]:not(:empty) { display: flex; flex-direction: column; }
+.development [data-kind=conversation] [data-board-body][style*=max-height] > [data-board-inner], .development [data-journal] [data-kind=conversation] [data-board-body][style*=max-height] [data-own] { flex: 0 1 auto; height: auto; min-height: 0; }
+.development [data-kind=conversation] [data-board-body][style*=max-height] [data-own-scroll] { flex: 0 1 auto; }
+.development [data-kind=conversation] [data-own-thread]:empty { padding-bottom: 0; }
+/* The board keeps his place while it grows, by what he is on. The browser would go by what is highest in the window. */
+.development main:has([data-kind=conversation] [data-own]) { overflow-anchor: none; }
 /* Nobody to talk to takes no room, and open beside the Voyage it leaves one line here. */
 .development [data-kind=conversation] [data-board-inner]:empty { display: none; }
 .development [data-kind=conversation] [data-board-body]:has(> [data-board-inner]:is(:empty, [data-away]), > * > [data-board-empty]) { height: auto !important; }

@@ -44,7 +44,7 @@ async function session(name, picks = project, tools) {
   const me = {
     s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
     // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
-    async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...more }); if (['send', 'again'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
+    async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...more }); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ': ' + JSON.stringify(me.page()).slice(-1500)) },
     idle: () => me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p),
     read: () => me.until('what was said', p => !p.reading && p),
@@ -473,6 +473,156 @@ test('a press is out of the box and written down before Send answers, and nothin
   assert.ok(fs.readdirSync(folder).some(f => /^drafts-unread-\d+\.json$/.test(f)))
 })
 
+test('a picture lost from the box is named, and pasting it again replaces a damaged file', async () => {
+  let me = await session('lost-picture')
+  await me.act('project')
+  const file = me.s.typed.picture(png), at = path.join(me.dir, 'own-pictures-v1', file + '.json')
+  me.s.typed.keep('first-mate', { text: 'Look', pictures: [{ name: 'a.png', file }] })
+  await me.s.close()
+  fs.writeFileSync(at, '{')
+  me = await session('lost-picture')
+  assert.deepEqual(me.s.typed.read('first-mate'), { text: 'Look', pictures: [], missing: ['a.png'] })
+  assert.equal(me.s.typed.picture(png), file)
+  assert.deepEqual(me.s.typed.read('first-mate'), { text: 'Look', pictures: [{ name: 'a.png', file, src: png }] })
+  await me.s.close()
+  fs.rmSync(at)
+  me = await session('lost-picture')
+  assert.deepEqual(me.s.typed.read('first-mate').missing, ['a.png'])
+})
+
+test('with the disk full after Return, what says Not sent was not sent, before and after a restart', { timeout: 60_000 }, async () => {
+  let me = await session('full')
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  const folder = path.dirname(boxFile(me)), posted = () => me.crew.messages.filter(m => m.body === 'Hello again').length
+  // The press is on disk, and nothing after it can be.
+  const sending = me.s.act({ role: 'first-mate', action: 'send', text: 'Hello again' })
+  fs.chmodSync(folder, 0o500)
+  try {
+    assert.deepEqual(await sending, { ok: true })
+    await me.until('it to stop', () => me.stuck().length)
+    assert.deepEqual([me.stuck(), posted()], [[['Hello again', 'not-sent']], 0])
+    await me.s.close()
+  } finally { fs.chmodSync(folder, 0o700) }
+  me = await session('full')
+  await me.act('open')
+  await me.read()
+  assert.deepEqual([me.stuck(), posted()], [[['Hello again', 'not-sent']], 0])
+  await me.act('again', { id: me.order().find(i => i.stuck).id })
+  await me.idle()
+  assert.deepEqual([me.stuck(), posted()], [[], 1])
+  // Full once the Engine has been asked: it is asked again under the same key, and shown as sent.
+  const { tell } = me.crew.engine
+  me.crew.engine.tell = async (...x) => { const out = await tell(...x); fs.chmodSync(folder, 0o500); return out }
+  await me.say('Hello once more')
+  await me.idle()
+  await me.s.close()
+  me.crew.engine.tell = tell
+  fs.chmodSync(folder, 0o700)
+  assert.equal(box(me).sent[0].asked, true)
+  me = await session('full')
+  await me.act('open')
+  await me.read()
+  assert.deepEqual([me.stuck(), me.order().filter(i => i.text === 'Hello once more').length, me.crew.messages.filter(m => m.body === 'Hello once more').length], [[], 1, 1])
+})
+
+test('a turn that ended without an answer says so, and is asked again as a new message', { timeout: 60_000 }, async () => {
+  let me = await session('unanswered')
+  const file = path.join(me.dir, 'first-mate.own.json'), picture = { name: 'a.png', file: me.s.typed.picture(png) }
+  const last = text => me.order().findLast(i => i.kind === 'you' && i.text === text), marks = () => me.order().filter(i => i.unanswered).map(i => [i.text, i.unanswered, i.ran])
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  assert.deepEqual([marks(), JSON.parse(fs.readFileSync(file)).open], [[], []])
+  // Stopped while it waits to be allowed a change, having read the file.
+  await me.say('change notes', { pictures: [picture] })
+  await me.asks()
+  const { id } = last('change notes')
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)).open, [id])
+  // Killed, and not asked to stop, or Claude Code may still finish the turn and answer.
+  process.kill(Number(execFileSync('/usr/bin/pgrep', ['-n', '-P', String(process.pid), '-f', 'stream-json'], { encoding: 'utf8' })), 'SIGKILL')
+  await me.until('it to end', p => p.state === 'off')
+  assert.deepEqual(marks().map(x => x.slice(0, 2)), [['change notes', 'no']])
+  await me.s.close()
+  // As the app being killed too leaves it: nothing noted but what was given.
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), open: [id], unanswered: {} }))
+  me = await session('unanswered')
+  await me.act('open')
+  await me.idle()
+  const [[text, how, ran]] = marks()
+  assert.deepEqual([text, how], ['change notes', 'no'])
+  assert.ok(ran >= 1)
+  // Killed, the real program has lost these from its own record.
+  assert.deepEqual(me.order().filter(i => i.kind === 'tool').map(i => i.name), ['Read', 'Edit'])
+  assert.equal(me.crew.messages.filter(m => m.body.startsWith('change notes')).length, 1) // nothing goes by itself
+  // Asked again: another message, with its picture, and Claude Code is told what may have run.
+  assert.deepEqual(await me.act('repeat', { id }), { ok: true })
+  assert.deepEqual(await me.act('repeat', { id }), { refused: 'state' })
+  const ask = await me.asks()
+  assert.deepEqual([last('change notes').id === id, last('change notes').images], [false, [png]])
+  await me.act('answer', { id: ask.id, behavior: 'allow' })
+  await me.idle()
+  assert.deepEqual(marks(), [['change notes', 'asked', ran]])
+  assert.equal(me.crew.messages.filter(m => m.body.startsWith('change notes')).length, 2)
+  if (real) assert.ok(provider.seen.some(x => /earlier message again[^\]]*may already have run[^\]]*- Read /.test(x)))
+  else {
+    await me.say('what have I said')
+    await me.idle()
+    assert.match(me.last(), /earlier message again[^\]]*may already have run[^\]]*- Read /)
+  }
+  assert.deepEqual([box(me).sent, fs.readdirSync(path.join(me.dir, 'own-pictures-v1'))], [[], []])
+  // One the owner stopped was their own doing.
+  await me.say('take your time')
+  await me.until('it to begin', p => p.items.some(i => i.writing))
+  await me.act('stop')
+  await me.idle()
+  assert.equal(marks().length, 1)
+  // Finished as the app died: the answer is in Claude Code's record.
+  await me.say('Hello again')
+  await me.idle()
+  const answered = last('Hello again').id
+  await me.s.close()
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), open: [answered] }))
+  me = await session('unanswered')
+  await me.act('open')
+  assert.deepEqual(marks(), [['change notes', 'asked', ran]])
+  if (real) return
+  for (const words of ['reach the limit', 'crash']) {
+    await me.say(words)
+    await me.until('it to end', () => marks().at(-1)[0] === words)
+    assert.deepEqual(marks().at(-1), [words, 'no', 0])
+  }
+})
+
+test('killed within a second of the message before, each message keeps its place and what ran for it', { timeout: 60_000 }, async () => {
+  let me = await session('same-second')
+  const file = path.join(me.dir, 'first-mate.own.json'), order = () => me.order().filter(i => ['you', 'role', 'tool'].includes(i.kind)).map(i => i.text ?? i.name)
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  const expected = ['Hello', me.last()]
+  // The second time, the message before has no answer either, only what ran for it.
+  for (const words of ['change notes', 'change notes again']) {
+    await me.say(words)
+    await me.asks()
+    process.kill(Number(execFileSync('/usr/bin/pgrep', ['-n', '-P', String(process.pid), '-f', 'stream-json'], { encoding: 'utf8' })), 'SIGKILL')
+    await me.until('it to end', p => p.state === 'off')
+    await me.s.close()
+    // The kill took everything from this message on out of Claude Code's record, and the Engine has whole seconds.
+    const { session: id } = JSON.parse(fs.readFileSync(file)), at = execFileSync('/usr/bin/find', [base, '-name', id + '.jsonl'], { encoding: 'utf8' }).trim()
+    const rows = fs.readFileSync(at, 'utf8').split('\n'), lost = rows.findIndex(l => l.includes('"type":"user"') && l.includes(words))
+    if (lost >= 0) fs.writeFileSync(at, rows.slice(0, lost).join('\n') + '\n')
+    for (const m of me.crew.messages) m.posted_at = me.crew.messages[0].posted_at
+    me = await session('same-second')
+    await me.act('open')
+    await me.idle()
+    expected.push(words, 'Read', 'Edit')
+    assert.deepEqual(order(), expected)
+    assert.deepEqual(me.order().filter(i => i.unanswered).map(i => i.ran), expected.length > 5 ? [2, 2] : [2])
+  }
+})
+
 test('Send just after the app opens can ask, whatever began by itself', { timeout: 60_000 }, async () => {
   const me = await session('asks')
   await me.act('project')
@@ -589,7 +739,7 @@ test('words Claude Code never had say so, and go with the next message', { timeo
 
 test('a message it never had still says what it was about, beside the one it goes with', { timeout: 60_000 }, async () => {
   for (const [n, [about, words]] of [[{ kind: 'Voyage', id: 'harbor', name: 'Harbor charts' }, 'the owner has the Voyage "Harbor charts" open, id "harbor".]'],
-    [{ kind: 'Decision', id: 've_7', name: 'Keep it?', voyage: 'harbor' }, 'the owner has the Decision "Keep it?" open, id "ve_7", in the Voyage with id "harbor".]']].entries()) {
+    [{ kind: 'Decision', id: 've_7 in Voyage harbor', name: 'Keep it?' }, 'the owner has the Decision "Keep it?" open, id "ve_7 in Voyage harbor".]']].entries()) {
     const me = await session('unread-about-' + n)
     await me.act('project')
     await me.say('Hello')
@@ -724,10 +874,9 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   assert.deepEqual(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } }), { ok: true })
   await me.idle()
   // First mate reads a Voyage by its id, and can't find it from a decision's.
-  await me.say('Which?', { about: { kind: 'Decision', id: 've_7', name: 'Keep it?', voyage: 'harbor' } })
+  await me.say('Which?', { about: { kind: 'Decision', id: 've_7 in Voyage harbor', name: 'Keep it?' } })
   await me.idle()
-  if (!real) assert.match(me.last(), /the owner has the Decision "Keep it\?" open, id "ve_7", in the Voyage with id "harbor"\.\]/)
-  await assert.rejects(me.say('Hello', { about: { kind: 'Decision', id: 've_7', name: 'x', voyage: 7 } }))
+  if (!real) assert.match(me.last(), /the owner has the Decision "Keep it\?" open, id "ve_7 in Voyage harbor"\.\]/)
   await assert.rejects(me.say('Hello', { about: { kind: 'Thing', id: 'p-1', name: 'x' } }))
 })
 
@@ -808,11 +957,12 @@ function slowEngine(name, slow) {
   fs.writeFileSync(cli, `#!${process.execPath}
 const a = process.argv, op = a[a.indexOf('call') + 1], input = JSON.parse(a[a.indexOf('--input') + 1])
 setTimeout(() => {
-  if (op === 'voyage.record') require('node:fs').appendFileSync(${JSON.stringify(log)}, input.kind + '\\n')
-  console.log(JSON.stringify({ ok: true, receipt: { op, caller: { kind: 'agent', id: 'first-mate@marlotte', binding: 'b' } }, result: op === 'voyage.list' ? { voyages: [] } : { id: 'en_1' } }))
-}, ${slow})
+  const fs = require('node:fs'), log = ${JSON.stringify(log)}, read = () => fs.readFileSync(log, 'utf8').split('\\n').filter(Boolean).map((x, n) => ({ id: 'en_' + (n + 1), ...JSON.parse(x) }))
+  if (op === 'voyage.record') fs.appendFileSync(log, JSON.stringify(input) + '\\n')
+  console.log(JSON.stringify({ ok: true, receipt: { op, caller: { kind: 'agent', id: 'first-mate@marlotte', binding: 'b' } }, result: op === 'catalogue.list' ? { operations: [] } : op === 'voyage.list' ? { voyages: [] } : op === 'voyage.entries' ? { entries: read() } : { id: read().at(-1)?.id } }))
+}, op === 'catalogue.list' ? 0 : ${slow})
 `, { mode: 0o700 })
-  return { cli, kept: () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) }
+  return { cli, kept: () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(x => JSON.parse(x).kind) }
 }
 const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known' }] }
 const asking = (name, args) => ({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })
@@ -846,7 +996,7 @@ test('what is too deep to read is refused with an answer', { timeout: 60_000 }, 
 })
 
 test('closing finishes a change already begun, and what became of it is told', { timeout: 60_000, skip: real && 'needs a call the stand-in makes' }, async () => {
-  for (const [name, limit, kept, said, events] of [['whole', undefined, ['voyage', 'plan'], /It was finished/, []], ['half', 1500, ['voyage'], /only partly done/, [['unfinished', 'Reminders']]]]) {
+  for (const [name, limit, kept, said, events] of [['whole', undefined, ['voyage', 'plan', 'decision'], /It was finished/, []], ['half', 1500, ['voyage'], /only partly done/, [['unfinished', 'Reminders']]]]) {
     const e = slowEngine('engine-' + name, name === 'half' ? 1000 : 2000), tools = () => require('../tools-main.cjs').session({ cli: e.cli, home: base }, path.join(base, 'b'), { limit })
     const me = await session('closing-' + name, project, tools)
     await me.act('project')
@@ -1058,4 +1208,138 @@ test('what Always allow would save', () => {
   assert.deepEqual(always([{ type: 'setMode', mode: 'acceptEdits' }]).words, 'Allow all edits this session')
   const rule = { type: 'addRules', rules: [{ toolName: 'WebSearch' }] }
   assert.deepEqual(always([{ type: 'setMode', mode: 'acceptEdits' }, rule]), { updates: [rule], words: 'Always allow WebSearch' })
+})
+
+// The quiz (quiz.cjs) over a stand-in for the Voyage's journal, joined with a real conversation, opened
+// again together as the app does.
+async function quizzed(name) {
+  const { journal } = require('./fixtures/quiz-journal.cjs'), dir = path.join(base, 'quiz-' + name), V = 'reminders'
+  fs.mkdirSync(dir)
+  const j = journal(dir)
+  j.ask(V)
+  const w = { j, mine: () => w.me.crew.messages.filter(m => /^My answers/.test(m.body)).length, told: () => w.app.host.view(V).told, key: () => box(w.me).carried,
+    async open(ready = () => {}) {
+      if (w.me) await w.me.s.close()
+      w.me = await session(name)
+      ready(w.me)
+      w.app = j.start({ slug: V, title: 'Reminders', goal: 'Nobody forgets a class.' })
+      w.me.s.join(w.app.host)
+      await w.app.idle()
+    },
+    async answer(i, pick) { w.app.host.act({ question: w.app.host.view(V).questions[i].entry, action: 'answer', pick, words: '' }, V); await w.app.idle() },
+    send: () => w.app.host.send(V),
+    // As each read of the journal does.
+    async until(told) { for (let i = 0; i < 400; i++) { if (w.told() === told) return; await w.app.resume(); await wait(25) } assert.fail(`waited for ${told}: ${w.told()}`) } }
+  await w.open()
+  await w.me.act('project')
+  return w
+}
+test('a finished quiz reaches First mate once, and a restart asks the conversation before it says so', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-restart')
+  w.me.s.typed.keep('first-mate', { text: 'Half written' })
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.until('sent')
+  assert.deepEqual([w.mine(), w.me.s.typed.read('first-mate').text], [1, 'Half written'])
+  // The Engine is away as the app opens: nobody can say, and nothing is offered or sent.
+  await w.open(me => { me.crew.offline = true })
+  for (let n = 0; n < 3; n++) await w.app.resume()
+  await wait(100)
+  assert.deepEqual([w.told(), await w.send()], ['unknown', false])
+  w.me.crew.offline = false
+  await w.until('sent')
+  assert.deepEqual([await w.send(), w.mine()], [false, 1])
+  // A change is a new answer, and goes by itself too.
+  await w.answer(0, 1)
+  await w.until('sent')
+  assert.equal(w.me.crew.messages.filter(m => /^I changed an answer/.test(m.body)).length, 1)
+})
+test('answers finished with the Engine away reach First mate after a restart', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-away')
+  await w.answer(0, 0); await w.answer(1, 0)
+  w.j.mode('down'); w.me.crew.offline = true
+  await w.answer(2, 0)
+  await w.open()
+  await w.app.resume()
+  assert.equal(w.mine(), 0)
+  w.j.mode(''); w.me.crew.offline = false
+  await w.until('sent')
+  await w.app.resume()
+  assert.equal(w.mine(), 1)
+})
+test('quiz answers that didn’t go say so, over a restart, and Send is the same press', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-stuck')
+  await w.me.act('open')
+  w.me.crew.offline = true
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.until('not-sent')
+  const [{ press }] = w.key()
+  assert.deepEqual(w.key().map(k => [k.key, k.press]), [['ve_1:ve_4', press], ['ve_2:ve_5', press], ['ve_3:ve_6', press]])
+  await w.open(me => { me.crew.offline = false })
+  await w.until('not-sent')
+  assert.equal(w.mine(), 0)
+  // The Engine keeps it, and the answer never comes back.
+  w.me.crew.deaf = true
+  assert.equal(await w.send(), true)
+  await w.until('unsure')
+  await w.open(me => { me.crew.deaf = false })
+  await w.until('held')
+  assert.equal(await w.send(), false, 'the Engine has it, so it goes with his next message')
+  await w.me.say('Hello')
+  await w.until('sent')
+  assert.equal(w.mine(), 1)
+})
+test('quiz answers he takes back stay back until he sends them', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-dropped')
+  await w.me.act('open')
+  w.me.crew.offline = true
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.until('not-sent')
+  assert.deepEqual(await w.me.act('drop', { id: w.key()[0].press }), { ok: true })
+  await w.open(me => { me.crew.offline = false })
+  await w.until('no')
+  await w.app.resume()
+  assert.equal(w.mine(), 0)
+  assert.equal(await w.send(), true)
+  await w.until('sent')
+  assert.equal(w.mine(), 1)
+})
+test('with the drafts file lost, damaged or written over, the Engine still says First mate has the answers', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-lost')
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.until('sent')
+  await w.answer(0, 1)
+  await w.until('sent')
+  const all = () => w.me.crew.messages.filter(m => m.from === 'owner').length, was = all(), file = boxFile(w.me)
+  assert.deepEqual(w.me.order().filter(i => i.kind === 'you').map(i => [/Carries/.test(i.text), i.keys]), [[false, undefined], [false, undefined]], 'the keys are not shown')
+  for (const harm of [() => fs.rmSync(file), () => fs.writeFileSync(file, '{'), () => fs.writeFileSync(file, JSON.stringify({ at: 1, 'first-mate': { text: 'Hello' } }))]) {
+    await w.open(me => { me.crew.offline = true })
+    await w.me.s.close(); harm()
+    w.me = undefined
+    await w.open(me => { me.crew.offline = true })
+    for (let n = 0; n < 3; n++) await w.app.resume()
+    assert.equal(w.told(), 'unknown')
+    w.me.crew.offline = false
+    await w.until('sent')
+    await w.app.resume(); await wait(50)
+    assert.deepEqual([await w.send(), all()], [false, was], String(harm))
+  }
+})
+test('an answer changed while its message couldn’t go arrives once, as a first answer', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-replaced')
+  await w.me.act('open')
+  w.me.crew.offline = true
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.until('not-sent')
+  w.me.crew.offline = false
+  await w.answer(0, 1)
+  await w.until('sent')
+  const said = w.me.crew.messages.filter(m => m.from === 'owner').map(m => m.body)
+  assert.equal(said.length, 1)
+  assert.match(said[0], /^My answers[\s\S]*Only people who ask for one/)
+  assert.deepEqual(owed(w.me), [])
+})
+test('a page can’t say which answers its message carries', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-page')
+  await w.me.say('Hello', { keys: ['ve_1:ve_4'] })
+  assert.equal(w.key(), undefined)
 })
