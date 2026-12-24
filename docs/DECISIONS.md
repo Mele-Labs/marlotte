@@ -506,4 +506,12 @@ Measured that day: the button and app tests of one landing take about 24 minutes
 
 **Work on the other gaps starts now.** 24 December. After agreeing with the analysis and its order, the owner said: "The other gaps need closed as well. Let's get to work on those". First mate reads this as: design all of them now, side by side, and build each once it is reviewed. The version being finished keeps its place at the front of the Mac's queue and takes none of them in. Opening Marlotte to the phone, and any change to how data is stored, still each need the owner's own yes.
 
+### Looking back over what was shown (24 Dec 2026)
+
+Nick: "There needs to be a more efficient way in Marlotte to playback. [...] you continue working while I'm away and I need to scroll through walls of text to find anything relevant for me to look at. The options are to ask you if I need to see anything or a better option is a way to scroll through assets that have been presented (links, images, videos, pages). Needs you is a good way for the first mate to mark something I need to look at but not for me just looking back at work that has been done recently".
+
+- Marlotte needs one place to scroll through what the crew has shown: pictures, clips, links and Pages. It is for looking back, and is apart from Needs you, which stays for what waits on Nick.
+- Known before this, and not enough: "While you were away" in the approved notifications design, news in words that isn't built yet, and "Since you looked" on Home, which waits for A-011.
+- First mate's reading: it is designed on top of crew showing their work, so what was shown is gathered from the same record, for any agent. It comes after the version being finished.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
