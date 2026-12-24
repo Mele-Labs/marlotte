@@ -175,6 +175,8 @@ Two stores, or two builds, change places in one step (`renameat` with an exchang
 
 An update has one start to open its window in. The next start puts the earlier build back and the updater then skips the new one, whether the first start failed or was only slow, and when the person quit it halfway. So a good update can be lost to a busy Mac. The app says what its button will do (`desktop/opening.cjs`). Counting a slow start apart from a failed one is not built.
 
+The installed app checks its folder before it shows any window, because nothing may be written in a folder it may still refuse, and Electron writes in its own folder as soon as it has a window. On a very busy Mac nothing shows until that check ends, 3 minutes at most, and quitting doesn't work meanwhile. The small window (`desktop/opening.cjs`) covers what comes after.
+
 The app and the CLI reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
 
 Each part builds and tests on its own. The Engine and CLI crates also hold crew code that these commands leave out: run their tests again with `RUSTFLAGS="--cfg crew_messaging"`, [as below](#speeds).

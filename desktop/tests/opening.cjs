@@ -7,7 +7,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { test } = require('node:test')
 const { spawn, spawnSync } = require('node:child_process')
-const { words, box, page, WAITS } = require('../opening.cjs')
+const { opening, words, box, page, WAITS } = require('../opening.cjs')
 const setup = require('../setup.cjs')
 
 test('it says in one sentence why it can’t open, and keeps paths and logs behind the fold', () => {
@@ -27,16 +27,32 @@ test('it says in one sentence why it can’t open, and keeps paths and logs behi
 })
 
 test('after an update it says what the next start does, for the button and for Quit', () => {
-  for (const [goes, to] of [['back', 'the earlier version'], ['return', 'the later version']]) {
+  for (const [goes, button, then] of [['back', 'Go back to the earlier version', 'goes back to the earlier version'], ['return', 'Use the newer version', 'changes to the newer version']]) {
     const said = words(Object.assign(Error('A folder is gone'), { detail: '/a\nPut it back.' }), '/a/log', goes), plain = box(Error('ENOENT'), 'ENOENT', goes)
-    assert.equal(said.again, 'Go back to ' + to)
-    assert.ok(said.text.includes('If you quit, Marlotte still goes back to ' + to))
+    assert.equal(said.again, button)
+    assert.ok(said.text.includes('If you quit, Marlotte still ' + then))
     assert.doesNotMatch(said.title + said.text, /[Tt]ry again|\/a/)
     assert.match(said.more, /A folder is gone[^]*Put it back[^]*\/a\/log/)
     assert.deepEqual([plain.message, plain.again], [said.title, said.again])
-    assert.match(plain.detail, /still goes back[^]*ENOENT/)
+    assert.match(plain.detail, /If you quit[^]*ENOENT/)
   }
   assert.deepEqual(box(Error('ENOENT'), 'ENOENT'), { message: 'Marlotte couldn’t open', detail: 'ENOENT', again: 'Try again' })
+})
+
+test('Quit in the failure window is seen at once, and what was started ends in order: the crew, then the Engine', async () => {
+  const { EventEmitter } = require('node:events'), Module = require('node:module'), load = Module._load, order = []
+  class BrowserWindow extends EventEmitter {
+    webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, executeJavaScript: async code => { if (code.startsWith('(function finish')) order.push('finishing'); return code.startsWith('(function ask') ? 'quit' : undefined } })
+    loadURL = async () => {}; isVisible = () => true; isDestroyed = () => false; setTitle() {} setWindowButtonVisibility() {} destroy() {}
+  }
+  const app = Object.assign(new EventEmitter(), { name: 'Marlotte', isActive: () => true })
+  Module._load = (name, ...rest) => name === 'electron' ? { app, BrowserWindow, Menu: { setApplicationMenu() {}, buildFromTemplate() {} } } : load(name, ...rest)
+  try {
+    const small = opening({ silent: false, root: '/nowhere', leave: async () => { order.push('Engine') } })
+    small.waits('crew', async () => { await new Promise(setImmediate); order.push('crew') })
+    assert.equal(await small.failed(Error('no')), false)
+  } finally { Module._load = load }
+  assert.deepEqual(order, ['finishing', 'crew', 'Engine'])
 })
 
 test('the crew check asks again only while the Engine says nothing, and a no is never asked into a yes', async () => {
@@ -169,10 +185,10 @@ test('an update that doesn’t open says that it goes back, in its window and in
   const update = base + '.update', no = path.join(at.contents, 'MacOS/desktop-enrollment.no')
   const once = async (goes, how, more) => { fs.writeFileSync(update, goes); fs.rmSync(update + '.started', { force: true }); return (await open(how, more)).lines }
   t.after(() => { for (const file of [update, update + '.started', no]) fs.rmSync(file, { force: true }) })
-  for (const [goes, to] of [['back', 'the earlier version'], ['return', 'the later version']]) {
+  for (const [goes, button] of [['back', 'Go back to the earlier version'], ['return', 'Use the newer version']]) {
     const lines = await once(goes, 'never', { PRESS: 'again' }), why = lines.find(line => line.message)
-    assert.equal(why.again, 'Go back to ' + to)
-    assert.match(why.text, /work is safe[^]*If you quit, Marlotte still goes back/)
+    assert.equal(why.again, button)
+    assert.match(why.text, /work is safe[^]*If you quit, Marlotte still/)
     assert.match(why.more, /doesn’t answer/)
     assert.equal(lines.at(-1).relaunch, '--again', 'the next start is what goes back')
     whole()
