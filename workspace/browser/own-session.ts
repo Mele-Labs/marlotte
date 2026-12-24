@@ -99,7 +99,7 @@ export function ownConversation(port: OwnPort, name: string) {
   }
   // ---- The message box ----
   // Main keeps it as it is written, words and pictures, and only main knows what was sent. This shows it.
-  let kept = '', had = false, keeping = false, unkept = false, pressing = false, pressed: Pressed[] = []
+  let kept = '', had = false, keeping = false, unkept = false, pressing = false, going: Pressed | undefined, pressed: Pressed[] = []
   const draft = (): OwnDraft => ({ text: field.value, ...(about ? { about } : {}), ...(images.length ? { pictures: images.filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
   async function keep() {
     if (keeping || !had) return
@@ -150,22 +150,29 @@ export function ownConversation(port: OwnPort, name: string) {
     for (const x of parts) x.disabled = true
     if (!await act(request)) for (const x of parts) x.disabled = false
   }
-  // One press: the words and pictures that were there, and what it was about.
-  type Pressed = { text: string; images: OwnPicture[]; beside?: OwnAbout }
+  // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
+  type Pressed = { text: string; images: OwnPicture[]; beside?: OwnAbout; there: boolean }
   const says = (p: Pressed) => p.images.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
-  async function send(press: Pressed = { text: field.value, images, beside: tagged() }) {
+  async function send(press: Pressed = { text: field.value, images, beside: tagged(), there: true }) {
     if (!says(press) || !page) return
     // Pressed again before main has answered the last one: it goes next.
-    if (pressing) { pressed.push(press); return }
-    // Sending is reason enough to ask where. The words wait in the box.
-    if (!page.project && !await act({ action: 'project' })) return
+    if (going) { pressed.push(press); return }
+    going = press
+    // Sending is reason enough to ask where. The words wait in the box, and what is there then is what goes.
+    if (!page.project) {
+      const chosen = await act({ action: 'project' })
+      Object.assign(press, { text: field.value, images, there: true })
+      if (!chosen || !says(press)) { going = undefined; pressed = []; return }
+    }
     const { text, images: sent, beside } = press
     pressing = true
     const ok = await act({ action: 'send', text, pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}) })
     pressing = false
+    going = undefined
+    // It is in the conversation now. What was added meanwhile is the next one's, and words he wrote over it stay whole.
+    const off = press.there ? text.length : 0
     if (ok) {
-      // It is in the conversation now. What was typed meanwhile is the next one's.
-      if (field.value.startsWith(text)) field.value = field.value.slice(text.length)
+      field.value = field.value.slice(off)
       images = images.filter(p => !sent.includes(p))
       kept = ''
       pinned = true
@@ -177,12 +184,16 @@ export function ownConversation(port: OwnPort, name: string) {
       offer()
     }
     controls()
-    // What is still in the box of each later press. Words he has changed since wait for him.
-    pressed = !ok ? [] : pressed.filter(p => p.text.startsWith(text)).map(p => ({ ...p, text: p.text.slice(text.length), images: p.images.filter(x => !sent.includes(x)) }))
-      .filter(p => says(p) && field.value.startsWith(p.text))
+    // What is left of each later press. Words he has changed since wait for him.
+    pressed = !ok ? [] : pressed.filter(p => p.there).map(p => ({ ...p, text: p.text.slice(off), images: p.images.filter(x => !sent.includes(x)) })).filter(says)
     const next = pressed.shift()
     if (next) void send(next)
   }
+  // The box changed from here on, so a press whose words reach past that is no longer what is there.
+  function edited(from: number) {
+    for (const p of [going, ...pressed]) if (p && (from < p.text.length || !field.value.startsWith(p.text))) p.there = false
+  }
+  field.addEventListener('beforeinput', () => edited(field.selectionStart))
 
   // ---- The menus under the box ----
   let menu: { el: HTMLElement; what: string } | undefined
@@ -331,6 +342,7 @@ export function ownConversation(port: OwnPort, name: string) {
     if (!ev.repeat) void send()
   })
   el.addEventListener('input', ev => {
+    if (ev.target === field) edited(field.value.length)
     ev.stopPropagation()
     if (ev.target !== field) return
     controls()
@@ -406,7 +418,7 @@ export function ownConversation(port: OwnPort, name: string) {
     // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
     start({ text, about }: { text?: string; about?: OwnAbout } = {}) {
       if (about) say(about, within() ? key(open!) : '')
-      if (text) field.value = [text, field.value].filter(Boolean).join('\n')
+      if (text) { field.value = [text, field.value].filter(Boolean).join('\n'); edited(0) }
       controls()
       field.focus()
       field.setSelectionRange(field.value.length, field.value.length)
