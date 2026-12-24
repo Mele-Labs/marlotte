@@ -14,7 +14,7 @@ const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixt
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
-const { ended } = require('./ending.cjs')
+const pieces = require('./pieces.cjs')
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-really-cool', COOL = 'Build something really cool'
 
@@ -109,10 +109,9 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
 const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/.exec(document.querySelector('[data-own-thread]').innerText)?.[0])
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
 
-;(async () => {
-  const only = process.env.CARDS_ONLY && new RegExp(process.env.CARDS_ONLY)
+;pieces(6, 626, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
-  const names = [], part = async (name, fn) => { names.push(name); if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
+  const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   const tools = { part, start, check, text, title, steps, quiz, NEW, HERE }
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) await part(`${width} ${theme}`, async () => {
@@ -752,5 +751,5 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       } finally { await s.close() }
     })
   } finally { await browser.close() }
-  ended(results.length, results.filter(x => !x).length, process.env.CARDS_ONLY, names)
-})()
+  return results
+})
