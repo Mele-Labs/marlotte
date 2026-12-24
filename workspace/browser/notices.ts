@@ -1,5 +1,5 @@
 import { attention, names, type AttentionPort, type AttentionSettings, type Need } from '../application/attention'
-import { macButton, noticesSettings } from '../components/attention'
+import { macButton } from '../components/attention'
 import { ago, diamond, needNote, needOpens, when } from '../components/journal'
 import { escape as e, icon } from '../components/module-menu'
 
@@ -128,13 +128,13 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     if (next) void port.set(next).catch(() => false).then(ok => { if (!ok) redrawSettings('Couldn’t save that. Try again.') })
   }
   const redrawSettings = (problem = '') => {
-    const section = root.querySelector<HTMLElement>('dialog.prefs[open] [data-group=notices]')
-    if (!section) return
-    const at = section.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.told ?? 'stuck' : undefined
-    const status = root.querySelector('dialog.prefs [role=status]')
-    if (status) status.textContent = problem
-    section.outerHTML = noticesSettings(root.querySelector<HTMLInputElement>('dialog.prefs [data-filter]')?.value.trim().toLocaleLowerCase())
-    if (at) (root.querySelector<HTMLElement>(`dialog.prefs [data-told="${at}"]:enabled`) ?? root.querySelector<HTMLElement>('dialog.prefs [data-group=notices] :is(select, button):enabled'))?.focus()
+    const box = root.querySelector<HTMLElement>('dialog.prefs[open]'), on = document.activeElement
+    if (!box) return
+    const held = !!on?.closest('[data-row^="notices."]')
+    attention.redraw()
+    if (problem) box.querySelector('[role=status]')!.textContent = problem
+    // What was pressed can go with its row, as a Voyage's Remove does.
+    if (held && !on!.isConnected) box.querySelector<HTMLElement>('[data-row^="notices."] :is(button, select):enabled')?.focus({ preventScroll: true })
   }
   root.addEventListener('click', ev => {
     const b = (ev.target as Element).closest<HTMLElement>('button:enabled')

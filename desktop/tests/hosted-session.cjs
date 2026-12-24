@@ -1,4 +1,5 @@
 'use strict'
+const engineRoles = require('./fakes/roles.cjs')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -297,7 +298,7 @@ test('a failed activation and late init leave the saved conversation intact on r
   assert.equal(JSON.parse(fs.readFileSync(join(dir, 'first-mate.hosted-session.json'))).session, 'saved')
   const reopened = open({ ship: 'test', repo: dir, cli: dir, cliHash: '0'.repeat(64), home: dir, hostDir: dir,
     claude: dir, worktrees: dir, requiresHosted: true }, {
-    exec: async () => ({ ok: true, result: { roles: [{ ship: 'test', name: 'first-mate' }] } }),
+    exec: async () => ({ ok: true, result: engineRoles.roles([{ ship: 'test', name: 'first-mate' }]) }),
   })
   try {
     await tick()
@@ -473,7 +474,7 @@ test('a new host supplies the saved role privately and refuses a substituted bin
   let seen, started = false
   const reopen = () => open({ ship: 'test', repo: dir, cli: dir, cliHash: '0'.repeat(64), home: dir, hostDir: dir,
     claude: dir, worktrees: dir, requiresHosted: true }, {
-    exec: async () => ({ ok: true, result: { roles: [{ ship: 'test', name: 'first-mate' }] } }),
+    exec: async () => ({ ok: true, result: engineRoles.roles([{ ship: 'test', name: 'first-mate' }]) }),
     supervisor: () => { started = true; throw Error() },
     hosting: { prepare: async input => {
       seen = input.saved
@@ -523,7 +524,7 @@ test('hosted New preserves legacy state and legacy Resume ignores hosted checkpo
   const check = async expected => {
     const old = open({ ship: 'test', repo: dir, cli: dir, cliHash: '0'.repeat(64), home: dir, hostDir: dir,
       claude: dir, worktrees: dir }, {
-      exec: async () => ({ ok: true, result: { roles: [{ ship: 'test', name: 'first-mate' }] } }),
+      exec: async () => ({ ok: true, result: engineRoles.roles([{ ship: 'test', name: 'first-mate' }]) }),
     })
     try {
       await tick()

@@ -89,10 +89,10 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.evaluate(`document.querySelector('[data-crew-rail=first-mate], [data-link=conversations]').click()`)
   await me.run('folder', path.join(base, 'work'))
   await me.run('answer', 1)
-  await me.until(`document.querySelector('[data-own-open=first-mate], [data-own-notice] [data-own-act=project]')`)
-  if (await me.evaluate(`!document.querySelector('[data-own-notice] [data-own-act=project]')`)) await me.click('[data-own-open=first-mate]')
-  await me.click('[data-own-notice] [data-own-act=project]')
-  await me.until(`document.querySelector('[data-own=first-mate]')?.dataset.state === 'idle'`, 'First mate to be ready')
+  await me.until(`document.querySelector('[data-own-open=first-mate], [data-own-folder] [data-own-act=project]')`)
+  if (await me.evaluate(`!document.querySelector('[data-own-folder] [data-own-act=project]')`)) await me.click('[data-own-open=first-mate]')
+  await me.click('[data-own-folder] [data-own-act=project]')
+  await me.until(`document.querySelector('[data-own-pick=project]')?.innerText.trim() === 'work'`, 'the folder')
   await me.evaluate(`document.querySelector('${box}').focus()`)
   await me.run('type', 'change notes'); await me.run('key', ['Return'])
   await me.until(`document.querySelector('[data-own-item=ask] [data-own-act=allow]')`, 'the request')
@@ -149,11 +149,20 @@ test('notices', { timeout: 240_000 }, async t => {
 
   // Settings has its own section, and a change there holds.
   await me.click(mark); await me.click(panel + ' [data-preferences]')
-  await me.until(`document.querySelector('dialog.prefs[open] [data-group=notices]')`, 'its settings')
-  await me.shot('6-settings')
-  await me.evaluate(`{ const s = document.querySelector('[data-told=badge]'); s.value = 'off'; s.dispatchEvent(new Event('change', { bubbles: true })) }`)
+  await me.until(`document.querySelector('dialog.prefs[open] [data-section=notices][aria-current=true]') && document.querySelector('[data-row="notices.badge"]')`, 'its settings')
+  await me.shot('6-settings'); await wait(300); await me.shot('6-settings')
+  // Nothing has asked the Mac, so what needs it can't be turned on.
+  assert.equal(await me.evaluate(`document.querySelector('[data-told=stuck]').disabled && !!document.querySelector('[data-allow-notifications]')`), true)
+  await me.click('[data-told=badge]')
   await me.until(`window.offlineVoyage.attention.read().then(a => a.settings.badge === false)`, 'the change')
-  await me.until(`document.querySelector('[data-told=badge]').value === 'off'`)
+  await me.until(`document.querySelector('[data-told=badge]').getAttribute('aria-checked') === 'false'`)
+  // It is found by a search, and is among what the owner has changed.
+  await me.evaluate(`{ const f = document.querySelector('dialog.prefs [data-filter]'); f.value = 'dock'; f.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  await me.until(`[...document.querySelectorAll('dialog.prefs [data-row]')].some(r => r.dataset.row === 'notices.badge')`, 'the row, by a search')
+  await me.evaluate(`{ const f = document.querySelector('dialog.prefs [data-filter]'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  await me.click('dialog.prefs [data-section=changed]')
+  await me.until(`[...document.querySelectorAll('dialog.prefs [data-row]')].map(r => r.dataset.row).includes('notices.badge')`, 'the change, listed')
+  await me.shot('6-changed'); await wait(300); await me.shot('6-changed')
   // A script in the page is not a press, so it can't ask the Mac.
   assert.equal(await me.evaluate(`window.offlineVoyage.attention.allow()`), false)
   await me.click('dialog.prefs [data-cfg=close]')
@@ -177,22 +186,21 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.run('close'); await wait(300)
   assert.equal(await me.evaluate(`window.offlineVoyage.attention.read().then(a => !!a.stayed)`), false)
 
-  // At a phone's width every button in the header stays on it, with those of the other builds there too.
+  // At a phone's width every button in the header stays on it, with the one for replies to notes there too.
   await me.run('size', [390, 800])
-  await me.evaluate(`{ const h = document.querySelector('header'), b = h.querySelector('[data-do=settings]')
-    for (const id of ['notes', 'deck', 'talk']) { const x = b.cloneNode(true); x.removeAttribute('data-do'); x.dataset.extra = id; h.querySelector('[data-notices]').before(x) } }`)
-  const fits = async where => {
+  await me.evaluate(`{ const b = document.querySelector('header [data-note-replies]'); b.hidden = false; b.textContent = '2 replies' }`)
+  const fits = async (where, more = []) => {
     await wait(200); await me.shot('7-header-' + where); await wait(300); await me.shot('7-header-' + where)
     const all = await me.evaluate(`[...document.querySelectorAll('header > button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
       return { name: b.className || Object.keys(b.dataset)[0], on: !!at && b.contains(at) && r.left >= 0 && r.right <= innerWidth, left: Math.round(r.left), right: Math.round(r.right) } })`)
-    assert.ok(all.length >= 7, JSON.stringify(all)); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
+    assert.deepEqual(all.map(b => b.name), ['railToggle', 'ship', 'noteReplies', 'noteStart', ...more, 'notices', 'do'], where); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
   }
   await fits('conversation')
   await me.evaluate(`document.querySelector('[data-notices]').click()`); await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
   await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz, narrow')
-  await fits('voyage')
+  await fits('voyage', ['besideToggle'])
   await me.evaluate(`document.querySelector('[data-crew-rail=first-mate]').click()`)
-  await me.evaluate(`document.querySelectorAll('[data-extra]').forEach(x => x.remove())`)
+  await me.evaluate(`document.querySelector('header [data-note-replies]').hidden = true`)
 
   // A narrow window.
   await me.run('size', [700, 800]); await me.keys(); await wait(200); await me.shot('7-narrow'); await me.keys(); await me.run('size', [1280, 900])
@@ -223,6 +231,9 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.evaluate(`document.querySelector('[data-crew-rail=first-mate]').click()`)
   await me.until(`document.querySelector('${box}')?.getClientRects().length`, 'the conversation')
   await me.evaluate(`{ const b = document.querySelector('${box}'); b.focus(); b.select() }`)
+  // The answer it never read goes along with the next thing said.
+  await me.run('type', 'Hello'); await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-own=first-mate]')?.dataset.state === 'idle' && document.querySelector('[data-own=first-mate]').innerText.includes('[The owner now says:] Hello')`, 'the answer to go along')
   await me.run('type', 'reach the limit until ' + (Math.ceil(Date.now() / 1000) + 20)); await me.run('key', ['Return'])
   await me.until(`document.querySelector('[data-crew-rail=first-mate]').innerText.includes('Reached Claude’s limit')`, 'the limit')
   await me.until(number(1), 'only the question to count')
@@ -237,6 +248,22 @@ test('notices', { timeout: 240_000 }, async t => {
   assert.match(await me.text('[data-home-mate]'), /Can go on/)
   await me.shot('9-limit-over')
   await me.keys()
+  // A result in a Voyage that isn't open counts as well, and opening one Voyage or the other changes no number.
+  record('agent:first-mate', 'harbor-map', 'plan', { revision: 1, steps: [{ id: 's1', title: 'Sound the harbor', status: 'done' }] })
+  const work = JSON.parse(record('agent:first-mate', 'harbor-map', 'assignment', { step: 's1', holder: { role: 'engineer' } })).result
+  record('agent:engineer', 'harbor-map', 'handback', { assignment: work.id, outcome: 'Every depth is on it.' })
+  await me.until(number(3), 'the result to count')
+  await me.until(`document.querySelector('[data-home-needs]').innerText.includes('Review step 1, Sound the harbor')`, 'the result, on Home')
+  await me.shot('9-result'); await wait(300); await me.shot('9-result')
+  for (const name of ['Harbor map', 'Tide tables', 'Harbor map']) {
+    const row = `[...document.querySelectorAll('nav [role=treeitem]')].findLast(b => b.innerText.includes('${name}'))`
+    await me.evaluate(`{ document.querySelector('[data-walk]')?.removeAttribute('data-walk'); ${row}.dataset.walk = '' }`)
+    await me.click('[data-walk]')
+    await me.until(`document.querySelector('header').innerText.includes('${name}')`, name)
+    // Each Voyage has its one, in the same words, open or not.
+    for (let i = 0; i < 10; i++) { assert.equal(await me.text(mark), '3', name); assert.match(await me.evaluate(row + '.innerText'), /1 needs you/); await wait(100) }
+  }
+  await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
   // The light theme.
   await me.click('header [data-do=settings]'); await me.click('dialog.prefs [data-section=appearance]'); await me.click('dialog.prefs [data-mode=fieldnotes]')
   await me.click('dialog.prefs [data-cfg=close]'); await me.keys(); await wait(200); await me.shot('9-light'); await me.keys()

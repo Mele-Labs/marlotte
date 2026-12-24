@@ -1,23 +1,23 @@
 import { attention } from '../application/attention'
-import { escape as e, icon } from '../design/ui'
+import { escape as e } from '../design/ui'
 
-// The section in Settings. browser/notices.ts makes each change, so Settings only gives it a place.
-export const noticesTab = (current: boolean) => attention.now() ? `<button data-section="notices"${current ? ' aria-current="true"' : ''}>${icon('diamond')}<span>Notifications</span></button>` : ''
-export function noticesSettings(needle = ''): string {
+// The rows in Settings, in its own look. browser/notices.ts makes each change, so Settings only gives them a place.
+// `altered` is one that isn't as it first was.
+export type NoticeRow = { id: string; name: string; also: string; altered?: boolean; html: string }
+export function noticeRows(): NoticeRow[] {
   const now = attention.now()
-  if (!now) return ''
-  const s = now.settings, off = now.voyages.filter(v => s.quiet.includes(v.slug)), loud = now.voyages.filter(v => !s.quiet.includes(v.slug))
-  const row = (words: string, control: string, more = '') => !needle || `notifications ${words} ${more}`.toLowerCase().includes(needle)
-    ? `<div class="pref"><div class="pref-line"><strong>${e(words)}</strong>${control}</div></div>` : ''
-  const onOff = (id: string, words: string, on: boolean, still = false) => row(words, `<select data-told="${id}" aria-label="${e(words)}"${still ? ' disabled' : ''}><option value="on"${on ? ' selected' : ''}>On</option><option value="off"${on ? '' : ' selected'}>Off</option></select>`)
-  const none = now.mac !== 'on'
-  const rows = (none ? row(now.mac === 'blocked' ? 'Your Mac didn’t show Marlotte’s notification' : 'Marlotte hasn’t asked to send Mac notifications', macButton(now.mac)) : '')
-    + onOff('stuck', 'Mac notification when work is stuck', s.stuck, none) + onOff('review', 'Mac notification when work is ready to review', s.review, none) + onOff('badge', 'Count in the Dock', s.badge)
-    + (loud.length || off.length ? row('Voyages that send none', loud.length ? `<select data-told="quiet" aria-label="Add a Voyage that sends none"${none || !(s.stuck || s.review) ? ' disabled' : ''}><option value="">Add a Voyage</option>${loud.map(v => `<option value="${e(v.slug)}">${e(v.name)}</option>`).join('')}</select>` : '') : '')
-    + off.map(v => row(v.name, `<button type="button" data-told="loud" data-value="${e(v.slug)}" aria-label="Remove ${e(v.name)}">Remove</button>`, 'voyages that send none')).join('')
-  return rows && `<section data-group="notices"><h2>Notifications</h2>${rows}</section>`
+  if (!now) return []
+  const s = now.settings, off = now.voyages.filter(v => s.quiet.includes(v.slug)), loud = now.voyages.filter(v => !s.quiet.includes(v.slug)), none = now.mac !== 'on'
+  const row = (id: string, name: string, also: string, control: string, altered = false): NoticeRow => ({ id, name, also, altered,
+    html: `<div data-k="${e(id)}" data-row="notices.${e(id)}"><div data-k="line" data-line><div data-words><strong>${e(name)}</strong></div><div data-set>${control}</div></div></div>` })
+  const flip = (id: string, name: string, on: boolean, first: boolean, still = false) => row(id, name, 'notification mac alert banner', `<button type="button" role="switch" data-k="c" data-told="${id}" data-value="${on ? 'off' : 'on'}" aria-checked="${on}" aria-label="${e(name)}"${still ? ' disabled' : ''}><i></i></button>`, on !== first)
+  return [
+    ...(none ? [row('mac', now.mac === 'blocked' ? 'Your Mac didn’t show Marlotte’s notification' : 'Marlotte hasn’t asked to send Mac notifications', 'allow permission alert', macButton(now.mac))] : []),
+    flip('stuck', 'Mac notification when work is stuck', s.stuck, true, none),
+    flip('review', 'Mac notification when work is ready to review', s.review, false, none),
+    flip('badge', 'Count in the Dock', s.badge, true),
+    ...(loud.length ? [row('quiet', 'Voyages that send none', 'mute silence quiet', `<select data-k="c" data-told="quiet" aria-label="Add a Voyage that sends none"${none || !(s.stuck || s.review) ? ' disabled' : ''}><option value="">Add a Voyage</option>${loud.map(v => `<option value="${e(v.slug)}">${e(v.name)}</option>`).join('')}</select>`)] : []),
+    ...off.map(v => row('quiet.' + v.slug, v.name, 'voyages that send none mute quiet', `<button type="button" data-k="c" data-told="loud" data-value="${e(v.slug)}" aria-label="Let ${e(v.name)} send notifications again">Remove</button>`, true)),
+  ]
 }
-// Its keys, beside the others.
-export const noticesKeys = (needle = '') => attention.now() && (!needle || 'shortcuts notifications'.includes(needle))
-  ? '<div class="pref"><div class="pref-line"><strong>Notifications</strong><kbd>⌘⇧N</kbd></div></div>' : ''
-export const macButton = (mac: 'on' | 'unasked' | 'blocked') => `<button type="button" data-allow-notifications>${mac === 'blocked' ? 'Open System Settings' : 'Allow notifications'}</button>`
+export const macButton = (mac: 'on' | 'unasked' | 'blocked') => `<button type="button" data-k="c" data-allow-notifications>${mac === 'blocked' ? 'Open System Settings' : 'Allow notifications'}</button>`

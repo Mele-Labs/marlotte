@@ -213,7 +213,8 @@ async function start(root) {
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
-  crewHost?.join?.(voyage?.quiz)
+  crewHost?.join?.(voyage?.quiz, voyage?.rulings)
+  if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
   // The one list of what needs the owner (attention.cjs), where this app can take their answers and every
   // conversation is a session of its own. Another build would miss what its crew asks.
   if (voyage?.sitting && crewHost?.hasOwn) {
@@ -233,7 +234,7 @@ async function start(root) {
     attention.look()
   }
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
-  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage) : undefined
+  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage, crewHost?.work) : undefined
   if (dialogue) {
     try {
       crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
@@ -383,8 +384,11 @@ async function start(root) {
     if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
     const unkept = await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))
     if (!unkept.some(Boolean)) return
+    // Only how a Voyage is arranged, when no words are at stake.
+    const words = unkept.some(u => u && u !== 'arrangement')
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
-      message: 'Quit without your latest words?', detail: 'Marlotte can’t save them. Copy them out first, or they are lost.' })
+      message: words ? 'Quit without your latest words?' : 'Quit without saving how you arranged this Voyage?',
+      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'It opens as it was saved last.' })
     if (response !== 1) return
     attention?.close()
     await Promise.allSettled([crewHost?.close(), voyage?.close()])
@@ -409,7 +413,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(attention ? ['--attention'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasLayouts ? ['--layouts'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(attention ? ['--attention'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
@@ -502,7 +506,7 @@ async function start(root) {
           submenu: model.commands.map((id) =>
             action(
               name(model.catalog[id].label),
-              'Cmd+' + (value(id) === '+' ? 'Plus' : value(id)),
+              (value(id).startsWith('⇧') ? 'Shift+Cmd+' : 'Cmd+') + value(id).replace('⇧', '').replace('+', 'Plus'),
               id,
             ),
           ),

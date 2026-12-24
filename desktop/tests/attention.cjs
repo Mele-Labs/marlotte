@@ -15,7 +15,7 @@ execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '
   'workspace/components/journal.ts', 'workspace/components/attention.ts', 'workspace/components/missions.ts', 'workspace/components/crew-conversation.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
 const page = require(join(out, 'components/journal.js')), { attention } = require(join(out, 'application/attention.js'))
 const { crewRailRow, crewHomeMate } = require(join(out, 'components/crew-conversation.js'))
-const { noticesSettings, noticesTab, noticesKeys = () => '' } = require(join(out, 'components/attention.js'))
+const { noticeRows } = require(join(out, 'components/attention.js'))
 
 const at = '2026-12-16T21:30:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }
 const ask = (entry, more = {}) => ({ ...by, entry, seq: 1, question: `Question ${entry}?\nWhat it means`, options: ['Yes', 'No'], waiting: 'owner', ...more })
@@ -41,6 +41,8 @@ function mac(needs = [], { settings = {}, where = 'away', known = true, on = tru
   return m
 }
 
+const rowsHTML = () => noticeRows().map(r => r.html).join('')
+
 test('the list has what the Voyage’s own page counts, by the same rules', () => {
   const step = (id, assignment, more = {}) => ({ id, title: 'Step ' + id, status: 'running', ...by, assignment, ...more })
   const cases = {
@@ -50,8 +52,9 @@ test('the list has what the Voyage’s own page counts, by the same rules', () =
       sitting: { 2: { kind: 'decision', state: 'stale', reason: 'plan_replaced', said: 'Yes' }, 3: { kind: 'decision', state: 'stale', reason: 'plan_replaced', said: 'Yes', at: '2026-12-17T00:00:00Z' } } }),
     results: view({ steps: [step('a', work('w1')), step('b', work('w2', { step: 'b', accepted: { acceptedBy: 'owner', judgment: 'Good' } })), step('c', work('w3', { step: 'c' }), { again: true }), step('d')],
       earlier: [{ step: 'd', title: 'Step d', assignment: work('w4', { step: 'd' }) }] }),
-    'pressed results': view({ steps: ['a', 'b', 'c', 'd', 'e'].map(id => step(id, work('w' + id, { step: id }))), sitting: {
+    'pressed results': view({ steps: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(id => step(id, work('w' + id, { step: id, ...(id === 'h' ? { replaced: true } : {}) }))), sitting: {
       wa: { kind: 'acceptance', state: 'stale', said: 'Good' }, wb: { kind: 'acceptance', state: 'stale', handback: 'old', said: 'Good' }, wc: { kind: 'return', state: 'recorded', handback: 'old', said: 'No' },
+      wf: { kind: 'acceptance', state: 'stale', reworded: true, handback: 'wf-h', said: 'Good' }, wg: { kind: 'acceptance', state: 'recorded', handback: 'old', said: 'Good' },
       wd: { kind: 'acceptance', state: 'recording', handback: 'wd-h', said: 'Good' }, we: { kind: 'acceptance', state: 'stale', handback: 'we-h', said: 'Good' } } }),
   }
   for (const [name, v] of Object.entries(cases)) {
@@ -397,25 +400,54 @@ test('when the Engine can say who has stopped, every place names them with nothi
 test('words from the crew are never markup, and a window with no list reads the journal as before', () => {
   const bad = '<img src=x onerror=1>', v = view()
   shown(v, { needs: [need('x"y', { title: bad, name: bad, stuck: [bad] })], voyages: [{ slug: 'a"b', name: bad }] })
-  for (const html of [page.homeHTML(v), noticesSettings()]) { assert.doesNotMatch(html, /<img/); assert.doesNotMatch(html, /="x"y|="a"b/) }
+  for (const html of [page.homeHTML(v), rowsHTML()]) { assert.doesNotMatch(html, /<img/); assert.doesNotMatch(html, /="x"y|="a"b/) }
   attention.take(undefined)
   assert.match(page.homeHTML(view({ decisions: [ask('1')] })), /data-open-sitting="1"/)
-  assert.equal(noticesSettings() + noticesTab(true), '')
+  assert.deepEqual(noticeRows(), [])
 })
 
-test('Settings lists the keys, and the sidebar marks whoever has stopped', () => {
+test('the sidebar marks whoever has stopped', () => {
   shown(view())
-  assert.match(noticesKeys(), /Notifications[\s\S]*⌘⇧N/)
-  assert.equal(noticesKeys('zebra'), '')
   const role = { name: 'first-mate', title: 'First mate', status: 'didnt-start', thread: [], halted: 'Couldn’t sign in' }
   assert.match(crewRailRow(role), /data-crew-glyph="attention"[\s\S]*Couldn’t sign in/)
   assert.doesNotMatch(crewRailRow(role), /Didn't start/)
 })
 
-test('Settings searches its rows, and can’t send what the Mac won’t show', () => {
+test('Settings can’t send what the Mac won’t show, and knows which rows were changed', () => {
   shown(view(), { mac: 'unasked' })
-  assert.match(noticesSettings(), /data-allow-notifications>Allow notifications</)
-  assert.match(noticesSettings(), /data-told="stuck"[^>]* disabled/)
-  assert.doesNotMatch(noticesSettings('dock'), /when work is stuck/)
-  assert.equal(noticesSettings('zebra'), '')
+  assert.match(rowsHTML(), /data-allow-notifications>Allow notifications</)
+  assert.match(rowsHTML(), /role="switch"[^>]*data-told="stuck"[^>]*aria-checked="true"[^>]* disabled/)
+  assert.deepEqual(noticeRows().filter(r => r.altered), [])
+  const settings = { stuck: true, review: true, badge: false, quiet: ['a'] }
+  shown(view(), { mac: 'on', settings, voyages: [{ slug: 'a', name: 'Tide tables' }] })
+  assert.deepEqual(noticeRows().filter(r => r.altered).map(r => r.id), ['review', 'badge', 'quiet.a'])
+  assert.doesNotMatch(rowsHTML(), /disabled/)
+})
+
+test('an answer First mate hasn’t been given is in the list, on Home and in its Voyage, and counted once in each', () => {
+  const t = { key: 'q1:a1', kind: 'decision', target: 'q1', name: 'Which port?', how: 'not-sent' }
+  const v = view({ told: [t], unsent: [{ ...t, voyage: 'maps' }] })
+  const { needs } = from(v)
+  shown(v)
+  assert.deepEqual(needs.map(n => [n.title, n.kind, n.voyage, n.stuck.length]), [['You answered “Which port?”', 'unsent', 'maps', 0]])
+  assert.match(page.homeHTML(v), /<span data-count>1<\/span>[\s\S]*You answered “Which port\?”[\s\S]*Not sent to First mate/)
+  const html = page.journalHTML(v)
+  assert.equal(html.match(/data-untold/g).length, 1)
+  assert.match(html, /<span data-count>1<\/span>[\s\S]*data-untold[\s\S]*id="tell-q1:a1"/)
+  assert.doesNotMatch(html, /Nothing needs you/)
+  assert.equal(page.needsYouFocus(v), 'tell-q1:a1')
+  // With a question too, both are one list with one filled button.
+  const both = view({ decisions: [ask('1')], told: [t], unsent: [{ ...t, voyage: 'maps' }] })
+  shown(both)
+  const lead = page.journalHTML(both).match(/<section data-waiting[\s\S]*?<\/ul>[\s\S]*?data-untold[\s\S]*?<\/section>/)[0]
+  assert.match(lead, /<span data-count>2<\/span>/)
+  assert.equal(lead.match(/class="primary"/g).length, 1)
+})
+
+test('a lost record is one thing to know, and only Home puts it away', () => {
+  const v = view({ gone: { at, count: 5, of: [{ name: 'Fold?', voyage: 'Tide tables' }] } })
+  const { needs } = from(v)
+  shown(v)
+  assert.deepEqual(needs.map(n => [n.title, n.more, n.key, n.voyage]), [['5 earlier answers may not have reached First mate', '“Fold?” in Tide tables · 4 more', 'screen:home', undefined]])
+  assert.match(page.homeHTML(v), /<span data-count>1<\/span>[\s\S]*no record of what First mate was sent before[\s\S]*id="seen-gone" data-quiz-press="records-seen"/)
 })

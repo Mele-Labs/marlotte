@@ -6,7 +6,7 @@ export type Need = {
   // Where it is answered: `decision:voyage:entry`, `handback:voyage:entry`, `quiz:voyage`, `voyage:voyage`, `role:name`.
   key: string
   title: string
-  kind: 'question' | 'permission' | 'review' | 'stopped' | 'limit'
+  kind: 'question' | 'permission' | 'review' | 'stopped' | 'limit' | 'unsent'
   voyage?: string
   name?: string
   at?: number
@@ -15,8 +15,10 @@ export type Need = {
   // How many it stands for, when their questions haven't been read.
   count?: number
   inConversation?: boolean
-  // What a quiz asks besides, and when a limit ends.
+  // What a quiz asks besides, why a result waits or what an answer is waiting for, and when a limit ends.
   more?: string
+  // Every record of what First mate was sent before then is missing.
+  before?: string
   until?: number
 }
 export type AttentionSettings = { stuck: boolean; review: boolean; badge: boolean; quiet: string[] }
@@ -69,5 +71,7 @@ export const attention = {
   // Who can't go on until this is answered.
   held: (entry: string) => names(now?.needs.find(n => n.key.endsWith(':' + entry))?.stuck ?? []),
   openSettings() {},
+  // Settings draws its own section again.
+  redraw() {},
 }
 export const names = (all: string[]) => all.length < 2 ? all.join('') : all.slice(0, -1).join(', ') + ' and ' + all.at(-1)

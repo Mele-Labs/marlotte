@@ -138,7 +138,8 @@ function presenter({ show = electronShow, now = () => Date.now() } = {}) {
   let current = null, stopped = false
 
   // `prompt` is the adapter's: `facts` as `describe` reads them and `finish(answer)`, called at most
-  // once with 'cancel', 'decline' or 'bind'. Resolves to `{answer, outcome}` or `{answer, error}`.
+  // once with 'cancel', 'decline' or 'bind'. `words` are the owner's own session's (own-role.cjs): a message
+  // and two buttons, Cancel and the one that approves, in place of the full facts. Resolves to `{answer, outcome}` or `{answer, error}`.
   async function ask(parent, prompt) {
     if (!prompt || typeof prompt.finish !== 'function') throw new TypeError('prompt needs finish')
     if (used.has(prompt)) return { error: 'consumed' }
@@ -157,6 +158,7 @@ function presenter({ show = electronShow, now = () => Date.now() } = {}) {
     const view = describe(prompt.facts, now())
     if (view.error) return refuse(view.error)
 
+    const words = view.canBind ? prompt.words : undefined
     const abort = new AbortController()
     let reason = null
     let showing = true
@@ -173,7 +175,7 @@ function presenter({ show = electronShow, now = () => Date.now() } = {}) {
     const self = { end }
     current = self
     let response
-    try { ({ response } = await show(parent, { ...view.options, signal: abort.signal })) }
+    try { ({ response } = await show(parent, { ...view.options, ...words, signal: abort.signal })) }
     catch { end('failed') }
     finally {
       showing = false
@@ -185,7 +187,7 @@ function presenter({ show = electronShow, now = () => Date.now() } = {}) {
     if (!reason && (parent.isDestroyed() || stopped)) reason = stopped ? 'stopped' : 'window'
     if (!reason && now() >= view.deadline) reason = 'expired'
     if (reason) return refuse(reason)
-    const answer = response === APPROVE && view.canBind ? 'bind' : response === DECLINE && view.options.buttons.length > DECLINE ? 'decline' : 'cancel'
+    const answer = words ? response === 1 ? 'bind' : 'cancel' : response === APPROVE && view.canBind ? 'bind' : response === DECLINE && view.options.buttons.length > DECLINE ? 'decline' : 'cancel'
     return finish(answer)
   }
 

@@ -27,13 +27,21 @@ const toggle = (label: Word, section: Section, initial = true): Definition => ({
     [false, 'off'],
   ],
 })
+// The keys an older copy of the app knows. ⌘ goes with every one, and is not written.
+const firstChords = ['K', 'J', 'U', 'Y', 'I', 'L', '+', '-', '0', '1', '2', '3', '4']
+// Taken by the Mac, the menus, a fixed shortcut or writing in a Page.
+const taken = ['A', 'B', 'C', 'E', 'H', 'I', 'J', 'M', 'N', 'Q', 'V', 'W', 'X', 'Z', '⇧D', '⇧N', '⇧Q', '⇧R', '⇧S', '⇧W', '⇧X', '⇧Z']
+const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']
+// Those he can press now. One of the first that has since been taken still opens where it was chosen.
+export const free: readonly string[] = [...letters, ...letters.map((x) => '⇧' + x), ...'0123456789+-'].filter((x) => !taken.includes(x))
+const chords = [...new Set([...firstChords, ...free])]
 const shortcut = (label: Word, initial: string): Definition => ({
   label,
   section: 'keys',
   kind: 'binding',
   allowed: local,
   initial,
-  chords: ['K', 'J', 'U', 'Y', 'I', 'L', '+', '-', '0', '1', '2', '3', '4'],
+  chords,
 })
 export const scale = {
   label: 'scale',
@@ -124,6 +132,18 @@ const fixed = {
   answer: toggle('answer', 'motion'),
   identity: toggle('identity', 'motion'),
   evidence: toggle('evidence', 'behavior', false),
+  // The key that sends a message. The other one starts a new line.
+  send: {
+    section: 'behavior',
+    label: 'sendWith',
+    kind: 'choice',
+    allowed: personal,
+    initial: 'return',
+    options: [
+      ['return', 'returnKey'],
+      ['command', 'commandReturn'],
+    ],
+  },
   search: shortcut('open', 'K'),
   larger: shortcut('larger', '+'),
   smaller: shortcut('smaller', '-'),
@@ -152,6 +172,31 @@ function languageDefinitions(): Record<LabelId, Definition> {
 }
 export const catalog: Record<Id, Definition> = { ...fixed, ...languageDefinitions() }
 export const ids = Object.keys(catalog) as Id[]
+// An older copy of the app refuses all its preferences when they hold one it doesn't know. So what came
+// after the first ones is kept in a file of its own (desktop/profile.cjs), which that copy leaves alone.
+// Add every new preference and every new word here. desktop/tests/choices.cjs holds what the first ones were.
+const later: readonly Id[] = ['send', 'word.sendWith', 'word.returnKey', 'word.commandReturn', 'word.changed', 'word.notices', 'word.notes', 'word.notesAge', 'word.notesRoom']
+export const first = ({ id, value }: Edit) => !later.includes(id) && (value === undefined || catalog[id].kind !== 'binding' || firstChords.includes(value as string))
+// What he chose since, by name. null is one taken back. One this copy doesn't know is kept and not used.
+export type Choices = { revision: number; set: Record<string, Scalar | null> }
+export const choices = (v: unknown): v is Choices =>
+  plain(v) && Object.keys(v).length === 2 && Number.isSafeInteger(v.revision) && (v.revision as number) >= 0 && plain(v.set) && JSON.stringify(v).length <= 60_000 &&
+  Object.values(v.set).every((x) => x === null || ['string', 'number', 'boolean'].includes(typeof x))
+export function together(kept: Profile, { revision, set }: Choices): Profile {
+  const over = (use: (id: Id) => boolean) => {
+    const next: Profile = { schema: 1, revision: kept.revision + revision, application: { ...kept.application }, device: { ...kept.device } }
+    for (const [key, value] of Object.entries(set)) {
+      const id = key as Id
+      if (!Object.hasOwn(catalog, id) || !use(id)) continue
+      const layer = next[catalog[id].allowed.at(-1)!]
+      if (value === null) delete layer[id]
+      else if (valid(catalog[id], value)) layer[id] = value
+    }
+    return parse(next)
+  }
+  // An older copy can give one of these keys to something else. Then its keys stand.
+  try { return over(() => true) } catch { return over((id) => catalog[id].kind !== 'binding') }
+}
 export const operations = {
   inspect,
   change,

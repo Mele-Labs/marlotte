@@ -37,7 +37,7 @@ export function shownMission(v: JournalView | null): string | undefined {
 // A Mission's own row in the rail. Its chevron folds it; the rest of the row opens its page.
 // Folded, it still says that a Voyage inside waits on the owner.
 export function missionRail(id: string, waits: boolean | 'previous', count = 0, what = count === 1 ? 'decision' : 'decisions'): string {
-  return `${icon('folder')}<span>${e(id)}</span><span data-rail-end>${count ? `<small data-decision-count>${diamond}${count}<span class="visually-hidden"> ${what}</span></small>` : ''}${!count && waits ? `<span data-rail-waits>${diamond}<span class="visually-hidden">, ${waits === 'previous' ? 'Needed you when last viewed' : 'Needs you'}</span></span>` : ''}<span data-rail-fold aria-hidden="true">${icon('chev')}</span></span>`
+  return `${icon('folder')}<span>${e(id)}</span><span data-rail-end>${count ? `<small data-decision-count>${diamond}${count}<span class="visually-hidden"> ${what}</span></small>` : ''}${!count && waits ? `<span data-rail-waits>${diamond}<span class="visually-hidden">, ${waits === 'previous' ? 'Needed you when last viewed' : 'Needs you'}</span></span>` : ''}<span data-rail-fold aria-hidden="true">${icon('chevd')}</span></span>`
 }
 
 // What main may add to a listed Voyage about its Mission. Anything missing or contradictory is left unsaid.

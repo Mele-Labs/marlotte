@@ -33,10 +33,10 @@ function shown(v) {
     const p = sitting[d.entry]
     return !p || p.state === 'refused' || (p.state === 'stale' && PLAN.includes(p.reason) && d.plan?.current === true && !(p.at && v.read < p.at))
   }).map(d => ({ id: d.entry, key: `decision:${voyage}:${d.entry}`, title: line(d.question), kind: 'question', voyage, name, at: time(d.at), stuck: [] }))
-  const waits = a => a?.handback && !a.accepted && !a.handback.returned
+  const waits = a => a?.handback && !a.accepted && !a.handback.returned && !a.replaced
   const open = a => {
-    const p = sitting[a.entry], earlier = !!p?.handback && p.handback !== a.handback.entry
-    if (!p || p.state === 'refused' || (earlier && p.kind === 'return' && p.state === 'recorded')) return true
+    const p = sitting[a.entry], earlier = !!p?.reworded || !!p?.handback && p.handback !== a.handback.entry
+    if (!p || p.state === 'refused' || (earlier && p.kind !== 'decision' && p.state === 'recorded')) return true
     return p.state === 'stale' && (earlier || (p.kind === 'acceptance' && !p.handback))
   }
   const results = v.steps.flatMap((s, n) => [s.again ? undefined : s.assignment, ...(v.earlier ?? []).filter(x => x.step === s.id).map(x => x.assignment)]
@@ -52,10 +52,18 @@ function listed(r) {
   const questions = count < 1 ? [] : r.questions?.length === count
     ? r.questions.map(q => ({ ...its, id: q.entry, key: `decision:${voyage}:${q.entry}`, title: line(q.question), kind: 'question', at: time(q.at) }))
     : [{ ...its, id: 'waiting:' + voyage, key: 'waiting:' + voyage, title: count === 1 && oldest ? oldest : `${count} decision${count === 1 ? '' : 's'}`, kind: 'question', ...(count > 1 ? { count } : {}) }]
-  const results = r.status !== 'open' ? [] : [...r.changed ?? [], ...r.finished ?? []]
-    .map(x => ({ ...its, id: `result:${voyage}:${x.n}`, key: 'voyage:' + voyage, title: `Review step ${x.n}, ${x.title}`, kind: 'review' }))
+  const result = ({ x, more }) => ({ ...its, id: `result:${voyage}:${x.n}`, key: 'voyage:' + voyage, title: `Review step ${x.n}, ${x.title}`, kind: 'review', ...(more ? { more } : {}) })
+  const results = r.status !== 'open' ? [] : [...(r.changed ?? []).map(x => ({ x, more: `Changed after ${x.outside ? 'it was accepted' : 'you accepted it'}` })), ...(r.finished ?? []).map(x => ({ x }))]
+    .sort((a, b) => a.x.n - b.x.n).map(result)
   return [...questions, ...results]
 }
+// What the owner decided and First mate hasn't been given (rulings.cjs), until they send it or take it back.
+const DID = { acceptance: ['You accepted', 'was accepted'], return: ['You sent back', 'was sent back'], decision: ['You answered', 'was answered'] }
+const untold = v => (v.unsent ?? []).map(t => ({ id: 'unsent:' + t.key, key: 'voyage:' + t.voyage, title: t.outside ? `“${t.name}” ${DID[t.kind][1]}` : `${DID[t.kind][0]} “${t.name}”`, kind: 'unsent',
+  voyage: t.voyage, name: named((v.voyages ?? []).find(r => r.slug === t.voyage) ?? v.voyage), stuck: [], more: t.outside ? 'Marlotte can’t tell if First mate got this' : 'Not sent to First mate' }))
+// The record of what First mate was sent is missing, which is one thing to know, until the owner has read it.
+const gone = ({ gone: g }) => !g ? [] : [{ id: 'gone:' + g.at, key: 'screen:home', title: `${g.count === 1 ? 'An earlier answer' : g.count + ' earlier answers'} may not have reached First mate`, kind: 'unsent', stuck: [], before: g.at,
+  more: [...g.of.map(x => `“${x.name}” in ${x.voyage}`), ...(g.count > g.of.length ? [`${g.count - g.of.length} more`] : [])].join(' · ') }]
 // A quiz or a plan to approve is one thing to do, in whichever Voyage it is.
 function quiz(r) {
   const q = r.quiz
@@ -85,7 +93,7 @@ function today({ journal, own }) {
     const ready = v?.state === 'ready', on = (ready || v?.state === 'empty') && !v.lost
     if (ready) {
       const rows = v.voyages?.length ? v.voyages : [v.voyage]
-      seen = { ...v, needs: rows.flatMap(r => [...quiz(r), ...inside(v, r)]),
+      seen = { ...v, needs: [...rows.flatMap(r => [...quiz(r), ...inside(v, r)]), ...untold(v), ...gone(v)],
         voyages: rows.map(r => ({ slug: r.slug, name: named(r) })), unchecked: rows.filter(r => r.unread === 'failed').map(named), checking: rows.some(r => r.unread === 'slow') }
       whole ||= !rows.some(r => r.unread === 'reading')
     } else if (v?.state === 'empty') { seen = { read: v.read, needs: [], voyages: [], unchecked: [] }; whole = true }

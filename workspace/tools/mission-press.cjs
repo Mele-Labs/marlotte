@@ -34,7 +34,7 @@ const showing = (voyages, slug, more = {}) => { const { scope, started, ...voyag
 
 const crewRole = (name, title, status, more = {}) => ({ name, title, since: at, status, busy: false, running: false, holding: at, thread: [], ...more })
 // The crew with First mate as the owner's own session, who can be asked something.
-const asked = () => ({ own: true, crew: { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true, own: true })] } })
+const asked = () => ({ own: true, layouts: noTalk, crew: { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true, own: true })] } })
 const crew = { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true }),
   crewRole('architecture', 'Architecture', 'working', { busy: true, running: true, composer: 'busy' }),
   crewRole('inspector', 'Inspector', 'nobody', { composer: 'nobody' }), crewRole('engine-builder', 'Engine builder', 'stopped', { composer: 'stopped' })] }
@@ -51,7 +51,9 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, own = false, feedback, sections } = {}) {
+// A Ship that keeps no conversation on its Voyages: there, a Voyage has the way to ask First mate instead.
+const noTalk = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7], ['plan', 0, 1, 7], ['crew', 1, 0, 5]].map(([kind, column, order, width], i) => ({ id: 'q' + i, kind, shows: {}, column, order, width, height: 0 })) } }] } : { state: 'unavailable' }
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false, unsent, naming } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -61,9 +63,13 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   })
   if (readDialogue) await context.exposeFunction('readDialogueView', readDialogue)
   if (pages) await context.exposeFunction('pagesHost', pages)
+  if (layouts) await context.exposeFunction('layoutsHost', layouts)
+  if (naming) await context.exposeFunction('namingHost', naming)
   if (feedback) await context.exposeFunction('feedbackHost', feedback)
+  // What is in First mate's box, kept where every window can read it.
+  if (unsent) await context.exposeFunction('unsentHost', (what, now) => what === 'read' ? { pictures: [], ...unsent.now } : (unsent.now = now, true))
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, own, feedback, sections }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, kept, own }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
@@ -111,18 +117,22 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
         page: async (name, since) => ({ rev: 1, name, title: 'First mate', state: 'idle', since: '', stopping: false, sample: false, copy: false, session: true, folder: '/work', project: '/work', name_of_project: 'work', modes: ['default'], mode: 'default', model: '', models: [], commands: [], order: [], items: [] }) } }
     if (records) { p.records = records; window.offlineVoyage.records = async () => { p.reads = (p.reads || 0) + 1; if (p.hold) await p.hold; return structuredClone(p.records) } }
+    if (window.namingHost) window.offlineVoyage.naming = page => window.namingHost(page)
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
     else if (pages) permitted({})
-    // First mate's own session, idle, with one reply already in it.
+    if (layouts) window.offlineVoyage.layouts = { list: voyage => window.layoutsHost('list', voyage), set: change => window.layoutsHost('set', change) }
+    // First mate's own session, idle, with one reply already in it, or the lines given.
     if (own) {
       p.own = []
-      const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
-      window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
-        page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+      const heard = []; let rev = 1, now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
+      // What was said, from now on.
+      p.say = said => { items = said; rev++; heard.forEach(f => f()) }
+      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, now) => window.unsentHost?.('keep', now) ?? true, picture: async () => false }, changed: f => { heard.push(f); return () => {} }, files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
+        page: async () => ({ rev, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
     }
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, own, feedback: !!feedback, sections })
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, kept, own })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
@@ -136,7 +146,7 @@ const until = (page, id) => page.waitForFunction(id => document.activeElement?.i
 const texts = (page, sel) => page.locator(sel + ' >> visible=true').evaluateAll(a => a.map(x => x.innerText.replace(/\s+/g, ' ').trim()))
 const change = (page, next) => page.evaluate(n => window.__press.change(n), next)
 const pressed = page => page.evaluate(() => window.__press)
-const dismiss = async (page, key) => { await page.locator('#talk-more-' + key).click(); await page.locator('[data-module-menu]').getByRole('button', { name: 'Dismiss' }).click() }
+const dismiss = async (page, key) => { await page.locator('#talk-more-' + key).click(); await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Dismiss' }).click() }
 const mission = id => `#rail-mission-${id} > [data-row]`
 const atHome = page => page.waitForSelector('[data-home-brief] >> visible=true')
 const goHome = async page => {
@@ -223,7 +233,8 @@ if (require.main === module) (async () => {
       const text = (await page.locator('.home-brief').innerText()).replace(/\s+/g, ' ')
       check('Home names the Ship and says what is recorded', ['Example Ship', 'Needs you 2', 'Keep the example?', 'First mate', 'First example Voyage', 'Second example Voyage'].every(x => text.includes(x)), text)
       check('the briefing says the active step once and places its holder on it', text.split('Second example step').length === 2 && !text.includes(goal) && /Example role · .*Second example step/.test(await page.locator('#home-continue [data-home-report]').innerText()))
-      check('rail retains verification totals', (await page.locator('[data-journey-row] [data-rail-work]').innerText()).includes('0/2 verified'))
+      const railSays = await page.locator('[data-journey-row] [data-rail-work]').innerText()
+      check('the rail says what waits for him', railSays === 'Needs you', railSays)
       check('Home leaves the completed Voyage in the archive only', (await page.locator('.home-brief [data-slug=ship-two]').count()) === 0 && (await page.locator('[data-past-library] [data-slug=ship-two]').count()) === 1 && (await page.locator('.home-columns').count()) === 0)
       check('one primary action in the briefing', (await page.locator('[data-home-brief] .primary').count()) === 1)
       await page.locator('#home-open-ve_7').click()
@@ -476,10 +487,9 @@ if (require.main === module) (async () => {
       await page.locator('[data-plan] [data-open-step=d2]').click()
       await until(page, 'step-title')
       const text = await page.locator('[data-view=step][data-journal]').innerText()
-      check('a self-check cannot close the required outcome', ['No repeat after a restart', 'Awaiting verification', 'Awaiting acceptance'].every(x => text.includes(x)))
-      await page.locator('[data-checks] summary').click()
+      check('a self-check cannot close the required outcome', ['No repeat after a restart', 'waiting for you', 'Nobody else has checked it yet.'].every(x => text.includes(x)) && !text.includes('Verified by'), text)
       await change(page, { ...journal, revision: 3 })
-      await page.waitForSelector('[data-checks][open] [data-hash=matches]')
+      await page.waitForSelector('[data-checks] [data-hash=matches]')
       check('the recorded check stays readable, without submitting an answer', (await page.locator('[data-checks]').innerText()).includes('run.log') && !(await pressed(page)).sent.length)
       // The plan then changes what the step must deliver, and retires another.
       const pass = { ...proof, ranBy: 'reviewer', by: 'reviewer', independent: true }
@@ -488,7 +498,7 @@ if (require.main === module) (async () => {
       await change(page, { ...journal, revision: 4, steps: [{ ...journal.steps[0], outcome: 'No repeat after a crash', assignment: changed }],
         earlier: [{ title: 'Retired example step', retired: true, assignment: retired }] })
       const now = await page.locator('[data-view=step][data-journal]').innerText()
-      check('a check from before the outcome changed cannot close the new one', now.includes('Assigned before this step changed') && now.includes('Reported done') && !now.includes('Verified by'))
+      check('a check from before the outcome changed cannot close the new one', now.includes('This step changed after the work was assigned.') && !now.includes('Verified by'), now)
       await page.locator('[data-voyage-views] [data-view=review]').click()
       await page.waitForSelector('[data-review=ve_9]')
       for (const theme of ['midnight', 'fieldnotes']) {
@@ -498,14 +508,14 @@ if (require.main === module) (async () => {
       const old = page.locator('[data-review=ve_9]')
       check('a retired step keeps its evidence in the Review and opens nothing', (await old.innerText()).includes('Not in the current plan') && await old.locator('[data-open-step]').count() === 0)
       // Evidence the record can't tie to the step now, and a pass outweighed by other work's failure.
-      for (const [name, extra, line] of [['unknown', { unknown: true }, 'Evidence may be out of date'],
+      for (const [name, extra, line] of [['unknown', { unknown: true }, 'Its evidence may be out of date'],
         ['other-failure', { failed: { level: 'recorded', by: 'reviewer', agent: true, at: proof.at, ranBy: 'reviewer', other: true } }, 'Another assignment failed verification']]) {
         await page.locator('[data-voyage-views] [data-view=overview]').click()
         await change(page, { ...journal, revision: 5, steps: [{ ...journal.steps[0], assignment: { ...step.assignment, ...extra, checks: [pass] } }] })
         await page.locator('[data-plan] [data-open-step=d2]').click()
         await until(page, 'step-title')
         const shown = await page.locator('[data-view=step][data-journal]').innerText()
-        check(`${name}: the step says so, keeps its checks and claims no verification`, shown.includes(line) && shown.includes('Reported done') && shown.includes('Inspect evidence') && !shown.includes('Verified by'))
+        check(`${name}: the step says so, keeps its checks and claims no verification`, shown.includes(line) && shown.includes('recovery.cjs') && !shown.includes('Verified by'), shown)
         for (const theme of ['midnight', 'fieldnotes']) {
           await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
           await shoot(page, `step-${name}-${theme}`)
@@ -513,15 +523,14 @@ if (require.main === module) (async () => {
       }
       // The step is assigned again while the first assignment's handback, checked, still waits.
       const again = { ...going.assignment, entry: 've_10', step: 'd2', holder: { role: 'second-role', provider: 'claude' } }
-      await page.locator('[data-voyage-views] [data-view=overview]').click()
       await change(page, { ...journal, revision: 6, steps: [{ ...journal.steps[0], assignment: again }],
-        earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: { ...step.assignment, checks: [pass] } }] })
-      const listed = page.locator('[data-needs] [data-open-handback=ve_3]')
-      check('an earlier handback is listed as one', (await page.locator('[data-needs]').innerText()).includes('Review earlier work for step 1'))
-      await listed.click()
-      await until(page, 'evidence-ve_3')
-      const older = await page.locator('[data-prior]').innerText(), whole = await page.locator('[data-view=step][data-journal]').innerText()
-      check('it opens focused, with its own holder and check', older.includes('Verified by Reviewer') && !older.includes('Second role'))
+        earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: { ...step.assignment, checks: [pass], replaced: { at: step.assignment.at } } }] })
+      const past = page.locator('#evidence-ve_3')
+      check('an earlier handback waits on nobody', await page.locator('[data-open-handback=ve_3]').count() === 0)
+      await past.locator('summary').click()
+      await past.getByText('Verified by').click()
+      const older = await past.innerText(), whole = await page.locator('[data-view=step][data-journal]').innerText()
+      check('it opens on its own check', older.includes('Verified by Reviewer') && !older.includes('Second role'))
       check('the newer assignment leads the step, unverified', whole.includes('Second role') && !whole.replace(older, '').includes('Verified by'), whole)
       for (const width of [1280, 390]) for (const theme of ['midnight', 'fieldnotes']) {
         await page.setViewportSize({ width, height: 900 })
@@ -529,10 +538,7 @@ if (require.main === module) (async () => {
         await shoot(page, `step-prior-${width}-${theme}`)
       }
       await page.setViewportSize({ width: 1280, height: 900 })
-      await page.locator('[data-prior] textarea').fill('Meets the example.')
-      await page.locator('[data-prior] [data-sitting-action=accept]').click()
-      const sent = (await pressed(page)).sent
-      check('accepting it names the earlier assignment', sent.length === 1 && JSON.stringify(sent).includes('ve_3') && !JSON.stringify(sent).includes('ve_10'), sent)
+      check('it says what came after it, with nothing to press', whole.includes('The step was given out again after this') && await page.locator('[data-view=step] :is([data-sitting-action], [data-return-open])').count() === 0, whole)
       await context.close()
     })
     for (const width of [360, 1440]) part('Local review ' + width, async () => {
@@ -1403,7 +1409,7 @@ if (require.main === module) (async () => {
       const st = (id, title, status, more = {}) => ({ id, title, status, ...by, ...more })
       const as = (id, more = {}) => ({ entry: 've_' + id, step: id, holder: { role: 'example-role', provider: 'claude' }, ...by, checks: [], ...more })
       const pass = { ...by, by: 'inspector', ranBy: 'inspector', candidate: sha, command: 'npm test', exit: 0, independent: true, refs: [] }
-      const kept = { ...by, acceptedBy: 'owner', judgment: 'Looks right.' }
+      const kept = { ...by, acceptedBy: 'owner', own: true, judgment: 'Looks right.' }
       const wraps = 'Chart the channel with a title long enough to wrap across several lines on a phone'
       const steps = [
         st('m1', 'Survey the harbor', 'done', { assignment: as('m1', { handback, checks: [pass], accepted: kept }) }),
@@ -1511,7 +1517,7 @@ if (require.main === module) (async () => {
 
       // The step keeps what the row leaves out.
       await page.locator('[data-plan] [data-open-step=m1]').evaluate(b => b.click()); await until(page, 'step-title')
-      check(at_ + 'the step page keeps the routine verification line', (await texts(page, '[data-view=step] [data-verification]')).join().startsWith('Verified by'), await texts(page, '[data-view=step] [data-verification]'))
+      check(at_ + 'the step page says who verified it', (await texts(page, '[data-view=step] [data-stands]')).join().includes('Verified by'), await texts(page, '[data-view=step] [data-stands]'))
       await toOverview()
 
       // With First mate's review note in place of the summary, the breakdown stays under Plan and names held work as the note does.
@@ -1569,7 +1575,9 @@ if (require.main === module) (async () => {
       const link = page.locator('[data-read-thread][data-selected-discussion]')
       const said = (await link.innerText()).replace(/\s+/g, ' ').trim()
       check(at_ + 'the selected discussion is named, attributed and never called latest or active', said === 'Selected discussion Example discussion First mate and Engineer', said)
-      check(at_ + 'the selected discussion comes before held work, then the plan', await before('[data-selected-discussion]', '[data-held-list]') && await before('[data-held-list]', '[data-plan] [data-step]') &&
+      // Two columns read the left one down and then the right. One column has the conversation above the plan, and the crew after it.
+      check(at_ + 'the plan comes first, then the selected discussion before held work', await before('[data-selected-discussion]', '[data-held-list]') &&
+        await before('[data-plan] [data-step]', '[data-selected-discussion]') && (width >= 1200 || await before('[data-kind=conversation]', '[data-plan]')) &&
         await page.locator('[data-plan] [data-step]').count() === 8)
       check(at_ + 'no empty Nothing needs you, and no extra toggle or card', await page.locator('section.journey[data-journal] [data-needs-you]').count() === 0 && !(await journalText()).includes('Nothing needs you') &&
         await page.locator('[data-columns] > details, [data-briefing] [data-plan-summary] details, [data-columns] > [data-review-thread]').count() === 0)
@@ -1914,7 +1922,8 @@ if (require.main === module) (async () => {
         (await exchange.locator('p').allTextContents()).join('|')==='YouCan I resume the session?|First mateThe last check passed. Reopening is still untested.')
       check('a busy recipient becomes writable when idle', await inline.isEditable())
       check('First mate is ready inline without a suggested message', await inline.inputValue() === '' && await inline.getAttribute('data-crew-composer') === 'first-mate')
-      const oversized='x'.repeat(32769)
+      // One byte over, in words: the browser takes seconds to lay out a single word this long.
+      const oversized='word '.repeat(6553)+'word'
       await inline.fill(oversized)
       await inline.press('Enter')
       check('Voyage refuses oversized text before dispatch',await inline.inputValue()===oversized &&
@@ -2136,9 +2145,9 @@ if (require.main === module) (async () => {
       await button.focus()
       await page.keyboard.press('Enter')
       await until(page, 'sitting-title')
-      const path = await page.locator('header :is([data-crumb-mission], [data-crumb], .current) >> visible=true').allInnerTexts()
-      check('the Sitting keeps the Voyage’s title on the page and in the path, with no outline on the title', path.at(-1) === 'Sitting' && (await page.locator('#sitting-title').innerText()).startsWith(path.at(-2))
-        && await page.locator('#sitting-title').evaluate(x => getComputedStyle(x).outlineStyle) === 'none', path)
+      const crumbs = await page.locator('header :is([data-crumb-mission], [data-crumb], .current) >> visible=true').allInnerTexts()
+      check('the Sitting keeps the Voyage’s title on the page and in the path, with no outline on the title', crumbs.at(-1) === 'Sitting' && (await page.locator('#sitting-title').innerText()).startsWith(crumbs.at(-2))
+        && await page.locator('#sitting-title').evaluate(x => getComputedStyle(x).outlineStyle) === 'none', crumbs)
       check('the other decision opens the correct Sitting without sending', (await pressed(page)).sent.length === 0 && (await pressed(page)).chosen.join() === 'beta-one')
       await context.close()
     })
@@ -2272,6 +2281,30 @@ if (require.main === module) (async () => {
       await page.waitForTimeout(100)
       check('a Voyage that won\'t open leaves the Mission page working', (await page.locator('[data-journal=mission]').isVisible()) && (await focus(page)) === 'group-voyage-alpha-two', await focus(page))
       await context.close()
+    })
+    part('A result that waits in another Voyage', async () => {
+      const list = [v('alpha-one', 'First example Voyage', 'mission:example-alpha', { started: true }), v('alpha-two', 'Second example Voyage', 'mission:example-alpha', { started: true }),
+        v('ship-one', 'Example Voyage in the Ship', 'ship', { started: true, finished: [{ n: 2, title: 'Choose the paper', by: 'engineer' }] }),
+        v('ship-two', 'Another example Voyage in the Ship', 'ship', { started: true, changed: [{ n: 1, title: 'Print it' }] }),
+        v('beta-one', 'Folded example Voyage', 'mission:example-beta', { started: true, finished: [{ n: 1, title: 'Fold it', by: 'engineer' }] })]
+      const { page, context } = await open(browser, { journal: showing(list, 'alpha-one', { decisions: [], steps: [going] }) })
+      for (const slug of ['ship-one', 'ship-two', 'alpha-two']) {
+        const row = await page.locator('nav #rail-voyage-' + slug).innerHTML(), card = await page.locator(`main [data-voyage-row][data-slug=${slug}]:not([id^=open-])`).first().evaluate(el => (el.closest('li,article') ?? el).innerText), waits = slug !== 'alpha-two'
+        check('the sidebar and the card agree about ' + slug, row.includes('Needs you') === waits && row.includes('data-diamond') === waits && card.includes('Needs you') === waits, [row, card])
+      }
+      const folded = async id => (await page.locator(`${mission(id)} [data-rail-end]`).innerHTML()).includes('data-rail-waits')
+      check('and a Mission says it for a Voyage inside', await folded('example-beta') && !await folded('example-alpha'))
+      await context.close()
+    })
+    part('Three results and four', async () => {
+      const results = n => showing([v('here', 'Example Voyage', 'ship', { started: true }), ...Array.from({ length: n }, (_, i) => v('r' + i, 'Result ' + i, 'ship', { started: true, finished: [{ n: 1, title: 'Print it', by: 'engineer' }] }))], 'here', { decisions: [], steps: [] })
+      for (const [n, height, shown] of [[3, 900, 3], [4, 900, 3], [3, 760, 2]]) {
+        const { page, context } = await open(browser, { height, journal: results(n) }), more = page.locator('[data-needs-all]'), rows = page.locator('[data-home-needs] li:visible')
+        const seen = [await rows.count(), await more.isVisible()]
+        check(`${n} results in a window ${height} high: the rest are offered only when some are hidden`, seen[0] === shown && seen[1] === shown < n, seen)
+        if (seen[1]) { await more.click(); check('and then all of them show', await rows.count() === n && !await more.isVisible()) }
+        await context.close()
+      }
     })
     part('No Missions', async () => {
       const { page, context } = await open(browser, { journal: showing(mixed.filter(x => x.scope === 'ship'), 'ship-one') })
@@ -2530,12 +2563,11 @@ if (require.main === module) (async () => {
       check(`New Voyage starts one in that Mission ${at}`, await goal.inputValue() === 'New Voyage: ' && (await about()).startsWith('Mission '), await about())
       await goal.fill('')
       await toVoyage()
-      await page.locator('[data-ask-voyage]').click()
       await page.waitForSelector('[data-own=first-mate] [data-about] >> visible=true')
       const v = await sent('What is left?')
-      check(`a Voyage's own way to ask carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
+      check(`a Voyage's own box is on its page, and carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
       await page.locator('[data-own-act=more]').click()
-      await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation' }).click()
+      await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'New conversation' }).click()
       check(`New conversation is in the menu ${at}`, (await pressed(page)).own.some(r => r.action === 'new'), (await pressed(page)).own)
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
@@ -2545,7 +2577,7 @@ if (require.main === module) (async () => {
       const voyages = [v('harbor', 'Harbor charts', 'ship', { started: true }), v('tides', 'Tide alerts', 'ship', { started: true })], read = '2026-12-16T21:30:00Z'
       const journal = { state: 'ready', read, voyages, voyage: { slug: 'harbor', title: 'Harbor charts', status: 'open', recorded: read, goal: 'Charts.' }, revision: 4, omitted: 0, partial: false, sitting: {}, steps: [], decisions: [], decided: [] }
       const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
-      const { page, context } = await open(browser, { width: 1440, height: 900, journal, crew: theirs, own: true })
+      const { page, context } = await open(browser, { width: 1440, height: 900, journal, crew: theirs, own: true, layouts: noTalk })
       const side = page.locator('[data-beside]'), field = side.locator('textarea'), rest = () => page.waitForTimeout(300)
       const about = async () => (await side.locator('[data-own-about]').innerText()).replace(/\s+/g, ' ').trim()
       const go = async name => { await page.locator('nav button, nav a', { hasText: name }).first().click(); await page.locator('#journal-title', { hasText: name }).waitFor(); await rest() }
@@ -2577,22 +2609,19 @@ if (require.main === module) (async () => {
       check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
-    // The first message asks where to work. The folder picker is main's, and here it closes when told to.
-    part('The first message, with no project yet', async () => {
-      const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
-      const { page, context } = await open(browser, { width: 1440, height: 900, crew: theirs, own: { project: null } }), field = page.locator('[data-own=first-mate] textarea >> visible=true'), rest = () => page.waitForTimeout(300)
-      await page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act, held = []
-        window.__pick = (ok = true) => held.shift()?.(ok)
-        own.act = async r => { if (r.action !== 'project') return act(r); await act(r); const ok = await new Promise(f => held.push(f)); return ok ? { ok: true } : { refused: 'cancelled' } } })
-      await page.keyboard.press('Meta+j'); await field.waitFor(); await rest()
+    // A Ship with no folder is asked for one above the message box, never by Send.
+    for (const width of [390, 1440]) part('A Ship with no folder yet ' + width, async () => {
+      const at = `at ${width}`, theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width, height: 900, crew: theirs, own: { project: null } }), field = page.locator('[data-own=first-mate] textarea >> visible=true')
       const did = async () => (await pressed(page)).own.filter(a => ['project', 'send'].includes(a.action)).map(a => a.text ?? a.action).join()
-      const pick = async ok => { await page.evaluate(x => window.__pick(x), ok); await rest() }
-      await field.fill('Hello'); await field.press('Enter'); await field.press('Enter'); await rest()
-      check('two quick presses ask for a folder once', await did() === 'project', await did())
-      await pick(false); check('and with none chosen, nothing is sent and the words stay', await did() === 'project' && await field.inputValue() === 'Hello', [await did(), await field.inputValue()])
-      await field.press('Enter'); await field.press('Enter'); await rest(); await field.fill('Hello there'); await pick(true); await pick(true)
-      check('what is in the box when it closes is what goes, once', await did() === 'project,project,Hello there' && await field.inputValue() === '', [await did(), await field.inputValue()])
-      check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await field.waitFor()
+      check(`Home asks for it beside the message box ${at}`, /Which folder is this Ship’s work in\?/.test(await page.locator('[data-own-folder]').innerText()))
+      await field.fill('Hello'); await field.press('Enter'); await page.waitForTimeout(200)
+      check(`Return sends nothing, opens nothing and says why ${at}`, await did() === '' && await field.inputValue() === 'Hello' && (await page.locator('[data-own-feedback]').innerText()) === 'Choose this Ship’s folder first.' && await page.locator('[data-own-act=send]').isDisabled(), await did())
+      await page.locator('[data-own-folder] button').click()
+      check(`its button asks for the folder ${at}`, await did() === 'project', await did())
+      check(`nothing is wider than the window ${at}`, await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0)
+      check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
     // With nobody to ask, whatever would ask isn't there.
@@ -2612,6 +2641,7 @@ if (require.main === module) (async () => {
       const at = `at ${width}`, ask = page.locator('[data-ask-plan] >> visible=true')
       await toVoyage(page, width)
       check(`a Voyage with no plan offers to ask for one ${at}`, await ask.count() === 1 && (await ask.boundingBox()).height >= (width < 768 ? 44 : 24), await ask.count())
+      check(`it has an edge, whether or not it leads ${at}`, await ask.evaluate(b => { const edge = () => parseFloat(getComputedStyle(b).borderTopWidth) > 0 || getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)', led = edge(); b.classList.remove('primary'); const quiet = parseFloat(getComputedStyle(b).borderTopWidth) > 0; b.classList.add('primary'); return led && quiet }))
       await shoot(page, `ask-plan-${width}`)
       await page.locator('[data-voyage-views] [data-view=review]').click(); await page.locator('[data-journal][data-view=review]').waitFor()
       check(`and so does its empty Review, which says there is no plan ${at}`, await ask.count() === 1 && (await page.locator('[data-no-evidence]').innerText()) === 'There’s no plan yet.', await ask.count())
@@ -2640,13 +2670,13 @@ if (require.main === module) (async () => {
       await change(page, showing(mixed, 'alpha-one', { revision: 2, steps: [{ ...step, assignment: failed }] }))
       await back()
       check(`a newly failed check returns a dismissed handback ${at}`, (await row.innerText()).includes('Changed since you dismissed it.'), await row.innerText())
-      // Dismiss, then the step is assigned again: the earlier handback returns as changed.
+      // Dismiss, then the step is assigned again: the earlier handback is history, so it leaves the list.
       await dismiss(page, H); await until(page, `talk-reopen-${H}`)
       const again = { ...going.assignment, entry: 've_10', step: 'd2', holder: { role: 'second-role', provider: 'claude' } }
       await change(page, showing(mixed, 'alpha-one', { revision: 3, steps: [{ ...step, assignment: again }],
-        earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: failed }] }))
-      await back()
-      check(`a reassignment returns a dismissed handback ${at}`, (await row.innerText()).includes('Changed since you dismissed it.'), await row.innerText())
+        earlier: [{ title: 'Example step', step: 'd2', retired: false, assignment: { ...failed, replaced: {} } }] }))
+      await row.waitFor({ state: 'detached' })
+      check(`a reassignment takes a dismissed handback off the list ${at}`, await page.locator('[data-open-handback=ve_3]').count() === 0)
       check(`handback cases send nothing and raise no errors ${at}`, !(await pressed(page)).sent.length && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, await pressed(page))
       await context.close()
     })
@@ -2923,6 +2953,7 @@ if (require.main === module) (async () => {
 
       // Typing in the step while the selection changes: the field keeps focus, its words and its caret.
       await readThenInspect()
+      await page.locator('[data-view=step] [data-return-open]').first().click()
       const reason = page.locator('[data-view=step] textarea[data-draft]').first()
       await reason.click(); await page.keyboard.type('Still reading'); await reason.evaluate(f => f.setSelectionRange(5,5))
       await refresh({ crewReview: { ...review, selection: 'replacement' } }, () => document.querySelector('[data-view=step]'))

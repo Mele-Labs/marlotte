@@ -23,5 +23,4 @@ export function frame(root: HTMLElement, name: string) {
   nav.setAttribute('aria-label', name)
   nav.innerHTML = `<ul role="tree" aria-label="${e(name)}">${routes(false)}</ul>`
   root.querySelector('[data-return]')!.insertAdjacentHTML('afterbegin', icon('conversation'))
-  root.querySelector('[data-return]')!.insertAdjacentHTML('beforeend', icon('chev'))
 }

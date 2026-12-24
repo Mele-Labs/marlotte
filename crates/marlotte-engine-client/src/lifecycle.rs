@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use marlotte_engine_api::{Call, EngineStatus, EngineStatusOp, NoInput};
 
-use crate::start::refused_since;
+use crate::start::{refused_since, still_starting};
 use crate::{is_standard_home, sha256_hex, ClientError, EngineClient, Started, START_WAIT};
 
 /// The login item's launchd label.
@@ -24,6 +24,8 @@ pub const LAUNCHD_LABEL: &str = "com.marlotte.fleet";
 /// How long a stop waits for the Engine to let go of `fleet.lock` after `SIGTERM`.
 pub const STOP_WAIT: Duration = Duration::from_secs(10);
 const LOOK_EVERY: Duration = Duration::from_millis(20);
+/// How long launchd may take to run a job it was told to start: it holds back one that ran less than 10 seconds ago.
+const LAUNCHD_HOLDS: Duration = Duration::from_secs(12);
 
 /// Runs `launchctl`. The real one is [`SystemLaunchctl`]; tests pass their own, so no test reaches launchd.
 pub trait Launchctl {
@@ -199,7 +201,7 @@ impl EngineClient {
                         output.stderr.trim()
                     )));
                 }
-                self.wait_for_socket(kickstarted_at).await?;
+                self.wait_for_socket(kickstarted_at, launchctl, service, START_WAIT).await?;
                 launchd_pid(launchctl, service)
             }
             None => match self.start_if_missing(engined).await? {
@@ -237,19 +239,32 @@ impl EngineClient {
         })
     }
 
-    /// Waits for launchd's Engine to listen, and stops waiting with its reason if it refuses to start.
-    async fn wait_for_socket(&self, since: SystemTime) -> Result<(), ClientError> {
-        let deadline = Instant::now() + START_WAIT;
+    /// Waits up to `wait` for launchd's Engine to answer, and stops waiting with its reason if it refuses to start or its
+    /// process ends. launchd is asked for the process once a second; until it has shown one, it is given [`LAUNCHD_HOLDS`].
+    async fn wait_for_socket(&self, since: SystemTime, launchctl: &dyn Launchctl, service: &str, wait: Duration) -> Result<(), ClientError> {
+        let began = Instant::now();
+        let deadline = began + wait;
+        let mut ask = began + Duration::from_secs(1);
+        let mut seen = false;
         while !self.is_running().await {
             if let Some(reason) = refused_since(self.home(), since) {
                 return Err(ClientError::Unreachable(format!("The Engine did not restart: {reason}")));
             }
-            if Instant::now() >= deadline {
-                return Err(ClientError::Unreachable(format!(
-                    "The Engine did not restart: its socket did not appear within {} seconds; {} says why.",
-                    START_WAIT.as_secs(),
-                    self.home().join("fleet.log").display()
-                )));
+            let now = Instant::now();
+            if now >= ask.min(deadline) {
+                let alive = launchd_pid(launchctl, service).is_some();
+                if !alive && (seen || now >= deadline.min(began + LAUNCHD_HOLDS)) {
+                    let why = if seen { "its process ended before it answered" } else { "launchd did not run it" };
+                    return Err(ClientError::Unreachable(format!(
+                        "The Engine did not restart: {why}; {} may say why.",
+                        self.home().join("fleet.log").display()
+                    )));
+                }
+                seen |= alive;
+                if now >= deadline {
+                    return Err(still_starting(self.home(), wait));
+                }
+                ask = now + Duration::from_secs(1);
             }
             tokio::time::sleep(LOOK_EVERY).await;
         }
@@ -260,7 +275,7 @@ impl EngineClient {
 /// Whether no Engine holds `lock`. A missing lock is free. The probe holds it for no longer than the check; an Engine
 /// that tries the lock in that instant exits 0 as if another Engine held it, and the client starting it waits out its
 /// start.
-fn lock_is_free(lock: &Path) -> io::Result<bool> {
+pub(crate) fn lock_is_free(lock: &Path) -> io::Result<bool> {
     let file = match OpenOptions::new().write(true).open(lock) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
@@ -275,6 +290,8 @@ fn lock_is_free(lock: &Path) -> io::Result<bool> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
 
     struct Printed(String, bool);
@@ -282,6 +299,16 @@ mod tests {
     impl Launchctl for Printed {
         fn run(&self, _args: &[&str]) -> io::Result<LaunchctlOutput> {
             Ok(LaunchctlOutput { success: self.1, stdout: self.0.clone(), stderr: String::new() })
+        }
+    }
+
+    /// launchd with the Engine's process on the first question, if it holds true, and none after.
+    struct Once(Cell<bool>);
+
+    impl Launchctl for Once {
+        fn run(&self, _args: &[&str]) -> io::Result<LaunchctlOutput> {
+            let stdout = if self.0.replace(false) { "\tpid = 4242\n" } else { "\tstate = not running\n" };
+            Ok(LaunchctlOutput { success: true, stdout: stdout.to_owned(), stderr: String::new() })
         }
     }
 
@@ -309,6 +336,24 @@ mod tests {
         assert_eq!(owned_by(Some(SERVICE.into()), &loaded_not_running, 4242), None, "spawn");
         assert_eq!(owned_by(Some(SERVICE.into()), &Printed(String::new(), false), 4242), None, "not loaded: spawn");
         assert_eq!(owned_by(None, &launchd_owned, 4242), None, "a home the login item does not run: spawn");
+    }
+
+    #[tokio::test]
+    async fn an_engine_launchd_is_still_starting_is_not_called_stopped_and_one_that_ended_is() {
+        let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let client = EngineClient::at(dir.path());
+        let alive = Printed(format!("{SERVICE} = {{\n\tstate = running\n\tpid = 4242\n}}\n"), true);
+        let error = client.wait_for_socket(SystemTime::now(), &alive, SERVICE, Duration::from_millis(1500)).await.unwrap_err();
+        assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
+        // Shown once by launchd, then gone.
+        let began = Instant::now();
+        let error = client.wait_for_socket(SystemTime::now(), &Once(Cell::new(true)), SERVICE, START_WAIT).await.unwrap_err();
+        assert!(began.elapsed() < LAUNCHD_HOLDS, "it does not wait for a process that has ended");
+        assert!(error.to_string().contains("its process ended before it answered"), "{error}");
+        let never = Once(Cell::new(false));
+        let error = client.wait_for_socket(SystemTime::now(), &never, SERVICE, Duration::from_millis(500)).await.unwrap_err();
+        assert!(error.is_unreachable());
+        assert!(error.to_string().contains("launchd did not run it"), "{error}");
     }
 
     #[tokio::test]

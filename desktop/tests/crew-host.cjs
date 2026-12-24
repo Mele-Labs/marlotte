@@ -5,6 +5,7 @@
 // made under a fresh folder in TMPDIR: a repository, an Engine home, a host
 // folder, a synthetic HOME and a stand-in for this Mac's own Engine home.
 // No real CLI, provider or home.
+const engineRoles = require('./fakes/roles.cjs')
 const { test, before, after, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -80,8 +81,8 @@ function config() {
     path: `${dirname(process.execPath)}:/usr/bin:/bin`, hostDir, worktrees, repo: t.repo, ship: SHIP }
 }
 function roster(roles) {
-  fs.writeFileSync(join(t.home, 'roster.json'), JSON.stringify(roles.map(name => ({
-    role: { kind: 'role', id: 'cr_' + name, title: name === 'first-mate' ? 'First mate' : 'Architecture' }, ship: SHIP, name, claims: [] }))))
+  fs.writeFileSync(join(t.home, 'roster.json'), JSON.stringify(engineRoles.roles(roles.map(name => ({
+    role: { kind: 'role', id: 'cr_' + name, title: name === 'first-mate' ? 'First mate' : 'Architecture' }, ship: SHIP, name }))).roles))
   fs.rmSync(join(t.home, 'calls.log'), { force: true })
   fs.rmSync(join(t.home, 'down'), { force: true })
 }
@@ -424,7 +425,7 @@ test('the package carries every module the crew app requires', () => {
   const list = pkg.match(/for \(const name of (\[[^\]]*'crew-host'[^\]]*\])\) emit/)
   assert.ok(list, 'package.mjs names the crew modules in one list')
   const packed = new Set(JSON.parse(list[1].replace(/'/g, '"')).map(n => n + '.cjs'))
-  for (const name of ['journal.cjs', 'sitting.cjs', 'quiz.cjs', 'voyage-drafts.cjs', 'private-files.cjs', 'past-voyages.cjs', 'decision-text.cjs', 'plan-hold.cjs', 'plan-approval.cjs', 'presses.cjs', 'ship-search.cjs', 'result-media.cjs', 'evidence-files.cjs']) {
+  for (const name of ['journal.cjs', 'sitting.cjs', 'acceptance.cjs', 'quiz.cjs', 'rulings.cjs', 'voyage-drafts.cjs', 'private-files.cjs', 'past-voyages.cjs', 'decision-text.cjs', 'plan-hold.cjs', 'plan-approval.cjs', 'presses.cjs', 'ship-search.cjs', 'result-media.cjs', 'evidence-files.cjs', 'work.cjs']) {
     assert.ok(pkg.includes(`emit('${name}'`), name)
     packed.add(name)
   }
@@ -1098,14 +1099,14 @@ test('one role’s counts never show on another', async () => {
 
 test('a reassignment replaces the roster label without starting a process or leaking a binding', async () => {
   let holder, down = false
-  const h = host(config(), { exec: async () => ({ ok: !down, result: { roles: [
+  const h = host(config(), { exec: async () => ({ ok: !down, result: engineRoles.roles([
     { ship: SHIP, name: 'first-mate', holder },
-  ] } }) })
+  ]) }) })
   await until(() => h.view().state === 'ready')
   const read = () => h.view().roles[0]
   assert.equal(read().assignment, 'vacant')
   for (const label of ['One', 'Two']) {
-    holder = { label, harness: 'Codex', binding: 'bd_private', epoch: 2 }
+    holder = { label, provider: 'OpenAI', harness: 'Codex', binding: 'bd_private', epoch: 2, since: '2026-12-17T00:00:00Z' }
     await h.refresh()
     assert.deepEqual(read().assignment, { harness: 'Codex', label })
     assert.equal(read().running, false)

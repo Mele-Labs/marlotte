@@ -6,6 +6,7 @@
 // declined request, a refused init and the bounded stop, with the same locks
 // and host-written files, for a role other than First mate. Everything is
 // made under a fresh folder in TMPDIR; no real CLI, provider or home.
+const engineRoles = require('./fakes/roles.cjs')
 const { test, before, after, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -52,8 +53,8 @@ after(() => fs.rmSync(root, { recursive: true, force: true }))
 
 function bound() {
   return { ok: true,
-    result: { roles: [{ role: { kind: 'role', id: 'cr_ar', title: 'Architecture' }, ship: SHIP, name: ROLE,
-      holder: { binding: 'bd_ar1', epoch: 1, provider: 'p', harness: 'h', label: 'this host', since: '2026-12-21T00:00:00Z' }, claims: [] }] },
+    result: engineRoles.roles([{ role: { kind: 'role', id: 'cr_ar', title: 'Architecture' }, ship: SHIP, name: ROLE,
+      holder: { binding: 'bd_ar1', epoch: 1, provider: 'p', harness: 'h', label: 'this host', since: '2026-12-21T00:00:00Z' }, claims: [] }]),
     receipt: { id: 'rc_1', op: 'crew.roles', v: 1, caller: { kind: 'agent', id: ROLE, via: 'socket', binding: 'bd_ar1', epoch: 1 },
       at: '2026-12-21T00:00:00Z', outcome: 'ok' } }
 }

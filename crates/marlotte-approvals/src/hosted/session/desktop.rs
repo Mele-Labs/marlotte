@@ -2,6 +2,7 @@
 //! stable private directory before either a new claim or a resume.
 mod conversation;
 mod left_over;
+mod layouts;
 mod pages;
 mod recipient;
 mod release;
@@ -11,7 +12,7 @@ mod structure;
 use super::{threads::outbox::Store, Approvals, Outcome, Session, Start};
 pub use pages::{ListedPages, PageError};
 pub use release::HolderError;
-pub use reports::{Answer, Answers};
+pub use reports::{Answer, Answers, Keeps};
 use std::{path::Path, sync::Arc};
 
 pub struct DesktopHost {
