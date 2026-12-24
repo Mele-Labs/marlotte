@@ -97,6 +97,20 @@ async function finishing(tools, browser) {
     })
   }
 }
+// They scroll nearly to the end, and the conversation goes the rest of the way itself, with nothing on it changed.
+async function onward(tools, browser) {
+  const { part, start, check, steps, HERE } = tools, given = s => s.j.entries().filter(x => x.body.status === 'resolved').length
+  for (const width of [390, 1440]) for (const after of [40, 120]) await part(`scrolled nearly to the end ${width}, ${after} ms`, async () => {
+    const s = await start(browser, { width }), { page } = s, yes = page.locator('[data-own-plan] [data-approve-yes]'), name = `scrolled nearly to the end ${width}, ${after} ms`, y = async () => (await yes.boundingBox()).y
+    try {
+      await page.setViewportSize({ width, height: 600 }); await s.talk(); for (let n = 0; n < 6; n++) s.add({ kind: 'role', text: 'A line that First mate wrote. '.repeat(12) }); s.j.plan(HERE, steps); s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 1 }); await s.show(); await page.waitForTimeout(1200)
+      await page.mouse.move(width / 2, 300); await page.mouse.wheel(0, 3000); await page.waitForTimeout(900); const end = await y(); await page.mouse.wheel(0, -60); await page.waitForTimeout(900)
+      const was = await y(); await page.mouse.wheel(0, 40); await page.waitForTimeout(after); await s.show(); await page.waitForTimeout(40); const now = await y(); await press(page, yes, 0)
+      check(`${name}: a press then approves nothing`, was - now > 48 && Math.abs(now - end) < 2 && given(s) === 0, [end, was, now, given(s)])
+      await page.waitForTimeout(700); await press(page, yes, 0); check(`${name}: and a moment later it does`, given(s) === 1, given(s))
+    } finally { await s.close() }
+  })
+}
 // A step's results on the Voyage's own page, at the top of it.
 async function results(src, browser, width) {
   process.env.MARLOTTE_DIALOGUE_STAGE = src
@@ -126,15 +140,15 @@ async function reached(tools, browser) {
     await part(`scrolled to Next, ${at}`, async () => {
       const s = await start(browser, { width }), { page } = s, box = page.locator('[data-own-quiz]'), given = () => s.j.entries().filter(x => x.body.status === 'resolved').length
       try {
-        await asked(tools, s)
-        const first = box.locator('input').first(), next = box.locator('[data-quiz-answer]')
-        await first.evaluate(x => x.closest('label, li, div').scrollIntoView({ block: 'center' })); await page.waitForTimeout(900)
-        const r = await first.boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
-        const far = await reach(page, next, way); await press(page, next, gap)
-        check(`scrolled to Next, ${at}: one press answers`, given() === 1 && far.went > 20, [given(), far])
-        const skip = box.locator('[data-quiz-skip]'); await box.locator('input').first().evaluate(x => x.closest('label, li, div').scrollIntoView({ block: 'center' })); await page.waitForTimeout(900)
-        const on = await reach(page, skip, way); await press(page, skip, gap)
-        check(`scrolled to Skip, ${at}: one press skips`, on.went > 20 && await text(box.locator('[id$=quiz-title]')) === quiz[2].question, [on, await text(box)])
+        // The buttons wait at the foot of the conversation, and go up with the question once its end is reached.
+        await asked(tools, s); await page.setViewportSize({ width, height: 600 }); for (let n = 0; n < 6; n++) s.add({ kind: 'role', text: 'A line that First mate wrote. '.repeat(12) }); await s.show()
+        const past = async b => {
+          await box.locator('[id$=quiz-title]').evaluate(x => x.scrollIntoView({ block: 'center' })); await page.waitForTimeout(900); const was = (await b.boundingBox()).y; await page.mouse.move(width / 2, 300); await ways[way](page, 260)
+          const up = was - (await b.boundingBox()).y; await press(page, b, gap); return up
+        }
+        const first = box.locator('input').first(); await first.focus(); await page.keyboard.press('Space')
+        const up = await past(box.locator('[data-quiz-answer]')); check(`scrolled to Next, ${at}: one press answers`, given() === 1 && up > 20, [given(), up])
+        const on = await past(box.locator('[data-quiz-skip]')); check(`scrolled to Skip, ${at}: one press skips`, on > 20 && await text(box.locator('[id$=quiz-title]')) === quiz[2].question, [on, await text(box)])
       } finally { await s.close() }
     })
     await part(`scrolled to Approve, ${at}`, async () => {
@@ -176,4 +190,4 @@ async function reached(tools, browser) {
     })
   }
 }
-exports.scrolling = async (tools, browser) => { await against(tools, browser); await finishing(tools, browser); await reached(tools, browser) }
+exports.scrolling = async (tools, browser) => { await against(tools, browser); await finishing(tools, browser); await onward(tools, browser); await reached(tools, browser) }

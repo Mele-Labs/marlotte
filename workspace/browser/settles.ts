@@ -38,7 +38,7 @@ const byScroll = (from: Spot, x: number, y: number, top: number, foot: boolean) 
   const up = from.y - y, by = top - from.top
   return !!by && Math.abs(from.x - x) <= NEAR && (Math.abs(up - by) <= NEAR || (from.foot !== foot && up * by >= 0 && Math.abs(up) <= Math.abs(by)))
 }
-// When their scroll began, and when anything around a button last changed its size.
+// When their scroll began, and when anything around a button last changed its size, or the app itself scrolled it.
 let began = 0, stirred = 0
 let spots = new Map<string, Spot[]>(), changed = true, scrolled = false, reached = -Infinity, until = 0, soon = false, frame = 0
 // What he is writing in, from before a key's change to after everything it did.
@@ -75,6 +75,12 @@ export const byHand = () => dragging || performance.now() - reached < 200
 // What was drawn may still slide into place, so it is followed for a moment.
 const follow = () => { frame = 0; look(); if (soon || performance.now() < until) watch() }
 const watch = () => { frame ||= requestAnimationFrame(follow) }
+/** Scrolls for the app, to follow news or to show something: not their own scrolling, even in the middle of it. */
+export function carry(scroller: Element, to: number) {
+  const was = scroller.scrollTop
+  scroller.scrollTop = to
+  if (Math.abs(scroller.scrollTop - was) > 1) { stirred = performance.now(); moved() }
+}
 const moved = () => { changed = true; until = performance.now() + MOMENT; watch() }
 
 // Around one change of his to a form: where things stood before it, so that what anything else moved is told apart, and after.
