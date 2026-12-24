@@ -111,10 +111,10 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     else if (pages) permitted({})
     // First mate's own session, idle, with one reply already in it.
     if (own) {
-      const now = new Date().toISOString(), items = [{ id: 'i1', at: now, rev: 1, kind: 'role', text: 'Ready when you are.' }]
+      const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
       window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, changed: () => () => {}, files: async () => [], act: async r => { p.acts.push(r); return { ok: true } },
-        page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
-          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: ['i1'], items }) }
+        page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
     }
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, kept, own, feedback: !!feedback, sections })
   const page = await context.newPage()
@@ -2469,6 +2469,26 @@ if (require.main === module) (async () => {
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
+    // What First mate did stands close together above the answer, and a table's columns fit their words.
+    for (const [width, theme] of [[1440, 'midnight'], [1440, 'fieldnotes'], [390, 'midnight'], [390, 'fieldnotes']]) part(`Steps and a table ${width} ${theme}`, async () => {
+      const tool = (name, input, output) => ({ kind: 'tool', use: name, name, input, output }), at = `at ${width}, ${theme}`
+      const rows = ['| # | Step | Who | Done when |', '| --- | --- | --- | --- |', '| 1 | Agree when tide reminders go out | First mate | You approve the times and they are on the Page |', '| 2 | Put the agreed times in Harbor | Engineer | README.md lists the agreed times |']
+      const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own: [
+        tool('Read', { file_path: '/example/harbor/README.md' }, 'Harbor'), tool('Bash', { command: 'npm test' }, 'ok 12'), tool('Grep', { pattern: '8:30' }, 'README.md'), tool('Glob', { pattern: '*.md' }, 'README.md'), { kind: 'role', text: rows.join('\n') }] })
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('nav').getByText('First mate', { exact: true }).last().click()
+      const steps = page.locator('[data-own-item=tool] summary >> visible=true'); await steps.first().waitFor()
+      const boxes = await steps.evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return [r.top, r.height] })), least = width < 768 ? 44 : 24
+      check(`four steps are all shown, close together, each a full target ${at}`, boxes.length === 4 && boxes.every(([, h]) => h >= least) && boxes.slice(1).every(([top], i) => top - boxes[i][0] >= boxes[i][1] && top - boxes[i][0] <= least + 4), boxes)
+      await steps.nth(1).click()
+      check(`a step still opens to what it did ${at}`, (await page.locator('[data-own-item=tool]').nth(1).innerText()).includes('ok 12'))
+      const cols = await page.locator('.markdown-table th').evaluateAll(a => a.map(x => Math.round(x.getBoundingClientRect().width)))
+      check(`a column of numbers is only as wide as they need ${at}`, cols[0] < 40 && cols[1] >= 100 && cols[3] >= 100, cols)
+      check(`a word or two stays on one line ${at}`, await page.locator('.markdown-table td:nth-child(3)').first().evaluate(x => { const r = document.createRange(); r.selectNodeContents(x); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size }) === 1)
+      check(`nothing is wider than the window ${at}`, await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0)
+      await context.close()
+    })
     // With First mate in a session of its own, a question or a Voyage is discussed there, named beside the message.
     for (const width of [390, 1440]) part('Discuss with First mate ' + width, async () => {
       const at = `at ${width}`, theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
@@ -2508,6 +2528,61 @@ if (require.main === module) (async () => {
       await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation' }).click()
       check(`New conversation is in the menu ${at}`, (await pressed(page)).acts.some(r => r.action === 'new'), (await pressed(page)).acts)
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+    // Beside a page a message is about that page, and only what was there when Send was pressed goes.
+    part('What a message is about, beside a page', async () => {
+      const voyages = [v('harbor', 'Harbor charts', 'ship', { started: true }), v('tides', 'Tide alerts', 'ship', { started: true })], read = '2026-12-16T21:30:00Z'
+      const journal = { state: 'ready', read, voyages, voyage: { slug: 'harbor', title: 'Harbor charts', status: 'open', recorded: read, goal: 'Charts.' }, revision: 4, omitted: 0, partial: false, sitting: {}, steps: [], decisions: [], decided: [] }
+      const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width: 1440, height: 900, journal, crew: theirs, own: true })
+      const side = page.locator('[data-beside]'), field = side.locator('textarea'), rest = () => page.waitForTimeout(300)
+      const about = async () => (await side.locator('[data-own-about]').innerText()).replace(/\s+/g, ' ').trim()
+      const go = async name => { await page.locator('nav button, nav a', { hasText: name }).first().click(); await page.locator('#journal-title', { hasText: name }).waitFor(); await rest() }
+      const sends = async () => (await pressed(page)).acts.filter(a => a.action === 'send').map(a => a.text + '|' + a.about?.id)
+      await go('Tide alerts'); await page.locator('[data-voyage-ask] button').click(); await rest()
+      await go('Harbor charts'); await page.keyboard.press('Meta+j'); await rest()
+      check('it is about the Voyage he is on, after he asked about another', await about() === 'Voyage Harbor charts', await about())
+      await page.locator('[data-voyage-ask] button').click(); await rest(); await go('Tide alerts')
+      check('and so with the panel open', await about() === 'Voyage Tide alerts', await about())
+      // Main answers a Send only when told to.
+      await page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act, held = []; window.__answer = () => held.shift()?.(); own.act = async r => { if (r.action === 'send') { const go = new Promise(f => held.push(f)); const out = await act(r); await go; return out } return act(r) } })
+      const answer = async () => { await page.evaluate(() => window.__answer()); await rest() }
+      await go('Harbor charts'); await field.fill('First'); await field.press('Enter'); await field.press('Enter')
+      await go('Tide alerts'); await field.pressSequentially(' half a th'); await answer(); await answer()
+      check('pressed twice, with more typed after, only the first words go', (await sends()).join() === 'First|harbor' && (await field.inputValue()).trim() === 'half a th', [await sends(), await field.inputValue()])
+      await go('Harbor charts'); await field.fill('One'); await field.press('Enter'); await field.pressSequentially(' two'); await field.press('Enter')
+      await go('Tide alerts'); await field.pressSequentially(' three'); await field.press('Enter'); await field.pressSequentially(' four'); await answer(); await answer(); await answer()
+      check('each press sends its own words, about where it was pressed', (await sends()).slice(1).join() === 'One|harbor, two|harbor, three|tides' && await field.inputValue() === ' four', [await sends(), await field.inputValue()])
+      await field.fill('Five'); await field.press('Enter'); await field.pressSequentially(' six'); await field.press('Enter'); for (let i = 0; i < 3; i++) await field.press('Backspace'); await field.pressSequentially('sev'); await answer(); await answer()
+      check('and words changed since they were pressed wait for him', (await sends()).slice(4).join() === 'Five|tides' && await field.inputValue() === ' sev', [await sends(), await field.inputValue()])
+      // Words that only begin like the ones sent are new ones, however they came.
+      for (const [how, write] of [['typed', async () => { await field.press('Meta+a'); await field.pressSequentially('Yesterday broke') }], ['put at once', async () => { await field.press('Meta+a'); await page.keyboard.insertText('Yesterday broke') }]]) {
+        const before = (await sends()).length
+        await field.fill('Yes'); await field.press('Enter'); await write(); await answer()
+        check(`words ${how} over the ones sent stay whole`, (await sends()).slice(before).join() === 'Yes|tides' && await field.inputValue() === 'Yesterday broke', [(await sends()).slice(before), await field.inputValue()])
+        await field.fill('Yes'); await field.press('Enter'); await write(); await field.press('Enter'); await answer(); await answer()
+        check(`and go whole when he presses Send again, ${how}`, (await sends()).slice(before + 1).join() === 'Yes|tides,Yesterday broke|tides' && await field.inputValue() === '', [(await sends()).slice(before + 1), await field.inputValue()])
+      }
+      check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+    // The first message asks where to work. The folder picker is main's, and here it closes when told to.
+    part('The first message, with no project yet', async () => {
+      const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width: 1440, height: 900, crew: theirs, own: { project: null } }), field = page.locator('[data-own=first-mate] textarea >> visible=true'), rest = () => page.waitForTimeout(300)
+      await page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act, held = []
+        window.__pick = (ok = true) => held.shift()?.(ok)
+        own.act = async r => { if (r.action !== 'project') return act(r); await act(r); const ok = await new Promise(f => held.push(f)); return ok ? { ok: true } : { refused: 'cancelled' } } })
+      await page.keyboard.press('Meta+j'); await field.waitFor(); await rest()
+      const did = async () => (await pressed(page)).acts.filter(a => ['project', 'send'].includes(a.action)).map(a => a.text ?? a.action).join()
+      const pick = async ok => { await page.evaluate(x => window.__pick(x), ok); await rest() }
+      await field.fill('Hello'); await field.press('Enter'); await field.press('Enter'); await rest()
+      check('two quick presses ask for a folder once', await did() === 'project', await did())
+      await pick(false); check('and with none chosen, nothing is sent and the words stay', await did() === 'project' && await field.inputValue() === 'Hello', [await did(), await field.inputValue()])
+      await field.press('Enter'); await field.press('Enter'); await rest(); await field.fill('Hello there'); await pick(true); await pick(true)
+      check('what is in the box when it closes is what goes, once', await did() === 'project,project,Hello there' && await field.inputValue() === '', [await did(), await field.inputValue()])
+      check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
     // Review fixes: drafts kept per Voyage, item and panel; one panel's edit leaves another's change
