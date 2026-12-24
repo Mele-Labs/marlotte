@@ -1534,7 +1534,6 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
   :is(main-host, .development) .prefs :is(aside input, [data-section], [data-list] select, [data-set] input), :is(main-host, .development) .prefs [data-list] button[data-k]:not([role=switch], [data-mode]) { min-height: var(--desk-target); }
   :is(main-host, .development) .prefs [data-list] [data-note] button[data-k] { min-height: var(--desk-row); }
   :is(main-host, .development) .prefs [data-list] [data-asks] button[data-k] { min-height: var(--desk-target); }
-  :is(main-host, .development) .prefs [data-section][aria-current]:not(:focus-visible) { color: var(--ink-2); background: none; font-weight: 400; }
   :is(main-host, .development) .prefs [data-list] button[data-k][data-back] { display: inline-flex; align-items: center; gap: var(--talk-space-2); margin-left: calc(-1 * var(--talk-space-6)); padding: 0 var(--talk-space-8) 0 0; color: var(--primary); background: none; }
   :is(main-host, .development) .prefs > [data-cfg=close] { top: var(--talk-space-8); right: var(--talk-space-8); width: var(--desk-target); min-height: var(--desk-target); background: none; }
 }

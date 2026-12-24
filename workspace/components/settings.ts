@@ -316,6 +316,9 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   function cancel() {
     if (listening) { const id = listening; listening = undefined; return redraw(id) }
     if (typed) { const id = typed.id; typed = undefined; return redraw(id) }
+    // A question goes first, while the keys are in it, and nothing is deleted.
+    const asked = get(':focus')?.closest<HTMLElement>('[data-row]')?.dataset.row
+    if (asked && notes.get(asked)?.asks) { notes.delete(asked); return redraw(asked) }
     if (naming && !onscreen) { const id = 'word.' + naming; naming = undefined; notes.delete(id); return redraw(id, '[data-cfg=word]') }
     if (query && !naming) { const field = get<HTMLInputElement>('[data-filter]')!; field.value = ''; filterTo(''); return field.focus() }
     close()

@@ -217,6 +217,18 @@ test('a choice typed for the notes waits for Return or for him to leave it, and 
   await s.go('notes'); await type('notesAge', 'For 30 days'); await s.page.keyboard.press('Tab'); await s.page.waitForTimeout(100); assert.equal(await s.on(), 'notesAge keep'); assert.match(await s.note('notesAge'), /Keep for good/)
   await s.does('notesAge', 'keep'); await type('notesRoom', '1 GB'); await s.page.keyboard.press('Escape'); await s.page.keyboard.press('Escape'); await s.page.waitForTimeout(100); assert.equal(s.host.saved.length, 3)
 })
+for (const width of [1440, 390]) test(`Escape drops the question first and then closes, back to what opened it, at ${width}`, async s => {
+  await s.show(); await s.go('notes'); await s.pick('notesAge', 'For 30 days'); assert.equal(await s.on(), 'notesAge keep')
+  await s.page.keyboard.press('Escape'); assert.equal(await s.on(), 'notesAge SELECT'); assert.equal(await s.note('notesAge'), ''); assert.equal(await shown(s, 'notesAge'), 'For 90 days'); assert.deepEqual(s.host.saved, [])
+  await s.page.keyboard.press('Escape'); assert.equal(await s.q('').isVisible(), false); assert.equal(await s.page.evaluate(() => document.activeElement.dataset.do), 'settings')
+}, { width })
+for (const theme of ['midnight', 'fieldnotes']) for (const width of [1440, 390]) test(`the section he is in is filled and semibold, with an edge in Field Notes, in ${theme} at ${width}`, async s => {
+  const look = x => { const c = getComputedStyle(x); return [c.backgroundColor, c.fontWeight, c.outlineStyle, c.outlineStyle === 'none' ? '' : c.outlineColor + c.outlineWidth] }
+  await s.show(); await s.go('motion'); if (width === 390) await s.q('[data-back]').click(); await s.page.mouse.move(0, 0); await s.page.waitForTimeout(400)
+  const row = await s.q('[data-section=motion]').evaluate(look), wanted = await s.page.evaluate(() => { const x = document.createElement('i'); x.style.color = 'var(--selection)'; document.querySelector('dialog.prefs').append(x); const c = getComputedStyle(x).color; x.remove(); return c })
+  assert.deepEqual(row.slice(0, 2), [wanted, '600']); assert.equal(row[2], theme === 'fieldnotes' ? 'solid' : 'none')
+  assert.equal(await s.q('[data-section=notes]').evaluate(x => getComputedStyle(x).fontWeight), '400')
+}, { theme, width })
 test('changed somewhere else meanwhile, it isn’t written over', async s => {
   await s.show(); await s.go('notes'); s.host.engine.room = 20 * GB; await s.pick('notesRoom', '5 GB')
   assert.match(await s.note('notesRoom'), /changed somewhere else/); assert.equal(s.host.engine.room, 20 * GB); assert.equal(await shown(s, 'notesRoom'), '20 GB')
