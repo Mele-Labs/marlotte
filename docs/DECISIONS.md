@@ -437,4 +437,8 @@ The owner also pointed at Armada Classic: "Like something about "o" files with r
 - It does not share one build folder between worktrees. That broke builds.
 - A `target` folder can hold more than Cargo's output, so a cleanup removes only the profile folders that hold a `.cargo-lock`.
 
+**The crew looks after the machine, and the owner can see how it is doing.** On 24 December 2026: "You don't need to ask me. You all created that, you should clean up after yourselves". And: "I shouldn't have to babysit you about this routine maintenance and care of the machine. Cleaning up disk space and background tests that have gone crazy". So the crew clears its own build files and leftovers, and stops its own runaway tests, without asking. This covers only what the crew made and nothing uses. It never covers the owner's data, preserved evidence or uncommitted work.
+
+The owner also wants to see it: "I should also have a place in Marlotte to see this below deck view of system metrics". It belongs in Below Deck and works for any Ship. The design is to come.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
