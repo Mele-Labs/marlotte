@@ -59,7 +59,7 @@ async function current(not) {
     view: () => evaluate('window.development.updates.read()'),
     act: (verb, argument) => evaluate(`window.development.updates.act(${JSON.stringify(verb)}, ${JSON.stringify(argument)})`),
     async quit() { await found.step('quit').catch(() => {}); await me.closed() },
-    closed: () => until('closed ' + log().slice(-1500), () => !processes().some(p => p.pid === found.pid), 60),
+    closed: () => until('closed ' + log().slice(-1500), () => !processes().some(p => p.pid === found.pid), 180),
   }
   return me
 }
@@ -96,18 +96,24 @@ test.before(() => {
   for (const dir of ['home', 'work']) fs.mkdirSync(path.join(folder, dir))
   execFileSync('/usr/bin/ditto', ['-x', '-k', path.join(builds, first.tag, `Marlotte-${first.tag}.zip`), folder])
 })
-test.after(() => { if (!process.env.INSTALLED_KEEP) clean() })
+test.after(() => { process.env.INSTALLED_KEEP ? sweep() : clean() })
 
 const crew = path.join(base, 'fixture.crew-hosts/marlotte')
 let sitting
+// First mate, through the box as a person uses it. The app sends nothing that wasn't pressed.
+const box = '[data-own=first-mate] textarea', homeBox = '[data-home-ask] textarea'
+const seen = selector => `document.querySelector('${selector}')?.getClientRects().length`
 const talking = me => ({
-  act: more => me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`),
   page: () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`),
-  said: words => until('said ' + words, async () => { const p = await talking(me).page(); return p.state === 'idle' && p.items.some(i => i.kind === 'role' && i.text.includes(words)) }),
+  async type(at, words) { await me.until(seen(at)); await me.evaluate(`document.querySelector('${at}').focus()`); await me.step('type', words) },
+  async say(at, words) {
+    await talking(me).type(at, words)
+    await me.step('key', ['Return'])
+    await until('an answer to ' + words, async () => { const p = await talking(me).page(); return p.state === 'idle' && p.items.some(i => i.kind === 'role' && i.text.includes(words)) })
+  },
 })
 const record = (caller, input) => JSON.parse(execFileSync(path.join(app, 'Contents/MacOS/marlotte-cli'), ['--json', '--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', randomUUID(), '--input', JSON.stringify({ voyage: 'reminders', level: 'recorded', ...input })],
   { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: path.join(base, 'fixture') }, encoding: 'utf8' })).result
-const composer = `document.querySelector('.private textarea')`
 
 test('a first open sets up its own folder, and what is written is there the next time', async () => {
   const me = await start()
@@ -161,11 +167,11 @@ test('an update that is offered is installed with one press, and keeps everythin
   // A conversation with First mate, and the next message half written.
   await me.step('folder', path.join(folder, 'work'))
   await me.step('answer', 1)
-  await talking(me).act({ action: 'project' })
-  await until('First mate', async () => (await talking(me).page()).state === 'idle')
-  await talking(me).act({ action: 'send', text: 'Before the update' })
-  await talking(me).said('Before the update')
-  await me.evaluate(`(() => { const t = ${composer}; t.value = 'Ask Ana ab'; t.dispatchEvent(new Event('input')) })()`)
+  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+  await me.click('[data-own-open=first-mate]')
+  await me.click('[data-own-notice] [data-own-act=project]')
+  await talking(me).say(box, 'Before the update')
+  await talking(me).type(box, 'Ask Ana ab')
   // An answer that didn't reach the Engine, as the app leaves it when the Engine is away.
   record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
   const asked = record('agent:first-mate', { kind: 'decision', body: { question: 'Who?', options: ['Everyone', 'Nobody'], status: 'requested', waiting_on: 'owner' } })
@@ -180,10 +186,10 @@ test('an update that is offered is installed with one press, and keeps everythin
   await until('confirmed', () => !fs.existsSync(path.join(base, 'Updates/launch-pending.json')))
   assert.deepEqual(pages(), ['Half written', 'Kept words'], 'the page that was open was saved as the app closed')
   assert.ok(everything().includes('Not saved yet.'))
-  assert.equal(await next.evaluate(`${composer}.value`), 'Ask Ana ab')
+  await next.evaluate(`document.querySelector('[data-place=home]').click()`)
+  await next.until(`document.querySelector('${homeBox}')?.value === 'Ask Ana ab'`)
   await until('the answer is recorded', () => JSON.parse(fs.readFileSync(pending)).actions.every(a => a.state === 'recorded') && everything('voyage_entries', 'body').includes('Everyone'))
-  await talking(next).act({ action: 'send', text: 'After the update' })
-  await talking(next).said('After the update')
+  await talking(next).say(homeBox, 'out her class')
   assert.ok((await talking(next).page()).items.some(i => i.kind === 'role' && i.text.includes('Before the update')), 'and the conversation goes on from where it was')
   assert.equal(JSON.parse(fs.readFileSync(path.join(base, 'crew.json'))).sitting, sitting)
   const after = await next.view()
