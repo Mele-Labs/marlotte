@@ -479,7 +479,7 @@ Measured that day: the button and app tests of one landing take about 24 minutes
 
 **The work under way leads a long Voyage.** Owner, 24 December, after a clip of the long phased Voyage in `design/long-voyage`: "The long voyage looks pretty good, but it looks like there is an opportunity to somehow show the active work more prominently and then the full plan that has been worked on if I want to see it." So what is being worked on now comes first, and the whole plan is there when asked for. To be drawn, then built after the first version.
 
-**Tabs and Pages, settled later the same day (one thing, see below).** Owner, 24 December: "I like the new tabs, does first agent have the ability to create any tabs and pages they want? What's the difference between a tab and a page? Can I rearrange the content of a tab? Should we align the two?" First mate recommends aligning them and has asked. Nothing is decided until the owner answers.
+**Tabs and Pages, settled later the same day (one thing, see below).** Owner, 24 December: "I like the new tabs, does first agent have the ability to create any tabs and pages they want? What's the difference between a tab and a page? Can I rearrange the content of a tab? Should we align the two?" First mate recommended aligning them and asked.
 
 **A Voyage that is really a Mission.** Owner, 24 December: "How does a really long voyage turn into a mission? Like when we're planning and first mate is like oh this is more of a mission with 3 voyages." So First mate should see this while planning and propose it. How the split is shown and agreed is to be drawn. Nothing is split without the owner's word.
 
