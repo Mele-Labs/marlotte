@@ -21,18 +21,19 @@ export RUSTFLAGS="--cfg crew_messaging"
 # The renderer as it is packaged, with a stand-in for the command line it is never asked to run.
 base=$(mktemp -d /private/tmp/d21-crew-stageXXXX)
 trap 'rm -rf "$base"' EXIT
-# Copied within the same turn, as the next build in this worktree replaces what is in the target folder.
-"$root/scripts/lane" build sh -euc 'root=$1 smoke=$2 out=$3 base=$4
+# Copied within the same turn, tests too, as this worktree may build again or move on before the walk.
+lane="$root/scripts/lane"
+"$lane" build sh -euc 'root=$1 smoke=$2 out=$3 base=$4
+"$root/scripts/assemble-desktop" copy "$base/built"
 for manifest in "$root/crates/marlotte-engined" "$root/crates/marlotte-cli" "$smoke"; do
     cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$manifest/Cargo.toml"
 done
-mkdir "$base/built"
 cp -c "$out/debug/libmarlotte_structure_smoke.dylib" "$out/debug/marlotte-fleetd" "$out/debug/marlotte" "$base/built"' build "$root" "$smoke" "$out" "$base"
 printf '#!/bin/sh\nexit 2\n' > "$base/cli"
 chmod 700 "$base/cli"
 mkdir -m 700 "$base/home"
-cd "$root"
+root="$base/built"; cd "$root"
 node desktop/package.mjs "$base" stage test journal "$base/cli" "$base/home" > /dev/null
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-"$root/scripts/lane" walk env -i HOME="$HOME" PATH="$PATH" MARLOTTE_DIALOGUE_STAGE="$base/stage/src" node "$root/workspace/tools/deck-press.cjs" \
+"$lane" walk env -i HOME="$HOME" PATH="$PATH" MARLOTTE_DIALOGUE_STAGE="$base/stage/src" node "$root/workspace/tools/deck-press.cjs" \
     "$base/built/libmarlotte_structure_smoke.dylib" "$base/built/marlotte-fleetd" "$base/built/marlotte" "$@"

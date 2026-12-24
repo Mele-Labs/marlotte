@@ -23,7 +23,10 @@ base=$(mktemp -d /private/tmp/d21-crew-XXXXXX)
 trap 'rm -rf "$base"' EXIT
 trap 'exit 1' HUP INT TERM
 out="$base/built"
-"$root/scripts/lane" build "$root/scripts/assemble-desktop" build "$base" marlotte "$root/target/conversation" "$out"
+lane="$root/scripts/lane"
+"$lane" build "$root/scripts/assemble-desktop" build "$base" marlotte "$root/target/conversation" "$out"
+# From here on all is from the copies made in that turn. This worktree may move on.
+root=$out; cd "$root"
 "$root/scripts/assemble-desktop" lay "$base" "$out/desktop-enrollment"
 printf '#!%s\nrequire(%s)\n' "$(node -p process.execPath)" "'$root/desktop/tests/fakes/own-claude.cjs'" > "$base/own-claude"
 chmod 700 "$base/own-claude"
@@ -44,7 +47,7 @@ for work in own off; do
     node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), main: "build-test.cjs", silent: true }))' "$stage/package.json"
 done
 export root base out
-"$root/scripts/lane" walk sh -euc '
+"$lane" walk sh -euc '
 MARLOTTE_BIN="$out" node --test "$root/desktop/tests/acceptance.cjs"
 env -i PATH="$PATH" ${EVERY_KILL:+EVERY_KILL=1} node "$root/desktop/tests/${WALK:-conversation}.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/marlotte-fleetd" "$base" "$out/desktop-enrollment" "$@"
 ' walk $shots

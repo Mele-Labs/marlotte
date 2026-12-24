@@ -90,11 +90,11 @@ While you work, test only the crate you touch. A full build or test run is heavy
 scripts/heavy cargo test     # Verified
 ```
 
-`scripts/heavy` runs one heavy command at a time across every worktree of this repository on one machine, and a second beside it while four cores are free. It waits for its turn for up to `HEAVY_WAIT` seconds (default 3600). It sets `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS`, unless they are already set, to the cores that are free: at least 2 and at most 10, and 2 in CI. It is advisory: a command started without it isn't stopped. In CI it runs the command at once. On macOS it uses `/usr/bin/lockf`. Elsewhere it uses `flock` from util-linux (Verified on Linux: contention message, timeout exit 1, free acquisition). It coordinates one machine only, never several.
+`scripts/heavy` runs one heavy command at a time across every worktree of this repository on one machine. It sets `CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2` unless they are already set, and waits for a lock in the shared git directory for up to `HEAVY_WAIT` seconds (default 3600). It is advisory: a command started without it isn't stopped. In CI it runs the command at once. On macOS it uses `/usr/bin/lockf`. Elsewhere it uses `flock` from util-linux (Verified on Linux: contention message, timeout exit 1, free acquisition). It coordinates one machine only, never several.
 
-A walk of the app isn't heavy, because it mostly waits. `scripts/lane build` takes the heavy turn for the build alone, and `scripts/lane walk` runs the walk beside other work: one may always run, and another starts while two cores are free. [check-conversation](../scripts/check-conversation) shows how: it walks its own copies of what it built. Start such a check by itself, without `scripts/heavy` in front.
+A walk of the app isn't heavy, because it mostly waits. `scripts/lane build` takes the heavy turn for the build alone, and `scripts/lane walk` runs the walk beside other work. While memory isn't short, one walk may always run, and another starts when two cores are free. [check-conversation](../scripts/check-conversation) shows how: in the build's turn it copies what it built, the app's source and the tests, and it walks those copies. Start such a check by itself, without `scripts/heavy` in front. The checks that run what is in `target/` itself still need `scripts/heavy` in front, for the whole of their run.
 
-`scripts/room` measures what is free when it is asked. The limit is 70% of the processor when nobody has touched the Mac for ten minutes and 35% otherwise. Nothing new starts with less than a quarter of memory free. What already runs is never stopped.
+`scripts/room` measures what is free when it is asked. The limit is 70% of the processor when nobody has touched the Mac for ten minutes and 35% otherwise. No walk starts with less than a quarter of memory free. What already runs is never stopped.
 
 #### Local crew feedback times
 
