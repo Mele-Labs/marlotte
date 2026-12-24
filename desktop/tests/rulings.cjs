@@ -32,8 +32,8 @@ function world({ since = PAST } = {}) {
     w.sitting = require('../sitting.cjs').open(binding, { read: async () => ({ all: all(), partial: false }), changed: () => {} })
     w.rulings = require('../rulings.cjs').open({ pressed: x => w.mine.has(x.id) || w.sitting.pressed(x), saw: w.sitting.saw, told: x => w.sitting.told(x), now: () => shown === V ? { slug: V, title: 'Reminders', all: all() } : { slug: shown, title: 'Other', all: [] }, read: async () => { if (w.unreadable) throw Error('no'); return all() }, changed() { w.moved = (w.moved ?? 0) + 1 } })
     w.rulings.connect({ asking: () => [], thread: () => w.seen ?? [], leave: key => { w.kept[key] = 'dropped'; return true }, since: () => w.since, began: () => w.began, load() {}, delivered: () => w.known ? { ...w.kept } : undefined,
-      again: key => { w.again = key; w.kept[key] = 'sent'; return true },
-      write: async (text, about, keys) => { if (w.takes) { w.thread.push(text); w.about = about; for (const k of keys) w.kept[k] = w.how } return w.takes } })
+      again: (key, by) => { w.again = key; w.by = by; w.kept[key] = 'sent'; return true },
+      write: async (text, about, keys, by) => { w.by = by; if (w.takes) { w.thread.push(text); w.about = about; for (const k of keys) w.kept[k] = w.how } return w.takes } })
     // A poll that reached the Engine.
     w.poll = async () => { await w.sitting.resume(w.view()); await w.sitting.idle(); w.rulings.follow(); await new Promise(go => setImmediate(go)) }
   }
@@ -132,13 +132,15 @@ test('one that didn’t go waits for the owner’s press: the same press again, 
   w.takes = false; await w.press('return', 'Again'); await w.poll()
   assert.deepEqual([w.told(), w.thread], [[['return', 'no']], []])
   const { key } = w.rulings.beside({}).told[0]
+  assert.equal(w.by, undefined, 'one that goes by itself starts nobody')
   w.takes = true
-  assert.equal(await w.rulings.send(key), true)
+  assert.equal(await w.rulings.send(key, 'page'), true)
+  assert.equal(w.by, 'page', 'their Send can start First mate')
   assert.equal(await w.rulings.send(key), false, 'it has it')
   for (const how of ['not-sent', 'unsure']) {
     w.kept[key] = how; w.again = undefined; w.start(); await w.poll()
     assert.equal(w.thread.length, 1, how + ' never goes by itself')
-    assert.deepEqual([await w.rulings.send(key), w.again, w.thread.length], [true, key, 1])
+    assert.deepEqual([await w.rulings.send(key, how), w.again, w.by, w.thread.length], [true, key, how, 1])
   }
   w.kept[key] = 'dropped'; w.start(); await w.poll()
   assert.equal(w.thread.length, 1)

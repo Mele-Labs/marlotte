@@ -84,7 +84,8 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     const finished = waiting.filter(x => !x.was).map(({ n, title, by }) => ({ n, title, by }))
     return { ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
   }
-  // First mate's conversation, once there is one: write(text, about, keys), delivered(), since(), began(), again(key) and load().
+  // First mate's conversation, once there is one: write(text, about, keys, sender), delivered(), since(),
+  // began(), again(key, sender) and load(). `sender` is the page the owner pressed in, where First mate can be started from.
   let talk, seen, shownAs, round, turn = 0, place = 0, latest = new Map(), stopped = false, saidAt, timer
   const going = new Set(), pressedAt = new Map()
   // The other Voyages, by slug, each as it was at `through`. Ones tried by themselves since the app opened, by key.
@@ -116,9 +117,9 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     const work = acceptance.open(v.all, { pressed, saw }), { on } = work.read(r.entry)
     return on && on.id !== work.newest(r.target)?.id ? on.body.outcome : undefined
   }
-  async function write(v, r) {
+  async function write(v, r, sender) {
     going.add(r.key)
-    try { return await talk.write(message(r, v.title, moved(v, r)), { kind: 'Voyage', id: v.slug, name: v.title }, [r.key]) === true } catch { return false } finally { going.delete(r.key); changed() }
+    try { return await talk.write(message(r, v.title, moved(v, r)), { kind: 'Voyage', id: v.slug, name: v.title }, [r.key], sender) === true } catch { return false } finally { going.delete(r.key); changed() }
   }
   // Each goes by itself once it is recorded. One the owner took back, that didn't go, or that a crew member has since
   // replaced waits for their press.
@@ -259,11 +260,11 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
       }).then(() => { round = undefined })
     },
     // The owner's press, on one shown as not sent.
-    async send(key) {
+    async send(key, sender) {
       const v = now(), r = standing(v).find(r => r.key === key)
       if (![...STUCK, 'dropped'].includes(r?.how) || going.has(key)) return false
       pressedAt.set(key, new Date().toISOString())
-      return ['not-sent', 'unsure'].includes(r.how) ? talk.again(key) : write(v, r)
+      return ['not-sent', 'unsure'].includes(r.how) ? talk.again(key, sender) : write(v, r, sender)
     },
     // Taken back: First mate isn't given it, and it isn't offered again.
     leave: key => standing(now()).some(r => r.key === key && ['no', 'lost', 'not-sent'].includes(r.how)) && talk.leave(key),

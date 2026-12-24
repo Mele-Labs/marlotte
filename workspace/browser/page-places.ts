@@ -88,29 +88,28 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
   })
 
   // A Voyage's or a Mission's own Pages, where it has room for them.
-  let host: HTMLElement | null = null, at: PagePlace = { kind: 'ship' }
+  let hosts: HTMLElement[] = [], at: PagePlace = { kind: 'ship' }
   // Plans' Pages the list didn't have, each looked for once: another program can make one without this window being told.
   const sought = new Set<string>()
-  function paint() {
-    if (!host?.isConnected) return
+  const paint = () => hosts.forEach(paintOne)
+  function paintOne(host: HTMLElement) {
+    if (!host.isConnected) return
     host.hidden = !store.places()
-    const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at) || !!r.page && r.page === host!.dataset.planPage))
+    const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at) || !!r.page && r.page === host.dataset.planPage), at.kind === 'voyage' ? 'No Pages in this Voyage yet.' : '')
     if (host.innerHTML === html) return
     const held = host.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
     const again = held && (held.id ? '#' + held.id : held.dataset.page ? `[data-page="${held.dataset.page}"]` : 'button')
     host.innerHTML = html
     if (again) (host.querySelector<HTMLElement>(again) ?? host.querySelector('button'))?.focus({ preventScroll: true })
   }
-  function fill(into: HTMLElement | null, place: PagePlace) {
-    host = into
+  function fill(into: Iterable<HTMLElement>, place: PagePlace) {
+    hosts = [...into]
     at = place
-    if (!host) return
-    const page = host.dataset.planPage
-    if (page && store.places() && !sought.has(page) && !find({ page })) {
+    for (const { dataset: { planPage: page } } of hosts) if (page && store.places() && !sought.has(page) && !find({ page })) {
       sought.add(page)
       void store.refresh()
     }
-    host.onclick = ev => {
+    for (const host of hosts) host.onclick = ev => {
       const b = (ev.target as Element).closest<HTMLElement>('button'), back = { label: name(place), run: () => places.open(place) }
       if (!b || b.dataset.pageActions !== undefined) return
       ev.stopPropagation()

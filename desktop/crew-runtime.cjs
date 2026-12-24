@@ -378,6 +378,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
     },
     opening, menu,
     pages, reports,
+    layouts: require('./layouts-main.cjs').layouts(common),
     structure: require('./structure-main.cjs').structure({
       native, ship, check, run, display, submit, stopped: () => stopped,
       parent: sender => require('electron').BrowserWindow.fromWebContents(sender),
@@ -470,7 +471,11 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     handle('pages-arrange', pages.arrange)
     handle('pages-place', pages.place)
   }
-  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, pagesChanged, reports: runtime.reports, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
+  if (runtime.layouts) {
+    handle('layouts-list', runtime.layouts.list)
+    handle('layouts-set', runtime.layouts.set)
+  }
+  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, hasLayouts: !!runtime.layouts, pagesChanged, reports: runtime.reports, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
     close() { return Promise.all([runtime.stop(), host.close()]) },
     quit() { return Promise.all([runtime.stop(), host.quit()]) },
   }

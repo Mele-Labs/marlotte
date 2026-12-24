@@ -93,7 +93,7 @@ if (process.argv.includes('--operator-view')) {
     // composer at the press, so other words can't go out under it.
     // It names the recipient that composer showed too, the role or one local
     // session, so a send can't go to another. A composer that shows neither sends nothing.
-    let crewPressed
+    let crewPressed, started
     const crewPress = permit => {
       crewPressed = permit
       setTimeout(() => { crewPressed = undefined }, 0)
@@ -117,9 +117,11 @@ if (process.argv.includes('--operator-view')) {
         event.target.closest?.('textarea[data-crew-composer]:enabled')
       if (field) crewPress(JSON.stringify(['send', field.dataset.crewComposer, '', '', words(field)]))
     }, true)
+    // One press, one use: a Return in the owner's own session's box is `started` below too.
     const crewConsume = permit => {
       const ok = crewPressed !== undefined && crewPressed === permit
       crewPressed = undefined
+      if (ok) started = undefined
       return ok
     }
     // A press of Send while the role is busy keeps its permit, for the key main wrote those words down under,
@@ -152,12 +154,45 @@ if (process.argv.includes('--operator-view')) {
       changed: fn => subscribe('crew-changed', fn),
     }
     // The owner's own Claude Code sessions. A page can read them. Anything that acts needs a real press
-    // or keystroke in this window a moment before.
+    // or keystroke in this window a moment before. Only a press that landed on Send or Start, or Return in that
+    // conversation's box, can give a crew member its role, and main is told whether this was one. Asking
+    // for a quiz or sending its answers can too, by the permit above. None of this shows that he meant it: a script
+    // already in the page could put a button marked as Send under his pointer, or change the words before they go.
+    // Nor is a message to a role already held kept to one for each press.
+    const starts = (event, of) => {
+      started = event.isTrusted && !event.repeat && !event.isComposing ? of(event.target) || undefined : undefined
+      setTimeout(() => { started = undefined }, 0)
+    }
+    const named = action => ['again', 'repeat'].includes(action)
+    const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, named(action) ? at.closest('[data-id]')?.dataset.id : undefined])
+    window.addEventListener('click', event => starts(event, at => { const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=repeat], [data-own-act=retry]):enabled'); return b && startOf(b.dataset.ownAct, b) }), true)
+    window.addEventListener('keydown', event => { if (event.key === 'Enter') starts(event, at => !event.shiftKey && at.matches?.('[data-own] textarea[data-crew-composer]:enabled') && startOf('send', at)) }, true)
+    const start = ({ action, role, id }) => { const ok = started !== undefined && started === JSON.stringify([action, role, named(action) ? id : undefined]); if (ok) started = undefined; return ok }
+    // Send beside a Page waits for the Page to be saved, so its press is held for that one message, for a while.
+    const held = new Map()
+    let last = 0
+    const hold = role => {
+      if (typeof role !== 'string' || !start({ action: 'send', role })) return
+      crewPressed = undefined
+      held.set(++last, role)
+      const n = last
+      setTimeout(() => { held.delete(n) }, 60_000)
+      return n
+    }
+    const ownAct = ({ held: n, ...request }) => {
+      const was = request.action === 'send' && held.has(n) && held.get(n) === request.role
+      if (was) held.delete(n)
+      else if (request.action !== 'open' && !navigator.userActivation.isActive) return Promise.resolve(false)
+      const pressed = was || start(request)
+      if (request.action !== 'open') crewPressed = undefined
+      return ipc.invoke('own-act', request, pressed)
+    }
     if (process.argv.includes('--own-sessions')) actions.crew.own = {
       page: (role, since) => ipc.invoke('own-page', role, since),
       files: (role, query) => ipc.invoke('own-files', role, query),
       draft: { read: role => ipc.invoke('own-draft-read', role), keep: (role, draft) => ipc.invoke('own-draft-keep', role, draft), picture: src => ipc.invoke('own-draft-picture', src) },
-      act: request => request?.action === 'open' || navigator.userActivation.isActive ? ipc.invoke('own-act', request) : Promise.resolve(false),
+      hold,
+      act: request => request && typeof request === 'object' ? ownAct(request) : Promise.resolve(false),
       changed: fn => subscribe('own-changed', fn),
     }
     if (process.argv.includes('--crew-structure')) {
@@ -418,6 +453,10 @@ if (process.argv.includes('--operator-view')) {
         return (mine || !draft?.parts ? { state: 'unsent' } : automatic(draft)) ?? send(draft, false)
       },
     }
+  }
+  if (process.argv.includes('--layouts')) actions.layouts = {
+    list: voyage => ipc.invoke('layouts-list', voyage),
+    set: change => ipc.invoke('layouts-set', change),
   }
   contextBridge.exposeInMainWorld('offlineVoyage', {
     ...actions, buildPlan: true, operator: true, journal: process.argv.includes('--journal-view'),

@@ -13,6 +13,6 @@
   },
   "include": [
     "model/**/*.ts", "application/**/*.ts", "components/**/*.ts",
-    "design/**/*.ts", "fixtures/**/*.ts", "browser/**/*.ts"
+    "design/**/*.ts", "fixtures/**/*.ts", "browser/**/*.ts", "blocks/**/*.ts"
   ]
 }

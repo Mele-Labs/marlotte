@@ -89,28 +89,31 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const buttons = () => me.evaluate(`[...document.querySelectorAll('[data-own-bar] > button')].filter(b => b.getClientRects().length).map(b => b.dataset.ownAct).join()`)
   await me.run('size', [1280, 900])
 
-  // Conversations offers the crew, and picking the project is the only question.
+  // This Ship has no folder yet, so it is asked for where he writes. Nothing else is asked.
   await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
   await me.shot('0-list')
   await me.click('[data-own-open=first-mate]')
-  await me.says('Which project should First mate work in?')
+  await me.says('Which folder is this Ship’s work in?')
+  await me.write(box, 'Hello')
+  await me.run('key', ['Return'])
+  await me.says('Choose this Ship’s folder first.')
   await me.shot('1-first')
   await me.run('folder', path.join(base, 'work'))
-  await me.click('[data-own-notice] [data-own-act=project]')
-  // One question, the first time in a Ship. Cancel leaves nothing behind.
-  await me.says('First mate hasn’t started')
-  await me.shot('1b-not-started')
+  await me.click('[data-own-folder] [data-own-act=project]')
+  await me.until(`document.querySelector('[data-own-pick=project]')?.innerText.trim() === 'work'`, 'the folder')
   // Its mode comes from his settings, so none is claimed before Claude Code says it.
   assert.equal(await me.evaluate(`document.querySelector('[data-own-pick=mode]').innerText.trim()`), 'Claude Code default')
+  // A script's Send, just after he pressed something else, gives nobody a role.
+  await me.evaluate(`window.offlineVoyage.crew.own.act({ role: 'first-mate', action: 'send', text: 'From a script' })`)
+  await me.says('First mate hasn’t started')
+  await me.shot('1b-not-started')
   assert.equal((await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.length, 0)
-  // What they send first waits when they cancel again, and starting First mate is all it takes.
-  await say('Hello')
-  await me.says('Not sent.')
-  await me.run('answer', 1)
-  await me.click('[data-own-act=retry]')
+  await me.click('[data-own-act=drop]')
+  await me.click(box)
+  await me.run('key', ['Return'])
   await me.says('You said Hello')
-  assert.deepEqual(await me.run('questions'), Array(3).fill('Start First mate in marlotte?'))
-  await me.run('answer', 0)
+  await emptied()
+  assert.deepEqual(await me.run('questions'), [])
   const [role] = (await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles
   assert.deepEqual([role.name, role.holder.harness], ['first-mate', 'Claude Code'])
   // Both sides are Engine messages, each under its own name.
@@ -682,21 +685,28 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.until(`/You answered “Should they fold[?]”[^]*Print the posters · Not sent to First mate/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   await me.shot('23a-home'); await wait(400); await me.shot('23a-home')
   await me.click('[data-home-needs] [id^=open-home-unsent]')
-  await me.evaluate(`document.querySelector('[data-untold] [data-quiz-press=ruling]').focus()`)
-  await me.click('[data-untold] [data-quiz-press=ruling]')
-  await late('Still not sent. You tried at')
-  await me.until(`document.activeElement.closest('[data-untold]')`, 'the keyboard still on it')
   // A crew member puts something in its place. Both are shown, and he takes his back.
   const answered = marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.findLast(x => x.kind === 'decision')
-  record('agent:engineer', 'posters-3', { kind: 'decision', supersedes: answered.id, body: { question: 'Should they fold in three?', status: 'requested', waiting_on: 'owner' } })
+  record('agent:engineer', 'posters-3', { kind: 'decision', supersedes: answered.id, body: { question: 'Should they fold in three?', options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' } })
   await late('Engineer has replaced it since: “Should they fold in three?”')
   await both('24-replaced'); await narrow('24-replaced')
   await me.click('[data-untold] [data-quiz-press=ruling-back]')
   await me.until(`!document.querySelector('[data-untold]')`, 'it was taken back')
   assert.ok(!(await said()).some(([, body]) => body.includes('Should they fold?')))
+  // One that still stands goes with their Send, which starts First mate.
+  await posters()
+  await me.click('[data-needs] [data-open-sitting]')
+  await me.click('form[data-answer] label')
+  await me.click('button[data-sitting-action=answer]')
+  await posters()
+  await late('You answered “Should they fold in three?”')
+  await me.evaluate(`document.querySelector('[data-untold] [data-quiz-press=ruling]').focus()`)
+  await me.click('[data-untold] [data-quiz-press=ruling]')
+  await me.until(`!document.querySelector('[data-untold]')`, 'it went')
+  for (let n = 0; !(await said()).some(([, body]) => body.includes('Should they fold in three?')); n++) { assert.ok(n < 100, 'First mate was given it'); await wait(100) }
   await back()
-  // It asks once, takes the role again, and what wasn't recorded is.
-  await me.run('answer', 1)
+  await idle()
+  // What wasn't recorded is, now that it holds the role again.
   await say('And now?')
   await me.says('You said And now?')
   await idle()

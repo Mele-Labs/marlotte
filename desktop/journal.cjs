@@ -1169,7 +1169,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     need(view?.state === 'ready' && request && request.voyage === view.voyage.slug)
     if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
     if (request.action === 'tell') return quiz.send(request.voyage, sender)
-    if (request.action === 'ruling') return rulings.send(request.question)
+    if (request.action === 'ruling') return rulings.send(request.question, sender)
     if (request.action === 'ruling-back') return rulings.leave(request.question)
     if (request.action === 'records-seen') return rulings.seenGone()
     try { quiz.act(request, request.voyage) } catch (error) {
