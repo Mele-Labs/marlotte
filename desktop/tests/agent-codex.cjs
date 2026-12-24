@@ -370,12 +370,12 @@ test('a folder opened through a link or in other letters is given to Codex as th
   }
 })
 
-test('nothing starts without the Engine’s whole folder kept shut', () => {
+test('nothing starts without the Engine’s whole folder kept shut', async () => {
   const dir = place().dir, fs = require('node:fs'), engine = dir + '/engine'
   fs.mkdirSync(engine + '/private', { recursive: true }); fs.writeFileSync(engine + '/fleet.sqlite', '')
   for (const { launch } of Object.values(agents)) {
-    for (const keep of [undefined, [], ['private'], [engine + '/private']]) assert.throws(() => launch({ env: {}, home: dir, dir: dir + '/m', instructions: '', folder: dir, keep }), /Unavailable/)
-    launch({ env: {}, home: dir, dir: dir + '/m', instructions: '', folder: dir, keep: [engine] }).forget()
+    for (const keep of [undefined, [], ['private'], [engine + '/private']]) await assert.rejects(async () => launch({ env: {}, home: dir, dir: dir + '/m', instructions: '', folder: dir, keep }), /Unavailable/)
+    ;(await launch({ env: {}, home: dir, dir: dir + '/m', instructions: '', folder: dir, keep: [engine] })).forget()
   }
 })
 
