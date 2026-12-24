@@ -2228,6 +2228,11 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
       if (await s.press.isVisible()) await s.press.click(); await s.pane.locator('[data-mine]').click(); await s.block.nth(2).click(); await keys.press('Home'); await keys.press('ArrowRight'); await keys.press('Enter'); await later(s, 9); await s.page.waitForTimeout(100)
       const e = await s.errors(); check('its marks end with it', !e[0].length && !e[1], e); await s.close()
     })
+    await part('two writers, the sidebar closed', async () => {
+      const s = await shared(['One'], { width: 390 }), other = s.engine.mateWrites('Hers', 'x'); await s.look()
+      check('a change while it is closed marks the Page\'s row, not All Pages', !await s.page.locator('nav').isVisible() && await s.page.locator(`nav [data-page="${other}"]`).getAttribute('data-by-row') === 'First mate' && await s.page.locator('[data-ship-pages]').getAttribute('data-by-row') === null)
+      await s.close()
+    })
     await part('two writers, the lists', async () => {
       const s = await shared(['One']), other = s.engine.mateWrites('Hers', 'x'); await s.look()
       // On the Page's own row, at its right, and its title gives way. All Pages says it only for one with no row there.
@@ -2235,6 +2240,10 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
       const drawn = id => rail(id).evaluate(li => { const t = li.querySelector('[data-title]'), a = getComputedStyle(li, '::after'), r = li.getBoundingClientRect(), b = t.getBoundingClientRect(); return { says: a.content, high: r.height, room: Math.round(r.right - b.right), mark: Math.ceil(parseFloat(a.width)), cut: t.scrollWidth > t.clientWidth } })
       const plain = await drawn(s.id), marked = await drawn(other)
       check('the sidebar says who on the Page\'s own row, while a Page is open', marked.says === '"First mate"' && marked.high === plain.high && marked.room > marked.mark && marked.mark > 0, [plain, marked]); await s.shoot('shared-rail')
+      const still = id => rail(id).evaluate(li => { const t = li.querySelector('[data-title]').getBoundingClientRect(), a = getComputedStyle(li, '::after'); return [t.left, t.right, getComputedStyle(li).paddingRight, a.width].join() })
+      const rest = await still(other); await rail(other).hover()
+      const over = await rail(other).evaluate(li => { const r = li.getBoundingClientRect(), b = li.querySelector('[data-page-actions]').getBoundingClientRect(); return { mark: getComputedStyle(li, '::after').visibility, inside: b.right <= r.right && b.left >= li.querySelector('[data-title]').getBoundingClientRect().right } })
+      check('on hover the menu takes its place and nothing moves', await still(other) === rest && over.mark === 'hidden' && over.inside, [rest, await still(other), over]); await s.shoot('shared-rail-hover'); await s.page.mouse.move(700, 600)
       check('and All Pages doesn\'t repeat it', await all.getAttribute('data-by-row') === null)
       const long = s.engine.mateWrites('Everything we said about when the reminders go out', 'x'); await s.look(); const cut = await drawn(long)
       check('a long title is cut short for it, on one line', cut.cut && cut.high === plain.high && cut.room > cut.mark, cut); await s.shoot('shared-rail-long')

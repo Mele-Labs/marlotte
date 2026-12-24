@@ -1071,8 +1071,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       delete el.dataset.byRow
     }
     for (const [page, who] of news) for (const el of root.querySelectorAll<HTMLElement>(`[data-page="${CSS.escape(page)}"]`)) el.dataset.byRow = who
-    // The way to them all says it only for a Page with no row of its own in sight.
-    const listed = (page: string) => !!root.querySelector(`nav [data-rail-page][data-page="${CSS.escape(page)}"]`)?.getClientRects().length
+    // The way to them all says it only for a Page with no row of its own, or one folded away. The sidebar may be closed.
+    const listed = (page: string) => { const row = root.querySelector(`nav [data-rail-page][data-page="${CSS.escape(page)}"]`); return !!row && !row.closest('[aria-expanded=false]') }
     const first = [...news].find(([page]) => page !== shown?.page && !listed(page))
     if (first && (pane.hidden || shown)) link.dataset.byRow = first[1]
     else delete link.dataset.byRow
