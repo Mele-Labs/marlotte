@@ -33,9 +33,38 @@ export function inputs() {
   return paths.sort()
 }
 
+// A plain string holding `${` was meant as a template, and would reach the page as those characters.
+export function plainTemplate(text) {
+  const open = [] // the brace depth of each ${ } being read
+  let depth = 0, i = 0, before = ''
+  const quoted = (end) => { // to the end of a string, or of a template's text
+    const from = i
+    for (; i < text.length; i++) {
+      if (text[i] === '\\') i++
+      else if (end === '`' && text.startsWith('${', i)) { open.push(depth); i += 2; return }
+      else if (text[i] === end) { i++; break }
+    }
+    before = 'a'
+    if (end !== '`' && text.slice(from, i).includes('${')) return text.slice(0, from).split('\n').length
+  }
+  while (i < text.length) {
+    const c = text[i]
+    if (text.startsWith('//', i)) { i = text.indexOf('\n', i); if (i < 0) return }
+    else if (text.startsWith('/*', i)) i = text.indexOf('*/', i) + 2
+    else if (c === '/' && (!/[\w$)\]]/.test(before) || /\breturn\s*$/.test(text.slice(0, i).slice(-12)))) {
+      for (let set = false; text[++i] !== '/' || set;) { if (text[i] === '\\') i++; else if (text[i] === '[') set = true; else if (text[i] === ']') set = false }
+      i++; before = 'a'
+    } else if (c === "'" || c === '"' || c === '`') { i++; const line = quoted(c); if (line) return line }
+    else if (c === '}' && open.at(-1) === depth) { open.pop(); i++; quoted('`') }
+    else { if (c === '{') depth++; if (c === '}') depth--; if (/\S/.test(c)) before = c; i++ }
+  }
+}
+
 // Conservative source restrictions complement compiler resolution. This is an
 // engineering check for trusted source, not a sandbox for untrusted scripts.
 function checkSource(p, text) {
+  const line = plainTemplate(text)
+  if (line) throw Error('A plain string holds ${ in ' + p + ':' + line)
   if (
     /\b(import\s*(?:\(|\/)|require\b|eval\b|Function\b|process\b|globalThis\b|fetch\b|XMLHttpRequest\b|WebSocket\b|EventSource\b|Worker\b|SharedWorker\b|navigator\b|electron\b|show\w+Picker\b)|@ts-(ignore|nocheck|expect-error)|\/\/\/\s*<reference|\\u(?:\{|[0-9a-fA-F]{4})/.test(
       text,
@@ -156,7 +185,7 @@ export function bundle(dir, snapshot, desktop = false) {
   }
   add(desktop ? 'browser/development.ts' : 'browser/main.ts')
   if (desktop && [...modules.keys()].some((id) =>
-    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/beside.ts','browser/customize.ts','browser/deck.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/reports.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts'].includes(id))
+    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/beside.ts','browser/customize.ts','browser/deck.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/reports.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/quiz.ts'].includes(id))
   )) throw Error('Desktop includes a simulation or browser bridge')
   return [...modules.values()].join(',')
 }
@@ -204,7 +233,10 @@ export function checkPreferences(src) {
     throw Error('Unregistered style')
   for (const [, body] of css.matchAll(/(?:animation|transition)\s*:\s*([^;}]+)/g))
     if (
-      !['crew-breathe var(--t-crew-signal) steps(9) infinite', 'crew-signal var(--t-crew-signal) steps(9) infinite'].includes(body.trim()) &&
+      !['crew-breathe var(--t-crew-signal) steps(9) infinite', 'crew-signal var(--t-crew-signal) steps(9) infinite',
+        'quiz-on var(--t-arrival) var(--ease-enter)', 'quiz-settle var(--t-arrival) var(--ease-enter) backwards',
+        // The fold (components/fold.ts), on a transition so that it can turn back halfway.
+        'rotate var(--t-standard) var(--ease)', 'block-size var(--t-standard) var(--ease), opacity var(--t-standard) var(--ease), content-visibility var(--t-standard) allow-discrete'].includes(body.trim()) &&
       !/^(none\b|reply-arrival\s+var\(--t-arrival\)|background\s+var\(--t-feedback\)|view-arrival var\(--t-standard\)|menu-arrival var\(--t-fast\))/.test(
         body.trim(),
       )

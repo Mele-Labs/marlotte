@@ -4,18 +4,20 @@
 import { escape as e, icon, type Icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
 import { messageBody } from './presentation'
+import { plainWords } from './markdown'
+import { quizCard, type QuizCard } from './quiz'
 
 export type OwnQuestion = { question: string; header?: string; multiSelect?: boolean; options?: Array<{ label: string; description?: string }> }
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; images?: string[]; pictures?: string[]; missing?: string[] }
+  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked'; ran?: number; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
   | OwnTool)
 export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; parent?: string
-  output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string> }
+  output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; quiz?: QuizCard }
 export type OwnPage = {
   rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
   project?: string; name_of_project?: string; folder?: string; git?: boolean; direct: boolean; copy: boolean; session: boolean; reading: boolean; unheard: boolean; trouble?: { why: string; said?: string }
@@ -24,6 +26,9 @@ export type OwnPage = {
 }
 // What the owner has open beside the conversation. First mate is told its name and id.
 export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string }
+// What stands beside the conversation. `save` puts what the owner has written there in the Engine first, and says
+// what it is called there, if it is there, and whether the Engine's is `behind`. `key` is the same before and after.
+export type OwnOpen = OwnAbout & { key?: string; save?(): Promise<{ about?: OwnAbout; behind: boolean }> }
 export type OwnDraft = { text: string; about?: OwnAbout; pictures?: Omit<OwnPicture, 'src'>[] }
 // `file` is where it is kept. One without couldn't be.
 export type OwnPicture = { src: string; name: string; file?: string }
@@ -31,7 +36,7 @@ export type OwnPort = {
   page(role: string, since?: number): Promise<OwnPage>
   files(role: string, query: string): Promise<string[]>
   // What is in the message box, kept on this Mac until it is sent.
-  draft: { read(role: string): Promise<{ text: string; about?: OwnAbout; pictures: OwnPicture[]; unread?: boolean }>; keep(role: string, draft: OwnDraft): Promise<boolean>
+  draft: { read(role: string): Promise<{ text: string; about?: OwnAbout; pictures: OwnPicture[]; missing?: string[]; unread?: boolean }>; keep(role: string, draft: OwnDraft): Promise<boolean>
     // Where it was kept, or false.
     picture(src: string): Promise<string | false> }
   act(request: { action: string; role: string; [more: string]: unknown }): Promise<{ ok?: boolean; refused?: string; why?: string } | false>
@@ -152,7 +157,7 @@ function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly
   if (i.event === 'unfinished') return `A change${i.text ? ` to “${e(i.text)}”` : ''} may be half made. Your next message tells ${t} to look before doing it again.`
   if (i.event === 'ignored') return `Marlotte uses only your Claude subscription, so ${t} was started without ${e(i.text ?? '')} from your shell.`
   const words: Record<string, string> = {
-    failed: `${t} couldn’t finish that turn. Send your message again to retry.`,
+    failed: `${t} couldn’t finish that turn.`,
     cut: 'You stopped this turn', new: 'New conversation', compacted: 'Claude Code summarised the conversation so far to make room',
     recalled: `New conversation. ${t} was given the one above.`,
     'recalled-part': `New conversation. ${t} was given the latest part of the one above. The oldest part was too long.`,
@@ -170,12 +175,14 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.refused ? `<div data-own-stuck>${act('again', 'Send again')}</div>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
-      + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : ''))
+      + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
+      + (i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
     case 'event': return li('event', eventWords(i, page.title, all))
     case 'tool': {
       const waiting = i.ask?.state === 'waiting'
+      if (i.quiz) return li('quiz', quizCard(i.quiz))
       if (i.name === 'TodoWrite') return li('todos', todos(i))
       if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${question(i)}</section>`)
       const line = toolLine(i, page), delta = changes[i.name] && !i.error ? changed(i) : ''
@@ -259,7 +266,7 @@ export function ownListHTML(roles: readonly CrewRole[]): string {
   const last = (r: CrewRole) => r.thread.at(-1) as { kind: string; text?: string; at?: string } | undefined
   return `<h1 tabindex="-1">Conversations</h1><ul data-own-list>${[...roles].sort((a, b) => (last(b)?.at ?? '').localeCompare(last(a)?.at ?? '')).map(r => {
     const l = last(r), state = r.status === 'waiting' ? 'Needs your answer' : r.status === 'working' ? 'Working' : ''
-    return `<li><button type="button" data-own-open="${e(r.name)}">${face(r, 'page')}<span><strong>${e(r.title)}</strong><span>${l?.text ? e((l.kind === 'you' ? 'You: ' : '') + l.text.replace(/[*`#]+/g, '').replace(/\s+/g, ' ').slice(0, 160)) : 'Start a conversation'}</span></span>${state ? `<small>${state}</small>` : ''}</button></li>`
+    return `<li><button type="button" data-own-open="${e(r.name)}">${face(r, 'page')}<span><strong>${e(r.title)}</strong><span>${l?.text ? e((l.kind === 'you' ? 'You: ' : '') + plainWords(l.text).slice(0, 160)) : 'Start a conversation'}</span></span>${state ? `<small>${state}</small>` : ''}</button></li>`
   }).join('')}</ul>`
 }
 

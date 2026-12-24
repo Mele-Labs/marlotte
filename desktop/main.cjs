@@ -208,10 +208,11 @@ async function start(root) {
     crewHost.reports.watch(() => broadcast('reports-changed'))
   }
   const voyage = pkg.buildPlan?.journal ? await require('./journal.cjs').open(pkg, handle, broadcast,
-    externalDialogue ? {externalDialogue} : journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {})
+    { openPath: path => shell.openPath(path), ...(externalDialogue ? {externalDialogue} : journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {}) })
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
+  crewHost?.join?.(voyage?.quiz)
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
   const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage) : undefined
   if (dialogue) {
@@ -349,9 +350,10 @@ async function start(root) {
   })
   ipcMain.on('ready', (e) => {
     if (!trusted(e)) return
-    const win = BrowserWindow.fromWebContents(e.sender)
-    if (!silent) win.show()
-    else win.rendered = true
+    closing.shown(e.sender, (win) => {
+      if (!silent) win.show()
+      else win.rendered = true
+    })
   })
   const closing = require('./closing.cjs').closer({
     app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat, why,
@@ -371,9 +373,10 @@ async function start(root) {
   process.on('SIGTERM', () => void closing.close([...views], true))
   // scripts/try-marlotte says that the folder a disposable build saves in is gone.
   if (pkg.base) process.on('SIGUSR2', () => { for (const v of views) v.send('menu', 'lost') })
+  // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
+  const windows = codex || work || journey ? 1 : 2
   function windowForDraft() {
-    // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
-    if (views.size >= (codex || work || journey ? 1 : 2) || closing.closing) return
+    if (views.size >= windows || closing.closing) return
     const win = new BrowserWindow({
       show: false,
       focusable: !silent,
@@ -438,6 +441,8 @@ async function start(root) {
   function menu() {
     const p = port.preferences.snapshot().profile
     const value = (id) => model.inspect(p, id, 'device').effective
+    // The desktop renames nothing yet, so a menu says each name as it was written.
+    const name = id => model.catalog['word.' + id].initial
     const action = (label, key, id) => ({
       label,
       accelerator: key,
@@ -447,12 +452,13 @@ async function start(root) {
       Menu.buildFromTemplate([
         {
           label: app.name,
-          submenu: [action(value('word.settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
+          submenu: [action(name('settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
         },
         {
           label: 'File',
           submenu: [
-            { label: 'New Window', accelerator: 'Cmd+N', click: windowForDraft },
+            // Left out where the app keeps to one window.
+            ...(windows > 1 ? [{ label: 'New Window', accelerator: 'Cmd+N', click: windowForDraft }] : []),
             { role: 'close' },
           ],
         },
@@ -472,7 +478,7 @@ async function start(root) {
           label: 'View',
           submenu: model.commands.map((id) =>
             action(
-              value('word.' + model.catalog[id].label),
+              name(model.catalog[id].label),
               (value(id).startsWith('⇧') ? 'Shift+Cmd+' : 'Cmd+') + value(id).replace('⇧', '').replace('+', 'Plus'),
               id,
             ),

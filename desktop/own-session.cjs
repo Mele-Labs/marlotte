@@ -26,6 +26,7 @@ const drafts = require('./voyage-drafts.cjs')
 const { instructions } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
 const { transcript } = require('./own-transcript.cjs')
+const { TOOL } = require('./quiz.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
 // Who can be written to before anyone has added them to the Ship.
@@ -41,7 +42,7 @@ const wait = ms => new Promise(go => setTimeout(go, ms).unref())
 const digest = words => createHash('sha256').update(words).digest('hex')
 const uuidOf = message => digest(message).replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-4$3-a$4-$5')
 const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
-const cut = s => s.length > SHOWN ? s.slice(0, SHOWN) + `\n… ${s.length - SHOWN} more characters` : s
+const cut = (s, most = SHOWN) => s.length > most ? s.slice(0, most) + `\n… ${s.length - most} more characters` : s
 
 // The conversation before this session, newest kept when it is too long for one message.
 function recall(thread, title) {
@@ -119,9 +120,11 @@ function open(cfg, o) {
   const roles = new Map()
   const file = name => join(cfg.dir, name + '.own.json')
   const shared = join(cfg.dir, 'own-project.json')
+  // First mate's quiz (quiz.cjs), once the journal has joined.
+  let quiz
   let env, closed = false, revision = 0, painting
 
-  function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) o.changed() }, 50) }
+  function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look() } }, 50) }
   const touch = (r, i) => { i.rev = r.rev = ++revision; changed(); return i }
 
   // ---- What was said and done ----
@@ -135,8 +138,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, changing } = r
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when, changing } = r
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -145,7 +148,7 @@ function open(cfg, o) {
   function role(name) {
     let r = roles.get(name)
     if (r) return r
-    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], changing: [], going: new Set(), late: {}, line: Promise.resolve() }
+    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], changing: [], going: new Set(), late: {}, open: [], unanswered: {}, ran: [], when: {}, line: Promise.resolve() }
     roles.set(name, r)
     let kept
     try { kept = records.readJson(file(name)) } catch { /* nothing to go back to */ }
@@ -155,6 +158,10 @@ function open(cfg, o) {
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
         readying: kept.readying === true,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => o?.who === 'role' && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
+        open: (Array.isArray(kept.open) ? kept.open : []).filter(id => UUID.test(id)),
+        unanswered: Object.fromEntries(Object.entries(kept.unanswered ?? {}).filter(([id, how]) => UUID.test(id) && ['no', 'asked'].includes(how))),
+        ran: (Array.isArray(kept.ran) ? kept.ran : []).filter(t => UUID.test(t?.of) && [t.use, t.name].every(x => typeof x === 'string') && t.input && typeof t.input === 'object' && !Number.isNaN(Date.parse(t.at))),
+        when: Object.fromEntries(Object.entries(kept.when ?? {}).filter(([id, at]) => UUID.test(id) && !Number.isNaN(Date.parse(at)))),
         late: Object.fromEntries(Object.entries(kept.late ?? {}).filter(([id, at]) => /^ms_[\w-]+$/.test(id) && !Number.isNaN(Date.parse(at)))),
         changing: (Array.isArray(kept.changing) ? kept.changing : []).filter(c => /^\w{1,60}$/.test(c?.tool) && !Number.isNaN(Date.parse(c.at))).map(c => ({ tool: c.tool, text: str(c.text), at: c.at, done: c.done === true })),
         renewed: Number.isSafeInteger(renewed?.after) && str(renewed.at) ? { at: renewed.at, after: renewed.after } : undefined })
@@ -187,16 +194,60 @@ function open(cfg, o) {
     boxes = all
     return ok
   }
-  const change = (r, id, fn) => put(r, { ...box(r), sent: sent(r).flatMap(p => p.id === id ? fn(p) ?? [] : [p]) }, true)
+  const change = (r, id, fn, happened = true) => put(r, { ...box(r), sent: sent(r).flatMap(p => p.id === id ? fn(p) ?? [] : [p]) }, happened)
+  // ---- What reached them ----
+  // Something the owner decided elsewhere reaches a crew member in a press. The one record of that is `carried`:
+  // the key of each thing (quiz.cjs makes one of a question and its recorded answer) and the press that carries
+  // it, in one write. It is kept once the press has gone: `message` is then the Engine's id for it. The owner
+  // can take back one that never went. The message names its keys too (own-engine.cjs), so with this Mac's
+  // record lost or written over, the Engine still says what reached them.
+  const carried = r => box(r).carried ?? []
+  // Where each stands. Undefined until this conversation has been read, as nobody knows before that.
+  function delivered(r) {
+    if (!r.whole) return
+    const reached = i => i?.queued ? 'waiting' : i?.unsent ? 'held' : 'sent'
+    return Object.fromEntries([...r.thread.flatMap(i => i.kind === 'you' ? (i.keys ?? []).map(key => [key, reached(i)]) : []), ...carried(r).map(({ key, press, message, dropped }) => {
+      const left = owing(r).find(p => p.id === press), i = message && r.thread.find(i => i.id === message)
+      return [key, dropped ? 'dropped' : left ? r.going.has(press) ? 'sending' : left.asked ? 'unsure' : 'not-sent' : reached(i)]
+    })])
+  }
   // Its pictures as they are shown, and the names of any that weren't kept.
   function shotsOf(press) {
     const all = (press?.pictures ?? []).map(p => ({ name: p.name, src: p.file && shots.read(p.file) })), missing = all.filter(p => !p.src).map(p => p.name)
     return { ...(all.length > missing.length ? { images: all.filter(p => p.src).map(p => p.src) } : {}), ...(missing.length ? { missing } : {}) }
   }
-  // Those Claude Code has had since need no picture kept.
+  // Once Claude Code has answered, no picture need be kept.
   function prune(r) {
-    const waits = new Set(r.thread.filter(i => i.unsent || i.queued).map(i => i.id))
+    const waits = new Set([...r.thread.filter(i => i.unsent || i.queued).map(i => i.id), ...r.open, ...Object.keys(r.unanswered).filter(id => r.unanswered[id] === 'no')])
     for (const p of sent(r)) if (p.kept && !waits.has(p.kept)) change(r, p.id, () => undefined)
+  }
+
+  // ---- Answers ----
+  // `open` is what Claude Code was given in a turn that hasn't ended, written down before it is given.
+  // `unanswered` is what a turn ended without answering, however it ended, unless the owner stopped it.
+  // `ran` is what it began for those: killed, Claude Code can lose the end of its own record.
+  // `when` is when it was given each: the Engine's times are whole seconds, which can put one before what came first.
+  // What was done for a message: some of it may have run even when nobody saw the end.
+  function done(r, id) {
+    const rest = r.thread.slice(r.thread.findIndex(i => i.id === id) + 1), next = rest.findIndex(i => i.kind === 'you')
+    return rest.slice(0, next < 0 ? rest.length : next).filter(i => i.kind === 'tool' && !['AskUserQuestion', 'TodoWrite'].includes(i.name) && !['denied', 'withdrawn'].includes(i.ask?.state))
+  }
+  function mark(r, id, how) {
+    const i = r.thread.find(i => i.id === id)
+    if (!i) return
+    r.unanswered[id] = how
+    touch(r, Object.assign(i, { unanswered: how, ran: done(r, id).length }))
+  }
+  // One given that hasn't been answered.
+  function count(r, i) { r.open.push(i.id); r.when[i.id] = i.at }
+  function over(r, answered) {
+    const next = r.open.filter(id => r.thread.find(i => i.id === id)?.queued)
+    if (!answered) for (const id of r.open) if (!next.includes(id)) mark(r, id, 'no')
+    r.open = next
+    r.ran = r.ran.filter(t => next.includes(t.of) || r.unanswered[t.of])
+    r.when = Object.fromEntries(Object.entries(r.when).filter(([id]) => next.includes(id) || r.unanswered[id]))
+    save(r)
+    prune(r)
   }
 
   // ---- What the Engine keeps ----
@@ -214,11 +265,13 @@ function open(cfg, o) {
   // Asks the Engine to keep one press, or whether it did. Only in the line.
   async function tell(r, press) {
     const before = press.asked
-    if (!before) change(r, press.id, p => ({ ...p, asked: true }))
-    const out = await o.engine.tell(r.name, press.id, said(press.text, { about: press.about, pictures: press.pictures?.map(p => p.name) }))
+    // Written down first, or a restart would take one the Engine has for one it was never given.
+    if (!before && !change(r, press.id, p => ({ ...p, asked: true }), false)) return { state: 'unkept' }
+    const out = await o.engine.tell(r.name, press.id, said(press.text, { about: press.about, pictures: press.pictures?.map(p => p.name), keys: carried(r).filter(a => a.press === press.id).map(a => a.key) }))
     if (out.state === 'posted') {
       unstick(r, press)
-      change(r, press.id, ({ asked, ...p }) => p.pictures ? { ...p, kept: uuidOf(out.messages[0]) } : undefined)
+      const message = uuidOf(out.messages[0]), all = carried(r).map(a => a.press === press.id ? { ...a, message } : a)
+      put(r, { ...box(r), ...(all.length ? { carried: all } : {}), sent: sent(r).flatMap(({ asked, ...p }) => p.id !== press.id ? { ...p, ...(asked ? { asked } : {}) } : p.pictures ? { ...p, kept: message } : []) }, true)
     }
     else if (out.state !== 'unknown' && !before) change(r, press.id, ({ asked, ...p }) => p)
     return out
@@ -241,9 +294,13 @@ function open(cfg, o) {
     if (r.whole) { for (const i of items) push(r, i) } else {
       if (r.session) env ??= await terminalEnv({ ...process.env, HOME: home })
       r.whole = true
-      r.thread.unshift(...weave(r, items).map(i => touch(r, i)))
+      const met = weave(r, items)
+      r.thread.unshift(...met.lines.map(i => touch(r, i)))
+      for (const [id, how] of Object.entries(r.unanswered)) mark(r, id, how)
+      // The app stopped in this turn. Claude Code may have finished it, or never had it.
+      r.open = r.open.filter(id => !met.answered.has(id) && !r.thread.find(i => i.id === id)?.unsent)
+      over(r, false)
       unfinished(r)
-      prune(r)
       // Before anything new is said.
       for (const i of r.thread) if (i.unrecorded) void record(r, i)
     }
@@ -276,8 +333,9 @@ function open(cfg, o) {
     const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
     const next = (list, test) => { const n = list.findIndex(test); return n < 0 ? undefined : list.splice(0, n + 1).at(-1) }
     const whole = new Set(rows.flatMap(x => x.type === 'assistant' ? x.message.content.map(b => b.text?.trim()) : []))
-    // `asked` is the owner's last message while nothing has been done about it.
-    let mine = false, asked
+    // `asked` is the owner's last message while nothing has been done about it, and `asking` all since the last answer.
+    let mine = false, asked, asking = []
+    const answered = new Set()
     function each(row, parent) {
       if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
       const { content } = row.message ?? row, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
@@ -287,17 +345,22 @@ function open(cfg, o) {
         const text = printed(words), i = text && next(theirs, i => i.text === text)
         if (i) stand(row, i)
         else if (text) add(row, { kind: 'note', text: cut(text) })
-      } else if (row.type === 'assistant') for (const b of blocks) {
-        if (b.type === 'tool_use') tools.set(b.id, add(row, { kind: 'tool', use: b.id, name: b.name, input: bounded(b.input), ...(parent ? { parent } : {}) }))
-        else if (row.isApiErrorMessage && b.type === 'text' && !parent && !theirs.some(i => i.text === b.text.trim())) {
-          // Its own words, as they were shown then.
-          if (row.error !== 'authentication_failed') { add(row, { kind: 'event', event: 'failed', text: b.text.slice(0, 600) }); continue }
-          if (asked) asked.unsent = true
-          add(row, { kind: 'event', event: 'signed-out', text: brief(b.text.trim()), ...(asked ? {} : { begun: true }) })
-        } else if (b.type === 'text' && b.text.trim() && !parent) {
-          const i = owed.get(row.uuid) ?? next(theirs, i => i.text === b.text.trim())
-          if (i) stand(row, i)
-          else if (mine) add(row, { id: row.uuid, kind: 'role', text: b.text.trim(), unrecorded: true })
+      } else if (row.type === 'assistant') {
+        // Its last words end a turn. Words before a tool, or that say why it couldn't go on, don't.
+        const ends = !row.isApiErrorMessage && row.message.stop_reason !== 'tool_use' && blocks.at(-1)?.type === 'text'
+        if (!parent) for (const id of asking) ends ? answered.add(id) : answered.delete(id)
+        for (const b of blocks) {
+          if (b.type === 'tool_use') tools.set(b.id, add(row, { kind: 'tool', use: b.id, name: b.name, input: bounded(b.input), ...(parent ? { parent } : {}) }))
+          else if (row.isApiErrorMessage && b.type === 'text' && !parent && !theirs.some(i => i.text === b.text.trim())) {
+            // Its own words, as they were shown then.
+            if (row.error !== 'authentication_failed') { add(row, { kind: 'event', event: 'failed', text: b.text.slice(0, 600) }); continue }
+            if (asked) asked.unsent = true
+            add(row, { kind: 'event', event: 'signed-out', text: brief(b.text.trim()), ...(asked ? {} : { begun: true }) })
+          } else if (b.type === 'text' && b.text.trim() && !parent) {
+            const i = owed.get(row.uuid) ?? next(theirs, i => i.text === b.text.trim())
+            if (i) stand(row, i)
+            else if (mine) add(row, { id: row.uuid, kind: 'role', text: b.text.trim(), unrecorded: true })
+          }
         }
       } else if (row.type === 'user' && blocks.some(b => b.type === 'tool_result')) {
         for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult)
@@ -311,7 +374,7 @@ function open(cfg, o) {
         }
         const n = yours.findIndex(i => i.id === row.uuid), had = yours.splice(0, n + 1)
         mine = n >= 0
-        if (mine) stand(row, had.at(-1))
+        if (mine) { stand(row, had.at(-1)); asking.push(had.at(-1).id) }
         if (asked) delete asked.unsent
         asked = mine ? had.at(-1) : undefined
         // One it hadn't had went with the next, except with a command, which nothing goes with.
@@ -319,12 +382,19 @@ function open(cfg, o) {
       }
     }
     for (const row of rows) each(row)
+    for (const { of, ...t } of r.ran) if (!tools.has(t.use)) out.push({ id: randomUUID(), kind: 'tool', ...t })
     if (r.renewed) {
       // The Engine's times are whole seconds.
       for (const i of items) if (i.seq > r.renewed.after && !r.late[i.id] && Date.parse(i.at) < Date.parse(r.renewed.at)) i.at = r.renewed.at
       out.unshift({ id: randomUUID(), at: r.renewed.at, kind: 'event', event: 'new' })
     }
-    return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (turn.get(a) ?? 0) - (turn.get(b) ?? 0))
+    // The owner's words that aren't in the record come after all the Engine had before them.
+    for (const [n, i] of items.entries()) if (i.kind === 'you' && !turn.has(i)) {
+      i.at = r.when[i.id] ?? i.at
+      if (n && Date.parse(i.at) < Date.parse(items[n - 1].at)) i.at = items[n - 1].at
+    }
+    const last = turn.size + 1
+    return { answered, lines: out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (turn.get(a) ?? last) - (turn.get(b) ?? last)) }
   }
   function keep(r, { thread, messages, seq }) { r.words = thread; r.last = seq; for (const id of messages) r.known.add(id) }
   // Someone else was given the role, or the owner released it.
@@ -479,15 +549,18 @@ function open(cfg, o) {
     r.tools = undefined
     for (const { reject } of r.calls.values()) reject(Error('Ended'))
     r.calls.clear()
-    const was = r.state, meant = r.leaving || closed
+    const was = r.state, meant = r.leaving || closed, cutting = r.cutting
     settle(r)
+    // What it hadn't read yet goes with the next message.
+    r.open = r.open.filter(id => !r.thread.find(i => i.id === id)?.queued)
+    over(r, cutting)
     for (const i of r.thread) if (i.queued) { delete i.queued; delete i.missed; i.unsent = true; touch(r, i) }
     if (r.paying) {
       r.trouble = { why: 'no-plan', said: r.paying }
       r.paying = env = undefined
     } else if (!meant) {
       r.trouble = { why: was === 'starting' ? 'didnt-start' : 'ended', said: said.trim().split('\n').slice(-6).join('\n').slice(-600) }
-    } else if (working({ state: was })) event(r, 'cut')
+    } else if (cutting) event(r, 'cut')
     r.leaving = false
     // It ended before it had a session to go back to.
     if (!r.session) r.recall = true
@@ -560,6 +633,9 @@ function open(cfg, o) {
       if (row.apiKeySource && row.apiKeySource !== 'none') { r.paying = row.apiKeySource; return void leave(r) }
       if (row.permissionMode) r.mode = row.permissionMode
       r.using = row.model
+      const had = r.offered?.includes(TOOL)
+      r.offered = row.tools
+      if (r.offered?.includes(TOOL) !== had) quiz?.equipped()
       const tools = o.tools && row.mcp_servers?.find(s => s.name === 'marlotte')
       if (o.tools && !r.toolless && !['connected', 'pending'].includes(tools?.status)) { r.toolless = true; event(r, 'no-tools') }
       state(r, 'working')
@@ -573,12 +649,14 @@ function open(cfg, o) {
   function tool(r, { id, name, input }, parent) {
     const have = toolItem(r, id)
     if (have) { if (parent) have.parent = parent; return have }
-    return push(r, { kind: 'tool', use: id, name, input: bounded(input), running: true, ...(parent ? { parent } : {}) })
+    const item = push(r, { kind: 'tool', use: id, name, input: bounded(input), running: true, ...(parent ? { parent } : {}) })
+    if (r.open.length) { r.ran.push({ of: r.open[0], use: id, name, input: bounded(input, 300), at: item.at, ...(parent ? { parent } : {}) }); save(r) }
+    return item
   }
-  function bounded(value) {
-    if (typeof value === 'string') return cut(value)
-    if (Array.isArray(value)) return value.slice(0, 200).map(bounded)
-    return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, bounded(v)])) : value
+  function bounded(value, most) {
+    if (typeof value === 'string') return cut(value, most)
+    if (Array.isArray(value)) return value.slice(0, 200).map(v => bounded(v, most))
+    return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, bounded(v, most)])) : value
   }
   function replied(r, row) {
     const parent = row.parent_tool_use_id
@@ -635,13 +713,15 @@ function open(cfg, o) {
     if (i.name === 'TaskUpdate') i.about = r.tasks.get(String(i.input.taskId))
   }
   function finished(r, row) {
-    const cutting = r.cutting
+    const cutting = r.cutting, failed = row.is_error || (row.subtype && row.subtype !== 'success')
     settle(r)
+    const words = String(row.result ?? row.errors?.join('\n') ?? ''), signIn = !cutting && failed && r.failing === 'authentication_failed'
+    if (signIn) refused(r, words)
+    // The line about signing in says how to go on.
+    over(r, cutting || !failed || signIn)
     if (cutting) event(r, 'cut')
-    else if (row.is_error || (row.subtype && row.subtype !== 'success')) {
-      const words = String(row.result ?? row.errors?.join('\n') ?? '')
-      if (r.failing === 'authentication_failed') refused(r, words)
-      else event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
+    else if (failed) {
+      if (!signIn) event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
     }
     state(r, 'idle')
     void gather(r)
@@ -667,6 +747,8 @@ function open(cfg, o) {
     if (!ready || !r.child || r.leaving) { i.refused = true; return }
     delete i.unsent
     i.queued = true
+    count(r, i)
+    save(r)
     // Claude Code passes over an id it has had.
     write(r, { type: 'user', uuid: i.as = randomUUID(), parent_tool_use_id: null, message: { role: 'user', content: i.given } })
     if (r.state === 'idle') state(r, 'working')
@@ -755,13 +837,15 @@ function open(cfg, o) {
   }
   // The press. One write takes it out of the box, and from there it goes, or says that it didn't. `apart` is
   // words that were never in the box.
-  function send(r, { text = '', pictures = [], about, apart }, win) {
+  // `keys` are of what it carries.
+  function send(r, { text = '', pictures = [], about, apart, repeats, keys = [] }, win) {
     pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: shots.keep(p.src) || undefined }) : p)
     const words = written(text, pictures, about)
     need(text.trim() || pictures.length)
     if (!r.project) return { refused: 'project' }
-    const press = { id: randomUUID(), at: now().toISOString(), ...words }
-    if (!put(r, { ...(apart ? box(r) : { text: '' }), sent: [...sent(r), press] })) return { refused: 'unsaved' }
+    const press = { id: randomUUID(), at: now().toISOString(), ...words, ...(repeats ? { repeats } : {}) }
+    const all = [...carried(r).filter(a => !keys.includes(a.key)), ...keys.map(key => ({ key, press: press.id }))]
+    if (!put(r, { ...(apart ? box(r) : { text: '' }), sent: [...sent(r), press], ...(all.length ? { carried: all } : {}) })) return { refused: 'unsaved' }
     // One that couldn't be kept is still here to send until the app closes.
     const images = pictures.map(p => p.src ?? shots.read(p.file)), here = images.filter(Boolean)
     push(r, { ...line(press), sending: true, ...(here.length ? { images: here } : {}), ...(here.length < images.length ? { missing: pictures.filter((_, n) => !images[n]).map(p => p.name) } : {}) })
@@ -779,12 +863,24 @@ function open(cfg, o) {
     void deliver(r, press, win)
     return { ok: true }
   }
-  function drop(r, { id }) {
+  // A message whose turn ended without an answer, as a new press.
+  function repeat(r, { id }, win) {
+    const i = r.thread.find(i => i.id === id)
+    if (!i || r.unanswered[id] !== 'no') return { refused: 'state' }
+    const pictures = sent(r).find(p => p.kept === id)?.pictures ?? (i.pictures ?? []).map(name => ({ name }))
+    const out = send(r, { text: i.text, pictures, about: i.about, apart: true, repeats: id }, win)
+    if (!out.ok) return out
+    mark(r, id, 'asked')
+    save(r)
+    prune(r)
+    return out
+  }
+  function drop(r, { id }, replaced) {
     const press = owing(r).find(p => p.id === id)
     // One the Engine may have can't be taken back.
     if (!press || press.asked || r.going.has(id)) return { refused: 'state' }
     unstick(r, press)
-    change(r, id, () => undefined)
+    put(r, { ...box(r), sent: sent(r).filter(p => p.id !== id), ...(box(r).carried ? { carried: carried(r).flatMap(a => a.press !== id ? [a] : replaced ? [] : [{ ...a, dropped: true }]) } : {}) }, true)
     return { ok: true }
   }
   async function deliver(r, press, win) {
@@ -839,8 +935,13 @@ function open(cfg, o) {
     const without = lost && !text.startsWith('/') ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
     const cut = text.startsWith('/') ? [] : left(r)
     const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
-    const given = (earlier?.text ?? '') + undone + without + before + has(press) + text
+    const ran = press.repeats ? done(r, press.repeats) : []
+    const repeated = press.repeats && !text.startsWith('/') ? '[From Marlotte: this is the owner’s earlier message again. Its turn ended before an answer.' +
+      (ran.length ? ` These may already have run for it, so check what they did before you repeat any:\n${ran.length > 40 ? `(${ran.length - 40} before these)\n` : ''}${ran.slice(-40).map(i => `- ${i.name} ${JSON.stringify(i.input).slice(0, 300)}`).join('\n')}` : '') + ']\n\n' : ''
+    const given = (earlier?.text ?? '') + undone + repeated + without + before + has(press) + text
     item.given = shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
+    count(r, item)
+    save(r)
     write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: item.given } })
     if (cut.length) { r.changing = r.changing.filter(c => !cut.includes(c)); save(r) }
     if (r.state === 'idle') state(r, 'working')
@@ -951,7 +1052,7 @@ function open(cfg, o) {
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
-    const lines = i => { const { missed, last, seq, given, as, ...shown } = i; return shown }
+    const lines = i => { const { missed, last, seq, keys, given, as, ...shown } = i, card = quiz?.card(i); return card ? { ...shown, quiz: card } : shown }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
@@ -967,8 +1068,9 @@ function open(cfg, o) {
         return r.project && r.held && !r.child && !r.trouble && read === true ? { ok: await start(r) } : { ok: !!r.child }
       }
       case 'retry': r.trouble = undefined; env = undefined; return await start(r, win) ? { ok: true } : { refused: 'start' }
-      case 'send': return send(r, request, win)
+      case 'send': return send(r, { text: request.text, pictures: request.pictures, about: request.about }, win)
       case 'again': return again(r, request, win)
+      case 'repeat': return repeat(r, request, win)
       case 'drop': return drop(r, request)
       case 'stop': return stop(r)
       case 'answer': return answer(r, request)
@@ -995,21 +1097,51 @@ function open(cfg, o) {
       await Promise.race([r.line, wait(3000)])
     }))
   }
+  function joinQuiz(given) {
+    quiz = given
+    const mate = role('first-mate')
+    // The window the owner pressed in, the only place starting it can ask them anything.
+    const pressed = sender => sender && require('electron').BrowserWindow.fromWebContents(sender)
+    quiz?.connect({
+      thread: () => mate.thread,
+      // The keys of what one message in it carries.
+      carries: i => [...(i.keys ?? []), ...carried(mate).filter(a => a.message === i.id || a.press === i.id).map(a => a.key)],
+      // It can be asked for a quiz whenever it can be written to, as writing starts it. Only a session that
+      // came up without the tool says otherwise.
+      asks: () => !!(mate.project && o.tools) && (!mate.offered || mate.offered.includes(TOOL)),
+      // It waits for the owner's answer before it goes on.
+      waiting: () => mate.state === 'waiting',
+      working: () => mate.state === 'working',
+      delivered: () => delivered(mate),
+      // Apart from the message box, whose words are the owner's own.
+      write: async (text, about, keys, sender) => { const out = await send(mate, { text, about, keys, apart: true }, pressed(sender)); return out.ok === true },
+      // The press that carries this answer, once more under its own key.
+      again: (key, sender) => { const a = carried(mate).find(a => a.key === key); return !!a && again(mate, { id: a.press }, pressed(sender)).ok === true },
+      // The press that carries this answer never went, and something else goes in its place.
+      withdraw: key => { const a = carried(mate).find(a => a.key === key); return !!a && drop(mate, { id: a.press }, true).ok === true },
+      // This Mac's record couldn't be read, so what was waiting to go is lost.
+      lost: () => unread,
+      // One that couldn't be read yet, tried again.
+      load: () => { if (!mate.whole && !mate.loading) mate.loading = gather(mate).finally(() => { mate.loading = undefined }) },
+      changed: () => { for (const i of mate.thread) if (quiz.card(i)) touch(mate, i) },
+    })
+  }
   // The message box as it was left, and as it is now. True once it is on disk.
   const typed = {
     read(name) {
       need(NAME.test(name))
       const { text, about, pictures = [] } = box(role(name))
-      return { text, ...(about ? { about } : {}), pictures: pictures.map(p => ({ ...p, src: p.file && shots.read(p.file) })).filter(p => p.src), ...(unread ? { unread } : {}) }
+      const all = pictures.map(p => ({ ...p, src: p.file && shots.read(p.file) })), missing = all.filter(p => !p.src).map(p => p.name)
+      return { text, ...(about ? { about } : {}), pictures: all.filter(p => p.src), ...(missing.length ? { missing } : {}), ...(unread ? { unread } : {}) }
     },
     keep(name, { text, about, pictures = [] }) {
       need(NAME.test(name))
-      const r = role(name), was = box(r).sent
-      return put(r, { ...written(text, pictures, about), ...(was ? { sent: was } : {}) })
+      const r = role(name), { sent: was, carried: had } = box(r)
+      return put(r, { ...written(text, pictures, about), ...(was ? { sent: was } : {}), ...(had ? { carried: had } : {}) })
     },
     picture: src => shots.keep(src),
   }
-  return { typed, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
+  return { join: joinQuiz, typed, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 

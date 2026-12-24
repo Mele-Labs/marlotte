@@ -98,10 +98,10 @@ module.exports = { visit, broken, wrong }
 
 test('Settings opens where he left it, says nothing of layers, and holds only what works', async s => {
   await s.show()
-  assert.deepEqual(await s.q('[data-section]').allInnerTexts(), ['Appearance', 'Motion', 'Conversations', 'Shortcuts', 'Notes', 'Names', 'What I’ve changed'])
+  assert.deepEqual(await s.q('[data-section]').allInnerTexts(), ['Appearance', 'Motion', 'Conversations', 'Shortcuts', 'Notes', 'What I’ve changed'])
   const seen = []
   for (const id of ['appearance', 'motion', 'behavior', 'keys', 'notes']) { await s.go(id); seen.push(...await s.q('[data-list] [data-row]').evaluateAll(a => a.map(x => x.dataset.row))); assert.doesNotMatch(await s.q('').innerText(), /This device|Effective|Inherited|Default|After reset|Profile|Personal|Every Ship/i) }
-  assert.deepEqual(seen, ['theme', 'art', 'scale', 'focus', 'reduce', 'answer', 'identity', 'feedback', 'press', 'evidence', 'send', 'search', 'larger', 'smaller', 'normal', 'notesAge', 'notesRoom'])
+  assert.deepEqual(seen, ['theme', 'art', 'scale', 'focus', 'reduce', 'identity', 'feedback', 'press', 'evidence', 'send', 'search', 'larger', 'smaller', 'normal', 'notesAge', 'notesRoom'])
   await s.page.keyboard.press('Escape'); assert.equal(await s.q('').isVisible(), false); assert.match(await s.page.evaluate(() => document.activeElement.dataset.do), /settings/)
   await s.show(); assert.equal(await s.q('[data-title]').innerText(), 'Notes')
 })
@@ -110,22 +110,20 @@ test('each one changes the app at once, and is there when it opens again', async
   await s.show(); await s.q('[data-mode=fieldnotes]').click(); await s.page.waitForFunction(() => document.documentElement.dataset.theme === 'fieldnotes')
   await s.pick('scale', '120%'); assert.equal(await root('scale'), '1.2'); await s.pick('focus', 'Stronger'); assert.equal(await root('data-focus'), 'strong'); await s.pick('art', 'Initials'); assert.equal(await s.page.evaluate(() => document.documentElement.dataset.art), 'initials')
   await s.go('motion'); await s.pick('reduce', 'On'); assert.equal(await root('data-reduce'), 'on'); assert.ok(await s.q('[data-still]').isVisible())
-  for (const id of ['answer', 'identity', 'feedback', 'press']) { await s.control(id).click(); await s.page.waitForTimeout(60); assert.equal(await s.control(id).getAttribute('aria-checked'), 'false'); assert.equal(await root('data-no-' + id), '') }
+  for (const id of ['identity', 'feedback', 'press']) { await s.control(id).click(); await s.page.waitForTimeout(60); assert.equal(await s.control(id).getAttribute('aria-checked'), 'false'); assert.equal(await root('data-no-' + id), '') }
   await s.go('behavior'); await s.control('evidence').click(); await s.page.waitForTimeout(60); assert.equal(await s.note('evidence'), 'From your next message.')
-  assert.deepEqual(['theme', 'scale', 'focus', 'art', 'reduce', 'answer', 'evidence'].map(s.value), ['fieldnotes', 120, 'strong', false, 'on', false, true])
+  assert.deepEqual(['theme', 'scale', 'focus', 'art', 'reduce', 'press', 'evidence'].map(s.value), ['fieldnotes', 120, 'strong', false, 'on', false, true])
 })
 test('what he set before carries over, wherever it was kept', async s => {
   await s.show(); assert.equal(await s.control('scale').evaluate(x => x.selectedOptions[0].textContent), '130%')
-  await s.go('changed'); assert.deepEqual((await s.q('[data-list] [data-row]').evaluateAll(a => a.map(x => x.dataset.row))).sort(), ['larger', 'scale', 'word.home'])
+  await s.go('changed'); assert.deepEqual((await s.q('[data-list] [data-row]').evaluateAll(a => a.map(x => x.dataset.row))).sort(), ['larger', 'scale'])
   await s.does('scale', 'back'); assert.equal(s.value('scale'), 100); assert.equal(await s.note('scale'), 'Undo'); assert.equal(await s.on(), 'scale undo')
   await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(80); assert.equal(s.value('scale'), 130); assert.equal(await s.note('scale'), 'Go back to “100%”')
 }, { before: [['scale', 130], ['larger', 'U'], ['word.home', 'Harbor']] })
-test('What I’ve changed names what each goes back to, for a name too', async s => {
+test('What I’ve changed names what each goes back to', async s => {
   await s.show(); await s.go('changed'); assert.match(await s.q('[data-list]').innerText(), /Nothing yet\./)
   await s.go('appearance'); await s.q('[data-mode=fieldnotes]').click(); await s.page.waitForTimeout(80); await s.go('behavior'); await s.pick('send', '⌘Return')
-  await s.go('labels'); await s.does('word.home', 'word'); await s.page.keyboard.type('Harbor'); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(80); assert.equal(s.value('word.home'), 'Harbor'); assert.equal(await s.on(), 'word.home word')
-  await s.go('changed'); assert.deepEqual(await s.q('[data-list] [data-note]').allInnerTexts(), ['Go back to “Midnight”', 'Go back to “Return”', 'Go back to “Home”'])
-  await s.does('word.home', 'back'); assert.equal(s.value('word.home'), 'Home'); assert.equal(await s.row('word.home').count(), 1)
+  await s.go('changed'); assert.deepEqual(await s.q('[data-list] [data-note]').allInnerTexts(), ['Go back to “Midnight”', 'Go back to “Return”'])
   await s.does('theme', 'back'); assert.equal(s.value('theme'), 'midnight')
 })
 test('a key is pressed, and one that is taken says by what', async s => {
@@ -147,7 +145,7 @@ test('Return or ⌘Return sends, as he set it, and the other is a new line', asy
   await s.page.keyboard.press('Meta+Enter'); await s.page.waitForTimeout(120); assert.equal(await acts(), 2)
 })
 test('the same in a conversation of their own', async s => {
-  const field = s.page.locator('[data-own] textarea').first(), acts = () => s.page.evaluate(() => window.__press.acts.filter(x => x.action === 'send').length)
+  const field = s.page.locator('[data-own] textarea').first(), acts = () => s.page.evaluate(() => window.__press.own.filter(x => x.action === 'send').length)
   await field.click(); await s.page.keyboard.type('One'); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(120); assert.equal(await field.inputValue(), 'One\n'); assert.equal(await acts(), 0)
   await s.page.keyboard.press('Meta+Enter'); await s.page.waitForTimeout(120); assert.equal(await acts(), 1)
 }, { own: [{ kind: 'role', text: 'Ready when you are.' }], view: { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true } : r) }, before: [['send', 'command']] })
@@ -170,14 +168,14 @@ test('an Engine that never deletes notes says nothing of time, and one that is a
   await s.go('appearance'); await s.pick('scale', '110%'); assert.equal(s.value('scale'), 110)
 }, { engine: { state: 'ok', room: 2 * GB } })
 test('with no crew and no notes, neither is here nor found', async s => {
-  await s.show(); assert.deepEqual(await s.q('[data-section]').evaluateAll(a => a.map(x => x.dataset.section)), ['appearance', 'motion', 'keys', 'labels', 'changed'])
+  await s.show(); assert.deepEqual(await s.q('[data-section]').evaluateAll(a => a.map(x => x.dataset.section)), ['appearance', 'motion', 'keys', 'changed'])
   await s.go('keys'); assert.deepEqual(await s.q('dl dt').allInnerTexts(), ['Show or hide the sidebar', 'Settings'])
   for (const x of ['notes retention', 'send with', 'model']) assert.deepEqual(await s.seek(x), [], x)
 }, { view: none, engine: null })
 test('search finds what is here by what people call it, and nothing that isn’t', async s => {
   await s.show(); const wrong = []
   for (const [x, name] of Object.entries({ 'dark mode': 'Theme', theme: 'Theme', 'font size': 'Text size', zoom: 'Text size', bigger: 'Text size', avatars: 'Crew portraits', pictures: 'Crew portraits', contrast: 'Keyboard outline', 'focus ring': 'Keyboard outline', animations: 'Reduce motion', dizzy: 'Reduce motion', hover: 'Pointing at a button', enter: 'Send with', 'new line': 'Send with', 'tool commands': 'Show what crew did under each message', hotkeys: 'Search and commands', 'cmd k': '', retention: 'Keep answered notes and reports', screenshots: 'Space for note pictures and logs', 'disk space': 'Space for note pictures and logs',
-    undo: 'What I’ve changed', reset: 'What I’ve changed', defaults: 'What I’ve changed', 'what have I changed': 'What I’ve changed', 'default model': 'Model and permissions', permissions: 'Model and permissions', 'hide section': 'Sections of Home and the sidebar', sound: 'Sound', autosave: 'Saving', shortcts: 'Search and commands', 'rename home': 'Home' })) { const got = await s.seek(x); if (name ? !got.some(y => y.trim() === name) : got.length) wrong.push([x, got]) }
+    undo: 'What I’ve changed', reset: 'What I’ve changed', defaults: 'What I’ve changed', 'what have I changed': 'What I’ve changed', 'label': '', 'reply arrival': '', 'default model': 'Model and permissions', permissions: 'Model and permissions', 'hide section': 'Sections of Home and the sidebar', sound: 'Sound', autosave: 'Saving', shortcts: 'Search and commands'})) { const got = await s.seek(x); if (name ? !got.some(y => y.trim() === name) : got.length) wrong.push([x, got]) }
   assert.deepEqual(wrong, [])
   for (const x of ['world', 'notifications', 'badge', 'secrets', 'quiet hours', 'updates', 'github', 'worktree', 'telemetry']) assert.deepEqual(await s.seek(x), [], x)
   assert.equal(await s.q('[data-title]').innerText(), 'Nothing by that name'); await s.q('[data-cfg=all]').click(); assert.equal(await s.q('[data-filter]').inputValue(), ''); assert.equal(await s.q('[data-title]').innerText(), 'Appearance')
@@ -187,23 +185,12 @@ test('search finds what is here by what people call it, and nothing that isn’t
 test('by keyboard: the arrows move between sections, ⌘F finds, and a switch turns', async s => {
   await s.show(); assert.equal(await s.on(), ' appearance'); await s.page.keyboard.press('ArrowDown'); assert.equal(await s.q('[data-title]').innerText(), 'Motion'); assert.equal(await s.on(), ' motion')
   await s.page.keyboard.press('End'); assert.equal(await s.on(), ' changed'); await s.page.keyboard.press('Home'); await s.page.keyboard.press('ArrowDown'); await s.page.keyboard.press('Tab'); assert.equal(await s.on(), 'reduce SELECT')
-  await s.page.keyboard.press('Tab'); assert.equal(await s.on(), 'answer flip'); await s.page.keyboard.press('Space'); await s.page.waitForTimeout(80); assert.equal(s.value('answer'), false); assert.equal(await s.on(), 'answer flip')
+  await s.page.keyboard.press('Tab'); assert.equal(await s.on(), 'identity flip'); await s.page.keyboard.press('Space'); await s.page.waitForTimeout(80); assert.equal(s.value('identity'), false); assert.equal(await s.on(), 'identity flip')
   await s.page.keyboard.press('Meta+f'); assert.equal(await s.page.evaluate(() => document.activeElement.hasAttribute('data-filter')), true)
 })
-test('a name is changed where it stands, and he is back where he was', async s => {
-  const place = s.page.locator('#rail [data-place=home]'); await place.focus(); await s.page.keyboard.press('F2'); await s.q('[data-alias]').waitFor(); await s.page.keyboard.type('Harbor'); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(100)
-  assert.equal(await s.q('').isVisible(), false); assert.equal(await s.page.locator('#rail [data-word=home]').innerText(), 'Harbor'); assert.equal(await place.evaluate(x => x === document.activeElement), true)
-  await s.page.keyboard.press('F2'); await s.q('[data-alias]').fill('<b>'); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(80); assert.equal(await s.note('word.home'), 'A name needs a letter or a number.'); await s.page.keyboard.press('Escape'); assert.equal(await s.q('').isVisible(), false); assert.equal(s.value('word.home'), 'Harbor')
-  await s.show(); await s.go('labels'); await s.q('[data-cfg=pick]').click(); assert.ok(await s.page.locator('[data-rename-hint]').isVisible()); await place.click(); await s.q('[data-alias]').waitFor(); await s.q('[data-cfg=cancel]').click(); assert.equal(await s.q('').isVisible(), false)
-})
-test('a name changed in another window meanwhile is not written over without his say', async s => {
-  await s.show(); await s.go('labels'); await s.does('word.home', 'word'); await s.q('[data-alias]').fill('Mine'); s.set('word.home', 'Theirs'); await s.host.tell(s.at()); await s.page.waitForTimeout(60)
-  assert.equal(await s.q('[data-alias]').inputValue(), 'Mine'); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(80); assert.equal(s.value('word.home'), 'Theirs'); assert.match(await s.note('word.home'), /changed somewhere else/); assert.equal(await s.q('[data-alias]').inputValue(), 'Mine')
-  await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(80); assert.equal(s.value('word.home'), 'Mine')
-})
 test('quick changes all land, in order', async s => {
-  await s.show(); await s.go('motion'); for (const id of ['answer', 'identity', 'feedback', 'press', 'answer']) await s.control(id).click({ noWaitAfter: true }); await s.page.waitForTimeout(200)
-  assert.deepEqual(['answer', 'identity', 'feedback', 'press'].map(s.value), [true, false, false, false])
+  await s.show(); await s.go('motion'); for (const id of ['identity', 'feedback', 'press', 'identity']) await s.control(id).click({ noWaitAfter: true }); await s.page.waitForTimeout(200)
+  assert.deepEqual(['identity', 'feedback', 'press'].map(s.value), [true, false, false])
 })
 test('narrow, the sections come first, then one, and a way back', async s => {
   await s.show(); assert.equal(await s.q('[data-list]').isVisible(), false); await s.q('[data-section=motion]').click(); assert.equal(await s.q('aside').isVisible(), false); assert.equal(await s.q('[data-title]').innerText(), 'Motion')
@@ -214,7 +201,7 @@ for (const theme of ['midnight', 'fieldnotes']) for (const width of [1440, 768, 
   await s.show()
   for (const size of SIZES) {
     s.set('scale', size); await s.host.tell(s.at()); await s.page.waitForTimeout(40)
-    for (const id of ['appearance', 'motion', 'behavior', 'keys', 'notes', 'labels', 'changed']) {
+    for (const id of ['appearance', 'motion', 'behavior', 'keys', 'notes', 'changed']) {
       await s.go(id); if (id === 'notes' && size % 50 === 0) await s.pick('notesAge', 'For 30 days'); if (id === 'keys') { await s.control('search').click(); await s.page.keyboard.press('q') }
       bad.push(...[...await s.page.evaluate(broken), ...await s.page.evaluate(wrong, width < 700)].map(x => `${size} ${id}: ${x}`))
       if (shots && [100, 150].includes(size)) await s.page.screenshot({ path: path.join(shots, `${id}-${theme}-${width}-${size}.png`) })

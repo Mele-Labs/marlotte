@@ -16,16 +16,6 @@ const actions: Record<string, Word> = {
   menu: 'navigation',
   settings: 'settings',
 }
-// The names the desktop shows, and those it shows only with a crew or with notes. Names lists no others,
-// so every rename there changes something on screen. first-open-press.cjs holds the lists.
-const shown: readonly Word[] = [
-  'home', 'conversations', 'settings', 'message', 'appearance', 'motion', 'keys', 'labels', 'changed', 'theme', 'art', 'scale', 'focus',
-  'reduce', 'answer', 'identity', 'feedback', 'press', 'open', 'larger', 'smaller', 'normal', 'midnight', 'fieldnotes', 'portraits',
-  'initials', 'standard', 'strong', 'system', 'on', 'off', 'save', 'cancel', 'rename', 'renameHint', 'done', 'filter', 'none',
-]
-const withCrew: readonly Word[] = ['saved', 'title', 'scope', 'send', 'behavior', 'evidence', 'sendWith', 'returnKey', 'commandReturn']
-const withNotes: readonly Word[] = ['notes', 'notesAge', 'notesRoom']
-
 // Draws in place, so what he is using is never replaced under his pointer or his keys.
 const key = (n: Node) => n instanceof Element ? n.tagName + (n.getAttribute('data-k') ?? '') : '#' + n.nodeType
 function match(into: Element, from: Element) {
@@ -69,9 +59,12 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   // ---- What there is, and what it is now ----
   const keeps = (id: string): id is Kept => id === 'notesAge' || id === 'notesRoom'
   const noted = () => !!port && keeping?.state !== 'unsupported'
-  const offered = () => sections.filter(({ id }) => (id !== 'behavior' || crewed) && (id !== 'notes' || noted()))
-  const list = () => rows.filter((r) => offered().some((s) => s.id === r.section) && (r.id !== 'notesAge' || keeping?.state !== 'ok' || keeping.age !== undefined))
-  const names = () => [...new Set([...shown, ...(crewed ? withCrew : []), ...(noted() ? withNotes : []), ...(naming ? [naming] : [])])]
+  // The desktop can't yet rename every name it shows, so it offers renaming none. No reply arrives with a
+  // movement there either, so it lists no setting for one.
+  const desktop = root.classList.contains('development')
+  const offered = () => sections.filter(({ id }) => !(desktop && id === 'labels') && (id !== 'behavior' || crewed) && (id !== 'notes' || noted()))
+  const list = () => rows.filter((r) => !(desktop && r.id === 'answer') && offered().some((s) => s.id === r.section) && (r.id !== 'notesAge' || keeping?.state !== 'ok' || keeping.age !== undefined))
+  const names = () => desktop ? [] : Object.keys(english) as Word[]
   const now = (id: Row['id']): Scalar | undefined => id === 'notesAge' ? keeping?.age : id === 'notesRoom' ? keeping?.room : p.get(id)
   const initial = (id: Row['id']): Scalar => id === 'notesAge' ? 90 : id === 'notesRoom' ? 2 * 1024 ** 3 : catalog[id].initial
   const altered = (r: Row) => now(r.id) !== undefined && now(r.id) !== initial(r.id)
@@ -526,7 +519,7 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
         return
       }
       if (renaming && (event.target as Element).closest('[data-done]')) return
-      if (event.key === 'F2' || (renaming && ['Enter', ' '].includes(event.key))) {
+      if ((event.key === 'F2' && !desktop) || (renaming && ['Enter', ' '].includes(event.key))) {
         event.preventDefault()
         event.stopImmediatePropagation()
         if (!event.repeat) invoke(event.target as Element)

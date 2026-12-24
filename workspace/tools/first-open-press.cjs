@@ -143,7 +143,7 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       await s.page.locator('dialog.prefs [data-filter]').fill('retention')
       check('nor does its filter', !/example/i.test(await s.page.locator('dialog.prefs').innerText()))
       const sections = () => s.page.locator('dialog.prefs [data-section]').allInnerTexts().then(a => a.join())
-      check('no crew: Settings has no Conversations', await sections() === 'Appearance,Motion,Shortcuts,Names,What I’ve changed', await sections())
+      check('no crew: Settings has no Conversations', await sections() === 'Appearance,Motion,Shortcuts,What I’ve changed', await sections())
       await s.page.locator('dialog.prefs [data-filter]').fill('send with')
       check('nor does its filter find one', await s.page.locator('dialog.prefs [data-row]').count() === 0)
       await s.page.locator('dialog.prefs [data-filter]').fill('')
@@ -155,37 +155,47 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       check('and focus stays in Settings', await s.page.evaluate(() => !!document.activeElement?.closest('dialog.prefs')))
       await s.close()
     })
-    // Settings > Names lists a word only if renaming it changes what this build shows.
-    for (const [name, view] of [['no crew', none], ['crew', crew]]) await part('labels, ' + name, async () => {
-      const s = await visit({ crew: view, renamed: true })
-      const seen = new Set(), prefs = s.page.locator('dialog.prefs'), look = async () => { for (const id of await s.page.evaluate(() => {
-        const out = [], has = text => { for (const m of (text || '').matchAll(/@(\w+)@/g)) out.push(m[1]) }
-        for (const el of document.querySelectorAll('*')) {
-          if (!(el.tagName === 'OPTION' ? el.parentElement : el).checkVisibility({ visibilityProperty: true })) continue
-          for (const n of el.childNodes) if (n.nodeType === 3) has(n.data)
-          has(el.title); has(el.getAttribute('placeholder'))
-        }
-        return out
-      })) seen.add(id) }
-      const settled = () => s.page.waitForFunction(none => document.querySelector('.page')?.hasAttribute('data-no-crew') === none, view === none)
-      await s.section.waitFor(); await settled(); await look()
-      await s.page.locator('header .ship').click(); await look(); await s.page.keyboard.press('Escape')
-      await conversations(s); await look()
+    // Renaming reached three labels, so it is left out: not offered, not on a key, and no name given
+    // before is shown in one place and not in the next.
+    await part('no renaming', async () => {
+      const s = await visit({ crew, renamed: true }), prefs = s.page.locator('dialog.prefs')
+      await s.section.waitFor()
+      await s.page.locator('nav [data-place=home]').focus(); await s.page.keyboard.press('F2')
+      check('F2 opens nothing', !await prefs.isVisible())
       await s.page.locator('header [data-do=settings]').click()
-      for (const section of await prefs.locator('[data-section]').evaluateAll(a => a.map(x => x.dataset.section))) {
-        await prefs.locator(`[data-section=${section}]`).click()
-        await look()
-      }
-      await prefs.locator('[data-section=motion]').click()
-      await prefs.locator('[data-control=press]').click(); await s.page.waitForFunction(() => document.querySelector('dialog.prefs [role=status]')?.textContent); await look()
-      await prefs.locator('[data-filter]').fill('barnacle'); await look(); await prefs.locator('[data-filter]').fill('')
-      await prefs.locator('[data-section=labels]').click()
-      const listed = await prefs.locator('[data-row]').evaluateAll(a => a.map(x => x.dataset.row.slice(5)))
-      await prefs.locator('[data-cfg=word]').first().click(); await look(); await prefs.locator('[data-cfg=cancel]').click()
-      await prefs.locator('[data-cfg=pick]').click(); await look()
-      check(name + ': every row in Labels renames something shown', listed.length > 0 && listed.every(x => seen.has(x)), listed.filter(x => !seen.has(x)))
-      check(name + ': every word shown has its row', [...seen].every(x => listed.includes(x)), [...seen].filter(x => !listed.includes(x)))
-      check(name + ': Labels names nothing this build lacks', !listed.some(x => ['pages', 'files', 'artifacts', 'engineRoom', 'crew', 'voyages'].includes(x)), listed)
+      check('Settings has no Names', await prefs.locator('[data-section=labels], [data-cfg=pick]').count() === 0)
+      await prefs.locator('[data-filter]').fill('label')
+      check('nor does its filter find one', await prefs.locator('[data-row]').count() === 0)
+      await prefs.locator('[data-filter]').fill('reply arrival')
+      check('nor a movement nothing here makes', await prefs.locator('[data-row]').count() === 0)
+      await s.page.keyboard.press('Escape')
+      check('a name given before isn’t half shown', !/@\w+@/.test(await s.page.evaluate(() => document.body.innerHTML)), await s.page.evaluate(() => document.body.innerHTML.match(/.{40}@\w+@.{20}/)?.[0]))
+      await s.close()
+    })
+    await part('motion', async () => {
+      const s = await visit({ scale: 100 }), b = s.page.locator('header [data-do=settings]')
+      await s.section.waitFor()
+      const held = async () => { const r = await b.boundingBox(); await s.page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await s.page.mouse.down()
+        const v = await b.evaluate(el => getComputedStyle(el).translate); await s.page.mouse.move(700, 790); await s.page.mouse.up(); return v }
+      const set = async (id, i) => { await b.click(); await s.page.locator('dialog.prefs [data-section=motion]').click()
+        const el = s.page.locator(`dialog.prefs [data-control=${id}]`); await (await el.getAttribute('role') === 'switch' ? el.click() : el.selectOption({ index: i })); await s.page.waitForTimeout(80); await s.page.keyboard.press('Escape') }
+      check('a pressed button gives', await held() === '0px 1px', await held())
+      await set('press', 1)
+      check('not with Pressing a button off', await held() === 'none', await held())
+      await set('press', 0); await set('reduce', 1)
+      check('nor with Reduce motion on', await held() === 'none', await held())
+      await s.close()
+    })
+    await part('text size from the View menu', async () => {
+      const s = await visit({ scale: 100 }), size = sel => s.page.evaluate(x => parseFloat(getComputedStyle(document.querySelector(x)).fontSize), sel)
+      await s.section.waitFor()
+      const before = await size('.home-brief h1')
+      await s.page.locator('header [data-do=settings]').click()
+      await s.page.locator('dialog.prefs [data-section=motion]').click()
+      await s.page.evaluate(() => window.__press.menu('larger')); await s.page.waitForTimeout(120)
+      check('Larger works with Settings open', await s.page.evaluate(() => Number(getComputedStyle(document.querySelector('.development')).getPropertyValue('--scale'))) > 1)
+      check('and leaves him where he was', await s.page.evaluate(() => document.activeElement?.dataset.section) === 'motion', await s.page.evaluate(() => document.activeElement?.outerHTML.slice(0, 90)))
+      check('the Ship’s name grows too', await size('.home-brief h1') > before, [before, await size('.home-brief h1')])
       await s.close()
     })
     await part('text size', async () => {

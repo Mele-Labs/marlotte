@@ -710,7 +710,7 @@ test('an Engine without places lists as before, and moves nothing', async t => {
 
 test('one window is all the app allows, which Pages drafts rely on', () => {
   const main = fs.readFileSync(join(__dirname, '..', 'main.cjs'), 'utf8')
-  assert.ok(main.includes('if (views.size >= (codex || work || journey ? 1 : 2)'),
+  assert.ok(main.includes('const windows = codex || work || journey ? 1 : 2\n') && main.includes('if (views.size >= windows '),
     'Two windows on one draft write over each other. Read ONE WINDOW ONLY in pages-main.cjs before you change this.')
 })
 

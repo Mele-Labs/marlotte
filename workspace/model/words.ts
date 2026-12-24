@@ -47,7 +47,7 @@ export const english = {
   feedback: 'Pointing at a button',
   press: 'Pressing a button',
   answer: 'Replies arriving',
-  identity: 'Activity arriving',
+  identity: 'Crew and water movement',
   open: 'Search and commands',
   larger: 'Larger text',
   smaller: 'Smaller text',

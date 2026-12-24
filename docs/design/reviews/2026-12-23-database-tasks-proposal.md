@@ -108,7 +108,7 @@ Pictures were taken from the prototype in a hidden browser at 1440 by 800 and 39
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A03 | Fail | A handed task, ticked | 1440 | Fieldnotes | Step | 2 | Say the step goes on |
+| DC-A03 | Not tested | | | | | | |
 | DC-A05 | Fail | Tools | 390 | Both | Hand over | 5 | Keep the words |
 | DC-A06 | Fail | Voyage overview | 1440 | Both | Controls | 4 | One row |
 | DC-A10 | Pass | Space, Return, Escape, Hand over | 1440 | Fieldnotes | Focus | None | None |
@@ -117,8 +117,10 @@ Pictures were taken from the prototype in a hidden browser at 1440 by 800 and 39
 | DC-A04 | Not tested | | | | | | |
 | DC-A07 | Not tested | | | | | | |
 | DC-A08 | Not tested | | | | | | |
-| DC-A09 | Not tested | | | | | | |
+| DC-A09 | Fail | A handed task, ticked | 1440 | Fieldnotes | Step | 2 | Say the step goes on |
 | DC-A11 | This review | | | | | | |
+
+Corrected 2026-12-24. DC-A03 held a task and its step, but it checks the status of crew. Two places that disagree are DC-A09. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 
