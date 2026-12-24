@@ -292,4 +292,10 @@ First mate's working rules from this, which the owner has not ruled on separatel
 
 This covers reading pull requests, their checks and their deployments. Merging, commenting, reviewing, changing anything on GitHub, reading anything else there, and copying or storing the sign-in each need their own approval.
 
+**A Page can show a snippet of a file from the Ship.** "in a page I should be able to add a snippet of a file from the ship. I should be able to configure that snippet": "Line numbers to show", "Diff of changes/suggestions", "Branch/worktree to show". He also asked for more of the kind: "We should think of other things like this that might be helpful to show during planning or in any documentation page".
+
+**Decisions get a real place in the app.** "Also I wish decisions were more of a first class citizen somewhere".
+
+**The sidebar can be customized.** "I should be able to customize the side rail a bit more": "Pin certain pages, voyages", "Snooze/Pause voyages", "Customize the number of things that show", "Hide sections".
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
