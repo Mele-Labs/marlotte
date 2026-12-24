@@ -91,6 +91,17 @@ const seen = page => page.evaluate(() => ({ at: document.activeElement?.id || do
       const voyage = await answers('[data-needs]:visible'); check('and in its Voyage', right(voyage), voyage)
       await context.close()
     }
+    // Where a revert leaves nothing to put in, First mate is the third, and only where there is a conversation with it.
+    for (const width of [1440, 390]) {
+      const { ask, needs } = step('harbor', { press: 'there', on: 've_9', apart: { why: 'reverted', there: 've_9', leave: 've_9', discuss: 'Is it there?' } }), { page, context } = await visit({ needs, harbor: { asking: [ask], steps: [result(1)] } })
+      await page.setViewportSize({ width, height: 900 })
+      const li = page.locator('[data-home-needs] li'), of = async () => (await li.locator('button:visible').allInnerTexts()).sort().join()
+      check(`After a revert, without First mate there is no Discuss, at ${width}`, await of() === 'It’s there,Leave it out', await of())
+      await page.evaluate(() => document.querySelector('.development').setAttribute('data-mate-talk', ''))
+      check(`and with it there is, at ${width}`, await of() === 'Discuss with First mate,It’s there,Leave it out' && await li.evaluate(x => x.scrollWidth <= x.clientWidth + 1), await of())
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reverted-${width}.png` })
+      await context.close()
+    }
 
     // The sidebar opens a Voyage. What needs him there is one press on, in its head.
     for (const n of [1, 2]) for (const [slug, name] of [['harbor', 'Harbor map'], ['tides', 'Tide tables']]) {

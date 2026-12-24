@@ -26,7 +26,7 @@ async function broughtBy(dir, sha, tip) {
 // Whether a commit after `sha` that says it reverts it, or `made`, the merge that was for it, took the work's files out for
 // good. Anyone can write that in a message, so what counts is the files. The work came back, or never left, if from that
 // commit on they were ever as they came with it, as the step made them, or as they were just before that commit. One that
-// reverts the merge of other work which brought this along leaves it `unsure`. Nor is it out when that commit was reverted in turn. Git is only asked so often, and past that nothing is said.
+// reverts the merge of other work which brought this along leaves it `unsure`. `by` is that commit. Nor is it out when that commit was reverted in turn. Git is only asked so often, and past that nothing is said.
 const FAR = 2000, OFTEN = 100
 async function takenOut(dir, sha, tip, came, made, files) {
   const mine = new Set(files), list = (await git(dir, ['log', '-z', `-${FAR}`, '--basic-regexp', '--grep=^This reverts commit ', '--format=%H%n%B', `${sha}..${tip}`])).split('\0').filter(Boolean)
@@ -52,8 +52,8 @@ async function takenOut(dir, sha, tip, came, made, files) {
       if (++asked > OFTEN) return
       if (back = await alike(dir, came, one, files) || await alike(dir, sha, one, files) || await alike(dir, by + '^1', one, files)) break
     }
-    if (!back && (names(x, sha) || made && names(x, made))) return 'out'
-    if (!back) found = 'unsure'
+    if (!back && (names(x, sha) || made && names(x, made))) return { by }
+    if (!back) found ??= { by, unsure: true }
   }
   return found
 }
@@ -75,7 +75,7 @@ async function reached(dir, branch, { at, commit }) {
 class Landing {
   // By the commit a result is kept in: whether it is `in` the project, with the branch it goes to, `on`, `at` which commit.
   // `changed` says the files it came with have changed since. `out` is one that was in and was taken out, `asks` one that
-  // was in and nobody can tell of now, `kept` when the history still has it, so that putting it in again would do nothing, `also` what else its merge brought back, and `look` why nobody can tell.
+  // was in and nobody can tell of now, `kept` the commit that reverted it where the history still has it, so that putting it in again would do nothing, `also` what else its merge brought back, and `look` why nobody can tell.
   placed = new Map()
   // What lies under others that the owner hasn't accepted.
   beneath = new Map()
@@ -102,15 +102,16 @@ class Landing {
   saidThere(s) { return !!s.accepted && !!this.word(s) && !this.placed.get(workOf(s.back.refs))?.in }
   keptOut(s) { return this.outs(s.word) || !!this.placed.get(workOf(s.back.refs))?.out }
   // Whether the owner is asked about work that was in and whose merge the history no longer has. Nothing else may wait for that answer.
-  wondered(s) { return !!this.placed.get(workOf(s.back.refs))?.asks && this.came(s)?.how === 'in' && !this.outs(s.word) && !this.word(s) }
+  wondered(s) { return this.coming !== s.word.id && !!this.placed.get(workOf(s.back.refs))?.asks && this.came(s)?.how === 'in' && !this.outs(s.word) && !this.word(s) }
   due({ s }) { return this.ins(s.word) && this.log && !this.came(s) && !this.outs(s.word) && !this.dropped(s) }
   // Where accepted work stands with the project.
   standing(v, s) {
     const sha = workOf(s.back.refs), at = this.placed.get(sha), last = this.came(s)
     if (!at) return { has: 'over' }
     const hand = { role: who(s.back.caller), state: 'accepted', placed: !!at.in, ...(at.on ? { branch: at.on } : {}), ...(at.changed ? { changed: true } : {}), ...(last?.skipped ? { skipped: last.skipped } : {}), ...(at.also ? { also: at.also } : {}) }
-    const id = s.word.id, bring = at.kept ? {} : { bring: id }, leave = { leave: id }
+    const id = s.word.id, about = `“${name(s.step.title)}”`, bring = at.kept ? { discuss: at.asks ? `The merge that brought ${about} into the project was reverted in ${at.kept.slice(0, 12)}. Is its work still there? If not, can you bring it back?` : `${about} was taken out of the project in ${at.kept.slice(0, 12)}. Can you bring it back?` } : { bring: id }, leave = { leave: id }
     const ask = (why, more) => ({ has: 'nobody', ask: 'apart', hand: { ...hand, state: 'apart', why, ...more } })
+    if (this.coming === id) return { has: 'crew', hand: { ...hand, state: 'coming' } }
     if (this.wondered(s)) return ask(at.kept ? 'reverted' : 'rewritten', { there: id, ...bring, ...leave })
     if (this.saidThere(s)) return { has: 'over', hand: { ...hand, state: 'there', placed: false, ...bring } }
     // What was accepted before Marlotte did this stays as it was, unless it gave the work out.
@@ -124,7 +125,7 @@ class Landing {
     }
     if (this.dropped(s)) return ask('dropped', { ...bring, ...leave })
     const early = this.beneath.get(id)
-    if (this.coming === id || this.ins(s.word) && !last && !early?.length) return { has: 'crew', hand: { ...hand, state: 'coming' } }
+    if (this.ins(s.word) && !last && !early?.length) return { has: 'crew', hand: { ...hand, state: 'coming' } }
     if (last?.how === 'clash') return this.mates(v, s, 'clash', Date.parse(last.at) || 0, { ...hand, state: 'clash' })
     // It goes by itself once they have accepted that too. What nobody can accept any more is asked about.
     if (this.ins(s.word) && !last) {
@@ -166,7 +167,7 @@ class Landing {
       // The merge of another step's work, or one that brought nothing new after a squash that had it all, doesn't say which files are this one's.
       const brought = mine ? await changedIn(dir, by + '^1', by) : [], files = brought.length ? brought : await this.own(dir, x)
       const there = await alike(dir, came, tip, files) || await alike(dir, sha, tip, files), gone = there ? undefined : await takenOut(dir, sha, tip, came, made?.commit, files)
-      if (gone) return gone === 'out' ? tells({ out: true, kept: true }) : set({ asks: true, kept: true })
+      if (gone) return gone.unsure ? set({ asks: true, kept: gone.by }) : tells({ out: true, kept: gone.by })
       return tells({ in: true, ...(there ? {} : { changed: true }), ...(mine && made.also ? { also: made.also } : {}) })
     }
     if (!was?.in && !was?.out && !was?.asks && this.came(s)?.how !== 'in') return set({ in: false })
@@ -336,6 +337,8 @@ class Landing {
     this.follow()
     return true
   }
+  // How First mate gives the owner reverted work back, which goes in as a result like any other.
+  undo(sha) { return `Its merge was reverted in ${this.placed.get(sha).kept}. If the owner asks for the work back, revert that commit in your own copy, never in the project, and report the step again.` }
   // Whether an accepted result is in the project, and whether anything would stand in its way there.
   async bring({ voyage, step }) {
     const x = this.results().find(x => x.v.slug === voyage && x.s.step.id === step), v = x?.v ?? this.voyages().find(v => v.slug === voyage), s = x?.s ?? v?.steps.find(s => s.step.id === step), sha = workOf(s?.back?.refs), dir = this.crew()?.project()
@@ -345,11 +348,11 @@ class Landing {
     const there = await this.inside(dir, x), { state, why, on, of, branch } = this.hand(v, s) ?? {}
     if (state === 'there') return { in_the_project: 'unknown', branch, commit: sha, owner_said: 'The owner said it is in the project. Marlotte can’t tell from Git. There is nothing to do for it.' }
     if (there) return { in_the_project: true, branch, ...(this.placed.get(sha)?.changed ? { since: 'Its files have changed since.' } : {}), ...(this.placed.get(sha)?.also ? { also_put_in: this.placed.get(sha).also } : {}) }
-    if (state === 'taken') return { in_the_project: false, branch, commit: sha, taken_out: `It was in the project, and it has been taken out since.${this.placed.get(sha)?.kept ? ' Merging the same commit brings nothing back.' : ''} Leave it out unless the owner asks for it.` }
+    if (state === 'taken') return { in_the_project: false, branch, commit: sha, taken_out: `It was in the project, and it has been taken out since.${this.placed.get(sha)?.kept ? ` Merging the same commit brings nothing back. ${this.undo(sha)}` : ''} Leave it out unless the owner asks for it.` }
     // After a squash or a rebase of theirs nobody can tell.
     const in_the_project = this.placed.get(sha)?.asks ? 'unknown' : false
     if (state === 'left') return { in_the_project, branch, commit: sha, left_out: 'The owner said to leave this out. Leave it out unless they ask for it.' }
-    return { in_the_project, branch, commit: sha, ...(state === 'coming' ? { next: 'Marlotte is putting it in now.' }
+    return { in_the_project, branch, commit: sha, ...(this.placed.get(sha)?.kept ? { reverted: this.undo(sha) } : {}), ...(state === 'coming' ? { next: 'Marlotte is putting it in now.' }
       : state === 'clash' ? { next: 'It clashes with the project. Settle that in your own copy, as Marlotte’s message says, and report the step again.' }
       : { wait: state === 'under' && why === 'half' ? `The merge of ${of[0]} is only partly in the project. The owner sees that under Needs you, and this goes in after it.` : why === 'asked' ? `It goes in once the owner has said about ${of.join(', ')}.` : of ? `It would also bring in work the owner hasn’t accepted: ${of.join(', ')}. It goes in by itself once they have.` : 'It waits for the owner, who sees why under Needs you and presses there when it can go.', ...(why ? { why } : {}), ...(on ? { on } : {}) }) }
   }

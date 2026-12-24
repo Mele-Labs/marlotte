@@ -46,11 +46,14 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
   const cards = ownCards(host, { read: () => refresh(), write, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
     steady, near, toPlan, onward: () => { onto(); follow() } })
-  function write() {
+  function write(text?: string) {
     // A request of First mate's stands where the box does, and their words need the box.
     if (asked) writes(true)
+    opening(text)
     field.focus()
   }
+  // Words already there are kept, below the new ones.
+  function opening(text?: string) { if (text && !field.value.includes(text)) { field.value = [text, field.value].filter(Boolean).join('\n'); edited(0) } }
 
   // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new
   // quiz or plan is brought into view, its heading first, and what is said after it doesn't push it away.
@@ -1008,10 +1011,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       tags()
       void keep()
     },
-    // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
+    // Ready to write in, about something if it is given.
     start({ text, about }: { text?: string; about?: OwnOpen } = {}) {
       if (about) say(about, within() ? key(open!) : '')
-      if (text && !field.value.includes(text)) { field.value = [text, field.value].filter(Boolean).join('\n'); edited(0) }
+      opening(text)
       controls()
       field.focus()
       field.setSelectionRange(field.value.length, field.value.length)

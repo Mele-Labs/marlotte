@@ -227,14 +227,39 @@ test('work that is in the project isn’t said to be taken out once it is back, 
 })
 test('the merge of a later step reverted takes nothing of the earlier one out that is still there, and where that is hard to tell he is asked', async () => {
   for (const edited of [false, true]) {
-    const { w, project, copy, next, row, text } = await said('later-reverted-' + edited, squash, c => fs.writeFileSync(join(c, 'a.txt'), 'one\nwork\n'))
+    const { w, project, copy, next, row, text, about } = await said('later-reverted-' + edited, squash, c => fs.writeFileSync(join(c, 'a.txt'), 'one\nwork\n'))
     await next({ 'a.txt': 'one\nwork more\n' }, () => git(copy, 'merge', '-q', '--no-edit', 'main')); await w.until(() => w.hand('s2').hand?.placed && w.hand().hand?.placed)
     if (edited) { git(project, 'revert', '--no-commit', '-m', '1', 'HEAD'); fs.writeFileSync(join(project, 'a.txt'), 'one\nhis\n'); git(project, 'commit', '-qam', `Back\n\nThis reverts commit ${git(project, 'rev-parse', 'HEAD')}.`) } else git(project, 'revert', '--no-edit', '-m', '1', 'HEAD')
     await w.until(() => w.hand('s2').hand?.state === 'taken'); await w.rest()
     if (!edited) { assert.deepEqual([w.hand().hand.state, w.hand().hand.placed, text('a.txt'), row()], ['accepted', true, 'one\nwork\n', undefined]); continue }
-    // Its commit is in the history, so putting it in would do nothing.
-    assert.deepEqual([row().apart.why, row().press, row().apart.bring, !!row().apart.leave], ['reverted', 'there', undefined, true])
+    // Its commit is in the history, so putting it in would do nothing. First mate can undo the revert.
+    const gone = git(project, 'rev-parse', 'HEAD')
+    assert.deepEqual([row().apart.why, row().press, row().apart.bring, !!row().apart.leave, row().apart.discuss], ['reverted', 'there', undefined, true, `The merge that brought “Send the reminder” into the project was reverted in ${gone.slice(0, 12)}. Is its work still there? If not, can you bring it back?`])
+    assert.ok((await about()).reverted.includes(gone))
     assert.equal(w.h.act('there', row().apart.there), true); await w.until(() => w.hand().hand?.state === 'there'); commit(project, { 'z.txt': 'z\n' }); await w.rest(); assert.deepEqual([w.hand().hand.state, row()], ['there', undefined])
+  }
+})
+test('put in again it is on its way until it is in, and he isn’t asked once more in between', async () => {
+  for (const how of ['asked', 'there', 'taken']) {
+    const { w, project } = await ready_('again-' + how, [ONE], undefined); w.accept(); await w.until(() => w.hand().hand?.placed)
+    if (how === 'taken') git(project, 'reset', '-q', '--hard', 'HEAD^1'); else squash(project)
+    await w.until(() => w.hand().hand?.state === (how === 'taken' ? 'taken' : 'apart'))
+    if (how === 'there') { w.h.act('there', w.hand().hand.there); await w.until(() => w.hand().hand?.state === 'there') }
+    const seen = new Set(), before = w.asks().length; assert.equal(w.h.again(w.hand().hand.bring), true)
+    for (let i = 0; i < 20_000 && !w.hand().hand?.placed; i++) { seen.add([w.hand().hand?.state, w.asks().length].join()); await new Promise(done => setTimeout(done, 1)) }
+    assert.equal(w.hand().hand.placed, true, how); assert.deepEqual([...seen], ['coming,0'], how + ', from ' + before)
+  }
+})
+test('work that was reverted, or that nobody can tell of since a revert, holds back no step accepted after it', async () => {
+  for (const asked of [false, true]) {
+    const { w, project, copy, sha } = await ready_('reverted-next-' + asked, [ONE, { ...TWO, needs: ['s1'] }], c => fs.writeFileSync(join(c, 'a.txt'), 'one\nwork\n'))
+    w.accept(); await w.until(() => w.hand().hand?.placed)
+    // The merge that is said to be reverted is his own, which brought the same commit.
+    if (asked) { git(project, 'reset', '-q', '--hard', 'HEAD^1'); git(project, 'merge', '-q', '--no-ff', '-m', 'His own', sha); await w.until(() => w.hand().hand?.placed) }
+    git(project, 'revert', '--no-edit', '-m', '1', 'HEAD'); await w.until(() => w.hand().hand?.state === (asked ? 'apart' : 'taken')); assert.ok(w.hand().hand.discuss)
+    await w.until(() => w.all.tides.some(x => x.kind === 'assignment' && x.body.step === 's2')); fs.writeFileSync(join(copy, 'c.txt'), 'c\n'); git(copy, 'add', 'c.txt'); git(copy, 'commit', '-qm', 's2')
+    const second = await keep(copy, project); w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(second)]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'; w.accept('s2')
+    await w.until(() => w.hand('s2').hand?.placed); assert.equal(fs.existsSync(join(project, 'c.txt')), true); assert.equal(fs.existsSync(join(project, 'b.txt')), false)
   }
 })
 test('his word ends once Git has the work again, so it doesn’t answer for a later time', async () => {

@@ -144,16 +144,20 @@ test('two steps accepted right after each other go in one after the other', asyn
 })
 
 // ---- Accepted work is followed until it is in, or he leaves it out ----
-test('work he took out again is said to be out, isn’t offered again, and the next step isn’t told to build on it', async () => {
+test('work he took out again is said to be out, with what can still bring it back, and the next step isn’t told to build on it', async () => {
   for (const how of ['revert', 'reset']) {
     const { w, project, put, row } = await ready_('out-' + how.length, [ONE, { ...TWO, needs: ['s1'] }])
     w.crew.engineer.busy = false; w.accept(); await w.until(() => w.hand().hand?.placed)
     if (how === 'revert') git(project, 'revert', '--no-edit', '-m', '1', 'HEAD'); else git(project, 'reset', '-q', '--hard', 'HEAD^1')
     await w.until(() => w.hand().hand?.state === 'taken')
-    assert.deepEqual([w.hand().hand.branch, w.hand().hand.bring, row()], ['main', undefined, undefined], how)
+    // Git would do nothing with the same commit after a revert, so that is First mate's to undo.
+    const gone = git(project, 'rev-parse', 'HEAD'), out = () => { const { branch, bring, discuss } = w.hand().hand; return [branch, !!bring, discuss] }
+    const shows = ['main', how === 'reset', how === 'reset' ? undefined : `“Send the reminder” was taken out of the project in ${gone.slice(0, 12)}. Can you bring it back?`]
+    assert.deepEqual([out(), row()], [shows, undefined], how)
     w.start(); await w.until(() => w.hand().hand?.state === 'taken'); await w.rest()
     assert.equal(put('b.txt'), false, how)
-    assert.match((await w.h.bring({ voyage: 'tides', step: 's1' })).taken_out, /it has been taken out since/)
+    assert.deepEqual(out(), shows, how)
+    const { taken_out } = await w.h.bring({ voyage: 'tides', step: 's1' }); assert.match(taken_out, /it has been taken out since/); assert.equal(taken_out.includes(`reverted in ${gone}. If the owner asks`), how === 'revert')
   }
   const { w, project } = await ready_('out-next', [ONE, { ...TWO, needs: ['s1'] }])
   w.crew.engineer.known = false; w.accept(); await w.until(() => w.hand().hand?.placed)

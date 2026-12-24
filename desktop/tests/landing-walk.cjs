@@ -181,6 +181,13 @@ async function takenOut() {
   git('reset', '-q', '--hard', 'HEAD^'); await tab('plan')
   await row('s5', 'and has been taken out since.'); await bothOf('s5', '4-taken-out')
   await wait(6000); assert.ok(!there('s5'), 'it isn’t put back')
+  // Put in again and reverted, the same commit would do nothing, so the way back is First mate.
+  await me.click('article[data-step=s5] [data-quiz-press=bring]'); await isIn('s5')
+  git('revert', '--no-edit', '-m', '1', 'HEAD'); const by = git('rev-parse', 'HEAD').slice(0, 12); await tab('plan')
+  await row('s5', 'and has been taken out since.', 'Discuss with First mate'); await bothOf('s5', '4-reverted'); assert.equal(await me.evaluate(`!!document.querySelector('article[data-step=s5] [data-quiz-press=bring]')`), false)
+  await me.click('article[data-step=s5] [data-discuss-step]')
+  await me.until(`document.activeElement.matches('textarea[data-crew-composer]') && document.activeElement.value.includes('was taken out of the project in ${by}. Can you bring it back?')`, 'the message to First mate, ready to send')
+  if (shots) await both('5-discuss')
 }
 // All five are accepted, so this is the Voyage once its work is finished.
 async function finished() {
