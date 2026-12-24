@@ -573,11 +573,20 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     await me.until(`document.documentElement.dataset.theme === '${theme}'`, theme)
     for (const width of [390, 480, 600, 768, 900, 1024, 1280]) {
       await me.run('size', [width, 900])
+      // With room for one side, the title bar says which is on show, and the block gives the conversation up to it.
+      const one = await me.evaluate(`document.querySelector('main').parentElement.clientWidth < 950`)
+      await me.until(`document.querySelector('[data-beside-switch] [data-side=both]').hidden === ${one}`, 'the title bar to know the width')
+      if (one) {
+        await me.until(`!document.querySelector('[data-kind=conversation] [data-own]')`, `${theme} ${width}: the block to give the conversation up`)
+        assert.ok(await me.evaluate(`document.querySelector('[data-beside-switch] [data-side=talk]').checkVisibility()`), `${theme} ${width}: First mate is one press away`)
+        continue
+      }
       // A window out of sight draws about once a second.
       let seen
       for (let i = 0; i < 20; i++) {
         await wait(300)
-        seen = await me.evaluate(`(() => { const all = x => document.querySelector('[data-kind=conversation] ' + x); all('[data-own-head]').scrollIntoView({ block: 'center' })
+        seen = await me.evaluate(`(() => { const all = x => document.querySelector('[data-kind=conversation] ' + x), missing = ['[data-own-head]', '[data-own-frame]', '[data-own-thread]', '[data-own]', '[data-board-body]'].filter(x => !all(x)); if (missing.length) return { missing, blocks: [...document.querySelectorAll('[data-kind]')].map(x => x.dataset.kind).join(), head: document.querySelector('header')?.innerText, main: document.querySelector('main').innerText.slice(0, 300) }
+        all('[data-own-head]').scrollIntoView({ block: 'center' })
         const head = all('[data-own-head]').getBoundingClientRect(), box = all('[data-own-frame]').getBoundingClientRect(), found = []
         for (let y = head.bottom + .5; y < box.top; y++) for (const part of [.1, .5, .9]) found.push(document.elementFromPoint(head.left + head.width * part, y))
         return { looked: found.length, shows: found.filter(x => !x || all('[data-own-thread]').contains(x)).length, gap: Math.round(box.top - head.bottom), sizes: all('[data-own]').getAttribute('style') + ' | ' + all('[data-board-body]').getAttribute('style'), behind: getComputedStyle(all('[data-own-head]'), '::after').backgroundColor === getComputedStyle(all('[data-own-head]')).backgroundColor } })()`)

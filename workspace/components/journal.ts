@@ -1080,25 +1080,26 @@ function answered({ answer: a, resolution }: Ruling): string {
 
 // `change` is the quiz's question it answers, by number, when it can still be changed there.
 // `approved` is the approval the plan stands on.
-function ruling(d: Ruling, shared: string, change = -1, approved = false): string {
-  // The record's own account of how it was decided is quoted, so it doesn't read as Marlotte's.
+function ruling(d: Ruling, change = -1, approved = false): string {
+  // The record's own account of how it was decided is quoted, so it doesn't read as Marlotte's. Whoever wrote it is
+  // always named: any crew member can record an answer in the owner's words.
   const said = d.said ? { free: '“' + e(d.said) + '”' } : ''
   return `<article data-ruling>
     <div>${approved ? '<strong>You approved this plan.</strong>' : `<strong>${e(firstLine(d.question))}</strong>${aside(d.question)}
       ${answered(d)}`}
       <p data-source>${mine(d) ? meta([['You', when(d.at)].filter(Boolean).join(', '), planNote(d.plan)])
-        : meta([said, planNote(d.plan), shared ? '' : source(d), d.at && when(d.at) ? 'Recorded ' + when(d.at) : ''])}</p>
+        : meta([said, planNote(d.plan), source(d), d.at && when(d.at) ? 'Recorded ' + when(d.at) : ''])}</p>
     </div>
     ${change < 0 ? '' : `<button type="button" data-open-quiz="${change}" aria-label="Change: ${e(firstLine(d.question))}">Change</button>`}
   </article>`
 }
 
 // History comes last: the three newest rulings, then the rest behind one disclosure.
-function decided(list: Ruling[], shared: string, quiz?: Quiz, name = 'Decided', most = 3): string {
+function decided(list: Ruling[], quiz?: Quiz, name = 'Decided', most = 3): string {
   if (!list.length) return ''
   // The quiz's answers and the last word on the plan are never folded away.
   const now = (d: Ruling) => !!d.entry && (d.entry === quiz?.approval?.answer?.entry || !!quiz?.questions?.some(q => q.entry === d.entry))
-  const top = list.filter((d, i) => i < most || now(d)), earlier = list.filter(d => !top.includes(d)), row = (d: Ruling) => ruling(d, shared, d.entry ? quiz?.questions?.findIndex(q => q.entry === d.entry) : -1, !!d.entry && planSettled(quiz?.approval) && d.entry === quiz!.approval!.answer!.entry)
+  const top = list.filter((d, i) => i < most || now(d)), earlier = list.filter(d => !top.includes(d)), row = (d: Ruling) => ruling(d, d.entry ? quiz?.questions?.findIndex(q => q.entry === d.entry) : -1, !!d.entry && planSettled(quiz?.approval) && d.entry === quiz!.approval!.answer!.entry)
   return `<section data-decided aria-labelledby="journal-decided"><h2 id="journal-decided">${name}</h2>
     ${top.map(row).join('')}
     ${earlier.length ? fold(`<span>${earlier.length} earlier decision${earlier.length === 1 ? '' : 's'}</span>`, earlier.map(row).join(''), { key: 'decided-earlier' }) : ''}
@@ -1452,7 +1453,7 @@ export function questionsHTML(v: JournalView | null, kept: string[] = [], quiz =
   return voyagePage(v, 'questions', `${readOnly(v)}${v.voyage.status === 'open' && !v.steps.length ? '<div data-work-at="plan"></div>' : ''}${quiz}
     ${entries.map(entry => sittingCard(v, entry, talk)).join('')}
     ${otherDecisions(v, shared)}
-    ${decided(rulings(v).filter(d => !d.entry || ![...entries, ...its].includes(d.entry)), shared, v.quiz, 'Answered', 10)}`)
+    ${decided(rulings(v).filter(d => !d.entry || ![...entries, ...its].includes(d.entry)), v.quiz, 'Answered', 10)}`)
 }
 export const questionsShown = (v: JournalView | null) => v?.state === 'ready' ? sittingRows(v).map(r => r.d.entry) : []
 
@@ -2102,7 +2103,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
       ${pagesPlace(v)}
       ${side}${others ? plan.replace(/<\/div>$/, others + '</div>') : plan}
       ${v.handoff ? handoff(v.handoff) : ''}
-      ${decided(rulings(v), shared, v.quiz)}
+      ${decided(rulings(v), v.quiz)}
     </div>
     ${v.omitted ? '<p class="journey-note">Some entries aren’t shown here. The Engine’s journal has them all.</p>' : ''}`, note ? ' data-briefing' : '')
 }

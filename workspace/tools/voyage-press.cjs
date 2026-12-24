@@ -65,7 +65,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced, lis
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.waiting ? 'waiting' : t.working ? 'working' : 'idle', since: at, stopping: false, ...run, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
-    items: lines.map(i => { const card = host.card(i), answers = host.given?.(i); return { ...i, rev, ...(answers ? { answers } : {}), ...(i.kind === 'you' && !i.heard && !i.stuck && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
+    items: lines.map(i => { const card = host.card(i), given = host.given?.(i); return { ...i, rev, ...given, ...(i.kind === 'you' && !i.heard && !i.stuck && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   // Send, as own-session.cjs answers it: the message is in the conversation at once.
   await context.exposeFunction('__act', r => {
     calls.push(['own', r])

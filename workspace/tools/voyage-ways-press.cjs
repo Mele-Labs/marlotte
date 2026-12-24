@@ -111,7 +111,7 @@ async function counted(scene, at) {
     check(at + 'what waits leads to the card', await onCard(), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160)))
     const quiet = await home(); check(at + 'Home has it under what needs him', /Needs you 1 .*First mate finished without a plan/.test(quiet), quiet)
     await s.shot(at.slice(0, -2) + '-home-left')
-    await page.locator('[data-home-needs] button', { hasText: 'Open' }).first().click(); await page.waitForTimeout(600); await side('page')
+    await page.locator('[data-home-needs] button', { hasText: 'Open' }).first().click(); await page.waitForTimeout(600)
     check(at + 'and Open goes to the card', await onCard(), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160)))
   }, { list })
 }
