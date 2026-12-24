@@ -451,4 +451,10 @@ The owner also wants to see it: "I should also have a place in Marlotte to see t
 
 **This Mac is a page like any other.** 24 December, on the machine view design. The owner: "I like this mac, but like any page I should be able to rearrange and reconfigure the blocks. Where do I configure the bosuns scheduled round frequency. How do I chat with the bosun about potential issues with clean up or anything". So it uses the same Customize on the page as Home and Voyages, the round's schedule is set where the Bosun is shown, and the Bosun can be talked to beside the work as First mate can.
 
+**The Bosun works through a Ship's own rules too, on any Ship.** 24 December. The owner asked how Marlotte does on "Build size and speed" and "File line size and other type of things we discussed", and said: "These are also things Bosun should work through on any ship. How much are we adhering to the rules of the ship".
+
+Measured that day on `main`: no limit for file size, function length, build size or build time had been written down, and nothing checks one. `workspace/browser/development.ts` went from 900 lines on 16 December to 5,168. 24 code files are over 1,000 lines, and 139 functions over 100.
+
+First mate's engineering limits from this, for this Ship: a new file stays under 500 lines and a new function under 100; a file already over does not grow. They start once this version has landed, because every open branch changes the largest files, and the first work after it is splitting those. They are meant to be Ship rules that Marlotte's Engine keeps and the Bosun measures, with the trend shown in the app. Limits for build size and time follow once the Engine records runs.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
