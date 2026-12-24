@@ -5,7 +5,7 @@ exports.typing = async ({ part, start, check, text, title, quiz, NEW }, browser)
     const s = await start(browser, { width }), { page } = s, name = `type on ${width}`, box = page.locator('[data-own-quiz]'), given = () => s.j.entries().filter(x => x.body.status === 'resolved').length
     try {
       await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show()
-      await box.locator('input').first().check(); await page.keyboard.press('Meta+Enter'); await title(page, quiz[1].question)
+      await box.locator('input').first().check(); await page.keyboard.press('Meta+Enter'); await title(page, quiz[1].question); await page.waitForTimeout(300)
       await page.waitForFunction(() => /quiz-title$/.test(document.activeElement.id))
       await page.keyboard.press('Space'); await page.keyboard.press('Enter')
       check(`${name}: Space and Return on the question do nothing`, await page.evaluate(() => /quiz-title$/.test(document.activeElement.id)) && given() === 1 && await box.locator('textarea').inputValue() === '', given())
@@ -14,24 +14,13 @@ exports.typing = async ({ part, start, check, text, title, quiz, NEW }, browser)
       check(`${name}: every letter is in the next question’s box, with the keyboard`, await box.locator('textarea').inputValue() === SAID && await page.evaluate(() => document.activeElement.tagName) === 'TEXTAREA', await box.locator('textarea').inputValue())
       check(`${name}: nothing is chosen or sent by it`, given() === 1 && !await box.locator('input:checked').count(), given())
       await s.shot(`type-on-${width}`)
-      // With no wait at all, while the answer is still being saved: some of it is left under the question it was typed on.
-      s.slow(400); await page.keyboard.press('Meta+Enter')
-      const MORE = 'And tell the front desk about it as well'; await page.keyboard.type(MORE, { delay: 25 }); await title(page, quiz[2].question); await page.waitForTimeout(400)
-      const next = await box.locator('textarea').inputValue(), all = await text(page.locator('[data-own-thread]'))
-      const cut = Array.from(MORE, (_, i) => i).concat(MORE.length).find(i => next === MORE.slice(i) && (i === 0 || all.includes(MORE.slice(0, i).trim())))
-      check(`${name}: typed straight on, no letter is lost`, cut !== undefined && given() === 2, [cut, next, all.slice(-500), Object.values(s.kept())])
+      // With no wait at all, while the answer is still being saved: the next question is there to type in.
+      await page.waitForTimeout(700); s.slow(400); await page.keyboard.press('Meta+Enter')
+      const MORE = 'Not on a Sunday, and only if it rains'
+      await page.keyboard.type(MORE, { delay: 15 }); await page.waitForTimeout(600)
+      check(`${name}: typed straight on, every letter is in the next question’s box`, await box.locator('textarea').inputValue() === MORE && given() === 2, [await box.locator('textarea').inputValue(), given()])
+      check(`${name}: and none of it in the answer before`, s.j.entries().at(-1).body.resolution.trim() === SAID, s.j.entries().at(-1).body.resolution)
       await s.shot(`type-on-${width}-saving`)
-      // Not saved, it stays on its question, with what was typed.
-      await box.locator('textarea').fill(''); await box.locator('input').first().focus(); await page.keyboard.press('Space'); s.refuse(true)
-      await page.keyboard.press('Meta+Enter'); await page.keyboard.type('On second thoughts', { delay: 10 }); await page.waitForTimeout(700)
-      check(`${name}: not saved, what was typed is in the box and it says so`, await box.locator('textarea').inputValue() === 'On second thoughts' && /Not saved/.test(await text(box)) && given() === 2, [await box.locator('textarea').inputValue(), await text(box)])
-      // After the last one there is no question for it, so it waits in the message box, unsent.
-      s.refuse(false); await box.locator('textarea').fill(''); await box.locator('input').first().focus()
-      const LAST = 'Also, thank you for asking', message = page.locator('[data-own-box] textarea')
-      await page.keyboard.press('Meta+Enter'); await page.keyboard.type(LAST, { delay: 25 }); await page.waitForTimeout(600)
-      check(`${name}: typed after the last question, it is in the message box, and not sent`, await message.inputValue() === LAST && given() === 3 && !s.lines.some(x => x.text?.includes(LAST)), [await message.inputValue(), given(), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200))])
-      await page.keyboard.type(' again'); check(`${name}: and they can write on there`, await message.inputValue() === LAST + ' again', await message.inputValue())
-      await s.shot(`type-on-${width}-last`)
       check(`${name}: no errors`, !s.errors.length, s.errors)
     } finally { await s.close() }
   })
@@ -64,28 +53,119 @@ exports.saving = async ({ part, start, check, text, steps, quiz, NEW, HERE }, br
     const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]')
     try {
       await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show()
-      await box.locator('textarea').fill('Students'); s.slow(600); await box.locator('[data-quiz-answer]').click(); await page.waitForTimeout(100)
-      await box.locator('textarea').fill('Students and their parents'); await page.waitForTimeout(900); s.slow(0); await s.show()
+      const field = box.locator('textarea'), saved = s.hold()
+      await field.fill('Students'); await box.locator('[data-quiz-answer]').click(); await page.waitForTimeout(100)
+      // Back to it before it is saved, and written on there.
+      await box.locator('[data-quiz-back]').click(); await field.fill('Students and their parents'); saved(); await page.waitForTimeout(400); await s.show()
       check('typed while saving: what was sent is recorded', s.j.entries().at(-1).body.resolution.trim() === 'Students', s.j.entries().at(-1).body)
-      check('typed while saving: what was added is kept, and shown', Object.values(s.kept()).includes('Students and their parents') && /Students and their parents/.test(await text(box)), [s.kept(), await text(box)])
+      check('typed while saving: what was added is kept, and shown there', Object.values(s.kept()).includes('Students and their parents') && await field.inputValue() === 'Students and their parents' && await text(box.locator('[id$=quiz-title]')) === quiz[0].question, [s.kept(), await field.inputValue(), await text(box)])
     } finally { await s.close() }
   })
 }
-exports.writingOn = async ({ part, start, check, quiz, NEW, HERE }, browser) => {
-  // What they type straight after an answer is never lost, and no key sends it that meant something else a moment before.
+// While an answer is saved, on to the next question.
+async function between({ check, text, quiz, NEW, HERE, own, name, at, width, using, first }) {
+  await using(0, async (s, page) => {
+    const saved = s.hold(); await press(page); await page.waitForTimeout(400)
+    check(`${name}: the next question is there at once`, await text(s.box.locator('[id$=quiz-title]')) === quiz[1].question)
+    await page.keyboard.type(LONG, { delay: 8 }); await page.waitForTimeout(100)
+    check(`${name}: what is typed shows there while the answer is saved, and is stored`, await s.value() === LONG && s.stored(LONG), [await s.value(), s.kept()])
+    check(`${name}: it says that it is saving`, await text(s.box.locator('[id$=quiz-said]')) === 'Saving your last answer…', await text(s.box))
+    await s.shot(`write-on-${at}-${width}-saving`)
+    await press(page)
+    check(`${name}: ⌘↵ says that it still is, and sends nothing`, await text(s.box.locator('[id$=quiz-said]')) === 'Still saving your last answer.' && s.given().length === 1, await text(s.box))
+    await page.keyboard.press('ArrowLeft'); saved(); await page.waitForTimeout(300)
+    check(`${name}: saved, it says no more, and the caret is where it was`, await s.value() === LONG && await s.here() && await s.field.evaluate(x => x.selectionStart) === LONG.length - 1 && await s.box.locator('[id$=quiz-said]').textContent() === '', [await s.value(), await text(s.box)])
+    check(`${name}: with only the one answer given`, JSON.stringify(s.given()) === JSON.stringify([first]), s.given())
+  })
+  await using(0, async (s, page) => {
+    s.slow(700); await press(page); await page.keyboard.type('two ', { delay: 25 }); await s.accent(1600); await page.waitForTimeout(200); await page.keyboard.type('s')
+    check(`${name}: a letter with an accent is whole, though the answer was saved half way through it`, await s.value() === 'two és', await s.value())
+  })
+  // Away to the message box in the middle of it.
+  for (const n of [0, 2]) await using(n, async (s, page) => {
+    if (!own) return
+    await press(page); if (!n) await page.keyboard.type('abc', { delay: 30 })
+    await s.message.locator('visible=true').click(); await page.keyboard.type('hello there my friend', { delay: 80 }); await page.waitForTimeout(500)
+    check(`${name}: written in the message box meanwhile, it stays there, whole, with the keyboard${n ? ', after the last question' : ''}`, await s.message.locator('visible=true').evaluate(x => x.value === 'hello there my friend' && document.activeElement === x) && !await s.sends(), await s.message.evaluateAll(all => all.map(x => x.value)))
+    if (!n) check(`${name}: and what was begun on the question is still there`, await s.value() === 'abc', await s.value())
+  })
+  await using(0, async (s, page) => {
+    s.slow(900); s.refuse(true); await press(page); await page.keyboard.type('the next answer goes on and on here', { delay: 60 }); await page.waitForTimeout(900)
+    const kept = s.box.locator('[data-quiz-unsaved]')
+    check(`${name}: not saved, what they wrote on the next one is whole, with the keyboard`, await s.value() === 'the next answer goes on and on here' && await s.here(), await s.value())
+    check(`${name}: and it says which answer wasn’t, with the answer`, await kept.count() === 1 && (await text(s.box)).includes(`Your answer wasn’t saved: “${quiz[0].question}”`) && (await s.box.locator('[data-kept-words] blockquote').textContent()) === first && await s.box.locator('[data-kept-words]').isVisible(), await text(s.box))
+    await page.keyboard.type(', still'); await s.show(); await s.shot(`write-on-${at}-${width}-unsaved`)
+    check(`${name}: it stays as they write on`, await kept.count() === 1 && await s.value() === 'the next answer goes on and on here, still')
+    s.refuse(false); s.slow(0); await kept.click()
+    check(`${name}: there, their answer is as it was`, await text(s.box.locator('[id$=quiz-title]')) === quiz[0].question && await s.box.locator('input').first().isChecked() && await s.value() === '' && /Not saved. Your answer is still here/.test(await text(s.box)), await text(s.box))
+    await page.waitForTimeout(700); await press(page); await s.said(quiz[1].question); await page.waitForTimeout(300)
+    check(`${name}: sent again, it is that answer alone, and the words are on the next question`, JSON.stringify(s.given()) === JSON.stringify([first]) && await s.value() === 'the next answer goes on and on here, still' && !await kept.count(), [s.given(), await s.value()])
+  })
+}
+// The last one has no next.
+async function last({ check, text, quiz, NEW, HERE, own, name, at, width, using, first }) {
+  await using(2, async (s, page) => {
+    const saved = s.hold(); await press(page); await page.keyboard.type('Also, thank you'); await page.keyboard.press('Enter'); await page.waitForTimeout(400)
+    check(`${name}: the last one stays while it is saved, and says so`, await text(s.box.locator('[id$=quiz-title]')) === quiz[2].question && await text(s.box.locator('[id$=quiz-said]')) === 'Saving your answer…', await text(s.box))
+    saved(); await page.waitForTimeout(400); await page.keyboard.type('thanks'); await page.keyboard.press('Enter'); await page.waitForTimeout(200)
+    check(`${name}: after it nothing goes to the message box, or is sent`, (await s.message.evaluateAll(all => all.every(x => !x.value && document.activeElement !== x))) && !await s.sends() && s.given().length === 3, [s.given(), await s.message.evaluateAll(all => all.map(x => x.value))])
+  })
+  await using(2, async (s, page) => {
+    await s.field.fill('Only once a day'); await page.waitForTimeout(700); const saved = s.hold(); await press(page); await page.keyboard.type(' or twice', { delay: 30 }); saved(); await page.waitForTimeout(400); await page.keyboard.type(', please')
+    check(`${name}: written on in the last one’s own box, it all stays there, with the keyboard`, await s.value() === 'Only once a day or twice, please' && await s.here(), [await s.value(), await text(s.box)])
+    check(`${name}: what was sent is what was there then`, /Only once a day$/.test(s.given().at(-1)) && s.given().length === 3, s.given())
+    await s.shot(`write-on-${at}-${width}-last`)
+    s.slow(0); await page.waitForTimeout(700); await press(page); await page.waitForTimeout(500)
+    check(`${name}: and the rest goes with the next press`, s.j.entries().some(x => /Only once a day or twice, please$/.test(x.body.resolution ?? '')), s.j.entries().map(x => x.body.resolution))
+  })
+  await using(2, async (s, page) => {
+    s.refuse(true); await s.field.fill('Only once'); await page.waitForTimeout(700); const saved = s.hold(); await press(page); await page.keyboard.type(' a day', { delay: 30 }); saved(); await page.waitForTimeout(400)
+    check(`${name}: the last one not saved, it says so and all of it is there, with the keyboard`, await s.value() === 'Only once a day' && await s.here() && /Not saved. Your answer is still here/.test(await text(s.box)), [await s.value(), await text(s.box)])
+  })
+}
+// Somewhere else before it is saved.
+async function away({ check, text, quiz, NEW, HERE, own, name, at, width, using, first }) {
+  if (own) return using(2, async (s, page) => {
+    s.slow(300); await press(page); await page.waitForTimeout(100); s.breaks(true); await page.waitForTimeout(700); s.breaks(false); await s.show()
+    s.errors.splice(0, s.errors.length, ...s.errors.filter(e => e !== 'Error: broken'))
+    check(`${name}: a look that fails leaves nothing stuck`, s.given().length === 3 && !/Saving/.test(await text(s.box)), await text(s.box))
+  })
+  for (const to of ['Overview', 'Home', 'another Voyage']) await using(0, async (s, page) => {
+    const saved = s.hold(); await press(page); await page.keyboard.type('for this Voyage', { delay: 20 })
+    if (to === 'Overview') await page.locator('[data-voyage-views] [data-view=overview] >> visible=true').click(); else await s.go('home')
+    if (to === 'another Voyage') {
+      s.turns(); await page.locator(`[data-home-needs] [data-quiz-open="${NEW}"]`).first().click(); await page.waitForTimeout(300)
+      check(`${name}: and there its own first question, with nothing written`, /really cool/.test(await page.locator('#journal-title').textContent()) && await text(page.locator('#quiz-title')) === quiz[0].question && await s.value() === '', await page.locator('#journal-title').textContent())
+    }
+    const on = () => page.evaluate(() => { const a = document.activeElement; return a.id || a.dataset.view || a.dataset.place || a.dataset.link || a.tagName })
+    await page.waitForTimeout(500); const had = await on(); saved(); await page.waitForTimeout(500)
+    check(`${name}: gone to ${to}, the words go nowhere else and the keyboard isn’t moved`, (await page.evaluate(() => { const has = [...document.querySelectorAll('textarea')].filter(x => x.value); return new Set(has.map(x => x.dataset.draft)).size < 2 && has.every(x => x.dataset.draft && x.value === 'for this Voyage') })) && await on() === had && s.stored('for this Voyage'), [had, await on(), s.kept()])
+    await s.go('home'); await page.waitForTimeout(200); s.slow(0); await page.locator(`[data-home-needs] [data-quiz-open="${HERE}"]`).first().click(); await s.said(quiz[1].question)
+    check(`${name}: and they are on their question, back from ${to}`, await s.value() === 'for this Voyage' && s.given().length === 1, [await s.value(), s.given()])
+  }, true)
+}
+const LONG = 'Only on days with a class, and never on a Sunday', press = page => page.keyboard.press('Meta+Enter')
+exports.writingOn = async (tools, browser) => {
+  const { part, start, check, text, quiz, NEW, HERE } = tools
+  // A key goes where the keyboard is, and stays there. The app moves the keyboard only from where it last put it, and
+  // what they write belongs to the question it was written at.
   for (const width of [1440, 390]) for (const at of ['conversation', 'page']) await part(`write on ${at} ${width}`, async () => {
-    const own = at === 'conversation', slug = own ? NEW : HERE, name = `write on, ${own ? 'in the conversation' : 'on the Voyage’s own page'} ${width}`
+    const own = at === 'conversation', slug = own ? NEW : HERE, name = `write on, ${own ? 'in the conversation' : 'on the Voyage’s own page'} ${width}`, form = own ? '[data-own-quiz]' : '[data-quiz]:not([data-own-quiz] *)'
     // Up to the question numbered `n`, with the keyboard on a choice and a slow save.
-    const upTo = async n => {
-      const s = await start(browser, { width }), { page } = s, box = page.locator(own ? '[data-own-quiz]' : '[data-quiz]:not([data-own-quiz] *)')
-      s.j.ask(slug); s.did('quiz_ask', { voyage: slug, questions: quiz }, { voyage: slug, asked: [] })
+    const upTo = async (n, both) => {
+      const s = await start(browser, { width }), { page } = s, box = page.locator(form)
+      s.j.ask(slug); if (both) s.j.ask(own ? HERE : NEW)
+      s.did('quiz_ask', { voyage: slug, questions: quiz }, { voyage: slug, asked: [] })
       if (own) { await s.talk(); await s.show() }
-      else { await s.show(); await s.go('home'); await page.locator('[data-home-needs] [data-quiz-open], [data-home-needs] button').first().click(); await page.waitForSelector('#quiz-title') }
-      const said = w => page.waitForFunction(([own, w]) => [...document.querySelectorAll(own ? '[data-own-quiz] [id$=quiz-title]' : '#quiz-title')].at(-1)?.textContent === w, [own, w])
-      for (let i = 0; i < n; i++) { await box.locator('input').first().focus(); await page.keyboard.press('Space'); await page.waitForTimeout(700); await page.keyboard.press('Meta+Enter'); await said(quiz[i + 1].question) }
-      await box.locator('input').first().focus(); await page.keyboard.press('Space'); await page.waitForTimeout(700); s.slow(900)
-      const cdp = await page.context().newCDPSession(page)
-      return { ...s, box, said, message: page.locator('textarea[data-crew-composer] >> visible=true'), given: () => s.j.entries().filter(x => x.body.status === 'resolved').length, sends: () => page.evaluate(() => (window.__acts ?? []).filter(r => /"action":"send"/.test(JSON.stringify(r))).length),
+      else { await s.show(); await s.go('home'); await page.locator(`[data-home-needs] [data-quiz-open="${slug}"]`).first().click(); await page.waitForSelector('#quiz-title') }
+      const said = w => page.waitForFunction(([own, w]) => [...document.querySelectorAll(own ? '[data-own-quiz] [id$=quiz-title]' : '#quiz-title')].at(-1)?.textContent === w, [own, w]).catch(async () => { throw Error(`still not at “${w}”: ` + await text(box)) })
+      const pick = async () => { await box.locator('input').first().focus(); await page.keyboard.press('Space'); await page.waitForTimeout(700) }
+      for (let i = 0; i < n; i++) { await pick(); await page.keyboard.press('Meta+Enter'); await said(quiz[i + 1].question); await page.waitForTimeout(200) }
+      await pick(); s.slow(1200)
+      const cdp = await page.context().newCDPSession(page), field = box.locator('textarea')
+      return { ...s, box, said, field, value: () => field.count().then(n => n ? field.first().inputValue() : null), here: () => field.evaluate(x => document.activeElement === x), message: page.locator('textarea[data-crew-composer]'),
+        given: () => s.j.entries().filter(x => x.body.status === 'resolved').map(x => x.body.resolution.trim()), sends: () => page.evaluate(() => (window.__acts ?? []).filter(r => /"action":"(send|answer)"/.test(JSON.stringify(r))).length),
+        stored: w => Object.entries(s.kept()).some(([k, v]) => /^answer-.*-text$/.test(k) && v === w),
         // ´ and then e, as a keyboard with a dead key gives them.
         accent: async slowly => {
           await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Dead', code: 'KeyE', windowsVirtualKeyCode: 229 })
@@ -95,39 +175,8 @@ exports.writingOn = async ({ part, start, check, quiz, NEW, HERE }, browser) => 
           await cdp.send('Input.insertText', { text: 'é' })
         } }
     }
-    const value = l => l.count().then(n => n ? l.first().inputValue() : null), LONG = 'Only on days with a class, and never on a Sunday'
-    const using = async (n, run) => { const s = await upTo(n); try { await run(s, s.page); check(`${name}: no errors`, !s.errors.length, s.errors) } finally { await s.close() } }
-    await using(0, async (s, page) => {
-      await page.keyboard.press('Meta+Enter'); await page.keyboard.type(LONG, { delay: 45 }); await page.waitForTimeout(300)
-      check(`${name}: between two questions, every letter is in the next one’s box`, await value(s.box.locator('textarea')) === LONG && s.given() === 1, [await value(s.box.locator('textarea')), s.given()])
-    })
-    await using(0, async (s, page) => {
-      await page.keyboard.press('Meta+Enter'); await page.keyboard.type('two ', { delay: 25 }); await s.accent(); await page.keyboard.type('s', { delay: 25 }); await s.said(quiz[1].question); await page.waitForTimeout(200)
-      check(`${name}: a letter with an accent is there too`, await value(s.box.locator('textarea')) === 'two és', await value(s.box.locator('textarea')))
-    })
-    await using(0, async (s, page) => {
-      await page.keyboard.press('Meta+Enter'); await page.keyboard.type('two ', { delay: 25 }); await s.accent(1300); await page.waitForTimeout(200); await page.keyboard.type('s')
-      check(`${name}: also when the next question comes between the accent and its letter`, await value(s.box.locator('textarea')) === 'two és', await value(s.box.locator('textarea')))
-    })
-    await using(2, async (s, page) => {
-      await page.keyboard.press('Meta+Enter'); await page.keyboard.type('Only once a day', { delay: 90 }); await page.keyboard.press('Enter'); await page.keyboard.type('and never on Sunday', { delay: 40 }); await page.waitForTimeout(200)
-      check(`${name}: after the last one, two lines are in the message box, and not sent`, await value(s.message) === 'Only once a day\nand never on Sunday' && !await s.sends() && s.given() === 3, [await value(s.message), await s.sends(), s.given()])
-      check(`${name}: where they can be seen, with the keyboard`, await s.message.evaluate(x => { const r = x.getBoundingClientRect(); return document.activeElement === x && document.elementFromPoint(r.left + 8, r.top + r.height / 2) === x }))
-      await s.shot(`write-on-${at}-${width}`)
-      await page.waitForTimeout(1300); await page.keyboard.press('Enter'); await page.waitForTimeout(100)
-      check(`${name}: and once they stopped, Return sends them, whole`, await s.sends() === 1 && /Only once a day\\nand never on Sunday/.test(await page.evaluate(() => JSON.stringify(window.__acts))), await page.evaluate(() => window.__acts))
-    })
-    await using(2, async (s, page) => {
-      await page.keyboard.press('Meta+Enter'); await page.keyboard.type('Once', { delay: 25 }); await page.keyboard.press('Enter'); await page.keyboard.type('a day', { delay: 25 }); await page.waitForTimeout(1200)
-      check(`${name}: a Return while it is saved is a new line`, await value(s.message) === 'Once\na day' && !await s.sends(), [await value(s.message), await s.sends()])
-    })
-    await using(2, async (s, page) => {
-      s.add({ kind: 'tool', use: 'may', name: 'Bash', running: true, input: { command: 'npm test -- tides', description: 'Run the tide tests' }, ask: { state: 'waiting', request: 'r1' } }); s.t.waits = true; await s.show()
-      await s.box.locator('input').first().focus()
-      await page.keyboard.press('Meta+Enter'); await page.keyboard.type('Only once a day', { delay: 25 }); await page.waitForTimeout(1200)
-      check(`${name}: while First mate asks permission, they are in the message box, in sight`, await value(s.message) === 'Only once a day' && !await s.sends() && s.given() === 3, [await value(s.message), await s.sends(), s.given()])
-      check(`${name}: and nothing was allowed by it`, !/allow|answer/.test(await page.evaluate(() => JSON.stringify(window.__acts ?? []))), await page.evaluate(() => window.__acts))
-      await s.shot(`write-on-${at}-${width}-asked`)
-    })
+    const using = async (n, run, both) => { const s = await upTo(n, both); try { await run(s, s.page); check(`${name}: no errors`, !s.errors.length, s.errors) } finally { await s.close() } }
+    const about = { ...tools, own, name, at, width, using, first: quiz[0].choices[0].choice }
+    await between(about); await last(about); await away(about)
   })
 }

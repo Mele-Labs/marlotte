@@ -32,12 +32,12 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     if (!type) return r.abort()
     r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
   })
-  let slow = 0, refused = false
+  let slow = 0, refused = false, broken = false, turns = false, chosen = here
   const calls = []
   await context.exposeFunction('__host', async (channel, r) => {
     if (channel !== 'operator-read') calls.push([channel, r])
-    if (channel === 'operator-read') return { journal: { ...app.view(), read: at, omitted: 0, partial: false, ...(lost ? { lost: 'unreachable' } : {}), voyages: listed.map(v => { const { has, waiting, ...quiz } = v === here ? {} : host.brief(v.slug) ?? {}; return { status: 'open', started: false, ...v, ...(waiting === undefined ? {} : { waiting: 1, quiz }) } }) } }
-    if (channel === 'journal-choose') return true
+    if (channel === 'operator-read') return { journal: { ...app.view(), read: at, omitted: 0, partial: false, ...(lost ? { lost: 'unreachable' } : {}), voyages: listed.map(v => { const { has, waiting, ...quiz } = v === chosen ? {} : host.brief(v.slug) ?? {}; return { status: 'open', started: false, ...v, ...(waiting === undefined ? {} : { waiting: 1, quiz }) } }) } }
+    if (channel === 'journal-choose') { if (turns) await app.choose(chosen = [here, there].find(v => v.slug === r)); return true }
     if (channel === 'voyage-drafts-read') return { fields: { ...kept } }
     if (channel === 'voyage-drafts-keep') { kept = r.fields; return true }
     if (channel !== 'quiz-act') return null
@@ -46,10 +46,10 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     if (r.action === 'tell') return host.send(r.voyage)
     if (r.action === 'ask') return host.startQuiz(r.voyage)
     if (r.action === 'plan') return host.startPlan(r.voyage)
-    if (refused) { await new Promise(go => setTimeout(go, slow)); return false }
-    try { host.act(r, r.voyage); await app.idle(); rev++; if (slow) await new Promise(go => setTimeout(go, slow)); return true } catch (error) { return error instanceof Moved ? 'changed' : false }
+    if (refused) { await (slow.then ? slow : new Promise(go => setTimeout(go, slow))); return false }
+    try { host.act(r, r.voyage); await app.idle(); rev++; if (slow) await (slow.then ? slow : new Promise(go => setTimeout(go, slow))); return true } catch (error) { return error instanceof Moved ? 'changed' : false }
   })
-  await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+  await context.exposeFunction('__page', () => (lines.forEach(x => { if (broken) throw Error('broken'); x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
     items: lines.map(i => { const card = host.card(i), answers = host.given(i); return { ...i, rev, ...(answers ? { answers } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   await context.addInitScript(({ preload }) => {
@@ -77,7 +77,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
   const add = x => { const i = { id: 'i' + ++n, at: new Date().toISOString(), ...x }; lines.push(i); rev++; return i }
-  return { kept: () => kept, slow: ms => { slow = ms }, refuse: on => { refused = on }, page, app, j, t, errors, calls, lines, add, here, there,
+  return { kept: () => kept, slow: ms => { slow = ms }, refuse: on => { refused = on }, hold: () => { let go; slow = new Promise(done => { go = () => { slow = 0; done() } }); return go }, turns: () => { turns = true }, breaks: on => { broken = on }, page, app, j, t, errors, calls, lines, add, here, there,
     did: (name, input, output, more) => add({ kind: 'tool', use: 'u' + (n + 1), name: name.startsWith('=') ? name.slice(1) : 'mcp__marlotte__' + name, input, output: typeof output === 'string' ? output : JSON.stringify(output), ...more }),
     show: async () => { await app.idle(); rev++; told(); await page.waitForTimeout(250) },
     away: async on => { lost = on; j.mode(on ? 'down' : ''); rev++; told(); await page.waitForTimeout(250) },
@@ -143,7 +143,8 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await page.keyboard.press('Space')
         await s.shot(file + '-2-chosen')
         await page.keyboard.press('Meta+Enter')
-        await title(page, quiz[1].question)
+        // The next question is there at once, and the answer is saved a moment later.
+        await title(page, quiz[1].question); await page.waitForTimeout(300)
         const given = () => s.j.entries().filter(x => x.body.status === 'resolved')
         check(`${name}: ⌘↵ records the choice on that Voyage, as the Voyage’s own page does`, given().length === 1 && given()[0].voyage === NEW && given()[0].caller === 'person:owner' && given()[0].body.resolution === 'Everyone with a class', given())
         check(`${name}: and the keyboard is on the next question`, await page.evaluate(() => /quiz-title$/.test(document.activeElement.id)), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 100)))
@@ -727,7 +728,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check('Engine away: it says what is shown is the last known', /Last known/.test(await text(thread)), await text(thread))
         await box.locator('[data-quiz-choice]').first().click()
         await box.locator('[data-quiz-answer]').click()
-        await title(page, quiz[2].question)
+        await title(page, quiz[2].question); await box.getByText('Not recorded yet').waitFor({ timeout: 3000 }).catch(() => {})
         check('Engine away: an answer is said to be not recorded yet', /Not recorded yet/.test(await text(box)) && !s.j.entries().some(x => x.body.status === 'resolved'), await text(box))
         await s.shot('state-away')
         await s.away(false); await s.app.resume(); await s.show()

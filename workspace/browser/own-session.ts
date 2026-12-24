@@ -41,21 +41,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
   const cards = ownCards(host, { read: () => refresh(), write, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
     steady, near, toPlan, onward: () => { onto(); follow() } })
-  // Return was a new line where these words were begun, so it stays one here until they pause.
-  let landed = -Infinity
-  const runsOn = () => performance.now() - landed < MOMENT * 2
-  function write(text?: string) {
+  function write() {
     // A request of First mate's stands where the box does, and their words need the box.
     if (asked) writes(true)
     field.focus()
-    if (text === undefined) return
-    landed = performance.now()
-    const at = field.value.length
-    field.setSelectionRange(at, at)
-    if (!text) return
-    edited(at)
-    field.setRangeText((at && !/\s$/.test(field.value) ? ' ' : '') + text, at, at, 'end')
-    field.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
   // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new
@@ -853,13 +842,12 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       if (ev.key === 'Escape') { ev.preventDefault(); found = []; return paintOffers() }
     }
     if (ev.key === 'Escape' && busy()) { ev.preventDefault(); return void act({ action: 'stop' }) }
-    if (ev.key === 'Enter' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.isComposing && runsOn()) return void (landed = performance.now())
     if (!sends(ev, how())) return
     ev.preventDefault()
     if (!ev.repeat && !left()) void send(now(ev.altKey && working()))
   })
   el.addEventListener('input', ev => {
-    if (ev.target === field) { edited(field.value.length); if (runsOn()) landed = performance.now() }
+    if (ev.target === field) edited(field.value.length)
     ev.stopPropagation()
     if (ev.target === reply()) return note()
     if (ev.target !== field) return
@@ -976,7 +964,6 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       open = next
       tags()
     },
-    write,
     // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
     start({ text, about }: { text?: string; about?: OwnAbout } = {}) {
       if (about) say(about, within() ? key(open!) : '')

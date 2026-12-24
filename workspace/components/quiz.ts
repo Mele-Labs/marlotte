@@ -20,7 +20,9 @@ export type Unsaid = { question: string; choices: string[]; entries: string[]; w
 export type Quiz = { passed?: string[]; unsaid?: Unsaid[]; approval?: Approval; ask?: true; told?: 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'; unsent?: true; unrecorded?: number; plans?: ('made' | 'approved' | null)[]; behind?: true; id?: string; questions?: QuizQuestion[]; answers?: QuizAnswer[]; covers?: string[]; planned?: true; held?: string[]; working?: 'plan' | 'answers' | 'replying' }
 // What the pane adds: the question on show (-1 is the summary), where Change was pressed, what to say above the buttons.
 // `next` is the first question still waiting, once the quiz is there.
-export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean }
+// `saving` is the question whose answer is on its way, and `unsaved` are those that didn't get there.
+export type Unsaved = { at: number; why: 'not-saved' | 'too-long' | 'changed'; said?: string }
+export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean; saving?: string; unsaved?: Unsaved[] }
 
 type Asked = Pick<Quiz, 'told' | 'unsent' | 'unrecorded' | 'plans' | 'behind' | 'approval' | 'planned' | 'held' | 'working'> & { id: string; questions: QuizQuestion[]; answers: QuizAnswer[] }
 export const askedQuiz = (q?: Quiz): Asked | undefined => q?.id && q.questions && q.answers ? q as Asked : undefined
@@ -40,7 +42,7 @@ type Of = { slug: string; title: string }
 // The same quiz where First mate asked it, in the conversation. `at` starts each of its ids, as the Voyage's own page
 // can be open too. `fixed` are answers that can't be changed there any more.
 export type QuizCard = { at: string; fixed?: number[] }
-const track = (z: Asked, at: number) => z.questions.length > 1 ? `<span data-quiz-track aria-hidden="true">${z.questions.map((_, k) => `<span${k === at ? ' data-now' : z.answers[k] ? ' data-given' : ''}></span>`).join('')}</span>` : ''
+const track = (z: Asked, at: number, given: (i: number) => boolean) => z.questions.length > 1 ? `<span data-quiz-track aria-hidden="true">${z.questions.map((_, k) => `<span${k === at ? ' data-now' : given(k) ? ' data-given' : ''}></span>`).join('')}</span>` : ''
 const keycap = ' <kbd data-keycap aria-hidden="true">⌘↵</kbd>'
 
 // Where an answer stands, said only when it isn't simply recorded.
@@ -130,6 +132,12 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard)
     ${card && !send ? '' : `<div data-quiz-foot>${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : ''}${plan && !card ? `<button type="button"${send ? '' : ' class="primary"'} data-quiz-open="${e(slug)}" data-quiz-plan-first>Read the plan</button>` : ''}${talk ? `<button type="button"${send || plan ? '' : ' class="primary"'} data-quiz-talk>Continue with First mate</button>` : ''}</div>`}</div>`
 }
 
+// An answer that wasn't saved, said under the question they're at now, with the way back to it.
+const unsavedHTML = (z: Asked, all: Unsaved[] = []) => all.map(u => {
+  const q = `“${e(z.questions[u.at].question)}”`
+  return `<div data-kept-words role="status"><p data-problem>${u.why === 'changed' ? `This changed, so your answer wasn’t saved: ${q}` : u.said === undefined ? `Skipping this wasn’t saved: ${q}` : `Your answer wasn’t saved: ${q}${u.why === 'too-long' ? ' It’s too long.' : ''}`}</p>${u.said === undefined ? '<span></span>' : `<blockquote>${e(u.said)}</blockquote>`}<button type="button" data-quiz-unsaved="${u.at}">Go back to it</button></div>`
+}).join('')
+
 export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = false, card?: QuizCard): string {
   const z = askedQuiz(q)
   if (!z) return ''
@@ -141,10 +149,11 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
   const x = z.questions[i], a = z.answers[i], n = z.questions.length, key = 'answer-' + e(x.entry), id = on + key
   const mine = answered(a) ? a : undefined, changing = place.from !== undefined
   const earlier = changing ? [] : z.questions.map((_, k) => k).filter(k => k < i && z.answers[k])
-  const last = z.answers.every((v, k) => v || k === i), recommended = x.choices.some(c => c.recommended)
+  const given = (k: number) => !!z.answers[k] || z.questions[k].entry === place.saving
+  const last = z.answers.every((_, k) => given(k) || k === i), recommended = x.choices.some(c => c.recommended)
   const choice = (c: QuizQuestion['choices'][number], k: number) => `<label data-quiz-choice><input type="radio" name="${id}" id="${id}-${k}" value="${k}" data-draft="${key}-${k}"${mine?.pick === k ? ' checked' : ''}>
     <span><span data-quiz-name>${e(c.choice)}${c.recommended ? ' <span data-recommended>Recommended</span>' : ''}</span>${c.about ? `<span data-quiz-about>${e(c.about)}</span>` : ''}</span></label>`
-  return page(`<div data-quiz-step>${notice}${n > 1 ? `<p data-quiz-count>${track(z, i)}<span>${i + 1} of ${n}</span></p>` : ''}
+  return page(`<div data-quiz-step>${notice}${n > 1 ? `<p data-quiz-count>${track(z, i, given)}<span>${i + 1} of ${n}</span></p>` : ''}
     <h2 id="${on}quiz-title" tabindex="-1">${e(x.question)}</h2>${x.why ? `<p data-quiz-why>${e(x.why)}</p>` : ''}
     <form data-quiz-form${mine && mine.pick === undefined && mine.words ? ' data-own-words' : ''} aria-labelledby="${on}quiz-title">
       <fieldset><legend class="visually-hidden">Choose one</legend>${x.choices.map(choice).join('')}</fieldset>
@@ -152,7 +161,7 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
       <label for="${id}-text" data-quiz-label>Add a note, or answer in your words</label>
       <textarea id="${id}-text" rows="1" data-draft="${key}-text" aria-describedby="${on}quiz-said">${e(mine?.words ?? '')}</textarea>
       <p data-both role="status"></p>
-    </form>
+    </form>${unsavedHTML(z, place.unsaved)}
     <div data-quiz-foot>
       <p id="${on}quiz-said" role="status" tabindex="-1"${place.problem ? ' data-problem' : ''}>${e(place.said ?? '')}</p>
       ${changing && z.plans?.[i] ? `<p data-quiz-plan>${z.plans[i] === 'approved' ? 'You approved the plan' : 'The plan was made'} ${mine ? 'with your old answer' : 'without this answer'}. First mate will check which steps ${mine ? 'a change' : 'it'} affects.</p>` : ''}

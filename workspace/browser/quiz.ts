@@ -1,10 +1,31 @@
 // The quiz in the Voyage pane: which question is on show, the owner's press and the keys.
 // The pane draws it with quizHTML and keeps what is typed, as it does for every [data-draft] field.
 import { CHANGED, UNAPPROVED, planAsks, samePlan, type ApprovalPlace, type PlanStep } from '../components/plan-approval'
+import { arrived, released, slide } from './released'
 import { settled } from './settles'
-import { askedQuiz, firstOpen, firstWaiting, type Asking, type Quiz, type QuizPlace } from '../components/quiz'
+import { askedQuiz, firstWaiting, type Asking, type Quiz, type QuizPlace, type Unsaved } from '../components/quiz'
 
 type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
+// An answer on its way: the question it is for, and what was in its form. `slow` once it has taken a moment, `still` once
+// they pressed again, and `saved` once it's recorded, though the page may not have read so yet.
+type Going = { entry: string; pick?: string; words: string; slow?: true; still?: true; saved?: true }
+// The box that has the words of one drawn again under another name: an answered question is a new entry in the journal.
+export const sameWords = (root: Element, was: Element) => was instanceof HTMLTextAreaElement && was.value.trim() && was.closest('[data-quiz-form]')
+  ? [...root.querySelectorAll<HTMLTextAreaElement>('[data-quiz-form] textarea')].find(x => x.value.trim() === was.value.trim()) ?? null : null
+// Whether the words of a field are more than what was sent. With the keyboard in it, a space may be the first of more.
+export const wroteOn = (field: string, text: string, sent: string) => ((document.activeElement as HTMLElement | null)?.dataset.draft === field ? text : text.trim()) !== sent.trim()
+// The first one they haven't answered. The one being saved is as good as answered, unless it's the only one left.
+const firstLeft = (z: { questions: { entry: string }[]; answers: unknown[] }, going?: Going) => {
+  const left = z.answers.flatMap((a, i) => a ? [] : [i])
+  return left.find(i => z.questions[i].entry !== going?.entry) ?? left[0] ?? -1
+}
+// What stands above the buttons of the question `entry`: about an answer on its way, what was said to a press, or that
+// this one wasn't saved.
+const says = (entry: string | undefined, place: QuizPlace, going?: Going, why?: Unsaved['why']): { said: string; problem?: boolean } => {
+  if (going && !going.saved && (going.still || going.slow)) return { said: `${going.still ? 'Still saving' : 'Saving'} your ${going.entry === entry ? '' : 'last '}answer${going.still ? '.' : '…'}` }
+  if (place.said) return { said: place.said, problem: place.problem }
+  return why ? { said: why === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : why === 'changed' ? CHANGED : 'Not saved. Your answer is still here. Try again.', problem: true } : { said: '' }
+}
 // `after` is how often they had answered when they opened Ask for changes, so an answer given in the other place closes it.
 type PlanAt = ApprovalPlace & { shown?: PlanStep[]; after?: number; sent?: string; more?: boolean }
 export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
@@ -20,8 +41,6 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   near?: (el: Element) => void
   // The last question is answered, so what comes of it is what they follow next.
   onward?: () => void
-  // To the message box beside it, with words that have no question left to go to.
-  write?: (text: string) => void
   // The plan as it was last on show here, by Voyage. A conversation's cards have it together: the next card is about
   // the same plan.
   plans?: Map<string, PlanAt>
@@ -32,95 +51,89 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   // What they wrote about the plan and haven't sent.
   written?: (slug: string) => string
 }) {
-  let place: QuizPlace = {}, shown: string | undefined, listed: { entry: string; given: boolean }[] = [], sending = false, saving = false, asked: { slug: string; now: Asking } | undefined
+  let place: QuizPlace = {}, shown: string | undefined, listed: { entry: string; given: boolean }[] = [], sending = false, saving = false, going: Going | undefined, asked: { slug: string; now: Asking } | undefined
+  // Those that weren't saved, by question, until the owner writes there again or it is.
+  const unsaved = new Map<string, Pick<Unsaved, 'why' | 'said'>>()
   const title = () => pane.querySelector<HTMLElement>('[id$=quiz-title]')
   const field = () => pane.querySelector<HTMLTextAreaElement>('[data-quiz-form] textarea')
   const boxes = () => [...pane.querySelectorAll<HTMLInputElement>('[data-quiz-form] input')]
   const current = () => Number(pane.querySelector<HTMLElement>('[data-question]')?.dataset.question)
-  // `step` is which way the questions move, so only a press moves them and never a refresh.
-  const show = (next: QuizPlace, step = 'on') => {
+  // `step` is which way the questions move, so only a press moves them and never a refresh. The keyboard goes along only
+  // when it is here.
+  const show = (next: QuizPlace, step = 'on', along = true) => {
     place = next
+    arrived(pane)
     host.draw()
     const quiz = pane.querySelector<HTMLElement>('[data-quiz]')
-    if (quiz) quiz.dataset.step = step
+    if (quiz) slide(quiz, step)
+    if (!along) return
     if (quiz) host.near ? host.near(quiz) : title()?.scrollIntoView({ block: 'nearest' })
-    if (!early) title()?.focus({ preventScroll: true })
+    title()?.focus({ preventScroll: true })
   }
   // The question they were at is gone, so in the conversation the next one comes into view, down to its buttons.
   const next = () => {
     const quiz = pane.querySelector<HTMLElement>('[data-question]')
     if (!quiz || !host.near) return
     host.near(quiz)
-    if (!early && !pane.contains(document.activeElement)) title()?.focus({ preventScroll: true })
+    if (document.activeElement === document.body) title()?.focus({ preventScroll: true })
   }
-  // What they type while an answer is being saved, with no box to type in, goes in a field of its own out of sight: accents,
-  // other ways of writing and Return are the same there as in any other. Then it goes in the next question's box.
-  let early: HTMLTextAreaElement | undefined, midway = false, late = false
-  const catches = () => {
-    if (!early) {
-      const box = early = document.createElement('textarea')
-      box.dataset.quizEarly = ''
-      box.setAttribute('aria-label', 'Write on')
-      box.addEventListener('compositionstart', () => { midway = true })
-      // Half a letter waits for the rest of it.
-      box.addEventListener('compositionend', () => { midway = false; if (late) setTimeout(land) })
-      document.body.append(box)
-    }
-    early.focus({ preventScroll: true })
-  }
-  const land = () => {
-    if (midway) return void (late = true)
-    late = false
-    const held = early, text = held?.value ?? '', on = !!held && document.activeElement === held
-    early = undefined
-    const box = field()
-    if (!text) { if (on) title()?.focus({ preventScroll: true }) }
-    else if (!box) host.write?.(text)
-    else {
-      box.focus()
-      box.setRangeText(text, box.value.length, box.value.length, 'end')
-      box.dispatchEvent(new Event('input', { bubbles: true }))
-    }
-    held?.remove()
-  }
+  const line = (entry?: string) => says(entry, place, saving ? going : undefined, unsaved.get(entry ?? '')?.why)
   // Said in the place, so the pane drawn again still says it.
-  const say = (text: string, problem = false) => {
+  const say = (text = '', problem = false) => {
     Object.assign(place, { said: text, problem })
-    const line = pane.querySelector<HTMLElement>('[id$=quiz-said]')
-    if (!line) return
-    line.toggleAttribute('data-problem', problem)
-    line.textContent = text
+    const el = pane.querySelector<HTMLElement>('[id$=quiz-said]'), now = line(listed[current()]?.entry)
+    if (!el) return
+    el.toggleAttribute('data-problem', !!now.problem)
+    if (el.textContent !== now.said) el.textContent = now.said
   }
+  // A look that fails leaves things as they were. The next one that works catches up.
+  const read = () => host.read().catch(() => {})
 
   // `question` is the one on the button, which may no longer be the one read last.
   async function send(action: 'answer' | 'skip', question: string) {
     const now = host.now(), z = askedQuiz(now?.quiz)
     if (!z || !port.quiz || sending) return
-    const i = current(), text = field()
-    const pick = boxes().find(b => b.checked)?.value, words = text?.value.trim() ?? ''
+    if (saving) { going!.still = true; return say() }
+    const i = current(), pick = boxes().find(b => b.checked)?.value, words = field()?.value.trim() ?? ''
     if (action === 'answer' && pick === undefined && !words) {
       say(place.from === undefined && !z.answers[i] ? 'Choose one, write your own or skip.' : 'Choose one or write your own.')
       return boxes()[0]?.focus()
     }
-    sending = saving = true
+    const mine: Going = going = { entry: question, pick, words }, said = [pick === undefined ? '' : z.questions[i]?.choices[Number(pick)]?.choice, words].filter(Boolean).join('\n')
+    saving = true
+    unsaved.delete(question)
+    // The next question is there at once, to write in while this one is saved. After the last, or a change, they stay
+    // here until it is.
+    const next = place.from === undefined ? firstLeft(z, going) : i, on = next >= 0 && next !== i
+    if (on) show({ at: next }); else say()
     const was = place
+    // Most are saved before this has anything to say.
+    setTimeout(() => { mine.slow = true; if (saving && going === mine) say(place.said, place.problem) }, 300)
     let result: Awaited<ReturnType<Send>> = false
     try { result = await port.quiz({ action, voyage: now!.slug, question, ...(action === 'answer' ? { ...(pick === undefined ? {} : { pick: Number(pick) }), words } : {}) }) } catch {}
-    if (result === true || result === 'changed') await host.read()
-    sending = saving = false
-    // The owner went elsewhere, or another quiz arrived meanwhile.
-    if (place !== was || !pane.querySelector('[data-quiz]')) return land()
+    if (result === true) mine.saved = true
+    if (result === true || result === 'changed') await read()
+    await released()
+    saving = false
+    const fresh = askedQuiz(host.now()?.quiz), late = !!mine.saved && !!fresh?.questions.some((q, k) => q.entry === question && !fresh.answers[k])
+    if (!late) going = undefined
     if (result !== true) {
-      land()
-      say(result === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : result === 'changed' ? CHANGED : 'Not saved. Your answer is still here. Try again.', true)
-      return pane.querySelector<HTMLElement>('[id$=quiz-said]')?.focus()
+      // Nothing moves. They are told where they are now, with the answer.
+      unsaved.set(question, { why: result === false ? 'not-saved' : result, said: action === 'skip' ? undefined : said })
+      return host.draw()
     }
-    const fresh = askedQuiz(host.now()?.quiz)
-    if (!fresh) return land()
-    // On to the next question still open, or back to where Change was pressed. -1 is the summary.
-    show({ at: was.from ?? fresh.answers.findIndex((a, k) => !a && k !== i) })
-    land()
-    if (!fresh.answers.includes(null)) host.onward?.()
+    // Where they went meanwhile, they stay.
+    if (on || place !== was || !fresh || !pane.querySelector('[data-quiz]')) return say(place.said, place.problem)
+    if (late) return say('Saved.')
+    // So do they where they wrote on: it is a change to this answer now, and not sent.
+    if (action === 'answer' && field() && (wroteOn(field()!.dataset.draft!, field()!.value, words) || boxes().find(b => b.checked)?.value !== pick)) {
+      place = { at: was.at, from: was.from ?? -1, said: 'Saved. What you’ve changed since isn’t.' }
+      return host.draw()
+    }
+    // On to a question still open, or back to where Change was pressed. -1 is the summary.
+    const at = document.activeElement, along = !at || at === document.body || at === pane || (pane.contains(at) && !!at.closest('[data-quiz]'))
+    show({ at: was.from ?? fresh.answers.findIndex((a, k) => !a && k !== i) }, 'on', along)
+    if (along && !fresh.answers.includes(null)) host.onward?.()
   }
 
   // The plan's approval, by Voyage: the plan as it was last on show with its Approve, so that a change to it is never
@@ -129,7 +142,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   const planPlace = () => { const slug = host.now()?.slug; if (!slug) return; if (!plans.has(slug)) plans.set(slug, {}); return plans.get(slug)! }
   // Whether they wrote on in the box after its words were sent, or still may while they're being saved. Out of sight until
   // they look at a new plan, the box is as it was.
-  const wroteOn = (at: PlanAt) => {
+  const more = (at: PlanAt) => {
     const box = pane.querySelector<HTMLTextAreaElement>('[data-approve-form] textarea')
     if (box) at.more = box.value !== '' && box.value !== at.sent
     return at.sent !== undefined && (sending || !!at.more)
@@ -146,9 +159,9 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     let result: Awaited<ReturnType<Send>> = false
     try { result = await port.quiz({ action, voyage: now.slug, question, ...(action === 'change' ? { words } : {}) }) } catch {}
     sending = false
-    if (result === true) Object.assign(at, { changing: wroteOn(at), said: undefined, from: undefined, shown: undefined })
+    if (result === true) Object.assign(at, { changing: more(at), said: undefined, from: undefined, shown: undefined })
     else at.sent = undefined, at.said = result === 'too-long' ? 'Not sent. It’s too long, so shorten it.' : result === 'changed' ? action === 'approve' ? UNAPPROVED : CHANGED : 'Not recorded. Look at the plan and try again.'
-    await host.read()
+    await read()
     host.draw()
   }
 
@@ -182,7 +195,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       return
     }
     // On the Voyage's own line too.
-    if (d.quizTell !== undefined) return void port.quiz?.({ action: 'tell', voyage: host.now()?.slug }).catch(() => false).then(() => host.read())
+    if (d.quizTell !== undefined) return void port.quiz?.({ action: 'tell', voyage: host.now()?.slug }).catch(() => false).then(read)
     if (d.quizTalk !== undefined) return host.converse()
     if (b.closest('[data-approve]')) {
       const at = planPlace()
@@ -198,6 +211,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     }
     if (!b.closest('[data-quiz]')) return
     if (d.quizAnswer !== undefined) void send('answer', d.quizOn!)
+    else if (d.quizUnsaved !== undefined) show({ at: Number(d.quizUnsaved) }, 'back')
     else if (d.quizSkip !== undefined) void send('skip', d.quizOn!)
     else if (d.quizBack !== undefined) show({ at: current() - 1 }, 'back')
     else if (d.quizCancel !== undefined) {
@@ -219,7 +233,11 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   // The ring on a choice is for the keyboard. A pointer's press already shows what it chose.
   pane.addEventListener('keydown', () => pane.toggleAttribute('data-keys', true), true)
   pane.addEventListener('pointerdown', () => pane.removeAttribute('data-keys'), true)
-  pane.addEventListener('input', event => { if (place.said && (event.target as Element).closest('[data-quiz-form]')) say('') })
+  pane.addEventListener('input', event => {
+    if (!(event.target as Element).closest('[data-quiz-form]')) return
+    unsaved.delete(listed[current()]?.entry)
+    say()
+  })
   pane.addEventListener('keydown', event => {
     const at = event.target as HTMLElement
     if (event.isComposing) return
@@ -229,14 +247,10 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       return
     }
     const letter = ([...event.key].length === 1 || ['Dead', 'Process'].includes(event.key)) && event.key !== ' ' && !event.metaKey && !event.ctrlKey
-    // Nothing is asked here any more, and they write on. On a Voyage's own page a letter is only for this on the quiz itself.
-    if (letter && !sending && !field() && (at === title() || (at === pane && host.near))) return host.write?.('')
-    // The page drawn again meanwhile may have left the keyboard on the pane. The key itself lands there too.
-    if (letter && saving && !(at instanceof HTMLTextAreaElement) && (at === pane || at.closest('[data-quiz]'))) return catches()
     if (!at.closest('[data-quiz]')) return
     if (event.key === 'Enter' && event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.repeat) {
       const go = pane.querySelector<HTMLButtonElement>('[data-quiz-answer]')
-      if (go) { event.preventDefault(); if (settled(go, true)) void send('answer', go.dataset.quizOn!) }
+      if (go) { event.preventDefault(); if (saving || settled(go, true)) void send('answer', go.dataset.quizOn!) }
     } else if (at.matches('[id$=quiz-title], [id$=quiz-said]') && field() && letter) {
       // They write on, so what they write goes where they can see it. The key itself lands there too.
       const box = field()!
@@ -251,7 +265,10 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   return {
     place(q: Quiz | undefined): QuizPlace {
       const z = askedQuiz(q), were = place.at === undefined || place.at < 0 ? undefined : listed[place.at]
-      if (z && were && !z.questions.some(x => x.entry === were.entry) && (sending || pane.contains(document.activeElement))) queueMicrotask(next)
+      // Recorded before that is known here, the question on its way has a new name.
+      const sent = going?.entry, now = z?.questions.find(x => sent && x.was?.includes(sent))
+      if (now) going!.entry = now.entry
+      if (z && were && !z.questions.some(x => x.entry === were.entry) && were.entry !== sent && pane.contains(document.activeElement)) queueMicrotask(next)
       // Another quiz took this one's place: from its start.
       if (z?.id !== shown) { shown = z?.id; place = place.next ? place : {} }
       if (place.next) { const i = z ? firstWaiting(z) : -1; place = i < 0 ? {} : z!.answers[i] ? { at: i, from: -1 } : { at: i } }
@@ -259,18 +276,22 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       const on = place.at === undefined || place.at < 0 ? undefined : listed[place.at]
       if (z && on && z.questions.length !== listed.length) { const at = z.questions.findIndex(x => x.entry === on.entry); place = at < 0 ? {} : { ...place, at, from: undefined } }
       // Answered in the other place it is open: on to the next, unless they are at work in this one.
-      else if (z && on && !on.given && !sending && z.answers[place.at!] && !pane.querySelector('[data-quiz]')?.contains(document.activeElement)) place = {}
+      else if (z && on && !on.given && on.entry !== sent && z.answers[place.at!] && !pane.querySelector('[data-quiz]')?.contains(document.activeElement)) place = {}
       listed = z?.questions.map((x, i) => ({ entry: x.entry, given: !!z.answers[i] })) ?? []
       // Kept on the question on show, so an answer arriving doesn't move the page by itself.
-      if (z && place.at === undefined && firstOpen(z) >= 0) place = { ...place, at: firstOpen(z) }
-      return place
+      if (z && place.at === undefined && firstLeft(z, going) >= 0) place = { ...place, at: firstLeft(z, going) }
+      const here = z?.questions[place.at!]?.entry
+      return { ...place, ...line(here), saving: going?.entry, unsaved: z?.questions.flatMap((x, at) => {
+        const not = x.entry === here || z.answers[at] ? undefined : unsaved.get(x.entry)
+        return not ? [{ at, ...not }] : []
+      }) }
     },
     // Drawn with the plan. `visible` is whether the owner can see it.
     approving(visible: boolean): ApprovalPlace | undefined {
       const now = host.now(), at = planPlace()
       const { answer, said, words } = now?.quiz?.approval ?? {}
       if (said && words) host.recorded?.(now!.slug, said, words)
-      if (at?.changing && !wroteOn(at) && ((answer && !planAsks(now?.quiz?.approval)) || at.after !== answered())) at.changing = false
+      if (at?.changing && !more(at) && ((answer && !planAsks(now?.quiz?.approval)) || at.after !== answered())) at.changing = false
       if (!now || !at || !planAsks(now.quiz?.approval)) return at
       const { shown: was, after: _, sent: _sent, more: _more, ...kept } = at, rest = { ...kept, written: host.written?.(now.slug) }
       if (was && !samePlan(was, now.steps)) return { ...rest, seen: was }

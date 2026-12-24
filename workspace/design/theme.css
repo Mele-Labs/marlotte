@@ -3679,8 +3679,6 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-quiz] [data-quiz-why] { margin: 0; color: var(--ink-2); }
 .development [data-quiz-form] { display: grid; gap: var(--talk-space-12); margin-top: var(--talk-space-24); }
 .development [data-quiz-form] fieldset { display: grid; gap: var(--talk-space-8); min-width: 0; margin: 0; padding: 0; border: 0; }
-/* Takes what is typed while an answer is being saved. It is never seen. */
-[data-quiz-early] { position: fixed; top: 0; left: 0; width: var(--talk-rule); height: var(--talk-rule); padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; }
 .development [data-quiz-form] legend:not(.visually-hidden) { margin-bottom: var(--talk-space-8); padding: 0; color: var(--ink-2); font-size: .91em; }
 .development [data-quiz-choice] { display: grid; grid-template-columns: 1.15em minmax(0, 1fr); gap: var(--talk-space-10); align-items: start; margin: 0; padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); color: var(--ink); font: inherit; overflow-wrap: anywhere; cursor: pointer; }
 .development [data-quiz-choice]:hover { background: var(--elevated); }
@@ -4397,6 +4395,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-approve] [data-kept-words] { margin-top: var(--talk-space-8); }
 .development [data-kept-words] :is(p, blockquote) { margin: 0; color: var(--ink-2); }
 .development [data-kept-words] p { grid-column: 1 / -1; }
+.development [data-kept-words] p[data-problem] { color: var(--attention); }
 .development [data-kept-words] blockquote { padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); color: var(--ink); white-space: pre-line; }
 .development [data-own-page] strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .development [data-own-page] small { display: block; }

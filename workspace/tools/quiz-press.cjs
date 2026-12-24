@@ -158,7 +158,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: away from the Engine it says the change isn’t recorded yet`, given().length === 2)
         await s.shot(file + '-5-away')
         await s.away(false)
-        await s.app.resume(); await page.waitForTimeout(100)
+        await s.app.resume(); await page.waitForTimeout(400) // what is on its way in is drawn again once it is there
         const [first, , changed] = given()
         check(`${name}: back again, the change supersedes the first answer`, given().length === 3 && changed.supersedes === first.id && changed.body.resolution === 'Only people who ask for one' && await page.locator('[data-quiz-state]').count() === 0, s.j.entries())
         await page.waitForFunction(() => /First mate has them/.test(document.querySelector('[data-quiz-note]')?.textContent))
