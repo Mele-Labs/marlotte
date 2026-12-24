@@ -43,7 +43,7 @@ export type OwnPage = {
   rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
   project?: string; name_of_project?: string; folder?: string; works?: string; git?: boolean; direct: boolean; copy: boolean; session: boolean; reading: boolean; unheard: boolean; trouble?: { why: string; said?: string }
   mode?: string; modes: string[]; model: string; models: OwnModel[]; effort?: string; real?: string; version?: string; commands: Array<{ name: string; about?: string; hint?: string }>
-  order: string[]; items: OwnItem[]
+  order: string[]; items: OwnItem[]; read?: string[] // the comments on Pages it has had, by their own ids
 }
 // What stands apart from the words in the box until it is sent: a file, something in Marlotte, or long pasted text.
 export type OwnPiece = { kind: 'file' | 'link' | 'text'; text: string; name: string }

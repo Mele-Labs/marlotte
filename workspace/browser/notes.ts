@@ -1,15 +1,17 @@
 import { icon } from '../components/module-menu'
 import { when, type JournalView } from '../components/journal'
-import type { OwnOpen } from '../components/own-session'
 import type { Unfinished } from './unfinished'
-import { released } from './released'
-import { comments, kept, node, numbered, press, REPORT, said, settle, unsent, type Report, type Reports, type ReportsPort } from './reports'
+import type { PagesPort } from '../application/page-editor'
+import { comments, node, numbered, press, REPORT, said, settle, unsent, type Report, type Reports, type ReportsPort } from './reports'
 import { boxOf, noteMode, outline } from './note-mode'
 import { seats } from './note-seats'
-import { COMMENTING, find, insideOf, leadsTo, linesOf, marksOf, partAt, ready, saying, sceneAt, screenOf, short, shown, standing, thingAt, voyageIn, wordsIn, type Area, type Box, type Kind, type Place, type Thing } from './things'
+import { released } from './released'
+import { conversations, type Mate } from './comments'
+import { again, reading } from './stands'
+import { find, insideOf, leadsTo, marksOf, partAt, ready, saying, sceneAt, screenOf, short, shown, standing, thingAt, voyageIn, type Area, type Box, type Commented, type Kind, type Place } from './things'
 
 type Note = Report & { kind: Kind }
-type Where = { view: () => JournalView | null; step: () => string | undefined; pages?: () => Promise<Map<string, string> | undefined>; go?: (key: string) => Promise<void>; replies?: (n: number) => void; leaving?: (on: boolean) => void }
+type Where = { view: () => JournalView | null; step: () => string | undefined; pages?: () => Promise<Map<string, string> | undefined>; page?: PagesPort['read']; go?: (key: string) => Promise<void>; mate?: () => Mate | undefined; replies?: (n: number) => void; leaving?: (on: boolean) => void }
 
 // Notes on things, as the Engine keeps them. While he leaves notes, a marker sits by each thing that has
 // one. At any other time nothing is drawn over the app but the outline of the one he has open.
@@ -20,13 +22,13 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   root.append(layer)
   const marks = new Map<string, HTMLButtonElement>()
   // An area is a spot of its own, so words left on one are never in the box of another.
-  // All that is said on the same blocks of a Page has one spot, whatever words were picked.
-  const spotOf = (n: { key: string; quote: string; path: string; area?: Area | null; blocks?: string[] }) => [n.key, n.blocks?.length && !n.path && !n.area ? n.blocks.join() : n.quote, n.path, ...(n.area ? [Object.values(n.area.box).join()] : [])].join('\n')
+  const spotOf = (n: { key: string; quote: string; path: string; area?: Area | null }) => [n.key, n.quote, n.path, ...(n.area ? [Object.values(n.area.box).join()] : [])].join('\n')
+  const draftOf = (n: Note) => n.id.slice('draft:'.length)
   // Where the one in the box is kept. A Page saved meanwhile has another name.
   const spotNow = (to: Aimed) => { to.place = { ...to.place, key: drafts.moved.get(to.place.key) ?? to.place.key }; return spotOf(to.place) }
   const idOf = (to: Aimed) => drafts.key(spotNow(to)) ?? to.id
-  const on = (n: { key: string; quote?: string; blocks?: string[] }) => notes.filter(x => x.key === n.key && (x.blocks?.length && n.blocks?.length ? x.blocks.some(b => n.blocks!.includes(b)) : x.quote === (n.quote ?? '')))
-  const locate = (n: { key: string; quote: string; blocks?: string[] }) => find(n, root, at.view(), at.step())
+  const on = (n: { key: string; quote?: string }) => notes.filter(x => x.key === n.key && !comments(x) && x.quote === (n.quote ?? ''))
+  const locate = (n: Commented) => find(n, root, at.view(), at.step())
   // The part that was pressed, or the thing it was in once that part isn't drawn.
   function exactly(n: Note): HTMLElement | undefined {
     const thing = locate(n)
@@ -36,12 +38,11 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     return part && shown(part) && (n.kind === 'screen' || thing.contains(part)) ? part : thing
   }
 
-  const boxIs = (n: Note) => { const el = exactly(n); return el && outline({ el, name: n.name, place: { area: n.area ?? undefined, blocks: n.blocks } }, root) }
+  const boxIs = (n: Note) => { const el = exactly(n); return el && outline({ el, name: n.name, place: { area: n.area ?? undefined } }, root) }
   const choosing = () => document.documentElement.dataset.noting === 'choose'
 
-  const { SIZE, WIDE, GAP, drawn, seat, edge } = seats(root, layer)
-  // Beside the lines of a Page its comments stay in sight, at the end of the first one, out of the text's way.
-  const beside = (n: Note) => comments(n) && !n.resolved && !n.area
+  const { SIZE, WIDE, drawn, seat } = seats(root, layer)
+  reading(at.page, () => draw())
   let queued = false
   function draw() {
     if (queued) return
@@ -60,13 +61,14 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
         Object.assign(open.ring.style, { left: x + 'px', top: y + 'px', width: Math.min(innerWidth - 2, r.right + 3) - x + 'px', height: Math.min(innerHeight - 2, r.bottom + 3) - y + 'px' })
       }
     }
+    talks.draw(layer)
     const spots = new Map<string, Note[]>(), taken = choosing() && notes.length ? drawn() : []
     // One that is resolved has no marker. It is in the list.
-    const all = notes.filter(n => !n.resolved && (choosing() || beside(n)))
-    for (const n of all) spots.set(spotOf(n), [...spots.get(spotOf(n)) ?? [], n])
+    const all = notes.filter(n => !n.resolved && !comments(n) && choosing())
+    for (const n of all) { const spot = spotOf(n); spots.set(spot, [...spots.get(spot) ?? [], n]) }
     groups = []
     for (const [spot, all] of spots) {
-      const n = all[0], el = exactly(n), at = !choosing() ? edge(n) : el && !el.closest('dialog') && seat(el, { name: n.part || n.name, area: n.area ? boxIs(n) : undefined }, taken, all.length > 1 ? WIDE : undefined)
+      const n = all[0], el = exactly(n), at = el && !el.closest('dialog') && seat(el, { name: n.part || n.name, area: n.area ? boxIs(n) : undefined }, taken, all.length > 1 ? WIDE : undefined)
       // A marker can't be seen over a dialog. Its notes are in the list.
       if (at) groups.push({ at, notes: all, spots: [spot] })
     }
@@ -95,30 +97,27 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       if (count.textContent !== many) count.textContent = many
       b.toggleAttribute('data-changed', state.some(s => s !== 'same'))
       b.toggleAttribute('data-answered', all.every(n => n.answers.length))
-      b.toggleAttribute('data-beside-line', !choosing())
-      b.setAttribute('aria-label', (all.length > 1 ? all.length + (all.every(comments) ? ' comments on ' : ' notes on ') : comments(all[0]) ? 'Comment on ' : 'Note on ') + [...new Set(all.map(n => n.part || n.name))].join(', '))
+      b.setAttribute('aria-label', (all.length > 1 ? all.length + ' notes on ' : 'Note on ') + [...new Set(all.map(n => n.part || n.name))].join(', '))
       b.title = all.map(n => [n.words, n.answers.at(-1)?.text].filter(Boolean).join('\n')).join('\n\n').slice(0, 300)
-      // With a number it is wider, and still inside the Page.
-      b.style.left = (choosing() || !many ? to.x : Math.min(to.x, (exactly(all[0])?.closest('main')?.getBoundingClientRect().right ?? innerWidth) - b.offsetWidth - 2)) + 'px'
+      b.style.left = to.x + 'px'
       b.style.top = to.y + 'px'
     }
   }
-  new MutationObserver(changes => { if ((open || choosing() || notes.some(beside)) && changes.some(c => !layer.contains(c.target) && !(c.target instanceof Element && c.target.closest('[data-note-mode]')))) draw() })
+  new MutationObserver(changes => { if ((open || choosing() || talks.any()) && changes.some(c => !layer.contains(c.target) && !(c.target instanceof Element && c.target.closest('[data-note-mode]')))) draw() })
     .observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class', 'open', 'data-rail-open', 'data-rail-collapsed'] })
   document.addEventListener('scroll', draw, { capture: true, passive: true })
   window.addEventListener('resize', draw)
   new ResizeObserver(draw).observe(root.querySelector('main')!)
 
   // `now` is the place as it was measured for the picture.
-  // `save` puts what he has written there in the Engine first, and says what the comment is on there.
-  type Aimed = { el: Element; name: string; id: string; place: Place; now?: Place; comment?: boolean; save?: NonNullable<OwnOpen['save']> }
+  type Aimed = { el: Element; name: string; id: string; place: Place; now?: Place }
   // What a press on `hit` is about, with all that goes with a note or a report on it.
   function aim(hit: Element): Aimed {
     const thing = thingAt(hit, root, at.view(), at.step()), whole = locate({ key: thing.key, quote: thing.quote ?? '' }), part = partAt(hit, root), v = ready(at.view())
     // The thing itself, when that or what is around it was pressed.
     const same = !part.path || (!!whole && part.el.contains(whole)), name = same ? thing.name : part.name || thing.name
     return { el: same ? whole ?? part.el : part.el, name, id: crypto.randomUUID(), place: {
-      key: thing.key, kind: thing.kind, name: thing.name, quote: thing.quote ?? '', ...(thing.blocks ? { blocks: thing.blocks } : {}), was: saying(thing, at.view()), part: same ? '' : name, path: same ? '' : part.path,
+      key: thing.key, kind: thing.kind, name: thing.name, quote: thing.quote ?? '', was: saying(thing, at.view()), part: same ? '' : name, path: same ? '' : part.path,
       screen: screenOf(root, at.view(), at.step()).name, marks: marksOf(hit, root), width: innerWidth, height: innerHeight,
       theme: document.documentElement.dataset.theme ?? '', voyage: v ? { title: v.voyage.title, slug: v.voyage.slug } : null } }
   }
@@ -154,7 +153,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     turn() { place(); at.leaving?.(true) },
     picture(to) { to.now = today(to); return port.picture(idOf(to)) },
     // Its own key: a Page saved meanwhile has another name.
-    keep: async (to, words) => { const id = idOf(to), on = await standsOn(to); return port.note(id, words, { ...to.now ?? to.place, ...on, key: to.place.key }) },
+    keep: (to, words) => { const id = idOf(to); return port.note(id, words, { ...to.now ?? to.place, key: to.place.key }) },
     words(to) { boxed = to; return drafts.words(spotNow(to)) },
     wrote: (to, words) => drafts.set(spotNow(to), words, to.place, to.id),
     sent(to, words, kept) {
@@ -169,33 +168,17 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     done() { boxed = undefined; merge(); place(); at.leaving?.(false) },
   })
   const add = (hit: Element, back?: HTMLElement) => mode.start(aim(hit), back)
-  const linesAt = (keys: string[]) => [...root.querySelectorAll<HTMLElement>('main [data-page-block]')].filter(x => keys.includes(x.dataset.pageBlock!))
-  // The ids and the revision the Engine knows the lines by as it goes, and the words in them there. New ones have theirs once they are saved.
-  async function standsOn(to: Aimed): Promise<Partial<Place>> {
-    if (to.save) {
-      const { passage } = (await to.save().catch(() => undefined))?.about ?? {}
-      if (!passage) return {}
-      const quote = passage.words ? passage.text.replace(/\s+/g, ' ').trim() : linesOf(passage.blocks, root).map(wordsIn).filter(Boolean).join(' ')
-      return { ...(quote ? { quote: quote.slice(0, 160), part: short(quote) } : {}), ...(passage.blocks.length ? { blocks: passage.blocks } : {}), ...(passage.revision ? { revision: String(passage.revision) } : {}) }
-    }
-    const revision = linesOf(to.place.blocks, root)[0]?.closest<HTMLElement>('[data-page-editor]')?.dataset.page?.split(':')[1]
-    return /^\d+$/.test(revision ?? '') ? { revision } : {}
-  }
-  // On the words of a Page he picked, or on whole blocks of it.
-  function comment(line: HTMLElement, { text, keys, words }: { text: string; keys: string[]; words?: true }, save: NonNullable<OwnOpen['save']>) {
-    const to = aim(line), lines = linesAt(keys), ids = lines.map(x => x.dataset.paragraph!).filter(Boolean), said = words ? text.replace(/\s+/g, ' ').trim() : lines.map(wordsIn).filter(Boolean).join(' ')
-    const { blocks: _, ...place } = to.place
-    mode.start({ ...to, name: short(said), comment: true, save, place: { ...place, quote: said.slice(0, 160), part: short(said), path: '', ...(ids.length ? { blocks: ids } : {}) } }, document.activeElement as HTMLElement)
-  }
+  const talks = conversations(root, port, drafts, { all: () => notes, got: () => got, aim: el => aim(el).place, load: () => load(), closed: () => merge(), see, mate: () => at.mate?.() })
   // Goes on with one he left, on the same thing and with the same place.
   function finish(n: Note, back?: HTMLElement) {
-    const draft = drafts.all.get(spotOf(n))
-    if (draft) mode.start({ el: exactly(n) ?? root, name: n.part || n.name, id: crypto.randomUUID(), place: draft.place, comment: comments(n) }, back)
+    if (comments(n)) return talks.show([n], back)
+    const draft = drafts.all.get(draftOf(n))
+    if (draft) mode.start({ el: exactly(n) ?? root, name: n.part || n.name, id: crypto.randomUUID(), place: draft.place }, back)
   }
 
   // What can be done with one whose thing is gone, or isn't found.
   function stray(n: Note, box: HTMLDialogElement, row: HTMLElement, why: string): HTMLElement {
-    const line = node('div', '', 'does'), told = node('small', why, 'noteChanged'), draft = drafts.all.get(spotOf(n))
+    const line = node('div', '', 'does'), told = node('small', why, 'noteChanged'), draft = drafts.all.get(draftOf(n))
     const toShip = press('Send it to the Ship', () => {
       if (!draft) return
       const { voyage, quote } = draft.place, about = `On “${n.part || n.name}”${quote ? `, at “${quote}”` : ''}${voyage && n.kind !== 'voyage' && n.kind !== 'page' ? ` in ${voyage.title}` : ''}:\n`
@@ -203,7 +186,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       const to = spotOf(place), mine = about.slice(0, Math.max(0, 8000 - draft.words.length)) + draft.words, had = drafts.words(to)
       if (had.length + mine.length > 7998) { told.textContent = 'Finish the note you left on Home first.'; return }
       drafts.set(to, had ? had + '\n\n' + mine : mine, place, crypto.randomUUID())
-      drafts.drop(spotOf(n))
+      drafts.drop(draftOf(n))
       box.close()
       mode.start({ el: root, name: 'the Ship', id: crypto.randomUUID(), place })
     })
@@ -219,7 +202,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     let sure = false
     const discard = press('Discard', () => {
       if (!sure) { sure = true; discard.textContent = 'Discard for good'; return }
-      drafts.drop(spotOf(n))
+      drafts.drop(draftOf(n))
       row.remove()
       merge()
       box.querySelector('h2')?.focus()
@@ -232,23 +215,21 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
 
   // The notes on one thing, beside it and with it outlined, and what the crew answered. From a marker or
   // the list, those it stands for.
-  function show(thing: { key: string; name: string; quote?: string; blocks?: string[] }, group?: Group) {
+  function show(thing: { key: string; name: string; quote?: string }, group?: Group) {
     root.querySelector<HTMLElement>('[data-note-pop]')?.hidePopover()
-    const quote = thing.quote ?? '', spots = group?.spots, several = !!spots && spots.length > 1, first = group?.notes[0] ?? on(thing).find(comments), talk = !!first && comments(first), box = node('div', '', 'notePop'), inside = node('div'), back = document.activeElement as HTMLElement | null
+    const quote = thing.quote ?? '', spots = group?.spots, several = !!spots && spots.length > 1, first = group?.notes[0], box = node('div', '', 'notePop'), inside = node('div'), back = document.activeElement as HTMLElement | null
     box.popover = 'auto'
     box.tabIndex = -1
     box.setAttribute('role', 'dialog')
-    box.setAttribute('aria-label', several ? group!.notes.length + ' notes' : (talk ? 'Comments on ' : 'Notes on ') + (first?.part || thing.name))
-    const plus = press(talk ? 'Comment' : 'Add another', () => { const over = first ? exactly(first) : locate({ key: thing.key, quote }), area = first?.area && boxIs(first); box.hidePopover(); if (area) mode.start(across(area), back ?? undefined); else if (talk && over) mode.start({ el: over, name: first!.part || first!.name, id: crypto.randomUUID(), comment: true, place: { ...aim(over).place, quote: first!.quote, part: first!.part, path: '', blocks: first!.blocks } }, back ?? undefined); else add(over ?? root, back ?? undefined) }), more = node('footer')
+    box.setAttribute('aria-label', several ? group!.notes.length + ' notes' : 'Notes on ' + thing.name)
+    const plus = press('Add another', () => { const over = first ? exactly(first) : locate({ key: thing.key, quote }), area = first?.area && boxIs(first); box.hidePopover(); if (area) mode.start(across(area), back ?? undefined); else add(over ?? root, back ?? undefined) }), more = node('footer')
     more.append(plus)
     box.append(node('p', several ? group!.notes.length + ' notes here' : first?.part || thing.name, 'noteOn'), inside, ...(several ? [] : [more]))
-    // Comments read down, as they were said.
-    const mine = () => { const all = spots ? notes.filter(n => spots.includes(spotOf(n)) && (choosing() || !talk || !n.resolved || seenHere.has(n.id))) : on({ key: thing.key, quote, blocks: thing.blocks }); for (const n of all) seenHere.add(n.id); return talk ? all.reverse() : all }
-    const seenHere = new Set<string>()
+    const mine = () => spots ? notes.filter(n => spots.includes(spotOf(n))) : on({ key: thing.key, quote })
     const fill = () => { see(mine()); inside.replaceChildren(...mine().map(n => {
       const el = node('article'), is = standing(n, root, at.view(), pages)
       if (is.said) el.append(node('p', is.said, 'noteChanged'))
-      el.append(node('p', n.words, 'noteWords'), node('small', [n.number === null ? unsent(n) : talk ? '' : numbered(n), n.resolved ? 'Resolved' : '', n.resolved && got.state !== 'failed' && got.age ? kept(got.age) : '', several && !talk ? n.part || n.name : talk || spots || n.part === n.name ? '' : n.part, when(n.at)].filter(Boolean).join(' · ')), ...n.answers.map(said))
+      el.append(node('p', n.words, 'noteWords'), node('small', [n.number === null ? unsent(n) : numbered(n), n.resolved ? 'Resolved' : '', several ? n.part || n.name : spots || n.part === n.name ? '' : n.part, when(n.at)].filter(Boolean).join(' · ')), ...n.answers.map(said))
       const end = got.state !== 'failed' && got.resolves && settle(n, port, () => void load())
       if (end) el.append(end)
       if (n.draft) el.append(press('Finish it', () => { box.hidePopover(); finish(n, back ?? undefined) }))
@@ -262,7 +243,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     const spot = () => { if (first) return boxIs(first); const el = locate({ key: thing.key, quote }); return el && boxOf(el) }
     const el = first ? exactly(first) : locate({ key: thing.key, quote }), whole = spot(), ring = node('div', '', 'noteHere')
     const mark = group?.at ?? (el && seat(el, { name: thing.name, area: first?.area ? whole : undefined })) ?? new DOMRect(whole?.x ?? 0, (whole?.y ?? 0) + 8, SIZE, 0)
-    const by = !(talk && group && !choosing()) && whole && whole.height < innerHeight / 3 && whole.bottom > mark.bottom ? whole : mark
+    const by = whole && whole.height < innerHeight / 3 && whole.bottom > mark.bottom ? whole : mark
     const size = box.getBoundingClientRect(), under = innerHeight - by.bottom - 14, over = by.top - 14
     box.style.left = Math.max(8, Math.min(by === whole && !group?.at ? whole!.x - 3 : mark.x - 12, innerWidth - size.width - 8)) + 'px'
     // Kept by the edge nearest its thing, so it grows away from it.
@@ -310,6 +291,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     // Only the page scrolls. scrollIntoView would also move the window's top bar.
     if (main.contains(el) && (r.top < page.top || r.bottom > page.bottom)) main.scrollTop += r.top - page.top - Math.max(16, (page.height - r.height) / 3)
     if (n.draft) finish(n)
+    else if (comments(n)) talks.show([n])
     else if (n.type === 'note') show(n, { notes: [n], spots: [spotOf(n)] })
   }
 
@@ -330,24 +312,26 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     for (const [n, count] of Object.entries(had)) seen[n] = Math.max(count, seen[n] ?? 0)
     if (got.state !== 'failed') drafts.move(got.moved)
     merge()
+    again()
     pages = notes.some(n => n.kind === 'page') ? await at.pages?.().catch(() => undefined) : undefined
     draw()
     open?.again()
+    talks.again()
     at.replies?.(unseen().length)
     return listed()
   }
   // Those he has not finished are listed and marked with the rest.
   const unsentYet = (): Report[] => [...drafts.all].map(([key, { words, at, place }]) => ({ type: key === REPORT ? 'issue' : 'note', id: 'draft:' + key, number: null, words, at, refused: false, page: false, answers: [], draft: true,
-    kind: place.kind, key: place.key, name: place.name, quote: place.quote, blocks: place.blocks, was: place.was, part: place.part, path: place.path, screen: place.screen, area: place.area }))
+    kind: place.kind, key: place.key, name: place.name, quote: place.quote, blocks: place.blocks, revision: place.revision, nth: place.nth, was: place.was, part: place.part, path: place.path, screen: place.screen, area: place.area }))
   const listed = () => got.state === 'failed' ? got : { ...got, reports: [...unsentYet().sort((a, b) => b.at.localeCompare(a.at)), ...got.reports] }
   function merge() {
     // One on its way is in the list already, as it went.
     if (got.state !== 'failed') for (const r of got.reports) for (const [spot, d] of [...drafts.all])
-      if (d.key === r.id && !(boxed && spotNow(boxed) === spot)) drafts.sent(spot, r.id, r.words)
+      if (d.key === r.id && !(boxed && spotNow(boxed) === spot) && !talks.writes(spot)) drafts.sent(spot, r.id, r.words)
     const all = listed()
     notes = (all.state === 'failed' ? unsentYet() : all.reports).filter((r): r is Note => r.type === 'note' && !!r.kind)
     draw()
   }
   void drafts.loaded.then(load)
-  return { on, all: () => notes, show, add, aim, mode, comment, comments: () => COMMENTING && (got.state === 'ok' || got.state === 'unavailable'), way, load, unseen, see, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.filter(r => !r.resolved).length } }
+  return { on, all: () => notes, show, add, aim, mode, comment: talks.start, commentsOn: talks.on, showComments: talks.show, comments: () => (got.state === 'ok' || got.state === 'unavailable'), way, load, unseen, see, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.filter(r => !r.resolved).length } }
 }
