@@ -92,6 +92,14 @@ test('work that came back after a revert, or never left, is in the project howev
     git(project, 'rm', '-q', 'b.txt'); git(project, 'commit', '-qm', 'Out', '-m', says(merge)); await w.until(() => w.hand().hand?.state === 'taken')
   }
 })
+test('a revert that was reverted in turn takes nothing out, though his own edits stand in the same file', async () => {
+  const { w, project } = await ready_('in-turn', [ONE], copy => fs.writeFileSync(join(copy, 'a.txt'), 'one\nwork\n')), a = join(project, 'a.txt'), before = line => { fs.writeFileSync(a, line + '\n' + fs.readFileSync(a, 'utf8')); git(project, 'commit', '-qam', line) }
+  w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD')
+  before('his'); git(project, 'revert', '--no-edit', '-m', '1', merge); await w.until(() => w.hand().hand?.state === 'taken')
+  before('more'); git(project, 'revert', '--no-edit', 'HEAD^'); assert.equal(fs.readFileSync(a, 'utf8'), 'more\nhis\none\nwork\n')
+  await w.until(() => w.hand().hand?.changed); assert.deepEqual([w.hand().hand.state, w.hand().hand.placed], ['accepted', true])
+  git(project, 'revert', '--no-edit', 'HEAD'); await w.until(() => w.hand().hand?.state === 'taken')
+})
 test('after a squash and Put it in, taking the squash back says that its files have changed', async () => {
   const { w, project, put, row } = await ready_('squash-back'); w.accept(); await w.until(() => w.hand().hand?.placed)
   git(project, 'reset', '-q', '--soft', 'HEAD^1'); git(project, 'commit', '-qm', 'In one'); const one = git(project, 'rev-parse', 'HEAD'); await w.until(row)

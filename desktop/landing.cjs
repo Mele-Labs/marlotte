@@ -25,11 +25,17 @@ async function broughtBy(dir, sha, tip) {
 }
 // Whether a commit after `sha` that says it reverts one of these took the work's files out for good. Anyone can write that
 // in a message, so what counts is the files. The work came back, or never left, if from that commit on they were ever as
-// they came with it or as they were just before that commit. Git is only asked so often, and past that nothing is said.
+// they came with it or as they were just before that commit. Nor is it out when that commit was reverted in turn. Git is only asked so often, and past that nothing is said.
 const FAR = 2000, OFTEN = 100
 async function takenOut(dir, sha, tip, came, files) {
-  const mine = new Set(files), claims = (await git(dir, ['log', '-z', `-${FAR}`, '--basic-regexp', '--grep=^This reverts commit ', '--format=%H%n%B', `${sha}..${tip}`])).split('\0')
-    .filter(x => [...x.matchAll(/^This reverts commit ([0-9a-f]{7,64})/gm)].some(m => sha.startsWith(m[1]) || came.startsWith(m[1]))).map(x => x.split('\n', 1)[0])
+  const mine = new Set(files), list = (await git(dir, ['log', '-z', `-${FAR}`, '--basic-regexp', '--grep=^This reverts commit ', '--format=%H%n%B', `${sha}..${tip}`])).split('\0').filter(Boolean)
+    .map(x => ({ by: x.split('\n', 1)[0], of: [...new Set([...x.matchAll(/^This reverts commit ([0-9a-f]{7,64})/gm)].map(m => m[1]))] }))
+  // Each is worked out once, however many name it and whatever they name.
+  const known = new Map(), names = (x, id) => x.of.some(of => id.startsWith(of)), undone = id => {
+    if (!known.has(id)) { known.set(id, false); known.set(id, list.some(x => names(x, id) && !undone(x.by))) }
+    return known.get(id)
+  }
+  const claims = list.filter(x => (names(x, sha) || names(x, came)) && !undone(x.by)).map(x => x.by)
   let asked = 0
   for (const by of claims) {
     // The commits from there on that changed any of the files, against each parent, whatever the project's own settings say:
