@@ -491,9 +491,9 @@ function ownLamp(p: OwnPage, items: readonly OwnItem[]): Lamp {
 }
 // Beside a Page it is a part of that page, and can be closed. Its state is only read out:
 // the message box says what it does and asks. What the owner has to know, that it isn't running, is shown.
-export function ownHeadHTML(p: OwnPage, beside = false): string {
+export function ownHeadHTML(p: OwnPage, beside = false, items: readonly OwnItem[] = p.items): string {
   const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : '', waits = p.state === 'waiting' && !p.stopping
-  return `${face({ name: p.name, title: p.title, status: p.state, running: p.state === 'working', thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status"${p.trouble && p.state === 'off' || p.sample || waits ? '' : ' class="visually-hidden"'}>${p.sample && !p.trouble && !waits ? '' : crewLamp(ownLamp(p, []), p.name)}${ownStateWords(p)}</p></div>`
+  return `${face({ name: p.name, title: p.title, status: p.state, running: p.state === 'working', thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}>${p.sample && !p.trouble && !waits ? '' : crewLamp(ownLamp(p, items), p.name, p.state === 'working' ? 'on' : p.state === 'idle' && items.at(-1)?.kind === 'role' ? 'done' : undefined)}<p data-state="${p.state}" role="status"${p.trouble && p.state === 'off' || p.sample || waits ? '' : ' class="visually-hidden"'}>${ownStateWords(p)}</p></div>`
     + (beside ? p.session ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : '' : !p.project && !p.session ? '' : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"'))
     + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
 }

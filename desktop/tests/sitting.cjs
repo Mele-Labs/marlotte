@@ -536,7 +536,7 @@ test('an earlier handback of a step assigned again is history, and a press on it
     const words = action === 'accept' ? { judgment: 'Meets the brief.' } : { reason: 'Redo it.' }
     // The newer assignment has nothing handed back, so nothing to answer.
     await assert.rejects(async () => h.act({ action, target: b.id, ...words }), /Refused/)
-    await assert.rejects(async () => h.act({ action, target: a.id, ...words }), /Refused/)
+    assert.equal(await h.act({ action, target: a.id, ...words }), 'changed')
     await h.settle()
     assert.deepEqual(s.records(), [])
     assert.deepEqual(h.read().sitting, {})

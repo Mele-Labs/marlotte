@@ -3104,6 +3104,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     let sittingItem = '', quizItem = ''
     // Which crew snapshot the pane was last drawn with, exactly (crewReviewKey); kept here, never in the page.
     let reviewShown = ''
+    // The page last drawn: its view and Voyage.
+    let pageDrawn = ''
     // In a snapshot: its disclosures by position, which summary had focus, and the first line
     // still in view with how far it sat from the top. Taken only while the snapshot is in view.
     const readingMarks = ':is(h2, h3, summary, [data-review-line] p)'
@@ -3248,6 +3250,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
       const wasInside = pane.contains(document.activeElement)
       const top = main.scrollTop
+      // At the end of the page there was nothing more to see.
+      const page = place.view + ' ' + (view?.state === 'ready' ? view.voyage.slug : '')
+      const atEnd = page === pageDrawn && !pane.hidden && top + main.clientHeight >= main.scrollHeight - 1
+      pageDrawn = page
       capture()
       settle(view)
       const active = document.activeElement as HTMLElement | null
@@ -3343,6 +3349,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         again.scrollTop = typing.top
       }
       if (!pane.hidden) main.scrollTop = top
+      // A plan to approve that arrives under the edge is brought into view, never past its own top.
+      const arrived = atEnd && !typing ? pane.querySelector('[data-approve]')?.getBoundingClientRect() : undefined
+      if (arrived) { const edge = main.getBoundingClientRect(); main.scrollTop += Math.max(0, Math.min(arrived.bottom - edge.bottom, arrived.top - edge.top)) }
       // Being read, the snapshot holds its place on screen even when what's above it grows or shrinks.
       const group = same && same.read.groupIndex >= 0
         ? same.thread.querySelectorAll<HTMLElement>('details[data-review-history]')[same.read.groupIndex] : same?.thread

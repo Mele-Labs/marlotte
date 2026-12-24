@@ -279,7 +279,7 @@ real('once a step is given out again, its older results are history: read, and n
   // The other tests' Voyages, on the same Engine, have results waiting on Home too.
   const mine = v => ({ ...v, voyages: v.voyages.filter(r => r.slug === w.voyage) })
   const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: words(screens.journalHTML(v)) + words(screens.homeHTML(mine(v))) + words(screens.reviewHTML(v)) } }
-  const forms = html => [...html.matchAll(/data-sitting="([^"]+)" data-sitting-action="accept"/g)].map(m => m[1])
+  const forms = html => [...html.matchAll(/data-sitting="([^"]+)"[^>]* data-sitting-action="accept"/g)].map(m => m[1])
   // Nothing new yet: the old one is there to read, with what came after it, and nothing waits for them.
   let at = await look()
   assert.deepEqual(forms(at.html), [])
