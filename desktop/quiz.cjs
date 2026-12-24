@@ -121,6 +121,7 @@ function open({ sitting, now, voyages, changed: tell }) {
   // ---- What First mate was given ----
   // An answer the owner didn't press stands apart, with whose it is, so nothing in it can pass for more of theirs.
   const notMine = (by, said) => by === 'someone' ? cite('What is recorded under the owner’s name', said, 'unpressed') : cite(`What ${by} answered`, said)
+  const after = (label, said) => label + (/\n>/.test(said) ? '\n' : ' ') + said // what is cited has a line of its own to say whose it is
   function words({ shown, answer: a }) {
     if (a.skipped) return 'Skipped.' + (shown.recommended ? ' You recommended: ' + plain(shown.recommended) : '')
     const said = [a.choice, a.words].filter(Boolean).join('\n')
@@ -209,7 +210,7 @@ function open({ sitting, now, voyages, changed: tell }) {
       : z.plan ? (choice === APPROVE ? `I approve the plan for “${decision.line(z.title)}”.${z.moved ? '\n\nThe plan has changed since I approved it. I haven’t approved what changed, so don’t start that.' : ''}` : `I’d like changes to the plan for “${decision.line(z.title)}”.`) + (note ? '\n\n' + asMine(note) : '') +
       (before.length ? `\n\nBefore that I had asked for changes, and you didn’t get it:\n\n${before.map(r => asMine(r.answer.words)).join('\n\n')}` : '')
       : `${first ? 'My answers' : how === 'late' ? one ? 'I answered a question I had skipped' : 'I answered questions I had skipped' : one ? 'I changed an answer' : 'I changed some answers'} for “${decision.line(z.title)}”:\n\n` +
-      rows.map(r => plain(r.shown.question) + '\n' + (r.was ? `Before:${r.was.answer.by ? '\n' : ' '}${r.was.answer.skipped ? 'skipped' : words({ answer: r.was.answer })}\nNow:${r.answer.by ? '\n' : ' '}` : '') + words(r)).join('\n\n') + affects(rows)
+      rows.map(r => `Question: ${plain(r.shown.question)}\n` + (r.was ? `${after('Before:', r.was.answer.skipped ? 'skipped' : words({ answer: r.was.answer }))}\n${after('Now:', words(r))}` : r.answer.by ? words(r) : after('My answer:', words(r)))).join('\n\n') + affects(rows)
     sending.add(name(z))
     changed()
     try { return await talk.write(text, { kind: 'Voyage', id: z.voyage, name: z.title }, rows.map(r => r.key), sender) === true } catch { return false } finally { sending.delete(name(z)); changed() }

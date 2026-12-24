@@ -28,7 +28,7 @@ const { instructions } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
 const { transcript } = require('./own-transcript.cjs')
 const messages = require('./own-messages.cjs')
-const { marks, quoted, outside, packed } = require('./marks.cjs')
+const { marks, quoted, outside, pieces, part, packed } = require('./marks.cjs')
 const { TOOL } = require('./quiz.cjs')
 const kept = require('./work.cjs')
 
@@ -48,19 +48,29 @@ const { uuidOf } = messages
 const ENDED = /\[From Marlotte: your last session ended while you were using (\w+)(?: for ("(?:[^"\\]|\\.)*"))?\. It was finished/g
 // The action a change was, when its result was never heard.
 const unheard = (all, { tool, text }) => all.findLast(i => i.kind === 'tool' && i.name === 'mcp__marlotte__' + tool && i.output === undefined && !i.finished && (typeof i.input.title === 'string' ? i.input.title.slice(0, 200) : undefined) === text)
+// Each whole line of a stream. Node's own reader ends one at U+2028 and U+2029 too, which JSON may hold as they are.
+function byLine(stream, take) {
+  let part = []
+  stream.setEncoding('utf8').on('data', s => {
+    const [first, ...more] = s.split('\n')
+    part.push(first)
+    for (const next of more) { take(part.join('')); part = [next] }
+  })
+}
 const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
 const cut = (s, most = SHOWN) => s.length > most ? s.slice(0, most) + `\n… ${s.length - most} more characters` : s
 
 // The conversation before this session, newest kept when it is too long for one message.
-function recall(thread, title) {
+function recall(thread, title, made) {
   // Never what came before the owner asked for a new session.
   const said = thread.slice(thread.findLastIndex(i => i.event === 'new') + 1).filter(i => ['you', 'role'].includes(i.kind) && i.text && !i.sending && !i.queued && !i.unsent && !i.unsure && !i.stuck && !i.writing && i.unanswered !== 'removed')
   const lines = []
   let size = 0
   for (const i of said.toReversed()) {
     // Each in marks of its own, so that one that quotes "The owner wrote:" can't pass for another.
-    const [name, who] = i.kind === 'you' ? ['wrote', 'The owner wrote'] : ['answered', `${title} answered`], { open, close } = marks(name, [i.text])
-    const line = `${who}:\n${open}\n${i.text}\n${close}`
+    // What the app cited in one of the owner's stays apart from their words.
+    const [name, who] = i.kind === 'you' ? ['wrote', 'The owner wrote'] : ['answered', `${title} answered`]
+    const line = (i.kind === 'you' && made(i) ? pieces(i.text) : [{ text: i.text }]).map(p => { if (p.who) return part(p).trimEnd(); const { open, close } = marks(name, [p.text]); return `${who}:\n${open}\n${p.text}\n${close}` }).join('\n\n')
     if ((size += Buffer.byteLength(line)) > RECALL) break
     lines.unshift(line)
   }
@@ -250,14 +260,17 @@ function open(cfg, o) {
   // can take back one that never went. The message names its keys too (own-engine.cjs), so with this Mac's
   // record lost or written over, the Engine still says what reached them.
   const carried = r => box(r).carried ?? []
+  const carriedBy = (r, { id, keys = [] }) => [...new Set([...keys, ...carried(r).filter(a => a.message === id || a.press === id).map(a => a.key)])]
   // Where each stands. Undefined until this conversation has been read, as nobody knows before that.
   function delivered(r) {
     if (!r.whole) return
     const reached = i => i?.queued ? 'waiting' : i?.unsent ? 'held' : i?.unsure ? 'unsure' : i?.unanswered === 'removed' ? 'dropped' : 'sent'
-    return Object.fromEntries([...r.thread.flatMap(i => i.kind === 'you' ? (i.keys ?? []).map(key => [key, reached(i)]) : []), ...carried(r).map(({ key, press, message, dropped }) => {
+    const all = [...r.thread.flatMap(i => i.kind === 'you' ? (i.keys ?? []).map(key => [key, reached(i)]) : []), ...carried(r).map(({ key, press, message, dropped }) => {
       const left = owing(r).find(p => p.id === press), i = message && r.thread.find(i => i.id === message)
       return [key, dropped ? 'dropped' : left ? r.going.has(press) ? 'sending' : left.asked ? 'unsure' : 'not-sent' : reached(i)]
-    })])
+    })]
+    // What reached them once has, whatever becomes of the same thing sent again.
+    return { ...Object.fromEntries(all), ...Object.fromEntries(all.filter(([, how]) => how === 'sent')) }
   }
   // Its pictures as they are shown, and the names of any that weren't kept.
   function shotsOf(press) {
@@ -506,7 +519,8 @@ function open(cfg, o) {
   // ---- The program ----
   const working = r => ['working', 'waiting'].includes(r.state)
   function state(r, next) { if (r.state !== next) { r.state = next; r.since = now().toISOString() } r.rev = ++revision; changed() }
-  function write(r, row) { r.child.stdin.write(JSON.stringify(row) + '\n') }
+  // Some readers end a line at these two as well.
+  function write(r, row) { r.child.stdin.write(JSON.stringify(row).replace(/[\u2028\u2029]/g, c => c === '\u2028' ? '\\u2028' : '\\u2029') + '\n') }
   function control(r, request) {
     const id = randomUUID()
     return new Promise((resolve, reject) => {
@@ -585,7 +599,7 @@ function open(cfg, o) {
     child.once('close', () => void over())
     // What it left running would hold its output open.
     child.once('exit', () => void seat.end().catch(() => {}))
-    require('node:readline').createInterface({ input: child.stdout }).on('line', line => {
+    byLine(child.stdout, line => {
       if (r.child !== child) return
       let row
       try { row = JSON.parse(line) } catch { return }
@@ -828,10 +842,11 @@ function open(cfg, o) {
     settle(r)
     const words = String(row.result ?? row.errors?.join('\n') ?? ''), signIn = !cutting && failed && r.failing === 'authentication_failed'
     const taken = r.book.all('taken'), undone = signIn ? taken.filter(uuid => !r.begun.has(uuid)) : []
-    // The line about signing in says how to go on.
+    // The line about signing in says how to go on. With others to send again it says that, so what was begun says
+    // for itself that it got no answer.
     if (signIn) refused(r, words, !undone.includes(taken.at(-1)))
     r.begun.clear()
-    over(r, { ...is(taken, cutting ? 'stopped' : signIn ? 'ended' : failed ? 'unanswered' : 'answered'), ...is(undone, 'refused') })
+    over(r, { ...is(taken, cutting ? 'stopped' : signIn && !undone.length ? 'ended' : failed ? 'unanswered' : 'answered'), ...is(undone, 'refused') })
     if (cutting) event(r, 'cut')
     else if (failed) {
       if (!signIn) event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
@@ -876,9 +891,10 @@ function open(cfg, o) {
     for (const c of left(r)) if (c.done) { const i = unheard(r.thread, c); if (i) touch(r, Object.assign(i, { finished: true })) }
     for (const c of left(r)) if (!c.done && !c.said) {
       c.said = true
-      // The message it was done for says it, beside its own Ask again, if that got no answer.
+      // The message it was done for says it, beside its own Ask again, if that got no answer. When nobody can tell
+      // which that was, it stands on a line of its own.
       const tool = unheard(r.thread, c), of = r.ran.find(t => t.use === tool?.use)?.of
-      const i = of ? r.thread.find(i => i.id === of) : r.thread.findLast(arrived)
+      const i = of && r.thread.find(i => i.id === of)
       if (i?.unanswered === 'no') touch(r, Object.assign(i, { half: [...i.half ?? [], c.text ?? ''] }))
       else push(r, { kind: 'event', event: 'unfinished', at: c.at, text: c.text })
     }
@@ -998,7 +1014,7 @@ function open(cfg, o) {
     const i = r.thread.find(i => i.id === id)
     if (i?.unanswered !== 'no') return { refused: 'state' }
     const pictures = sent(r).find(p => p.kept === id)?.pictures ?? (i.pictures ?? []).map(name => ({ name }))
-    const out = send(r, { text: i.text, pictures, about: i.about, apart: true, repeats: id }, win)
+    const out = send(r, { text: i.text, pictures, about: i.about, apart: true, repeats: id, keys: carriedBy(r, i) }, win)
     if (out.ok) over(r, {})
     return out
   }
@@ -1049,7 +1065,7 @@ function open(cfg, o) {
     const removed = back.length ? quoted('removed', 'what the owner took back, so don’t act on it', back.map(i => i.text).join('\n\n')) : ''
     const beside = head + all.map(i => repeated(r, i)).join('') + removed + without
     // One the app put together carries a key.
-    const as = i => ({ text: i.text, lead: has(i), made: !!i.keys?.length || carried(r).some(a => a.message === i.id || a.press === i.id), unseen: !r.book.had(i.id) })
+    const as = i => ({ text: i.text, lead: has(i), made: !!carriedBy(r, i).length, unseen: !r.book.had(i.id) })
     const given = command ? text : packed({ beside, along: along.map(as), item: as(item) })
     return shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
   }
@@ -1065,7 +1081,7 @@ function open(cfg, o) {
     const command = item.text.startsWith('/'), uuid = r.book.next(item.id)
     // A slash command is Claude Code's own, so nothing goes with it, before it or in front of it.
     const along = command ? [] : [...new Set([...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item).sort((a, b) => a.seq - b.seq)
-    const back = command ? [] : r.thread.filter(i => i.undo), earlier = !command && r.recall && !r.recalling ? recall(r.thread, r.title) : undefined
+    const back = command ? [] : r.thread.filter(i => i.undo), earlier = !command && r.recall && !r.recalling ? recall(r.thread, r.title, i => carriedBy(r, i).length) : undefined
     const cut = command ? [] : left(r).filter(c => !c.by)
     const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
     const content = pack(r, item, along, back.filter(i => r.book.had(i.id)), (earlier?.text ?? '') + undone)
@@ -1109,7 +1125,8 @@ function open(cfg, o) {
     const read = r.thread.find(i => i.kind === 'you' && kept.messages.includes(i.last))
     if (read && r.book.where(read.id) !== 'waits') return
     if (read) r.thread.splice(r.thread.indexOf(read), 1)
-    const { at, ...words } = line(press), one = { ...words, id: uuidOf(kept.messages[0]), last: kept.messages.at(-1), seq: kept.seq, ...(images.length ? { images } : {}), ...(missing ? { missing } : {}) }
+    // It names what it carries, as the Engine's copy does, so it is known for the app's own whenever it goes again.
+    const keys = carriedBy(r, press), { at, ...words } = line(press), one = { ...words, ...(keys.length ? { keys } : {}), id: uuidOf(kept.messages[0]), last: kept.messages.at(-1), seq: kept.seq, ...(images.length ? { images } : {}), ...(missing ? { missing } : {}) }
     // After those that wait to be read.
     const item = push(r, { ...one, queued: true })
     restate(r)
@@ -1334,7 +1351,7 @@ function open(cfg, o) {
       // Why nothing reaches it now, when that is known.
       trouble: () => mate.trouble?.why ?? (mate.project ? undefined : 'declined'),
       // The keys of what one message in it carries.
-      carries: i => [...(i.keys ?? []), ...carried(mate).filter(a => a.message === i.id || a.press === i.id).map(a => a.key)],
+      carries: i => carriedBy(mate, i),
       // It can be asked for a quiz whenever it can be written to, as writing starts it. Only a session that
       // came up without the tool says otherwise.
       asks: () => !!(mate.project && o.tools) && (!mate.offered || mate.offered.includes(TOOL)),

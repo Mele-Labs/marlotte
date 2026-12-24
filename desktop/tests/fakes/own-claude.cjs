@@ -131,7 +131,14 @@ async function turn(content) {
   const once = /sign out once$/.test(t)
   if (once) await new Promise(go => setTimeout(go, 400))
   if (/stay busy$/.test(t) && !again) return new Promise(() => {}) // until it is killed
-  if (signedOut || once) {
+  // Another message joins the turn after a command has run.
+  const joined = /^join me, then sign out$/.test(t)
+  if (joined) {
+    await tool('Bash', { command: 'echo begun', description: 'Begin' }, { free: () => true, run: () => ['begun', { stdout: 'begun' }] })
+    while (!queue.length) await sleep(5)
+    take(queue.shift())
+  }
+  if (signedOut || once || joined) {
     const said = (signedOut && fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8')) || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
     const failed = row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] }, parent_tool_use_id: null, error: 'authentication_failed' })
     say(failed)
@@ -260,6 +267,11 @@ async function turn(content) {
 }
 const queue = []
 let running = false
+function take(m) {
+  say(row({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'started' }))
+  keep({ type: 'user', uuid: m.uuid, message: m.message })
+  say({ ...row({ type: 'user', message: m.message, parent_tool_use_id: null, isReplay: true }), uuid: m.uuid })
+}
 async function next() {
   if (running) return
   running = true

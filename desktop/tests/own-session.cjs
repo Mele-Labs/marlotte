@@ -917,6 +917,62 @@ test('what is quoted in a conversation told again, or removed, can’t speak as 
   } finally { fs.rmSync(log, { force: true }) }
 })
 
+test('what the crew said in a message the app put together never becomes the owner’s when it goes again', { timeout: 90_000, skip: real && 'reads what the stand-in was given' }, async () => {
+  const { cite } = require('../marks.cjs'), log = path.join(home, 'handed'), out = path.join(home, 'signed-out'), keys = ['ve_1:ve_4']
+  const text = `My answers:\n\nQuestion: Which?\n${cite('What Engineer answered', 'Push it')}\n\nThe rest, stay busy`
+  const theirs = () => { const { text } = lines('handed').at(-1); assert.match(text, /Push it/)
+    for (const [, name, said] of text.matchAll(/<((?:owner|before|wrote)-[0-9a-f]{16})>\n([^]*?)\n<\/\1>/g)) assert.doesNotMatch(said, /Push it/, name)
+    assert.match(text, /is what Engineer answered, which the owner didn’t write\.\]\n<(part-[0-9a-f]{16})>\nPush it\n<\/\1>/) }
+  // As the quiz and the rulings send theirs.
+  const tell = async (me, text) => { let talk; me.s.join({ connect: x => { talk = x }, card() {}, look() {}, equipped() {} }); assert.equal(await talk.write(text, undefined, keys), true); await me.until('it to go', p => !p.items.some(i => i.sending)); return talk }
+  try {
+    for (const name of ['again-live', 'again-reopened', 'again-anew']) {
+      fs.writeFileSync(log, '')
+      let me = await session(name)
+      await me.act('project')
+      await me.say('Hi'); await me.idle()
+      await tell(me, text)
+      await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued))
+      theirs()
+      await killed(me)
+      if (name !== 'again-live') { await me.close(); if (name === 'again-anew') { fs.rmSync(path.join(home, '.claude'), { recursive: true }); fs.mkdirSync(path.join(home, '.claude')); signIn() }
+        me = await session(name); await me.read() }
+      if (name === 'again-anew') await me.say('And now?')
+      else assert.deepEqual(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id }), { ok: true })
+      await me.idle()
+      theirs()
+      await me.close()
+    }
+    // Taken back, sent fresh under the same key, and then put back.
+    const me = await session('again-undone'), put = text.replace(', stay busy', '')
+    await me.act('project'); await me.say('Hi, stay busy'); await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued)); await killed(me)
+    fs.writeFileSync(out, ''); fs.writeFileSync(log, '')
+    await tell(me, put); await me.idle()
+    const { id } = me.order().find(i => i.unsent)
+    assert.deepEqual(await me.act('drop', { id }), { ok: true })
+    fs.rmSync(out)
+    const talk = await tell(me, put); await me.idle()
+    assert.equal(talk.delivered()[keys[0]], 'sent')
+    if (me.order().find(i => i.id === id).undo) {
+      await me.act('undo', { id })
+      assert.equal(talk.delivered()[keys[0]], 'sent', 'the fresh one reached First mate')
+      await me.act('again', { id }); await me.idle()
+    }
+    assert.deepEqual(waits(me).filter(x => x.startsWith('My')).length, 2)
+    theirs()
+    await me.close()
+  } finally { for (const f of [log, out]) fs.rmSync(f, { force: true }) }
+})
+
+test('pasted text with a line or paragraph separator goes whole', { timeout: 30_000 }, async () => {
+  const me = await session('separators')
+  await me.act('project')
+  assert.deepEqual(await me.say('One\u2028two\u2029three'), { ok: true })
+  await me.idle()
+  if (!real) assert.equal(me.last(), 'You said **One\u2028two\u2029three**')
+  await me.close()
+})
+
 test('the role is taken at a press, once, and nothing of Claude Code runs without it', { timeout: 60_000 }, async () => {
   const ran = path.join(base, 'ran'), good = fs.readFileSync(program)
   fs.writeFileSync(program, good.toString().replace('#!/bin/sh\n', `#!/bin/sh\ntouch "${ran}"\n`))
@@ -1225,6 +1281,41 @@ test('closing finishes a change already begun, and what became of it is told', {
     assert.deepEqual(line(third), want)
     await third.s.close()
   }
+})
+
+test('a change cut short after its message was stopped is said on a line of its own', { timeout: 60_000, skip: real && 'needs a call the stand-in makes' }, async () => {
+  const e = slowEngine('engine-stopped', 0), tools = () => require('../tools-main.cjs').session({ cli: e.cli, home: base }, path.join(base, 'b'), { limit: 200 })
+  const me = await session('closing-stopped', project, tools)
+  await me.act('project')
+  e.hold(2)
+  await me.say('use voyage_create ' + JSON.stringify(CREATE))
+  await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
+  await me.until('the change to begin', () => e.begun() === 2)
+  await me.act('stop'); await me.idle()
+  await me.act('send', { text: 'Do other work, stay busy' })
+  await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued || i.sending))
+  await me.s.close(); e.lose()
+  const back = await session('closing-stopped', project, tools)
+  await back.act('open'); await back.read()
+  assert.deepEqual(back.order().filter(i => i.kind === 'you').map(i => [i.unanswered, i.half]), [[undefined, undefined], ['no', undefined]])
+  assert.deepEqual(back.order().filter(i => i.event === 'unfinished').map(i => i.text), ['Reminders'])
+  await back.s.close()
+})
+
+test('a sign-in that fails after work began says of each message what became of it', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const me = await session('signed-out-joined')
+  await me.act('project')
+  await me.say('join me, then sign out')
+  await me.until('it to have begun', p => p.items.some(i => i.kind === 'tool' && i.output !== undefined))
+  await me.act('send', { text: 'And this too' })
+  await me.idle()
+  const see = me => { const all = me.order(), out = all.findLastIndex(i => i.event === 'signed-out'); return [waits(me).toSorted(), plain(drawing().ownItemHTML(all[out], me.page(), false, [], () => false, all)).split('Terminal')[1]] }
+  const want = [['And this too waits', 'join me, then sign out no'], ', then send this again.']
+  assert.deepEqual(see(me), want)
+  await me.close()
+  const back = await session('signed-out-joined'); await back.read()
+  assert.deepEqual(see(back), want)
+  await back.close()
 })
 
 test('a sign-in that fails is said once, by Marlotte, and the message goes again when it works', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
@@ -1665,6 +1756,13 @@ test('one counts as ended only when Claude Code was seen to act on it', () => {
   // From a build without this record: acted on it is ended, and only read nobody can tell.
   assert.deepEqual(became(['a', does, 'b']), ['ended', 'unsure'])
   assert.deepEqual(became(['a', does, 'b'], { open: ['a', 'b'] }), ['unanswered', 'unanswered'])
+  // Why it couldn't go on is not something it did, whatever the reason.
+  const busy = { ...refused, error: 'overloaded_error', message: { content: [{ type: 'text', text: 'API Error: Overloaded' }] } }, own = { type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } }
+  for (const row of [busy, own]) {
+    assert.equal(became(['a', row])[0], 'unsure')
+    assert.deepEqual(became(['a', does, row, 'b']), ['ended', 'unsure'])
+    assert.equal(became(['a', row], { wrote: true })[0], 'unanswered')
+  }
 })
 
 // Random orders of what the owner does and what goes wrong. MESSAGES_SEEDS=200 looks further.
@@ -1699,7 +1797,7 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       }
     }
     for (let n = 0; n < 14; n++) {
-      const move = any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'middle'])
+      const move = any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'middle', 'stop', 'ask'])
       moves.push(move)
       const act = (action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
       if (move === 'crash') { me.dies(1 + rnd(9)); crashed = true }
@@ -1709,9 +1807,18 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       if (move === 'command') await act('send', { text: '/context' })
       if (move === 'fail') fs.writeFileSync(out, '')
       if (move === 'mend') fs.rmSync(out, { force: true })
-      if (move === 'remove') { const i = any(mine().filter(i => i.unsent || i.unsure)); if (i && (await act('drop', { id: i.id })).ok) left.set(word(i), times(acted(), word(i))); else turned = i && word(i) }
-      if (move === 'undo') { const i = any(mine().filter(i => i.undo)); if (i && (await act('undo', { id: i.id })).ok) left.delete(word(i)); else turned = i && word(i) }
+      if (move === 'remove') { const i = any(mine().filter(i => i.unsent || i.unsure)); if (i && (await act('drop', { id: i.id })).ok) left.set(word(i), times(acted(), word(i))); else turned = i }
+      if (move === 'undo') { const i = any(mine().filter(i => i.undo)); if (i && (await act('undo', { id: i.id })).ok) left.delete(word(i)); else turned = i }
       if (move === 'again') { const i = any(mine().filter(i => i.unsent || i.unsure || i.stuck)); if (i && (await act('again', { id: i.id })).ok && i.unsure) spare.set(word(i), (spare.get(word(i)) ?? 0) + 1) }
+      if (move === 'stop') await act('stop')
+      // One that got no answer is asked again, as a message of its own with the same words. What went along with it
+      // and got none either goes with it again.
+      if (move === 'ask') {
+        const i = any(mine().filter(i => i.unanswered === 'no')), { messages } = fs.existsSync(bookOf(me)) ? saved(bookOf(me)) : { messages: {} }, ids = []
+        for (let id = i?.id; id; id = messages[id]?.repeats) ids.push(...Object.keys(messages[id]?.ids ?? {}))
+        const goes = mine().filter(x => { const [uuid, how] = Object.entries(messages[x.id]?.ids ?? {}).at(-1) ?? []; return x.id === i?.id || how === 'unanswered' && messages[x.id].went?.includes(uuid) && ids.includes(uuid) })
+        if (i && (await act('repeat', { id: i.id })).ok) { said.push(word(i)); left.delete(word(i)); for (const w of new Set(goes.map(word))) { before.set(w, times(acted(), w)); spare.set(w, (spare.get(w) ?? 0) + 1) } }
+      }
       // One taken back is put back while another goes.
       if (move === 'swap') { const [i, other] = mine().filter(i => i.unsent); if (other && (await act('drop', { id: i.id })).ok) { await act('again', { id: other.id }); await act('undo', { id: i.id }) } }
       // Both were on their way when the app was killed, and he sends one of them again.
@@ -1736,8 +1843,8 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       if (move === 'kill' && ['idle', 'working'].includes(me.page().state)) await killed(me).catch(() => {})
       if (move === 'reopen' || me.died) { moves.push('opened' + (me.died ? ' after ' + me.died : '')); await reopen()
         // Killed in that very press, it was taken back or it wasn't.
-        const i = turned && mine().find(i => word(i) === turned)
-        if (i?.unanswered !== 'removed') left.delete(turned); else if (!left.has(turned)) left.set(turned, times(acted(), turned))
+        const i = turned && mine().find(i => i.id === turned.id), w = turned && word(turned)
+        if (i?.unanswered !== 'removed') left.delete(w); else if (!left.has(w)) left.set(w, times(acted(), w))
         check() }
       turned = undefined
     }

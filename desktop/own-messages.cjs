@@ -60,9 +60,10 @@ function fates(rows) {
       if (row.isApiErrorMessage && row.error === 'authentication_failed') {
         for (const id of open) if (had.get(id) === 'taken') had.set(id, 'refused')
         open = open.filter(id => had.get(id) !== 'refused')
-      } else {
-        // Its last words end a turn. Words before a tool, or that say why it couldn't go on, don't.
-        const ends = !row.isApiErrorMessage && row.message?.stop_reason !== 'tool_use' && blocks.at(-1)?.type === 'text'
+      // Words of Claude Code's own, such as why it couldn't go on, show nothing that was done.
+      } else if (!row.isApiErrorMessage && row.message?.model !== '<synthetic>') {
+        // Its last words end a turn, and words before a tool don't.
+        const ends = row.message?.stop_reason !== 'tool_use' && blocks.at(-1)?.type === 'text'
         for (const id of open) had.set(id, ends ? 'answered' : 'begun')
       }
     }

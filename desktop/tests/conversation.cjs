@@ -498,7 +498,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('[data-quiz-choice]')
   await me.click('[data-quiz-answer]')
   await me.says('First mate has them')
-  await heard('My answers for “Count the notes”:\n\nShall I start?\nStart')
+  await heard('My answers for “Count the notes”:\n\nQuestion: Shall I start?\nMy answer: Start')
   await idle()
   // An answer to a question is no yes to the plan.
   assert.deepEqual([fs.existsSync(path.join(folder, 'count.txt')), notes().findLast(x => x.kind === 'plan').body.steps[0].status], [false, 'waiting'])
