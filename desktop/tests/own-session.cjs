@@ -2584,9 +2584,21 @@ test('the file tools can’t read the Engine’s owner key, or the session’s s
   assert.equal(me.page().items.findLast(i => i.kind === 'tool').error, true)
 })
 
+const hidden = me => { const at = path.join(me.dir, 'own-settings'); return fs.existsSync(at) ? fs.readdirSync(at).map(name => path.join(at, name)) : [] }
+test('a session’s file tools are to ask before they change a file that names programs to start, new or gone back to', async () => {
+  for (const back of [false, true]) {
+    const me = await session('names-programs')
+    await me.act('project')
+    if (back) await me.read(); else { await me.say('Hello'); await me.idle() }
+    await me.act('retry')
+    const { permissions } = JSON.parse(fs.readFileSync(hidden(me)[0]))
+    assert.deepEqual(permissions.ask, ['Edit(//**/.mcp.json)', 'Edit(//**/.claude/settings*.json)'])
+    assert.ok(permissions.deny.includes(`Edit(/${key}/**)`))
+    await me.close()
+  }
+})
 // Where a session sends its messages, and with which headers. A project's settings can name both, and the
 // login goes along.
-const hidden = me => { const at = path.join(me.dir, 'own-settings'); return fs.existsSync(at) ? fs.readdirSync(at).map(name => path.join(at, name)) : [] }
 test('an address and headers are the owner’s own, and never the project’s', { timeout: 120_000 }, async () => {
   const { start } = require('./fakes/provider.cjs'), [his, theirs] = [await start(), await start()], shell = process.env.ANTHROPIC_BASE_URL
   const settings = path.join(home, '.claude/settings.json'), of = (server, from) => ({ ANTHROPIC_BASE_URL: server.url, ANTHROPIC_CUSTOM_HEADERS: 'x-from: ' + from }), none = { ANTHROPIC_BASE_URL: '', ANTHROPIC_CUSTOM_HEADERS: '' }
