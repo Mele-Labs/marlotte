@@ -65,6 +65,33 @@ async function open() {
   return me
 }
 
+async function narrow(me, panel) {
+  // At a phone's width every button in the header stays on it, with the one for replies to notes there too.
+  await me.run('size', [390, 800])
+  await me.evaluate(`{ const b = document.querySelector('header [data-note-replies]'); b.hidden = false; b.textContent = '2 replies' }`)
+  const fits = async (where, more = []) => {
+    await wait(200); await me.shot('7-header-' + where); await wait(300); await me.shot('7-header-' + where)
+    const all = await me.evaluate(`[...document.querySelectorAll('header > button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return { name: b.className || Object.keys(b.dataset)[0], on: !!at && b.contains(at) && r.left >= 0 && r.right <= innerWidth, left: Math.round(r.left), right: Math.round(r.right) } })`)
+    assert.deepEqual(all.map(b => b.name), ['railToggle', 'ship', 'noteReplies', 'noteStart', 'deckStart', ...more, 'notices', 'do'], where); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
+  }
+  await fits('conversation')
+  await me.evaluate(`document.querySelector('[data-notices]').click()`); await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
+  await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz, narrow')
+  await fits('voyage', ['besideToggle'])
+  // Its overview has the list too, whole at this width.
+  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
+  await me.until(`document.querySelector('[data-need=quiz] #open-quiz')?.getClientRects().length`, 'the overview, narrow')
+  assert.equal(await me.evaluate(`document.scrollingElement.scrollWidth <= innerWidth`), true)
+  await me.shot('7-overview-narrow'); await wait(300); await me.shot('7-overview-narrow')
+  await me.keys(); await wait(300); await me.shot('7-list-narrow'); await me.keys()
+  await me.evaluate(`document.querySelector('[data-crew-rail=first-mate]').click()`)
+  await me.evaluate(`document.querySelector('header [data-note-replies]').hidden = true`)
+
+  // A narrow window.
+  await me.run('size', [700, 800]); await me.keys(); await wait(200); await me.shot('7-narrow'); await me.keys(); await me.run('size', [1440, 900])
+}
+
 test('notices', { timeout: 300_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
@@ -191,30 +218,7 @@ test('notices', { timeout: 300_000 }, async t => {
   await me.run('close'); await wait(300)
   assert.equal(await me.evaluate(`window.offlineVoyage.attention.read().then(a => !!a.stayed)`), false)
 
-  // At a phone's width every button in the header stays on it, with the one for replies to notes there too.
-  await me.run('size', [390, 800])
-  await me.evaluate(`{ const b = document.querySelector('header [data-note-replies]'); b.hidden = false; b.textContent = '2 replies' }`)
-  const fits = async (where, more = []) => {
-    await wait(200); await me.shot('7-header-' + where); await wait(300); await me.shot('7-header-' + where)
-    const all = await me.evaluate(`[...document.querySelectorAll('header > button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
-      return { name: b.className || Object.keys(b.dataset)[0], on: !!at && b.contains(at) && r.left >= 0 && r.right <= innerWidth, left: Math.round(r.left), right: Math.round(r.right) } })`)
-    assert.deepEqual(all.map(b => b.name), ['railToggle', 'ship', 'noteReplies', 'noteStart', 'deckStart', ...more, 'notices', 'do'], where); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
-  }
-  await fits('conversation')
-  await me.evaluate(`document.querySelector('[data-notices]').click()`); await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
-  await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz, narrow')
-  await fits('voyage', ['besideToggle'])
-  // Its overview has the list too, whole at this width.
-  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
-  await me.until(`document.querySelector('[data-need=quiz] #open-quiz')?.getClientRects().length`, 'the overview, narrow')
-  assert.equal(await me.evaluate(`document.scrollingElement.scrollWidth <= innerWidth`), true)
-  await me.shot('7-overview-narrow'); await wait(300); await me.shot('7-overview-narrow')
-  await me.keys(); await wait(300); await me.shot('7-list-narrow'); await me.keys()
-  await me.evaluate(`document.querySelector('[data-crew-rail=first-mate]').click()`)
-  await me.evaluate(`document.querySelector('header [data-note-replies]').hidden = true`)
-
-  // A narrow window.
-  await me.run('size', [700, 800]); await me.keys(); await wait(200); await me.shot('7-narrow'); await me.keys(); await me.run('size', [1440, 900])
+  await narrow(me, panel)
 
   // Quitting names who is waiting.
   await me.run('front', true)
