@@ -1527,7 +1527,7 @@ test('what is too deep to read is refused with an answer', { timeout: 60_000 }, 
 test('closing finishes a change already begun, and what became of it is told', { timeout: 60_000, skip: real && 'needs a call the stand-in makes' }, async () => {
   // `whole` is closed while its first change is being written, and may finish. `half` has written one and is cut short
   // in the second. The Engine is held at that point, so nothing here depends on how fast this Mac is.
-  for (const [name, limit, at, kept, said, events] of [['whole', undefined, 1, ['voyage', 'plan', 'decision'], /It was finished/, []], ['half', 200, 2, ['voyage'], /only partly done/, []]]) {
+  for (const [name, limit, at, kept, said, events] of [['whole', undefined, 1, ['voyage', 'plan', 'decision'], /It was finished/, []], ['half', 200, 2, ['voyage'], /only partly done/, []], ['waits', 200, 2, ['voyage'], undefined, []]]) {
     const e = slowEngine('engine-' + name, 0)
     let told
     const ending = new Promise(go => { told = go }), tools = () => { const t = require('../tools-main.cjs').session({ cli: e.cli, home: base }, path.join(base, 'b'), { limit }); return { ...t, close: () => { const out = t.close(); told(); return out } } }
@@ -1537,6 +1537,8 @@ test('closing finishes a change already begun, and what became of it is told', {
     await me.say('use voyage_create ' + JSON.stringify(CREATE))
     await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
     await me.until('the change to begin', () => e.begun() === at)
+    // One he sent meanwhile stands below it, and the change was none of its doing.
+    if (name === 'waits') { await me.act('send', { text: 'And then?' }); await me.until('it to wait', p => p.items.some(i => i.queued)) }
     const closing = me.s.close().then(() => e.kept())
     if (name === 'whole') {
       // It is told to end, and waits for the change.
@@ -1546,12 +1548,13 @@ test('closing finishes a change already begun, and what became of it is told', {
     }
     // What was kept by the time it had closed.
     assert.deepEqual(await closing, kept)
-    if (name === 'half') e.lose()
+    if (name !== 'whole') e.lose()
     const back = await session('closing-' + name, project, tools)
     await back.act('open'); await back.read()
     const shown = () => back.order().filter(i => i.event).map(i => [i.event, i.text])
     assert.deepEqual(shown(), events)
-    assert.deepEqual(back.order().filter(i => i.kind === 'you').map(i => [i.unanswered, i.half]), [['no', name === 'half' ? ['Reminders'] : undefined]])
+    assert.deepEqual(back.order().filter(i => i.kind === 'you').map(i => [i.unanswered, i.half]), [['no', name === 'whole' ? undefined : ['Reminders']], ...(name === 'waits' ? [[undefined, undefined]] : [])])
+    if (name === 'waits') { await back.s.close(); continue }
     // It was finished or it was cut off, and it still is once First mate has been told and Marlotte opens again.
     const line = me => me.order().filter(i => i.kind === 'tool').map(i => [i.name, i.output, !!i.finished]), want = [['mcp__marlotte__voyage_create', undefined, name === 'whole']]
     assert.deepEqual(line(back), want)
@@ -1940,6 +1943,67 @@ function exact(me, say = () => '') {
     assert.deepEqual(inside(text).toSorted(), named.toSorted(), `what was given isn’t what was recorded: ${text}\n${say()}`)
   }
 }
+const plain = html => html.replace(/<[^>]+>/g, '')
+test('one the sign-in failed for is there to send again, wherever it stands among the others', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out'), act = (me, action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
+  try {
+    let me = await session('middle')
+    await me.act('project')
+    for (const text of ['One', 'Two', 'Three']) { await me.say(text); await me.idle() }
+    // Nobody can tell of the first, though two were answered since.
+    const id = one(me, 'One')
+    await me.s.close()
+    const book = saved(bookOf(me)); book.messages[id].ids = { [id]: 'unsure' }; fs.writeFileSync(bookOf(me), JSON.stringify(book))
+    me = await session('middle'); await me.read()
+    assert.deepEqual(waits(me), ['One unsure', 'Two read', 'Three read'])
+    fs.writeFileSync(out, '')
+    // Pressed as soon as the new one is on its way to Claude Code, before that has begun on it.
+    const { tell } = me.crew.engine
+    me.crew.engine.tell = async (...x) => { const told = await tell(...x); setImmediate(() => void act(me, 'again', { id })); return told }
+    await act(me, 'send', { text: 'Four' })
+    await me.until('it to try', p => p.items.some(i => i.event === 'signed-out')); await me.idle()
+    assert.deepEqual(waits(me).toSorted(), ['Four waits', 'One waits', 'Three read', 'Two read'])
+    // What was new came after all that was there, and the page says what to do about the sign-in.
+    const all = me.order(), at = text => all.findIndex(i => i.text === text), signedOut = all.findLastIndex(i => i.event === 'signed-out')
+    assert.ok(at('Four') > all.findLastIndex(i => i.kind === 'role') && signedOut > at('Four'), JSON.stringify(all.map(i => i.event ?? i.text)))
+    assert.match(plain(shown().ownItemHTML(all[signedOut], me.page(), false, [], () => false, all)), /couldn’t sign in.*then send these again\.$/)
+    // He signs in and sends another. Until that has gone the list of crew still says it. Each then stands where First mate
+    // read it, with what was said after it, and does so when opened again.
+    fs.rmSync(out)
+    await act(me, 'send', { text: 'Five' })
+    assert.equal(me.order().at(-1).text, 'Five')
+    assert.equal(me.s.seat('first-mate').thread.at(-1).text, 'Claude Code couldn’t sign in')
+    await me.until('its answer', p => p.items.some(i => i.kind === 'role' && i.text.includes('Five'))); await me.idle()
+    assert.deepEqual(waits(me).toSorted(), ['Five read', 'Four read', 'One read', 'Three read', 'Two read'])
+    assert.notEqual(me.s.seat('first-mate').thread.at(-1).kind, 'event')
+    const order = me => me.order().filter(i => ['you', 'role'].includes(i.kind)).map(i => i.text), stood = order(me)
+    await me.close(); me = await session('middle'); await me.read()
+    assert.deepEqual(order(me), stood)
+    await me.close()
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
+test('one counts as ended only when Claude Code was seen to act on it', () => {
+  const { open, uuidOf } = require('../own-messages.cjs')
+  const at = '2026-12-01T10:00:00.000Z', you = (uuid, text) => ({ type: 'user', uuid, timestamp: at, message: { content: text } })
+  const does = { type: 'assistant', message: { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't', name: 'Read', input: {} }] } }
+  const refused = { type: 'assistant', isApiErrorMessage: true, error: 'authentication_failed', message: { content: [{ type: 'text', text: 'Please run /login' }] } }
+  const became = (rows, { wrote, open: under = [] } = {}) => {
+    const file = path.join(fs.mkdtempSync(path.join(base, 'fate-')), 'first-mate-messages.own.json'), [a, b] = ['a', 'b'].map(uuidOf)
+    if (wrote) fs.writeFileSync(file, JSON.stringify({ version: 1, count: 1, messages: { [a]: { ids: { [a]: 'taken' } }, [b]: { ids: { [b]: 'taken' } } } }))
+    const book = open(file)
+    book.place([a, b].map((id, seq) => ({ id, seq, at, read: true, text: 'M' + seq })), rows.map(r => typeof r === 'string' ? you(uuidOf(r), 'M' + 'ab'.indexOf(r)) : r), { counted: wrote ? 1 : undefined, conversation: true, old: { open: under.map(uuidOf), unanswered: {}, began: [] } })
+    return [a, b].map(id => book.where(id))
+  }
+  // The sign-in failed with both read and neither begun on, so both are sent again.
+  assert.deepEqual(became(['a', 'b', refused], { wrote: true }), ['waits', 'waits'])
+  // It had begun on the first, so only that one was read.
+  assert.deepEqual(became(['a', does, 'b', refused], { wrote: true }), ['unanswered', 'waits'])
+  // From a build without this record: acted on it is ended, and only read nobody can tell.
+  assert.deepEqual(became(['a', does, 'b']), ['ended', 'unsure'])
+  assert.deepEqual(became(['a', does, 'b'], { open: ['a', 'b'] }), ['unanswered', 'unanswered'])
+})
+
 // Random orders of what the owner does and what goes wrong. MESSAGES_SEEDS=200 looks further.
 test('whatever the order, no message is lost and none is given twice', { timeout: 900_000, skip: real && 'counts the stand-in’s work' }, async t => {
   const out = path.join(home, 'signed-out'), log = path.join(home, 'acted'), from = Number(process.env.MESSAGES_FROM ?? 1), seeds = Number(process.env.MESSAGES_SEEDS ?? 10)
@@ -1950,7 +2014,7 @@ test('whatever the order, no message is lost and none is given twice', { timeout
   for (let seed = from; seed < from + seeds; seed++) {
     let x = seed * 2654435761 % 2 ** 32
     const rnd = n => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n }, any = list => list[rnd(list.length)]
-    const name = 'random-' + seed, moves = [], said = [], left = new Map(), spare = new Map(), dropped = []
+    const name = 'random-' + seed, moves = [], said = [], left = new Map(), spare = new Map(), before = new Map(), dropped = []
     fs.writeFileSync(log, ''); fs.writeFileSync(path.join(home, 'handed'), ''); fs.rmSync(out, { force: true })
     let me = await session(name), crashed = false, turned
     await me.act('project')
@@ -1968,21 +2032,24 @@ test('whatever the order, no message is lost and none is given twice', { timeout
         if (i.later) { assert.equal(n, 0, `${w} still waits its turn, ${say()}`); held++; continue }
         assert.ok(n <= 1 + (spare.get(w) ?? 0), `${w} was given twice, ${say()}`)
         if (left.has(w)) assert.equal(n, left.get(w), `${w} was removed, ${say()}`)
-        else if (i.unsent) assert.equal(n, 0, `${w} would go again, ${say()}`)
-        // Begun on and killed before it did anything, it says so and can be asked again, or went along with one that does.
-        else if (!n && !['unsure', 'not-sent'].includes(i.stuck) && !i.unsure && !i.queued && !i.sending && i.unanswered !== 'no' && Object.values(saved(bookOf(me)).messages[i.id]?.ids ?? {}).at(-1) !== 'unanswered') assert.fail(`${w} was lost, ${say()}`)
+        else if (i.unsent) assert.equal(n, before.get(w) ?? 0, `${w} would go again, ${say()}`)
+        // It ends as waiting, not sent, can't tell, removed or with no answer, and says which. Otherwise it was read, so
+        // Claude Code did something about it, or it went along with one that says it had no answer.
+        else if (!n && !i.stuck && !i.unsure && !i.queued && !i.sending && i.unanswered !== 'no') { const { ids } = saved(bookOf(me)).messages[i.id] ?? { ids: {} }, [at, how] = Object.entries(ids).at(-1) ?? []; assert.ok(how === 'unanswered' && now.some(x => x !== i && x.unanswered === 'no' && saved(bookOf(me)).messages[x.id].ids[at]), `${w} was lost, ${say()}\n${JSON.stringify(ids)}`) }
         assert.ok(crashed || !i.unsure, `${w} is known, ${say()}`)
       }
     }
     for (let n = 0; n < 14; n++) {
       // What is held is mostly gone by the next move, so one that does something about it often comes right after.
-      const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold'])
+      const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'middle', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold'])
       moves.push(move)
       const act = (action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
       // Killed in the press itself, it is kept if it was written down.
       const wrote = text => me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)
       if (move === 'crash') { me.dies(1 + rnd(9)); crashed = true }
-      if (['send', 'busy', 'crash'].includes(move)) { const text = `M${said.length + dropped.length + 1}x${move === 'busy' ? ' stay busy' : ''}`; if ((await act('send', { text })).ok || me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)) said.push(text.split(' ')[0]) }
+      // Killed in that very press, it was sent if the box's record has it.
+      const tell = async more => { const text = `M${said.length + dropped.length + 1}x${more}`; if ((await act('send', { text })).ok || wrote(text)) said.push(text.split(' ')[0]) }
+      if (['send', 'busy', 'crash'].includes(move)) await tell(move === 'busy' ? ' stay busy' : '')
       // Held until the turn is done: one or two, in a turn that goes on.
       if (move === 'hold') {
         if (me.page().state !== 'working') { const text = `M${said.length + dropped.length + 1}x stay busy`; if ((await act('send', { text })).ok || wrote(text)) { said.push(text.split(' ')[0]); await me.until('it to begin', p => me.died || p.state === 'working' || p.items.some(i => i.stuck || i.unsent)).catch(() => {}) } }
@@ -2000,11 +2067,23 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       // One taken back is put back while another goes.
       if (move === 'swap') { const [i, other] = mine().filter(i => i.unsent); if (other && (await act('drop', { id: i.id })).ok) { await act('again', { id: other.id }); await act('undo', { id: i.id }) } }
       // Both were on their way when the app was killed, and he sends one of them again.
-      if (move === 'both') { fs.writeFileSync(out, ''); await act('send', { text: `M${said.push(`M${said.length + dropped.length + 1}x`) + dropped.length}x` }); await settle(); fs.rmSync(out)
-        const text = `M${said.length + dropped.length + 1}x`; me.dies(1 + rnd(9)); crashed = true
-        if ((await act('send', { text })).ok || JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)) said.push(text)
+      if (move === 'both') { fs.writeFileSync(out, ''); await tell(''); await settle(); fs.rmSync(out)
+        me.dies(1 + rnd(9)); crashed = true
+        await tell('')
         await settle(); moves.push('opened after ' + me.died); await reopen(); check()
         const i = any(mine().filter(i => i.unsure)); if (i && (await act('again', { id: i.id })).ok) spare.set(word(i), (spare.get(word(i)) ?? 0) + 1) }
+      // Nobody can tell of one that was answered after. The sign-in has expired, and he sends another and that one again at once.
+      if (move === 'middle') {
+        fs.rmSync(out, { force: true }); await settle(); await tell(''); await settle(); await me.close()
+        const book = fs.existsSync(bookOf(me)) ? saved(bookOf(me)) : { messages: {} }, id = Object.keys(book.messages).find(id => Object.values(book.messages[id].ids).join() === 'answered')
+        if (id) { book.messages[id].ids[id] = 'unsure'; fs.writeFileSync(bookOf(me), JSON.stringify(book)); crashed = true }
+        me = await session(name); await me.read()
+        const i = mine().find(i => i.id === id && i.unsure), { tell: keep } = me.crew.engine
+        fs.writeFileSync(out, '')
+        if (i) me.crew.engine.tell = async (...x) => { me.crew.engine.tell = keep; const told = await keep(...x); setImmediate(() => void act('again', { id })); return told }
+        if (i) { spare.set(word(i), (spare.get(word(i)) ?? 0) + 1); before.set(word(i), times(acted(), word(i))) }
+        await tell(''); await settle(); me.crew.engine.tell = keep; if (!me.died) check()
+      }
       if (move === 'settle' || rnd(3) === 0) await settle()
       if (move === 'kill' && ['idle', 'working'].includes(me.page().state)) await killed(me).catch(() => {})
       if (move === 'reopen' || me.died) { moves.push('opened' + (me.died ? ' after ' + me.died : '')); await reopen()
@@ -2180,7 +2259,6 @@ test('what a sign-in failed with is not shown when it is only a code', { timeout
 
 test('the page says only what will help with a sign-in, a subscription or a change left half made', () => {
   const c = shown()
-  const plain = html => html.replace(/<[^>]+>/g, '')
   const page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
   const line = (all, n) => plain(c.ownItemHTML(all[n], page, false, [], () => false, all))
   const you = more => ({ id: 'y', kind: 'you', text: 'Hello', ...more }), out1 = more => ({ id: 'e', kind: 'event', event: 'signed-out', text: 'your login expired', ...more })
