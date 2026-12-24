@@ -548,4 +548,12 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - Read in Classic's source: for each team asked to review, it reads that team's member list with the GitHub sign-in on the machine, and puts each person under the first asked team that lists them. Marlotte does the same, read only.
 - First mate's reading: "probably" goes. Someone in two asked teams is shown on both until their review says which. Where the sign-in may not read teams, the teams and the people stand unmatched and Marlotte says what is missing.
 
+**The crew hears about its own pull requests.** 24 December, on the new team table: "Team table looks better." Then: "Also when a PR in a voyage gets comments or fails CI does Marlotte automatically let the crew member that opened it know or fallback to first mate?"
+
+- State that day, read in the source: no. The code that reads pull requests, checks and discussion exists (`crates/marlotte-github`), but nothing in the app or the Engine uses it, and no design covered telling the crew.
+- Armada Classic does it, read in its source and its docs: a failed check, a conflict, a merge and a reviewer's comment are each told once to the one Job that holds the pull request.
+- First mate's reading: Marlotte does the same. The crew member whose step the pull request belongs to is told, on any agent. If they can't take it, First mate is, and says who has it now. The Voyage shows what came in and who is on it.
+- First mate's reading: a comment is what somebody said, passed on as a quote, and never an instruction to the crew. A question about what the owner wants goes through First mate to the owner. Nobody answers on GitHub in the owner's name.
+- Not settled: pushing a fix to GitHub by itself. The approval above covers reading only, so it needs its own yes.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
