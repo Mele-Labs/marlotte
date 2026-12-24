@@ -3788,9 +3788,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-approve-form] textarea { width: 100%; }
 .development [data-approve-said]:empty { display: none; }
 .development [data-approve-foot] { display: flex; gap: var(--talk-space-8); }
-.development [data-approve] button:not(.primary) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
-.development [data-approve] button:not(.primary):hover { background: var(--selection); }
-@media (max-width: 47.99em) { .development [data-approve] button:not(.primary) { min-height: var(--desk-target); } }
+:is(.development [data-approve] button:not(.primary), .development [data-journal] article[data-step] button[data-quiz-press=start]) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
+:is(.development [data-approve] button:not(.primary), .development [data-journal] article[data-step] button[data-quiz-press=start]):hover { text-decoration: none; background: var(--selection); }
+@media (max-width: 47.99em) { :is(.development [data-approve] button:not(.primary), .development [data-journal] article[data-step] button[data-quiz-press=start]) { min-height: var(--desk-target); } }
 @media (max-width: 47.99em) {
   .development :is([data-quiz-line], [data-both], [data-ruling]) button:not(.primary) { min-height: var(--desk-target); }
   .development main:has(> .journey:not([hidden]) > [data-quiz]) { --voyage-art: 9em; }
@@ -4240,6 +4240,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-item=you] > [data-own-stuck] { display: flex; gap: var(--talk-space-8); padding: 0; background: none; }
 .development [data-own-stuck] button:is([data-own-act=drop], [data-own-act=undo]) { border-color: transparent; color: var(--ink-2); }
 .development [data-own-item=you] img { display: block; max-width: 100%; max-height: 16em; border-radius: var(--r-sm); margin-bottom: var(--talk-space-6); }
+.development [data-own-item=from] { display: flex; flex-direction: column; gap: var(--talk-space-4); }
+.development [data-own-item=from] > [data-own-stuck] { display: flex; gap: var(--talk-space-8); }
 .development [data-own] .rich-body > * { margin: 0; }
 .development [data-own] .rich-body > * + * { margin-top: var(--talk-space-12); }
 .development [data-own] .rich-body > :is(h2,h3,h4,h5,h6) { margin-top: var(--talk-space-16); }

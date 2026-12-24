@@ -271,8 +271,10 @@ function open({ sitting, now, voyages, changed: tell }) {
         // A step that only moved on since makes it no other plan.
         need(p && seen && same(all, seen, a.current) && (p.open || (r.action === 'approve' && p.anyway)) && (r.action === 'approve' || (said && said.isWellFormed())))
         if (Buffer.byteLength(said) > WORDS) throw new TooLong()
-        sitting.act({ action: 'answer', target: a.now.id, plan: seen.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
+        const key = sitting.act({ action: 'answer', target: a.now.id, plan: seen.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
           { entry: a.now.id, question: QUESTION.question, options: a.options, waiting: 'owner' }] })
+        // Pressed here, it is the go-ahead for whoever the plan names. If the app stops before this, the step waits for Start.
+        if (r.action === 'approve') sitting.go(key)
         return void changed()
       }
       const z = current(voyage), row = z?.rows.find(x => x.now.id === r.question)
@@ -302,7 +304,8 @@ function open({ sitting, now, voyages, changed: tell }) {
       let sent = false
       const { view } = now(voyage) ?? {}
       for (const [x, said, a] of unrecorded(voyage)) {
-        sitting.act({ action: 'answer', target: x.id, answer: said, ...(a ? { plan: a.current.id } : {}) }, { ...view, decisions: [{ entry: x.id, question: x.body.question, options: x.body.options ?? [], waiting: 'owner' }] })
+        const key = sitting.act({ action: 'answer', target: x.id, answer: said, ...(a ? { plan: a.current.id } : {}) }, { ...view, decisions: [{ entry: x.id, question: x.body.question, options: x.body.options ?? [], waiting: 'owner' }] })
+        if (a && said === APPROVE) sitting.go(key)
         sent = true
       }
       for (const z of owed(voyage)) if (await send(z, sender)) sent = true

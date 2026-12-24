@@ -30,6 +30,8 @@ module.exports = function crew() {
     // `deaf`: kept, and the answer never came.
     tell: async (role, id, text) => { const out = down() ?? post('owner', text, id, threadOf(role)); return me.deaf ? { state: 'unknown' } : out },
     answer: async (claim, thread, id, text) => down() ?? (me.mute ? { state: 'unknown' } : me.lost ? { state: 'ended' } : me.refuses ? { state: 'refused', code: 'refused' } : post('role', text, id, thread)),
+    // A step given to someone, under First mate's own claim. The journal it goes in is the test's.
+    assign: async (claim, step) => { const no = down(); if (no) return no.state; (me.assigned ??= []).push([claim, step.voyage, step.step, step.role]); me.onAssign?.(step); return 'ok' },
     seen: async (claim, _, through) => { if (me.unseen) return { state: 'unknown' }; const m = messages.find(m => m.message === through); for (const x of messages) if (x.from === 'owner' && x.seq <= m.seq && where(x) === where(m)) x.states[0].read_at = 'now'; return { state: 'ok' } },
   }
   me.roles = {

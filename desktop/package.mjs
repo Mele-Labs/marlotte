@@ -227,6 +227,7 @@ if (journaling) {
   emit('acceptance.cjs', read(desktop + '/acceptance.cjs'))
   emit('quiz.cjs', read(desktop + '/quiz.cjs'))
   emit('rulings.cjs', read(desktop + '/rulings.cjs'))
+  emit('handover.cjs', read(desktop + '/handover.cjs'))
   emit('voyage-drafts.cjs', read(desktop + '/voyage-drafts.cjs'))
   emit('result-media.cjs', read(desktop + '/result-media.cjs'))
   emit('evidence-files.cjs', read(desktop + '/evidence-files.cjs'))

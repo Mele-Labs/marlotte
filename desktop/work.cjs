@@ -98,4 +98,4 @@ function reader(projects) {
   }
 }
 
-module.exports = { keep, reader, refTo, workOf }
+module.exports = { git, keep, reader, refTo, workOf }

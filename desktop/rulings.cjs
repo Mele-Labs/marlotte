@@ -193,6 +193,9 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     view(v).filter(t => STUCK.includes(t.how)).map(({ kind, name, how, outside }) => ({ voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
   return {
     follow,
+    every,
+    // Whether the last poll found it listed and no longer open.
+    closed: slug => latest.has(slug) && latest.get(slug).status !== 'open',
     // The Sitting's own view, with where each recorded press stands beside it. A press's card is only ever its own:
     // the same thing recorded elsewhere stands apart, with its words.
     beside(sitting) {

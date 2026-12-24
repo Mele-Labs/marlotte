@@ -474,6 +474,9 @@ function open(binding, { read, changed }) {
     // Mac can record as the owner.
     pressed: book.pressed,
     saw: book.saw,
+    // Which steps of an approved plan the crew may start on, and that they may: from the step pressed on, or all of them.
+    goes: book.goes,
+    go(key, step = null) { if (!book.goes({ key }).includes(step)) keep(['go', key, step]) },
     blank,
     // Whether it was made in a build that would have told First mate.
     told: book.told,

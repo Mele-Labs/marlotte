@@ -11,7 +11,8 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
+  // `from` is who wrote it, when that is Marlotte and not the owner.
+  | { kind: 'you'; text: string; from?: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
@@ -72,6 +73,7 @@ const ours: Record<string, [Icon, doing: string, did: string, to?: (x: Input) =>
   voyage_plan: ['overview', 'Writing the plan', 'Wrote the plan'],
   voyage_step: ['overview', 'Updating a step', 'Updated a step'],
   voyage_report: ['done', 'Reporting a result', 'Reported a result'],
+  work_ready: ['overview', 'Checking accepted work', 'Checked accepted work'],
   voyage_handoff: ['overview', 'Writing what comes next', 'Wrote what comes next'],
   quiz_ask: ['sitting', 'Asking you a quiz', 'Asked you a quiz'],
   quiz_answers: ['sitting', 'Reading your answers', 'Read your answers'],
@@ -205,7 +207,8 @@ const taken = (i: OwnItem & { kind: 'you' }, title: string) => i.undo ? `<small>
 export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = []): string {
   const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
   switch (i.kind) {
-    case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
+    case 'you': return li(i.from ? 'from' : 'you', (i.from ? `<details${opened ? ' open' : ''}><summary>${icon('voyage')}<span>${e(i.text.split('\n', 1)[0])}</span>${icon('chev')}</summary><div>${opened ? `<pre tabindex="0">${e(i.text)}</pre>` : ''}</div></details>`
+      : `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`)
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? '<small>Sending</small>' : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')

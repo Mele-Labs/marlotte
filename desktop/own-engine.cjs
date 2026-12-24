@@ -29,26 +29,27 @@ function parts(text) {
 }
 
 // What the owner attached or had open is part of what they said, so it is written under the words. So are the
-// `keys` of what the message carries (own-session.cjs), which leaves the Engine's own record of what reached them.
+// name of who wrote it when that is the app and not the owner, and the `keys` of what the message carries (own-session.cjs), which leaves the Engine's own record of what reached them.
 const line = (word, value) => `[${word}: ${JSON.stringify(value)}]`
-const UNDER = /^([\s\S]*?)(?:^|\n\n)((?:\[(?:Attached|Open|Carries|Typed): \[.*\]\]\n?)+)$/
+const UNDER = /^([\s\S]*?)(?:^|\n\n)((?:\[(?:From|Attached|Open|Carries|Typed): \[.*\]\]\n?)+)$/
 // Words that end in such a line themselves are the owner's, so the last line says where theirs end: `Typed`, their
 // length. It is the last one written, so nothing they type can stand in for it.
-function said(text, { pictures, about, keys }) {
+function said(text, { pictures, about, keys, from }) {
   const words = text.trim()
-  const under = [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : []), ...(keys?.length ? [line('Carries', keys)] : []),
+  const under = [...(from ? [line('From', [from])] : []), ...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : []), ...(keys?.length ? [line('Carries', keys)] : []),
     ...(UNDER.test(words) ? [line('Typed', [words.length])] : [])]
   return [words, under.join('\n')].filter(Boolean).join('\n\n')
 }
 function heard(body) {
-  const typed = /\n\n((?:\[(?:Attached|Open|Carries): \[.*\]\]\n)*)\[Typed: \[(\d+)\]\]$/.exec(body), [, words = '', under] = typed && typed.index === +typed[2] ? [, body.slice(0, typed.index), typed[1]] : UNDER.exec(body) ?? []
+  const typed = /\n\n((?:\[(?:From|Attached|Open|Carries): \[.*\]\]\n)*)\[Typed: \[(\d+)\]\]$/.exec(body), [, words = '', under] = typed && typed.index === +typed[2] ? [, body.slice(0, typed.index), typed[1]] : UNDER.exec(body) ?? []
   if (under === undefined) return { text: body }
   const out = { text: words }
   try {
     for (const l of under.split('\n').filter(Boolean)) {
       if (l.startsWith('[Typed')) return { text: body }
       const value = JSON.parse(l.slice(l.indexOf(' ') + 1, -1))
-      if (l.startsWith('[Attached')) out.pictures = value.map(String)
+      if (l.startsWith('[From')) out.from = String(value[0])
+      else if (l.startsWith('[Attached')) out.pictures = value.map(String)
       else if (l.startsWith('[Carries')) out.keys = value.map(String)
       else out.about = { kind: String(value[0]), name: String(value[1]), id: String(value[2]) }
     }
@@ -60,8 +61,8 @@ function heard(body) {
 // ended kept nothing; unknown may have been kept, and only the same words under the same key may follow.
 function engine({ cli, home, native, submit }) {
   const token = claim => join(home, 'bindings', claim + '.token')
-  const run = (claim, op, input, key) => new Promise(resolve => {
-    const child = execFile(cli, ['--json', 'call', op, '--op-version', '1', '--binding', token(claim), ...(key ? ['--idempotency-key', key] : []), '--input', '-'],
+  const run = (claim, op, input, key, v = 1) => new Promise(resolve => {
+    const child = execFile(cli, ['--json', 'call', op, '--op-version', String(v), '--binding', token(claim), ...(key ? ['--idempotency-key', key] : []), '--input', '-'],
       { env: { MARLOTTE_FLEET_HOME: home, PATH: '/usr/bin:/bin' }, timeout: 10_000, maxBuffer: 8 * 1024 * 1024 }, (error, out) => {
         if (error?.code === 2) return resolve({ state: 'offline' })
         let reply
@@ -121,6 +122,11 @@ function engine({ cli, home, native, submit }) {
       const out = await run(claim, 'threads.post', { thread, kind: 'message', body, ...(first ? { reply_to: first } : {}) }, key)
       return out.state === 'ok' ? { state: 'posted', thread, message: out.result.message, seq: out.result.seq } : out
     }),
+    // Records that a step is a crew member's to do, under this claim's role. The same key records it once.
+    assign: async (claim, { voyage, step, role, key }) => {
+      const once = () => run(claim, 'voyage.record', { voyage, kind: 'assignment', level: 'recorded', body: { step, holder: { role } } }, key, 2), out = await once()
+      return (out.state === 'unknown' ? await once() : out).state
+    },
     // The session has been given everything up to this message.
     seen: (claim, thread, through) => run(claim, 'threads.mark_read', { thread, through }, 'seen-' + through),
   }

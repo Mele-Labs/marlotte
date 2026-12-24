@@ -15,3 +15,12 @@ test('First mate asks a quiz with its tool, never in a reply', () => {
   assert.match(require('node:fs').readFileSync(require.resolve('../tools-server.cjs'), 'utf8'), /name: 'quiz_ask'/)
   assert.deepEqual(Object.keys(require('../tools-main.cjs').session({ cli: '/c', home: '/h' }, '/b').mcpServers), ['marlotte'])
 })
+
+test('the rest of the crew do only what they are given, and ask First mate', () => {
+  const told = instructions('engineer', 'Engineer'), server = require('node:fs').readFileSync(require.resolve('../tools-server.cjs'), 'utf8')
+  for (const name of ['voyage_read', 'voyage_step', 'voyage_report']) assert.match(told, new RegExp('mcp__marlotte__' + name))
+  for (const [, name] of told.matchAll(/mcp__marlotte__(\w+)/g)) assert.match(server, new RegExp(`name: '${name}'`))
+  assert.match(told, /First mate/)
+  assert.doesNotMatch(told, /work_ready/)
+  assert.match(instructions('first-mate', 'First mate'), /work_ready/)
+})

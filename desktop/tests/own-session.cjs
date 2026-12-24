@@ -51,7 +51,7 @@ async function session(name, picks = project, tools) {
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()
   crews.set(name, crew)
-  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() {}, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args)])), roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
+  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { window: () => crew.window, changed() {}, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args)])), roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
     s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
@@ -2209,4 +2209,47 @@ test('a page can’t say which answers its message carries', { timeout: 60_000 }
   const w = await quizzed('quiz-page')
   await w.me.say('Hello', { keys: ['ve_1:ve_4'] })
   assert.equal(w.key(), undefined)
+})
+test('a step Marlotte hands over is no message of the owner’s, starts its crew member once, and both sides know it after a restart', { timeout: 60_000 }, async () => {
+  const { QUESTION } = require('../plan-approval.cjs'), row = (seq, kind, caller, body, more) => ({ id: 've_' + seq, seq, voyage: 'tides', kind, caller, body, ...more })
+  const step = { id: 's1', title: 'Say hello', outcome: 'It is said.', role: 'engineer', status: 'waiting' }
+  let journal = [row(1, 'plan', 'agent:first-mate@marlotte', { revision: 1, steps: [step] })]
+  const approve = () => { journal = [...journal, row(2, 'decision', 'agent:first-mate@marlotte', { question: QUESTION.question, options: QUESTION.choices.map(c => c.choice), status: 'requested' }, { refs: [{ kind: 'url', id: 've_1' }] }),
+    row(3, 'decision', 'person:owner', { question: QUESTION.question, status: 'resolved', resolution: 'Approve' }, { key: 'press', supersedes: 've_2', refs: [{ kind: 'url', id: 've_1' }] })] }
+  const connect = me => {
+    const h = require('../handover.cjs').open({ every: () => [{ slug: 'tides', title: 'Tides', all: journal }], closed: () => false, pressed: x => x.id === 've_3', saw: () => [], goes: x => x.key === 'press' ? [null] : [], go() {}, changed() {}, later: 0 })
+    me.crew.onAssign = ({ step, role }) => { journal = [...journal, row(journal.length + 1, 'assignment', 'agent:first-mate@marlotte', { step, holder: { role } })] }
+    me.s.join({ connect() {}, look() {}, follow() {}, card() {} }, undefined, h)
+    return h
+  }
+  let me = await session('handover')
+  let h = connect(me)
+  await me.act('project')
+  await me.say('Hello'); await me.idle()
+  h.look(); await wait(100)
+  assert.equal(me.crew.assigned, undefined)
+  approve(); h.look()
+  const given = () => me.s.page('engineer').items.filter(i => i.kind === 'you')
+  // No window it can be asked in, so it isn't started, and the step says so rather than Queued.
+  await me.until('the message', () => { h.look(); return given()[0]?.stuck === 'not-sent' })
+  assert.deepEqual([h.steps('tides', [{ ...step }])[0].hand.state, h.asking().map(a => a.kind)], ['not-sent', ['not-sent']])
+  // The app opened again has one, and the press on Approve is on record, so the same message goes and the role is given.
+  await me.s.close()
+  me.crew.window = {}
+  me = await session('handover'); h = connect(me)
+  await me.until('it to be tried', () => { h.look(); return me.s.page('engineer').state !== 'off' })
+  await me.until('its turn to end', () => { const p = me.s.page('engineer'); return p.state === 'idle' && p.items.some(i => i.kind === 'role') })
+  assert.deepEqual([given().length, given()[0].from, given()[0].text.split('\n')[0]], [1, 'Marlotte', 'To do: Say hello'])
+  assert.deepEqual(me.crew.assigned.map(a => a.slice(1)), [['tides', 's1', 'engineer']])
+  // What it was told, and what the Engine keeps, both say it isn't the owner's.
+  const kept = me.crew.messages.filter(m => m.body.includes('To do: Say hello') && m.from === 'owner')
+  assert.equal(kept.length, 1)
+  assert.match(kept[0].body, /\[From: \["Marlotte"\]\]/)
+  // The records gone, the Engine's message still says who had it and what it carried.
+  const before = given()[0].id
+  await me.s.close()
+  me = await session('handover'); h = connect(me)
+  await me.until('it to be read', () => given().length === 1 && h.steps('tides', [{ ...step }])[0].hand)
+  h.look(); await wait(300)
+  assert.deepEqual([given().length, given()[0].id === before || given()[0].from, me.crew.assigned.length], [1, true, 1])
 })

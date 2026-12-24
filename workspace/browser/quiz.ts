@@ -112,6 +112,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     }
     // On the Voyage's own line too.
     if (d.quizTell !== undefined) return void port.quiz?.({ action: 'tell', voyage: host.now()?.slug }).catch(() => false).then(() => host.read())
+    // On a step of the plan that was approved before the crew started by itself.
+    if (d.quizPress === 'start') { b.disabled = true; return void port.quiz?.({ action: 'start', voyage: host.now()?.slug, question: d.quizOn }).catch(() => false).then(() => host.read()).then(() => host.draw()) }
     if (d.quizTalk !== undefined) return host.converse()
     if (b.closest('[data-approve]')) {
       const at = planPlace()

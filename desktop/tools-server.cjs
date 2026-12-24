@@ -306,6 +306,9 @@ const tools = [
       const v = await read(voyage), steps = v.plan?.body.steps ?? []
       const now = steps.find(s => s.id === step)
       if (!now) throw new Said(`The plan has no step ${step}. Its steps: ${steps.map(s => s.id + ' ' + s.title).join('; ') || 'none'}.`)
+      // Marlotte gives each step to the crew member it names (handover.cjs), and they say how it goes.
+      if (v.me === 'first-mate' && ['queued', 'running'].includes(state) && now.role && slug(now.role, 64) !== v.me)
+        throw new Said(`Marlotte gives “${now.title}” to ${now.role} by itself, once the owner has approved it and what it needs is done. A plan they approved before Marlotte did that waits for them to press Start on the step. Don’t start it. Set it waiting if it’s on hold and can go on. Nothing was recorded.`)
       const held = state === 'held'
       if (held && !why?.trim()) throw new Said('Say why it is on hold. The owner reads it on the step. Nothing was recorded.')
       if (held && encodeURIComponent(why.trim()).length > 800) throw new Said('Say why in one short sentence. Nothing was recorded.')
@@ -323,12 +326,21 @@ const tools = [
       const judgments = acceptance.open(v.all)
       const last = judgments.deciding(step), open = last && !judgments.of(last.id) ? last : undefined
       if (open && open.body.holder.role !== v.me) throw new Said(`This step is with ${open.body.holder.role}, who reports it. Nothing was recorded.`)
-      const assignment = open?.id ?? await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
+      let assignment = open?.id
+      if (!assignment) try { assignment = await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } }) } catch (error) {
+        // Only First mate gives out work, so what anyone else did of their own accord is First mate's to take in.
+        if (error.reason !== 'prohibited') throw error
+        const { told } = await app({ op: 'untold', role: v.me, voyage, step, result }).catch(() => ({}))
+        throw new Said(`Nobody gave you “${now.title}”, so it can’t go on the Voyage as its result. ${told ? 'First mate has been told what you did, and decides whether it becomes part of the plan.' : 'First mate couldn’t be told.'} Tell the owner in your reply what you did and where it is${told ? '' : ', and that First mate doesn’t know yet'}.`)
+      }
       // Where the app can't keep the files, the result is recorded without them and its screen says so.
       const { work } = await app({ op: 'work', role: v.me }, 60_000).catch(() => ({}))
       await record({ voyage, kind: 'handback', ...(work ? { refs: [refTo(work)] } : {}), body: { assignment, outcome: result, ...(checked?.length ? { claims: checked } : {}), ...(commits?.length ? { commits } : {}) } })
       return { voyage, step, recorded: true, waiting_on: 'owner' }
     } },
+  { name: 'work_ready', reads: true, input: O({ voyage: VOYAGE, step: S('The step’s id.') }, ['voyage', 'step']),
+    description: 'Before you bring a crew member’s accepted result into the project: which commit holds exactly what the owner accepted, where the project is and which branch it is on, and whether anything stands in the way. Call it again afterwards to see that it’s in.',
+    async call({ voyage, step }) { return app({ op: 'bring', voyage, step }, 60_000) } },
   { name: 'voyage_handoff', input: O({ voyage: VOYAGE, next: S('What should happen next.'), underway: L(S('One thing.'), 'What is unfinished.'), questions: L(S('One question.'), 'What is still unanswered.') }, ['voyage', 'next']),
     description: 'Leave a short note on where a Voyage stands for whoever continues it, which may be you with no memory of this. Do it before you stop with work unfinished. 1 KB at most.',
     async call({ voyage, next, underway, questions }) {
@@ -515,7 +527,7 @@ async function answer(m) {
   try { return say({ result: await methods[m.method](m.params) }) } catch (error) { return say({ error: { code: error.rpc ?? -32603, message: error.message } }) }
 }
 parentPort?.on('message', async ({ n, message, said, close, ...more }) => {
-  if (said !== undefined) return answers.get(said)?.(more)
+  if (said !== undefined) return answers.get(said)?.({ message, ...more })
   // Each answer is given before the end, so what was done is known.
   if (close) { await Promise.all(giving); process.exit(0) }
   const one = answer(message).then(reply => { parentPort.postMessage({ n, reply }); giving.delete(one) })

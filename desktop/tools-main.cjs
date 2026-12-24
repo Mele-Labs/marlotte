@@ -26,6 +26,7 @@ function serve(journal, voyage, work) {
       return Object.fromEntries(entries.filter(voyage.sitting.pressed).map(x => [x.id, voyage.sitting.saw(x)]))
     },
     ...(work ? { work: ({ role }) => work(role) } : {}),
+    ...(voyage.handover ? { untold: voyage.handover.untold, bring: voyage.handover.bring } : {}),
   }
   return () => { if (ops === mine) ops = {} }
 }
