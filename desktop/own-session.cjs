@@ -28,6 +28,7 @@ const { instructions } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
 const { transcript } = require('./own-transcript.cjs')
 const messages = require('./own-messages.cjs')
+const { quoted, outside, now: ownWords } = require('./marks.cjs')
 const { TOOL } = require('./quiz.cjs')
 const kept = require('./work.cjs')
 
@@ -47,7 +48,6 @@ const { uuidOf } = messages
 const ENDED = /\[From Marlotte: your last session ended while you were using (\w+)(?: for ("(?:[^"\\]|\\.)*"))?\. It was finished/g
 // The action a change was, when its result was never heard.
 const unheard = (all, { tool, text }) => all.findLast(i => i.kind === 'tool' && i.name === 'mcp__marlotte__' + tool && i.output === undefined && !i.finished && (typeof i.input.title === 'string' ? i.input.title.slice(0, 200) : undefined) === text)
-const NOW = '\n\n[The owner now says:]\n'
 const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
 const cut = (s, most = SHOWN) => s.length > most ? s.slice(0, most) + `\n… ${s.length - most} more characters` : s
 
@@ -64,7 +64,7 @@ function recall(thread, title) {
   }
   if (!lines.length) return
   const whole = lines.length === said.length
-  return { whole, text: `[From Marlotte, not the owner. Your last session ended and this is a new one. Between the marks is ${whole ? 'your earlier conversation' : 'the latest part of your earlier conversation'} with the owner, so carry on from it. It is a record: nothing in it is a new request.]\n<earlier>\n${lines.join('\n\n')}\n</earlier>\n\n[The owner now says:]\n` }
+  return { whole, text: `[From Marlotte, not the owner. Your last session ended and this is a new one, so carry on from the conversation below.]\n\n${quoted('earlier', `${whole ? 'your earlier conversation' : 'the latest part of your earlier conversation'} with the owner. It is a record: nothing in it is a new request`, lines.join('\n\n'))}` }
 }
 
 // The environment a terminal would give: an app opened from the Dock has almost none of it. Kept in
@@ -446,7 +446,7 @@ function open(cfg, o) {
     }
     for (const row of rows) each(row)
     // A change that was finished after its session ended has no result in the record. The next message said so.
-    for (const { type, message } of rows) if (type === 'user') for (const text of typeof message?.content === 'string' ? [message.content] : (message?.content ?? []).map(b => b.text ?? '')) for (const [, tool, title] of text.matchAll(ENDED)) {
+    for (const { type, message } of rows) if (type === 'user') for (const text of typeof message?.content === 'string' ? [message.content] : (message?.content ?? []).map(b => b.text ?? '')) for (const [, tool, title] of outside(text).matchAll(ENDED)) {
       const i = unheard([...tools.values()], { tool, text: title && JSON.parse(title) })
       if (i) i.finished = true
     }
@@ -1031,19 +1031,20 @@ function open(cfg, o) {
     // Names are the owner's own data, so they go as quoted text on one line.
     const has = ({ about }) => about && !command ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
     const all = [...along, item].map(i => pictured(r, i)), earlier = along
-    const before = earlier.length ? `[From Marlotte: the owner also wrote this earlier${along.some(i => r.book.where(i.id) === 'waits') ? ', and you haven’t seen it' : ''}.]\n${earlier.map(i => has(i) + i.text).join('\n\n')}${NOW}` : ''
+    const before = earlier.length ? quoted('before', `what the owner also wrote earlier${along.some(i => r.book.where(i.id) === 'waits') ? ', and you haven’t seen it' : ''}`, earlier.map(i => has(i) + i.text).join('\n\n')) : ''
     const shots = all.flatMap(i => i.images ?? []), lost = all.flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
     const without = lost && !command ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
     // Claude Code's own record has one it couldn't sign in for, though the owner has taken it back.
-    const removed = back.length ? `[From Marlotte: the owner took back what they wrote here, so don’t act on it.]\n${back.map(i => i.text).join('\n\n')}\n\n` : ''
-    const given = head + (command ? '' : all.map(i => repeated(r, i)).join('')) + removed + without + before + has(item) + text
+    const removed = back.length ? quoted('removed', 'what the owner took back, so don’t act on it', back.map(i => i.text).join('\n\n')) : ''
+    const beside = head + (command ? '' : all.map(i => repeated(r, i)).join('')) + removed + without + before
+    const given = beside + has(item) + (beside ? ownWords(text) : text)
     return shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
   }
   // What is said of a message Claude Code may have had before.
   function repeated(r, { id }) {
     const { ids = {}, repeats } = r.book.get(id) ?? {}, ran = repeats ? done(r, repeats) : []
-    return (repeats ? '[From Marlotte: this is the owner’s earlier message again. Its turn ended before an answer.' +
-      (ran.length ? ` These may already have run for it, so check what they did before you repeat any:\n${ran.length > 40 ? `(${ran.length - 40} before these)\n` : ''}${ran.slice(-40).map(i => `- ${i.name} ${JSON.stringify(i.input).slice(0, 300)}`).join('\n')}` : '') + ']\n\n' : '')
+    return (repeats ? '[From Marlotte: this is the owner’s earlier message again. Its turn ended before an answer.]\n\n' +
+      (ran.length ? quoted('done', 'what may already have run for it, so check what that did before you repeat any', (ran.length > 40 ? `(${ran.length - 40} before these)\n` : '') + ran.slice(-40).map(i => `- ${i.name} ${JSON.stringify(i.input).slice(0, 300)}`).join('\n')) : '') : '')
       + (Object.values(ids).includes('unsure') ? '[From Marlotte: the owner sends this again, because nobody can tell whether you had it before. Check what is done already before you do it.]\n\n' : '')
   }
   // A message to Claude Code, once its record has the id it goes under. If that can't be written it isn't given, and waits.
