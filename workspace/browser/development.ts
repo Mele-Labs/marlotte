@@ -2245,8 +2245,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         : listed().some(v => v.slug === id) && (!entry || shownSlug() !== id || lastView?.state === 'ready' && (inQuiz(lastView, entry) || inPlan(lastView, entry) || lastView.decisions.some(d => d.entry === entry)))
       await observe()
       // It may be newer than the app's last look at the Engine.
-      if (!known() && await port.refresh?.().catch(() => false)) await observe()
-      if (lastView?.state === 'ready' && lastView.lost && !known()) return say('Couldn’t reach the Engine. Try again.', { failed: true })
+      const read = known() || !port.refresh || await port.refresh().catch(() => false)
+      if (read && !known()) await observe()
+      if (!known() && (!read || !(lastView?.state === 'empty' || (lastView?.state === 'ready' && !lastView.lost)))) return say('Couldn’t reach the Engine. Try again.', { failed: true })
       if (kind === 'mission' && grouped(listed()).missions.has(id)) return void go({ view: 'mission', mission: id })
       if ((kind === 'voyage' || kind === 'decision') && listed().some(v => v.slug === id)) {
         if (!entry || shownSlug() !== id) await openListed(id)

@@ -126,21 +126,30 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       await context.close()
     })
     // A link to what another program just recorded, with the Voyage changing again while the app looks.
-    await part('a link while the Voyage changes', async () => {
-      const { page, context } = await open(browser)
-      await page.evaluate(() => {
+    for (const [found, name] of [['there', 'opens it'], ['gone', 'says it isn’t there'], ['away', 'says the Engine is away'], ['unread', 'says so too when it could not look']]) await part('a link, ' + found, async () => {
+      const { page, context } = await open(browser), said = () => page.evaluate(() => document.body.innerText)
+      await page.evaluate(found => {
         const p = window.__press, port = window.offlineVoyage, wait = ms => new Promise(go => setTimeout(go, ms))
         let looks = -1
-        port.observe = async () => { const journal = p.journal, look = looks < 0 ? 0 : ++looks
-          if (look === 1) { setTimeout(p.fire, 20); await wait(60) } else if (look) await wait(300)
-          return { journal } }
-        port.refresh = async () => { p.journal = { ...p.journal, revision: 2, voyages: [...p.journal.voyages, { slug: 'posters', title: 'Print the posters', status: 'open', scope: 'mission:studio', recorded: p.journal.voyages[0].recorded }] }; looks = 0; return true }
+        port.observe = async () => { const look = looks < 0 ? 0 : ++looks
+          // The second look overtakes the first, and takes until it is let go.
+          if (look === 1) { setTimeout(p.fire, 20); await wait(60) } else if (look) await new Promise(go => { p.finish = go })
+          return { journal: p.journal } }
+        port.refresh = async () => { if (found === 'unread') return false; looks = 0; return true }
+        p.land = () => { p.journal = { ...p.journal, revision: 2, ...(found === 'away' ? { lost: 'unreachable' } : {}),
+          voyages: [...p.journal.voyages, ...(found === 'there' ? [{ slug: 'posters', title: 'Print the posters', status: 'open', scope: 'mission:studio', recorded: p.journal.voyages[0].recorded }] : [])] }; p.finish() }
         document.querySelector('.journey').insertAdjacentHTML('beforeend', '<button type="button" data-in-app="marlotte:mission/studio">Mission</button>')
-      })
+      }, found)
       await page.locator('[data-in-app]').click()
-      await page.waitForTimeout(700)
-      const said = await page.evaluate(() => document.body.innerText)
-      check('a link opens what was just recorded, though the Voyage changed while it looked', !said.includes('isn’t in Marlotte') && said.includes('Print the posters'), said.slice(-300))
+      await page.waitForTimeout(400)
+      const words = /isn’t in Marlotte|Couldn’t reach the Engine|Print the posters/g, before = (await said()).match(words)
+      if (found !== 'unread') {
+        check('a link waits for the newest look before it says or opens anything', !before, before)
+        await page.evaluate(() => window.__press.land())
+        await page.waitForTimeout(200)
+      }
+      const after = [...new Set((await said()).match(words))].join()
+      check('and then ' + name, after === { there: 'Print the posters', gone: 'isn’t in Marlotte' }[found] || (['away', 'unread'].includes(found) && after === 'Couldn’t reach the Engine'), after)
       await context.close()
     })
     // The calm line keeps its room beside a running step (v28).
