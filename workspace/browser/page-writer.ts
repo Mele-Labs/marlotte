@@ -1864,8 +1864,11 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
       const to = blocks[Math.max(0, Math.min(blocks.length - 1, e.shiftKey ? n : edge))].key
       pick(e.shiftKey ? picks!.from : to, to)
       free = false
-    } else if (e.key === 'Tab' && !e.shiftKey) bar.querySelector('button')!.focus({ preventScroll: true })
-    else if (e.key === 'Tab') return void (free = true)
+    } else if (e.key === 'Tab' && !e.shiftKey) {
+      // The press that took them may not have drawn it yet.
+      overWords()
+      bar.querySelector('button')!.focus({ preventScroll: true })
+    } else if (e.key === 'Tab') return void (free = true)
     else if (e.key === 'Enter' && !e.shiftKey) {
       const { to } = picks!
       unpick()
