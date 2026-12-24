@@ -152,6 +152,31 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       check('and then ' + name, after === { there: 'Print the posters', gone: 'isn’t in Marlotte' }[found] || (['away', 'unread'].includes(found) && after === 'Couldn’t reach the Engine'), after)
       await context.close()
     })
+    // A link or a row still opening, and the owner goes somewhere else before it has: they stay where they went.
+    for (const way of ['a link to the Voyage shown', 'a link to another Voyage', 'another Voyage’s row']) await part('overtaken, ' + way, async () => {
+      const { page, context } = await open(browser), other = way !== 'a link to the Voyage shown'
+      await page.evaluate(other => {
+        const p = window.__press, port = window.offlineVoyage, mine = p.journal.voyage
+        p.journal = { ...p.journal, voyages: [...p.journal.voyages, { slug: 'posters', title: 'Print the posters', status: 'open', recorded: p.journal.voyages[0].recorded }] }
+        port.choose = async slug => { p.journal = { ...p.journal, voyage: { ...mine, slug, title: 'Print the posters' } }; return true }
+        document.querySelector('.journey').insertAdjacentHTML('beforeend', `<button type="button" data-in-app="marlotte:voyage/${other ? 'posters' : mine.slug}">Voyage</button>`)
+        p.fire()
+      }, other)
+      const press = page.locator(way.endsWith('row') ? 'nav [role=treeitem][data-slug=posters]' : '[data-in-app]'), home = () => page.evaluate(() => document.querySelector('.journey').hidden)
+      await press.waitFor()
+      await page.evaluate(() => { const port = window.offlineVoyage, look = port.observe; port.observe = async () => { await new Promise(go => { (window.__held ??= []).push(go) }); return look() } })
+      const go = () => page.evaluate(async () => { for (let i = 0; i < 10; i++) { for (const f of (window.__held ?? []).splice(0)) f(); await new Promise(r => setTimeout(r, 20)) } })
+      await press.click()
+      await page.locator('nav [data-place=home]').click()
+      await page.waitForFunction(() => document.querySelector('.journey').hidden)
+      await go()
+      check(way + ' that is still opening leaves the owner where they went since', await home(), await page.evaluate(() => document.querySelector('header').innerText))
+      if (!way.endsWith('row')) return void await context.close()
+      await page.locator('nav [data-journey-row]').click()
+      await go()
+      check('and pressed with nothing after it, it opens', !await home() && (await page.evaluate(() => document.querySelector('header').innerText)).includes('posters'))
+      await context.close()
+    })
     // The calm line keeps its room beside a running step (v28).
     await part('calm while a step runs', async () => {
       const { page, context } = await open(browser, { journal: view({ handback: undefined }) })

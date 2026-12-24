@@ -2024,7 +2024,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     player?.close()
   }
   let forgetReading: (() => void) | undefined
+  // Counts each place gone to. What is still opening a place when the owner goes to another leaves them there.
+  let moves = 0
   function leave() {
+    moves++
     forgetReading?.()
     closePlayer()
     if (!pane.hidden) scroll = main.scrollTop
@@ -2252,6 +2255,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const openLinked = async (address: string, from?: string, here?: { slug: string; title: string }) => {
       const [, kind, id, entry] = /^marlotte:(\w+)\/([^/]+)(?:\/(.+))?$/.exec(address) ?? []
       if (kind === 'page' && pages) return void pages.openPage(id, from ? { label: 'Back to conversation', run: () => void crew?.start(from) } : here && { label: here.title, run: () => void toVoyage(here.slug) })
+      let at = moves
       const listed = () => lastView?.state === 'ready' ? lastView.voyages ?? [] : []
       const known = () => kind === 'mission' ? grouped(listed()).missions.has(id)
         : listed().some(v => v.slug === id) && (!entry || kind === 'result' || shownSlug() !== id || lastView?.state === 'ready' && (inQuiz(lastView, entry) || inPlan(lastView, entry) || lastView.decisions.some(d => d.entry === entry)))
@@ -2260,12 +2264,19 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const read = known() || !port.refresh || await port.refresh().catch(() => false)
       if (read && !known()) await observe()
       if (!known() && (!read || !(lastView?.state === 'empty' || (lastView?.state === 'ready' && !lastView.lost)))) return say('Couldn’t reach the Engine. Try again.', { failed: true })
+      if (known() && moves !== at) return
       if (kind === 'mission' && grouped(listed()).missions.has(id)) return void go({ view: 'mission', mission: id })
       if (['voyage', 'decision', 'result'].includes(kind) && listed().some(v => v.slug === id)) {
-        if (!entry || shownSlug() !== id) await openListed(id)
+        if (!entry || shownSlug() !== id) {
+          await openListed(id)
+          // Opening the Voyage is one move. Any other is the owner's.
+          if (moves !== at + 1) return
+          at = moves
+        }
         if (kind === 'result') {
           const has = () => shownSlug() === id && lastView?.state === 'ready' && lastView.steps.some(s => s.id === entry)
           if (!has() && await port.refresh?.().catch(() => false)) await observe()
+          if (moves !== at) return
           return void await go(has() ? { view: 'step', step: entry } : { view: 'overview' })
         }
         // A quiz holds its own questions. One already answered is with the Voyage's other decisions.
@@ -2350,11 +2361,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const rows = [home, pane].flatMap(el => [...el.querySelectorAll<HTMLButtonElement>('button[data-slug]')])
       for (const b of rows) b.disabled = true
       for (const r of railItems.values()) r.setAttribute('aria-disabled', 'true')
+      const at = moves
       const ok = await port.choose(slug).catch(() => false)
       await observe()
       // A list that didn't change keeps its rows, so they work again either way.
       for (const b of rows) b.disabled = false
       for (const r of railItems.values()) r.removeAttribute('aria-disabled')
+      if (moves !== at) return
       if (ok) {
         // A list count authorizes no answer. Recheck the destination's current
         // journal before opening the Sitting. It may have changed in transit.
@@ -2810,6 +2823,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         : from.view === 'step' && next.view === 'step' ? returning : undefined
       const field = kept ? editing() : undefined
       if (next.view !== place.view || next.step !== place.step || next.view === 'mission') scroll = 0
+      moves++
       place = next
       unfolded = false
       render(lastView)
