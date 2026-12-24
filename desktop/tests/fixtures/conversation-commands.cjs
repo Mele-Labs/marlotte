@@ -159,29 +159,29 @@ async function late({ me, page, at }) {
     await me.until(`document.querySelector('${at(n)} [data-own-out]').innerText.includes('got Sam')`, 'his answer')
   }
 }
-async function withdrawn({ me, say, idle, box, act }) {
-  // A request is withdrawn while he says why not. What he pastes or dictates next, with no key pressed, isn't a message.
+async function withdrawn({ me, say, idle, page, box, act }) {
+  // A request goes away while he says what to do instead. His words stay his, whole, in the message box, and are sent
+  // only when he sends them: not by the Return he was about to press.
+  const words = '[data-own-ask] [data-own-words]', sent = async () => (await page()).items.filter(i => i.kind === 'you').length
   await say('change notes')
-  await me.click('[data-waiting] [data-own-reason]')
+  await me.click(words)
   await me.run('type', 'Because ')
-  await me.click('[data-waiting] [data-own-reason]')
+  const before = await sent()
   await act({ action: 'stop' })
-  await me.until(`!document.querySelector('[data-waiting]')`, 'it to be withdrawn')
-  await me.run('type', 'of the secret')
-  assert.deepEqual(await me.evaluate(`[document.querySelector('${box}').value, document.activeElement.matches('input, textarea')]`), ['', false])
+  await me.until(`!document.querySelector('[data-own-ask]')`, 'it to be withdrawn')
+  await me.run('type', 'of that')
+  await me.run('key', ['Return'])
   await idle()
-  // He presses the box to write there again. A script that moves the keyboard to it is held off.
-  await me.click(box)
-  // Nor is what comes after he has said why not, however often that line is drawn again.
+  assert.deepEqual([await me.evaluate(`document.querySelector('${box}').value`), await sent()], ['Because of that', before])
+  await me.evaluate(`{ const it = document.querySelector('${box}'); it.value = ''; it.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  // Said before it went, they answer the request, and the file isn't changed.
   await say('change notes')
-  await me.click('[data-waiting] [data-own-reason]')
+  await me.click(words)
   await me.run('type', 'Because')
   await me.run('key', ['Return'])
-  await me.until(`!document.querySelector('[data-waiting]')`, 'his answer')
-  await idle()
-  await me.run('type', ' of the secret')
-  assert.deepEqual(await me.evaluate(`[document.querySelector('${box}').value, document.activeElement.matches('input, textarea')]`), ['', false])
-  await me.click(box)
+  await me.until(`!document.querySelector('[data-own-ask]')`, 'his answer')
+  assert.equal((await idle()).items.findLast(i => i.ask).ask.state, 'denied')
+  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), '')
 }
 
 module.exports = { spots, plays, answers, withdrawn }
