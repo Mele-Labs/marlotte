@@ -2120,7 +2120,7 @@ export function voyageState(v: { status: string; started?: boolean; accepted?: b
 // The rail shows a cut-off title whole on hover and focus (attachRailTitles).
 // A started Voyage's light only moves where a current record says that someone has a step of it in hand, and
 // the app sees them at work (at-work.ts). A crew's own report of running steps shows neither.
-type Marked = Pick<Listed, 'status' | 'started' | 'accepted' | 'activity' | 'inHand' | 'unread'> & { slug?: string }
+type Marked = Pick<Listed, 'status' | 'started' | 'accepted' | 'activity' | 'inHand' | 'unread'> & { slug?: string; planning?: boolean }
 const settledLamp = new Map<string, Lamp>([['held', 'held'], ['done', 'done']])
 function underWay(r: Marked, v: JournalView | null | undefined = lastRead.view): { lamp: Lamp; word?: string; who?: string; named?: boolean } {
   const here = v?.state === 'ready' && v.voyage.slug === r.slug ? v : undefined
@@ -2138,7 +2138,7 @@ function underWay(r: Marked, v: JournalView | null | undefined = lastRead.view):
   return asks ? { lamp: 'lit', word: person(asks) + ' is waiting on you', named: true } : busy ? { lamp: 'lit', word: person(busy) + ' is working', named: true } : first('unknown') ? unknown : { lamp: 'lit', word: doingText.rest }
 }
 export const voyageMark = (r: Marked, waits = false, v?: JournalView | null) => {
-  const lamp = waits ? 'wait' : r.status === 'open' ? r.accepted ? 'done' : typeof r.started !== 'boolean' ? undefined : r.started ? underWay(r, v ?? undefined).lamp : 'off' : settledLamp.get(r.status)
+  const lamp = waits ? 'wait' : r.status === 'open' ? r.accepted ? 'done' : typeof r.started !== 'boolean' ? undefined : r.started ? underWay(r, v ?? undefined).lamp : r.planning || v?.state === 'ready' && v.planning?.includes(r.slug ?? '') ? 'think' : 'off' : settledLamp.get(r.status)
   return lamp ? voyageLamp(lamp, r.slug) : r.status === 'open' ? '<span data-glyph-slot aria-hidden="true"></span>' : icon(r.status === 'archived' ? 'archive' : 'voyage')
 }
 // The word for a Voyage's state, with what its light adds.

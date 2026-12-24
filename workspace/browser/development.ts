@@ -16,11 +16,11 @@ import { homeCrew } from '../components/home-crew'
 import { pagePlaces } from './page-places'
 import { homePagesHTML, pageName } from '../components/pages'
 import { harborScene } from '../components/life'
-import { crewLamp, loading } from '../components/lamp'
+import { loading, voyageLamp } from '../components/lamp'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { asRead } from '../components/at-work'
+import { asRead, doingText } from '../components/at-work'
 import { relight } from './patch'
 import { released } from './released'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewMembers, crewDoes, crewStanding, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
@@ -2622,15 +2622,16 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         const words = !on ? '' : on.now === 'asks' ? 'First mate is asking you' : planToApprove(lastView, v) ? '' : v.started || (slug === here && approved()) ? 'First mate is on it' : 'Being planned'
         if ((was?.textContent ?? '') === words) return
         was?.remove()
-        if (words) host.insertAdjacentHTML('beforeend', `<small data-now data-rail-work>${crewLamp('think')}${words}</small>`)
+        if (words) host.insertAdjacentHTML('beforeend', `<small data-now data-rail-work>${words}</small>`)
       }
       for (const [b, li] of goalItems) {
         const w = goalWork(b), button = li.querySelector('button')!, words = b.slug ? 'Voyage started' : !b.stands || b.stands === 'sending' ? 'Sending' : b.stands === 'not-sent' || b.stands === 'more' ? 'Not sent' : b.stands === 'unsure' ? 'May not be sent'
-          : w?.now === 'asks' ? 'First mate is asking you' : atWork(w) ? 'Being planned' : b.maybe ? 'Needs you' : 'No Voyage yet'
+          : w?.now === 'asks' ? 'First mate is asking you' : atWork(w) ? 'Being planned' : b.maybe ? doingText.wait! : 'No Voyage yet'
         if (button.dataset.stands !== words) {
           button.dataset.stands = words
           button.querySelector(':scope > [data-now]')?.remove()
-          button.insertAdjacentHTML('beforeend', `<small data-now data-rail-work>${atWork(w) ? crewLamp('think') : ''}${words}</small>`)
+          button.querySelector(':scope > [data-lamp]')!.outerHTML = voyageLamp(words === doingText.wait || w?.now === 'asks' ? 'wait' : atWork(w) ? 'think' : 'off')
+          button.insertAdjacentHTML('beforeend', `<small data-now data-rail-work>${words}</small>`)
         }
       }
       put(rail.querySelector('[data-row]'), here)
@@ -2676,7 +2677,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
             railItems.set(v.slug, li)
           }
           const button = li.querySelector('button')!
-          draw(button, railVoyage(v, asksIn(view, v.slug).length || unsentIn(view, v.slug).length || shortIn(view, v.slug) || !v.waiting && voyageStands(view, v).waits ? 'asked' : v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
+          draw(button, railVoyage(view?.state === 'ready' && view.planning?.includes(v.slug) ? { ...v, planning: true } : v, asksIn(view, v.slug).length || unsentIn(view, v.slug).length || shortIn(view, v.slug) || !v.waiting && voyageStands(view, v).waits ? 'asked' : v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
           if (described) button.setAttribute('aria-describedby', described)
           else button.removeAttribute('aria-describedby')
           return li

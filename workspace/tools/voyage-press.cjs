@@ -260,7 +260,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       check(at + 'no line says where the conversation is', !/Open beside this Voyage/.test(await page.locator('.journey').first().innerText()))
       await s.mate('working')
       const names = [await page.locator('.journey [data-meta]').first().textContent(), await page.locator('nav [data-journey-row]').first().textContent()]
-      check(at + 'it is a plan to approve everywhere, while First mate finishes its reply', names.every(x => /Plan to approve/.test(x) && !/Being planned|Not started|Needs you/.test(x)), names)
+      check(at + 'it is a plan to approve everywhere, while First mate finishes its reply', names.every(x => /Plan to approve/.test(x) && !/Being planned|Not started|Waiting on you/.test(x)), names)
       await s.mate('idle')
       check(at + 'his own words are kept under it', (await own.innerText()).includes('Only for the winter.') && await page.locator('p[data-plan-page] >> visible=true').count() === 1)
 
@@ -344,7 +344,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       await page.evaluate(() => document.querySelector('[data-place=home], [data-link=home]').click()); await page.waitForTimeout(400)
       const needs = page.locator('[data-home-needs]')
       check(at + 'Home has it under Needs you, with a way in', /First mate couldn’t finish the plan/.test(await needs.innerText().catch(() => '')) && await needs.locator('button', { hasText: 'Open' }).count() >= 1, await main.innerText())
-      check(at + 'and the sidebar marks it', await page.locator('nav [role=treeitem]', { hasText: 'Light the harbour' }).first().evaluate(x => /Needs you/.test(x.textContent)), await page.locator('nav').textContent())
+      check(at + 'and the sidebar marks it', await page.locator('nav [role=treeitem]', { hasText: 'Light the harbour' }).first().evaluate(x => /Waiting on you/.test(x.textContent)), await page.locator('nav').textContent())
       // From a Mission
       await s.list([s.here, s.there, s.third, s.scoped]); await s.show()
       await page.evaluate(() => document.querySelector('nav [data-rail-mission] [data-row], nav [data-rail-mission]').click()); await page.waitForTimeout(400)
