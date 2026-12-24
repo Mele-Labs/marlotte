@@ -71,7 +71,6 @@ function open({ sitting, now, changed: tell }) {
       return { ...r, shown: { entry: r.now.id, ...decision.read(body) }, answer, key }
     }) }
   }
-  const done = z => z.rows.every(r => r.answer)
   const recorded = z => z.rows.every(r => r.key)
 
   // ---- What First mate was given ----
@@ -87,7 +86,8 @@ function open({ sitting, now, changed: tell }) {
   // The key of every answer First mate was given to these questions, replaced since or not.
   const keysOf = (z, given) => Object.keys(given).filter(k => z.rows.some(r => k.startsWith(r.asked.id + ':')))
   function standing(z) {
-    if (!talk || !done(z)) return
+    // Until the journal has every answer, there is nothing to say or send.
+    if (!talk || !recorded(z)) return
     const given = talk.delivered()
     if (!given) return 'unknown'
     const states = keysOf(z, given).map(k => given[k]), left = missing(z, given)
