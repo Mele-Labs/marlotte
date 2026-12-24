@@ -482,12 +482,12 @@ async function menus(browser,width,theme){
         assert.equal(deck,await look(/^Report an issue/,'dialog[data-panel]')); assert.match(deck,/,none$/)
       })
     }
-    await part('The Voyage’s menu: discussing it, what needs him, then the last three, in one line',async()=>{
+    await part('The Voyage’s menu: discussing it, what needs him, pinning it, then the last three, in one line',async()=>{
       await voyage()
       const title=page.locator('main h1:visible').first(), sub=box().locator('[data-sub-menu]'), now=()=>page.evaluate(()=>document.activeElement.querySelector('span:not([data-face])').textContent)
       await title.click({button:'right'})
       const names=box().locator('[role=menuitem] > span:not([data-face])')
-      assert.deepEqual(await names.allInnerTexts(),['Discuss with First mate','Needs you','Add a note','Below Deck','Report an issue'])
+      assert.deepEqual(await names.allInnerTexts(),['Discuss with First mate','Needs you','Pin to sidebar','Add a note','Below Deck','Report an issue'])
       const x=await names.evaluateAll(all=>all.map(n=>Math.round(n.getBoundingClientRect().left))); assert.equal(new Set(x).size,1,x.join())
       await shoot('menu')
       // A list of its own opens beside its item, or in its place in a narrow window.
