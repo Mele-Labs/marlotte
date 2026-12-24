@@ -124,7 +124,7 @@ test.before(async () => {
 })
 // Each starts from nothing written.
 test.beforeEach(async () => {
-  if (!good().length && !aside().length) return
+  if (!good().length && !aside().length && !fs.existsSync(store)) return // a full disk's copies go with it, and its store stays
   await does('stop')
   for (const at of [base, before, copies]) fs.rmSync(at, { recursive: true, force: true })
   others()
