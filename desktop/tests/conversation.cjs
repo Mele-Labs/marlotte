@@ -211,8 +211,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await say('show me a password')
   await me.until(`[...document.querySelectorAll('[data-own-block]')].at(-1)?.innerText.includes('Name: ')`, 'the commands')
   await idle()
-  const { folder: copy } = await page(), of = (await page()).items.findLast(i => i.kind === 'role').id
-  const at = n => `[data-id="${of}"] [data-own-block="${n}"]`, act = more => me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`)
+  const { folder: copy } = await page(), offer = (await page()).items.findLast(i => i.kind === 'role').id
+  const at = n => `[data-id="${offer}"] [data-own-block="${n}"]`, act = more => me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`)
   const alive = async n => (await page()).items.findLast(i => i.kind === 'run' && i.running && i.block === n)
   // One that keeps printing, so the page is always being drawn.
   await me.click(at(0) + ' [data-own-act=run]')
@@ -222,7 +222,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     'the command ends': async () => { await act({ action: 'type', id: (await alive(1)).id, text: '', asks: 'secret' }); await wait(1600) },
     'it is stopped': async () => { await act({ action: 'halt', id: (await alive(1)).id }); await me.until(`document.querySelector('${at(1)} [data-own-run]').dataset.state === 'stopped'`, 'it to stop') },
     'a message arrives': async () => { await act({ action: 'send', text: 'hello', pictures: [] }); await me.until(`[...document.querySelectorAll('[data-own-item=you]')].at(-1).innerText === 'hello'`, 'the message') },
-    'it is moved': () => me.evaluate(`{ const row = document.querySelector('[data-id="${of}"]'); row.parentElement.insertBefore(row, null) }`),
+    'it is moved': () => me.evaluate(`{ const row = document.querySelector('[data-id="${offer}"]'); row.parentElement.insertBefore(row, null) }`),
     'the theme changes': () => me.evaluate(`{ const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'fieldnotes' ? 'midnight' : 'fieldnotes'; const el = document.querySelector('[data-own]'), host = el.parentElement; host.replaceChildren(el) }`),
     'something moves the keyboard to the message box': () => me.evaluate(`document.querySelector('${box}').focus()`),
     'the session ends': async () => { sessions().forEach(pid => process.kill(pid)); await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'off')`, 'it to end') },
