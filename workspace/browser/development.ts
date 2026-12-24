@@ -2002,7 +2002,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     rove(tree)
     reveal()
     beneath?.()
+    waiting?.()
   }
+  // What First mate is doing about what is open. Drawn while the pane was away, its place is still empty.
+  let waiting: (() => void) | undefined
   // What is written under the Voyage shown (page-drafts.ts), set where the journal is drawn.
   let beneath: (() => void) | undefined
   // The rail scrolls to the row of what was just opened, and then leaves it where the owner puts it.
@@ -3362,25 +3365,30 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         // What wasn't sent, or already has a Voyage, the page says itself.
         return !w || starting!.slug || ['not-sent', 'more', 'unsure'].includes(starting!.stands ?? '') || starting!.maybe && !atWork(w) ? undefined : { w, waits: 'goal', button: talkTo }
       }
-      if (lastView?.state !== 'ready' || lastView.lost || lastView.voyage.status !== 'open' || place.view === 'mission') return
+      if (lastView?.state !== 'ready' || lastView.voyage.status !== 'open' || place.view === 'mission') return
       const view = lastView, w = watch.on({ voyage: view.voyage.slug }), sent = atWork(w) && w.now !== 'next' ? undefined : onItsWay(view), on = !sent ? w : atWork(w) && atWork(sent) && w.from < sent.from ? { ...sent, from: w.from } : sent
-      if (!on) return
+      // Its session goes on without the Engine. How it ended can't be told apart from what the Engine hasn't said.
+      if (!on || view.lost && !atWork(w)) return
       const waits = waitsFor(view, atWork(on) && !!on.plan)
       // With the plan there, more talk is the conversation's. What ended says so only while what was waited for hasn't come.
       const shows = view.steps.length ? waits !== 'reply' && (atWork(on) || !view.quiz?.approval?.unsent) : !quizOpen(view.quiz) && (atWork(on) || waits === 'plan' && !view.quiz?.unsent)
       return shows ? { w: on, waits, button: waits === 'plan' ? askPlan(view) : waits === 'changes' ? '' : talkTo } : undefined
     }
+    // Pressed in the card, the keyboard goes on to what the card offers next, until it is taken somewhere else.
+    let onCard = false
     const paintWork = () => {
       const host = pane.querySelector<HTMLElement>('[data-work-at]'), on = host ? nowOn() : undefined
       const html = on ? workHTML(on.w, on.waits, Date.now(), on.button) : '', title = on ? workTitle(on.w, on.waits) : ''
       if (host) {
         const key = html.replace(/>\d+(:\d\d)+</, '><').replace(/Nothing new for [^<]+/, '')
         if (host.dataset.key !== key) {
-          const on = host.contains(document.activeElement) ? document.activeElement as HTMLElement : null, stays = beneathPlan(lastView?.state === 'ready' && !lastView.steps.length)
+          const at = document.activeElement, on = host.contains(at) || onCard && (at === document.body || at === pane), stays = beneathPlan(lastView?.state === 'ready' && !lastView.steps.length)
           host.dataset.key = key
           host.innerHTML = html
           stays?.()
-          if (on) (host.querySelector<HTMLElement>('button') ?? pane).focus({ preventScroll: true })
+          const next = host.querySelector<HTMLElement>('button')
+          onCard = on && !next
+          if (on) (next ?? pane).focus({ preventScroll: true })
         }
       }
       if (spoken.textContent !== title) spoken.textContent = title
@@ -3389,9 +3397,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       crew?.worked()
       stays?.()
     }
+    waiting = () => { if (place.view !== 'new') paintWork() }
     pane.addEventListener('click', event => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
+      onCard = !!button.closest('[data-work-at]')
       if (button.hasAttribute('data-work-stop')) { button.disabled = true; void crew?.work?.stop().then(out => { if (!out || !out.ok) button.disabled = false }) }
       else if (button.dataset.workAgain) { button.disabled = true; void crew?.work?.again(button.dataset.workAgain).then(out => { if (!out || !out.ok) button.disabled = false }) }
       else if (button.hasAttribute('data-work-talk')) crew?.write()
@@ -3910,6 +3920,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       crewChanged() {
         asRead.crew = crew?.snapshot()
         paintBrief()
+        waiting?.()
         // A session that starts, ends or is lost says who is at work, wherever a light shows it.
         const now = handsNow()
         if (now !== handsWas && lastView) {

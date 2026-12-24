@@ -9,7 +9,7 @@ type You = Extract<OwnItem, { kind: 'you' }>
 export type Work =
   // `next` is a message it hasn't begun on, while it is on another or on its way there.
   // `from` is the owner's press, and `answers` that what is on its way is answers of theirs.
-  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; heard?: string; doing?: string; lamp?: Lamp; did: string[]; steps?: string[]; plan?: true; busy?: true }
+  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; again?: true; heard?: string; doing?: string; lamp?: Lamp; did: string[]; steps?: string[]; plan?: true; busy?: true }
   | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; took?: number; said?: string; again?: string }
 
 const words = (i: OwnTool, page: OwnPage) => { const { verb, subject } = toolLine(i, page); return [verb, subject].filter(Boolean).join(' ') }
@@ -82,7 +82,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
   const last = [...items].reverse().find((i): i is You => i.kind === 'you' && its(i, []))
   if (last && (last.sending || last.queued || last.later)) {
     if (page.state === 'starting') return { now: 'starting', from: last.at, did: [] }
-    if (page.state !== 'off') return { now: 'next', from: last.at, did: [], ...(last.answers ? { answers: true } : {}), ...(busy && page.on?.length ? { busy: true } : {}) }
+    if (page.state !== 'off') return { now: 'next', from: last.at, did: [], ...(last.repeats ? { again: true } : last.answers ? { answers: true } : {}), ...(busy && page.on?.length ? { busy: true } : {}) }
   }
   if (last && (last.unsent || last.stuck || last.refused || last.queued)) return page.state === 'off' && page.trouble ? { now: 'over', how: 'off' } : undefined
   const ended = page.ended
@@ -125,7 +125,7 @@ const leave: Partial<Record<Waits, string>> = { goal: 'You can leave. The Voyage
 export function workTitle(w: Work, waits: Waits): string {
   switch (w.now) {
     case 'starting': return 'Starting First mate'
-    case 'next': return w.busy ? 'First mate reads this next' : w.answers ? 'Sending your answers to First mate' : sends[waits]
+    case 'next': return w.busy ? 'First mate reads this next' : w.again ? 'Asking First mate again' : w.answers ? 'Sending your answers to First mate' : sends[waits]
     case 'asks': return 'First mate is waiting for you'
     case 'stopping': return 'Stopping'
     case 'on': return waits === 'plan' && w.plan ? 'The plan is being written' : on[waits]
@@ -136,8 +136,8 @@ export function workTitle(w: Work, waits: Waits): string {
 export const working = (w: Work | undefined): w is Exclude<Work, { now: 'over' }> => !!w && w.now !== 'over'
 const time = (w: Exclude<Work, { now: 'over' }>, now: number) => `<span data-work-time data-from="${e(w.from)}">${clock(now - Date.parse(w.from))}</span>`
 
-// Its lantern, by what it is doing: one that waits its turn is on its way, or thinks about another.
-const lampOf = (w: Exclude<Work, { now: 'over' }>) => crewLamp(w.now === 'asks' ? 'wait' : w.now === 'next' && !w.busy ? 'send' : w.now === 'on' ? w.lamp ?? 'think' : 'think')
+// Its lantern, by what it is doing. It is lit from the press on.
+const lampOf = (w: Exclude<Work, { now: 'over' }>) => crewLamp(w.now === 'asks' ? 'wait' : w.now === 'on' ? w.lamp ?? 'think' : 'think')
 
 const faceOf = (moves: boolean) => `<span data-work-face>${roleFace('first-mate', '<span data-monogram>F</span>', '', moves)}</span>`
 

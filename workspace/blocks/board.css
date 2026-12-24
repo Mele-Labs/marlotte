@@ -141,7 +141,7 @@
 .development [data-module-menu] button[data-wrap]:disabled { opacity: 1; background: none; color: var(--ink-2); cursor: default; }
 
 /* What was just done, at the bottom centre of the workspace. */
-.development main:has([data-board]) { anchor-name: --board-work; }
+.development main { anchor-name: --board-work; }
 .development [data-board-toast] {
   position: fixed; z-index: 9; position-anchor: --board-work; inset-inline: anchor(start) anchor(end); bottom: calc(anchor(bottom) + var(--board-foot) + var(--talk-space-24)); margin-inline: auto;
   box-sizing: border-box; width: fit-content; max-width: calc(anchor-size(width) - 2 * var(--talk-space-16)); display: flex; align-items: center; gap: var(--talk-space-12);

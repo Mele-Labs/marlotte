@@ -313,7 +313,12 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   function nowLine(p: OwnPage, all: readonly OwnItem[]) {
     // In the Voyage's own page, the page says it where the plan will be.
     const card = within() && el.dataset.view !== 'block' ? host()?.work?.() : undefined, cardKey = still(card?.html ?? '')
-    if (cardKey !== workKey) { workKey = cardKey; put(get('[data-own-work]'), card?.html ?? '') }
+    if (cardKey !== workKey) {
+      const at = get('[data-own-work]'), on = at.contains(document.activeElement)
+      workKey = cardKey
+      put(at, card?.html ?? '')
+      if (on) (at.querySelector<HTMLElement>('button') ?? field).focus({ preventScroll: true })
+    }
     // Said there, it isn't said again over the box, unless First mate is on something else first.
     if (card && !(card.next && p.state === 'working')) { nowKey = ''; return put(get('[data-own-now]'), '') }
     const now = get('[data-own-now]'), w = workOn(p, all, 'any'), you = all.find(i => i.kind === 'you' && p.on?.includes(i.id)) ?? [...all].reverse().find(i => i.kind === 'you' && (i.queued || i.sending)), about = you?.kind === 'you' ? you.about : undefined

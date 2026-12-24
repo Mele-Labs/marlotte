@@ -128,7 +128,7 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard)
     ${note ? `<p data-quiz-note role="status">${note}</p>` : ''}
     ${next ? `<p data-quiz-next role="status">${next}</p>` : ''}
     ${list}
-    ${card && !send ? '' : `<div data-quiz-foot>${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : ''}${plan && !card ? `<button type="button"${send ? '' : ' class="primary"'} data-quiz-open="${e(slug)}" data-quiz-plan-first>Read the plan</button>` : ''}${talk ? `<button type="button"${send || plan ? '' : ' class="primary"'} data-quiz-talk>Continue with First mate</button>` : ''}</div>`}</div>`
+    ${card && !send ? '' : `<div data-quiz-foot>${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : ''}${plan && !card ? `<button type="button"${send ? '' : ' class="primary"'} data-quiz-open="${e(slug)}" data-quiz-plan-first>Read the plan</button>` : ''}${talk ? `<button type="button"${z.told === 'held' && !plan ? ' class="primary"' : ''} data-quiz-talk>Continue with First mate</button>` : ''}</div>`}</div>`
 }
 
 export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = false, card?: QuizCard): string {
