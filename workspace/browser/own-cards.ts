@@ -10,6 +10,11 @@ export type CardHost = {
   // Home's card for a Voyage, if it is listed, and the way to it.
   voyage(slug: string): string | undefined
   open(slug: string): void
+  // For a Voyage being started: the words in the box, that they went, whether it still waits to be recorded, and one that has been.
+  writing?(words: string): void
+  began?(): void
+  awaited?(): boolean
+  made?(slug: string, at: string): void
   // The owner's unsent words, the same here as on the Voyage's own page.
   words: { capture(from: HTMLElement): void; restore(to: HTMLElement): void; typed(from: HTMLElement, field: HTMLElement): void; pressed(target: Element): boolean; drop(entries: string[]): void }
 }

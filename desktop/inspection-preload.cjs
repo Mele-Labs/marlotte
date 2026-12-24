@@ -62,6 +62,8 @@ if (process.argv.includes('--operator-view')) {
     actions.records = () => ipc.invoke('journal-records')
     actions.planOf = page => ipc.invoke('journal-plan-of', page)
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
+    // Only a Voyage First mate has just recorded, which the host checks. Nothing else opens without a press.
+    actions.followNew = slug => ipc.invoke('journal-follow-new', slug)
     actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
     // A quiz answer goes out from a trusted press of its button, or ⌘↵ in the quiz, once. The permit is what

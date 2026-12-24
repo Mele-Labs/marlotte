@@ -33,7 +33,9 @@ export type OwnPage = {
   order: string[]; items: OwnItem[]
 }
 // What the owner has open beside the conversation. First mate is told its name and id.
-export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string }
+// A Voyage not recorded yet is a 'New Voyage': its id is the Mission it goes in, or 'ship', and its name the owner's own or UNNAMED.
+export const UNNAMED = 'Untitled'
+export type OwnAbout = { kind: 'New Voyage' | 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string }
 // What stands beside the conversation. `save` puts what the owner has written there in the Engine first, and says
 // what it is called there, if it is there, and whether the Engine's is `behind`. `key` is the same before and after.
 export type OwnOpen = OwnAbout & { key?: string; save?(): Promise<{ about?: OwnAbout; behind: boolean }> }
@@ -315,7 +317,7 @@ export function ownListHTML(roles: readonly CrewRole[]): string {
 }
 
 // The page before anything is read: where each part goes.
-export const ownAboutHTML = (a: OwnAbout, remove = false) => `<span data-about>${e(a.kind)} <b>${e(a.name)}</b>${remove ? `<button type="button" data-own-act="about" aria-label="Don’t mention ${e(a.name)}">${icon('close')}</button>` : ''}</span>`
+export const ownAboutHTML = (a: OwnAbout, remove = false) => `<span data-about>${e(a.kind)}${a.kind === 'New Voyage' && a.name === UNNAMED ? '' : ` <b>${e(a.name)}</b>`}${remove ? `<button type="button" data-own-act="about" aria-label="Don’t mention ${e(a.name)}">${icon('close')}</button>` : ''}</span>`
 export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-head></div><ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section></div>'
   + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-about></div><div data-own-pictures></div>`
   + `<textarea rows="1" data-crew-composer="${e(name)}" aria-controls="own-offers-${e(name)}" aria-autocomplete="list"></textarea>`

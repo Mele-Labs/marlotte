@@ -822,7 +822,9 @@ function open(cfg, o) {
   }
 
   // ---- What the owner does ----
-  const KINDS = ['Mission', 'Voyage', 'Page', 'Decision', 'Result']
+  const KINDS = ['New Voyage', 'Mission', 'Voyage', 'Page', 'Decision', 'Result']
+  // What the owner writes on the page of a Voyage that isn't recorded yet. It stays true of what they write there next.
+  const begins = ({ id, name }) => `[From Marlotte: the owner is starting a new Voyage here${id === 'ship' ? '' : `, in the Mission with id ${JSON.stringify(id)}`}.${name === 'Untitled' ? '' : ` They named it ${JSON.stringify(name)}. Keep that title.`} Unless you have recorded it already, record it with mcp__marlotte__voyage_create before anything else. Its page opens for them then.]\n\n`
   const fits = about => KINDS.includes(about?.kind) && [about.id, about.name].every(s => typeof s === 'string' && s && s.length <= 500)
   const block = url => {
     need(drafts.picture(url))
@@ -926,7 +928,7 @@ function open(cfg, o) {
     if (!text.startsWith('/')) r.recall = false
     if (earlier) { event(r, earlier.whole ? 'recalled' : 'recalled-part') }
     // Names are the owner's own data, so they go as quoted text on one line.
-    const has = ({ text, about }) => about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
+    const has = ({ text, about }) => !about || text.startsWith('/') ? '' : about.kind === 'New Voyage' ? begins(about) : `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n`
     // Kept, but never given to Claude Code: its program ended first, or another app posted them.
     const missed = text.startsWith('/') ? [] : r.thread.filter(i => i.kind === 'you' && i.unsent)
     const item = push(r, { ...one, queued: true, ...(missed.length ? { missed } : {}) })

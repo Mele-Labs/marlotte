@@ -386,6 +386,8 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
     // The Voyages whose journals those calls need, and whether there is a conversation to have made any.
     named: () => new Set((talk?.thread() ?? []).filter(i => reads.includes(i.name) || (i.name === MADE && i.input?.steps)).map(voyageOf).filter(Boolean)),
     joined: () => !!talk,
+    // Whether First mate recorded this Voyage in their conversation.
+    made: voyage => !!talk?.thread().some(i => i.name === MADE && !i.running && voyageOf(i) === voyage),
     // What another Voyage's quiz wants of the owner, for Home and the sidebar. Nothing when it wants nothing.
     brief(voyage) {
       if (now(voyage)?.view.voyage.status !== 'open') return

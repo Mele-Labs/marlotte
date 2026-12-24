@@ -102,6 +102,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         pages = pageNames(all)
         for (const i of all) if (i.kind === 'tool' && (String(was.get(i.id)) !== String(parts.get(i.id)) || pageNamed(i, named) !== pageNamed(i, pages))) dirty.add(above(i)?.id ?? i.id)
         for (const id of dirty) draw(id)
+        for (const i of next.items) if (i.kind === 'tool' && i.name === 'mcp__marlotte__voyage_create' && !i.running && !i.error && i.card?.state === 'open') host()?.made?.(i.card.voyage, i.at)
         let at: Element | null = thread.firstElementChild
         for (const id of next.order) {
           const row = rows.get(id), i = items.get(id)
@@ -118,7 +119,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         put(picks, ownBarHTML(next))
         if (menu) picker(menu.what)?.setAttribute('aria-expanded', 'true')
         if (on && el.contains(picks) && !picks.contains(document.activeElement)) picker(on)?.focus({ preventScroll: true })
-        field.placeholder = `Message ${next.title}`
+        hint()
         field.setAttribute('aria-label', `Message ${next.title}`)
         el.dataset.state = next.state
         controls()
@@ -163,6 +164,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     // One button: Stop while it works, until there are words to send.
     sendButton.hidden = busy() && !words
     stopButton.hidden = !busy() || words
+    host()?.writing?.(field.value)
     void keep()
   }
 
@@ -214,6 +216,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     // It is in the conversation now. What was added meanwhile is the next one's, and words he wrote over it stay whole.
     const off = press.there ? text.length : 0
     if (ok) {
+      if (beside?.kind === 'New Voyage') host()?.began?.()
       if (behind) feedback.textContent = 'Sent, but your latest changes to this Page aren’t saved. First mate reads the last saved version.'
       field.value = field.value.slice(off)
       images = images.filter(p => !sent.includes(p))
@@ -433,13 +436,15 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (['again', 'drop', 'repeat'].includes(action) && id) return void reply(row!, { action, id })
     void act({ action }).then(() => { if (action === 'project') field.focus() })
   })
-  port.changed(() => { if (shown()) void refresh() })
+  // Put away, it is still read while a new Voyage waits in it to be recorded.
+  port.changed(() => { if (shown() || host()?.awaited?.()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnOpen) => `${a.kind} ${a.key ?? a.id}`
   const within = () => !!open && el.dataset.view === 'beside'
   // Beside a page, that is what it is about, whatever was asked about before he opened it.
   const tagged = (): OwnOpen | undefined => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
-  function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
+  const hint = () => { if (page) field.placeholder = tagged()?.kind === 'New Voyage' ? 'What do you want to get done?' : `Message ${page.title}` }
+  function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : ''); hint() }
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,

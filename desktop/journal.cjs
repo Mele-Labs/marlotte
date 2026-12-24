@@ -1086,7 +1086,11 @@ async function open(pkg, handle, broadcast, options = {}) {
     return !closed && await refresh(true) === true
   })
   // Show another listed Voyage, in place.
-  handle('journal-choose', async (sender, slug) => {
+  handle('journal-choose', (sender, slug) => show(slug))
+  // The one First mate has just recorded for the owner takes the place of the page it was started on, so no
+  // press names it. No other Voyage opens this way.
+  handle('journal-follow-new', (_, slug) => { need(typeof slug === 'string' && quiz?.made(slug)); return show(slug) })
+  async function show(slug) {
     need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug))
     suites?.invalidate()
     choosing?.controller.abort()
@@ -1094,7 +1098,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     revalidate()
     await refresh(true)
     return view?.state === 'ready' && view.voyage.slug === slug
-  })
+  }
   // Every Voyage's records, for Search. It takes nothing from the page, and asks only
   // what observe() asks.
   const search = require('./ship-search.cjs').open({ mark, offline: error => error instanceof Unreachable || error instanceof Outdated,
