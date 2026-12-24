@@ -35,6 +35,13 @@ async function stands(browser) {
     await page.evaluate(() => { window.__press.go(); window.__press.wait = undefined }); await page.waitForTimeout(100)
     const after = await looks(), there = await page.locator('[data-own] [data-own-act=copy]').first().boundingBox()
     check(`${width}: Run says it is starting only when that takes a while`, String(soon) === String(still) && late[0] === 'Starting' && late[1] === 'Starting' && String(after) === String(still) && once === 1 && copy.x === there.x, { still, soon, late, after, once })
+    // With a mouse the pointer is still on it, and it can't be pressed again yet.
+    await page.waitForTimeout(800); await page.evaluate(() => { window.__press.wait = new Promise(go => { window.__press.go = go }) })
+    await button.hover(); await page.waitForTimeout(300); const fill = () => button.evaluate(b => getComputedStyle(b).backgroundColor), ready = await fill()
+    await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(700); const [says] = await looks(), over = await button.evaluate(b => b.matches(':hover')), waiting = await fill()
+    await page.evaluate(() => { window.__press.go(); window.__press.wait = undefined }); await page.waitForTimeout(100)
+    check(`${width}: clicked, and the pointer still there, Starting has no fill`, says === 'Starting' && over && ready !== waiting && waiting === 'rgba(0, 0, 0, 0)', { says, over, ready, waiting })
+    await page.mouse.move(0, 0)
     await page.evaluate(() => { window.__press.own.length = 0 })
     const was = await top()
     const more = [{ ...item('i0', 'Ready.\n\n' + 'More to say.\n\n'.repeat(3)), rev: 2 }, item('i1', block, { commands: [command] })]

@@ -267,6 +267,21 @@ test('it doesn’t run when the folder it showed is gone by the time that is wri
   } finally { hooks.beforeSaved = undefined; if (from && fs.existsSync(from + '-away')) fs.renameSync(from + '-away', from); await me.s.close() }
 })
 
+test('nor when it works in another folder by then', { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {
+  const me = await session('play-folder-changed')
+  try {
+    await me.act('project'); await me.say('show me the commands'); await me.idle(); await me.settled()
+    const was = me.page().works, save = holds(me, '"ids":["ms_'), press = me.act('run', { id: me.page().items.findLast(i => i.kind === 'role').id, block: 0, folder: was })
+    await save.here
+    const place = me.act('place', { value: 'project' })
+    await me.until('it to work elsewhere', p => p.works !== was)
+    save.go()
+    assert.deepEqual([await press, await place], [{ refused: 'moved' }, { ok: true }]); await me.settled()
+    assert.deepEqual(me.order().filter(i => i.kind === 'run'), [])
+    assert.deepEqual(saved(path.join(me.dir, 'first-mate.own.json')).started.ids, [])
+  } finally { hooks.beforeSaved = undefined; await me.s.close() }
+})
+
 test('killed between that and the start, it isn’t said to have run, and it doesn’t run when Marlotte opens again', { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {
   const played = path.join(home, 'played')
   fs.writeFileSync(played, '')
