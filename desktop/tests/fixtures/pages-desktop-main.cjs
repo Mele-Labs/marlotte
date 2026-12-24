@@ -22,8 +22,14 @@ if (require('./crew-pins.cjs') === null) require('./crew-runtime.cjs').supplyOff
 const say = x => process.stdout.write('@' + JSON.stringify(x) + '\n')
 // A native question is recorded and answered here, never shown.
 const questions = []
-let answer = 0
-dialog.showMessageBox = async ({ message }) => { questions.push(message); return { response: answer } }
+let answer = 0 // a button, or 'last' for whichever one goes ahead
+dialog.showMessageBox = async (...args) => {
+  const { message, buttons } = args.at(-1)
+  questions.push(message)
+  return { response: answer === 'last' ? buttons.length - 1 : answer }
+}
+let folder
+dialog.showOpenDialog = async () => ({ canceled: !folder, filePaths: folder ? [folder] : [] })
 // A menu that main would pop up is held here, as it would draw over whatever is on the screen.
 let popped
 Menu.prototype.popup = function () { popped = this }
@@ -65,6 +71,7 @@ app.once('browser-window-created', (_, win) => {
     quit() { app.quit() },
     questions: () => questions,
     answer(n) { answer = n },
+    folder(path) { folder = path },
   }
   wc.once('did-finish-load', () => {
     say({ ready: true })

@@ -1,7 +1,10 @@
 // A Voyage's illustration and its ship, from resolved traits. Ported from
-// docs/design/prototypes/voyage-creators/art-scene.js, Nautical only.
+// docs/design/prototypes/voyage-creators/art-scene.js. The Nautical world is drawn here; Space and Forest use the same tools.
 import { crew } from './crew'
-import type { VoyageSet } from './traits'
+import { forestScene } from './forest'
+import { spaceScene } from './space'
+import type { VoyageSet, World } from './traits'
+import type { Drawer, Paint, Palettes, Place, Random, Sail, SceneKit, Stage, Staged } from './world'
 import { box, dark, emblem, fill, INK, line, lite, mix, n1, oval, rng, type Theme, type Traits } from './paint'
 
 const shape = (d: string, f: string, w = 5) => `<path d="${d}" fill="${f}" stroke="${INK}" stroke-width="${w}" stroke-linejoin="round"/>`
@@ -22,7 +25,6 @@ const HULL: Record<string, { d: string; wale: string; low: string }> = {
 const mast = (x: number, top: number, w = 13) => shape(`M${x - w / 2} 400 L${x - w / 3} ${top} L${x + w / 3} ${top} L${x + w / 2} 400 Z`, '#8a5f3c', 4)
 
 /** Sails as [outline, battens, emblem x, y, size]. Rigging is drawn around them. */
-type Sail = [string, string, number, number, number]
 const RIG: Record<string, { masts: [number, number][]; sails: Sail[]; ropes: string; funnel?: 1 }> = {
   sloop: { masts: [[410, 62]], sails: [['M398 82 C372 180 312 270 222 326 C288 336 350 334 398 326 Z', 'M380 160 L340 214 M392 214 L294 270', 368, 236, 1.3], ['M424 96 C470 180 560 262 646 306 C570 328 490 330 428 322 C444 250 440 170 424 96 Z', '', 478, 236, 1.3]], ropes: 'M410 64 L150 356 M410 64 L676 330 M222 330 L406 330' },
   ketch: { masts: [[470, 74], [272, 150]], sails: [['M458 116 L352 82 C340 170 326 250 312 326 C360 338 412 338 458 326 Z', 'M352 82 L460 120', 398, 224, 2.1], ['M262 178 L186 154 C180 220 170 280 158 330 C194 338 230 338 262 328 Z', '', 214, 262, 0], ['M484 100 C520 190 590 262 664 300 C600 324 540 328 488 322 C500 240 498 170 484 100 Z', '', 556, 280, 0]], ropes: 'M470 76 L676 326 M470 76 L272 152 M272 152 L136 350 M312 330 L466 330' },
@@ -92,12 +94,8 @@ function cargo(kind: string, trim: string, lit: string, hull: string) {
 }
 
 /* ---------- Palettes: one coordinated pair for each name ---------- */
-// sky top, middle, low | disc | far | mid | near | lit | leaf | water far, water near | glint
-type Paint = Record<'top' | 'midsky' | 'low' | 'disc' | 'far' | 'mid' | 'near' | 'lit' | 'leaf' | 'w1' | 'w2' | 'glint', string>
-type Place = Paint & { accent: string; night: boolean; beam: string }
-type Random = () => number
 const T = (s: string): Paint => { const [top, midsky, low, disc, far, mid, near, lit, leaf, w1, w2, glint] = s.split(' ').map((c) => '#' + c); return { top, midsky, low, disc, far, mid, near, lit, leaf, w1, w2, glint } }
-const PALETTE: Record<string, { accent: string } & Record<Theme, Paint>> = {
+const PALETTE: Palettes = {
   seaglass: { accent: '#4aa392', midnight: T('102a35 1f4f56 4d8277 f6cf8e 356a6d 234e56 4a5a55 d8bd86 143a38 1f5059 0f2c39 f3cf92'), fieldnotes: T('a9d3cc d3e6d6 f8eecb fff6d8 9cc5bb 73a79c 8f937b f3e0b2 3f7462 8cc2ba 4f9696 fffbe6') },
   lantern: { accent: '#e07a52', midnight: T('17214a 51417a ee8560 ffe0a0 66568c 3f3b6b 4d4b70 ff9e63 2b2c4c 48467c 192850 ffb274'), fieldnotes: T('f1b48e f8d3a4 fdeebf fffbe0 d9a192 b27c80 9a7470 ffdf9e 7a5a58 dfa48e a56f74 fff4cc') },
   heather: { accent: '#a076b8', midnight: T('201c40 574478 bb84a6 f9dcc4 63528a 443b6c 544d70 e3a9b4 2d2a4e 53487f 241f48 f0c3c0'), fieldnotes: T('cabfe0 e6d3e2 fbe9d8 fffaea b7a3cb 9280ae 8d7d93 f3d7cc 64587c b3a3cc 7f70a4 fff3ea') },
@@ -153,8 +151,7 @@ function landmark(kind: string, p: Place, night: boolean) {
   }
 }
 
-/** Landforms, drawn with land to the right. `stand` is where a landmark goes; `berth` is open water for the ship. */
-const PLACE: Record<string, (r: Random, p: Place) => { stand: number[]; berth: number[]; art: string }> = {
+const PLACE: Drawer['PLACE'] = {
   headland(r, p) {
     const crest = 'M1420 560 C1500 520 1560 440 1660 410 C1740 372 1800 330 1900 322 C2060 300 2240 316 2400 280 L2400 620 L1420 620 Z'
     return { stand: [1830, 334, 1.05], berth: [820, 1130, 590], art: fill(ridge(r, 440, 120, 8, 470), mix(p.far, p.low, 0.25)) + fill(crest, p.near) + fill('M1660 410 C1740 372 1800 330 1900 322 C2060 300 2240 316 2400 280 L2400 366 C2240 380 2120 356 1980 384 C1860 396 1760 432 1650 440 Z', p.leaf) + line('M1560 462 C1640 420 1780 334 1900 322 C2060 300 2240 316 2400 280', 9, p.lit)
@@ -197,11 +194,15 @@ const PLACE: Record<string, (r: Random, p: Place) => { stand: number[]; berth: n
   },
 }
 
-const LIGHT: Record<string, [number, number]> = { low: [372, 62], high: [176, 50], half: [440, 118], veiled: [232, 66] }
+const LIGHT: Record<string, number> = { low: 372, high: 176, half: 440, veiled: 232 }
 const beam = (p: Place) => `<defs><linearGradient id="${p.beam}" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#ffe9ae" stop-opacity=".3"/><stop offset="1" stop-color="#ffe9ae" stop-opacity="0"/></linearGradient></defs>`
 
 /** Three of the Voyage's crew stand along the deck, behind the rail. */
-const DECK: Record<string, number> = { cutter: 414, longship: 402, junk: 398, tug: 394, barge: 392, outrigger: 400 }
+const DECK: Record<string, number> = {
+  cutter: 414, longship: 402, junk: 398, tug: 394, barge: 392, outrigger: 400,
+  courier: 372, whale: 370, hauler: 376, pod: 370, saucer: 372, twinhull: 368,
+  caravan: 374, logcart: 380, stump: 358, gourd: 362, handcart: 368, sledge: 380,
+}
 function aboard(set: VoyageSet, id: string): string {
   return [[372, 0], [470, 1], [566, 2]].map(([x, i]) => `<g transform="translate(${x - 66} ${DECK[set.ship.hull] - 126}) scale(.256)">${crew(set.crew[i], set.look.emblem, `${id}-c${i}`)}</g>`).join('')
 }
@@ -211,18 +212,12 @@ export type Scene = {
   /** Where the ship may stand, as a share of the scene's width from its middle, in percent. */
   berth: { from: number; to: number; rest: number }
   /** What the layers that move cover. The less that is, the less there is to redraw. */
+  /** The waterline, or the ground the ship stands on. */
+  by: number
   boxes: Record<'clouds' | 'waves' | 'glints' | 'vessel' | 'wash' | 'front', readonly [number, number, number, number]>
 }
-/** A scene's layers, back to front, each filling the same 2400 by 800 box. Clouds, waves, glints and the
- * wash at the waterline may drift. The ship itself moves only when a step is done. */
-export function scene(set: VoyageSet, theme: Theme, id = 'v'): Scene {
-  const { scene: t, look } = set
-  const pal = PALETTE[look.palette], night = theme === 'midnight', p = { ...pal[theme], accent: pal.accent, night, beam: `${id}-beam` }
-  const r = rng(`${t.place}|${t.arrangement}`), left = t.side === 'left'
-  const place = PLACE[t.place](r, p)
-  const [b0, b1, by] = place.berth, shipX = b0 + r() * (b1 - b0)
-  const dx = 520 + r() * 640, [dy, dr] = LIGHT[t.light]
-  const gid = (n: string) => `${id}-${n}`
+function stage({ t, p, r, gid, dx, dr, night }: Stage): Staged {
+  const dy = LIGHT[t.light]
   const defs = `<defs><linearGradient id="${gid('sky')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.top}"/><stop offset=".56" stop-color="${p.midsky}"/><stop offset="1" stop-color="${p.low}"/></linearGradient><linearGradient id="${gid('sea')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.w1}"/><stop offset="1" stop-color="${p.w2}"/></linearGradient><radialGradient id="${gid('glow')}"><stop offset="0" stop-color="${p.disc}" stop-opacity=".75"/><stop offset=".4" stop-color="${p.disc}" stop-opacity=".22"/><stop offset="1" stop-color="${p.disc}" stop-opacity="0"/></radialGradient><clipPath id="${gid('above')}"><rect width="${W}" height="${HORIZON + 4}"/></clipPath></defs>`
   let sky = box(0, 0, W, HORIZON + 8, `url(#${gid('sky')})`)
   if (night && t.sky !== 'rain') for (let i = 0; i < 46; i++) sky += oval(r() * W, r() * 260, 1.6 + r() * 2.2, 1.6 + r() * 2.2, '#fff6dd', `opacity="${n1(0.35 + r() * 0.5)}"`)
@@ -240,29 +235,52 @@ export function scene(set: VoyageSet, theme: Theme, id = 'v'): Scene {
   for (let i = 0; i < 46; i++) { const k = Math.pow(r(), 1.4), y = HORIZON + 14 + k * 330, w = 40 + k * 230, x = r() * W; swell[i % 3] += fill(`M${n1(x - w)} ${n1(y)} Q${n1(x - w * 0.3)} ${n1(y - 5 - k * 12)} ${n1(x + w * 0.1)} ${n1(y - 1)} T${n1(x + w)} ${n1(y)} Q${n1(x + w * 0.2)} ${n1(y + 5 + k * 5)} ${n1(x - w)} ${n1(y)} Z`, r() > 0.45 ? mix(p.w1, p.glint, 0.18) : mix(p.w2, '#0d1430', night ? 0.25 : 0.1), 'opacity=".62"') }
   const glints = ['', '']
   for (let i = 0; i < 15; i++) { const y = HORIZON + 10 + i * 13, w = dr * (0.9 + i * 0.05) * (0.5 + r() * 0.7), x = dx + (r() - 0.5) * dr * 1.1; glints[i % 2] += fill(`M${n1(x - w)} ${y} Q${n1(x)} ${y - 5} ${n1(x + w)} ${y} Q${n1(x)} ${y + 5} ${n1(x - w)} ${y} Z`, p.glint, `opacity="${n1(0.9 - i * 0.045)}"`) }
-  const [lx, ly, lk] = place.stand
-  const mark = `<g transform="translate(${lx} ${ly}) scale(${lk})">${landmark(t.landmark, p, night)}</g>`
   let front = ''
   const fg = { ...p, near: mix(p.near, p.w2, night ? 0.3 : 0.12), leaf: mix(p.leaf, p.w2, 0.2) }
   if (t.foreground === 'rocks') front = [[-20, 830, 460, 190], [300, 838, 330, 120], [2050, 840, 360, 130], [2360, 836, 480, 200], [1850, 846, 210, 70]].map(([x, y, w, h]) => rock(r, x + r() * 50, y, w, h, fg)).join('')
   if (t.foreground === 'grass') front = fill('M-20 820 L-20 716 C220 690 420 742 700 820 Z M2420 820 L2420 700 C2180 684 1960 742 1740 820 Z', fg.leaf) + Array.from({ length: 26 }, (_, i) => { const l = i % 2, u = r(); return tuft(r, l ? u * 560 : W - u * 560, 744 + u * 64, 90 + r() * 80, 8, fg.leaf, mix(p.leaf, p.lit, 0.62)) }).join('')
   if (t.foreground === 'pines') front = [[60, 330], [190, 250], [330, 170], [2350, 360], [2210, 270], [2080, 180]].map(([x, h]) => pine(x + r() * 40, 826, h + r() * 40, fg.leaf, p.lit)).join('') + fill('M-20 820 L-20 770 C160 750 340 776 480 820 Z M2420 820 L2420 766 C2240 748 2080 776 1930 820 Z', fg.leaf)
   if (t.foreground === 'reeds') front = Array.from({ length: 34 }, (_, i) => { const l = i % 2, u = r() * 520, x = l ? u : W - u, h = 130 + r() * 130, k = (r() - 0.5) * 50; return line(`M${n1(x)} 812 Q${n1(x + k * 0.3)} ${n1(812 - h * 0.6)} ${n1(x + k)} ${n1(812 - h)}`, 6, i % 4 ? fg.leaf : mix(p.leaf, p.lit, 0.5)) + (i % 3 ? '' : `<ellipse cx="${n1(x + k)}" cy="${n1(812 - h)}" rx="8" ry="25" fill="${mix('#8a5636', p.w2, 0.2)}" transform="rotate(${n1(k * 0.3)} ${n1(x + k)} ${n1(812 - h)})"/>`) }).join('')
+  return { defs: beam(p) + defs, sky: sky + sea, clouds, waves: [swell[0], swell[1] + swell[2]], glints, front }
+}
+const under = (sx: number, by: number, p: Place, night: boolean) => fill(`M${n1(sx - 170)} ${by - 2} Q${n1(sx)} ${by - 14} ${n1(sx + 180)} ${by - 2} Q${n1(sx + 120)} ${by + 40} ${n1(sx)} ${by + 46} Q${n1(sx - 120)} ${by + 40} ${n1(sx - 170)} ${by - 2} Z`, mix(p.w2, '#0b1024', night ? 0.4 : 0.22), 'opacity=".62"')
+const wash = (sx: number, by: number, p: Place) => line(`M${n1(sx - 196)} ${by + 2} q34 -12 70 0 t70 0 t70 0 t70 0 t70 0`, 7, mix(p.glint, p.w1, 0.25), 'opacity=".85"') + line(`M${n1(sx - 130)} ${by + 24} q30 9 62 0 M${n1(sx + 30)} ${by + 28} q34 9 74 0`, 5, mix(p.glint, p.w1, 0.4), 'opacity=".6"')
+
+const kit: SceneKit = { fill, line, shape, oval, box, edge, mix, dark, lite, n1, INK, emblem, ridge, rock, pine, tuft, cloud, T, PAINT, PALETTE, dress, W, H, HORIZON }
+const space = spaceScene(kit), forest = forestScene(kit)
+Object.assign(PALETTE, space.PALETTE, forest.PALETTE)
+const WORLDS: Record<World, Drawer> = { nautical: { PLACE, ship, landmark, stage, under, wash }, space, forest }
+// Where the water, the dust or the mist drifts, top and bottom, and then its glints, stars or fireflies.
+const DRIFT = { nautical: [HORIZON, H, HORIZON, HORIZON + 220], space: [420, 730, 110, 420], forest: [430, 690, 355, 655] }
+
+/** A scene's layers, back to front, each filling the same 2400 by 800 box. Clouds, waves, glints and the
+ * wash at the waterline may drift. The ship itself moves only when a step is done. */
+export function scene(set: VoyageSet, theme: Theme, id = 'v'): Scene {
+  const { scene: t, look } = set
+  const pal = PALETTE[look.palette], night = theme === 'midnight', p = { ...pal[theme], accent: pal.accent, night, beam: `${id}-beam` }
+  const r = rng(`${t.place}|${t.arrangement}`), left = t.side === 'left'
+  const world = WORLDS[set.world], place = world.PLACE[t.place](r, p)
+  const [b0, b1, by] = place.berth, shipX = b0 + r() * (b1 - b0)
+  const dx = 520 + r() * 640, dr = { low: 62, high: 50, half: 118, veiled: 66 }[t.light]!
+  const gid = (n: string) => `${id}-${n}`
+  const s = world.stage({ t, p, r, gid, dx, dr, night })
+  const [lx, ly, lk] = place.stand
+  const mark = `<g transform="translate(${lx} ${ly}) scale(${lk})">${world.landmark(t.landmark, p, night)}</g>`
   const mirror = (s: string) => left ? `<g transform="matrix(-1 0 0 1 ${W} 0)">${s}</g>` : s
   // The shoreline mirrors with the land side. The ship keeps its own heading, and is drawn mid-scene:
   // where it stands is a share of the width, so moving it redraws nothing.
   const k = 0.6, sx = W / 2, start = left ? W - b1 : b0, share = (x: number) => n1((x - sx) / W * 1000) / 10
-  const reflection = fill(`M${n1(sx - 170)} ${by - 2} Q${n1(sx)} ${by - 14} ${n1(sx + 180)} ${by - 2} Q${n1(sx + 120)} ${by + 40} ${n1(sx)} ${by + 46} Q${n1(sx - 120)} ${by + 40} ${n1(sx - 170)} ${by - 2} Z`, mix(p.w2, '#0b1024', night ? 0.4 : 0.22), 'opacity=".62"')
-  const wash = line(`M${n1(sx - 196)} ${by + 2} q34 -12 70 0 t70 0 t70 0 t70 0 t70 0`, 7, mix(p.glint, p.w1, 0.25), 'opacity=".85"') + line(`M${n1(sx - 130)} ${by + 24} q30 9 62 0 M${n1(sx + 30)} ${by + 28} q34 9 74 0`, 5, mix(p.glint, p.w1, 0.4), 'opacity=".6"')
-  const vessel = `${reflection}<g transform="translate(${n1(sx - 400 * k)} ${n1(by - 444 * k)}) scale(${k})">${ship(set.ship, look, theme, id + '-ship', aboard(set, id))}</g>`
+  const vessel = `${world.under(sx, by, p, night)}<g transform="translate(${n1(sx - 400 * k)} ${n1(by - 444 * k)}) scale(${k})">${world.ship(set.ship, look, theme, id + '-ship', aboard(set, id))}</g>`
+  const [top, foot, high, low] = DRIFT[set.world]
   return {
-    sky: defs + mirror(sky + sea), clouds: clouds && `<clipPath id="${gid('air')}"><rect width="${W}" height="${HORIZON}"/></clipPath><g clip-path="url(#${gid('air')})">${mirror(clouds)}</g>`,
-    waves: [swell[0], swell[1] + swell[2]].map(mirror), land: beam(p) + mirror(place.art + mark), glints: glints.map(mirror),
-    vessel, wash, front: mirror(front),
+    sky: s.defs + mirror(s.sky), clouds: s.clouds ? `<clipPath id="${gid('air')}"><rect width="${W}" height="${HORIZON}"/></clipPath><g clip-path="url(#${gid('air')})">${mirror(s.clouds)}</g>` : '',
+    waves: s.waves.map(mirror), land: mirror(place.art + mark), glints: s.glints.map(mirror),
+    vessel, wash: world.wash(sx, by, p), front: mirror(s.front),
+    by,
     berth: { from: share(start), to: share(start + b1 - b0), rest: share(left ? W - shipX : shipX) },
     boxes: {
-      clouds: [0, 0, W, HORIZON], waves: [0, HORIZON, W, H - HORIZON], front: [0, 420, W, H - 420],
-      glints: [n1((left ? W - dx : dx) - dr * 2.6), HORIZON, n1(dr * 5.2), 220], vessel: [sx - 280, by - 310, 560, 370], wash: [sx - 210, by - 16, 440, 60],
+      clouds: [0, 0, W, HORIZON], waves: [0, top, W, foot - top], front: [0, 420, W, H - 420],
+      glints: set.world === 'nautical' ? [n1((left ? W - dx : dx) - dr * 2.6), high, n1(dr * 5.2), low - high] : [left ? W - 1260 : 0, high, 1260, low - high], vessel: [sx - 280, by - 310, 560, 370], wash: [sx - 210, by - 16, 440, 60],
     },
   }
 }

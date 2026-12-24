@@ -22,6 +22,11 @@ const pageId = s => typeof s === 'string' && /^pg_[0-9A-HJKMNP-TV-Z]{26}$/.test(
 const partId = s => typeof s === 'string' && /^para_[0-9A-HJKMNP-TV-Z]{26}$/.test(s)
 const text = s => typeof s === 'string' && s.isWellFormed()
 const revision = n => Number.isSafeInteger(n) && n > 0
+// Where a Page belongs: its Ship, or a Mission or Voyage by its slug.
+const place = p => fields(p, ['kind']) ? p.kind === 'ship'
+  : fields(p, ['kind', 'id']) && ['mission', 'voyage'].includes(p.kind) && text(p.id) && p.id.length > 0 && p.id.length <= 256
+const arrangement = a => !!a && Number.isSafeInteger(a.number) && a.number >= 0 && place(a.place) && typeof a.archived === 'boolean'
+const arranging = c => fields(c, ['kind', 'place']) ? c.kind === 'move' && place(c.place) : fields(c, ['kind']) && ['archive', 'unarchive'].includes(c.kind)
 // Who saved a revision, as the Engine names them. An older Engine doesn't say.
 const signed = by => typeof by === 'string' && /^[a-z]+:[\w.@-]{1,200}$/.test(by) ? { by } : {}
 const unique = list => new Set(list).size === list.length
@@ -94,8 +99,11 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
   // A crash between writing and renaming leaves a draft's text under a name nothing reads.
   // Only names this file's own writes make are removed, once, before this run writes any.
   function tidy() {
-    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+    const all = fs.readdirSync(folder, { withFileTypes: true }), names = new Set(all.map(entry => entry.name))
+    for (const entry of all) {
       const [id, json, mark, tmp, ...more] = entry.name.split('.')
+      // A place whose draft was never written, or is gone, has no Page to go with.
+      if (uuid(id) && entry.name === id + '.place.json' && !names.has(id + '.json') && !goes(id)?.page) unplace(id)
       if (json === 'json' && !mark) untold.add(id)
       if (!entry.isFile() || !uuid(id) || json !== 'json' || !uuid(mark) || tmp !== 'tmp' || more.length) continue
       try { fs.unlinkSync(join(folder, entry.name)) } catch { /* tried again at the next start */ }
@@ -112,6 +120,27 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
     catch (error) { if (error.code === 'ENOENT') return undefined; throw error }
     if (!stored(row, ship) || row.draft.id !== id) throw Error('Unreadable draft')
     return row
+  }
+  // Where a new Page goes once it is saved, beside its draft: an app from before Pages had places
+  // reads the draft alone. `page` is set by the save, and `key` lets a lost answer be asked for again.
+  const placeFile = id => join(folder, id + '.place.json')
+  function goes(id) {
+    try {
+      const row = readJson(placeFile(id))
+      if (fields(row, ['ship', 'place', 'key', 'page']) && row.ship === ship && place(row.place) && uuid(row.key) && (row.page === null || pageId(row.page))) return row
+    } catch { /* it stays in the Ship */ }
+  }
+  function unplace(id) { try { fs.unlinkSync(placeFile(id)) } catch { /* there was none */ } }
+  async function settlePlace(id, page) {
+    const row = goes(id)
+    if (!row || !(row.page ?? page) || busy.has(id + ' place')) return
+    busy.add(id + ' place')
+    try {
+      if (!row.page) writeJson(placeFile(id), { ...row, page })
+      const said = await arrangeWith(row.page ?? page, 0, { kind: 'move', place: row.place }, row.key)
+      // Moved by someone else since, or refused: where the Engine has it stands.
+      if (['arranged', 'conflict', 'refused', 'unsupported'].includes(said.state)) unplace(id)
+    } catch { /* asked again with the next list */ } finally { busy.delete(id + ' place') }
   }
   const named = ({ id, page, base, title, parts }) => createHash('sha256')
     .update(JSON.stringify([ship, id, page, base, title, parts.map(p => [p.key, p.id, p.text])])).digest('hex')
@@ -197,7 +226,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
 
   async function rows() {
     const all = [], cursors = new Set()
-    let before
+    let before, places = true
     for (;;) {
       if (stopped()) return { state: 'unavailable' }
       const said = await native.listPages(before)
@@ -205,8 +234,11 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
       const { pages: more, next_before: next } = said.list
       if (!Array.isArray(more) || !more.every(p => pageId(p?.page) && text(p.title) && revision(p.revision) &&
         Number.isFinite(Date.parse(p.saved_at)))) return { state: 'unavailable' }
-      for (const { page, title, revision: at, saved_at, saved_by } of more) all.push({ page, title, revision: at, saved_at, ...signed(saved_by) })
-      if (next == null) return { state: 'ok', pages: all }
+      // Pages can be moved and archived only on an Engine that says where each one is.
+      if (said.places !== true || typeof native.arrangePage !== 'function') places = false
+      else if (!more.every(p => arrangement(p.arrangement))) return { state: 'unavailable' }
+      for (const { page, title, revision: at, saved_at, saved_by, arrangement: a } of more) all.push({ page, title, revision: at, saved_at, ...signed(saved_by), ...(places && { place: a.place, number: a.number, archived: a.archived }) })
+      if (next == null) return { state: 'ok', pages: all, ...(places && { places }) }
       // A cursor that comes round again would list forever.
       if (!pageId(next) || cursors.has(next)) return { state: 'unavailable' }
       cursors.add(before = next)
@@ -222,7 +254,8 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
         if (!uuid(id)) continue
         try {
           const { draft: d, at, pending, conflict } = load(id)
-          found.push({ id, page: d.page, title: d.title, at, pending: !!pending, conflict: !!conflict, ...(isHis(d) && { his: true }) })
+          const to = goes(id)?.place
+          found.push({ id, page: d.page, title: d.title, at, pending: !!pending, conflict: !!conflict, ...(isHis(d) && { his: true }), ...(to && { place: to }) })
         } catch { unreadable++ }
       }
     } catch { return { drafts: [], unreadable: null } }
@@ -232,9 +265,38 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
   async function list() {
     try { open(); await catchUp() } catch { /* said below */ }
     const local = drafts()
+    if (local.unreadable !== null) for (const name of fs.readdirSync(folder)) {
+      const id = name.endsWith('.place.json') && name.slice(0, -'.place.json'.length)
+      if (uuid(id) && goes(id)?.page) await settlePlace(id)
+    }
     try { return { ...await rows(), ...local } } catch { return { state: 'unavailable', ...local } }
   }
 
+  // One change to where a Page is. The answer to a lost one is asked for once more under its key,
+  // which never makes it twice. After that the next list shows what holds.
+  async function arrangeWith(page, base, change, key) {
+    if (typeof native.arrangePage !== 'function') return { state: 'unsupported' }
+    const ask = () => submit(() => native.arrangePage(page, base, JSON.stringify(change), key))
+    let said = await ask()
+    if (said?.state === 'unknown') said = await ask()
+    if (['arranged', 'conflict'].includes(said?.state) && arrangement(said.arrangement)) return { state: said.state, arrangement: said.arrangement }
+    if (said?.state === 'refused') return { state: 'refused', code: said.code }
+    return { state: ['unavailable', 'unsupported'].includes(said?.state) ? said.state : 'unknown' }
+  }
+  async function arrange(_sender, page, base, change) {
+    if (!pageId(page) || !Number.isSafeInteger(base) || base < 0 || !arranging(change)) return { state: 'refused', code: 'bad_input' }
+    if (stopped()) return { state: 'unavailable' }
+    try { return await arrangeWith(page, base, change, randomUUID()) } catch { return { state: 'unknown' } }
+  }
+  // Where a Page not yet saved will belong.
+  function placeDraft(_sender, id, to) {
+    if (!uuid(id) || !place(to)) return { state: 'failed' }
+    try {
+      open()
+      writeJson(placeFile(id), { ship, place: to, key: randomUUID(), page: null })
+      return { state: 'kept' }
+    } catch { return { state: 'failed' } }
+  }
   // The saved Pages alone, asked for often to hear of a save made anywhere else.
   async function latest() {
     try { return await rows() } catch { return { state: 'unavailable' } }
@@ -304,6 +366,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
       if (row && !heard(row.draft)) return { state: 'failed' }
       if (row && !row.draft.page) tell(id, null)
       drop(id, { page: null, base: -1 })
+      unplace(id)
       return { state: 'dropped', ...saved }
     } catch { return { state: 'failed' } }
   }
@@ -410,7 +473,12 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
     if (said?.state === 'saved') {
       const saved = await page(undefined, said.receipt.page, said.receipt.revision)
       if (saved.state !== 'ok' || saved.version.paragraphs.length !== pending.keys.length) return { state: 'unknown', pending: true }
-      return { state: 'saved', version: saved.version, keys: settle(id, pending, saved.version) }
+      // Its place goes with the Page before the draft does, so a crash between them loses neither.
+      const to = kind === 'create' && goes(id)
+      if (to && !to.page) try { writeJson(placeFile(id), { ...to, page: saved.version.page }) } catch { /* tried again below */ }
+      const keys = settle(id, pending, saved.version)
+      if (kind === 'create') await settlePlace(id, saved.version.page)
+      return { state: 'saved', version: saved.version, keys }
     }
     if (said?.state === 'conflict' && version(said.receipt.conflict?.current, ship)) {
       const { current, base } = said.receipt.conflict
@@ -455,6 +523,6 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
     return pending.keys
   }
 
-  return { list, latest, page, draft: draftOf, keep, discard, useSaved, save, standing }
+  return { list, latest, page, draft: draftOf, keep, discard, useSaved, save, arrange, place: placeDraft, standing }
 }
 module.exports = { pages }

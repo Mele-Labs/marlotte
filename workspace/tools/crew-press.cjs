@@ -104,7 +104,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'midnight', c
         contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
         ipcRenderer: { invoke: (channel, r) => channel === 'crew-act' ? host.act(r) : Promise.reject(Error(channel)), on() {}, removeListener() {}, send() {} },
       }), { argv: ['--operator-view', '--journal-view'] })
-      return { ...host, act: api.crew.act }
+      return { ...host, act: api.crew.act, hold: api.crew.hold, release: api.crew.release }
     }
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
     const blank = { text: '', start: 0, end: 0 }
@@ -144,8 +144,24 @@ async function open(browser, { width = 1440, height = 900, theme = 'midnight', c
           return { state: 'saved', chart: structuredClone(current) }
         },
       } : undefined,
-      read: async () => structuredClone(window.__crew.view),
+      read: async () => {
+        const view = structuredClone(window.__crew.view), kept = JSON.parse(sessionStorage.kept ?? '[]')
+        for (const r of view.roles) { const mine = kept.filter(k => k.role === r.name); if (mine.length) r.unsent = mine }
+        return view
+      },
       act: async r => {
+        // As main does: written down first, where a reload of the page doesn't reach.
+        const kept = JSON.parse(sessionStorage.kept ?? '[]'), was = kept.find(k => k.id === r.id)
+        if (r.action === 'hold') {
+          const id = 'k' + (sessionStorage.last = Number(sessionStorage.last ?? 0) + 1)
+          sessionStorage.kept = JSON.stringify([...kept, { id, role: r.role, text: r.text, to: 'role', at: new Date().toISOString() }])
+          return { ok: true, id }
+        }
+        if (was) {
+          sessionStorage.kept = JSON.stringify(kept.filter(k => k !== was))
+          if (r.action === 'take-back') return { ok: true }
+          r = { ...r, text: was.text }
+        }
         window.__crew.acts.push(r)
         // Each change the press makes arrives in turn: the card as it goes, then what became of it.
         ;[next[r.action + (r.behavior ? ':' + r.behavior : '')] ?? []].flat()
@@ -218,7 +234,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await sheet.getByText('Changes to Inspector saved.').waitFor()
       check('shows activity and vacancies from the roster', await sheet.locator('[data-roster-state]').allTextContents().then(a => a.join() === 'Idle,Editing a file,Vacant'))
       check('active task and role-specific destinations are visible', await sheet.getByText('Editing a file').isVisible() &&
-        await sheet.getByRole('button', { name: 'Set up role · Inspector' }).isVisible())
+        await sheet.getByRole('button', { name: 'Open role · Inspector' }).isVisible())
       await shoot(page, 'chart')
       check('confirmed revision moves Inspector under First mate', await sheet.locator('li ul li').count() === 2)
       await page.setViewportSize({ width: 360, height: 844 })
@@ -288,8 +304,11 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
     if (shots) for (const theme of ['midnight', 'fieldnotes']) for (const [name, a] of Object.entries(states)) {
       if (theme === 'fieldnotes' && !['ask', 'lost', 'given', 'released', 'checking', 'claim', 'interrupted', 'reopened', 'returned'].includes(name)) continue
       await part(`${theme} ${name}`, async () => {
-        const { page, context } = await open(browser, { theme, crew: crewOf(a) })
+        // A role nobody holds has a row only while it is being read.
+        const left = a.status === 'nobody'
+        const { page, context } = await open(browser, { theme, crew: crewOf(left ? states.ready : a) })
         await visit(page, a.name)
+        if (left) { await page.evaluate(v => window.__crew.set(v), crewOf(a)); await page.waitForSelector('section.crew [data-crew-nobody]') }
         await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
         await shoot(page, `${theme}-1440-${name}`)
         if (['ask', 'claim', 'returned', 'held'].includes(name)) for (const width of [390, 360]) {
@@ -303,7 +322,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
     await part('No crew', async () => {
       const { page, context } = await open(browser, { crew: { state: 'none', roles: [] }, wait: false })
       await page.waitForSelector('.page[data-no-crew]', { state: 'attached' })
-      check('the rail says there is no crew yet', await page.locator('#rail-crew').isVisible() && (await page.locator('nav [data-crew-rail-empty]').innerText()) === 'No crew yet', null)
+      check('the rail says how to add a crew', await page.locator('#rail-crew').isVisible() && (await page.locator('nav [data-crew-rail-empty]').innerText()) === 'To add First mate, open the Crew menu.', null)
       check('and offers no Org chart', !(await page.locator('nav [data-crew-chart]').isVisible()), null)
       await shoot(page, 'midnight-1440-none')
       await context.close()
@@ -313,9 +332,9 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
     await part('Rail', async () => {
       const { page, context } = await open(browser, { crew: crewOf(states.ask) })
       const rows = await page.locator('nav li[data-crew-rail]').evaluateAll(ls => ls.map(l => l.textContent))
-      check('the rail lists the crew in roster order, each with its state', JSON.stringify(rows) === JSON.stringify([
-        'FMFirst mate, Waiting for your message', 'ARArchitecture, Waiting on you', "UXUX Principal, Doesn't hold the role",
-        'INInspector, Nobody holds this', 'DBDesktop builder, Working', 'EBEngine builder, Stopped']), rows)
+      check('the rail lists who holds a role, in roster order, with what they are doing', JSON.stringify(rows) === JSON.stringify([
+        'FMFirst mate', 'ARArchitecture, Waiting on you', "UXUX Principal, Doesn't hold the role",
+        'DBDesktop builder, Working', 'EBEngine builder, Stopped']), rows)
       await visit(page)
       check('opening a role marks its row as the current page', await page.locator('nav li[data-crew-rail=architecture][aria-current=page]').count() === 1, null)
       const top = (await page.locator('main-host > header').innerText()).replace(/\s+/g, '')
@@ -427,6 +446,49 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await context.close()
     })
 
+    // The owner writes while the role works. What they send waits in sight and goes when the turn ends.
+    for (const width of [1440, 390]) await part('Written while a turn runs ' + width, async () => {
+      const { page, context } = await open(browser, { width, wait: width >= 1024, crew: crewOf(states.working), reply: { ok: true } })
+      await visit(page)
+      const field = page.locator('textarea[data-crew-composer=architecture]'), waits = page.locator('[data-crew-held]')
+      const acts = () => page.evaluate(() => window.__crew.acts.map(a => a.text)), set = s => page.evaluate(v => window.__crew.set(v), crewOf(s))
+      for (const words of ['Check the lock file too', 'And tell me what is left']) { await field.fill(words); await field.press('Enter'); await page.waitForFunction(() => !document.querySelector('textarea[data-crew-composer=architecture]').value) }
+      await field.fill('Half a thought')
+      check(`${width}: both wait in sight, and the box is free`, (await waits.allInnerTexts()).every(x => /^Sends when this turn ends\s*Take back$/.test(x)) && await waits.count() === 2 && !(await acts()).length, await waits.allInnerTexts())
+      const send = page.locator('button[data-crew-action=send]')
+      await send.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+      const drawn = await send.evaluate(el => { const c = getComputedStyle(el); return [c.color, c.backgroundColor] })
+      check(`${width}: Send is filled once there are words`, drawn[1] !== 'rgba(0, 0, 0, 0)' && drawn[0] !== drawn[1], drawn)
+      await shoot(page, `midnight-${width}-held`)
+      await waits.nth(1).getByRole('button', { name: 'Take back' }).click()
+      await page.waitForFunction(() => document.querySelectorAll('[data-crew-held]').length === 1)
+      check(`${width}: one taken back is in the box, before what was typed since`, await waits.count() === 1 && await field.inputValue() === 'And tell me what is left\n\nHalf a thought' && await field.evaluate(el => el === document.activeElement), await field.inputValue())
+      await set(states.ready)
+      await waits.waitFor({ state: 'detached' })
+      check(`${width}: the other goes once, by itself, and the draft stays`, JSON.stringify(await acts()) === '["Check the lock file too"]' && (await field.inputValue()).endsWith('Half a thought'), await acts())
+      await set(states.working)
+      await field.fill('One more'); await page.locator('button[data-crew-action=send]').click(); await waits.waitFor()
+      await set(states.stopped)
+      const stands = async want => { await page.waitForFunction(w => document.querySelector('[data-crew-held]')?.innerText.replace(/\s+/g, ' ').trim() === w, want).catch(() => {}); return (await waits.allInnerTexts()).join('|').replace(/\s+/g, ' ').trim() }
+      const stopped = await stands('Not sent Take back')
+      check(`${width}: when the role stops first, it stays there as not sent`, stopped === 'Not sent Take back' && (await acts()).length === 1, stopped)
+      // The page starts again while one waits. Its press is gone, so it asks for a new one.
+      await page.reload()
+      await page.evaluate(v => window.__crew.set(v), crewOf(states.working))
+      await visit(page)
+      const again = await stands('Not sent Send Take back')
+      check(`${width}: after a reload it is still there, and nothing goes by itself`, again === 'Not sent Send Take back' && !(await acts()).length, again)
+      await shoot(page, `midnight-${width}-notsent-kept`)
+      await waits.getByRole('button', { name: 'Send' }).click()
+      const waiting = await stands('Sends when this turn ends Take back')
+      check(`${width}: pressed again while the role works, it waits`, waiting.startsWith('Sends when') && !(await acts()).length, waiting)
+      await set(states.ready)
+      await waits.waitFor({ state: 'detached' })
+      await set({ ...states.ready, since: at })
+      check(`${width}: and goes once`, JSON.stringify(await acts()) === '["One more"]' && await waits.count() === 0, await acts())
+      await context.close()
+    })
+
     // While who holds the role is being checked nothing goes out, and words
     // written for the role don't pass to the local session on one press.
     await part('Recipient', async () => {
@@ -437,19 +499,19 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       const set = crew => page.evaluate(v => window.__crew.set(v), crewOf(crew))
       await field.fill('For the role only')
       await set(states.checking)
-      await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer=architecture]').disabled)
-      check('checking closes the field and its button, and keeps the words',
-        await button.isDisabled() && (await field.inputValue()) === 'For the role only', await field.inputValue())
+      await page.waitForFunction(() => 'crewShut' in document.querySelector('textarea[data-crew-composer=architecture]').dataset)
+      check('checking closes Send, and keeps the words and the box',
+        await button.isDisabled() && await field.isEnabled() && (await field.inputValue()) === 'For the role only', await field.inputValue())
       await field.press('Enter', { timeout: 1000 }).catch(() => {})
       check('Return sends nothing while checking', (await acts()).length === 0, await acts())
       await set({ ...states.released, local: true, generation: 1 })
-      await page.waitForFunction(() => !document.querySelector('textarea[data-crew-composer=architecture]').disabled)
+      await page.waitForFunction(() => !('crewShut' in document.querySelector('textarea[data-crew-composer=architecture]').dataset))
       check('the words are still there and nothing went by itself', (await field.inputValue()) === 'For the role only' && (await acts()).length === 0, await acts())
       await field.press('Enter')
       await page.waitForFunction(() => document.querySelector('[data-crew-said]').textContent !== '')
       const said = await page.locator('[data-crew-said]').innerText()
       check('the field, its label and its target name the local session together', JSON.stringify(await field.evaluate(el =>
-        [el.placeholder, el.labels[0].textContent, el.dataset.crewTarget])) === JSON.stringify(['Message local session…', 'Message local session', 'local:1']), null)
+        [el.placeholder, el.labels[0].textContent, el.dataset.crewTarget])) === JSON.stringify(['Message local session', 'Message local session', 'local:1']), null)
       check('the first press says the recipient changed', (await acts()).length === 0 && said.includes('would now go to the local session'), said)
       await shoot(page, 'midnight-1440-recipient')
       // The field says one recipient and the page asks for the other: neither way out sends.
@@ -478,7 +540,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         const acts = () => page.evaluate(() => window.__crew.acts)
         await field.fill('For the first one')
         await page.evaluate(v => window.__crew.set(v), crewOf(arch({ status: 'stopped', composer: 'stopped', running: false, hosted: true })))
-        await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer=architecture]').disabled)
+        await page.waitForFunction(() => 'crewShut' in document.querySelector('textarea[data-crew-composer=architecture]').dataset)
         await page.evaluate(v => window.__crew.set(v), crewOf({ ...states.released, local: true, generation: 2 }))
         await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer=architecture]').dataset.crewTarget === 'local:2')
         await go()
@@ -564,7 +626,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       let b = await bounds(page)
       check(`${theme} ${width}: on arrival Deny and Allow once are above the composer`, above(b), b)
       check(`${theme} ${width}: and focus stays on the title`, (await focused(page)) === 'h1', await focused(page))
-      const parts = await page.evaluate(() => [...document.querySelector('article[data-crew-page=architecture]').children].map(c => c.tagName + (c.matches('[data-crew-state]') ? ' ' + c.textContent : '')))
+      const parts = await page.evaluate(() => (a => [...[...a.children].map(c => c.tagName), ...[...a.querySelectorAll('[data-crew-state]')].map(c => 'P ' + c.textContent)])(document.querySelector('article[data-crew-page=architecture]')))
       check(`${theme} ${width}: the page has one state line, the new one, and no part twice`,
         parts.filter(x => x.startsWith('P ')).length === 1 && parts.some(x => x.startsWith('P Waiting on you')) && new Set(parts).size === parts.length, parts)
       await shoot(page, `${theme}-${width}-arrived`)

@@ -1,6 +1,6 @@
 # Voyage artwork creators
 
-Status: the reference for the app's scenery. The app's own copy of the Nautical world is in `workspace/design/scenery/`. The creator screens, and the Space and Forest worlds, are still a proposal.
+Status: the reference for the app's scenery. The app's own copy of all three worlds is in `workspace/design/scenery/`. The creator screens, and choosing a world, are still a proposal: a Voyage in the app is Nautical until the Engine can keep the choice.
 
 Open [index.html](index.html) in a browser. It runs from the file system and makes no network requests.
 

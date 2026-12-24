@@ -301,13 +301,13 @@ These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` 
 | `node desktop/tests/profile.cjs` | Node and `tsc`, which it runs itself | Verified on Linux with Node 24.21.0 and TypeScript 7.0.2 |
 | `node desktop/tests/markdown.cjs` | Node and `tsc`, which it runs itself | Verified on Linux, same versions |
 
-`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: six run only inside a packaged test build, which `desktop/package.mjs` makes on macOS only, and six need a built Engine or example, `scripts/check-pages-desktop`, or for `try-marlotte.cjs` the packaging seed it names.
+`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: six run only inside a packaged test build, which `desktop/package.mjs` makes on macOS only, and seven need a built Engine or example, `scripts/check-pages-desktop`, `scripts/check-conversation`, or for `try-marlotte.cjs` the packaging seed it names.
 
 ### The owner's notes and reports
 
 A note (⌥⌘N, then click anything) and an issue (⇧⌘R, or the right-click menu) are each one `reports.create` in the Engine ([api.md](fleet/api.md)). The app keeps no copy. One the Engine hasn't confirmed waits in `report-outbox-v1`, in the Ship's host folder, and is sent again with the same idempotency key. The app shows a number only after the Engine's receipt. A note on a Page that isn't saved yet waits there too, because a sent report never changes. It goes with the Page's own ID as soon as the Page has one.
 
-What the owner has written and not sent is kept as they type in `report-drafts-v1`, in the same folder, by the thing each note is on. It is there when they open that thing or the app again, and it is listed as Not finished. Only a real press in the box or on its button sends it: the preload allows one send for each, of the words the box held at the press. The native host refuses a report that names only other Ships.
+What the owner has written and not sent is kept as they type in `report-drafts-v1`, in the same folder, by the thing each note is on. It is there when they open that thing or the app again, and it is listed as Not finished. Only a real press in the box or on its button sends it: the preload allows one send for each, of the words the box held at the press. The native host refuses a report that names only other Ships. Resolve and Reopen are `reports.resolve`, shown only when the Engine's catalogue lists it. A resolved note leaves its marker and stays in the list.
 
 `note` holds the owner's words, `part` what was clicked and the source line that draws it, `voyage` the one in view. The picture, the app's log and the Engine's log are attachments. What looks like a secret is taken out of what the app collects. The owner's own words are never changed. `attached` says the rest, in this order:
 

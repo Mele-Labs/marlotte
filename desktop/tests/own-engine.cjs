@@ -1,0 +1,75 @@
+'use strict'
+// What the Engine is asked to keep of a conversation, and what each of its answers means.
+const { test, after } = require('node:test'), assert = require('node:assert/strict')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const { engine, parts, said, heard } = require('../own-engine.cjs')
+const base = fs.mkdtempSync(path.join(os.tmpdir(), 'own-engine-')), cli = path.join(base, 'marlotte')
+after(() => fs.rmSync(base, { recursive: true, force: true }))
+const answers = (reply, code = 0) => fs.writeFileSync(cli, `#!/bin/sh\necho "$@" >> "${base}/calls"\ncat >> "${base}/input"\ncat <<'END'\n${JSON.stringify(reply)}\nEND\nexit ${code}\n`, { mode: 0o700 })
+const failed = (code, more) => ({ ok: false, error: { code, message: 'Said by the Engine.', ...more } })
+const receipt = op => ({ op, caller: { binding: 'bd_1' } })
+
+test('long words are cut at paragraphs into what the Engine keeps, and joined are the same words', () => {
+  for (const text of ['short', 'é'.repeat(5000), '🙂'.repeat(3000), 'word '.repeat(3000).trim(), ('p'.repeat(900) + '\n\n').repeat(12).trim(), 'x' + ' '.repeat(9000) + 'y']) {
+    const out = parts(text)
+    assert.ok(out.every(p => Buffer.byteLength(p) <= 4096 && p.trim() && p.isWellFormed()))
+    if (!text.includes('  ')) assert.equal(out.join(''), text)
+  }
+  assert.ok(parts(('p'.repeat(900) + '\n\n').repeat(12)).slice(0, -1).every(p => p.endsWith('\n\n')))
+})
+
+test('what was attached and what was open are part of the words, and read back as themselves', () => {
+  const about = { kind: 'Page', id: 'p-1', name: 'A "b"]\n[Attached: ["x"]]' }
+  for (const [text, more] of [['Look', { pictures: ['a]\n.png', 'b'] }], ['', { pictures: ['a'] }], ['Look', { about }], ['Two\n\nlines', { pictures: ['a'], about }]])
+    assert.deepEqual(heard(said(text, more)), { text, ...more })
+  for (const text of ['Hello', '[Attached: nothing]', '[Open: ["a"', 'see [Open: ["a","b","c"]] here']) assert.deepEqual(heard(text), { text })
+})
+
+test('the owner’s words go as the owner, in parts, and an outcome nobody saw is asked for once more', async () => {
+  const posts = []
+  let fail = 1
+  const native = { async postConversation(role, body, key, first) {
+    posts.push([role, key, first])
+    if (key.endsWith('-2') && fail-- > 0) throw Error('lost')
+    return { state: 'posted', thread: 'th_1', message: 'ms_' + key, seq: posts.length }
+  } }
+  const e = engine({ cli, home: base, native, submit: fn => fn() })
+  const out = await e.tell('first-mate', 'id', 'a'.repeat(5000))
+  assert.deepEqual([out.state, out.thread, out.messages], ['posted', 'th_1', ['ms_id-1', 'ms_id-2']])
+  assert.deepEqual(posts, [['first-mate', 'id-1', undefined], ['first-mate', 'id-2', 'ms_id-1'], ['first-mate', 'id-2', 'ms_id-1']])
+  // Asked for twice, and only the second never got there: the first may still be kept.
+  const twice = [{ state: 'unknown' }, { state: 'unavailable' }]
+  assert.equal((await engine({ cli, home: base, native: { postConversation: async () => twice.shift() }, submit: fn => fn() }).tell('first-mate', 'id', 'a')).state, 'unknown')
+  for (const [answer, state] of [[{ state: 'unavailable' }, 'offline'], [{ state: 'refused', code: 'x' }, 'refused'], [{ state: 'unsupported' }, 'refused'], [{ state: 'unknown' }, 'unknown']])
+    assert.equal((await engine({ cli, home: base, native: { postConversation: async () => answer }, submit: fn => fn() }).tell('first-mate', 'id', 'a')).state, state)
+})
+
+test('First mate’s words go under its own binding', async () => {
+  const e = engine({ cli, home: base, native: {}, submit: fn => fn() })
+  answers({ ok: true, receipt: receipt('threads.post'), result: { message: 'ms_1', seq: 4 } })
+  assert.deepEqual(await e.answer('cl_1', 'th_1', 'id', 'Done'), { state: 'posted', thread: 'th_1', messages: ['ms_1'], seq: 4 })
+  assert.match(fs.readFileSync(path.join(base, 'calls'), 'utf8'), /threads\.post --op-version 1 --binding \S+\/bindings\/cl_1\.token --idempotency-key id-1/)
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(base, 'input'), 'utf8')), { thread: 'th_1', kind: 'message', body: 'Done' })
+  for (const [reply, code, state] of [
+    [{ ok: true, receipt: receipt('threads.read'), result: {} }, 0, 'unknown'],
+    // As the real CLI answers: an error's fields stand beside its code. tests/conversation.cjs asks the real one.
+    [failed('forbidden', { reason: 'binding_ended' }), 1, 'ended'],
+    [failed('forbidden', { reason: 'unknown_binding' }), 1, 'ended'],
+    [failed('forbidden', { reason: 'not_participant' }), 1, 'refused'],
+    [failed('refused', { reason: 'idempotency_key_reused' }), 1, 'refused'],
+    [failed('bad_input', { field: 'body' }), 1, 'refused'],
+    [failed('internal'), 1, 'unknown'],
+    [failed('unreachable'), 2, 'offline'], [failed('usage'), 64, 'ended'], [{}, 1, 'unknown'],
+  ]) { answers(reply, code); assert.equal((await e.answer('cl_1', 'th_1', 'id', 'Done')).state, state, JSON.stringify(reply)) }
+})
+
+test('only the binding that holds the role now counts as holding it', async () => {
+  const e = engine({ cli, home: base, native: {}, submit: fn => fn() }), row = { ship: 'test', name: 'first-mate' }
+  for (const [holder, state] of [[{ binding: 'bd_1' }, 'ok'], [{ binding: 'bd_2' }, 'ended'], [null, 'ended']]) {
+    answers({ ok: true, receipt: receipt('crew.roles'), result: { roles: [{ ...row, ship: 'other', holder: { binding: 'bd_1' } }, { ...row, holder }] } })
+    assert.equal((await e.holder('cl_1', 'test', 'first-mate')).state, state)
+  }
+  // Released: the Engine refuses its token, which is an end to it and not a refusal of the question.
+  answers(failed('forbidden', { reason: 'binding_ended' }), 1)
+  assert.deepEqual(await e.holder('cl_1', 'test', 'first-mate'), { state: 'ended' })
+})

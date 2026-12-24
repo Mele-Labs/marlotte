@@ -35,7 +35,7 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
   const visit = async ({ engine = pagesEngine('demo', 9), journal = empty, crew: view = none, width = 1440, theme = 'midnight', renamed, scale } = {}) => {
     const hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'first-open-')); fs.chmodSync(hostDir, 0o700); dirs.push(hostDir)
     const h = host({ native: engine.native, ship: 'demo', hostDir, submit: write => write(), check() {}, stopped: () => false })
-    const names = { list: h.list, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
+    const names = { list: h.list, latest: h.latest, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
     const { page, context } = await open(renamed || scale ? settled(browser, renamed, scale) : browser, { width, height: width < 700 ? 844 : 800, theme, journal, crew: view,
       records: { state: 'ready', read: '2026-12-20T09:00:00Z', voyages: [] }, pages: (name, ...args) => names[name]({}, ...args.map(x => x ?? undefined)) })
     const home = page.locator('.private'), section = page.locator('[data-home-pages]'), menu = page.locator('#destinations')
@@ -51,30 +51,32 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       check(name + ' fits, with full-size targets and no error', f.over <= 0 && !f.errors.length && !f.small.length, f) } }
     return s
   }
+  // Its row is there only while it holds unsent words, so it is brought out here.
+  const conversations = async s => { await s.page.evaluate(() => { document.querySelector('nav [data-place=conversations]').hidden = false }); await s.rail('[data-place=conversations]') }
   const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } }
   try {
     for (const width of [1440, 390]) for (const theme of ['midnight', 'fieldnotes']) await part(`empty ${width} ${theme}`, async () => {
       const at = `${width} ${theme}: `, s = await visit({ width, theme }), make = s.section.locator('[data-new-page]')
       await make.waitFor()
-      check(at + 'New Page is the one main action on Home', await s.home.locator('button.primary:visible').allInnerTexts().then(x => x.join()) === 'New Page')
+      check(at + 'New Page is the one thing to press on Home', await s.home.locator('button:visible').allInnerTexts().then(x => x.join()) === 'New Page')
       const said = await s.home.innerText()
-      check(at + 'Home names no Voyage, no crew and nothing waiting', !/Voyage|crew|First mate|needs you/i.test(said), said)
+      check(at + 'Home says what starts a Voyage, and claims nothing is waiting', /New Voyages start with First mate\. Add one from the Crew menu\./.test(said) && !/needs you/i.test(said), said)
       await s.sound(at + 'Home')
       await make.click()
       check(at + 'it opens a Page at its title', await s.page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Page title').then(() => true, () => false), await s.focused())
       // Without a title only this Mac has it, and Home still leads back to it.
       await s.page.locator('[data-page-text]').click(); await s.page.keyboard.type('Oil is low')
       await s.rail('[data-place=home]')
-      check(at + 'a draft is listed on Home', await s.count(1) && /^Untitled Draft on this Mac$/.test((await s.rows())[0]), await s.rows())
-      const draft = await s.section.locator('li button').getAttribute('data-draft')
-      await s.section.locator('li button').click()
+      check(at + 'a draft is listed on Home', await s.count(1) && /^Untitled Draft Edited just now$/.test((await s.rows())[0]), await s.rows())
+      const draft = await s.section.locator('li button:first-child').getAttribute('data-draft')
+      await s.section.locator('li button:first-child').click()
       check(at + 'and opens from there', await s.page.waitForFunction(() => document.querySelector('[data-page-text]')?.textContent === 'Oil is low').then(() => true, () => false))
       await s.page.locator('[aria-label="Page title"]').click(); await s.page.keyboard.type('Kitchen')
       await s.rail('[data-place=home]')
-      check(at + 'with a title it is saved on leaving, and Home says so', await s.page.waitForFunction(() => /Kitchen\s*Saved/.test(document.querySelector('[data-home-pages] li')?.textContent)).then(() => true, () => false), await s.rows())
+      check(at + 'with a title it is saved on leaving, and Home drops the mark', await s.page.waitForFunction(() => /Kitchen\s*Edited/.test(document.querySelector('[data-home-pages] li')?.textContent)).then(() => true, () => false), await s.rows())
       await s.sound(at + 'Home with a Page')
       // Home can still show the draft for a moment after it was saved.
-      await s.section.locator('li button').evaluate((b, id) => { delete b.dataset.page; b.dataset.draft = id }, draft); await s.section.locator('li button').click()
+      await s.section.locator('li button:first-child').evaluate((b, id) => { delete b.dataset.page; b.dataset.draft = id }, draft); await s.section.locator('li button:first-child').click()
       check(at + 'a row for the draft it was opens the Page', await s.page.waitForFunction(() => document.querySelector('[aria-label="Page title"]')?.value === 'Kitchen').then(() => true, () => false))
       await s.close()
     })
@@ -82,8 +84,8 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       const s = await visit()
       for (let i = 1; i <= 7; i++) s.engine.write('Page ' + i, 'Text')
       await s.page.evaluate(() => window.dispatchEvent(new Event('focus')))
-      check('Home lists the five latest Pages', await s.count(5) && (await s.rows()).map(x => x.slice(0, 6)).join() === 'Page 7,Page 6,Page 5,Page 4,Page 3', await s.rows())
-      await s.section.locator('li button').first().click()
+      check('Home lists the four latest Pages', await s.count(4) && (await s.rows()).map(x => x.slice(0, 6)).join() === 'Page 7,Page 6,Page 5,Page 4', await s.rows())
+      await s.section.locator('li button:first-child').first().click()
       check('a saved Page opens', await s.page.waitForFunction(() => document.querySelector('[aria-label="Page title"]')?.value === 'Page 7').then(() => true, () => false))
       await s.close()
     })
@@ -97,8 +99,9 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
     await part('conversations', async () => {
       const s = await visit()
       await s.page.waitForSelector('.page[data-no-crew]', { state: 'attached' })
-      check('no crew: the rail says so under its Crew heading', await s.shown('#rail-crew') && await s.page.locator('nav [data-crew-rail-empty]').innerText() === 'No crew yet')
-      await s.rail('[data-place=conversations]')
+      check('no crew: the rail says how to add one, under its heading', await s.shown('#rail-crew') && await s.page.locator('nav [data-crew-rail-empty]').innerText() === 'To add First mate, open the Crew menu.')
+      check('a place with nothing in it is not offered', !(await s.shown('nav [data-place=conversations]')))
+      await conversations(s)
       check('no crew: no message box', !(await s.shown('.page textarea')) && !(await s.shown('.page [data-do=send-turn]')))
       const said = await s.page.locator('.page').innerText()
       check('and it says why', /There’s no crew to talk to yet\./.test(said) && !/Disconnected|Offline|Direct messages/.test(said), said)
@@ -111,7 +114,7 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
     })
     await part('kept words', async () => {
       const s = await visit({ crew })
-      await s.rail('[data-place=conversations]')
+      await conversations(s)
       await s.page.locator('.page textarea').fill('Ask about <b>tides</b>')
       await s.page.evaluate(c => window.__press.setCrew(c), none)
       check('words already in the box stay readable without a crew', await s.page.waitForFunction(() => document.querySelector('[data-kept-draft]')?.textContent === 'Ask about <b>tides</b>').then(() => true, () => false))
@@ -123,18 +126,16 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       await s.section.waitFor()
       const press = async name => { await s.page.locator('header .ship').click(); await s.menu.locator('button', { hasText: name }).click() }
       await s.page.locator('header .ship').click()
-      check('the Ship menu matches the rail, with no empty Voyage', (await s.menuRows()).join() === 'Home,Search,Pages,Conversations,Settings', await s.menuRows())
-      check('the arrow keys reach Search', await (async () => { await s.page.keyboard.press('ArrowDown'); return s.focused() })() === 'Search', await s.focused())
+      check('the Ship menu matches the rail, with no empty Voyage', (await s.menuRows()).join() === 'Home,Search,All Pages,Settings', await s.menuRows())
+      check('the arrow keys reach Search', await (async () => { await s.page.keyboard.press('ArrowDown'); return (await s.focused()).startsWith('Search') })(), await s.focused())
       await s.page.keyboard.press('Escape')
       await press('Pages')
       check('Pages opens', await s.page.locator('section.pages h1').innerText() === 'Pages' && !(await s.menu.isVisible()))
       await s.page.locator('header .ship').click()
-      check('and is marked as the current place', await s.menu.locator('[aria-current=page]').innerText() === 'Pages')
+      check('and is marked as the current place', await s.menu.locator('[aria-current=page]').innerText() === 'All Pages')
       await s.page.keyboard.press('Escape')
       await press('Search')
       check('Search opens', await s.shown('dialog[open] input'))
-      const field = s.page.locator('dialog[open] input')
-      check('with no Voyages, Search names only Pages', [await field.getAttribute('placeholder'), await field.getAttribute('aria-label')].join() === 'Search Pages,Search Pages', await field.getAttribute('placeholder'))
       await s.page.keyboard.press('Escape')
       await s.page.locator('header [data-do=settings]').click()
       const said = await s.page.locator('dialog.prefs').innerText()
@@ -169,7 +170,7 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       const settled = () => s.page.waitForFunction(none => document.querySelector('.page')?.hasAttribute('data-no-crew') === none, view === none)
       await s.section.waitFor(); await settled(); await look()
       await s.page.locator('header .ship').click(); await look(); await s.page.keyboard.press('Escape')
-      await s.rail('[data-place=conversations]'); await look()
+      await conversations(s); await look()
       await s.page.locator('header [data-do=settings]').click()
       for (const section of await prefs.locator('[data-section]').evaluateAll(a => a.map(x => x.dataset.section))) {
         await prefs.locator(`[data-section=${section}]`).click()
@@ -196,26 +197,24 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
         await s.sound('text at ' + scale + '%'); await s.close(); return out
       }
       const [small, plain, large] = [await sizes(90), await sizes(100), await sizes(150)]
-      check('the Crew and Pages headings are 12px at 100%', plain === '12px/16px,12px/16px', plain)
-      check('and grow with the text', large === '18px/24px,18px/24px', large)
-      check('and never go below 12px', small.split(',').every(x => x.startsWith('12px/')), small)
+      check('the sidebar’s headings are 12px at 100%', plain.startsWith('12px/16px,'), plain)
+      check('and headings grow with the text', large.startsWith('18px/24px,') && parseFloat(large.split(',')[1]) === 1.5 * parseFloat(plain.split(',')[1]), [plain, large])
+      check('and never go below 12px', small.split(',').every(x => parseFloat(x) >= 12), small)
     })
     await part('voyages', async () => {
       const journal = showing([v('harbor', 'Harbor charts', 'ship', { started: true })], 'harbor')
       const s = await visit({ journal, crew })
-      check('with a Voyage and no Page, Home has no Pages', !(await s.shown('[data-home-pages]')))
+      check('with a Voyage and no Page, Home offers a new one', await s.shown('[data-home-pages] [data-new-page]'))
       s.engine.write('Log', 'Fog')
       await s.page.evaluate(() => window.dispatchEvent(new Event('focus')))
       check('its Pages are listed', await s.count(1))
-      check('after the briefing, with no second main action', await s.page.evaluate(() => {
+      check('after the work, with no second main action', await s.page.evaluate(() => {
         const [brief, own] = ['[data-home-brief]', '[data-home-pages]'].map(x => document.querySelector(x))
-        return !!(brief.compareDocumentPosition(own) & 4) && own.getBoundingClientRect().top >= brief.getBoundingClientRect().bottom && !own.querySelector('.primary:not([hidden])')
+        return !!(brief.compareDocumentPosition(own) & 4) && !own.querySelector('.primary:not([hidden])')
       }))
       await s.page.locator('header .ship').click()
       check('the Ship menu offers the Voyage', (await s.menuRows()).includes('Voyage'), await s.menuRows())
       await s.page.keyboard.press('Escape')
-      await s.rail('[data-ship-find]')
-      check('and Search names both', await s.page.locator('dialog[open] input').getAttribute('placeholder') === 'Search Voyages and Pages')
       await s.close()
       const alone = await visit({ journal })
       await alone.page.waitForSelector('.page[data-no-crew]', { state: 'attached' })

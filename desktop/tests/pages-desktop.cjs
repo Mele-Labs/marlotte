@@ -96,7 +96,7 @@ async function open() {
   child.setMaxListeners(0)
   app = child
   await loaded
-  const evaluate = text => run('evaluate', text)
+  const evaluate = text => run('evaluate', text).catch(error => { throw Error(error.message + ' | ' + text.slice(0, 300)) })
   const until = async (text, what = text) => {
     for (let i = 0; i < 200; i++) { if (await evaluate(`Boolean(${text})`)) return; await wait(50) }
     throw Error(what + ' | ' + await evaluate('(document.querySelector("section.pages:not([hidden])") ?? document.body).innerText.slice(0, 900)'))
@@ -121,8 +121,12 @@ async function open() {
     async page(title) {
       const row = `[...document.querySelectorAll('section.pages [data-page-list] li button')].find(x => x.innerText.split('\\n')[0].trim() === ${JSON.stringify(title)})`
       await until(row, 'listed ' + title)
-      await evaluate(`${row}.setAttribute('data-wanted', '')`)
-      await me.click('[data-wanted]'); await until(`document.querySelector('[aria-label="Page title"]')?.value === ${JSON.stringify(title)}`)
+      // The list may be drawn again before the click, without the mark.
+      for (let n = 0; ; n++) {
+        try { await evaluate(`${row}.setAttribute('data-wanted', '')`); await run('click', '[data-wanted]'); break } catch (error) { if (n === 9 || !/Script failed/.test(error.message)) throw error }
+        await until(row, 'listed ' + title)
+      }
+      await until(`document.querySelector('[aria-label="Page title"]')?.value === ${JSON.stringify(title)}`)
     },
     async focus(n) { await evaluate(`(() => { const e = [...document.querySelectorAll('[data-words]')].at(${n}); document.querySelector('[data-page-text]').focus(); getSelection().selectAllChildren(e); getSelection().collapseToEnd() })()`) },
     type: text => run('type', text),
@@ -175,11 +179,11 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
   const said = read()
 
   const older8 = 'This Engine needs an update before it can save or show Pages. Drafts on this Mac are safe.'
-  const closeSearch = async () => { await me.evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === 'Close').setAttribute('data-shut', '')`); await me.click('dialog[open] [data-shut]'); await me.until(`!document.querySelector('dialog[open]')`, 'Search closed') }
+  const closeSearch = async () => { await me.click('header .ship'); await me.until(`!document.querySelector('[data-palette][open]')`, 'Search closed'); await wait(100) }
   const everything = async () => {
     // The rest of the desktop, on whatever Engine is running.
-    await me.click('[data-ship-find]'); await me.click('[data-ship-search] input'); await me.type('Harbor')
-    await me.until(`/Harbor charts/.test(document.querySelector('[data-ship-search] li')?.innerText)`, 'Search finds the Voyage')
+    await me.click('[data-ship-find]'); await me.click('#palette-field'); await me.type('Harbor')
+    await me.until(`/Harbor charts/.test(document.querySelector('#palette-list [role=option]')?.innerText)`, 'Search finds the Voyage')
     await closeSearch()
     assert.deepEqual(read(), said)
   }
@@ -253,10 +257,9 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     await me.list(); await me.until(`document.querySelectorAll('section.pages [data-page-list] li').length === 3`)
     assert.deepEqual(await names(), ['Aft stores', 'Night watch', 'Before the update'])
     const find = async word => {
-      await me.click('[data-ship-find]'); await me.click('[data-ship-search] input')
-      await me.evaluate(`document.querySelector('[data-ship-search] input').select()`); await me.type(word)
+      await me.click('[data-ship-find]'); await me.click('#palette-field'); await me.type(word)
       await wait(1500)
-      const found = await me.evaluate(`[...document.querySelectorAll('[data-ship-search] li')].map(x => x.innerText.replace(/\\s+/g, ' '))`)
+      const found = await me.evaluate(`[...document.querySelectorAll('#palette-list [data-passage]')].map(x => x.closest('[role=option]').innerText.replace(/\\s+/g, ' '))`)
       if (found.length) await me.shoot('search')
       await closeSearch()
       return found
@@ -264,7 +267,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.deepEqual(await find('barnacle'), [])
     await me.list(); await me.page('Night watch'); await me.focus(-1); await me.type(' Scrape the barnacle.')
     await me.kept()
-    assert.deepEqual(await find('barnacle'), [], 'a draft is not in Search')
+    assert.equal((await find('barnacle')).length, 1, 'a draft is found by its words')
     await me.list(); await me.page('Night watch'); await me.save(); await me.told('Saved')
     const found = await find('barnacle')
     assert.equal(found.length, 1); assert.match(found[0], /Night watch/)
@@ -434,6 +437,29 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.equal(copy('Storm log').revision, before + 1); assert.match(texts('Storm log')[0], / To the last\.$/)
     me = await open(); await me.list(); await me.until(`document.querySelector('[data-page-list] li')`)
     assert.ok(!(await me.rows()).some(row => /^Storm log.*Draft/.test(row)), 'no draft is left')
+  })
+
+  await step('4e. a Page is moved, archived and brought back, and stays so after a restart', async () => {
+    const pick = async (title, name) => {
+      const row = `[...document.querySelectorAll('section.pages [data-page-list] > li')].find(x => x.querySelector('strong')?.textContent === ${JSON.stringify(title)})`
+      await me.until(row, 'listed ' + title)
+      await me.evaluate(`(() => { for (const x of document.querySelectorAll('[data-wanted]')) x.removeAttribute('data-wanted'); ${row}.querySelector('[data-page-actions]').setAttribute('data-wanted', '') })()`)
+      await me.click('[data-wanted]')
+      const item = `[...document.querySelectorAll('[data-module-menu] button')].find(x => x.textContent === '${name}')`
+      await me.until(item, name); await me.evaluate(`${item}.setAttribute('data-picked', '')`); await me.click('[data-picked]')
+    }
+    const says = words => me.until(`document.querySelector('[data-page-told]:not([hidden]) p')?.textContent === ${JSON.stringify(words)}`, words)
+    const filed = `document.querySelector('nav [data-filed="voyage harbor"]')?.textContent.includes('Night watch')`
+    await me.list(); await pick('Night watch', 'Move to'); await me.until(`document.activeElement?.id === 'move-field'`)
+    await me.type('Harbor'); await wait(150); await me.key('Return'); await says('Moved to Harbor charts')
+    await me.until(filed, 'the sidebar lists it under its Voyage')
+    await pick('Dawn', 'Archive'); await says('Archived')
+    await me.shoot('filed')
+    await me.quit(); await stop(); await start(); me = await open(); await me.list()
+    await me.until(filed, 'still there after a restart')
+    assert.ok(!(await me.evaluate(`[...document.querySelectorAll('section.pages > [data-page-list] strong')].map(x => x.textContent)`)).includes('Dawn'), 'archived stays off the list')
+    await me.click('[data-archived] summary'); await me.click('[data-archived] [data-restore]'); await says('Restored to ' + await me.evaluate(`document.querySelector('header .ship').textContent.trim()`))
+    await pick('Night watch', 'Move to'); await me.until(`document.activeElement?.id === 'move-field'`); await me.key('Return'); await me.until(`!document.querySelector('nav [data-filed]')`, 'back in the Ship')
   })
 
   const tap = async label => {

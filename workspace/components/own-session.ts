@@ -1,0 +1,257 @@
+// The owner's conversation with one crew member, which is a Claude Code session on their own setup:
+// what was said, each thing it did as one line that opens, what it asks, and the message box.
+// Main holds the session (desktop/own-session.cjs). This only draws what main reports.
+import { escape as e, icon, type Icon } from '../design/ui'
+import { face, type CrewRole } from './crew-conversation'
+import { messageBody } from './presentation'
+
+export type OwnQuestion = { question: string; header?: string; multiSelect?: boolean; options?: Array<{ label: string; description?: string }> }
+type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
+type Input = Record<string, unknown>
+export type OwnItem = { id: string; at: string; rev: number } & (
+  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; stuck?: 'not-sent' | 'unsure'; images?: string[]; pictures?: string[]; missing?: string[] }
+  | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
+  | { kind: 'note'; text: string }
+  | { kind: 'event'; event: string; text?: string }
+  | OwnTool)
+export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; parent?: string
+  output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string> }
+export type OwnPage = {
+  rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
+  project?: string; name_of_project?: string; folder?: string; git?: boolean; direct: boolean; copy: boolean; session: boolean; reading: boolean; unheard: boolean; trouble?: { why: string; said?: string }
+  mode?: string; modes: string[]; model: string; models: Array<{ value: string; name: string; about?: string }>; commands: Array<{ name: string; about?: string; hint?: string }>
+  order: string[]; items: OwnItem[]
+}
+// What the owner has open beside the conversation. First mate is told its name and id.
+export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string }
+export type OwnDraft = { text: string; about?: OwnAbout; pictures?: Omit<OwnPicture, 'src'>[] }
+// `file` is where it is kept. One without couldn't be.
+export type OwnPicture = { src: string; name: string; file?: string }
+export type OwnPort = {
+  page(role: string, since?: number): Promise<OwnPage>
+  files(role: string, query: string): Promise<string[]>
+  // What is in the message box, kept on this Mac until it is sent.
+  draft: { read(role: string): Promise<{ text: string; about?: OwnAbout; pictures: OwnPicture[]; unread?: boolean }>; keep(role: string, draft: OwnDraft): Promise<boolean>
+    // Where it was kept, or false.
+    picture(src: string): Promise<string | false> }
+  act(request: { action: string; role: string; [more: string]: unknown }): Promise<{ ok?: boolean; refused?: string; why?: string } | false>
+  changed(fn: () => void): () => void
+}
+
+const str = (v: unknown) => typeof v === 'string' ? v : ''
+const first = (s: string) => s.trim().split('\n')[0]
+const act = (action: string, words: string, primary = false, extra = '') => `<button type="button" data-own-act="${action}"${primary ? ' class="primary"' : ''}${extra}>${words}</button>`
+
+// A path as the owner would say it: from the folder the session works in.
+export function near(path: string, page: Pick<OwnPage, 'folder' | 'project'>): string {
+  for (const dir of [page.folder, page.project]) if (dir && path.startsWith(dir + '/')) return path.slice(dir.length + 1)
+  return path
+}
+
+const changes: Record<string, string> = { Edit: 'Edit', MultiEdit: 'Edit', Write: 'Write', NotebookEdit: 'Edit' }
+function changed(i: OwnTool): string {
+  if (i.patch) return i.patch
+  const each = (s: string, sign: string) => s ? s.replace(/\n$/, '').split('\n').map(l => sign + l) : []
+  if (i.name === 'Write') return each(str(i.input.content), '+').join('\n')
+  const edits = Array.isArray(i.input.edits) ? i.input.edits as Input[] : [i.input]
+  return edits.flatMap(x => [...each(str(x.old_string), '-'), ...each(str(x.new_string ?? x.new_source), '+')]).join('\n')
+}
+// Marlotte's own tools (desktop/tools-server.cjs): what one is doing, what it did, and to what.
+const ours: Record<string, [Icon, doing: string, did: string, to?: (x: Input) => string]> = {
+  voyages: ['voyage', 'Looking at the Voyages', 'Looked at the Voyages'],
+  voyage_read: ['voyage', 'Reading a Voyage', 'Read a Voyage'],
+  voyage_create: ['voyage', 'Starting the Voyage', 'Started the Voyage', x => str(x.title)],
+  voyage_brief: ['voyage', 'Changing the Voyage’s brief', 'Changed the Voyage’s brief', x => str(x.title)],
+  voyage_plan: ['overview', 'Writing the plan', 'Wrote the plan'],
+  voyage_step: ['overview', 'Updating a step', 'Updated a step'],
+  voyage_report: ['done', 'Reporting a result', 'Reported a result'],
+  voyage_handoff: ['overview', 'Writing what comes next', 'Wrote what comes next'],
+  quiz_ask: ['sitting', 'Asking you a quiz', 'Asked you a quiz'],
+  quiz_answers: ['sitting', 'Reading your answers', 'Read your answers'],
+  pages: ['page', 'Looking at the Pages', 'Looked at the Pages'],
+  page_read: ['page', 'Reading a Page', 'Read a Page'],
+  page_make: ['page', 'Making the Page', 'Made the Page', x => str(x.title)],
+  page_save: ['page', 'Changing a Page', 'Changed a Page'],
+  reports: ['doc', 'Looking at your notes and issues', 'Looked at your notes and issues'],
+  report_read: ['doc', 'Reading report', 'Read report', x => String(x.report)],
+  report_reply: ['doc', 'Replying to report', 'Replied to report', x => String(x.report)],
+}
+const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
+
+// One line that says what it did, or is doing.
+export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>): { icon: Icon; verb: string; subject: string; code?: boolean } {
+  const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), on = !!i.running || i.ask?.state === 'waiting'
+  if (i.name === 'Read') return { icon: 'file', verb: on ? 'Reading' : 'Read', subject: path, code: true }
+  if (changes[i.name]) return { icon: 'doc', verb: on ? 'Editing' : i.error ? 'Didn’t edit' : i.name === 'Write' ? 'Wrote' : 'Edited', subject: path, code: true }
+  if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: on ? 'Running' : 'Ran', subject: str(x.description) } : { icon: 'terminal', verb: on ? 'Running' : 'Ran', subject: first(str(x.command)), code: true }
+  if (i.name === 'Grep' || i.name === 'Glob') return { icon: 'search', verb: on ? 'Searching for' : 'Searched for', subject: str(x.pattern), code: true }
+  if (i.name === 'WebSearch') return { icon: 'search', verb: on ? 'Searching the web for' : 'Searched the web for', subject: str(x.query) }
+  if (i.name === 'WebFetch') return { icon: 'open', verb: on ? 'Opening' : 'Opened', subject: str(x.url) }
+  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: on ? 'A helper is working:' : i.error ? 'A helper stopped:' : 'A helper finished:', subject: str(x.description) }
+  if (i.name === 'Skill') return { icon: 'overview', verb: on ? 'Using skill' : 'Used skill', subject: str(x.skill ?? x.command) }
+  if (i.name === 'TaskCreate') return { icon: 'pending', verb: 'To do', subject: str(x.subject) }
+  if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' ? 'done' : 'pending', verb: x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
+  if (i.name === 'ExitPlanMode') return { icon: 'overview', verb: 'Plan', subject: '' }
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(i.name)
+  const our = mcp?.[1] === 'marlotte' ? ours[mcp[2]] : undefined
+  if (our) return { icon: our[0], verb: on || i.error ? our[1] : our[2], subject: our[3]?.(x) ?? '' }
+  return mcp ? { icon: 'engine', verb: on ? 'Using' : 'Used', subject: `${mcp[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')} · ${mcp[2].replaceAll('_', ' ')}` }
+    : { icon: 'engine', verb: on ? 'Using' : 'Used', subject: i.name }
+}
+
+// Git's own line before each part says nothing to the owner. Between two parts it is a gap.
+function diff(text: string): string {
+  return `<pre data-own-diff tabindex="0">${text.replace(/^@@.*\n/, '').split('\n').map(l => l.startsWith('@@') ? '<span data-at>⋯</span>' : `<span${l.startsWith('+') ? ' data-add' : l.startsWith('-') ? ' data-del' : ''}>${e(l) || ' '}</span>`).join('')}</pre>`
+}
+const pre = (text: string, label: string) => text ? `<p>${label}</p><pre tabindex="0">${e(text)}</pre>` : ''
+function body(i: OwnTool, inner: string): string {
+  if (changes[i.name]) return diff(changed(i)) + (i.error ? pre(i.output ?? '', 'Why not') : '')
+  if (i.name === 'Bash') return pre(str(i.input.command), 'Command') + pre(i.output ?? '', i.error ? 'Error' : 'Output')
+  if (i.name === 'ExitPlanMode') return `<div class="rich-body">${messageBody(str(i.input.plan) || 'The plan is in the reply above.')}</div>`
+  if (i.name === 'Task' || i.name === 'Agent') return pre(str(i.input.prompt), 'Asked') + (inner ? `<ol data-own-inner>${inner}</ol>` : '') + (i.output ? `<div class="rich-body">${messageBody(i.output)}</div>` : '')
+  const given = Object.entries(i.input).filter(([, v]) => v !== '' && v !== undefined)
+  return (given.length && i.name !== 'Read' ? `<dl>${given.map(([k, v]) => `<dt>${e(k)}</dt><dd>${e(typeof v === 'string' ? v : JSON.stringify(v))}</dd>`).join('')}</dl>` : '') + pre(i.output ?? '', i.error ? 'Error' : 'Result')
+}
+
+const outcome: Record<Ask['state'], string> = { waiting: '', allowed: 'You allowed this', always: 'You always allow this', denied: 'You said no', withdrawn: 'No longer needed' }
+function answers(i: OwnTool): string {
+  const a = i.ask!
+  const why = [a.why, a.path && !changes[i.name] ? `It reaches ${a.path}` : ''].filter(Boolean).map(w => `<p data-own-why>${e(w!)}</p>`).join('')
+  const plan = i.name === 'ExitPlanMode'
+  return `${why}<div data-own-answers>${act('allow', plan ? 'Approve plan' : 'Allow once', true)}${a.always && !plan ? act('always', e(a.always)) : ''}${act('deny', plan ? 'Keep planning' : 'Deny')}`
+    + `<input type="text" data-own-reason aria-label="${plan ? 'What to change' : 'Say what to do instead'}" placeholder="${plan ? 'What to change' : 'Or say what to do instead'}"></div>`
+}
+function question(i: OwnTool): string {
+  const all = (Array.isArray(i.input.questions) ? i.input.questions : []) as OwnQuestion[]
+  if (i.ask?.state !== 'waiting') return `<dl data-own-answered>${all.map(q => `<dt>${e(q.question)}</dt><dd>${e(i.answers?.[q.question] ?? (i.ask ? outcome[i.ask.state] : 'Not answered'))}</dd>`).join('')}</dl>`
+  return `<form data-own-question>${all.map((q, n) => `<fieldset><legend>${e(q.question)}</legend>${(q.options ?? []).map(o =>
+    `<label><input type="${q.multiSelect ? 'checkbox' : 'radio'}" name="${e(i.id)}-${n}" value="${e(o.label)}"><span><strong>${e(o.label)}</strong>${o.description ? `<small>${e(o.description)}</small>` : ''}</span></label>`).join('')}`
+    + `<input type="text" data-own-other aria-label="Your own answer to: ${e(q.question)}" placeholder="Or answer in your own words"></fieldset>`).join('')}`
+    + `<div data-own-answers>${act('answers', 'Send answers', true)}${act('deny', 'Skip')}</div></form>`
+}
+function todos(i: OwnTool): string {
+  const list = (Array.isArray(i.input.todos) ? i.input.todos : []) as Array<{ content?: string; status?: string; activeForm?: string }>
+  const done = list.filter(t => t.status === 'completed').length
+  return `<section data-own-todos aria-label="To do"><p>${done} of ${list.length} done</p><ul>${list.map(t => `<li data-state="${e(t.status ?? 'pending')}">${icon(t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'running' : 'pending')}<span>${e(t.content ?? '')}</span><span class="visually-hidden">${t.status === 'completed' ? ', done' : t.status === 'in_progress' ? ', in progress' : ''}</span></li>`).join('')}</ul></section>`
+}
+
+function eventWords(i: { event: string; text?: string }, title: string): string {
+  const t = e(title)
+  const words: Record<string, string> = {
+    'signed-out': 'Claude Code isn’t signed in on this Mac. Open Terminal, run claude, sign in, then send your message again.',
+    failed: `${t} couldn’t finish that turn. Send your message again to retry.`,
+    cut: 'You stopped this turn', new: 'New conversation', compacted: 'Claude Code summarised the conversation so far to make room',
+    recalled: `New conversation. ${t} was given the one above.`,
+    'recalled-part': `New conversation. ${t} was given the latest part of the one above. The oldest part was too long.`,
+    'no-tools': `Marlotte’s tools aren’t available in this conversation, so ${t} can’t change Voyages or Pages here.`,
+    unsaved: `Marlotte couldn’t save where ${t} works. The conversation is recorded, but after you reopen Marlotte ${t} starts a new conversation.`,
+  }
+  return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
+}
+
+// One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
+// it started did.
+export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false): string {
+  const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
+  switch (i.kind) {
+    case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
+      + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
+      + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
+      + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : ''))
+    case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
+    case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
+    case 'event': return li('event', eventWords(i, page.title))
+    case 'tool': {
+      const waiting = i.ask?.state === 'waiting'
+      if (i.name === 'TodoWrite') return li('todos', todos(i))
+      if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${question(i)}</section>`)
+      const line = toolLine(i, page), delta = changes[i.name] && !i.error ? changed(i) : ''
+      const summary = `${icon(i.error ? 'refused' : line.icon)}<span>${line.verb}${line.subject ? ` ${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}</span>`
+        + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
+        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.error ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : '')
+      const nested = inner.map(x => ownItemHTML(x, page, isOpen(x.id))).join('')
+      return li(waiting ? 'ask' : 'tool', waiting
+        ? `<section data-waiting aria-label="${e(page.title)} needs your answer"><p data-own-line>${summary}</p>${body(i, nested)}${answers(i)}</section>`
+        : `<details${opened ? ' open' : ''}><summary>${summary}${icon('chev')}</summary><div>${opened ? body(i, nested) : ''}</div></details>`, i.running ? ' data-running' : '')
+    }
+  }
+}
+
+// Claude Code's own names for its modes, and what each means.
+const MODES: Record<string, { name: string; about?: string }> = {
+  default: { name: 'Manual', about: 'Asks before it changes files or runs commands' },
+  acceptEdits: { name: 'Accept edits', about: 'Changes files without asking' },
+  plan: { name: 'Plan', about: 'Reads and plans, and changes nothing' },
+  auto: { name: 'Auto', about: 'Asks only when something looks risky' },
+  bypassPermissions: { name: 'Bypass permissions', about: 'Never asks' },
+  dontAsk: { name: 'Don’t ask', about: 'Refuses what your settings don’t already allow' },
+}
+export function ownStateWords(p: OwnPage): string {
+  if (p.stopping) return 'Stopping'
+  return p.state === 'waiting' ? 'Needs your answer' : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.reading ? 'Loading' : p.sample ? 'Stand-in, no live agent' : 'Ready'
+}
+// Beside a Page it is a part of that page, and can be closed.
+export function ownHeadHTML(p: OwnPage, beside = false): string {
+  const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''
+  return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status">${ownStateWords(p)}</p></div>`
+    + (p.session ? beside ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"') : '')
+    + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
+}
+// Why nothing is running, and the way on.
+export function ownNoticeHTML(p: OwnPage): string {
+  const t = e(p.title)
+  if (!p.project) return `<h2>Which project should ${t} work in?</h2><p>${t} is Claude Code on this Mac, with your settings and tools. In a git project it works in its own copy, so your files stay as they are.</p><div>${act('project', 'Choose a project', true)}</div>`
+  if (!p.trouble) return p.unheard ? `<h2>Marlotte’s Engine isn’t answering</h2><p>Your messages and ${t}’s are recorded there, so they can’t be shown or added to until it does.</p><div>${act('open', 'Try again', true)}</div>` : ''
+  const { why, said } = p.trouble
+  if (why === 'declined') return `<h2>${t} hasn’t started</h2><p>Nothing was changed. When you start ${t}, you’re asked once to give it its role in this Ship.</p><div>${act('retry', `Start ${t}`, true)}</div>`
+  if (why === 'engine') return `<h2>Marlotte’s Engine isn’t answering</h2><p>${t} gets its role and records your messages there, so it can’t start until the Engine does.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'role') return `<h2>${t} couldn’t be given its role</h2><p>The Engine didn’t confirm it, so ${t} hasn’t started. Your project wasn’t touched.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'still-running') return `<h2>${t}’s last session is still closing</h2><p>Only one can hold the role at a time.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'lost') return `<h2>${t}’s role was given up here</h2><p>It was released, or given to another session. Your next message asks whether to give it back.</p>`
+  const more = said ? `<pre tabindex="0">${e(said)}</pre>` : ''
+  if (why === 'no-project') return `<h2>The project folder isn’t there</h2><p>${e(p.project)} was moved or deleted. Put it back and try again, or choose another project.</p><div>${act('retry', 'Try again', true)}${act('project', 'Choose a project')}</div>`
+  if (why === 'no-claude') return `<h2>Claude Code isn’t installed on this Mac</h2><p>Install it from claude.com/claude-code, run claude once in Terminal to sign in, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'didnt-start') return `<h2>Claude Code didn’t start</h2>${more || '<p>It gave no reason. Run claude in Terminal in this project to see what it says.</p>'}<div>${act('retry', 'Try again', true)}${act('project', 'Choose another project')}</div>`
+  return `<h2>Claude Code stopped</h2>${more}<p>Your next message carries on from here. What it was doing when it stopped may be half done.</p>`
+}
+// The menus under the message box. The project's holds where the work happens too.
+export type OwnChoice = { value: string; name: string; about?: string; on?: boolean; act?: string }
+export function ownMenus(p: OwnPage): Record<'project' | 'mode' | 'model', { label: string; now: string; items: OwnChoice[] }> {
+  const models = p.models.some(m => m.value === p.model) ? p.models : [...p.models, { value: p.model, name: p.model }]
+  const named = (m: { value: string; name: string }) => m.value === 'default' ? 'Default model' : m.name
+  const anew = p.session ? '. Starts a new conversation' : ''
+  return {
+    project: { label: 'Project', now: p.name_of_project ?? 'Choose a project', items: [
+      ...(p.git === false ? [] : [{ value: 'copy', name: 'Work in a separate copy', about: 'Your own files stay as they are' + (p.direct ? anew : ''), on: !p.direct, act: 'place' },
+        { value: 'project', name: 'Work in your files', about: 'Changes show up in the project right away' + (p.direct ? '' : anew), on: p.direct, act: 'place' }]),
+      { value: '', name: 'Choose another project', act: 'project' }] },
+    mode: { label: 'Mode', now: MODES[p.mode ?? 'default']?.name ?? p.mode!, items: p.modes.map(value => ({ value, ...(MODES[value] ?? { name: value }), on: value === (p.mode ?? 'default') })) },
+    model: { label: 'Model', now: named(models.find(m => m.value === p.model)!), items: models.map(m => ({ ...m, name: named(m), on: m.value === p.model })) },
+  }
+}
+export function ownBarHTML(p: OwnPage): string {
+  const menus = ownMenus(p), busy = p.state === 'working' || p.state === 'waiting'
+  return (['project', 'mode', 'model'] as const).map(what => {
+    const { label, now } = menus[what], direct = what === 'project' && !p.project
+    return `<button type="button" ${direct ? 'data-own-act="project"' : `data-own-pick="${what}" aria-haspopup="menu" aria-expanded="false"`} aria-label="${label}: ${e(now)}"${what === 'project' && busy ? ' disabled' : ''}>${what === 'project' ? icon('folder') : ''}<span>${e(now)}</span>${direct ? '' : icon('chevd')}</button>`
+  }).join('')
+}
+export const ownMenuHTML = (items: OwnChoice[]) => items.map(o =>
+  `<button type="button" tabindex="-1" role="${o.on === undefined ? 'menuitem' : 'menuitemradio'}"${o.on === undefined ? '' : ` aria-checked="${o.on}"`}><span>${e(o.name)}${o.about ? `<small>${e(o.about)}</small>` : ''}</span></button>`).join('')
+
+// Everyone the owner can write to, newest words first.
+export function ownListHTML(roles: readonly CrewRole[]): string {
+  const last = (r: CrewRole) => r.thread.at(-1) as { kind: string; text?: string; at?: string } | undefined
+  return `<h1 tabindex="-1">Conversations</h1><ul data-own-list>${[...roles].sort((a, b) => (last(b)?.at ?? '').localeCompare(last(a)?.at ?? '')).map(r => {
+    const l = last(r), state = r.status === 'waiting' ? 'Needs your answer' : r.status === 'working' ? 'Working' : ''
+    return `<li><button type="button" data-own-open="${e(r.name)}">${face(r, 'page')}<span><strong>${e(r.title)}</strong><span>${l?.text ? e((l.kind === 'you' ? 'You: ' : '') + l.text.replace(/[*`#]+/g, '').replace(/\s+/g, ' ').slice(0, 160)) : 'Start a conversation'}</span></span>${state ? `<small>${state}</small>` : ''}</button></li>`
+  }).join('')}</ul>`
+}
+
+// The page before anything is read: where each part goes.
+export const ownAboutHTML = (a: OwnAbout, remove = false) => `<span data-about>${e(a.kind)} <b>${e(a.name)}</b>${remove ? `<button type="button" data-own-act="about" aria-label="Don’t mention ${e(a.name)}">${icon('close')}</button>` : ''}</span>`
+export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-head></div><ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section></div>'
+  + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-about></div><div data-own-pictures></div>`
+  + `<textarea rows="1" data-crew-composer="${e(name)}" aria-controls="own-offers-${e(name)}" aria-autocomplete="list"></textarea>`
+  + `<div data-own-bar><div data-own-picks></div><button type="button" data-own-act="stop" aria-label="Stop">${icon('stop')}</button><button type="button" data-own-act="send" class="primary" aria-label="Send">${icon('send')}</button></div>`
+  + '<p data-own-feedback role="status"></p></form>'

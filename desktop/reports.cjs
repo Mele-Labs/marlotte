@@ -190,9 +190,9 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
   async function list() {
     try {
       const said = await store.list()
-      return { state: said.state, unreadable: said.unreadable, moved: said.moved, reports: [
-        ...said.waiting.map(w => row(w.input, { number: null, at: new Date(w.at).toISOString(), refused: w.refused, answers: [], page: !!w.draft })),
-        ...said.reports.map(r => row(r, { number: r.report, at: r.created_at, refused: false, answers: r.answers.map(({ text, at, from }) => ({ text, at, from })), page: false })),
+      return { state: said.state, resolves: said.resolves, unreadable: said.unreadable, moved: said.moved, reports: [
+        ...said.waiting.map(w => row(w.input, { number: null, at: new Date(w.at).toISOString(), refused: w.refused, resolved: null, answers: [], page: !!w.draft })),
+        ...said.reports.map(r => row(r, { number: r.report, at: r.created_at, refused: false, resolved: r.resolved && { by: r.resolved.by ?? '', at: r.resolved.at ?? '' }, answers: r.answers.map(({ text, at, from }) => ({ text, at, from })), page: false })),
       ].sort((a, b) => b.at.localeCompare(a.at)) }
     } catch { return { state: 'failed' } }
   }
@@ -206,7 +206,11 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
       return { state: 'ok', record: JSON.stringify(said.report, null, 2), picture: data ? `data:${shot.media_type};base64,` + data.toString('base64') : null }
     } catch { return { state: 'failed' } }
   }
-  return { start, save, picture, note, list, show, drafts, keep }
+  async function resolve(_sender, n, resolved) {
+    if (!Number.isSafeInteger(n) || n < 1 || typeof resolved !== 'boolean') return { state: 'failed' }
+    return store.resolve(n, resolved).catch(() => ({ state: 'failed' }))
+  }
+  return { start, save, picture, note, list, show, resolve, drafts, keep }
 }
 
 // Which lines of source draw each mark, for sourceOf. The packager writes this beside the page.

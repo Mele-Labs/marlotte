@@ -867,7 +867,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     const key = [held, over, (place() ?? left)?.focus.key].find((k) => k !== undefined && shown.has(k)), words = key === undefined ? undefined : shown.get(key)!.words
     gutter.hidden = !words
     if (words) {
-      gutter.dataset.beside = key
+      gutter.dataset.nextTo = key
       nested(gutter, Number(words.parentElement!.dataset.level))
     }
     if (words && shown.get(key!)!.kind) gutter.dataset.besideKind = labels[shown.get(key!)!.kind!]
@@ -1166,7 +1166,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     else doc = changeBlock(doc, key, kind, text, false)
     shape(doc, before, after, joins)
   }
-  plus.onclick = () => add(gutter.dataset.beside!)
+  plus.onclick = () => add(gutter.dataset.nextTo!)
   function add(key: string) {
     const doc = now(), i = index(doc, key), b = doc.blocks[i]
     if (composing || !b) return
@@ -1510,7 +1510,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   grip.onpointerdown = (e) => {
     dragged = false
     if (e.button || composing) return
-    const key = gutter.dataset.beside!, [i, j] = family(now(), chosen(key))
+    const key = gutter.dataset.nextTo!, [i, j] = family(now(), chosen(key))
     shut()
     grip.setPointerCapture(e.pointerId)
     held = key
@@ -1538,7 +1538,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   grip.onpointercancel = grip.onlostpointercapture = () => { if (drag) letGo() }
   grip.onclick = () => {
     if (dragged) dragged = false
-    else if (!composing) menu ? shut() : blockMenu(gutter.dataset.beside!)
+    else if (!composing) menu ? shut() : blockMenu(gutter.dataset.nextTo!)
   }
 
   // One text field's typing: the browser puts it in, and it is read back here.

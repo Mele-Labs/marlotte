@@ -92,7 +92,6 @@ async function drive(win) {
   }
   if (process.argv.includes('--recorded-proof')) {
     await click('#home-continue')
-    if(await visible('[data-full-plan] > summary'))await click('[data-full-plan] > summary')
     await click('[data-plan] [data-open-step="proof"]')
     if(process.argv.includes('--restore-runs')){
       await click('[data-run-history] summary')

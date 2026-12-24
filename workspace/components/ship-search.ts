@@ -1,23 +1,15 @@
 import { escape as e, icon } from '../design/ui'
 import { typeName, when } from './journal'
 import { OLD } from './pages'
-import { readBlock, type ListedPage, type PagesPort, type PageTrouble } from '../application/page-editor'
+import { readBlock, type PageList, type PagesPort, type PageTrouble } from '../application/page-editor'
 
-// Search across every Voyage of the Ship. Matching, ranking and markup only: the
-// records arrive already read, checked and redacted by the desktop host.
+// Finding words inside the Ship's Pages, drafts and Voyage records, for the command palette.
+// Matching and ranking only: the records arrive already read, checked and redacted by the host.
 export type ShipRecord = { seq: number; type: string; title: string; recorded: string; replaced: boolean; by?: number; lines: string[]; evidence: string[] }
 export type SearchedVoyage = { slug: string; title: string; status: string; state: 'whole' | 'partial' | 'changing' | 'conflicting' | 'unreadable'
   records: ShipRecord[]; held?: number; expected?: number }
 export type ShipRecords = { state: 'ready'; read: string; voyages: SearchedVoyage[] } | { state: 'unreachable' | 'unavailable' | 'outdated' }
-export type Found = ShipRecord & { slug: string; voyage: string; status: string }
-
-export const FILTERS: [string, string][] = [['all', 'All'], ['decision', 'Decisions'], ['plan', 'Plans'], ['assignment', 'Assignments'],
-  ['result', 'Results'], ['acceptance', 'Acceptances'], ['evidence', 'Evidence'], ['handoff', 'Handoffs']]
-// Only where the Ship's Pages can be read.
-export const PAGES: [string, string] = ['page', 'Pages']
-export const PAGE = 100
-// Search's row in the rail, drawn as the rows beside it are.
-export const findHTML = icon('search') + '<span>Search</span>'
+export type Found = ShipRecord & { slug: string; voyage: string; status: string; draft?: string }
 
 // Folding can change a text's length, so each folded character keeps where it came from.
 // A letter is folded with its accents, so however an accent was typed it reads the same.
@@ -46,35 +38,39 @@ export function rows(voyages: SearchedVoyage[]): Row[] {
     titled: fold(r.title), body: fold([...r.lines, ...r.evidence, typeName(r.type)].join('\n')), source: fold(v.title) })))
 }
 
-// A saved Page is one more result, under its own title and no Voyage's.
-export function pageRow(p: ListedPage, paragraphs: readonly string[]): Row {
+// A Page is one more result, under its own title and no Voyage's. A draft's own text stands
+// for the Page it changes, so what the owner just wrote is what is found.
+export function pageRow(p: { page: string; title: string; revision: number; saved_at: string; draft?: string }, paragraphs: readonly string[]): Row {
   const lines = paragraphs.map(text => readBlock(text).text)
-  return { seq: p.revision, type: 'page', title: p.title, recorded: p.saved_at, replaced: false, lines, evidence: [],
-    slug: p.page, voyage: '', status: '', titled: fold(p.title), body: fold([...lines, 'Page'].join('\n')), source: '' }
+  return { seq: p.revision, type: 'page', title: p.title, recorded: p.saved_at, replaced: false, lines, evidence: [], draft: p.draft,
+    slug: p.page, voyage: '', status: '', titled: fold(p.title), body: fold(lines.join('\n')), source: '' }
 }
-// `drafts` is how many are on this Mac. They are never read here.
-export type FoundPages = { state: 'ok'; unread: number; rows: Row[]; drafts: number } | { state: PageTrouble; drafts: number }
-// Every saved Page at the revision listed. Each revision is read and prepared once, one Page
+export type FoundPages = { state: 'ok' | PageTrouble; unread: number; rows: Row[]; list: PageList }
+// Every Page as it reads now. Each revision and each draft is read and prepared once, one Page
 // at a time as its text arrives, so typing is never held up.
-export function pageReader({ list, read }: Pick<PagesPort, 'list' | 'read'>): () => Promise<FoundPages> {
+export function pageReader({ list, read, draft }: Pick<PagesPort, 'list' | 'read' | 'draft'>): () => Promise<FoundPages> {
   let known = new Map<string, Row>()
   return async () => {
-    const listed = await list(), drafts = listed.drafts.length
-    if (listed.state !== 'ok') return { state: listed.state, drafts }
-    const all = listed.pages ?? [], next = new Map<string, Row>(), queue = [...all]
+    const listed = await list(), next = new Map<string, Row>(), covered = new Set(listed.drafts.map(d => d.page))
+    const queue = [
+      ...listed.drafts.map(d => ({ name: d.id + ':' + d.at, get: async () => {
+        const said = await draft(d.id)
+        return said.state === 'ok' ? pageRow({ page: d.page ?? d.id, title: d.title, revision: 0, saved_at: new Date(d.at).toISOString(), draft: d.id }, said.draft.parts.map(q => q.text)) : undefined
+      } })),
+      ...(listed.pages ?? []).filter(p => !covered.has(p.page) && !p.archived).map(p => ({ name: p.page + ':' + p.revision, get: async () => {
+        const said = await read(p.page, p.revision)
+        return said.state === 'ok' ? pageRow(p, said.version.paragraphs.map(q => q.text)) : undefined
+      } }))]
+    const all = queue.length
     await Promise.all(Array.from({ length: 8 }, async () => {
       for (let p; (p = queue.shift());) {
-        const name = p.page + ':' + p.revision
-        let row = known.get(name)
-        if (!row) {
-          const said = await read(p.page, p.revision).catch(() => undefined)
-          if (said?.state === 'ok') row = pageRow(p, said.version.paragraphs.map(q => q.text))
-        }
-        if (row) next.set(name, row)
+        const row = known.get(p.name) ?? await p.get().catch(() => undefined)
+        if (row) next.set(p.name, row)
       }
     }))
-    known = next
-    return { state: 'ok', unread: all.length - next.size, rows: [...next.values()], drafts }
+    // What was read stays known while the Engine can't list it.
+    known = listed.state === 'ok' ? next : new Map([...known, ...next])
+    return { state: listed.state, unread: all - next.size, rows: [...next.values()], list: listed }
   }
 }
 
@@ -88,16 +84,12 @@ export function search(all: Row[], query: string): Match[] {
     .map(r => ({ ...r, rank: rank(r), at: Date.parse(r.recorded) }))
     .sort((a, b) => +a.replaced - +b.replaced || a.rank - b.rank || b.at - a.at || b.seq - a.seq)
 }
-// Evidence is a check, or any record that names a file or a pull request.
-export const isOf = (r: ShipRecord, type: string) => type === 'all' || r.type === type || (type === 'evidence' && r.evidence.length > 0)
 
-// The results of one type. A replaced record gives way to the one that replaced it, when
-// that is here too and matches at least as well, and the later one says so.
-export function listed(matched: Match[], type: string): (Match & { over: boolean })[] {
-  const typed = matched.filter(r => isOf(r, type)), here = new Map(typed.map(r => [key(r), r.rank]))
-  const later = (r: Row) => r.by === undefined ? '' : key({ slug: r.slug, seq: r.by })
-  const gone = typed.filter(r => here.get(later(r))! <= r.rank), over = new Set(gone.map(later))
-  return typed.filter(r => !gone.includes(r)).map(r => ({ ...r, over: over.has(key(r)) }))
+// A replaced record gives way to the one that replaced it, when that is here too and matches
+// at least as well.
+export function listed(matched: Match[]): Match[] {
+  const here = new Map(matched.map(r => [key(r), r.rank]))
+  return matched.filter(r => r.by === undefined || !(here.get(key({ slug: r.slug, seq: r.by }))! <= r.rank))
 }
 
 export function marked(s: string, terms: string[]): string {
@@ -137,22 +129,9 @@ export function passage(r: ShipRecord, terms: string[]): string {
 }
 
 export const key = (r: { slug: string; seq: number }) => r.slug + '#' + r.seq
-export function resultHTML(r: Found & { over?: boolean }, terms: string[]): string {
-  const text = passage(r, terms)
-  if (r.type === 'page') return `<li><button type="button" data-found-key="${e(key(r))}">
-    <small>Page · Saved ${e(when(r.recorded))}</small>
-    <strong>${marked(r.title, terms)}</strong>
-    ${text ? `<span data-passage>${marked(text, terms)}</span>` : ''}</button></li>`
-  return `<li><button type="button" data-voyage-row data-slug="${e(r.slug)}" data-found-key="${e(key(r))}">
-    <small>${e(typeName(r.type))} · ${e(when(r.recorded))} · ${marked(r.voyage, terms)}${r.replaced ? ' · Replaced later' : ''}${r.over ? ' · Replaces an earlier one' : ''}</small>
-    <strong>${marked(r.title, terms)}</strong>
-    ${text ? `<span data-passage>${marked(text, terms)}</span>` : ''}
-    ${r.evidence.length ? `<small>${marked(r.evidence.join(' · '), terms)}</small>` : ''}</button></li>`
-}
-
 const names = (vs: SearchedVoyage[]) => vs.map(v => '“' + v.title + '”').join(', ')
 const failure = { unreachable: 'The Engine isn’t answering.', unavailable: 'Marlotte couldn’t read the Ship’s records.',
-  outdated: 'This Engine is older than Search needs.' }
+  outdated: 'This Engine is too old to search Voyages.' }
 
 // What is missing from the results, in words. Empty only when every Voyage was read whole.
 export function gaps(voyages: SearchedVoyage[], failed?: keyof typeof failure, read?: string): string[] {
@@ -169,29 +148,17 @@ export function gaps(voyages: SearchedVoyage[], failed?: keyof typeof failure, r
 export function pageGaps(found?: FoundPages): string[] {
   if (!found || (found.state === 'ok' && !found.unread)) return []
   return [found.state === 'ok' ? found.unread === 1 ? 'One Page couldn’t be read, so it isn’t in these results.' : `${found.unread.toLocaleString()} Pages couldn’t be read, so they aren’t in these results.`
-    : found.state === 'unsupported' ? OLD + ', so they aren’t in these results.' : 'Pages couldn’t be read, so they aren’t in these results.']
-}
-
-// What a count has to add when the results may not be everything. Empty when they are.
-export function caution(voyages: SearchedVoyage[], failed?: keyof typeof failure): string {
-  if (voyages.some(v => v.state === 'unreadable' || v.state === 'partial')) return ' Some couldn’t be read.'
-  return failed || voyages.some(v => v.state !== 'whole') ? ' Some may be out of date.' : ''
-}
-
-export function countText(shown: number, total: number, query: string, type: string, caution: string, pages = false): string {
-  const kind = [...FILTERS, PAGES].find(f => f[0] === type)![1].replace(/^(?!Pages).*/, name => name.toLowerCase())
-  const what = (n: number) => type === 'all' ? (pages ? 'result' : 'record') + (n === 1 ? '' : 's') : n === 1 && type !== 'evidence' ? kind.replace(/s$/, '') : type === 'evidence' ? n === 1 ? 'record with evidence' : 'records with evidence' : kind
-  if (!total) return caution ? `No ${pages ? 'results' : 'records'} to search.` : 'Nothing is recorded in this Ship yet.'
-  if (!shown) return `No ${what(2)}${query.trim() ? ` match “${query.trim()}”` : ''}.${caution}${pages ? '' : ' Pages aren’t included yet.'}`
-  return `${shown.toLocaleString()} ${what(shown)} found.${caution}`
+    : found.state === 'unsupported' ? OLD + ', so they aren’t in these results.' : 'Saved Pages couldn’t be read, so they aren’t in these results.']
 }
 
 // A record opened from Search, on its Voyage's page. `full` shows the record itself, for a
 // page that has no place of its own for it.
 export function foundHTML(r: Found, full: boolean): string {
-  return `<div data-found-bar><button type="button" data-back id="found-back">${icon('back')}<span>Back to Search</span></button></div>
+  return `<div data-found-bar><button type="button" data-back id="found-back">${icon('back')}<span>Back to search</span></button></div>
     ${full ? `<section data-found aria-labelledby="found-title"><h2 id="found-title" tabindex="-1">${e(r.title)}</h2>
       <small>${e(typeName(r.type))} · ${e(when(r.recorded))}${r.replaced ? ' · Replaced later' : ''}</small>
       ${r.lines.map(l => `<p>${e(l)}</p>`).join('')}
       ${r.evidence.length ? `<small>${r.evidence.map(e).join(' · ')}</small>` : ''}</section>` : ''}`
 }
+
+export const findHTML = icon('search') + '<span>Search</span><kbd aria-hidden="true">⌘K</kbd>'

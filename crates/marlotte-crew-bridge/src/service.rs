@@ -2,10 +2,12 @@
 //! client, credential, generic operation or filesystem authority crosses it.
 #[cfg(any(feature = "messaging-review", feature = "messaging-rehearsal"))]
 mod comparison;
+mod conversation;
 #[cfg(all(feature = "messaging-dialogue", feature = "messaging-rehearsal"))]
 compile_error!("enrolled messaging cannot use rehearsal credentials");
 #[cfg(any(feature = "messaging-dialogue", feature = "messaging-rehearsal"))]
 mod dialogue;
+mod left_over;
 mod pages;
 mod release;
 mod reports;
