@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+// Every test of scripts/try-marlotte, in groups that run side by side. Each has a home, a name, sockets and a lock of its
+// own. What they share is this checkout's build folder, which scripts/heavy gives to one at a time.
+//
+//     D3_INPUTS=<seed> scripts/check-trial [groups] [new folder for their logs]
+//
+// 4 groups unless it says otherwise. desktop/tests/try-marlotte.cjs says what else it needs. Not through scripts/heavy: each
+// build waits for that itself. Exits 0 only when every test ran in one group and passed.
+'use strict'
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const { spawn } = require('node:child_process')
+const [groups = '4', folder] = process.argv.slice(2), root = path.join(__dirname, '..')
+if (!/^[1-9]$/.test(groups) || process.argv.length > 4) { console.error('usage: scripts/check-trial [groups, 1 to 9] [new folder for their logs]'); process.exit(64) }
+if (!process.env.TRY_PACKAGING && !process.env.D3_INPUTS) { console.error('NOT RUN: set TRY_PACKAGING or D3_INPUTS, as the top of desktop/tests/try-marlotte.cjs says.'); process.exit(64) }
+if (folder) fs.mkdirSync(folder)
+const logs = folder ?? fs.mkdtempSync(path.join(os.tmpdir(), 'check-trial-')), began = Date.now(), children = new Set()
+const since = () => Math.round((Date.now() - began) / 1000) + ' s'
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { for (const child of children) child.kill('SIGTERM'); process.exitCode = 1 })
+
+const run = which => new Promise(go => {
+  const child = spawn(process.execPath, ['--test-reporter=tap', 'desktop/tests/try-marlotte.cjs'], { cwd: root, env: { ...process.env, TRY_GROUP: `${which}/${groups}` }, stdio: ['ignore', 'pipe', 'pipe'] })
+  children.add(child)
+  const log = fs.createWriteStream(path.join(logs, `group-${which}.log`))
+  let said = '', at = 0
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', part => {
+    log.write(part); said += part
+    for (let end; (end = said.indexOf('\n', at)) >= 0; at = end + 1) if (said.startsWith('not ok ', at)) console.log(`${since()}  group ${which}  ${said.slice(at, end)}`)
+  })
+  child.on('close', code => {
+    children.delete(child); log.end()
+    const [, mine, every] = /^TRY_GROUP .*: (\d+) of (\d+) tests$/m.exec(said) ?? []
+    // A test that was skipped or left undone says so on its own line, and is no pass.
+    const passed = [...said.matchAll(/^ok \d+ - (.*)$/gm)].map(([, name]) => name).filter(name => !/ # (SKIP|TODO)/i.test(name))
+    console.log(`${since()}  group ${which}  ended, ${passed.length} of ${mine ?? '?'} passed`)
+    go({ code, mine: Number(mine), every: Number(every), passed })
+  })
+})
+
+Promise.all(Array.from({ length: Number(groups) }, (_, i) => run(i + 1))).then(all => {
+  const every = all[0].every, passed = new Set(all.flatMap(group => group.passed))
+  const whole = every > 0 && all.every(group => group.code === 0 && group.every === every && group.passed.length === group.mine) && passed.size === every
+  console.log(`${since()}  ${passed.size} of ${every || '?'} tests passed in ${groups} groups. Logs: ${logs}`)
+  process.exitCode = whole && !process.exitCode ? 0 : 1
+})
