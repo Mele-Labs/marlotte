@@ -77,9 +77,9 @@ export function problemSays(p: Problem, v: Pick<UpdateView, 'build' | 'offer'>):
 // `name` is the data that was to be brought back.
 const CANCELLED = 'Cancelled, nothing changed'
 const LET_GO: Record<string, string> = {
-  notBroughtBack: 'You closed the window, so the data set aside wasn’t brought back. It’s still on this Mac.',
-  notGoneBack: 'You closed the window, so Marlotte didn’t go back. Nothing was changed.',
-  notPutBack: 'You closed the window, so your data wasn’t put back. Nothing was changed.',
+  notBroughtBack: 'You closed or hid the window, so the data set aside wasn’t brought back. It’s still on this Mac.',
+  notGoneBack: 'You closed or hid the window, so Marlotte didn’t go back. Nothing was changed.',
+  notPutBack: 'You closed or hid the window, so your data wasn’t put back. Nothing was changed.',
 }
 const letGo = (v: UpdateView) => !!v.problem && v.problem.kind in LET_GO
 // What to press when no build is ready: what was let go, or a look for one.

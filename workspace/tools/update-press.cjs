@@ -81,9 +81,9 @@ async function letGo(browser, width) {
   const is = (name, ok, seen) => check(`${width} ${name}`, ok, seen), kept = [{ name: 'k2', at: '2026-12-23T19:00:00Z', back: true }]
   if (width < 600) { await page.locator('[data-rail-toggle]').click(); await page.waitForTimeout(300) }
   for (const [kind, view, says, press, act] of [
-    ['notBroughtBack', { aside: 'k2', kept }, /You closed the window, so the data set aside wasn’t brought back\. It’s still on this Mac\./, 'Bring back the data set aside', '[["countKept","k2"]]'],
-    ['notGoneBack', { aside: null, kept: [] }, /You closed the window, so Marlotte didn’t go back\. Nothing was changed\./, 'Go back to Build 1528', '[["count"]]'],
-    ['notPutBack', { previous: null, returns: true }, /You closed the window, so your data wasn’t put back\. Nothing was changed\./, 'Put it back', '[["count"]]']]) {
+    ['notBroughtBack', { aside: 'k2', kept }, /You closed or hid the window, so the data set aside wasn’t brought back\. It’s still on this Mac\./, 'Bring back the data set aside', '[["countKept","k2"]]'],
+    ['notGoneBack', { aside: null, kept: [] }, /You closed or hid the window, so Marlotte didn’t go back\. Nothing was changed\./, 'Go back to Build 1528', '[["count"]]'],
+    ['notPutBack', { previous: null, returns: true }, /You closed or hid the window, so your data wasn’t put back\. Nothing was changed\./, 'Put it back', '[["count"]]']]) {
     const problem = { kind, details: null, ...(kind === 'notBroughtBack' ? { name: 'k2' } : {}) }
     await say({ ...view, problem }); await page.waitForTimeout(40)
     is(kind + ': the row says so, not as a failure', (await foot.innerText()).trim() === row && !await foot.getAttribute('data-tone') && !await box.isVisible(), await foot.innerText())
@@ -111,6 +111,9 @@ async function letGo(browser, width) {
     const [over, cut, wide] = await foot.evaluate(el => { const s = el.querySelector('span'); return [Math.max(s.scrollWidth - s.clientWidth, s.scrollHeight - s.clientHeight, s.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom), getComputedStyle(s).textOverflow, Math.round(el.closest('nav').getBoundingClientRect().width)] })
     is('the row’s words fit the sidebar at its narrowest', over <= 0 && cut !== 'ellipsis' && Math.abs(wide - Number(await edge.getAttribute('aria-valuemin'))) <= 1, [over, cut, wide])
     if (shots) await page.screenshot({ path: path.join(shots, 'letgo-narrow.png') })
+    await say({ aside: 'k2', kept, problem: { kind: 'notBroughtBack', details: null, name: 'k2' } }); await foot.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(400)
+    is('nor is the longest sentence cut there', await box.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight && el.getBoundingClientRect().top >= 0) && Math.round((await page.locator('nav').first().boundingBox()).width) === wide)
+    if (shots) await page.screenshot({ path: path.join(shots, 'letgo-narrow-open.png') })
     await page.mouse.up()
   }
   await context.close()

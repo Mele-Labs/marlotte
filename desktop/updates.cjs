@@ -15,6 +15,8 @@
 // THE RULE for the Engine, held in one place (`hold`) at every change of state and of the window: while no window can be
 // seen, the Engine is stopped only as long as a program is replacing files. A count, its question, a yes that waits and one
 // that failed are none of that. They are let go, the Engine starts again, and the window says so when it is back.
+// LATER: a count that still waits for the crew hasn't stopped the Engine. Hidden then, it could go on, and be let go only
+// once it reaches its question. Today it is let go at once.
 //
 // What went wrong is `{ kind, details }`. The window has a sentence of its own for each kind that the updater names
 // (UpdateError::kind), and `details` is never one of them.
