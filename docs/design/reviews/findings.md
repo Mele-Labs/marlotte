@@ -394,3 +394,27 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-stale-decisions-7 | Minor | Decisions: "2 Voyages still follow it" counts finished ones | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
 | UXR-20261223-stale-decisions-8 | Major | Voyage, Sitting: "Keep the approved plan" silently cancels a recorded answer about another Voyage | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
 | UXR-20261223-stale-decisions-9 | Minor | Voyage at 390: the heading breaks as "Pla / n" | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-role-setup-1 | Blocking | Voyage: it says "Nothing needs you" while a review that can't start holds the work | open | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-2 | Major | Review with findings: there is no way on, and nothing says who has it | open | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-3 | Major | Role page at 390: the look pushes the name and brief off the first screen | open | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-4 | Major | Keyboard: focus is lost at the presses that matter | open | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-5 | Major | Role page: pointing at the brief draws the block handles across the character's face | open | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-6 | Major | Plan: repeated links and sentences make several reviews hard to scan | open | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-7 | Major | Role page: it reports reviews that never ran | open | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-8 | Major | What it may do at 390: the last choice is cut off | open | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-9 | Minor | Last week's dots: too small to mean something at a glance | open | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-pull-requests-1 | Major | Plan: a blocked pull request doesn't say who can move it | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-2 | Major | Database: "You, by merging #216" when he can't merge it | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-3 | Major | Approval for an older commit: only the view says it | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-4 | Major | A failed check that isn't required: nothing explains it | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-5 | Minor | The word Next on a pull request that can't go | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-6 | Minor | View: a few lines too many at the top | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-7 | Minor | Keyboard: keeping a note loses the place | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-page-blocks-1 | Major | Change notice: the two answers don't say what they do | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-2 | Major | Decision block: "Keep the old one" sounds like taking back the decision | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-3 | Major | Choosing lines by keyboard: starts at the last line and can't reach back simply | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-4 | Major | Choosing lines by pointer: easy, but nothing tells him he can | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-5 | Minor | A suggestion disappears while the code has changed | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-6 | Minor | Notices that need no answer | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-7 | Minor | Keyboard: answering a notice loses the place | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-8 | Minor | The other seven blocks: right ones, with one order change | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
