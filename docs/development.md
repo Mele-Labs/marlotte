@@ -90,7 +90,11 @@ While you work, test only the crate you touch. A full build or test run is heavy
 scripts/heavy cargo test     # Verified
 ```
 
-`scripts/heavy` runs one heavy command at a time across every worktree of this repository on one machine. It sets `CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2` unless they are already set, and waits for a lock in the shared git directory for up to `HEAVY_WAIT` seconds (default 3600). It is advisory: a command started without it isn't stopped. In CI it runs the command at once. On macOS it uses `/usr/bin/lockf`. Elsewhere it uses `flock` from util-linux (Verified on Linux: contention message, timeout exit 1, free acquisition). It coordinates one machine only, never several.
+`scripts/heavy` runs one heavy command at a time across every worktree of this repository on one machine, and a second beside it while four cores are free. It waits for its turn for up to `HEAVY_WAIT` seconds (default 3600). It sets `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS`, unless they are already set, to the cores that are free: at least 2 and at most 10, and 2 in CI. It is advisory: a command started without it isn't stopped. In CI it runs the command at once. On macOS it uses `/usr/bin/lockf`. Elsewhere it uses `flock` from util-linux (Verified on Linux: contention message, timeout exit 1, free acquisition). It coordinates one machine only, never several.
+
+A walk of the app isn't heavy, because it mostly waits. `scripts/lane build` takes the heavy turn for the build alone, and `scripts/lane walk` runs the walk beside other work: one may always run, and another starts while two cores are free. [check-conversation](../scripts/check-conversation) shows how: it walks its own copies of what it built. Start such a check by itself, without `scripts/heavy` in front.
+
+`scripts/room` measures what is free when it is asked. The limit is 70% of the processor when nobody has touched the Mac for ten minutes and 35% otherwise. Nothing new starts with less than a quarter of memory free. What already runs is never stopped.
 
 #### Local crew feedback times
 
@@ -424,7 +428,7 @@ Some maintainers also run Armada Classic, an earlier product, on the same Mac. [
 | `Can't find a home folder: set MARLOTTE_FLEET_HOME.` Exit 2 (CLI), or `Neither MARLOTTE_FLEET_HOME nor HOME is set.` Exit 1 (Engine) | `HOME` is unset and so is `MARLOTTE_FLEET_HOME` | Set `MARLOTTE_FLEET_HOME` |
 | `Another Engine holds …/fleet.lock, so this one exits.` Exit 0 | An Engine is already running on that home | Use it, or pick another home |
 | `Unknown command …` Exit 64 | A mistyped command | `cargo run -p marlotte-cli -- --help` |
-| `heavy: another worktree is running a heavy command; waiting up to 3600s` | Another worktree holds the heavy lock. A heavy command run inside another waits on itself | Wait, or set `HEAVY_WAIT` to wait less. Don't nest `scripts/heavy` |
+| `heavy: another worktree is running a heavy command; waiting up to 3600s` | Another worktree holds the heavy lock. A heavy command run inside another waits on itself | Wait, or set `HEAVY_WAIT` to wait less. Don't nest `scripts/heavy`; a script that may be run inside it uses `scripts/lane build` |
 | `heavy: needs /usr/bin/lockf or flock` Exit 69 | Neither lock tool is installed | On Linux, install util-linux |
 | `no matching package named … found` from `scripts/check-engine-deps` offline | The Cargo home has no downloaded crates | Provision an offline Cargo home |
 | `… its socket … would be N bytes, longer than the 103 macOS allows.` Exit 2 | The home path is too long for a socket | Use a shorter `MARLOTTE_FLEET_HOME`, such as `/tmp/mf-try` |
