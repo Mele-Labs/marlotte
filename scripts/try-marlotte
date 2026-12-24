@@ -82,7 +82,7 @@ const LEFT = [
   /(?:^|\/)(?:pending|\.writing-[0-9a-f]{64}|[^/]+\.[0-9a-f-]{36}\.tmp)$/, // half of a file, that a stopped app left
   ...[
     'desktop-roots-v2', // which folders these are, made again with each new live folder
-    'sitting-[A-Za-z0-9]{6}/.+', // one run's own, that no later run reads
+    'sitting-[A-Za-z0-9]{6}/pending\\.json', // answers not sent yet, in a folder each build names for itself: see unsent()
     'tools/.+', // questions from a running tool, emptied at each start
     '[a-z0-9-]+\\.lock', // held by a running session
     // Of a session the app hosts itself. The launcher here starts none, and the Engine has what was said.
@@ -166,6 +166,12 @@ const words = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => name
   // One that the app removes meanwhile is gone.
   try { return [[path.join(dir, file), fs.readFileSync(path.join(from, dir, file))]] } catch (error) { if (error.code === 'ENOENT') return []; throw error }
 })))
+// Answers the owner gave that the Engine hasn't recorded. A new build has a folder of its own for them.
+const unsent = from => {
+  const crew = path.join(from, `fixture.crew-hosts/${SHIP}`)
+  return names(crew).filter(name => /^sitting-[A-Za-z0-9]{6}$/.test(name)).map(name => text(path.join(crew, name, 'pending.json'))).filter(Boolean)
+    .flatMap(kept => { try { return JSON.parse(kept).actions } catch { return [{ state: 'unknown' }] } }).filter(({ state }) => !['recorded', 'stale'].includes(state))
+}
 // Files in those folders that nothing here knows.
 const unknown = from => [`fixture.crew-hosts/${SHIP}`, 'test/records'].flatMap(top => {
   const at = path.join(from, top)
@@ -313,7 +319,7 @@ const aside = () => names(trials).filter(entry => /^-(?:old|kept)-\d+$/.test(ent
 function carried(from) {
   try {
     const was = path.join(from, 'fixture/fleet.sqlite')
-    if (!fs.existsSync(was) || unknown(from).length || lost(was, store, name => LASTING.includes(name))) return false
+    if (!fs.existsSync(was) || unknown(from).length || unsent(from).length || lost(was, store, name => LASTING.includes(name))) return false
     if (fs.existsSync(path.join(from, 'carried'))) return true
     const now = beside(base)
     return !lost(was, store, name => !['crew_owner', 'meta', ...OWN].includes(name)) && Object.entries(beside(from)).every(([file, bytes]) => now[file]?.equals(bytes))
@@ -377,6 +383,9 @@ function interrupted() {
 // Before anything is changed: a new live folder holds only what is known here.
 function known() {
   const from = interrupted() ?? base, found = unknown(from)
+  // One that was refused, or can't be checked, is never sent by itself. The folder that holds it stays.
+  if (unsent(from).some(({ state, final }) => state !== 'refused' && !final)) fail('An answer you gave has not reached Marlotte’s Engine yet, and the new build would not show it. Nothing was changed.\n'
+    + 'Open Marlotte, wait until that answer shows as recorded, quit, then run this again. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
   if (found.length) fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed, and Marlotte still opens as before.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in scripts/try-marlotte, in WRITING if it is to be kept or in LEFT if it isn’t.`)
 }
 // Leaves the newest copy holding everything, and says whether the live base can be used as it is.

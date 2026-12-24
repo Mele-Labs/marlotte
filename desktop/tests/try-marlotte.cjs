@@ -361,7 +361,7 @@ it('0. what the app keeps beside the store comes through a new build, going back
   same(base, 'two'); same(path.join(copies, good().at(-1)), 'two')
   await does('restore', early)
   same(base, 'one')
-  assert.ok(aside().some(entry => fs.readFileSync(path.join(trials, entry, 'fixture.crew-hosts/marlotte/presses-v1.jsonl'), 'utf8').endsWith('two')))
+  assert.ok(aside().map(entry => path.join(trials, entry, 'fixture.crew-hosts/marlotte/presses-v1.jsonl')).some(file => fs.existsSync(file) && fs.readFileSync(file, 'utf8').endsWith('two')))
 })
 it('0. a file that nothing here knows stops a new build before anything is changed, and copies go on without it', async () => {
   const me = await open(); await me.write('A', 'One'); await me.save()
@@ -387,6 +387,28 @@ it('0. a file that nothing here knows stops a new build before anything is chang
   const mended = await open(); assert.match(await mended.rows(), /\bB\b/); assert.equal(await mended.quit(), 0)
   await does('prepare'); await does('prepare')
   assert.ok(aside().some(entry => fs.existsSync(path.join(trials, entry, 'fixture.crew-hosts/marlotte/made-up-v1/words.json'))))
+})
+it('0. an answer that has not reached the Engine stops a new build before anything is changed, until it has', async () => {
+  let me = await open(); await me.list()
+  record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
+  const asked = record('agent:first-mate', { kind: 'decision', body: { question: 'Who?', options: ['Everyone', 'Nobody'], status: 'requested', waiting_on: 'owner' } })
+  assert.equal(await me.quit(), 0); await does('stop')
+  const crew = path.join(base, 'fixture.crew-hosts/marlotte'), file = path.join(crew, names(crew).find(name => name.startsWith('sitting-')), 'pending.json')
+  // As the app leaves it when the Engine is away.
+  const input = { voyage: 'reminders', kind: 'decision', level: 'recorded', supersedes: asked.entry ?? asked.id, body: { question: 'Who?', resolution: 'Everyone', status: 'resolved', source: 'owner in the desktop' } }
+  const leave = state => fs.writeFileSync(file, JSON.stringify({ version: 1, actions: [{ key: 'desktop-' + key(), target: input.supersedes, input, state, at: new Date().toISOString() }] }))
+  leave('held')
+  const was = changes(base), all = good()
+  for (const command of [['prepare'], ['restore', all[0]]]) {
+    const { code, said } = await run(...command)
+    assert.notEqual(code, 0); assert.match(said, /An answer you gave has not reached.*Nothing was changed.*Open Marlotte.*try-marlotte open/s)
+    assert.equal(changes(base), was); assert.deepEqual([good(), aside()], [all, []])
+  }
+  me = await open()
+  await until('it is recorded', () => JSON.parse(fs.readFileSync(file)).actions.every(a => a.state === 'recorded'))
+  assert.ok(held(store, ENTRIES).some(body => body.includes('Everyone') && body.includes('resolved')))
+  await me.list(); assert.equal(await me.quit(), 0)
+  await does('prepare')
 })
 it('0. a damaged or older store is refused beside copies of the script before this one, and kept', async () => {
   let me = await open(); await me.write('Early', 'One'); await me.save(); assert.equal(await me.quit(), 0)
