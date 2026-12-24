@@ -96,7 +96,9 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (!now || !at || !port.quiz || sending) return
     if (action === 'change' && !words) { at.said = 'Say what should change.'; host.draw(); return pane.querySelector<HTMLElement>('[data-approve-form] textarea')?.focus() }
     sending = true
-    if (action === 'change') { at.sent = text!.value; host.sending?.(now.slug, answered()) }
+    // What was sent before an approval has nothing to do with it, or the box would open again on the next plan.
+    at.sent = action === 'change' ? text!.value : undefined
+    if (action === 'change') host.sending?.(now.slug, answered())
     let result: Awaited<ReturnType<Send>> = false
     try { result = await port.quiz({ action, voyage: now.slug, question, ...(action === 'change' ? { words } : {}) }) } catch {}
     sending = false

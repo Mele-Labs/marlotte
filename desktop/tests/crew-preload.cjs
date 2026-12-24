@@ -490,7 +490,7 @@ test('⌘S from outside the Page saves only the one Page on screen, once', async
 
 test('a press of Accept carries only the handback it was drawn for', async () => {
   const p = load(), request = { action: 'accept', target: 've_3', judgment: 'Fine.', handback: 've_4' }
-  const press = () => p.fire('click', { isTrusted: true, target: { closest: () => ({ dataset: { sitting: 've_3', handback: 've_4' } }) } })
+  const press = () => p.fire('click', { isTrusted: true, target: { closest: sel => sel.includes('data-sitting') ? { dataset: { sitting: 've_3', handback: 've_4' } } : null } })
   for (const other of [{ ...request, handback: 've_5' }, { action: 'accept', target: 've_3', judgment: 'Fine.' }]) { press(); assert.equal(await p.answer(other), false) }
   press(); await p.answer(request)
   assert.deepEqual(p.sent, [['sitting-act', request]])
