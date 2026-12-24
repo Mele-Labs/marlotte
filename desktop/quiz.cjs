@@ -14,9 +14,10 @@
 // (own-session.cjs) writes the key down with the press that carries it, and says where that press stands.
 const { TooLong } = require('./sitting.cjs')
 const decision = require('./decision-text.cjs')
+const { planPage } = require('./ship-search.cjs')
 const { APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, still: same } = require('./plan-approval.cjs')
 
-const TOOL = 'mcp__marlotte__quiz_ask'
+const OURS = 'mcp__marlotte__', TOOL = OURS + 'quiz_ask'
 const WORDS = 2000
 const OWNER = 'person:owner'
 const need = condition => { if (!condition) throw Error('Refused') }
@@ -46,6 +47,7 @@ function quizOf(all) {
 // Another caller, as the owner reads it: `agent:first-mate@marlotte` is First mate.
 const named = caller => { const name = caller.slice(caller.indexOf(':') + 1).replace(/@[a-z0-9-]+$/, '').replaceAll('-', ' '); return name.charAt(0).toUpperCase() + name.slice(1) }
 
+const inForce = all => all.filter(x => x.kind === 'plan').reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
 // The plan in force, and the answers it could have been made from. It is the same plan while its steps are the
 // same, however they stand: `made` is when it was first written, `approved` when the owner last approved it.
 function planned(all, pressed) {
@@ -59,8 +61,9 @@ function planned(all, pressed) {
 const madeWith = (plan, seq) => !plan ? undefined : plan.approved > seq ? 'approved' : plan.made > seq ? 'made' : undefined
 
 // `now` gives one Voyage, or with no name the one on screen: its `view` as the page has it, and `all`, its
-// journal, once that has been read. `voyages` names every open one. `changed` is told when what is shown changed.
-function open({ sitting, now, voyages, changed: tell }) {
+// journal, once that has been read. `voyages` names every open one. `gone` says whether one isn't listed any more, by
+// a list read after `since`. `changed` is told when what is shown changed.
+function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
   // First mate's conversation, once there is one: thread(), write(text, about, keys, sender), delivered(), again(key, sender),
   // withdraw(key), lost(), load(), asks(), waiting() and changed().
   let talk
@@ -175,17 +178,17 @@ function open({ sitting, now, voyages, changed: tell }) {
   // What First mate is doing now for this Voyage, as far as its own conversation shows. 'plan' while it writes the plan
   // or the Page beside it, 'answers' while its turn is about this quiz and no plan has come of it, and 'replying' while
   // it answers something else said of the Voyage.
-  function working(z) {
-    if (!z || !talk?.working()) return
+  function working(voyage, rows = []) {
+    if (!talk?.working()) return
     const thread = talk.thread(), at = thread.findLastIndex(i => i.kind === 'you' && !i.stuck && !i.sending && !i.queued && !i.unsent), last = thread[at]
     if (!last) return
-    const uses = name => thread.slice(at + 1).filter(i => i.kind === 'tool' && i.name === 'mcp__marlotte__' + name && !i.error && (i.input?.voyage ?? i.input?.place?.id) === z.voyage)
+    const uses = name => thread.slice(at + 1).filter(i => i.kind === 'tool' && i.name === 'mcp__marlotte__' + name && !i.error && (i.input?.voyage ?? i.input?.place?.id) === voyage)
     const plan = uses('voyage_plan')
     if (plan.some(i => i.running)) return 'plan'
     if (plan.length) return
     if (uses('page_make').length) return 'plan'
-    if (talk.carries(last).some(k => z.rows.some(r => k.startsWith(r.asked.id + ':')))) return 'answers'
-    if (last.about?.kind === 'Voyage' && last.about.id === z.voyage) return 'replying'
+    if (talk.carries(last).some(k => rows.some(r => k.startsWith(r.asked.id + ':')))) return 'answers'
+    if (last.about?.kind === 'Voyage' && last.about.id === voyage) return 'replying'
   }
   // The owner's answers as their next message: those First mate hasn't been given. One that didn't go is
   // the same press again, so it can't arrive twice.
@@ -251,11 +254,74 @@ function open({ sitting, now, voyages, changed: tell }) {
   }
   // The conversation moved, so what is said of it here may have too.
   function look() {
-    const next = JSON.stringify([talk?.waiting(), ...voyages().map(v => working(current(v))), ...voyages().flatMap(v => owed(v).map(standing))])
+    const next = JSON.stringify([talk?.waiting(), ...voyages().map(v => working(v, current(v)?.rows)), ...voyages().flatMap(v => owed(v).map(standing))])
     if (next === seen) return
     seen = next
     tell()
     follow()
+  }
+
+  // A quiz as the page has it, or only these of its questions.
+  function shape(z, rows = z.rows) {
+    const { voyage } = z
+    const steps = inForce(now(voyage).all)?.body.steps
+    const on = working(voyage, z.rows), how = standing(z), made = rows.map(r => r.answer && !(r.answer.state && r.now.body.status !== 'resolved') ? madeWith(r.plan, r.answer.skipped ? r.asked.seq : r.now.seq) ?? null : null)
+    const lost = unrecorded(voyage).filter(([x]) => rows.some(r => r.now === x)).length
+    return { ...(lost ? { unsent: true, unrecorded: lost } : {}), ...(how ? { told: told(z, how) } : {}), ...(how && stuck(z, how) ? { unsent: true } : {}),
+      // What a change to each would find: a plan made or approved with the answer it has now.
+      ...(made.some(Boolean) ? { plans: made } : {}),
+      // An answer changed after the plan was made, and no plan recorded since.
+      ...(rows.some(r => r.was && r.now.body.status === 'resolved' && madeWith(r.plan, r.was.seq) && r.plan.seq < r.now.seq) ? { behind: true } : {}), id: z.id,
+      // Whether there is a plan yet, what of it is on hold, and whether First mate is at work on these answers now.
+      ...(steps ? { planned: true, held: steps.filter(s => s.status === 'held').map(s => s.title) } : {}), ...(on ? { working: on } : {}), questions: rows.map(r => r.shown), answers: rows.map(r => r.answer), covers: rows.flatMap(r => r.chain) }
+  }
+
+  // ---- What the conversation shows of First mate's calls ----
+  const MADE = OURS + 'voyage_create', PLAN = OURS + 'voyage_plan', reads = [TOOL, PLAN, OURS + 'voyage_step']
+  const voyageOf = i => {
+    if (i.kind !== 'tool' || !i.name.startsWith(OURS)) return
+    const slug = i.name === MADE ? !i.error && /"voyage":"([a-z0-9-]{1,64})"/.exec(i.output)?.[1] : i.input?.voyage
+    return typeof slug === 'string' ? slug : undefined
+  }
+  // Where each question of one call stands: with the quiz, settled before it, or taken back. The one it asked is
+  // the first recorded since the call, or one that was already waiting.
+  function put(i, all, z) {
+    const since = i.at?.slice(0, 19) ?? ''
+    return i.input.questions.flatMap(q => {
+      let text
+      try { text = decision.read(decision.write(q)).question } catch { return [] }
+      const same = all.filter(x => asks(x) && !x.supersedes && decision.read(x.body).question === text)
+      const asked = same.find(x => x.recorded_at?.slice(0, 19) >= since) ?? same.at(-1)
+      if (!asked) return []
+      const live = z?.rows.find(r => r.asked === asked)
+      if (live) return [live]
+      const chain = [asked.id]
+      let last = asked
+      for (let next; (next = all.find(x => x.supersedes === last.id));) chain.push((last = next).id)
+      return [last.body.status !== 'resolved' ? { asked, gone: true } : { asked, now: last, chain, fixed: true, shown: { entry: last.id, ...decision.read(asked.body) },
+        answer: { ...decision.readAnswer(asked.body.options, last.body.resolution), state: 'recorded', ...(last.caller === OWNER ? {} : { by: named(last.caller) }) } }]
+    })
+  }
+  function card(i) {
+    const voyage = voyageOf(i)
+    if (!voyage) return
+    const at = now(voyage), about = at?.view.voyage, all = at?.all
+    if (!at) return { voyage, state: gone(voyage, i.ended ?? i.at) ? 'gone' : 'reading' }
+    const plan = all && inForce(all), open = about.status === 'open'
+    const shown = { voyage, title: about.title, state: !open ? 'closed' : 'open', ...(at.view.lost ? { lost: true } : {}), ...(all ? {} : { unread: true }) }
+    if (i.name === OURS + 'voyage_step') return { ...shown, step: plan?.body.steps.find(s => s.id === i.input.step)?.title }
+    if (i.running || i.error || !all) return shown
+    if ((i.name === PLAN || i.name === MADE) && plan) {
+      const page = planPage(plan), approval = open && plans(voyage)
+      return { ...shown, plan: { steps: plan.body.steps, ...(page ? { page } : {}), ...(approval ? { approval } : {}) } }
+    }
+    if (i.name !== TOOL || !Array.isArray(i.input.questions)) return shown
+    const z = current(voyage), rows = put(i, all, z), said = r => decision.read(r.asked.body).question
+    // A Voyage that isn't open takes no more answers.
+    const kept = rows.filter(r => !r.gone && (open || r.answer?.state)), back = rows.filter(r => r.gone).map(said), left = open ? [] : rows.filter(r => !r.gone && !r.answer?.state).map(said)
+    const fixed = kept.flatMap((r, n) => r.fixed || !open ? [n] : [])
+    return { ...shown, ...(back.length ? { back } : {}), ...(left.length ? { left } : {}), ...(fixed.length ? { fixed } : {}),
+      ...(kept.length ? { quiz: { ...(open && plans(voyage) ? { approval: plans(voyage) } : {}), ...(z && open && kept.some(r => !r.fixed) ? shape(z, kept) : { questions: kept.map(r => r.shown), answers: kept.map(r => r.answer) }), id: rows[0].asked.id } } : {}) }
   }
 
   return {
@@ -315,16 +381,10 @@ function open({ sitting, now, voyages, changed: tell }) {
       if (!talk?.asks() || v?.slug !== voyage) return false
       return await talk.write(`Quiz me on what you need to know before you plan “${v.title}”.${v.goal ? ` The goal: ${v.goal}` : ''}`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
     },
-    // What First mate's own call to its tool shows in the conversation, once the Engine took it.
-    card(i) {
-      if (i.kind !== 'tool' || i.name !== TOOL || i.running || i.error || typeof i.input?.voyage !== 'string' || !Array.isArray(i.input.questions)) return
-      // Its Voyage's own state, whichever is on screen. Until that has been read, only its name.
-      const { voyage, questions } = i.input, at = now(voyage), z = current(voyage), how = z && standing(z)
-      const mine = z?.rows.filter(r => questions.some(q => q?.question === r.shown.question)) ?? [], open = mine.filter(r => !r.answer?.state).length
-      return { voyage, questions: questions.length, ...(at ? { title: at.view.voyage.title } : {}), ...(at && at.view.voyage.status !== 'open' ? { closed: true } : at?.all ? { given: questions.length - open } : {}), ...(mine.length && how && stuck(z, how) ? { unsent: true } : {}) }
-    },
-    // The Voyages those calls name, and whether there is a conversation to have made any.
-    named: () => new Set((talk?.thread() ?? []).filter(i => i.kind === 'tool' && i.name === TOOL).map(i => i.input?.voyage)),
+    // What the conversation shows of a Voyage that one of First mate's own calls was about, as the Voyage stands now.
+    card,
+    // The Voyages whose journals those calls need, and whether there is a conversation to have made any.
+    named: () => new Set((talk?.thread() ?? []).filter(i => reads.includes(i.name) || (i.name === MADE && i.input?.steps)).map(voyageOf).filter(Boolean)),
     joined: () => !!talk,
     // What another Voyage's quiz wants of the owner, for Home and the sidebar. Nothing when it wants nothing.
     brief(voyage) {
@@ -337,6 +397,8 @@ function open({ sitting, now, voyages, changed: tell }) {
         // How many of them the journal still has waiting, and whether a question is one of them.
         waiting: rows.filter(r => r.now.body.status === 'requested').length + (plan?.asked ? 1 : 0), has: question => rows.some(r => r.asked.body.question === question) || (!!plan?.asked && question === QUESTION.question) }
     },
+    // Whether the owner can answer in it: one that is open and has been read.
+    answers: voyage => now(voyage)?.view.voyage.status === 'open' && !!now(voyage).all,
     moved: () => talk?.changed(),
     // First mate's session said which tools it has, so the page may have a quiz to offer or not.
     equipped: changed,
@@ -344,17 +406,10 @@ function open({ sitting, now, voyages, changed: tell }) {
     view(voyage) {
       if (now(voyage)?.view.voyage.status !== 'open') return
       const z = current(voyage), plan = plans(voyage), ask = talk?.asks() || plan ? { ...(talk?.asks() ? { ask: true } : {}), ...(plan ? { approval: plan } : {}) } : undefined
-      if (!z) return ask
-      const steps = now(voyage).all.filter(x => x.kind === 'plan').reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)?.body.steps
-      const on = working(z), how = standing(z), made = z.rows.map(r => r.answer && !(r.answer.state && r.now.body.status !== 'resolved') ? madeWith(r.plan, r.answer.skipped ? r.asked.seq : r.now.seq) ?? null : null)
-      const lost = unrecorded(voyage).filter(([x]) => z.rows.some(r => r.now === x)).length
-      return { ...ask, ...(lost ? { unsent: true, unrecorded: lost } : {}), ...(how ? { told: told(z, how) } : {}), ...(how && stuck(z, how) ? { unsent: true } : {}),
-        // What a change to each would find: a plan made or approved with the answer it has now.
-        ...(made.some(Boolean) ? { plans: made } : {}),
-        // An answer changed after the plan was made, and no plan recorded since.
-        ...(z.rows.some(r => r.was && r.now.body.status === 'resolved' && madeWith(r.plan, r.was.seq) && r.plan.seq < r.now.seq) ? { behind: true } : {}), id: z.id,
-        // Whether there is a plan yet, what of it is on hold, and whether First mate is at work on these answers now.
-        ...(steps ? { planned: true, held: steps.filter(s => s.status === 'held').map(s => s.title) } : {}), ...(on ? { working: on } : {}), questions: z.rows.map(r => r.shown), answers: z.rows.map(r => r.answer), covers: z.rows.flatMap(r => r.chain) }
+      // With no quiz, what First mate is doing here is still said: it may be writing the plan.
+      const on = z ? undefined : working(voyage)
+      if (!z) return on ? { ...ask, working: on } : ask
+      return { ...ask, ...shape(z) }
     },
   }
 }

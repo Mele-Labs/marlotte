@@ -1,5 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
+import { ownCards, type CardHost } from './own-cards'
+import { cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
@@ -8,7 +10,7 @@ import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTM
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
 // is sent; then what was said takes the space above it and `then` tells the host. In the `beside` view it
 // stands next to what the owner has open, and `then` closes it.
-export function ownConversation(port: OwnPort, name: string) {
+export function ownConversation(port: OwnPort, name: string, host: () => CardHost | undefined = () => undefined) {
   const el = document.createElement('article')
   el.dataset.own = name
   el.innerHTML = ownBoxHTML(name)
@@ -21,13 +23,18 @@ export function ownConversation(port: OwnPort, name: string) {
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
   // `given` is what was open here when `about` was given, if anything was.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnOpen | undefined, removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading: Promise<void> | undefined, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
+  // The lines that are cards, and what the Pages in them are called.
+  let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
+  const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && document.visibilityState === 'visible' })
 
   // The page follows its newest line until the owner scrolls away from it.
   scroller.addEventListener('scroll', () => { if (shown()) pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24 }, { passive: true })
   const follow = () => {
     if (!pinned || !shown()) return
+    // Nor while they answer a question here, which would move under them.
+    if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
     // Scrolled up since, though its event hasn't come yet.
     if (scroller.scrollTop < Math.min(last, scroller.scrollHeight - scroller.clientHeight) - 1) { pinned = false; return }
     scroller.scrollTop = scroller.scrollHeight
@@ -42,20 +49,35 @@ export function ownConversation(port: OwnPort, name: string) {
   function draw(id: string) {
     const i = items.get(id)
     if (!i || !page) return
+    const card = i.kind === 'tool' && parts.get(id), old = rows.get(id)
+    if (card) {
+      const el = cards.put(i, card, pageNamed(i, pages))
+      // It stays where it is while what it says changes.
+      if (old?.contains(el)) return
+      const row = document.createElement('li')
+      Object.assign(row.dataset, { ownItem: 'card', id })
+      row.append(el)
+      old?.replaceWith(row)
+      return void rows.set(id, row)
+    }
+    cards.drop(id)
     const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
     const t = document.createElement('template')
-    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' ? page.order.flatMap(id => items.get(id) ?? []) : [])
-    const next = t.content.firstElementChild as HTMLElement, old = rows.get(id)
+    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' ? page.order.flatMap(id => items.get(id) ?? []) : [], x => pageNamed(x, pages))
+    const next = t.content.firstElementChild as HTMLElement | null
+    // What it did for itself isn't shown.
+    if (!next) { old?.remove(); return void rows.delete(id) }
     const held = old?.contains(document.activeElement)
     if (old) old.replaceWith(next)
     rows.set(id, next)
     // The line answered is gone from under the keyboard, so the message box takes it.
     if (held && !next.querySelector('[data-waiting]')) field.focus({ preventScroll: true })
   }
-  async function refresh() {
-    if (reading) { again = true; return }
-    reading = true
-    try {
+  function refresh(): Promise<void> {
+    if (reading) { again = true; return reading }
+    return reading = read().finally(() => { reading = undefined })
+  }
+  async function read() {
       do {
         again = false
         const next = await port.page(name, page?.rev ?? 0)
@@ -73,7 +95,12 @@ export function ownConversation(port: OwnPort, name: string) {
         // What to do about a failed sign-in goes by what was sent since.
         if (next.items.some(i => i.kind === 'you' || i.kind === 'event')) for (const i of items.values()) if (i.kind === 'event' && i.event === 'signed-out') dirty.add(i.id)
         const there = new Set(next.order)
-        for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id) }
+        for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id); cards.drop(id) }
+        // A line can become a card, or stop being one, because of another.
+        const all = next.order.flatMap(id => items.get(id) ?? []), was = parts, named = pages
+        parts = cardParts(all)
+        pages = pageNames(all)
+        for (const i of all) if (i.kind === 'tool' && (String(was.get(i.id)) !== String(parts.get(i.id)) || pageNamed(i, named) !== pageNamed(i, pages))) dirty.add(above(i)?.id ?? i.id)
         for (const id of dirty) draw(id)
         let at: Element | null = thread.firstElementChild
         for (const id of next.order) {
@@ -97,7 +124,6 @@ export function ownConversation(port: OwnPort, name: string) {
         controls()
         follow()
       } while (again)
-    } finally { reading = false }
   }
   // ---- The message box ----
   // Main keeps it as it is written, words and pictures, and only main knows what was sent. This shows it.
@@ -376,7 +402,7 @@ export function ownConversation(port: OwnPort, name: string) {
     ev.stopPropagation()
     const target = ev.target as Element
     const summary = target.closest('summary'), row = target.closest<HTMLElement>('[data-id]')
-    if (summary && row) {
+    if (summary && row && !summary.closest('[data-own-card]')) {
       ev.preventDefault()
       const id = row.dataset.id!, i = items.get(id)
       opened.has(id) ? opened.delete(id) : opened.add(id)
@@ -426,6 +452,8 @@ export function ownConversation(port: OwnPort, name: string) {
       last = 0
       void show()
     },
+    // The Voyages moved, so their cards may have too.
+    voyages: () => cards.redraw(),
     // What the owner has open beside it. Another one brings the tag back.
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''

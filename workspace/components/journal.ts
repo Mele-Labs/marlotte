@@ -1,7 +1,7 @@
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, type Subject, type Talk } from './discussion'
-import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizWaits, type Asking, type Quiz, type QuizNeed } from './quiz'
+import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, quizWaits, type Asking, type Quiz, type QuizNeed } from './quiz'
 import { person, providers } from './person'
 import { approvalHTML, planAsks, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
 import { fold } from './fold'
@@ -1655,7 +1655,16 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
 }
 
 // The way on from a Voyage with no plan, where First mate can be asked for one.
-const askPlan = (v: Ready) => v.steps.length || v.partial || v.voyage.status !== 'open' ? '' : `<button type="button"${quizWaits(v.quiz) ? '' : ' class="primary"'} data-ask-plan data-ask-mate>Ask First mate for a plan</button>`
+// With no plan: what First mate is doing about one, or the way to start it.
+function noPlan(v: Ready, attrs = ''): string {
+  const say = (words: string, button = '') => `<p${attrs}>${words}</p>${button}`
+  if (v.partial || v.voyage.status !== 'open') return say('No plan recorded.')
+  if (!v.lost && v.quiz?.working === 'plan') return say('First mate is writing the plan now.')
+  if (quizOpen(v.quiz)) { const left = v.quiz!.answers!.filter(a => !a || 'skipped' in a).length
+    return say('First mate has questions for you before it plans.', `<div data-unplanned><button type="button" data-open-quiz>Answer ${left === 1 ? 'the question' : left + ' questions'}</button></div>`) }
+  if (!v.lost && v.quiz?.working) return say(v.quiz.working === 'answers' ? 'First mate is reading your answers. The plan comes next.' : 'There’s no plan yet. First mate is working on this Voyage now.')
+  return say('There’s no plan yet.', `<button type="button"${quizWaits(v.quiz) ? '' : ' class="primary"'} data-ask-plan data-ask-mate>Plan it with First mate</button>`)
+}
 
 // The Review: every step's evidence and receipts, as the journal records them, each step
 // one card that opens it. Accept and Send back stay in the step.
@@ -1685,7 +1694,7 @@ export function reviewHTML(v: JournalView | null): string {
   return `<section class="journey" data-journal="ready" data-view="review" tabindex="-1" aria-labelledby="review-title">
     <h1 id="review-title" tabindex="-1">${e(journalTitle(v))}<span class="visually-hidden">, Review</span></h1>
     ${lostLine(v)}
-    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : '<p class="journey-note" data-no-evidence>' + (v.steps.length ? 'No evidence recorded yet.' : 'No plan recorded.') + '</p>' + askPlan(v)}
+    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : v.steps.length ? '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>' : noPlan(v, ' class="journey-note" data-no-evidence')}
   </section>`
 }
 
@@ -1820,7 +1829,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
           ${complete && v.quiz?.told === 'sent' && v.quiz.behind ? '<p class="journey-note" data-plan-behind>First mate has the answer you changed, and hasn’t changed the plan since.</p>' : ''}
           ${steps ? v.steps.map((s, i) =>
             (s === paused ? '<p data-plan-pause>' + e(v.holdNote!) + '</p>' : '') +
-            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open), now(s))).join('') : '<p>No plan recorded.</p>' + askPlan(v)}
+            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open), now(s))).join('') : noPlan(v)}
           ${v.voyage.status === 'open' && complete ? approvalHTML(v.quiz?.approval, v.steps, v.voyage.slug, approving) : ''}
         </section>
         ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}

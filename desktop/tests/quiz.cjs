@@ -138,12 +138,82 @@ test('a quiz is offered only once First mate has the tool to ask one, and asking
   assert.equal(await host.startQuiz(V), true)
   assert.deepEqual([t.thread[0].about, /“Reminders”.*Nobody forgets/.test(t.thread[0].text)], [{ kind: 'Voyage', id: V, name: 'Reminders' }, true])
 })
-test('First mate’s call to its tool is the way into the quiz, once the Engine took it', async () => {
-  const w = await world(), i = { id: 't', kind: 'tool', name: TOOL, input: { voyage: V, questions: quiz } }, card = x => w.app.host.card({ ...i, ...x })
+const OTHER = 'really-cool', ELSE = { slug: OTHER, title: 'Something cool', status: 'open' }
+const call = (name, input, more) => ({ id: 't', kind: 'tool', at: '2020-01-01T00:00:00Z', name: 'mcp__marlotte__' + name, input, ...more })
+// First mate's Voyage on screen and another it works on, as its conversation has both.
+async function two() {
+  const w = await world(), app = w.app = w.start(TITLED, undefined, [ELSE])
+  await app.idle()
+  return { ...w, app, quiz: () => app.host.view(V), card: (name, input, more) => app.host.card(call(name, input, more)) }
+}
+test('First mate’s call to its tool carries the quiz itself, with the answers as they stand', async () => {
+  const w = await world(), i = { id: 't', kind: 'tool', at: '2020-01-01T00:00:00Z', name: TOOL, input: { voyage: V, questions: quiz } }, card = x => w.app.host.card({ ...i, ...x })
   await w.answer(0, 0); w.skip(1)
-  assert.deepEqual(card(), { voyage: V, title: 'Reminders', questions: 3, given: 1 })
-  assert.deepEqual(card({ input: { voyage: 'elsewhere', questions: quiz } }), { voyage: 'elsewhere', questions: 3 }, 'one that hasn’t been read claims nothing')
-  for (const x of [{ running: true }, { error: true }, { name: 'Bash' }, { kind: 'role' }, { input: {} }]) assert.equal(card(x), undefined)
+  const shown = card()
+  assert.deepEqual([shown.voyage, shown.title, shown.state], [V, 'Reminders', 'open'])
+  assert.deepEqual(shown.quiz.questions, w.quiz().questions, 'the same quiz as on the Voyage')
+  assert.deepEqual(shown.quiz.answers, w.quiz().answers)
+  assert.equal(shown.fixed, undefined)
+  assert.deepEqual(card({ input: { voyage: 'elsewhere', questions: quiz } }), { voyage: 'elsewhere', state: 'gone' }, 'one that isn’t listed claims nothing')
+  for (const x of [{ running: true }, { error: true }, { input: { voyage: V } }]) assert.equal(card(x).quiz, undefined, JSON.stringify(x))
+  for (const x of [{ name: 'Bash' }, { kind: 'role' }, { input: {} }, { input: { voyage: 7 } }]) assert.equal(card(x), undefined, JSON.stringify(x))
+})
+test('a quiz on a Voyage that isn’t on screen is answered there, by its own name', async () => {
+  const w = await two(), { host } = w.app
+  assert.equal(w.card('quiz_ask', { voyage: OTHER, questions: quiz }).quiz, undefined, 'the same words asked elsewhere are not its own')
+  w.ask(OTHER); await w.app.idle()
+  const { quiz: q } = w.card('quiz_ask', { voyage: OTHER, questions: quiz })
+  assert.equal(q.questions.length, 3)
+  assert.throws(() => host.act({ action: 'answer', question: q.questions[0].entry, pick: 0, words: '' }, V), 'a question of another Voyage')
+  host.act({ action: 'answer', question: q.questions[0].entry, pick: 1, words: '' }, OTHER); await w.app.idle()
+  assert.deepEqual(w.given().map(x => [x.voyage, x.caller, x.body.resolution]), [[OTHER, 'person:owner', 'Only people who ask for one']])
+  assert.equal(w.card('quiz_ask', { voyage: OTHER, questions: quiz }).quiz.answers[0].pick, 1)
+  assert.equal(w.quiz().answers[0], null)
+})
+test('a question taken back can’t be answered, and one settled in an earlier quiz can’t be changed', async () => {
+  const w = await two(), { host } = w.app, one = [{ question: 'When should it go out?', choices: [{ choice: 'The day before' }, { choice: 'An hour before' }] }]
+  const [first] = w.entries()
+  w.put([...w.entries(), { ...first, id: 've_back', seq: 90, key: 'back', supersedes: first.id, body: { ...first.body, status: 'withdrawn' } }]); await w.app.idle()
+  const left = w.card('quiz_ask', { voyage: V, questions: quiz })
+  assert.deepEqual([left.back, left.quiz.questions.length], [[quiz[0].question], 2])
+  assert.throws(() => host.act({ action: 'answer', question: first.id, pick: 0, words: '' }, V))
+  for (const q of left.quiz.questions) { host.act({ action: 'answer', question: q.entry, pick: 0, words: '' }, V); await w.app.idle() }
+  w.ask(V, one); await w.app.idle()
+  const old = w.card('quiz_ask', { voyage: V, questions: quiz })
+  assert.deepEqual([old.fixed, old.quiz.answers.map(a => a.pick)], [[0, 1], [0, 0]])
+  assert.equal(w.card('quiz_ask', { voyage: V, questions: one }).quiz.questions[0].question, one[0].question)
+})
+test('a Voyage that closed or left takes no answer, and says which it is', async () => {
+  const w = await two(), { host, list } = w.app, asked = () => w.card('quiz_ask', { voyage: OTHER, questions: quiz })
+  w.ask(OTHER); await w.app.idle()
+  assert.deepEqual([host.answers(V), host.answers(OTHER), host.answers('elsewhere')], [true, true, false])
+  await list([TITLED, { ...ELSE, status: 'done' }])
+  assert.deepEqual([asked().state, asked().quiz, asked().left], ['closed', undefined, quiz.map(q => q.question)])
+  assert.equal(host.answers(OTHER), false)
+  await list([TITLED])
+  assert.deepEqual([asked(), host.answers(OTHER)], [{ voyage: OTHER, state: 'gone' }, false])
+})
+test('a call that made or changed a Voyage or its plan carries how it stands now', async () => {
+  const w = await two(), made = x => w.card('voyage_create', { title: 'Something cool' }, { output: JSON.stringify({ voyage: OTHER }), ...x })
+  assert.deepEqual(made(), { voyage: OTHER, title: 'Something cool', state: 'open' })
+  assert.equal(made({ error: true, output: 'No' }), undefined, 'one that made nothing')
+  assert.equal(w.card('voyage_plan', { voyage: OTHER }).plan, undefined, 'no plan, none claimed')
+  w.plan(OTHER, [{ title: 'Draw it', outcome: 'You can see it.', role: 'design' }]); await w.app.idle()
+  const { plan } = w.card('voyage_plan', { voyage: OTHER })
+  assert.deepEqual(plan.steps.map(s => [s.title, s.role]), [['Draw it', 'design']])
+  assert.equal(w.card('voyage_plan', { voyage: OTHER }, { running: true }).plan, undefined)
+})
+test('with no quiz, what First mate is doing about the plan is said only while it does it', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), now = () => w.quiz()?.working
+  t.thread.push({ kind: 'you', text: 'Plan it.', about: { kind: 'Voyage', id: V } })
+  assert.equal(now(), undefined)
+  t.working = true
+  assert.equal(now(), 'replying')
+  const i = call('voyage_plan', { voyage: V }, { running: true })
+  t.thread.push(i)
+  assert.equal(now(), 'plan')
+  i.input = { voyage: OTHER }; t.thread[0].about.id = OTHER
+  assert.equal(now(), undefined, 'at work on another Voyage')
 })
 test('First mate gets the finished answers once, then each one changed or given late', async () => {
   const w = await world(), t = talk(w.app.host), told = () => w.quiz().told

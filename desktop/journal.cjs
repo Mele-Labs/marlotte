@@ -635,6 +635,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   // The journals a quiz can be in, other than the one on screen: each as it was at its row's `mark`.
   const others = new Map()
   const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
+    gone: (slug, since) => ['ready', 'empty'].includes(view?.state) && !view.lost && view.read > since && !rows.some(v => v.slug === slug),
     voyages: () => view?.state === 'ready' ? [...new Set([view.voyage, ...rows].filter(v => v.status === 'open').map(v => v.slug))] : [],
     now: slug => {
       if (view?.state !== 'ready') return
@@ -1129,7 +1130,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     return true
   })
   if (quiz) handle('quiz-act', async (sender, request) => {
-    need(view?.state === 'ready' && request && request.voyage === view.voyage.slug)
+    // The conversation shows quizzes and plans of other Voyages than the one on screen. The press names which.
+    need(view?.state === 'ready' && request && typeof request.voyage === 'string' && quiz.answers(request.voyage))
     if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
     if (request.action === 'tell') return quiz.send(request.voyage, sender)
     try { quiz.act(request, request.voyage) } catch (error) {
