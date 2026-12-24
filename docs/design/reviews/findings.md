@@ -608,3 +608,6 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-notifications-build-6 | Minor | Notifications: a quiz has no question in its row and always comes last | open | desktop/notifications | [Implementation](2026-12-24-notifications-implementation.md) |
 | UXR-20261224-notifications-build-7 | Minor | Notifications: on a quiet day, ⌘⇧N puts the keys on "Allow notifications" | open | desktop/notifications | [Implementation](2026-12-24-notifications-implementation.md) |
 | UXR-20261224-notifications-build-8 | Suggestion | Notifications: closing the last window says nothing about staying | open | desktop/notifications | [Implementation](2026-12-24-notifications-implementation.md) |
+| UXR-20261224-settings-app-1 | Major | What the shorter time deletes isn't said right | open | desktop/settings | [Implementation](2026-12-24-settings-app-implementation.md) |
+| UXR-20261224-settings-app-2 | Major | Return pressed twice on "Go back to" deletes for good | open | desktop/settings | [Implementation](2026-12-24-settings-app-implementation.md) |
+| UXR-20261224-settings-app-3 | Minor | Some words he may type still find nothing | open | desktop/settings | [Implementation](2026-12-24-settings-app-implementation.md) |
