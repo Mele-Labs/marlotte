@@ -629,3 +629,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-below-deck-5 | Minor | Below Deck: some facts are said two or three times | open | desktop/below-deck | [Implementation review](2026-12-24-below-deck-implementation.md) |
 | UXR-20261224-below-deck-6 | Minor | `workspace/tools/deck-press.cjs`: the check against a real Engine fails as committed | open | desktop/below-deck | [Implementation review](2026-12-24-below-deck-implementation.md) |
 | UXR-20261224-below-deck-7 | Suggestion | Below Deck on a crew member and a message: “Not recorded” that is always there says nothing | open | desktop/below-deck | [Implementation review](2026-12-24-below-deck-implementation.md) |
+| UXR-20261224-lanterns-1 | Major | One crew member with steps in two Voyages turns every light off | open | claude/lanterns-only | [Implementation](2026-12-24-lanterns-implementation.md) |
+| UXR-20261224-lanterns-2 | Major | A Voyage held up by a question to him says "Not working" | open | claude/lanterns-only | [Implementation](2026-12-24-lanterns-implementation.md) |
+| UXR-20261224-lanterns-3 | Minor | Working and only started look alike when nothing moves | open | claude/lanterns-only | [Implementation](2026-12-24-lanterns-implementation.md) |
+| UXR-20261224-lanterns-4 | Minor | "2 active" counts a step nobody is working on | open | claude/lanterns-only | [Implementation](2026-12-24-lanterns-implementation.md) |
