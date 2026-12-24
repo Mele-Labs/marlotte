@@ -203,7 +203,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       check(at + 'and on the Voyage, where the steps will be', await work.isVisible() && /Sending your answers to First mate/.test(await text(work)), await work.count() && await text(work))
       // One clock for the whole wait, and Stop beside it as a button
       const seconds = async () => (await page.locator('.journey [data-work-time]').textContent()).split(':').reduce((a, b) => a * 60 + Number(b), 0)
-      await page.waitForTimeout(2200); const waited = await seconds()
+      await until(() => document.querySelector('.journey [data-work-time]').textContent.split(':').reduce((a, b) => a * 60 + Number(b), 0) >= 2); const waited = await seconds()
       await side('talk'); await s.mate('working')
       const stopRow = where => page.locator(where + ' [data-work]').evaluate(x => { const r = q => x.querySelector(q).getBoundingClientRect(), t = r('[data-work-time]'), b = r('[data-work-stop]'), c = getComputedStyle(x.querySelector('[data-work-stop]')); return { apart: Math.abs((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2), line: parseFloat(c.borderTopWidth) > 0 && c.borderTopColor !== 'rgba(0, 0, 0, 0)' } })
       const fine = r => r.apart <= 2 && r.line
