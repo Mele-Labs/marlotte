@@ -60,11 +60,14 @@ function recall(thread, title) {
 }
 
 // The environment a terminal would give: an app opened from the Dock has almost none of it. Kept in
-// memory and passed on, never shown or written down.
+// memory and passed on, never shown or written down. The name and the shell are the account's own: macOS
+// gives them to a terminal, but not to an app that a script starts. Claude Code finds its sign-in by the name.
 function terminalEnv(base) {
+  const { username, shell } = os.userInfo()
   const start = Object.fromEntries(Object.entries(base).filter(([k]) => !/^(ELECTRON_|MARLOTTE_|NODE_OPTIONS$|CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|SSE_PORT)$)/.test(k)))
+  Object.assign(start, { USER: username, LOGNAME: username, SHELL: start.SHELL || shell || '/bin/zsh' })
   return new Promise(resolve => {
-    execFile(start.SHELL || '/bin/zsh', ['-ilc', 'printf "\\0marlotte\\0"; /usr/bin/env -0'],
+    execFile(start.SHELL, ['-ilc', 'printf "\\0marlotte\\0"; /usr/bin/env -0'],
       { env: { TERM: 'dumb', ...start }, timeout: 10_000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (_, out) => {
         const found = String(out ?? '').split('\0marlotte\0')[1]
         const env = found && Object.fromEntries(found.split('\0').filter(x => x.includes('=')).map(x => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))
