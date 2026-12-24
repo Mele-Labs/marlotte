@@ -12,7 +12,7 @@ type Told = 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent
 // `begun` is any step that started without their word. `kept` is an answer the journal never got. `missed` is an answer
 // to a plan that had just been replaced, `unheard` when it asked for changes. `told` and `unsent` are as the quiz's.
 export type Approval = { covers: string[]; said?: number; words?: string; asked?: true; open?: string; anyway?: string; refused?: true; kept?: { choice?: string; words?: string }; missed?: true; unheard?: true; from?: PlanStep[]; revised?: true; begun?: string[]; first?: { n: number; title: string; role?: string }; undecided?: string[]; skipped?: { question: string; recommended?: string }[]; told?: Told; unsent?: true
-  answer?: { choice?: string; words?: string; state: 'waiting' | 'recorded'; at?: string; entry?: string } }
+  answer?: { choice?: string; words?: string; state: 'waiting' | 'recorded'; at?: string; entry?: string; by?: string } }
 // What the page adds: the plan as it was last on show here when it differs from this one, whether Ask for changes is
 // open, and what to say above the buttons. `from` is that earlier one, once what changed has been opened.
 // Words for First mate it hasn't got or done: still in the message box, on their way there, not sent (how many), or
@@ -44,6 +44,8 @@ export function needsHTML(s: PlanStep & { status?: string }, all: readonly (Plan
   const on = all.flatMap((x, n) => s.needs?.includes(x.id) && x.status !== 'done' ? [n + 1] : [])
   return on.length ? `After step${on.length > 1 ? 's' : ''} ${new Intl.ListFormat('en').format(on.map(String))}` : ''
 }
+// Who asked for changes. `by` is there when it was no press of the owner's in this app.
+export const askedWords = (a: { by?: string }, more = '') => a.by ? `Changes${more} were asked for ${a.by === 'someone' ? 'under your name, not pressed here' : `by ${e(a.by)}`}.` : `You asked for changes${more}.`
 const does = (role?: string) => role ? `${e(person(role))} does it.` : 'First mate decides who does it.'
 function changes(from: PlanStep[], to: PlanStep[]): string[] {
   const was = new Map(from.map(s => [s.id, s])), row = (what: string, s: PlanStep, more = '') => `<li><strong>${what}</strong> ${e(s.title)}${more}</li>`
@@ -88,7 +90,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
   const said = a.answer, note = (text: string) => `<p class="journey-note" role="status">${text}</p>`
   if (said) {
     const yes = said.choice === 'Approve'
-    const what = yes ? 'You approved this plan.' : 'You asked for changes.'
+    const what = yes ? 'You approved this plan.' : askedWords(said)
     return box(`${a.anyway ? gist : ''}<div><p>${said.state === 'waiting' ? yes ? 'You approved this plan. Not recorded yet.' : 'You asked for changes. Not recorded yet.' : what}</p>
       ${!yes && said.words ? `<p data-approve-words>${e(said.words)}</p>` : ''}${yes ? '' : '<p class="journey-note">Work that’s under way carries on. Nothing new starts until you approve.</p>'}${a.told ? note(reached[a.told]) : ''}</div>
       ${!a.unsent && a.told !== 'unproved' ? '' : a.told === 'held' ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button"${a.unsent ? ' class="primary"' : ''} data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`}${a.anyway ? `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.anyway)}" data-approve-yes>Approve as it is</button>` : ''}

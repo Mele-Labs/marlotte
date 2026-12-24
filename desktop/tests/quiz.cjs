@@ -542,9 +542,11 @@ test('after he asks for changes he can still approve that plan as it is', async 
   w.app.host.act({ action: 'change', question: a().open, words: 'Why email?' }, V); await w.app.idle(); await w.app.idle()
   // It is First mate's turn, so nothing needs him, but he can.
   assert.deepEqual([a().answer.choice, a().open, w.app.host.brief(V), !!a().anyway], ['Ask for changes', undefined, undefined, true])
+  assert.equal(w.app.host.changing(V), true, 'and First mate has yet to change it')
   assert.throws(() => w.app.host.act({ action: 'change', question: a().anyway, words: 'x' }, V))
   w.app.host.act({ action: 'approve', question: a().anyway }, V); await w.app.idle(); await w.app.idle()
   assert.deepEqual([w.given().length, a().answer.choice, a().told, a().anyway], [2, 'Approve', 'sent', undefined])
+  assert.equal(w.app.host.changing(V), false)
   assert.deepEqual(t.heard(), ['I’d like changes to the plan for “Reminders”.\n\nWhy email?', 'I approve the plan for “Reminders”.'])
 })
 test('while his approval waits for the Engine, nothing says that First mate has it', async () => {

@@ -23,8 +23,8 @@ export function inListOrder<R extends Row>(voyage: string, here: R[]): (R | Row 
   if (!attention.now()) return here
   const listed = attention.needs(voyage).flatMap((need): (R | Row & { tab: 'overview' })[] => need.ask ? [{ ...askRow(need.ask), need }] : need.inConversation
     ? [{ key: need.id, tab: 'overview', name: need.title, asker: need.key.slice(5), need }]
-    // What First mate left with no plan has its card there, with the way on.
-    : need.id.startsWith('planless:') ? [{ key: need.id, tab: 'overview', name: need.title, focus: 'work-over', need }]
+    // What First mate left with no plan, or with the plan as it was, has its card there, with the way on.
+    : /^(planless|unchanged):/.test(need.id) ? [{ key: need.id, tab: 'overview', name: need.title, focus: 'work-over', need }]
     : here.filter(w => !w.sent && isFor(need, w)).map(w => ({ ...w, need })))
   return [...listed, ...here.filter(w => !w.asker && !w.ask && !listed.some(x => x.key === w.key))]
 }

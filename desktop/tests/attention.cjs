@@ -86,25 +86,39 @@ test('a message is left to the decision or the quiz it carries only where that s
 })
 
 test('a Voyage only the owner can move on is always in the list, once, with one number everywhere', () => {
-  const words = 'First mate finished without a plan', row = (slug, more) => ({ slug, title: slug[0].toUpperCase() + slug.slice(1), status: 'open', recorded: at, ...more })
-  const own = (all = []) => ({ stopped: () => ({ reading: false, all }), planless: () => ({ id: 'm1', title: words, at: Date.parse(at) }), settled: () => undefined })
+  const words = 'First mate finished without a plan', same = 'First mate finished without changing the plan', row = (slug, more) => ({ slug, title: slug[0].toUpperCase() + slug.slice(1), status: 'open', recorded: at, ...more })
+  const own = (all = []) => ({ stopped: () => ({ reading: false, all }), planless: (_, changes) => ({ id: 'm1', title: changes ? same : words, at: Date.parse(at) }), settled: () => undefined })
   const step = { id: 'a', title: 'Draw it', status: 'waiting', ...by }
+  const talk = (id, more) => ({ id, key: 'role:first-mate', kind: 'stopped', title: 'First mate stopped before answering you', stuck: ['First mate'], inConversation: true, ...more })
+  const asked = { steps: [step], quiz: { approval: { covers: [], answer: { choice: 'Ask for changes', state: 'recorded' }, anyway: 'p1', told: 'sent' } } }
   // What stands in the Voyage, whether it is the one on screen or another, and what the list has for it.
   const cases = {
     'no plan': [{}, { planned: false }, ['stopped']], 'a plan': [{ steps: [step] }, { planned: true }, []],
     'a question': [{ decisions: [ask('1')] }, { planned: false, waiting: 1, questions: [{ entry: '1', question: 'Question 1?', at }] }, ['question']],
     'its message not sent': [{}, { planned: false }, ['unsent'], [{ id: 'unread:first-mate', key: 'role:first-mate', kind: 'unsent', title: 'First mate doesn’t have your message', stuck: [], inConversation: true, voyage: 'maps' }]],
+    'the same stop, in the conversation': [{}, { planned: false }, ['stopped'], [talk('stopped:m1')]],
+    'another stop, in the conversation': [{}, { planned: false }, ['stopped', 'stopped'], [talk('stopped:m0', { voyage: 'tides' })], 1],
+    'Claude’s limit': [{}, { planned: false }, ['limit'], [talk('stopped:m1', { kind: 'limit', count: 0, stuck: [] })], 0],
+    'Claude’s limit on something else': [{}, { planned: false }, ['limit'], [talk('stopped:m0', { kind: 'limit', count: 0, stuck: [], voyage: 'tides' })], 0],
+    'changes asked for, and the same plan': [asked, { planned: true, changing: true }, ['stopped']],
+    'changes asked for, and a result to read': [{ ...asked, steps: [{ ...step, assignment: work('w') }] }, { planned: true, changing: true, finished: [{ n: 1, title: 'Draw it', by: 'engineer' }] }, ['review', 'stopped']],
+    'changes asked for, and First mate asks': [asked, { planned: true, changing: true }, ['question'], [talk('q', { kind: 'question', voyage: 'maps' })]],
     'closed': [{ voyage: row('maps', { status: 'done' }) }, { planned: false, status: 'done' }, []], 'not read yet': [{ partial: true }, {}, []],
   }
-  for (const [name, [here, there, wanted, talks]] of Object.entries(cases)) for (const shown of [true, false]) {
-    const maps = row('maps', shown ? here.voyage : there), tides = row('tides')
+  for (const [name, [here, there, wanted, talks, count = wanted.length]] of Object.entries(cases)) for (const shown of [true, false]) {
+    const maps = row('maps', shown ? { ...here.voyage, changing: there.changing } : there), tides = row('tides')
     const v = shown ? view({ voyages: [maps], ...here }) : view({ voyage: tides, steps: [step], voyages: [tides, maps] }), list = from(v, own(talks)), says = name + (shown ? ', on screen' : ', elsewhere')
     assert.deepEqual(list.needs.map(n => n.kind), wanted, says)
     attention.take({ ...list, gone: {}, settings: {}, mac: 'on' })
     try {
-      assert.equal(attention.count('maps'), wanted.length, says)
-      assert.equal(page.voyageStands(v, maps).waits, wanted.length > 0, says + ': the sidebar')
-      if (shown) assert.equal(page.needsHim(v).length, wanted.length, says + ': its page')
+      assert.deepEqual([attention.count('maps'), attention.count()], [count, count + Number(name.startsWith('another'))], says)
+      assert.equal(page.voyageStands(v, maps).waits, count > 0, says + ': the sidebar')
+      if (shown) assert.equal(page.needsHim(v).length, count, says + ': its page')
+      if (name === 'changes asked for, and the same plan') {
+        // Open, from Home, goes to First mate's own card on the page, which says how it ended and has the way on.
+        assert.match(page.homeHTML(v), /First mate finished without changing the plan[\s\S]*data-notice="unchanged:maps:m1" data-slug="maps"[^>]*>Open</, says + ': Home')
+        if (shown) assert.deepEqual([page.waitingIn(v).map(w => [w.tab, w.focus]), /data-work-at="changes"/.test(page.journalHTML(v))], [[['overview', 'work-over']], true])
+      }
       if (name !== 'no plan') continue
       const home = page.homeHTML(v)
       assert.match(home, /data-count>1<[\s\S]*First mate finished without a plan[\s\S]*data-notice="planless:maps:m1" data-slug="maps"[^>]*>Open</, says + ': Home')

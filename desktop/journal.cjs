@@ -709,6 +709,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   const going = v => v.started || !(v.slug === view.voyage.slug ? view.steps : inForce(others.get(v.slug)?.all ?? [])?.body.steps ?? []).some(begun) ? v : { ...v, started: true }
   const quizzed = v => {
     const q = quiz.brief(v.slug)
+    if (quiz.changing(v.slug)) v = { ...v, changing: true }
     if (!q) return v
     const { waiting, has, none, ...shown } = q, { oldest, ...row } = v
     return { ...row, waiting: Math.max(0, (v.waiting ?? 0) - waiting) + (none ? 0 : 1), ...(oldest && !has(oldest.question) ? { oldest } : {}), ...(none ? {} : { quiz: shown }) }

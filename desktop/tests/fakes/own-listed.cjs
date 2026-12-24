@@ -140,6 +140,7 @@ test('how First mate left a Voyage with no plan is known until it is on it again
   assert.equal(how(), undefined, 'on it now')
   await me.act('stop'); await me.idle()
   assert.equal(how(), 'You stopped First mate before the plan was done')
+  assert.equal(me.s.planless('maps', true)?.title, 'You stopped First mate before it changed the plan', 'and with a plan it was asked to change')
   // Asked again, it is still about the Voyage.
   await me.act('repeat', { id: me.s.planless('maps').id }); await me.asks()
   assert.equal(how(), undefined)

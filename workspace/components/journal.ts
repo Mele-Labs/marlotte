@@ -9,7 +9,7 @@ import { folds, quoted } from './quoted'
 import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, quizWaits, type Asking, type Quiz, type QuizNeed } from './quiz'
 import type { ChangedLines, Source, Ref, Holder, Check, SuiteResult, ChangeFile, ReplayInputs, Replay, Reported, Assignment, Accepted } from './journal-record'
 import { person, providers } from './person'
-import { approvalHTML, needsHTML, planAsks, planGist, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
+import { approvalHTML, askedWords, needsHTML, planAsks, planGist, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
 import { attention, type Need as ListedNeed } from '../application/attention'
 import { homeNeeds, inListOrder, needNote, stale } from './needs'
 import { diamond } from './diamond'
@@ -1960,7 +1960,7 @@ function nowHTML(v: Ready, asking?: Asking): string {
     v.holdNote && !v.lost && !v.partial ? say(e(v.holdNote)) : '',
     !open ? say(`This Voyage is ${(voyageText.get(v.voyage.status) ?? 'closed').toLowerCase()}.`, cameBack(v) ? to('results', 'See what came of it') : '') : '',
     waits ? say(a!.revised ? 'A change to the plan waits for you.' : 'First mate wrote a plan. It waits for you.', to('plan', 'Read the plan'))
-      : open && a?.answer?.choice !== 'Approve' && a?.answer ? at(say(a.told === 'sent' ? 'First mate is changing the plan.' : 'You asked for changes to the plan.'))
+      : open && a?.answer?.choice !== 'Approve' && a?.answer ? at(say(a.told === 'sent' && v.quiz?.working ? 'First mate is changing the plan.' : askedWords(a.answer, ' to the plan')))
       : open && steps && !v.lost && v.quiz?.working === 'plan' ? at(say('First mate is changing the plan.'))
       : !steps && !v.partial ? noPlan(v, ' data-now-line', asking) : '',
     open && !a ? quizLine(v.quiz, v.voyage.slug, asking) : '',

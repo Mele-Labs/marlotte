@@ -150,7 +150,7 @@ function workNow(d: Desk, work: Goals['work']) {
     const waits = waitsFor(view, atWork(on) && !!on.plan)
     // With the plan there, more talk is the conversation's. What ended says so only while what was waited for hasn't come.
     const shows = view.steps.length ? waits !== 'reply' && (atWork(on) || !view.quiz?.approval?.unsent) : !quizOpen(view.quiz) && (atWork(on) || waits === 'plan' && !view.quiz?.unsent)
-    return shows ? { w: on, waits, button: waits === 'plan' ? askPlan(view) : waits === 'changes' ? '' : talkTo } : undefined
+    return shows ? { w: on, waits, button: waits === 'plan' ? askPlan(view) : talkTo } : undefined
   }
   return { waitsFor, onItsWay, nowOn }
 }

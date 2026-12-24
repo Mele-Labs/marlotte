@@ -83,8 +83,9 @@ function today({ journal, own }) {
   let seen, whole = false
   // The results last found in each Voyage, for while it is being read again, and the entries they stand on.
   const found = new Map(), entries = new Map()
-  // Whether each Voyage has a plan, by its records when they were last read.
-  const planned = new Map()
+  // What of First mate's each open Voyage still waits for, by its records when they were last read: a plan, or the changes
+  // to one that the owner asked for. '' for neither.
+  const awaits = new Map()
   function inside(v, r) {
     const mine = r.slug === v.voyage.slug, all = mine ? shown(v) : listed(r), results = all.filter(n => n.kind === 'review')
     for (const n of results) if (n.entry) entries.set(n.id, n.entry)
@@ -102,10 +103,10 @@ function today({ journal, own }) {
         late: rows.filter(r => r.quiz?.unsent || r.quiz?.plan === 'unsent').map(r => r.slug),
         voyages: rows.map(r => ({ slug: r.slug, name: named(r) })), unchecked: rows.filter(r => r.unread === 'failed').map(named), checking: rows.some(r => r.unread === 'slow') }
       whole ||= !rows.some(r => r.unread === 'reading')
-      for (const slug of planned.keys()) if (!rows.some(r => r.slug === slug && r.status === 'open')) planned.delete(slug)
+      for (const slug of awaits.keys()) if (!rows.some(r => r.slug === slug && r.status === 'open')) awaits.delete(slug)
       for (const r of rows) if (r.status === 'open') {
         const has = r.slug === v.voyage.slug ? v.partial || v.steps.length > 0 : r.planned
-        if (has !== undefined) planned.set(r.slug, has)
+        if (r.changing || has !== undefined) awaits.set(r.slug, r.changing ? 'changes' : has ? '' : 'plan')
       }
     } else if (v?.state === 'empty') { seen = { read: v.read, asking: [], needs: [], late: [], voyages: [], unchecked: [] }; whole = true }
     // A message that carries a decision, a quiz's answers or a step is on the list as that, where that says it didn't go.
@@ -113,10 +114,16 @@ function today({ journal, own }) {
     const talks = own?.stopped(listed) ?? { reading: false, all: [] }
     const name = slug => seen?.voyages.find(r => r.slug === slug)?.name
     const needs = [...stepNeeds(seen?.asking ?? [], talks.all.map(n => ({ ...n, name: name(n.voyage) })), name), ...seen?.needs ?? []]
-    // An open one with no plan, that First mate has left and nothing else here would bring the owner to.
-    const left = [...planned].flatMap(([voyage, has]) => {
-      const how = !has && !needs.some(n => n.voyage === voyage) && own?.planless(voyage)
-      return how ? [{ id: `planless:${voyage}:${how.id}`, key: 'voyage:' + voyage, title: how.title, kind: 'stopped', voyage, name: name(voyage), at: how.at, stuck: [] }] : []
+    // One that First mate has left with no plan, or with the plan as it was after the owner asked for changes, where nothing
+    // else here would bring them to that. At Claude's limit only time helps.
+    const limit = talks.all.some(n => n.key === 'role:first-mate' && n.kind === 'limit' && n.count === 0)
+    const left = [...awaits].flatMap(([voyage, what]) => {
+      const says = n => n.voyage === voyage && (what === 'plan' || n.inConversation || /^(plan|quiz):/.test(n.id))
+      const how = what && !limit && !needs.some(says) && own?.planless(voyage, what === 'changes')
+      // The conversation can have the same stop, without having said which Voyage it was about.
+      const same = how && needs.find(n => n.id === 'stopped:' + how.id)
+      if (same) Object.assign(same, { voyage, name: name(voyage) })
+      return how && !same ? [{ id: `${what === 'changes' ? 'unchanged' : 'planless'}:${voyage}:${how.id}`, key: 'voyage:' + voyage, title: how.title, kind: 'stopped', voyage, name: name(voyage), at: how.at, stuck: [] }] : []
     })
     return { known: whole && !talks.reading, heard: !talks.reading, on, at: time(seen?.read), voyages: seen?.voyages ?? [], unchecked: seen?.unchecked ?? [], checking: !!seen?.checking, needs: [...needs, ...left] }
   }

@@ -28,6 +28,7 @@ const voyageOf = i => {
 }
 const WORDS = 2000
 const OWNER = 'person:owner'
+const { people: peopleOf } = require('./acceptance.cjs')
 const need = condition => { if (!condition) throw Error('Refused') }
 
 // A quiz question is a choice First mate puts to the owner by itself. One about a plan or another
@@ -88,6 +89,9 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
   const skipped = new Set(), tried = new Set(), sending = new Set()
   let seen
 
+  // Whose an answer on record is: nothing when the owner pressed it here, and otherwise who it is by.
+  const people = peopleOf(sitting.pressed), whose = x => people.own(x) ? {} : { by: people.outside(x) ? 'someone' : named(x.caller) }
+
   // One Voyage's quiz with how each answer stands, the Sitting's press before the journal has it.
   function current(voyage) {
     const at = now(voyage), z = at?.all && quizOf(at.all)
@@ -97,14 +101,14 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
       const p = presses[r.now.id], { body } = r.asked, skip = r.asked.id + ':skipped', reached = key => given[key] && given[key] !== 'dropped', gone = skipped.has(r.now.id) || reached(skip), say = (said, state) => ({ ...decision.readAnswer(body.options, said), state })
       const answer = p && !['refused', 'stale'].includes(p.state) ? say(p.said, p.state === 'recorded' ? 'recorded' : 'waiting')
         : p ? say(p.said, 'refused')
-        : r.now.body.status === 'resolved' ? { ...say(r.now.body.resolution, 'recorded'), ...(sitting.pressed(r.now) ? {} : { by: r.now.caller === OWNER ? 'someone' : named(r.now.caller) }) }
+        : r.now.body.status === 'resolved' ? { ...say(r.now.body.resolution, 'recorded'), ...whose(r.now) }
         : yes?.seq > r.asked.seq ? { skipped: true, passed: true } : gone ? { skipped: true } : null
       // Named by the entry an answer now would supersede.
       // Only an answer the journal has, or a skip, is one to give First mate.
       const key = r.now.body.status === 'resolved' && !p ? r.asked.id + ':' + r.now.id : answer?.skipped && gone ? skip : undefined
       // What First mate was given for it before this: an earlier answer, or that it was skipped.
       const before = byId.get(r.chain.findLast(id => id !== r.now.id && reached(r.asked.id + ':' + id)))
-      const was = before ? { seq: before.seq, answer: { ...decision.readAnswer(body.options, before.body.resolution), ...(sitting.pressed(before) ? {} : { by: before.caller === OWNER ? 'someone' : named(before.caller) }) } }
+      const was = before ? { seq: before.seq, answer: { ...decision.readAnswer(body.options, before.body.resolution), ...whose(before) } }
         : reached(skip) && !answer?.skipped ? { seq: r.asked.seq, answer: { skipped: true } } : undefined
       return { ...r, was, plan, shown: { entry: r.now.id, ...(r.chain.length > 1 ? { was: r.chain.slice(0, -1) } : {}), ...decision.read(body) }, answer, key }
     }) }
@@ -276,7 +280,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
     if (!a?.current) return
     const presses = sitting.view(at.view), p = presses[a.now.id], asked = a.now.body.status === 'requested', gone = p && ['refused', 'stale'].includes(p.state)
     const read = said => { const { choice, words } = decision.readAnswer(a.options, said); return { choice, words } }
-    const settled = a.answer && same(at.all, a.answer.plan, a.current), answer = p && !gone ? { ...read(p.said), state: 'waiting' } : settled ? { choice: a.answer.choice, words: a.answer.words, state: 'recorded', at: a.now.recorded_at, entry: a.now.id } : undefined
+    const settled = a.answer && same(at.all, a.answer.plan, a.current), answer = p && !gone ? { ...read(p.said), state: 'waiting' } : settled ? { choice: a.answer.choice, words: a.answer.words, state: 'recorded', at: a.now.recorded_at, entry: a.now.id, ...whose(a.now) } : undefined
     const z = reply(voyage), stands = z && standing(z), pending = answer?.state === 'waiting', how = settled && !pending && stands, late = z && !pending && stuck(z, stands)
     const from = (a.approved ?? a.answers.at(-1))?.plan, ok = approves(at.all, sitting.pressed), early = a.current.body.steps.filter(s => begun(s) && !ok(s)).map(s => s.title)
     // A step that was dropped and is there again is new to them.
@@ -340,7 +344,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
       let last = asked
       for (let next; (next = all.find(x => x.supersedes === last.id));) chain.push((last = next).id)
       return [last.body.status !== 'resolved' ? { asked, gone: true } : { asked, now: last, chain, fixed: true, shown: { entry: last.id, ...(chain.length > 1 ? { was: chain.slice(0, -1) } : {}), ...decision.read(asked.body) },
-        answer: { ...decision.readAnswer(asked.body.options, last.body.resolution), state: 'recorded', ...(last.caller === OWNER ? {} : { by: named(last.caller) }) } }]
+        answer: { ...decision.readAnswer(asked.body.options, last.body.resolution), state: 'recorded', ...whose(last) } }]
     })
   }
   function card(i) {
@@ -465,6 +469,8 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
         // How many of them the journal still has waiting, and whether a question is one of them.
         waiting, has }
     },
+    // Whether First mate has been given the changes the owner asked for, and the plan is still the one they were for.
+    changing: voyage => { const a = now(voyage)?.view.voyage.status === 'open' && plans(voyage)?.answer; return !!a && a.choice === CHANGES && a.state === 'recorded' && plans(voyage).told === 'sent' },
     // Whether the owner can answer in it: one that is open and has been read.
     answers: voyage => now(voyage)?.view.voyage.status === 'open' && !!now(voyage).all,
     moved: () => talk?.changed(),
