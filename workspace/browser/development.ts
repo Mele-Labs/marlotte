@@ -1372,7 +1372,7 @@ async function start() {
     crew?.leave()
     return true
   }
-  updates = port.updates && attachUpdates(root, port.updates, { enter: leaving, title: name => crew?.snapshot().roles.find(r => r.name === name)?.title ?? name })
+  updates = port.updates && attachUpdates(root, port.updates, { enter: async () => { const left = await leaving(); if (left) drawer(false, false); return left }, title: name => crew?.snapshot().roles.find(r => r.name === name)?.title ?? name })
   if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug) }, leaving, (listed) => store?.hear(listed), whereName)
   host?.pages?.changed(() => pages?.changed())
   if (store && pages) {

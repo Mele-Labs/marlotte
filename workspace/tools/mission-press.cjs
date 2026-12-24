@@ -49,7 +49,7 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, kept, own = false, feedback, sections } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, kept, own = false, feedback, sections, updates } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -61,7 +61,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   if (pages) await context.exposeFunction('pagesHost', pages)
   if (feedback) await context.exposeFunction('feedbackHost', feedback)
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, kept, own, feedback, sections }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, kept, own, feedback, sections, updates }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
@@ -97,6 +97,12 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       ipcRenderer: { invoke: (channel, ...args) => window.feedbackHost(channel.replace('report-', ''), ...args), on() {}, removeListener() {}, send() {} },
     }), { argv: ['--reports'] })
     if (feedback) window.development.deck = new Proxy({}, { get: (_, name) => (...args) => window.feedbackHost('deck-' + name, ...args) })
+    // A stand-in for the updater. Each press waits until the check answers it.
+    if (updates) {
+      const u = p.updates = { view: updates, acts: [], waits: [], say: view => { u.view = { ...u.view, ...view }; listeners.updates?.forEach(f => f(structuredClone(u.view))) },
+        answer: view => { u.say(view); u.waits.shift().yes(structuredClone(u.view)) }, refuse: (words, view) => { u.say(view); u.waits.shift().no(Error(words)) } }
+      window.development.updates = { read: async () => structuredClone(u.view), watch: sub('updates'), act: (...a) => { u.acts.push(a); return new Promise((yes, no) => u.waits.push({ yes, no })) } }
+    }
     window.offlineVoyage = { buildPlan: true, operator: true, journal: true,
       observe: async () => ({ journal: p.journal }), answer: async r => { p.sent.push(r); return true },
       choose: async slug => { p.chosen.push(slug); if (refuse) return false
@@ -116,7 +122,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
         page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
     }
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, kept, own, feedback: !!feedback, sections })
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, kept, own, feedback: !!feedback, sections, updates })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')

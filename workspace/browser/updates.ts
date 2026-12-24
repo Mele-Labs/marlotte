@@ -53,7 +53,7 @@ export function strip(v: UpdateView): { mark: Icon; words: string; tone?: 'ready
   if (v.leaving) return { mark: 'held', words: 'Waiting for your answer' }
   if (v.recovery) return { mark: 'reset', words: `Back on ${v.recovery.label}`, tone: 'trouble' }
   if (v.problem) return { mark: 'refused', words: 'Update problem', tone: 'trouble' }
-  if (v.offer) return { mark: 'open', words: `${v.offer.label} ready`, tone: 'ready' }
+  if (v.offer) return { mark: 'update', words: `${v.offer.label} ready`, tone: 'ready' }
   return { mark: 'done', words: v.finished ? `Updated to ${v.finished.label}` : v.build.label }
 }
 
@@ -79,6 +79,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
   foot.setAttribute('aria-haspopup', 'dialog')
   box.popover = 'auto'
   box.tabIndex = -1
+  box.autofocus = true
   box.setAttribute('role', 'dialog')
   box.setAttribute('aria-label', 'Updates')
   foot.popoverTargetElement = box
@@ -97,7 +98,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     busy = true
     refused = ''
     draw()
-    try { view = await port.act(verb, argument) }
+    try { view = await (argument === undefined ? port.act(verb) : port.act(verb, argument)) }
     catch (error) { refused = sentence(String((error as Error)?.message ?? error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); view = await port.read().catch(() => view) }
     busy = false
     draw()
@@ -165,8 +166,8 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     const part = (name: string, rows: HTMLElement[]) => { if (!rows.length) return []; const ul = node('ul'); ul.append(...rows); return [node('h2', name), ul] }
     const line = (name: string, note: string, b?: HTMLElement, below?: HTMLElement) => {
       const li = node('li'), text = node('div')
-      text.append(node('strong', name), ...(note ? [node('small', note)] : []), ...(below ? [below] : []))
-      li.append(text, ...(b && idle ? [b] : []))
+      text.append(node('strong', name), ...(note ? [node('small', note)] : []))
+      li.append(text, ...(b && idle ? [b] : []), ...(below ? [below] : []))
       return li
     }
     const past = { install: ['Updated to', 'Couldn’t update to'], revert: ['Went back to', 'Couldn’t go back from'], recovered: ['Put back', 'Couldn’t put back'], failed: ['Didn’t start:', 'Didn’t start:'] }
@@ -222,7 +223,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     if ((e as ToggleEvent).newState === 'open') { drawn = ''; if (view) box.replaceChildren(...inside(view)) }
   })
   box.addEventListener('toggle', e => {
-    if ((e as ToggleEvent).newState === 'open') { place(); draw(); return box.focus({ preventScroll: true }) }
+    if ((e as ToggleEvent).newState === 'open') { place(); return draw() }
     refused = ''
     // The counting stopped the Engine. Closed without a yes, it starts again.
     if (view && (view.leaving || view.state === 'counting') && view.state !== 'closing' && view.state !== 'waiting') void act('cancel')
@@ -239,6 +240,11 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     pane.replaceChildren(...page(view))
     // Pages puts itself away when it sees this one, with its text kept.
     for (const el of main.children) if (el instanceof HTMLElement && el !== pane && !el.matches('.pages')) el.hidden = true
+    const at = root.querySelector<HTMLElement>('.current')!
+    delete at.dataset.word
+    at.textContent = 'Build history'
+    root.querySelector<HTMLElement>('[data-crumb]')!.hidden = root.querySelector<HTMLElement>('[data-crumb-gap]')!.hidden = true
+    for (const el of root.querySelectorAll('[data-place],[data-link],nav [role=treeitem][aria-current]')) el.removeAttribute('aria-current')
     main.scrollTop = 0
     pane.querySelector<HTMLElement>('h1')!.focus({ preventScroll: true })
   }
