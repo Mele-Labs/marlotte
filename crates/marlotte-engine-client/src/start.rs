@@ -54,7 +54,8 @@ impl EngineClient {
     /// Starts `engined` for this client's home unless an Engine already answers, detached in its own
     /// process group with its output appended to `fleet.log`, and waits until it answers or its process
     /// ends, up to [`START_WAIT`]. One still alive then is left alone, and the error is
-    /// [`ClientError::Starting`]. Two starts at once are safe: the second Engine finds the lock held and exits.
+    /// [`ClientError::Starting`]. Two starts at once are safe: the second Engine finds the lock held and exits. When the
+    /// one that held it was only on its way out, `engined` is started once more.
     ///
     /// Starts nothing, and says why, when the socket path is too long for macOS, or when the home is this Mac's own
     /// ([`crate::standard_home`]) and `engined` is not inside an installed `Marlotte.app`: a binary `cargo build` made
@@ -86,24 +87,24 @@ impl EngineClient {
         let stderr = log
             .try_clone()
             .map_err(|e| failed(format!("{} could not be opened ({e}).", log_path.display())))?;
+        let mut command = Command::new(engined);
+        command.env(HOME_ENV, &self.home).stdin(Stdio::null()).stdout(log).stderr(stderr).process_group(0);
+        let mut spawn = || {
+            let mut child = command.spawn().map_err(|e| failed(format!("{} did not run ({e}).", engined.display())))?;
+            let pid = child.id();
+            let (exited, exit) = std::sync::mpsc::channel();
+            // Reaps Engine whenever it exits, so a long-lived client leaves no zombie behind.
+            std::thread::spawn(move || {
+                let _ = exited.send(child.wait());
+            });
+            Ok::<_, ClientError>((pid, exit))
+        };
         let spawned_at = SystemTime::now();
-        let mut child = Command::new(engined)
-            .env(HOME_ENV, &self.home)
-            .stdin(Stdio::null())
-            .stdout(log)
-            .stderr(stderr)
-            .process_group(0)
-            .spawn()
-            .map_err(|e| failed(format!("{} did not run ({e}).", engined.display())))?;
-        let pid = child.id();
-        let (exited, exit) = std::sync::mpsc::channel();
-        // Reaps Engine whenever it exits, so a long-lived client leaves no zombie behind.
-        std::thread::spawn(move || {
-            let _ = exited.send(child.wait());
-        });
+        let (mut pid, mut exit) = spawn()?;
 
         let deadline = Instant::now() + wait;
         let mut lost_race = false;
+        let mut again = false;
         let mut ask = Instant::now() + Duration::from_secs(1);
         loop {
             if self.is_running().await {
@@ -135,10 +136,16 @@ impl EngineClient {
             // tried once a second.
             if lost_race && now >= ask.min(deadline) {
                 if lock_is_free(&self.home.join("fleet.lock")).unwrap_or(false) && !self.is_running().await {
-                    return Err(failed(match refused_since(&self.home, spawned_at) {
-                        Some(reason) => reason,
-                        None => format!("another Engine was starting and stopped; {} may say why.", log_path.display()),
-                    }));
+                    if let Some(reason) = refused_since(&self.home, spawned_at) {
+                        return Err(failed(reason));
+                    }
+                    if again || now >= deadline {
+                        return Err(failed(format!("another Engine was starting and stopped; {} may say why.", log_path.display())));
+                    }
+                    // It may have been one on its way out, which leaves nothing running.
+                    again = true;
+                    lost_race = false;
+                    (pid, exit) = spawn()?;
                 }
                 ask = now + Duration::from_secs(1);
             }
@@ -388,6 +395,27 @@ mod tests {
         assert!(began.elapsed() < START_WAIT, "it does not wait for an Engine that has ended");
         assert!(error.is_unreachable(), "{error:?}");
         assert!(error.to_string().contains("another Engine was starting and stopped"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_start_that_finds_the_old_engine_letting_go_starts_again_by_itself() {
+        let dir = short_home();
+        let home = dir.path().join("h");
+        std::fs::create_dir(&home).unwrap();
+        let lock = OpenOptions::new().create(true).truncate(false).write(true).open(home.join("fleet.lock")).unwrap();
+        lock.try_lock().unwrap();
+        // The first finds the lock held and exits 0. The second stays.
+        let engined = stand_in(dir.path(), "cd \"$MARLOTTE_FLEET_HOME\"; [ -e lost ] || { : > lost; exit 0; }\nexec /bin/sleep 60");
+        let old = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(lock);
+        });
+        let error = EngineClient::at(&home).start_within(Some(&engined), Duration::from_secs(4)).await.unwrap_err();
+        old.join().unwrap();
+        assert!(home.join("lost").exists());
+        assert!(signal("-0", &home), "the second one runs");
+        assert!(signal("-KILL", &home));
+        assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
     }
 
     #[tokio::test]

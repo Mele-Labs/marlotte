@@ -66,6 +66,15 @@ pub fn launchd_pid(launchctl: &dyn Launchctl, service: &str) -> Option<u32> {
     output.stdout.lines().find_map(|line| line.trim().strip_prefix("pid = ")?.trim().parse().ok())
 }
 
+/// Whether launchd runs `service`, or is about to: a job that ended too soon after its last start is held back as
+/// `spawn scheduled`, with no pid.
+fn launchd_has_it(launchctl: &dyn Launchctl, service: &str) -> bool {
+    launchctl.run(&["print", service]).is_ok_and(|output| {
+        let mut lines = output.stdout.lines().map(str::trim);
+        output.success && lines.any(|line| line.starts_with("pid = ") || line == "state = spawn scheduled")
+    })
+}
+
 /// The launchd service of the login item, when `home` is this Mac's own Engine home: the only home the login item runs.
 fn login_item(home: &Path) -> Option<String> {
     if !is_standard_home(home) {
@@ -112,7 +121,7 @@ impl EngineClient {
     }
 
     /// Stops the Engine that answers on this home: `SIGTERM` to the pid `fleet.status` names, then waits up to `wait`
-    /// for `fleet.lock` to be free. `Ok(None)` when no Engine answers, so nothing was stopped.
+    /// for it to let go of `fleet.lock`. `Ok(None)` when no Engine answers, so nothing was stopped.
     pub async fn stop(&self, launchctl: &dyn Launchctl, wait: Duration) -> Result<Option<Stopped>, ClientError> {
         match self.running_status().await? {
             None => Ok(None),
@@ -136,8 +145,17 @@ impl EngineClient {
             .map_err(|e| failed(format!("/bin/kill did not run ({e}).")))?;
         let lock = self.home().join("fleet.lock");
         let deadline = Instant::now() + wait;
+        let mut ask = Instant::now() + Duration::from_secs(1);
         while !lock_is_free(&lock).map_err(|e| failed(format!("{} could not be read ({e}).", lock.display())))? {
-            if Instant::now() >= deadline {
+            let now = Instant::now();
+            if now >= ask.min(deadline) {
+                // The lock is another Engine's once this one's process is gone: a start came in between.
+                if !alive(pid).map_err(|e| failed(format!("/bin/kill did not run ({e}).")))? {
+                    break;
+                }
+                ask = now + Duration::from_secs(1);
+            }
+            if now >= deadline {
                 return Err(failed(format!(
                     "Engine {pid} still held {} {} seconds after SIGTERM.",
                     lock.display(),
@@ -241,6 +259,7 @@ impl EngineClient {
 
     /// Waits up to `wait` for launchd's Engine to answer, and stops waiting with its reason if it refuses to start or its
     /// process ends. launchd is asked for the process once a second; until it has shown one, it is given [`LAUNCHD_HOLDS`].
+    /// With no process of launchd's, an Engine that holds `fleet.lock` is one something else is starting, and is waited for.
     async fn wait_for_socket(&self, since: SystemTime, launchctl: &dyn Launchctl, service: &str, wait: Duration) -> Result<(), ClientError> {
         let began = Instant::now();
         let deadline = began + wait;
@@ -252,8 +271,10 @@ impl EngineClient {
             }
             let now = Instant::now();
             if now >= ask.min(deadline) {
-                let alive = launchd_pid(launchctl, service).is_some();
-                if !alive && (seen || now >= deadline.min(began + LAUNCHD_HOLDS)) {
+                let alive = launchd_has_it(launchctl, service);
+                let ended = !alive && (seen || now >= deadline.min(began + LAUNCHD_HOLDS));
+                // Trying the lock can make a start lose, so it is tried only once launchd has nothing.
+                if ended && lock_is_free(&self.home().join("fleet.lock")).unwrap_or(true) && !self.is_running().await {
                     let why = if seen { "its process ended before it answered" } else { "launchd did not run it" };
                     return Err(ClientError::Unreachable(format!(
                         "The Engine did not restart: {why}; {} may say why.",
@@ -270,6 +291,11 @@ impl EngineClient {
         }
         Ok(())
     }
+}
+
+/// Whether the process `pid` exists.
+fn alive(pid: u32) -> io::Result<bool> {
+    Ok(Command::new("/bin/kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status()?.success())
 }
 
 /// Whether no Engine holds `lock`. A missing lock is free. The probe holds it for no longer than the check; an Engine
@@ -357,12 +383,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_engine_launchd_is_about_to_run_again_did_not_fail_to_restart() {
+        let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let client = EngineClient::at(dir.path());
+        // As launchd prints a job that crashed within 10 seconds of its start.
+        let held_back = Printed(format!("{SERVICE} = {{\n\tactive count = 0\n\tstate = spawn scheduled\n\tlast exit code = 1\n}}\n"), true);
+        let error = client.wait_for_socket(SystemTime::now(), &held_back, SERVICE, Duration::from_millis(2500)).await.unwrap_err();
+        assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
+        assert!(!launchd_has_it(&Printed(format!("{SERVICE} = {{\n\tstate = not running\n}}\n"), true), SERVICE));
+        assert!(!launchd_has_it(&Printed(String::new(), false), SERVICE), "not loaded");
+    }
+
+    #[tokio::test]
+    async fn launchds_copy_that_lost_the_lock_leaves_the_engine_that_holds_it_starting() {
+        let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let client = EngineClient::at(dir.path());
+        let held = OpenOptions::new().create(true).truncate(false).write(true).open(dir.path().join("fleet.lock")).unwrap();
+        held.try_lock().unwrap();
+        let shown_once = Once(Cell::new(true));
+        let error = client.wait_for_socket(SystemTime::now(), &shown_once, SERVICE, Duration::from_millis(2500)).await.unwrap_err();
+        assert!(matches!(error, ClientError::Starting(_)), "{error:?}");
+        // Once that one is gone too, it has ended.
+        drop(held);
+        let error = client.wait_for_socket(SystemTime::now(), &Once(Cell::new(true)), SERVICE, START_WAIT).await.unwrap_err();
+        assert!(error.to_string().contains("its process ended before it answered"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_start_that_comes_in_during_a_stop_is_not_the_engine_that_would_not_stop() {
+        let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        // The lock is another Engine's by the time the stopped one's is gone.
+        let held = OpenOptions::new().create(true).truncate(false).write(true).open(dir.path().join("fleet.lock")).unwrap();
+        held.try_lock().unwrap();
+        let mut stand_in = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let pid = stand_in.id();
+        let reaped = std::thread::spawn(move || stand_in.wait());
+        let stopped = EngineClient::at(dir.path()).stop_pid(pid, &Printed(String::new(), false), STOP_WAIT).await.unwrap();
+        assert_eq!(stopped, Stopped { pid, launchd: None });
+        reaped.join().unwrap().unwrap();
+    }
+
+    #[tokio::test]
     async fn a_lock_that_never_frees_is_a_plain_error_not_a_second_engine() {
         let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
         let held = OpenOptions::new().create(true).truncate(false).write(true).open(dir.path().join("fleet.lock")).unwrap();
         held.try_lock().unwrap();
-        // A stand-in for the Engine, which SIGTERM ends while the lock stays held.
-        let mut stand_in = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        // A stand-in for the Engine, which SIGTERM does not end.
+        let mut stand_in = Command::new("/bin/sh").args(["-c", "trap '' TERM; echo; exec /bin/sleep 30"]).stdout(Stdio::piped()).spawn().unwrap();
+        std::io::Read::read_exact(stand_in.stdout.as_mut().unwrap(), &mut [0]).unwrap();
         let client = EngineClient::at(dir.path());
         let error = client.stop_pid(stand_in.id(), &Printed(String::new(), false), Duration::from_millis(200)).await.unwrap_err();
         let _ = stand_in.kill();
