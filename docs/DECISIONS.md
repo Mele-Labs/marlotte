@@ -229,4 +229,22 @@ First mate's working rules from this, which the owner has not ruled on separatel
 - What waits on the owner stays visible: "Needs you" can be moved and not removed.
 - This is the first use of the whole blocks he described above, in place of the quiz trial. It comes in the copy after the next one, so the next one isn't held up.
 
+**Pages hold databases with live fields.** "The pages should be able to have databases like Notion except with more rich data. Like a database of PRs with real time fields, or a database of requirements with real time status and progress, or anything".
+
+**What an agent fills in carries its recipe.** "if an agent fills in a page with data, just like our below deck idea, the blocks in that page should also get a recipe for how to rebuild it so future agents don't have to guess."
+
+**A command in a conversation has a play button.** "conversations need to have simple things like when an agent presents a command for me To run I should get a play button to run it".
+
+**A Voyage can adapt while it is under way.** "Sometimes during a voyage, later in the voyage things come up and you need to adapt": "sub plans for follow up work", "production support (rescue voyages)", "monitoring and feature flag enablement". "We need to be able to support rich features like this".
+
+First mate's working rules from these, which the owner has not ruled on separately:
+
+- The Engine keeps databases and recipes. Databases are general, and pull requests and requirements are the first two uses, not special cases in the code.
+- A live field shows its real source and when it was last read. When the source can't be reached it shows the last value and its age, never a guess.
+- A requirement's status comes from its checks and evidence where it has them. Nobody types "done" over a failing check.
+- A recipe names its sources and the steps that made the block, and holds no secret. Rebuilding never replaces words the owner wrote without showing him both.
+- The play button runs exactly the command shown, on the owner's press, with no second question. Its output stays with the command, and First mate can read it.
+- Follow-up work gets its own plan, linked to the step it came from. The approved plan stays as he approved it.
+- The play button goes into the next copy if it is ready, and doesn't hold it up. The others come after it. Databases and recipes need a storage change, so a separate upgrade with its own approval for his data.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
