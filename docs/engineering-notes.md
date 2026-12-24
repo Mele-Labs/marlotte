@@ -125,6 +125,16 @@ To close a row, record the replacement revision, exact check and independent res
 
 What went where. Borrowed caller identity: [the crew's Voyage record](crew/voyage-record.md#who-you-are), and enforcement under [read-only access](#read-only-access-to-the-engine-asked-for-versus-enforced). Engine discovery: [find the crew's Engine](crew/voyage-record.md#find-the-crews-engine), and the `discovery` step of the Voyage `first-mate-handoff`. Missing assignment owners and incomplete context (Missions, a finished Voyage, an unpushed branch): its `ownership` and `context` steps, and checks in the Voyage `ship-inspector`. Token use: its `tokens` step, after `context`. The verdict is recorded in the Voyage `shared-voyage-record`. Owner handbacks report a test's consequential findings even when it completed ([brief the owner](crew/first-mate.md#brief-the-owner)).
 
+### Saving a session's record stops the desktop's main thread
+
+| Field | Record |
+|---|---|
+| Applies to | `save` and `put` in `desktop/own-session.cjs`, through `writeJson` in `desktop/private-files.cjs`. Each writes a whole file, with fsync, rename and fsync of the folder, and waits for the disk on the main thread |
+| Observed | Seen at runtime in the Node process of `desktop/tests/own-session.cjs`, not in the packaged app. Two sessions took one short turn each, with one tool call, and every synchronous call was timed over 14 runs. The longest stop in a run was 81 to 486 ms, with little CPU used, and the saves were nearly all of it. In the last six runs, 23 saves of the record took 0.46 to 0.84 s together, about 60% of it in the two fsyncs. Up to seven came back to back, where replies were recorded and turns ended. Sending wrote the drafts twice and the record once |
+| Interpretation | Inferred. The same code runs in Electron's main process, so on a busy disk the window can stop answering for as long. Sessions don't wait for each other's tools: with one session's tool held, the other's answered |
+| Revision and environment | main `54a91f75`, macOS 27.0, a Mac with a load of 14 to 24 |
+| Recheck when | The saves stop waiting on the main thread. Open until then |
+
 ## Findings documented elsewhere
 
 | Finding | Home |
