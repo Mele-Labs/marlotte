@@ -11,7 +11,6 @@ import { doingText } from '../components/at-work'
 import { quizOpen } from '../components/quiz'
 import { UNNAMED } from '../components/own-session'
 import type { PlanStep } from '../components/plan-approval'
-import type { PlanArrives } from './plan-arrives'
 import type { watchWork } from './waits'
 
 // Where in the Voyage the pane is: a tab, one step, opened from `from`, or the Sitting. `quiz` keeps the quiz on show
@@ -43,6 +42,8 @@ export interface Desk {
   select(): void; paintBrief(): void; paintRail(view: JournalView | null, slug: string): void; placeTabs(away?: boolean): void; keep(): Promise<void>
   say(text: string, how?: { failed?: boolean }): void
 }
+// What a plan that comes has to say here (plan-arrives.ts).
+type PlanArrives = { approveSeen(): boolean; beneathPlan(pointer: boolean): (() => void) | undefined }
 
 const GOAL = 'goal:'
 // The goals First mate has, as the conversation has them.

@@ -56,7 +56,6 @@ export function planArrives(d: Desk) {
   }
   return { approveSeen: () => approveSeen, beneathPlan, beneath, ...comes(d, { planHere, planTop, above, watchApprove }) }
 }
-export type PlanArrives = ReturnType<typeof planArrives>
 
 function comes(d: Desk, { planHere, planTop, above, watchApprove }: { planHere: HTMLElement; planTop(): HTMLElement | null; above(at: Element | null): boolean; watchApprove(): void }) {
   const { main, pane } = d
