@@ -484,6 +484,10 @@ pub enum Failure {
     NoHome(String),
     /// The Engine was started and has not answered yet; it was left to finish. Exit 2.
     Starting(String),
+    /// The Engine accepts connections and gave no answer in time; it was left as it is. Exit 2.
+    NotAnswering(String),
+    /// No answer came to a call that can change something, so whether it was done isn't known. Exit 2.
+    OutcomeUnknown(String),
     /// The command was wrong; nothing was sent. Exit 64.
     Usage(String),
     /// A stream ended because Engine went away, under `--json`; its last cursor, if it read any
@@ -501,6 +505,8 @@ impl From<ClientError> for Failure {
             ClientError::NoHome => Failure::NoHome(e.to_string()),
             ClientError::Unreachable(message) => Failure::Unreachable(message),
             ClientError::Starting(message) => Failure::Starting(message),
+            ClientError::NotAnswering(message) => Failure::NotAnswering(message),
+            ClientError::OutcomeUnknown(message) => Failure::OutcomeUnknown(message),
             ClientError::Rejected { error, .. } => Failure::Rejected(error),
             other => Failure::Client(other.to_string()),
         }
@@ -540,6 +546,9 @@ impl Failure {
             Failure::Failed(message) => say("failed", &message, 1),
             Failure::Unreachable(message) | Failure::NoHome(message) => say("unreachable", &message, 2),
             Failure::Starting(message) => say("starting", &message, 2),
+            Failure::NotAnswering(message) => say("not_answering", &message, 2),
+            // Not 2, which the app and scripts take to mean that nothing was sent.
+            Failure::OutcomeUnknown(message) => say("outcome_unknown", &message, 1),
             Failure::Usage(message) => say("usage", &message, USAGE),
             Failure::Ended(message, cursor) => {
                 out::line(&failure_json("unreachable", &message, Some(cursor.map(|cursor| cursor.to_string()))));

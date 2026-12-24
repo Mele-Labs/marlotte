@@ -799,9 +799,13 @@ async fn answered<T, E>(since: Instant, request: impl std::future::Future<Output
 where
     Failure: From<E>,
 {
-    match tokio::time::timeout(REOPEN_FOR.saturating_sub(since.elapsed()), request).await {
-        Ok(answer) => Ok(answer?),
-        Err(_) => Err(Failure::Unreachable("The Engine took a request and did not answer it. Run crew wait again once it responds.".to_owned())),
+    let answer = tokio::time::timeout(REOPEN_FOR.saturating_sub(since.elapsed()), request).await;
+    match answer.map(|answer| answer.map_err(Failure::from)) {
+        // The client has a limit of its own. Whichever ends first, the answer is the same.
+        Err(_) | Ok(Err(Failure::NotAnswering(_))) => {
+            Err(Failure::Unreachable("The Engine took a request and did not answer it. Run crew wait again once it responds.".to_owned()))
+        }
+        Ok(answer) => answer,
     }
 }
 
@@ -874,7 +878,7 @@ fn name_of(thread: &marlotte_engine_api::ThreadShown, party: &str) -> String {
 
 /// Whether a read got no usable answer, as when the Engine stops during it. A refusal is an answer.
 fn connection_lost(error: &Failure) -> bool {
-    matches!(error, Failure::Unreachable(_) | Failure::Client(_))
+    matches!(error, Failure::Unreachable(_) | Failure::NotAnswering(_) | Failure::Client(_))
 }
 
 /// The sender's name and the thread's subject, for a wake.

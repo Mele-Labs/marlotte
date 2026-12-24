@@ -730,6 +730,48 @@ fn engine_stop_with_no_engine_running_stops_nothing_and_says_so() {
 }
 
 #[test]
+fn an_engine_that_is_still_starting_is_not_said_to_be_stopped() {
+    let dir = short_dir();
+    let home = dir.path().join("h");
+    std::fs::create_dir(&home).unwrap();
+    let lock = std::fs::File::create(home.join("fleet.lock")).unwrap();
+    lock.try_lock().unwrap();
+    for command in ["status", "stop"] {
+        let plain = marlotte(&home, &["engine", command]).output().unwrap();
+        assert_eq!(plain.status.code(), Some(2), "{command}");
+        assert!(plain.stdout.is_empty(), "{command}: {}", text(&plain.stdout));
+        assert!(text(&plain.stderr).starts_with("The Engine isn't ready: it is still starting, or stopping."), "{command}: {}", text(&plain.stderr));
+        let json: Value = serde_json::from_slice(&marlotte(&home, &["--json", "engine", command]).output().unwrap().stdout).unwrap();
+        assert_eq!(json["error"]["code"], json!("starting"), "{command}");
+    }
+}
+
+/// Each waits its 10 seconds, all at once.
+#[test]
+fn every_command_ends_when_the_engine_accepts_and_never_answers() {
+    let dir = short_dir();
+    let home = dir.path().join("h");
+    std::fs::create_dir(&home).unwrap();
+    let socket = std::os::unix::net::UnixListener::bind(home.join("fleet.sock")).unwrap();
+    std::thread::spawn(move || std::iter::repeat_with(|| socket.accept()).map(std::mem::forget).for_each(drop));
+    let ends = |args: &[&str], code: &str, status: i32| {
+        let began = std::time::Instant::now();
+        let output = marlotte(&home, args).output().unwrap();
+        assert_eq!(output.status.code(), Some(status), "{args:?}");
+        let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(failure["error"]["code"], json!(code), "{args:?}: {failure}");
+        assert!(began.elapsed().as_secs() >= 10, "{args:?}");
+    };
+    std::thread::scope(|all| {
+        for args in [&["reports", "list"][..], &["engine", "status"], &["engine", "stop"], &["engine", "restart"], &["events", "follow"], &["events", "follow", "--from-start"], &["call", "reports.list"]] {
+            all.spawn(move || ends(&[&["--json"], args].concat(), "not_answering", 2));
+        }
+        // It may have been saved, so it isn't said to have failed, nor with the 2 that says nothing was sent.
+        all.spawn(|| ends(&["--json", "reports", "send", "--note", "Tide"], "outcome_unknown", 1));
+    });
+}
+
+#[test]
 fn engine_status_says_where_and_how_full() {
     let engine = Running::start();
     engine.ok(&["reports", "send", "--note", "Status"]);
