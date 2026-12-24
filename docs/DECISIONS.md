@@ -380,4 +380,6 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 
 **Below Deck is the floating panel, with some polish to come.** After trying 3e66a4e8 on `design/inspect-menus-tabs`: "Below deck is much closer to what I wanted. That is great. I think the panel could use a bit of a touch up". The panel joined to the thing being inspected stays, and its finish is refined before it is built.
 
+**A Voyage has tabs, with First mate beside the work.** Shown two layouts in `design/inspect-menus-tabs` at 3e66a4e8, the owner answered: "go with tabs, keep first mate beside the work". Overview, Plan, Questions, Results, Pull requests and Pages are tabs, and the conversation stays beside every one of them. The layout with everything on one long page is turned down.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
