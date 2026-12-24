@@ -682,7 +682,13 @@ const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, b
         await s.page.keyboard.press('Meta+j'); await s.rest()
       }
       check('the wide page still has its two columns' + at, (await s.order()).includes('|') || (await s.order()).startsWith('needs-you,plan'), await s.order())
-      await s.page.setViewportSize({ width, height }); await s.rest(); check('and his order is there on the way back' + at, await s.order() === order, [order, await s.order()])
+      await s.page.setViewportSize({ width, height }); await s.rest(); // With room for one side and First mate on the other, one press away, the conversation is there and not in a block too.
+      const other = s.page.locator('[data-beside-switch] [data-side=talk]'), one = await other.isVisible() && !await s.page.locator('[data-beside-switch] [data-side=both]').isVisible()
+      check('and his order is there on the way back' + at, await s.order() === (one ? order.split(',').filter(k => k !== 'conversation').join() : order), [order, await s.order()])
+      if (one) {
+        await other.click(); await s.rest(); check('with the conversation, and his words, on First mate’s side' + at, await s.page.locator('[data-beside] textarea').inputValue() === 'Half a' && await over() === width, await s.order())
+        await s.page.locator('[data-beside-switch] [data-side=page]').click(); await s.page.setViewportSize({ width: 1440, height: 800 }); await s.rest(); check('and the block is back with more room' + at, (await s.order()).includes('conversation'), await s.order())
+      }
       await s.close()
     }
   },

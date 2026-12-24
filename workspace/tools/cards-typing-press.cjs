@@ -195,7 +195,7 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
   if (own) await using(2, async (s, page) => {
     s.slow(0); await s.box.locator('[data-quiz-go="1"]').click(); await s.said(quiz[1].question); await s.field.fill('Only on Mondays'); await page.waitForTimeout(300)
     await page.reload(); await page.waitForTimeout(700); await s.talk(); await s.said(quiz[2].question)
-    await s.box.locator('input').first().focus(); await page.waitForTimeout(700); await press(page); await s.said('Your answers')
+    await s.box.locator('input').first().focus(); await page.waitForTimeout(700); await press(page); await s.said('You answered 3 questions')
     check(`${name}: with a change they never sent it isn’t called settled`, (await about(s)).includes('You hadn’t sent this change') && !/That’s settled/.test(await about(s)), await about(s))
     await page.waitForTimeout(900); await s.shot(`write-on-${at}-${width}-begun`)
     await s.box.locator('[data-kept-remove]').click(); await settled(s, own)
