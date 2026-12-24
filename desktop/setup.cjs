@@ -147,7 +147,7 @@ function prepare(spec, enrolment, lock, step = () => {}, patience = 180_000) {
   // One limit for all of them. A check that ran out of time found nothing wrong, and that is what is said.
   const enrol = (action, after = () => {}) => {
     const ran = spawnSync(enrolment, [action], { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'ignore', 'ignore', lock], timeout: Math.max(1, until - Date.now()), killSignal: 'SIGKILL' })
-    if (ran.error?.code === 'ETIMEDOUT') { after(); refuse('Marlotte is taking too long to open', 'It couldn’t finish checking its folder in time. What you wrote is still on this Mac.') }
+    if (ran.error?.code === 'ETIMEDOUT') { after(); refuse('Marlotte took too long to open', 'It couldn’t finish checking its folder in time. What you wrote is still on this Mac.') }
     return ran.status === 0
   }
   const said = known(base)

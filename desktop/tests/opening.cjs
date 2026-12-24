@@ -7,12 +7,12 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { test } = require('node:test')
 const { spawn, spawnSync } = require('node:child_process')
-const { words, WAITS } = require('../opening.cjs')
+const { words, page, WAITS } = require('../opening.cjs')
 const setup = require('../setup.cjs')
 
 test('it says in one sentence why it can’t open, and keeps paths and logs behind the fold', () => {
   const slow = words(Object.assign(Error('It doesn’t answer. Its log, /a/fleet.log, says:\nnothing'), { slow: true }), '/a/log')
-  assert.equal(slow.title, 'Marlotte is taking too long to open')
+  assert.equal(slow.title, 'Marlotte took too long to open')
   assert.match(slow.text, /still on this Mac/)
   assert.doesNotMatch(slow.title + slow.text, /\/a\/|broken|wrong|couldn’t/)
   assert.match(slow.more, /\/a\/fleet\.log[^]*\/a\/log/)
@@ -22,6 +22,8 @@ test('it says in one sentence why it can’t open, and keeps paths and logs behi
   const raw = words(Error('ENOENT: no such file /a/b'))
   assert.doesNotMatch(raw.title + raw.text, /ENOENT|\/a/)
   assert.equal(words(Object.assign(Error('Quit it. /a'), { plain: 'Quit it.' })).text, 'Quit it.')
+  // The whole message has the focus, for a screen reader, and only a button shows it.
+  assert.ok(page('midnight').indexOf('main:focus-visible{outline:0}') > page('midnight').indexOf('}:focus-visible{outline:2px'))
   for (const line of Object.values(WAITS)) assert.ok(line.length < 70 && line.endsWith('.'))
 })
 
@@ -101,7 +103,7 @@ test('an Engine that never answers: a window after 2 seconds, then why, and Try 
   const { code, lines } = await open('never', { PRESS: 'again' }), shown = lines.find(line => line.shown), why = lines.find(line => line.message)
   assert.ok(shown.at >= 2000, 'not at once: ' + shown.at)
   assert.ok(shown.at < why.at)
-  assert.equal(why.message, 'Marlotte is taking too long to open')
+  assert.equal(why.message, 'Marlotte took too long to open')
   assert.doesNotMatch(why.text, /\//)
   assert.match(why.more, /fleet\.log/)
   assert.ok(why.more.includes(base + '/log'))

@@ -10,7 +10,7 @@ const WAITS = {
   before: 'Waiting for the last Marlotte to finish.',
   copy: 'Making a copy of your work before it opens.',
   engine: 'Waiting for the Engine, which keeps your work, to start.',
-  crew: 'The Engine has started. Waiting for it to answer about your crew.',
+  crew: 'Waiting for the Engine to answer about your crew.',
   window: 'Your work is ready. Waiting for the window.',
 }
 const STILL = 'What you wrote is still on this Mac.'
@@ -20,10 +20,10 @@ function words(error, log) {
   const reason = String(error?.message ?? error), more = [reason, log && 'Marlotte’s log: ' + log].filter(Boolean).join('\n\n')
   // The folder's own refusals say what to do, with the path they are about.
   if (error?.detail) return { title: error.message, text: error.detail, more: log && 'Marlotte’s log: ' + log }
-  if (error?.slow) return { title: 'Marlotte is taking too long to open', text: `The Engine didn’t answer in time, so Marlotte stopped waiting. ${STILL}`, more }
+  if (error?.slow) return { title: 'Marlotte took too long to open', text: `The Engine didn’t answer in time, so Marlotte stopped waiting. ${STILL} If your Mac is busy, let that finish before you try again.`, more }
   if (error?.plain) return { title: 'Marlotte couldn’t open', text: error.plain, more }
   if (error?.refused) return { title: 'Marlotte couldn’t open', text: `The Engine answered, but not the way this version of Marlotte needs. ${STILL}`, more }
-  return { title: 'Marlotte couldn’t open', text: `Something stopped it on the way. ${STILL}`, more }
+  return { title: 'Marlotte couldn’t open', text: `Something stopped it on the way. ${STILL} If it happens again, restart your Mac.`, more }
 }
 
 const THEMES = {
@@ -34,18 +34,19 @@ const THEMES = {
 const page = theme => `<!doctype html><html lang="en"><meta charset="utf-8"><title>Opening Marlotte</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>:root{${THEMES[theme]}}*{box-sizing:border-box}html{overflow:hidden}
 body{margin:0;display:grid;justify-items:center;padding:30px 32px 26px;font:13px/1.45 -apple-system,system-ui,sans-serif;text-align:center;background:var(--window);color:var(--ink);cursor:default;user-select:none;-webkit-app-region:drag}
-main{outline:0;max-width:356px}svg{display:block;width:56px;height:46px;margin:0 auto 14px}
+main{max-width:356px}svg{display:block;width:56px;height:46px;margin:0 auto 14px}
 h1{font-size:15px;line-height:20px;font-weight:600;margin:0}p{margin:6px 0 0;min-height:19px;color:var(--ink-2)}
 #sail{fill:var(--sail);transform-origin:140px 178px}#sea{fill:var(--sea)}
 @media (prefers-reduced-motion:no-preference){.going #sail{animation:ride 2.8s ease-in-out infinite alternate}.going #sea{animation:swell 2.8s ease-in-out infinite alternate}
 @keyframes ride{from{transform:rotate(-4deg) translateY(2px)}to{transform:rotate(4deg) translateY(-3px)}}@keyframes swell{from{transform:translateX(-7px)}to{transform:translateX(7px)}}}
 details{margin-top:12px;text-align:left;-webkit-app-region:no-drag}summary{width:max-content;margin:0 auto;padding:2px 6px;border-radius:4px;color:var(--ink-2)}
 pre{max-height:132px;overflow:auto;margin:8px 0 0;padding:8px 10px;border:1px solid var(--divider);border-radius:6px;font:11px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;cursor:text}
+.copy{display:block;height:24px;min-width:0;margin:8px 0 0 auto;padding:0 10px}
 nav{display:flex;justify-content:center;gap:8px;margin-top:18px;-webkit-app-region:no-drag}button{font:inherit;min-width:88px;height:30px;padding:0 14px;border-radius:6px;border:1px solid var(--edge);background:transparent;color:var(--ink)}
-button.first{border-color:transparent;background:var(--primary);color:var(--on);font-weight:600}button:active{translate:0 1px}:focus-visible{outline:2px solid var(--focus);outline-offset:2px}[hidden]{display:none}</style>
+button.first{border-color:transparent;background:var(--primary);color:var(--on);font-weight:600}button:active{translate:0 1px}:focus-visible{outline:2px solid var(--focus);outline-offset:2px}main:focus-visible{outline:0}[hidden]{display:none}</style>
 <main class="going" role="group" aria-labelledby="what" aria-describedby="why" tabindex="-1" autofocus>
 <svg viewBox="0 0 281 228" aria-hidden="true"><path id="sail" d="M157 25C152 64 147 104 134 148C104 138 68 146 15 177C64 128 111 75 157 25ZM238 16C229 55 226 100 238 136C242 146 247 151 256 154C230 163 198 154 190 130C173 132 158 139 143 150C160 100 188 52 238 16Z"/><path id="sea" d="M34 201C62 171 100 158 146 167C184 175 214 192 266 174C230 208 192 210 146 193C108 180 72 181 34 201Z"/></svg>
-<h1 id="what">Opening Marlotte</h1><p id="why" role="status"></p><details hidden><summary>Details</summary><pre tabindex="0"></pre></details>
+<h1 id="what">Opening Marlotte</h1><p id="why" role="status"></p><details hidden><summary>Details</summary><pre tabindex="0"></pre><button class="copy">Copy</button></details>
 <nav hidden><button value="quit">Quit</button><button class="first" value="again">Try again</button></nav></main></html>`
 
 /** The look the app had last. Only read, as nothing may be written in the profile yet. */
@@ -64,7 +65,8 @@ function opening({ silent, root, now = false, leave }) {
   const { app, BrowserWindow, Menu } = require('electron'), began = now ? Date.now() - SOON : performance.timeOrigin, theme = shownIn(root)
   let win, loaded, wanted = false, over = false, left = false, first = async () => {}, waits = '', long = false, failing = false
   const run = code => win && loaded.then(() => win?.webContents.executeJavaScript(code)).catch(() => {})
-  const tell = () => { if (long && !failing) void run(`document.querySelector('#why').textContent = ${JSON.stringify(waits)}`) }
+  // With what it waits for comes a way out that can be seen.
+  const tell = () => { if (long && !failing) void run(`(${wait})(${JSON.stringify(waits)})`)?.then(pressed => { if (pressed) app.quit() }) }
   function make() {
     if (win) return
     win = new BrowserWindow({ width: 420, height: 210, useContentSize: true, title: 'Opening Marlotte', titleBarStyle: 'hidden', show: false, minimizable: false, maximizable: false, resizable: false, fullscreenable: false,
@@ -124,7 +126,14 @@ function opening({ silent, root, now = false, leave }) {
     },
   }
 }
-// Runs in the page.
+// These two run in the page.
+function wait(text) {
+  const $ = at => document.querySelector(at), quit = $('[value=quit]')
+  $('#why').textContent = text
+  $('nav').hidden = false
+  $('.first').hidden = true
+  return new Promise(go => { quit.onclick = () => { quit.disabled = true; go(true) } })
+}
 function ask({ title, text, more }) {
   const $ = at => document.querySelector(at)
   $('main').className = ''
@@ -133,11 +142,24 @@ function ask({ title, text, more }) {
   $('#why').textContent = text
   $('details').hidden = !more
   $('pre').textContent = more ?? ''
-  $('nav').hidden = false
+  $('nav').hidden = $('.first').hidden = false
   $('.first').focus()
+  $('.copy').onclick = () => {
+    getSelection().selectAllChildren($('pre'))
+    if (document.execCommand('copy')) $('.copy').textContent = 'Copied'
+    getSelection().removeAllRanges()
+  }
   return new Promise(go => {
-    const pick = value => { for (const b of document.querySelectorAll('button')) b.disabled = true; go(value) }
-    for (const b of document.querySelectorAll('button')) b.onclick = () => pick(b.value)
+    const pick = value => {
+      if (value === 'again') {
+        $('main').className = 'going'
+        $('#what').textContent = 'Trying again'
+        $('#why').textContent = ''
+        $('details').hidden = $('nav').hidden = true
+      }
+      go(value)
+    }
+    for (const b of document.querySelectorAll('nav button')) b.onclick = () => pick(b.value)
     addEventListener('keydown', e => { if (e.key === 'Escape') pick('quit') })
   })
 }
