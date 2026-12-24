@@ -425,6 +425,8 @@ async function start(root) {
         replace: (word) => v.replaceMisspelling(word),
         lookUp: () => v.showDefinitionForSelection(),
         turn: (kind) => v.send('menu', 'turn:' + kind),
+        ...(crewHost?.reports ? { note: () => v.send('menu', 'here:note') } : {}),
+        deck: () => v.send('menu', 'here:deck'),
       })).popup({ window: win })
     })
     win.on('close', (e) => {

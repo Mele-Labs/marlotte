@@ -165,7 +165,10 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     }
     function changeLine(c: Change) {
       const li = node('li'), inside = node('div'), line = node('p'), said = node('span'), diff = node('div', '', 'deckDiff')
-      said.append(node('b', c.who), ' ' + c.what.replace(/^[A-Z](?![A-Z])/, x => x.toLowerCase()))
+      // A crew member's name opens what is known of them.
+      const role = /^agent:([\w-]+)/.exec(c.by ?? '')?.[1], who = node('b')
+      who.append(...words([role && key !== 'role:' + role ? { key: 'role:' + role, name: c.who } : c.who]))
+      said.append(who, ' ' + c.what.replace(/^[A-Z](?![A-Z])/, x => x.toLowerCase()))
       line.append(said, node('small', when(c.at) + (c.until && when(c.until) !== when(c.at) ? ' to ' + when(c.until) : '') + (c.later ? ' · replaced later' : '')))
       for (const d of c.diff) for (const [mark, text] of [['was', d.was], ['now', d.now]] as const) if (text) {
         const p = node('p')
@@ -202,6 +205,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       const el = node('div', '', 'deckBody'), lead = node('div', '', 'deckLead'), left = node('section'), right = node('section')
       left.append(Object.assign(node('h3', 'What it is'), { className: 'visually-hidden' }), para(a.is, 'deckIs'))
       if (a.from.length) left.append(node('h3', 'Where it came from'), para(a.from))
+      if (key.startsWith('role:') && a.changes.some(c => c.checked === false)) left.append(node('p', a.changes.some(c => c.checked) ? 'Marlotte checked this name on some records, not on all of them.' : 'Marlotte records this name but doesn’t check it.', 'quiet'))
       for (const [title, text] of a.parts) left.append(node('h3', title), node('p', text, 'deckText'))
       if (a.facts.length) { const dl = node('dl'); for (const [k, v] of a.facts) { const row = node('div'), dd = node('dd'); dd.append(...words(v)); row.append(node('dt', k), dd); dl.append(row) } right.append(dl) }
       if (a.list) right.append(node('h3', a.list.name), rows(a.list.rows))
@@ -222,7 +226,6 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
         ol.append(...some.map(changeLine))
         if (a.changes.length > CHANGES) { const b = act('all', every ? `Show the latest ${CHANGES}` : 'Show all ' + a.changes.length, undefined, () => { every = !every; draw() }); b.setAttribute('aria-expanded', String(every)); s.append(b) }
         if (a.short) s.append(node('p', a.short, 'quiet'))
-        if (some.some(c => c.unproven)) s.append(node('p', 'The record doesn’t say that the Engine checked these names.', 'quiet'))
         el.append(s)
       }
       return el

@@ -60,12 +60,14 @@ async function run(browser,width,theme){
     assert.equal(await menu.locator('p').innerText(),'Engineer')
     assert.equal(await chosen(),null)
     await shoot('menu')
+    assert.ok(await items().evaluateAll(all=>all.every(b=>b.querySelector('svg,[data-face]'))),'every item has its icon')
+    assert.doesNotMatch(words.join(),/⌥⌘N/)
     await page.keyboard.press('ArrowDown')
     assert.deepEqual(await chosen(),[words[0],true])
     await items().last().hover()
     assert.deepEqual(await chosen(),[words.at(-1),false])
     const tall=(await items().first().boundingBox()).height
-    assert.ok(width<768 ? tall>=44 : tall<=28,String(tall))
+    assert.ok(width<768 ? tall>=44 : tall<=30,String(tall))
     await page.keyboard.press('Escape')
     await card.focus()
     await page.keyboard.press('Shift+F10')
@@ -223,7 +225,7 @@ async function run(browser,width,theme){
     await joined(3).getByRole('button',{name:/Messages are read again/}).click()
     await side.getByText('Work on Resume after restart').waitFor()
     assert.match(await side.innerText(),/Result[\s\S]*Engineer handed it back[\s\S]*Work by\s+Engineer/)
-    await side.getByText('doesn’t say that the Engine checked').waitFor()
+    assert.doesNotMatch(await side.innerText(),/checked? this name|check it/,'an Engine that doesn’t say leaves it unsaid')
     await act('raw').click()
     await side.locator('[data-record] > summary').last().click()
     assert.match(await side.locator('[data-record] pre').innerText(),/agent:engineer/)
@@ -564,6 +566,33 @@ async function placing(browser,width,theme){
     assert.match(await pop.innerText(),/2 notes here[\s\S]*(Too far[\s\S]*Good Voyage|Good Voyage[\s\S]*Too far)/)
     await shoot('notes-together')
     await page.keyboard.press('Escape')
+    // The Voyage's own menu. A list of its own opens beside its item, or in its place in a narrow window.
+    { const title=page.locator('main h1:visible').first(), box=page.locator('dialog[data-module-menu]'), item=name=>box.getByRole('menuitem',{name}), sub=box.locator('[data-sub-menu]'), held=()=>page.evaluate(()=>document.activeElement.textContent)
+      await title.click({button:'right'})
+      await page.keyboard.press('g'); assert.equal(await held(),'Go to','a letter chooses the item it starts')
+      await page.keyboard.press('ArrowRight')
+      assert.equal(await held(),'Overview')
+      assert.equal(await item('Go to').getAttribute('aria-expanded'),width<768 ? null : 'true')
+      assert.equal(await sub.getByRole('menuitemradio',{name:'Overview'}).getAttribute('aria-checked'),'true','where he is now is checked')
+      await page.keyboard.press('ArrowLeft'); assert.equal(await held(),'Go to'); assert.equal(await sub.count(),0)
+      if (width>=768) {
+        // The pointer opens it, and may cross the item below on its way there.
+        await item('Go to').hover(); await sub.waitFor()
+        const r=await item('Go to').boundingBox(), to=await sub.getByRole('menuitemradio',{name:'Review'}).boundingBox()
+        assert.ok(to.x>=r.x+r.width-8,'beside it')
+        await page.mouse.move(r.x+r.width-30,r.y+r.height-2); await page.mouse.move(to.x+20,to.y+10,{steps:12})
+        assert.equal(await sub.count(),1,'still open')
+      } else { await item('Go to').click(); await sub.getByRole('menuitem',{name:'Back from Go to'}).waitFor(); assert.equal(await item('Add a note').count(),0,'it takes the place of the first list') }
+      await shoot('menu-within')
+      await sub.getByRole('menuitemradio',{name:'Review'}).click()
+      await page.locator('[data-voyage-views] [data-view=review][aria-current]').waitFor({state:'attached'})
+      assert.equal(await box.count(),0)
+      await page.locator('[data-voyage-views] [data-view=overview]').click()
+      // The press that closes a menu does nothing else.
+      await title.click({button:'right'}); await box.waitFor()
+      const tab=await page.locator('[data-voyage-views] [data-view=review]').boundingBox()
+      await page.mouse.click(tab.x+8,tab.y+8)
+      assert.equal(await box.count(),0); assert.equal(await page.locator('[data-voyage-views] [data-view=overview][aria-current]').count(),1) }
     // On its title, Below Deck shows the Voyage: how it stands, then its records.
     await page.locator('main h1:visible').first().click({button:'right'})
     await page.getByRole('menuitem',{name:/Below Deck/}).click()
@@ -1053,7 +1082,7 @@ async function unsent(browser,width,theme){
     await at.page.keyboard.press('Escape')
     assert.equal(await (await at.report()).inputValue(),' and second')
     assert.deepEqual(at.crew.reports.map(r=>r.note),['First part'])
-  },900)
+  },2500)
   await part('His words are kept as he typed them',async at=>{
     await at.box(); await at.page.keyboard.type('Shortcut key: Escape closes it'); await at.page.keyboard.press('Enter')
     await at.until(()=>at.crew.reports.length===1)

@@ -3362,15 +3362,35 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-page-library] button { padding:var(--talk-space-10); text-align:left; border-radius:var(--r-md); min-height:var(--desk-target); }
 .development [data-page-library] button:is(:focus-visible,:hover,[aria-current]) { background:var(--selection); color:var(--primary); }
 /* The menu on any part of the window, at the size of a Mac's own. */
-.development { --menu-row:26px; --menu-width:216px; --menu-widest:300px; --menu-shadow:0 8px 28px #0005, 0 1px 3px #0003; --panel-width:420px; --panel-inset:20px; --panel-picture:128px; --panel-lines:200px; }
-.development dialog[data-module-menu] { position:fixed; margin:0; padding:var(--talk-space-5); width:max-content; min-width:var(--menu-width); max-width:min(var(--menu-widest),92vw); overflow:visible; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-10); box-shadow:var(--menu-shadow); outline:none; }
+.development { --menu-row:30px; --menu-width:232px; --menu-widest:340px; --menu-end:130px; --menu-mark:18px; --menu-small:12px; --menu-shadow:0 16px 44px #0005, 0 3px 10px #0003; --panel-width:420px; --panel-inset:20px; --panel-picture:128px; --panel-lines:200px; }
+.development dialog[data-module-menu], .development [data-sub-menu] { position:fixed; inset:auto; margin:0; padding:var(--talk-space-5); width:max-content; min-width:var(--menu-width); max-width:min(var(--menu-widest),92vw); max-height:calc(100dvh - var(--talk-space-16)); flex-direction:column; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-12); box-shadow:var(--menu-shadow); outline:none; font-size:calc(var(--talk-label) * var(--scale,1)); }
+.development dialog[data-module-menu][open], .development [data-sub-menu] { display:flex; overflow:visible; }
 .development [data-module-menu]::backdrop { background:transparent; }
-.development [data-module-menu] > [role=menu] { position:static; width:auto; padding:0; border:0; background:none; box-shadow:none; }
-.development [data-module-menu] > p { margin:0; padding:var(--talk-space-4) var(--talk-space-8) var(--talk-space-5); color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.development [data-module-menu] button { display:flex; align-items:center; gap:var(--talk-space-8); width:100%; min-height:var(--menu-row); padding:0 var(--talk-space-8); border:0; border-radius:var(--r-md); background:none; font-size:calc(var(--talk-label) * var(--scale,1)); text-align:left; outline:none; transition:none; }
+/* In a narrow window a list takes the place of the one it opened from. */
+.development [data-module-menu][data-inside] { visibility:hidden; }
+.development [data-module-menu][data-inside] > [data-sub-menu]:last-child { visibility:visible; }
+.development [data-module-menu] [role=menu] { position:static; width:auto; min-height:0; padding:0; border:0; background:none; box-shadow:none; overflow-y:auto; scrollbar-width:thin; }
+.development [data-module-menu] p, .development [data-module-menu] h3 { margin:0; padding:var(--talk-space-5) var(--talk-space-8); color:var(--ink-2); font:inherit; font-size:max(.86em,var(--desk-min-type)); }
+.development [data-module-menu] h3 { padding-bottom:var(--talk-space-2); font-weight:600; }
+.development [data-module-menu] > p { flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.development [data-module-menu] button { display:flex; align-items:center; gap:var(--talk-space-8); width:100%; min-height:var(--menu-row); padding:0 var(--talk-space-8); border:0; border-radius:var(--r-md); background:none; font-size:inherit; text-align:left; outline:none; transition:none; }
+.development [data-module-menu] button > span:not([data-face]) { min-width:0; margin-right:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.development [data-module-menu] button[data-wrap] { padding-block:var(--talk-space-5); }
+.development [data-module-menu] button[data-wrap] > span:not([data-face]) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; line-height:1.35; }
 .development [data-module-menu] button svg { color:var(--ink-2); flex:none; }
-.development [data-module-menu] button:focus { background:var(--selection); }
+.development [data-module-menu] button > :is([data-face],img) { width:var(--menu-mark); height:var(--menu-mark); flex:none; }
+.development [data-module-menu] button > :is(small,kbd) { flex:none; display:inline-flex; align-items:center; gap:var(--talk-space-4); max-width:var(--menu-end); padding:0 0 0 var(--talk-space-12); border:0; background:none; color:var(--ink-2); font:inherit; font-size:max(.86em,var(--desk-min-type)); overflow:hidden; white-space:nowrap; }
+.development [data-module-menu] button > small[data-waits] svg { color:var(--attention); }
+.development [data-module-menu] button > i { display:inline-flex; flex:none; }
+.development [data-module-menu] button > i svg { width:var(--menu-small); height:var(--menu-small); }
+.development [data-module-menu] button:is(:focus,[aria-expanded=true]) { background:var(--selection); }
 .development [data-module-menu] button:focus-visible { outline:var(--pref-ring) solid var(--focus); outline-offset:calc(-1 * var(--pref-ring)); }
+.development [data-module-menu] button:disabled { opacity:.55; }
+.development [data-module-menu] button[data-risk], .development [data-module-menu] button[data-risk] svg { color:var(--failure); }
+.development [data-module-menu] button[data-menu-back] { flex:none; margin-bottom:var(--talk-space-4); color:var(--ink-2); font-weight:600; }
+.development [data-module-menu] label { flex:none; display:flex; align-items:center; gap:var(--talk-space-8); min-height:var(--menu-row); margin:var(--talk-space-2) var(--talk-space-2) var(--talk-space-5); padding:0 var(--talk-space-8); border:var(--talk-rule) solid var(--control-border); border-radius:var(--r-md); background:var(--canvas); color:var(--ink-2); }
+.development [data-module-menu] label:focus-within { border-color:var(--focus); outline:var(--talk-rule) solid var(--focus); }
+.development [data-module-menu] label input { flex:1; min-width:0; min-height:0; margin:0; padding:0; border:0; outline:none; background:none; color:var(--ink); font:inherit; }
 .development [data-module-menu] hr { margin:var(--talk-space-5) var(--talk-space-8); border:0; border-top:var(--talk-rule) solid var(--divider); }
 /* A panel beside the screen it is about, which stays in view and in use. */
 .development dialog[data-panel] { position:fixed; inset:auto var(--panel-inset) var(--panel-inset) auto; margin:0; padding:0; width:min(var(--panel-width),calc(100vw - 2 * var(--panel-inset))); max-height:calc(100dvh - 4 * var(--panel-inset)); z-index:20; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-12); box-shadow:var(--desk-shadow); overflow:hidden; }
@@ -3417,7 +3437,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-report-state] { flex:none; color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
 /* The owner's notes: a marker over each thing while he leaves them, and the note beside it. */
 .development { --note-width:300px; --note-mark:20px; }
-.development [data-module-menu] button small { margin-left:auto; color:var(--ink-2); }
 .development [data-note-marks] button { position:fixed; z-index:6; display:flex; align-items:center; justify-content:center; gap:var(--talk-space-2); min-width:var(--note-mark); height:var(--note-mark); min-height:0; padding:0 var(--talk-space-4); background:var(--primary); color:var(--on-primary); border:0; border-radius:var(--r-sm); font-size:var(--desk-min-type); font-weight:600; }
 .development [data-note-marks] button[hidden] { display:none; }
 .development [data-note-marks] button[data-changed] { background:var(--elevated); color:var(--attention); box-shadow:inset 0 0 0 var(--talk-rule) var(--attention); }
@@ -4144,10 +4163,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @keyframes menu-arrival { from { opacity: 0; transform: translateY(var(--menu-drop)); } }
 @media (prefers-reduced-motion: no-preference) {
   .development:not([data-reduce=on]):not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
-  .development:not([data-reduce=on]):not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
+  .development:not([data-reduce=on]):not([data-no-identity]) :is([role=menu]:not([data-module-menu] *), dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
 }
 .development[data-reduce=off]:not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
-.development[data-reduce=off]:not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
+.development[data-reduce=off]:not([data-no-identity]) :is([role=menu]:not([data-module-menu] *), dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
 @media (max-width: 47.99em) {
   :root { --harbor: 200px; --harbor-lead: 196px; --harbor-strip: 72px; --voyage-art: 170px; --place: 156px; }
 }
@@ -4381,8 +4400,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-deck-lead] > :nth-child(2) > h3:first-child { padding-top:0; }
 .development [data-deck-is] { font-size:var(--deck-lead); line-height:1.45; text-wrap:pretty; overflow-wrap:anywhere; }
 .development [data-deck-text] { white-space:pre-wrap; overflow-wrap:anywhere; }
-.development [data-deck] :is([data-deck-lead],dd) button { display:inline; min-height:0; padding:0; border-radius:var(--talk-space-4); color:inherit; font:inherit; text-align:inherit; text-decoration:underline; text-decoration-color:var(--control-border); text-underline-offset:.2em; }
-.development [data-deck] :is([data-deck-lead],dd) button:hover { background:none; text-decoration-color:currentColor; }
+.development [data-deck] :is([data-deck-lead],dd,b) button { display:inline; min-height:0; padding:0; border-radius:var(--talk-space-4); color:inherit; font:inherit; text-align:inherit; text-decoration:underline; text-decoration-color:var(--control-border); text-underline-offset:.2em; }
+.development [data-deck] :is([data-deck-lead],dd,b) button:hover { background:none; text-decoration-color:currentColor; }
 .development [data-deck-lead] dl { display:grid; gap:var(--talk-space-8); }
 .development [data-deck] dt { color:var(--ink-2); font-size:max(.89em,var(--desk-min-type)); }
 .development [data-deck] dd { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
@@ -4414,6 +4433,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-deck-changes] > li { display:grid; grid-template-columns:var(--deck-face) minmax(0,1fr); gap:var(--talk-space-10); }
 .development [data-deck-changes] > li > div > p:first-child { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 var(--talk-space-12); }
 .development [data-deck-changes] b { font-weight:600; }
+.development [data-deck] [data-deck-changes] b button:not(:hover,:focus-visible) { text-decoration:none; }
 .development [data-deck-diff] { display:grid; gap:var(--deck-ring); margin:var(--talk-space-4) 0 var(--deck-ring); }
 .development [data-deck-changes] [data-deck-text] { color:var(--ink-2); }
 .development [data-deck-words] { padding:var(--deck-ring) var(--talk-space-8); border-radius:var(--talk-space-4); overflow-wrap:anywhere; }
@@ -4465,7 +4485,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-deck] > header { flex-wrap:wrap; padding:var(--talk-space-10) var(--talk-space-6) var(--talk-space-6) var(--talk-space-12); }
   .development [data-deck-does] { flex:1 0 100%; }
   .development [data-deck-does] > :last-child { margin-left:auto; }
-  .development [data-deck] :is(button,summary):not([data-deck-lead] button, dd button) { min-height:var(--desk-target); }
+  .development [data-deck] :is(button,summary):not([data-deck-lead] button, dd button, b button) { min-height:var(--desk-target); }
   .development [data-deck] summary { align-content:center; }
   .development [data-deck] [data-deck-act][aria-label] { width:var(--desk-target); }
   .development [data-deck-lead], .development [data-deck-map] { display:block; }

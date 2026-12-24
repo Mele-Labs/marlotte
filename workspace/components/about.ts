@@ -12,7 +12,7 @@ import { linksTo } from '../model/page-text'
 export type Words = string | { key: string; name: string }
 export type Join = { key: string; name: string; why: string; icon: Icon; face?: string; waits?: true }
 // `diff` is text that was changed. `words` are what was said with it.
-export type Change = { by?: string; who: string; what: string; at?: string; until?: string; diff: { was?: string; now?: string }[]; words?: string; more?: string; later?: true; unproven?: true }
+export type Change = { by?: string; who: string; what: string; at?: string; until?: string; diff: { was?: string; now?: string }[]; words?: string; more?: string; later?: true; checked?: boolean }
 export type Raw = { id: string; name: string; by: string; at?: string; body: unknown }
 export type About = {
   says: string; name: string; icon: Icon; face?: string; label: string
@@ -64,7 +64,7 @@ const statusOf = (s: string) => status[s] ?? s
 const voyageStatus: Record<string, string> = { open: 'Opened it again', held: 'Put it on hold', done: 'Marked it done', archived: 'Archived it' }
 
 const change = (e: Entry, what: string, told: Change['diff'] | string = [], all?: readonly Entry[]): Change =>
-  ({ by: e.caller, who: called(e.caller), what, at: e.occurred_at, diff: typeof told === 'string' ? [] : told, ...(typeof told === 'string' && told ? { words: told } : {}), ...(all && following(e, all) ? { later: true as const } : {}), ...(e.trust === 'authenticated' ? {} : { unproven: true as const }) })
+  ({ by: e.caller, who: called(e.caller), what, at: e.occurred_at, diff: typeof told === 'string' ? [] : told, ...(typeof told === 'string' && told ? { words: told } : {}), ...(all && following(e, all) ? { later: true as const } : {}), ...(e.caller_checked === undefined ? {} : { checked: e.caller_checked }) })
 // What one entry did. `step` is the step asked about, which its own page needs no name for.
 function did(e: Entry, all: readonly Entry[], step?: string): Change[] {
   const b = e.body, before = all.filter(x => x.kind === e.kind && x.seq < e.seq)

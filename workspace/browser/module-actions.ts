@@ -4,10 +4,13 @@ import { deck, type DeckPort } from './deck'
 import { noting } from './notes'
 import { unfinished } from './unfinished'
 import { node, press, REPORT, reporting, sidePanel, type ReportsPort } from './reports'
-import { sceneAt, screenOf, thingAt } from './things'
+import { sceneAt, screenOf, thingAt, type Thing } from './things'
 import type { PagesPort } from '../application/page-editor'
 import type { CrewView } from '../components/crew-conversation'
 import { icon, type Icon } from '../components/module-menu'
+import type { OwnAbout } from '../components/own-session'
+import { groups, openMenu, type MenuItem } from './menu'
+import { thingMenus } from './thing-menus'
 
 // Text that can be written in has the Mac's own menu.
 const outside = 'input,textarea,select,video,[contenteditable=true],[contenteditable=plaintext-only],[data-module-menu],dialog[data-panel],[data-deck],[data-note-pop]'
@@ -27,6 +30,8 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   message?: Parameters<typeof deck>[2]['message']
   pages?: () => Promise<Map<string, string> | undefined>
   go: (key: string) => Promise<void>
+  ask?: (role: string, about: OwnAbout) => void
+  items?: (page: string) => MenuItem[][]
 }) {
   const all = port.reports, drafts = all && unfinished(all), report = all && reporting(root, all, drafts!, back => void feedback(back))
   const notes = all && noting(root, all, drafts!, { view: read, step: currentStep, pages: port.pages, go: port.go, replies: n => told(n), leaving: on => leave.setAttribute('aria-pressed', String(on)) })
@@ -113,87 +118,27 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     ...(custom ? [{ id: 'customize', title: 'Customize', icon: 'settings' as const, also: 'hide show move order size spacing density text layout section', run: () => { const on = custom.here(pointed()); if (on) custom.open(on, back()) } }] : []),
   ]
 
+  const does = thingMenus(root, { view: read, step: currentStep, crew: () => port.crew?.(), go: port.go, ask: (role, about) => port.ask?.(role, about), page: id => port.items?.(id) ?? [] })
+  // What every menu ends with: a note on the thing, and what is known of it.
+  function on(hit: Element, thing: Thing = thingAt(hit, root, read(), currentStep()), from?: HTMLElement): MenuItem[] {
+    const mine = notes?.on(thing) ?? []
+    return [
+      ...(notes ? [
+        ...(mine.length ? [{ icon: 'note' as const, name: mine.length > 1 ? `Show ${mine.length} notes` : 'Show note', run: () => notes.show(thing) }] : []),
+        { icon: 'plus' as const, name: mine.length ? 'Add another note' : 'Add a note', run: () => notes.add(hit, from) },
+      ] : []),
+      ...(below ? [{ icon: 'layers' as const, name: 'Below Deck', keys: '⌥⌘I', run: () => below.open(thing, from) }] : []),
+    ]
+  }
   function show(hit: Element, at?: { x: number; y: number }) {
     const thing = thingAt(hit, root, read(), currentStep())
     const from = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement
       : hit.closest<HTMLElement>('button,summary,[tabindex]') ?? undefined
     const spot = (hit.closest('button,summary,[role=treeitem]') ?? hit).getBoundingClientRect()
-    const box = document.createElement('dialog')
-    box.dataset.moduleMenu = ''
-    box.tabIndex = -1
-    const list = document.createElement('div')
-    list.setAttribute('role', 'menu')
-    list.setAttribute('aria-label', 'Actions for ' + thing.name)
-    const close = () => {
-      box.close()
-      box.remove()
-      if (from?.isConnected) from.focus({ preventScroll: true })
-    }
-    const item = (name: string, mark: Icon, run: () => void, end = '') => {
-      const b = document.createElement('button')
-      b.type = 'button'
-      b.setAttribute('role', 'menuitem')
-      b.tabIndex = -1
-      b.innerHTML = icon(mark) + '<span></span>'
-      b.querySelector('span')!.textContent = name
-      if (end) b.append(Object.assign(document.createElement('small'), { textContent: end }))
-      b.onclick = () => { close(); run() }
-      // One choice at a time, whether the pointer or the arrows made it.
-      b.onpointermove = e => { if (e.pointerType === 'mouse' && document.activeElement !== b) b.focus({ preventScroll: true, focusVisible: false } as FocusOptions) }
-      b.onpointerleave = () => box.focus({ preventScroll: true })
-      list.append(b)
-    }
-    if (thing.kind !== 'screen') {
-      const heading = document.createElement('p')
-      heading.textContent = thing.name
-      heading.setAttribute('aria-hidden', 'true')
-      box.append(heading)
-    }
-    const divide = () => list.append(document.createElement('hr'))
-    if (report && notes) {
-      const mine = notes.on(thing)
-      if (mine.length) item(mine.length > 1 ? `Show ${mine.length} notes` : 'Show note', 'note', () => notes.show(thing))
-      item(mine.length ? 'Add another note' : 'Add a note', 'plus', () => notes.add(hit, from))
-      item('Leave several notes', 'note', () => notes.mode.start(), '⌥⌘N')
-      divide()
-      item('Report an issue', 'flag', () => void report.open(notes.aim(hit).place, from), '⇧⌘R')
-      item('Notes and reports', 'review', () => void feedback(from), notes.count() ? String(notes.count()) : '')
-    }
-    if (custom?.at(hit)) { if (notes) divide(); item('Customize', 'settings', () => custom.open(hit, from)) }
-    if (below) { if (notes && !custom?.at(hit)) divide(); item('Below Deck', 'layers', () => below.open(thing, from), '⌥⌘I') }
-    box.append(list)
-
-    box.oncancel = e => { e.preventDefault(); close() }
-    const beyond = (e: MouseEvent) => {
-      const r = box.getBoundingClientRect()
-      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
-    }
-    box.onpointerdown = e => { if (e.button === 0 && beyond(e)) close() }
-    // Another right-click elsewhere moves the menu there, as on any Mac.
-    box.oncontextmenu = e => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (!beyond(e)) return
-      close()
-      const next = document.elementFromPoint(e.clientX, e.clientY)
-      if (next && root.contains(next) && !next.closest(outside)) show(sceneAt(next, e.clientX, e.clientY), { x: e.clientX, y: e.clientY })
-    }
-    box.onkeydown = e => {
-      if (e.key === 'Tab') { e.preventDefault(); return close() }
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
-      e.preventDefault()
-      const all = [...list.querySelectorAll('button')], i = all.indexOf(document.activeElement as HTMLButtonElement), last = all.length - 1
-      const to = e.key === 'Home' ? 0 : e.key === 'End' ? last : e.key === 'ArrowDown' ? (i === last ? 0 : i + 1) : i <= 0 ? last : i - 1
-      all[to].focus({ focusVisible: true } as FocusOptions)
-    }
-    root.append(box)
-    box.showModal()
-    // Opened by the pointer, nothing is chosen yet.
-    if (at) box.focus({ preventScroll: true })
-    else list.querySelector('button')!.focus({ focusVisible: true } as FocusOptions)
-    const r = box.getBoundingClientRect(), { x, y } = at ?? { x: spot.left, y: spot.bottom }
-    box.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px'
-    box.style.top = Math.max(8, y + r.height > innerHeight - 8 ? (at ? y : spot.top) - r.height : y) + 'px'
+    const items = groups(...does(thing), on(hit, thing, from),
+      [...(custom?.at(hit) ? [{ icon: 'settings' as const, name: 'Customize', run: () => custom.open(hit, from) }] : []), ...(report && notes ? [{ icon: 'note', name: 'Leave several notes', run: () => notes.mode.start() }, { icon: 'flag', name: 'Report an issue', keys: '⇧⌘R', run: () => void report.open(notes.aim(hit).place, from) },
+        { icon: 'review', name: 'Notes and reports', ...(notes.count() ? { end: String(notes.count()) } : {}), run: () => void feedback(from) }] : []) as MenuItem[]])
+    if (items.length) openMenu(root, 'Actions for ' + thing.name, items, at ?? { x: spot.left, y: spot.bottom, top: spot.top }, { head: thing.kind === 'screen' ? '' : thing.message ? 'Message' : thing.name, keys: !at, back: true, from })
   }
   root.addEventListener('contextmenu', e => {
     if (!(e.target instanceof Element) || e.defaultPrevented || e.target.closest(outside)) return
@@ -208,5 +153,13 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       show(e.target)
     }
   }, true)
-  return { commands, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  // Chosen from the Mac's own menu, which opened at a point the pointer has left since.
+  let asked: typeof pointer
+  root.addEventListener('contextmenu', e => { asked = { x: e.clientX, y: e.clientY } }, true)
+  const here = (id: 'note' | 'deck') => {
+    pointer = asked
+    if (id === 'note') notes?.add(pointed(), back())
+    else below?.open(thingAt(pointed(), root, read(), currentStep()), back())
+  }
+  return { commands, on, here, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

@@ -1,3 +1,5 @@
+import { groups, openMenu, type MenuItem } from './menu'
+import { wordsOf } from './things'
 import type { ListedPage, PageList, PagesPort } from '../application/page-editor'
 import { pageName, pageRows, placeId, RAIL_PAGES, railPageHTML, type HeldDraft, type ListRow } from '../components/pages'
 import { expand, railHeadHTML, rove } from '../components/rail'
@@ -123,52 +125,12 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
   return { filed: (at: string) => under.get(at) ?? [] }
 }
 
-// A small menu at a point: what can be done with one thing. Closing it goes back to where he was.
-export function popMenu(root: HTMLElement, label: string, items: [name: string, run: () => void, off?: boolean][], x: number, y: number) {
-  const from = document.activeElement as HTMLElement | null
-  const box = document.createElement('dialog')
-  box.dataset.moduleMenu = ''
-  box.setAttribute('aria-label', label)
-  const close = (back = true) => {
-    box.remove()
-    if (back && from?.isConnected) from.focus({ preventScroll: true })
-  }
-  for (const [name, run, off] of items) {
-    const b = document.createElement('button')
-    b.type = 'button'
-    b.textContent = name
-    b.disabled = !!off
-    b.onclick = () => { close(false); run() }
-    box.append(b)
-  }
-  box.oncancel = ev => { ev.preventDefault(); close() }
-  box.onclick = ev => { ev.stopPropagation(); if (ev.target === box) close() }
-  box.onkeydown = ev => {
-    const all = [...box.querySelectorAll<HTMLButtonElement>('button:enabled')], at = all.indexOf(document.activeElement as HTMLButtonElement)
-    const to = ev.key === 'ArrowDown' ? at + 1 : ev.key === 'ArrowUp' ? at - 1 : ev.key === 'Home' ? 0 : ev.key === 'End' ? -1 : undefined
-    if (to === undefined || !all.length) return
-    ev.preventDefault()
-    all.at(to % all.length)!.focus()
-  }
-  root.append(box)
-  box.showModal()
-  const size = box.getBoundingClientRect()
-  box.style.left = Math.max(8, Math.min(x, innerWidth - size.width - 8)) + 'px'
-  box.style.top = Math.max(8, Math.min(y, innerHeight - size.height - 8)) + 'px'
-}
-// The same menu under the button that opens it, its right edge on the button's.
-export function menuUnder(root: HTMLElement, button: HTMLElement, label: string, items: Parameters<typeof popMenu>[2]) {
-  const at = button.getBoundingClientRect()
-  popMenu(root, label, items, at.left, at.bottom)
-}
-
 // A Page row's menu, from its button or a right click, wherever the row is.
-export function pageMenu(root: HTMLElement, does: { open(r: Pick<ListRow, 'draft' | 'page'>): void; rename(r: Pick<ListRow, 'draft' | 'page'>): void; discard(draft: string): void; places?(r: Pick<ListRow, 'draft' | 'page'>, row: HTMLElement): [string, () => void][] }) {
-  function show(row: HTMLElement, x: number, y: number) {
+export function pageMenu(root: HTMLElement, does: { items(r: Pick<ListRow, 'draft' | 'page'>, row?: HTMLElement): MenuItem[][]; rest?(row: HTMLElement): MenuItem[] }) {
+  function show(row: HTMLElement, x: number, y: number, how: { keys?: boolean; top?: number } = {}) {
     const named = row.matches('[data-rail-page]') ? row : row.querySelector<HTMLElement>('[data-draft],[data-page]')!
-    const r = { draft: named.dataset.draft, page: named.dataset.page }
-    popMenu(root, 'Actions for ' + (row.querySelector('strong,[data-title]')?.textContent ?? 'this Page'),
-      [['Open', () => does.open(r)], ['Rename', () => does.rename(r)], ...does.places?.(r, row) ?? [], ...(r.draft ? [['Discard draft', () => does.discard(r.draft!)] as [string, () => void]] : [])], x, y)
+    const name = wordsOf(row.querySelector('strong,[data-title]')) || 'this Page'
+    openMenu(root, 'Actions for ' + name, groups(...does.items({ draft: named.dataset.draft, page: named.dataset.page }, row), does.rest?.(row) ?? []), { x, y, top: how.top }, { head: name, keys: how.keys })
   }
   const rowOf = (ev: Event) => (ev.target as Element).closest?.<HTMLElement>('li[data-rail-page], [data-page-list] > li')
   // Taken first, so the row's own press and the sidebar's never see it.
@@ -177,7 +139,7 @@ export function pageMenu(root: HTMLElement, does: { open(r: Pick<ListRow, 'draft
     if (!row) return
     ev.stopPropagation()
     const at = more.getBoundingClientRect()
-    show(row, at.left, at.bottom)
+    show(row, at.left, at.bottom, { keys: !ev.detail, top: at.top })
   }, true)
   root.addEventListener('contextmenu', ev => {
     const row = rowOf(ev)
@@ -191,6 +153,6 @@ export function pageMenu(root: HTMLElement, does: { open(r: Pick<ListRow, 'draft
     ev.preventDefault()
     ev.stopImmediatePropagation()
     const at = row.getBoundingClientRect()
-    show(row, at.left, at.bottom)
+    show(row, at.left, at.bottom, { keys: true, top: at.top })
   }, true)
 }

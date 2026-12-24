@@ -343,6 +343,8 @@ Right-click anything and choose Below Deck, or press ⌥⌘I. It only reads: a V
 
 The panel names who made a thing, what it is joined to and what changed it, each from a record that says so (`workspace/components/about.ts`). Where a gap would mislead it says “Not recorded”. It never works a cause out from times or from words that look alike. A Page is read as its newest 30 versions and its first. `scripts/heavy scripts/check-deck-native` feeds it from a disposable Engine.
 
+Every menu is drawn by `workspace/browser/menu.ts`. What a right click offers on each kind of thing is in `workspace/browser/thing-menus.ts`, and an item the app can't do is left out. Text that can be written in keeps the Mac's own menu (`desktop/edit-menu.cjs`), with spelling first.
+
 ### Customize
 
 Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, in a `sections` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those and ignores this. Needs you and what waits on you can be moved and sized but not hidden.

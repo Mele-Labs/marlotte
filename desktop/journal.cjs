@@ -105,7 +105,7 @@ function entry(x) {
   need(x && text(x.id, 128) && Number.isSafeInteger(x.seq) && text(x.kind, 32) && x.body &&
     typeof x.body === 'object' && LEVELS.includes(x.level) && ['asserted', 'authenticated'].includes(x.trust) &&
     text(x.caller, 200) && text(x.occurred_at, 64) && text(x.recorded_at, 64) &&
-    maybe(x.supersedes, 128) && list(x.refs, 64))
+    maybe(x.supersedes, 128) && list(x.refs, 64) && [undefined, true, false].includes(x.caller_checked))
   for (const r of x.refs ?? [])
     need(['commit', 'branch', 'file', 'pr', 'url', 'request', 'receipt'].includes(r.kind) && text(r.id, 2048) &&
       (r.sha256 === undefined || /^[0-9a-f]{64}$/.test(r.sha256)))

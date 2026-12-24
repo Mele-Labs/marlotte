@@ -136,7 +136,7 @@ const until = (page, id) => page.waitForFunction(id => document.activeElement?.i
 const texts = (page, sel) => page.locator(sel + ' >> visible=true').evaluateAll(a => a.map(x => x.innerText.replace(/\s+/g, ' ').trim()))
 const change = (page, next) => page.evaluate(n => window.__press.change(n), next)
 const pressed = page => page.evaluate(() => window.__press)
-const dismiss = async (page, key) => { await page.locator('#talk-more-' + key).click(); await page.locator('[data-module-menu]').getByRole('button', { name: 'Dismiss' }).click() }
+const dismiss = async (page, key) => { await page.locator('#talk-more-' + key).click(); await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Dismiss' }).click() }
 const mission = id => `#rail-mission-${id} > [data-row]`
 const atHome = page => page.waitForSelector('[data-home-brief] >> visible=true')
 const goHome = async page => {
@@ -2535,7 +2535,7 @@ if (require.main === module) (async () => {
       const v = await sent('What is left?')
       check(`a Voyage's own way to ask carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
       await page.locator('[data-own-act=more]').click()
-      await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation' }).click()
+      await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'New conversation' }).click()
       check(`New conversation is in the menu ${at}`, (await pressed(page)).own.some(r => r.action === 'new'), (await pressed(page)).own)
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
