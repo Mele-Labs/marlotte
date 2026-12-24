@@ -253,15 +253,27 @@ function known() {
   const bad = sittings(from).map(([dir]) => path.join(from, dir, 'pending.json')).find(file => fs.existsSync(file) && !reads(file))
   if (bad) fail(`The list of your answers that were not sent yet can’t be read, and Marlotte doesn’t open with it there. Nothing was changed.\n  ${bad}\n`
     + `Move that file somewhere safe, then run this again: mv '${bad}' ~/Desktop/\nAn answer that was in it may have to be given again.`)
-  if (found.length) fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed, and Marlotte still opens as before.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in desktop/keeper.cjs, in WRITING if it is to be kept or in LEFT if it isn’t.`)
+  if (!found.length) return
+  const { gone, damaged, unread } = look(from)
+  fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed${unread ? `. Its app can’t be checked, so it doesn’t open now: ${unread}` : gone || damaged ? '' : ', and Marlotte still opens as before'}.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in desktop/keeper.cjs, in WRITING if it is to be kept or in LEFT if it isn’t.`)
 }
+// Whether the app in the live folder `at` can be used. If not, one of: it is not there (`gone`), it is
+// `damaged`, or that can't be told (`unread`), with why. Only --hidden makes the one that --hidden opens.
 // The signature can cover an archive that was already short when it was signed, so its files are read too.
-const unsound = slot => {
-  const app = path.join(slot, 'Marlotte Development.app')
-  return damage(path.join(app, 'Contents/Resources/app.asar')) ?? (works('/usr/bin/codesign', '--verify', '--deep', '--strict', app) ? undefined : 'its signature does not hold')
+function look(at) {
+  const app = path.join(at, hidden ? 'hidden' : 'real', 'Marlotte Development.app')
+  try {
+    if (!fs.statSync(app, { throwIfNoEntry: false })) return { gone: `There is no ${hidden ? 'app for --hidden' : 'Marlotte app'} in ${at}` }
+    const damaged = damage(path.join(app, 'Contents/Resources/app.asar'))
+    if (damaged) return { damaged }
+  } catch (error) { return error.code === 'ENOENT' ? { damaged: 'its archive is not there' } : { unread: error.message } }
+  const { error, status, signal, stderr } = spawnSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], { encoding: 'utf8' })
+  if (error || status === null) return { unread: error?.message ?? 'codesign was stopped by ' + signal }
+  return status === 0 ? {} : { damaged: `its signature does not hold (${stderr.trim().split('\n')[0].replace(app + ': ', '')})` }
 }
-// Leaves the newest copy holding everything, and says whether the live base can be used as it is.
-function settle() {
+// Leaves the newest copy holding everything, and says whether the live base can be used as it is. With
+// `anew` its app is made again in any case.
+function settle(anew) {
   const left = interrupted()
   if (left) {
     fs.rmSync(base, { recursive: true, force: true })
@@ -271,12 +283,13 @@ function settle() {
   const last = newest(), whole = fs.existsSync(ready), there = whole && fs.existsSync(store)
   if (!last && all().length && !there) throw Error('No copy in ' + copies + ' can be read. Nothing was changed.')
   if (!whole) return { last, usable: false }
-  const damaged = unsound(path.join(base, hidden ? 'hidden' : 'real'))
-  const usable = !damaged && works(path.join(parts, 'desktop-enrollment'), '--verify')
+  const { gone, damaged, unread } = look(base)
+  if (unread && !anew) fail(`The Marlotte app in ${base} can’t be checked: ${unread}. That doesn’t mean it is damaged, and nothing was changed. Run this again. If it says the same, make the app again: ${typed('prepare')}`)
+  const usable = !gone && !damaged && !unread && works(path.join(parts, 'desktop-enrollment'), '--verify')
   // Its Engine has never run.
-  if (!last && !there) return { usable, damaged }
+  if (!last && !there) return { usable, gone, damaged }
   const wrong = trouble(store, last)
-  if (!wrong) return { last: copyNow(), usable, damaged }
+  if (!wrong) return { last: copyNow(), usable, gone, damaged }
   if (!last) throw Error(`The store in ${base} ${wrong}, and there is no copy that can be read. Nothing was changed.`)
   return { last: put(inCopy(last), both(words(inCopy(last, '.')), words(base)), [inCopy(last, '.'), base]), usable: false, wrong }
 }
@@ -468,7 +481,7 @@ const commands = {
     await alone('prepare')
     known()
     await build()
-    const { last } = settle()
+    const { last } = settle(true)
     await lay(last)
     const [copied, kept] = [true, false].map(is => aside().filter(at => fs.existsSync(path.join(at, COPIED)) === is)), left = []
     if (fs.existsSync(store)) attached(store, [base], left)
@@ -481,11 +494,12 @@ const commands = {
     built()
     await alone('opening')
     if (behind()) fail(`This is an earlier Marlotte than the one in the last copy. Nothing was changed.\nTo open it, use the scripts/try-marlotte that it was made with. If that is this one, put the newer folder back where it was and run this with back. To go on from the last copy in the new one, run: ${typed('prepare')}`)
-    const { last, usable, wrong, damaged } = settle()
+    const { last, usable, wrong, gone, damaged } = settle()
     if (!usable) {
-      const what = last ? ': ' + tally(last) : ''
-      console.log(wrong ? `The store in ${base} ${wrong}. Putting it back from the last copy, with any newer drafts${what}.` : damaged ? `The Marlotte app in ${base} is damaged: ${damaged}. Making it again${what}.` : `Putting Marlotte back together${what}.`)
+      const what = last ? ': ' + tally(last) : '', left = fs.existsSync(ready) ? unknown(base) : []
+      console.log(wrong ? `The store in ${base} ${wrong}. Putting it back from the last copy, with any newer drafts${what}.` : gone ? `${gone}. Making it${what}.` : damaged ? `The Marlotte app in ${base} is damaged: ${damaged}. Making it again${what}.` : `Putting Marlotte back together${what}.`)
       await build(); await lay(last)
+      if (left.length) console.log('Only in the folder it replaces, as scripts/try-marlotte doesn’t know what they are:\n  ' + left.join('\n  '))
     }
     if (hidden) return keep()
     const out = fs.openSync(log, 'w', 0o600)
@@ -557,11 +571,14 @@ const commands = {
     built()
     await alone('back')
     known()
-    const { usable } = settle(), number = at => Number(at.slice(at.lastIndexOf('-') + 1))
+    const { usable, gone } = settle(), number = at => Number(at.slice(at.lastIndexOf('-') + 1))
     const to = aside().filter(at => at.includes('-kept-') && !fs.existsSync(path.join(at, COPIED))).sort((a, b) => number(a) - number(b)).at(-1), was = to && path.join(to, 'fixture/fleet.sqlite')
     if (!to) fail('No earlier folder is kept beside ' + base + ', so there is nothing to go back to.')
-    if (!usable) fail('This Marlotte is damaged, so going back could leave something behind. Nothing was changed. Open it first: ' + typed('open'))
-    if (!fs.existsSync(path.join(to, 'ready')) || !fs.existsSync(was) || trouble(was) || unsound(path.join(to, hidden ? 'hidden' : 'real'))) fail(`The earlier folder is damaged. Nothing was changed. It is ${to}.`)
+    if (!usable) fail((gone ?? 'This Marlotte is damaged') + ', so going back could leave something behind. Nothing was changed. Open it first: ' + typed('open'))
+    if (!fs.existsSync(path.join(to, 'ready')) || !fs.existsSync(was) || trouble(was)) fail(`The earlier folder is damaged. Nothing was changed. It is ${to}.`)
+    const app = look(to)
+    if (app.unread) fail(`The app in the earlier folder can’t be checked: ${app.unread}. That doesn’t mean it is damaged, and nothing was changed. The folder is ${to}. Once its app can be read, run this again.`)
+    if (app.gone || app.damaged) fail(`${app.gone ?? `The app in the earlier folder is damaged: ${app.damaged}`}. Nothing was changed. The folder is ${to}.`)
     // What the earlier one holds becomes the newest copy, so that opening it doesn't put the newer writing back.
     const copy = put(was, words(to), [to]), old = `${base}-old-${Date.now()}`
     fs.renameSync(base, old); fs.renameSync(to, base); fs.renameSync(old, old.replace('-old-', '-kept-')); sync(trials)
