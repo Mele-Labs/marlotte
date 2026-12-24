@@ -272,7 +272,7 @@ const parts = {
     }
     const s = await visit({ height: 1100, own: [] }), high = () => s.block('conversation').locator('[data-board-body]').evaluate(el => el.offsetHeight), empty = await high()
     await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('changing something else leaves it as it was', await high() === empty, [empty, await high()])
-    await s.grip('conversation').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Tall height', exact: true }).click(); await s.rest(); check('a height he sets wins, with nothing said', await high() === 440, await high())
+    await s.grip('conversation').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Size', exact: true }).click(); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Tall height', exact: true }).click(); await s.rest(); check('a height he sets wins, with nothing said', await high() === 440, await high())
     await s.page.evaluate(x => window.__press.say(x), say(30)); await s.rest(); check('and with a lot said', await high() === 440, await high())
     await s.page.keyboard.press('Meta+z'); await s.rest(); await s.grip('conversation').focus(); await s.page.keyboard.press('Delete'); await s.rest(); await s.page.evaluate(() => window.__press.say([])); await s.add('First mate conversation'); await s.page.waitForTimeout(400)
     check('one he adds himself grows too', s.engine.saved.at(-1).layout.blocks.find(b => b.kind === 'conversation').width > 100, s.engine.saved.at(-1).layout.blocks); await s.close()

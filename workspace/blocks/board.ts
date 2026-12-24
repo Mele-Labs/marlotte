@@ -538,7 +538,9 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const boxes = [...items].filter(([id]) => !unseen(id)).map(([id, it]) => ({ id, box: it.el.getBoundingClientRect() }))
     if (!boxes.length || at === undefined && boxes.every(b => b.box.bottom <= low)) return
     const off = (b: DOMRect) => Math.max(b.top - y, y - b.bottom, 0), near = boxes.reduce((a, b) => off(b.box) < off(a.box) ? b : a)
-    return { id: near.id, before: y < (near.box.top + near.box.bottom) / 2 }
+    // What stands first keeps its place, unless he pointed above it.
+    const first = !boxes.some(b => b.box.top < near.box.top)
+    return { id: near.id, before: (at !== undefined || !first) && y < (near.box.top + near.box.bottom) / 2 }
   }
   async function choose(id: string) {
     const voyage = slug, block = find(core.now(), id)!, name = called(id), shows = await kindOf(block.kind)!.choose!(host, block.shows)
