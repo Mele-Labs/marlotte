@@ -108,3 +108,9 @@ export function guardAnswers() {
   }, true)
   moved()
 }
+/** Whether a button pressed in here is still disabled by that press, until the page is drawn again. */
+export function spentIn(pane: HTMLElement) {
+  const pressed = new Set<Element>()
+  pane.addEventListener('click', e => { const b = (e.target as Element).closest('button'); if (b) pressed.add(b) }, true)
+  return { spent: () => [...pressed].some(b => b.isConnected && b.matches(':disabled, [aria-disabled=true]:not([data-settling])')), redrawn: () => pressed.clear() }
+}

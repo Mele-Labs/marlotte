@@ -36,7 +36,8 @@ import { attachSaid } from './said'
 import { asksIn, freshRead, voyageWide, unsentIn, evidenceView, PLAIN, type Evidence, handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, actsOn, needsHim, needsYouShortcut, pagesHTML, pendingHandback, planHTML, questionsHTML, questionsShown, railVoyage, railWork, resultsHTML, sittingHTML, sittingOutcome, stepHTML, tabNames, tabsIn, waitingIn, type SittingPlace, type Tab, type Waiting, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { keptHTML, quizHTML, quizOpen, quizUnsettled, quizWaits } from '../components/quiz'
 import { attachQuiz } from './quiz'
-import { guardAnswers } from './settles'
+import { guardAnswers, spentIn } from './settles'
+import { attachSteps } from './step-presses'
 import { commentReader } from './comment-threads'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachCutNames } from './cut-names'
@@ -3299,9 +3300,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }, port.layouts, window.development.away && { ...voyagePlace, ...placesHere(window.development.away, () => shipId) })
     crewSeen = overview.refresh
     blocks = overview
+    attachSteps([pane, brief], port, { slug: () => lastView?.state === 'ready' ? lastView.voyage.slug : undefined, draw: () => render(lastView), read: () => observe(), failed: text => say(text, { failed: true }) })
     const quiz = attachQuiz(pane, port, {
       now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz, steps: lastView.steps } : undefined,
-      draw: () => render(lastView), read: () => observe(), failed: text => say(text, { failed: true }), home: brief,
+      draw: () => render(lastView), read: () => observe(),
       open: () => go(place.view === 'sitting' ? { view: 'sitting' } : { view: 'questions', quiz: true }, 'quiz-title'),
       converse: () => void crew?.start(),
       sending: words.sending, recorded: words.recorded, written: words.written,
@@ -3347,10 +3349,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }
     // Who is at work, where the page shows it. Nothing else is drawn again, so a place being read, a draft and
     // focus stay as they are.
-    // A press may disable its button until the page is drawn again.
-    const pressed = new Set<Element>()
-    pane.addEventListener('click', e => { const b = (e.target as Element).closest('button'); if (b) pressed.add(b) }, true)
-    const spent = () => [...pressed].some(b => b.isConnected && b.matches(':disabled, [aria-disabled=true]:not([data-settling])'))
+    const { spent, redrawn } = spentIn(pane)
     const paintLights = (view: JournalView | null) => {
       if (spent() || !overview.relight(drawnFor(view))) render(view)
     }
@@ -3405,7 +3404,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       closePlayer()
       placeTabs(true)
       overview.draw(drawnFor(view), place.view === 'overview' && view?.state === 'ready' ? view.voyage.slug : undefined, () => dress(view))
-      pressed.clear()
+      redrawn()
       placeTabs()
       // Words begun on a question that is gone, where the questions are, and on a plan that is, where the plan is. The
       // overview has both.

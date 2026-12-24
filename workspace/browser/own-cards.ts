@@ -5,6 +5,7 @@ import { planAsks } from '../components/plan-approval'
 import type { OwnTool } from '../components/own-session'
 import type { KeptWords, Quiz, Unsaid } from '../components/quiz'
 import { attachQuiz } from './quiz'
+import { attachSteps } from './step-presses'
 
 // What the Voyage pane has, once there is one.
 export type CardHost = {
@@ -59,9 +60,10 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
       else if (to) host()?.open(to)
       else if (host()?.words.pressed(target) && target.closest('[data-kept-remove]')) talk.steady(() => draw(c))
     })
+    attachSteps([el], { quiz: r => host()?.quiz?.(r) ?? Promise.resolve(false) }, { slug: () => c.i.card?.voyage, draw: () => talk.steady(() => draw(c, true)), read: talk.read, failed: text => host()?.failed(text) })
     c.quiz = attachQuiz(el, { quiz: r => host()?.quiz?.(r) ?? Promise.resolve(false) }, {
       now: () => c.i.card && { slug: c.i.card.voyage, quiz: c.i.card.quiz ?? { approval: c.i.card.plan?.approval }, steps: c.i.card.plan?.steps ?? [] },
-      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: () => talk.write(), failed: text => host()?.failed(text), write: talk.write, near: talk.near, onward: talk.onward, plans, sending: (slug, after) => host()?.words.sending(slug, after), recorded: (slug, said, words) => host()?.words.recorded(slug, said, words), written: slug => host()?.words.written(slug) ?? '',
+      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: () => talk.write(), write: talk.write, near: talk.near, onward: talk.onward, plans, sending: (slug, after) => host()?.words.sending(slug, after), recorded: (slug, said, words) => host()?.words.recorded(slug, said, words), written: slug => host()?.words.written(slug) ?? '',
     })
     return c
   }
