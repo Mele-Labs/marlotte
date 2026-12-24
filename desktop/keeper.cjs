@@ -130,7 +130,7 @@ const words = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => name
 const unsent = from => {
   const crew = path.join(from, `${HOME}.crew-hosts/${ship}`)
   return names(crew).filter(name => /^sitting-[A-Za-z0-9]{6}$/.test(name)).map(name => path.join(crew, name, 'pending.json')).filter(file => fs.existsSync(file))
-    .flatMap(file => { try { return JSON.parse(text(file)).actions.map(({ state, final }) => ({ state, final })) } catch { return [{ damaged: file }] } }).filter(({ state }) => !['recorded', 'stale'].includes(state))
+    .flatMap(file => { try { return JSON.parse(text(file)).actions.map(({ state, final, input }) => ({ state, final, input })) } catch { return [{ damaged: file }] } }).filter(({ state }) => !['recorded', 'stale'].includes(state))
 }
 // Files in those folders that nothing here knows.
 const unknown = from => [`${HOME}.crew-hosts/${ship}`, `${profile}/records`].flatMap(top => {

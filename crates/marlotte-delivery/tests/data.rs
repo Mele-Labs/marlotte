@@ -241,8 +241,8 @@ impl marlotte_delivery::Engine for Restarted<'_> {
         Ok(())
     }
 
-    fn start(&self) -> Result<(), String> {
-        Ok(())
+    fn start(&self) -> Result<marlotte_delivery::EngineStart, String> {
+        Ok(marlotte_delivery::EngineStart::Running)
     }
 }
 

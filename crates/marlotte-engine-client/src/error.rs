@@ -11,6 +11,9 @@ pub enum ClientError {
     NoHome,
     /// No Engine answers on the socket, and none could be started. The CLI exits 2.
     Unreachable(String),
+    /// The Engine was started and its process is alive, but it did not answer within [`crate::START_WAIT`]. It may be
+    /// bringing its store to a newer schema, so nothing stops or replaces it. The CLI exits 2.
+    Starting(String),
     /// The Engine refused the request before running anything, with an HTTP status other than 200 and
     /// an error in a reply's shape but no receipt: another macOS user (`forbidden`), a body that
     /// is not a call, a caller header it cannot read, a stream it will not open (`bad_input`).
@@ -34,7 +37,7 @@ impl fmt::Display for ClientError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ClientError::NoHome => f.write_str("Can't find a home folder: set MARLOTTE_FLEET_HOME."),
-            ClientError::Unreachable(message) | ClientError::Transport(message) => f.write_str(message),
+            ClientError::Unreachable(message) | ClientError::Starting(message) | ClientError::Transport(message) => f.write_str(message),
             ClientError::Rejected { error, .. } => f.write_str(&error.message),
             ClientError::Closed { code, reason } => write!(f, "The Engine closed the event stream ({code}): {reason}"),
         }

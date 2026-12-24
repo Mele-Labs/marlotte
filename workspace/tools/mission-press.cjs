@@ -53,7 +53,7 @@ const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch
 
 // A Ship that keeps no conversation on its Voyages: there, a Voyage has the way to ask First mate instead.
 const noTalk = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7], ['plan', 0, 1, 7], ['crew', 1, 0, 5]].map(([kind, column, order, width], i) => ({ id: 'q' + i, kind, shows: {}, column, order, width, height: 0 })) } }] } : { state: 'unavailable' }
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false, unsent, updates, prepare } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false, unsent, updates, prepare, naming } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -64,6 +64,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   if (readDialogue) await context.exposeFunction('readDialogueView', readDialogue)
   if (pages) await context.exposeFunction('pagesHost', pages)
   if (layouts) await context.exposeFunction('layoutsHost', layouts)
+  if (naming) await context.exposeFunction('namingHost', naming)
   if (feedback) await context.exposeFunction('feedbackHost', feedback)
   // What is in First mate's box, kept where every window can read it.
   if (unsent) await context.exposeFunction('unsentHost', (what, now) => what === 'read' ? { pictures: [], ...unsent.now } : (unsent.now = now, true))
@@ -122,6 +123,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
         page: async (name, since) => ({ rev: 1, name, title: 'First mate', state: 'idle', since: '', stopping: false, sample: false, copy: false, session: true, folder: '/work', project: '/work', name_of_project: 'work', modes: ['default'], mode: 'default', model: '', models: [], commands: [], order: [], items: [] }) } }
     if (records) { p.records = records; window.offlineVoyage.records = async () => { p.reads = (p.reads || 0) + 1; if (p.hold) await p.hold; return structuredClone(p.records) } }
+    if (window.namingHost) window.offlineVoyage.naming = page => window.namingHost(page)
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
     else if (pages) permitted({})
@@ -151,7 +153,7 @@ const until = (page, id) => page.waitForFunction(id => document.activeElement?.i
 const texts = (page, sel) => page.locator(sel + ' >> visible=true').evaluateAll(a => a.map(x => x.innerText.replace(/\s+/g, ' ').trim()))
 const change = (page, next) => page.evaluate(n => window.__press.change(n), next)
 const pressed = page => page.evaluate(() => window.__press)
-const dismiss = async (page, key) => { await page.locator('#talk-more-' + key).click(); await page.locator('[data-module-menu]').getByRole('button', { name: 'Dismiss' }).click() }
+const dismiss = async (page, key) => { await page.locator('#talk-more-' + key).click(); await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Dismiss' }).click() }
 const mission = id => `#rail-mission-${id} > [data-row]`
 const atHome = page => page.waitForSelector('[data-home-brief] >> visible=true')
 const goHome = async page => {
@@ -2572,7 +2574,7 @@ if (require.main === module) (async () => {
       const v = await sent('What is left?')
       check(`a Voyage's own box is on its page, and carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
       await page.locator('[data-own-act=more]').click()
-      await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation' }).click()
+      await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'New conversation' }).click()
       check(`New conversation is in the menu ${at}`, (await pressed(page)).own.some(r => r.action === 'new'), (await pressed(page)).own)
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()

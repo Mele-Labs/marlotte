@@ -60,12 +60,14 @@ async function run(browser,width,theme){
     assert.equal(await menu.locator('p').innerText(),'Engineer')
     assert.equal(await chosen(),null)
     await shoot('menu')
+    assert.ok(await items().evaluateAll(all=>all.every(b=>b.querySelector('svg,[data-face]'))),'every item has its icon')
+    assert.doesNotMatch(words.join(),/⌥⌘N/)
     await page.keyboard.press('ArrowDown')
     assert.deepEqual(await chosen(),[words[0],true])
     await items().last().hover()
     assert.deepEqual(await chosen(),[words.at(-1),false])
     const tall=(await items().first().boundingBox()).height
-    assert.ok(width<768 ? tall>=44 : tall<=28,String(tall))
+    assert.ok(width<768 ? tall>=44 : tall<=30,String(tall))
     await page.keyboard.press('Escape')
     await card.focus()
     await page.keyboard.press('Shift+F10')
@@ -515,6 +517,40 @@ async function placing(browser,width,theme){
     assert.match(await pop.innerText(),/2 notes here[\s\S]*(Too far[\s\S]*Good Voyage|Good Voyage[\s\S]*Too far)/)
     await shoot('notes-together')
     await page.keyboard.press('Escape')
+    // One Escape closes the menu alone, and gives the keys back to the row it was opened on, with the sidebar as it was.
+    { const rail=()=>page.evaluate(()=>document.querySelector('main-host').hasAttribute('data-rail-open')), box=page.locator('dialog[data-module-menu]')
+      if (width<768) { await page.locator('[data-rail-toggle]').click(); assert.equal(await rail(),true) }
+      const row=page.locator('nav [data-journey-row]').first(), was=await rail()
+      await row.click({button:'right'}); await box.waitFor(); await page.keyboard.press('Escape')
+      assert.equal(await box.count(),0); assert.equal(await rail(),was); assert.ok(await row.evaluate(el=>el===document.activeElement || el.contains(document.activeElement) || document.activeElement.contains(el)))
+      if (width<768) { await page.keyboard.press('Escape'); assert.equal(await rail(),false) } }
+    // The Voyage's own menu. A list of its own opens beside its item, or in its place in a narrow window.
+    { const title=page.locator('main h1:visible').first(), box=page.locator('dialog[data-module-menu]'), item=name=>box.getByRole('menuitem',{name}), sub=box.locator('[data-sub-menu]'), held=()=>page.evaluate(()=>document.activeElement.textContent)
+      await title.click({button:'right'})
+      await page.keyboard.press('g'); assert.equal(await held(),'Go to','a letter chooses the item it starts')
+      await page.keyboard.press('ArrowRight')
+      assert.equal(await held(),'Overview')
+      assert.equal(await item('Go to').getAttribute('aria-expanded'),width<768 ? null : 'true')
+      assert.equal(await sub.getByRole('menuitemradio',{name:'Overview'}).getAttribute('aria-checked'),'true','where he is now is checked')
+      await page.keyboard.press('ArrowLeft'); assert.equal(await held(),'Go to'); assert.equal(await sub.count(),0)
+      if (width>=768) {
+        // The pointer opens it, and may cross the item below on its way there.
+        await item('Go to').hover(); await sub.waitFor()
+        const r=await item('Go to').boundingBox(), to=await sub.getByRole('menuitemradio',{name:'Review'}).boundingBox()
+        assert.ok(to.x>=r.x+r.width-8,'beside it')
+        await page.mouse.move(r.x+r.width-30,r.y+r.height-2); await page.mouse.move(to.x+20,to.y+10,{steps:12})
+        assert.equal(await sub.count(),1,'still open')
+      } else { await item('Go to').click(); await sub.getByRole('menuitem',{name:'Back from Go to'}).waitFor(); assert.equal(await item('Add a note').count(),0,'it takes the place of the first list') }
+      await shoot('menu-within')
+      await sub.getByRole('menuitemradio',{name:'Review'}).click()
+      await page.locator('[data-voyage-views] [data-view=review][aria-current]').waitFor({state:'attached'})
+      assert.equal(await box.count(),0)
+      await page.locator('[data-voyage-views] [data-view=overview]').click()
+      // The press that closes a menu does nothing else.
+      await title.click({button:'right'}); await box.waitFor()
+      const tab=await page.locator('[data-voyage-views] [data-view=review]').boundingBox()
+      await page.mouse.click(tab.x+8,tab.y+8)
+      assert.equal(await box.count(),0); assert.equal(await page.locator('[data-voyage-views] [data-view=overview][aria-current]').count(),1) }
     // On its title, Below Deck shows the Voyage: how it stands, then its records.
     await page.locator('main h1:visible').first().click({button:'right'})
     await page.getByRole('menuitem',{name:/Below Deck/}).click()
@@ -531,10 +567,14 @@ async function placing(browser,width,theme){
     await page.waitForTimeout(200); await shoot('top-bar')
     { const all=page.locator('[data-note-replies]'); assert.match(await all.innerText(),/^\d+\s+replies$/); assert.ok(await all.evaluate(b=>b.scrollWidth<=b.clientWidth+1)); assert.equal(await page.locator('main-host > header .current').isVisible(),width>=768) }
     { const r=await page.locator('main-host > header > button:visible').evaluateAll(all=>all.map(b=>b.getBoundingClientRect()).map(b=>[b.left,b.right])); assert.ok(r.every(([a,b],i)=>a>=0 && b<=width && (!i || a>=r[i-1][1]-1)),JSON.stringify(r)) }
+    // On a thing the menu ends with what is about it. What is about the app is on empty space.
+    if (width>=768) { await page.locator('nav [data-place=home]').first().click({button:'right'})
+      assert.deepEqual((await page.getByRole('menuitem').allInnerTexts()).slice(-3).map(x=>x.split('\n')[0]),['Add a note','Below Deck','Report an issue'])
+      assert.equal(await page.getByRole('menuitem',{name:/Customize|Leave several|Notes and reports/}).count(),0); await page.keyboard.press('Escape') }
     // Customize opens beside what was clicked, and never on it.
-    if (width>=768) for (const on of ['nav [data-place=home]']) {
-      await page.locator(on).first().click({button:'right'})
-      await page.getByRole('menuitem',{name:'Customize'}).click()
+    if (width>=768) for (const on of ['nav']) {
+      { const r=await page.locator(on).first().boundingBox(); await page.mouse.move(r.x+r.width/2,r.y+r.height-90) }
+      await page.evaluate(()=>window.__press.menu('do:customize'))
       const box=page.locator('dialog[data-customize]'), a=await box.boundingBox(), b=await page.locator('nav [role=tree]').boundingBox()
       const gap=Math.max(a.x-(b.x+b.width),b.x-(a.x+a.width))
       await page.waitForTimeout(300)
@@ -543,6 +583,8 @@ async function placing(browser,width,theme){
       await page.keyboard.press('Escape')
     }
     await page.locator('#journal-plan').click({button:'right'})
+    await page.getByRole('menuitem',{name:/Report an issue/}).waitFor()
+    assert.equal(await page.getByRole('menuitem',{name:'Customize'}).count(),0,'a Voyage is arranged by its blocks')
     await page.getByRole('menuitem',{name:/Report an issue/}).click()
     const panel=page.locator('dialog[data-panel]')
     await panel.getByText('What you clicked').waitFor()
@@ -736,6 +778,12 @@ async function areas(browser,width,theme){
       await page.keyboard.press('Escape'); await gone(); await page.mouse.up(); await page.waitForTimeout(150)
       assert.equal(await where(),was0,'the step stays shut')
     }
+    // Nor does it keep the keys: let go without moving, Return is the app's again.
+    await begin(); await page.mouse.move(under.x+8,under.y+8); await page.mouse.down(); await page.keyboard.press('Escape'); await gone()
+    await step('wake').locator('[data-open-step]').focus(); await page.mouse.up(); await page.waitForTimeout(50)
+    await page.keyboard.press('Enter'); await until(async()=>await where()!==was0)
+    await go('nav [data-journey-row]'); await step('wake').waitFor()
+    await step('wake').evaluate(el=>el.scrollIntoView({block:'center'}))
     // The next press is the app's again.
     await page.mouse.click(under.x+8,under.y+8); await until(async()=>await where()!==was0)
     await go('nav [data-journey-row]'); await step('wake').waitFor()
@@ -843,7 +891,7 @@ async function customize(browser,width,theme){
   const {page,context}=await open(browser,{width,height:900,theme,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
   const shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
   const box=page.locator('dialog[data-customize]'), press=name=>box.getByRole('button',{name,exact:true})
-  const on=async selector=>{ await page.locator(selector).first().click({button:'right'}); await page.getByRole('menuitem',{name:'Customize'}).click(); await box.waitFor() }
+  const on=async selector=>{ await page.locator(selector).first().hover(); await page.evaluate(()=>window.__press.menu('do:customize')); await box.waitFor() }
   const order=()=>page.evaluate(()=>['needs','work','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n))
   const kept=()=>page.evaluate(()=>window.__press.kept===undefined ? undefined : window.__press.kept && JSON.parse(window.__press.kept))
   try {
@@ -882,9 +930,7 @@ async function customize(browser,width,theme){
     await page.locator('#journal-plan').waitFor()
     // A Voyage is arranged by its blocks, so there is nothing to customize on it.
     await page.locator('#journal-plan').click({button:'right'})
-    await page.locator('dialog[data-module-menu]').waitFor()
     assert.equal(await page.getByRole('menuitem',{name:'Customize'}).count(),0)
-    await page.keyboard.press('Escape')
     // Leaving the screen closes it.
     await page.evaluate(()=>document.querySelector('nav [data-place=home]').click())
     await on('[data-home-pages] h2')
@@ -908,7 +954,7 @@ async function unsent(browser,width,theme){
   const failed=[]
   async function part(name,fn,slow=0){
     const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-unsent-'))), crew=reportsEngine()
-    const native={...crew.native,async createReport(...args){ if (slow) await new Promise(go=>setTimeout(go,slow)); return crew.native.createReport(...args) }}
+    const native={...crew.native,async createReport(...args){ if (at.slow) await at.slow(); else if (slow) await new Promise(go=>setTimeout(go,slow)); return crew.native.createReport(...args) }}
     const steps=[{id:'wake',role:'engineer',status:'held',title:'Resume after restart'},{id:'review',role:'first-mate',status:'waiting',title:'Independent review'}]
     let page, context
     const main=()=>reports({store:reportStore({native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false}),build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
@@ -988,7 +1034,34 @@ async function unsent(browser,width,theme){
     await at.page.keyboard.press('Escape')
     assert.equal(await (await at.report()).inputValue(),' and second')
     assert.deepEqual(at.crew.reports.map(r=>r.note),['First part'])
-  },900)
+  },2500)
+  // He is still typing when the save ends: after a word, after a space alone, and in the middle of what he wrote.
+  for (const [thing,send] of [['note','Enter'],['report','Meta+Enter']]) await part(`What he goes on typing as a ${thing} is saved is the next one, with the caret where it was`,async at=>{
+    const saves=[]; at.slow=()=>new Promise(go=>saves.push(go))
+    const field=thing==='note' ? at.field : at.page.locator('dialog[data-panel] textarea')
+    const caret=()=>field.evaluate(el=>[document.activeElement===el,el.selectionStart,el.selectionEnd])
+    // Sends what is there, types `during`, and once the save has ended, `after`.
+    const through=async(during,after,keys=[])=>{
+      const n=at.crew.reports.length
+      await at.page.keyboard.press(send); await at.until(()=>saves.length===1)
+      await at.page.keyboard.type(during); for (const key of keys) await at.page.keyboard.press(key)
+      saves.shift()(); await at.until(()=>at.crew.reports.length===n+1); await at.page.waitForTimeout(200)
+      await at.page.keyboard.type(after)
+    }
+    await (thing==='note' ? at.box() : at.report())
+    await at.page.keyboard.type('First part'); await through(' and seco','nd')
+    assert.equal(await field.inputValue(),' and second'); assert.deepEqual(await caret(),[true,11,11])
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-${thing}-going-on.png`)})
+    // The report's next one is gathered when he goes on to it.
+    const on=async()=>{ if (thing==='report') { await at.page.keyboard.press(send); await at.page.getByRole('button',{name:'Save report'}).waitFor() } }
+    await on(); await through(' ','third')
+    assert.equal(await field.inputValue(),' third')
+    await on(); await through(' the end','big ',['ArrowLeft','ArrowLeft','ArrowLeft'])
+    assert.equal(await field.inputValue(),' the big end'); assert.deepEqual(await caret(),[true,9,9])
+    assert.deepEqual(at.crew.reports.map(r=>r.note),['First part','and second','third'])
+    assert.equal(new Set(at.crew.reports.map(r=>r.attached[0].id)).size,3)
+    assert.deepEqual(Object.values(await at.host.drafts()).map(d=>d.words),[' the big end'])
+  })
   await part('His words are kept as he typed them',async at=>{
     await at.box(); await at.page.keyboard.type('Shortcut key: Escape closes it'); await at.page.keyboard.press('Enter')
     await at.until(()=>at.crew.reports.length===1)

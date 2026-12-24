@@ -635,3 +635,47 @@ test('First mate hears an approval, a change asked for and an ordinary answer on
   w.app.sitting.act({ action: 'answer', target: 've_o', answer: 'Yes' }, w.app.view()); await w.app.idle()
   assert.deepEqual([others(), t.thread.length], [['Go ahead?'], 2], 'and the ordinary one is left to the rulings')
 })
+
+// Another crew member puts a question of its own in the place of one the owner was asked.
+const swap = (w, id, body) => w.put([...w.entries(), { id: 've_swap', seq: w.entries().length + 1, key: 'swap', voyage: V, kind: 'decision', caller: 'agent:engineer@marlotte', recorded_at: new Date().toISOString(), supersedes: id, body: { status: 'requested', waiting_on: 'owner', ...body } }])
+test('his answer to a question put in the place of First mate’s is no answer to that one', async () => {
+  const w = await world({ asked: false })
+  w.ask(V, [quiz[0]]); await w.app.idle()
+  swap(w, 've_1', { question: 'Delete the old backups?', options: ['Yes', 'No'] }); await w.app.idle()
+  w.app.sitting.act({ action: 'answer', target: 've_swap', answer: 'Yes' }, w.app.view()); await w.app.idle(); await w.app.idle()
+  assert.equal(w.quiz()?.questions, undefined)
+  assert.equal(w.entries().at(-1).supersedes, 've_swap')
+})
+test('his “Approve” to something put in the place of the plan’s question approves no plan', async () => {
+  const w = await world({ asked: false }), { approvalOf, approves } = require('../plan-approval.cjs')
+  w.plan(V, ['Send it']); await w.app.idle()
+  swap(w, w.entries().findLast(x => x.kind === 'decision').id, { question: 'What should the button say?', options: ['Approve', 'Accept'] }); await w.app.idle()
+  w.app.sitting.act({ action: 'answer', target: 've_swap', answer: 'Approve' }, w.app.view()); await w.app.idle(); await w.app.idle()
+  const all = w.entries(), { pressed } = w.app.sitting
+  assert.deepEqual([all.at(-1).body.resolution, pressed(all.at(-1))], ['Approve', true])
+  assert.equal(approvalOf(all, pressed).approved, undefined)
+  assert.equal(approves(all, pressed)(all.find(x => x.kind === 'plan').body.steps[0]), false)
+})
+test('swap, then Approve on the plan card: it counts at once, and First mate hears it once', async () => {
+  const { approvalOf, approves } = require('../plan-approval.cjs'), { rulingsOf } = require('../rulings.cjs')
+  const w = await world({ asked: false }), t = talk(w.app.host), step = () => approves(w.entries(), w.app.sitting.pressed)(w.entries().find(x => x.kind === 'plan').body.steps[0])
+  w.plan(V, ['Send it']); await w.app.idle()
+  swap(w, w.entries().findLast(x => x.kind === 'decision').id, { question: 'What should the button say?', options: ['Approve', 'Accept'] }); await w.app.idle()
+  const { approval } = w.quiz()
+  w.app.host.act({ action: 'approve', question: approval.open ?? approval.anyway }, V); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([step(), w.quiz().approval.answer.choice, w.quiz().approval.open], [true, 'Approve', undefined])
+  assert.deepEqual([rulingsOf(w.entries(), w.app.sitting.pressed), t.heard().length], [[], 1])
+})
+test('an approval is told once when the plan’s question took the place of an ordinary one, and an ordinary answer in the plan’s place is told as that', async () => {
+  const { rulingsOf } = require('../rulings.cjs')
+  const w = await world({ asked: false }), t = talk(w.app.host), others = w => rulingsOf(w.entries(), w.app.sitting.pressed).map(r => [r.name, r.words])
+  w.plan(V, ['Send it']); await w.app.idle()
+  const [plan, q] = w.entries(), ordinary = { ...q, id: 've_first', seq: 0, key: 'first', refs: undefined, body: { question: 'Go ahead?', options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' } }
+  w.put([ordinary, plan, { ...q, supersedes: 've_first' }]); await w.app.idle()
+  w.app.host.act({ action: 'approve', question: w.quiz().approval.open }, V); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([others(w), t.heard().length], [[], 1])
+  const x = await world({ asked: false }); x.plan(V, ['Send it']); await x.app.idle()
+  swap(x, x.entries().at(-1).id, { question: 'What should the button say?', options: ['Approve', 'Accept'] }); await x.app.idle()
+  x.app.sitting.act({ action: 'answer', target: 've_swap', answer: 'Approve' }, x.app.view()); await x.app.idle(); await x.app.idle()
+  assert.deepEqual(others(x), [['What should the button say?', 'Approve']])
+})

@@ -46,7 +46,7 @@ use std::time::SystemTime;
 pub use cli_link::{install_cli_link, CliLink};
 pub use error::UpdateError;
 pub use feed::{local_number, offer_here, run_number, Build, Change, Channel, Check, Checked, Http, Manifest, Rejected, Ureq};
-pub use engine::{Engine, EngineRestart, BUNDLED_ENGINED};
+pub use engine::{Engine, EngineRestart, EngineStart, BUNDLED_ENGINED};
 pub use install::{Ahead, Aside, Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
 pub use older::{Older, StepDown};
@@ -541,7 +541,8 @@ impl Updater {
         left::record(&self.layout, &self.running, pid)
     }
 
-    /// Call after [`confirm_healthy`](Self::confirm_healthy), off the main thread, as it can wait several seconds.
+    /// Call after [`confirm_healthy`](Self::confirm_healthy), off the main thread, as it can wait
+    /// for the old Engine to exit and the new one to answer.
     /// When the switch or revert that launched this build changed the bundled `marlotte-fleetd`, asks `engine` for the
     /// running Engine's pid, stops it, and starts the one beside this build. When no Engine answers, it stops nothing.
     /// It acts once per switch, whatever the outcome.
@@ -555,6 +556,9 @@ impl Updater {
         match &result {
             Ok(EngineRestart::Unreachable(cause)) => {
                 self.append(Record::now(Op::Engine, Some(&self.running), Outcome::Ok, Some(format!("nothing stopped: {cause}"))));
+            }
+            Ok(EngineRestart::Starting(message)) => {
+                self.append(Record::now(Op::Engine, Some(&self.running), Outcome::Ok, Some(message.clone())));
             }
             _ => self.note(Op::Engine, Some(&self.running), &result),
         }
@@ -895,5 +899,5 @@ impl Updater {
 }
 
 fn started(engine: &dyn Engine) -> Result<(), UpdateError> {
-    engine.start().map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("starting the Engine: {cause}") })
+    engine.start().map(drop).map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("starting the Engine: {cause}") })
 }

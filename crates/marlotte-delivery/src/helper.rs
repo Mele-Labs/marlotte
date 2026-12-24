@@ -48,7 +48,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::stage::says_the_same;
-use crate::{Ahead, local_number, offer_here, run_number, Build, Change, Channel, Config, Engine, Held, Launch, Manifest, Op, OpenNew, Parts, Relaunch, Since, UpdateError, Updater};
+use crate::{Ahead, local_number, offer_here, run_number, Build, Change, Channel, Config, Engine, EngineStart, Held, Launch, Manifest, Op, OpenNew, Parts, Relaunch, Since, UpdateError, Updater};
 
 /// What the helper asks of the Mac beside [`Parts`]. `System` is the real one; tests pass their own.
 pub trait Host {
@@ -89,8 +89,8 @@ impl Engine for AppsOwn {
         Ok(())
     }
 
-    fn start(&self) -> Result<(), String> {
-        Ok(())
+    fn start(&self) -> Result<EngineStart, String> {
+        Ok(EngineStart::Running)
     }
 }
 

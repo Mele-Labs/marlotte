@@ -117,13 +117,20 @@ async function turn(content) {
   const before = /<earlier>\n([\s\S]*)\n<\/earlier>\n\n\[The owner now says:\]\n([\s\S]*)$/.exec(t)
   if (before) { heard.push(...before[1].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7))); t = before[2] }
   heard.push(t)
+  const again = /^\[From Marlotte: this is the owner’s earlier message again/.test(t)
   t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
-  fs.writeFileSync(memory(session), JSON.stringify(heard))
+  // Killed in the middle, it has all of one or all of the other.
+  fs.writeFileSync(memory(session) + '.new', JSON.stringify(heard)); fs.renameSync(memory(session) + '.new', memory(session))
   say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read', ...(servers.marlotte && servers.marlotte.command !== '/usr/bin/false' ? ['mcp__marlotte__quiz_ask', 'mcp__marlotte__quiz_answers'] : [])], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode, apiKeySource: fs.existsSync(join(process.env.HOME, 'own-key')) ? fs.readFileSync(join(process.env.HOME, 'own-key'), 'utf8') : 'none' }))
+  // What it really did something about, for a test that counts.
+  if ((!signedOut || /stay busy$/.test(t) && !again) && fs.existsSync(join(process.env.HOME, 'acted'))) fs.appendFileSync(join(process.env.HOME, 'acted'), JSON.stringify(t) + '\n')
   // Its sign-in is found when it starts, as the real one's is kept.
-  if (signedOut) {
-    const said = fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8') || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
+  const once = /sign out once$/.test(t)
+  if (once) await new Promise(go => setTimeout(go, 400))
+  if (/stay busy$/.test(t) && !again) return new Promise(() => {}) // until it is killed
+  if (signedOut || once) {
+    const said = (signedOut && fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8')) || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
     const failed = row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] }, parent_tool_use_id: null, error: 'authentication_failed' })
     say(failed)
     keep({ type: 'assistant', uuid: failed.uuid, message: failed.message, isApiErrorMessage: true, error: failed.error })
