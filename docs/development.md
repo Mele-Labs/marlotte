@@ -362,7 +362,7 @@ Every menu here is the shared one (`workspace/browser/menu.ts`). A page of block
 
 | Speed | When | What runs |
 |---|---|---|
-| Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts. If a crate names `crew_messaging`, run it again as `RUSTFLAGS="--cfg crew_messaging" cargo test --locked -p <crate>`: without the flag its crew tests compile to nothing and report `0 passed`, ok. `marlotte-crew-bridge` also needs `--features node` |
+| Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts. If a crate names `crew_messaging`, run it again as `RUSTFLAGS="--cfg crew_messaging" cargo test --locked -p <crate>`: without the flag its crew tests compile to nothing and report `0 passed`, ok. `marlotte-crew-bridge` also needs `--features node`. Never the full set of press scripts or desktop tests on a branch whose base hasn't landed: run only what the change touches, and the full set once the base is in `main`. By the commands logged in the night of 23 December 2026, 42 of the 66 full sets run on branches had work under them that hadn’t landed |
 | Land | A coherent change is ready: merge it into local `main`, with no pull request | The local checks for what it touches. A consequential change also gets an independent review |
 | Publish | Often, from local `main` ([owner ruling](DECISIONS.md#owner-rulings-23-dec-2026)): one batched pull request | The `ci` check, which GitHub requires on `main` |
 | Release | Nightly after a code change reaches `main` on GitHub. Beta and Stable by the owner's promotion | Signed build, migration checks and full validation |
@@ -476,7 +476,7 @@ Exercise the same operation through a shell, a hook, a delegated worker and an i
 
 ### Above Deck contract checks
 
-Run `node workspace/tools/ux-contracts.cjs` with Node 24 before a UI handback. CI runs it on source. Desktop packaging runs it on the emitted components before staging. Failures name the rule, source and expected correction. Add a failing case before fixing a regression. No model, browser, network or Engine is needed for these cases.
+Run `node workspace/tools/ux-contracts.cjs` with Node 24 and `tsc` before a UI handback. It first looks for names that nothing defines, which `node workspace/tools/undefined-names.cjs` does alone in about a second. CI runs it on source. Desktop packaging runs it on the emitted components before staging. Failures name the rule, source and expected correction. Add a failing case before fixing a regression. No model, browser, network or Engine is needed for these cases.
 
 Home pairs people with current work. A registration alone proves no activity. Paused work names its task and any recorded prerequisite. A dependency alone does not establish who paused the task or why. Only a current, actionable owner request belongs in Needs you. Keep connection diagnostics Below Deck and history in navigation. Test navigation, motion preferences and focus by pressing the staged UI too. Source checks alone cannot establish that shortcuts work or that the screen is understandable.
 
