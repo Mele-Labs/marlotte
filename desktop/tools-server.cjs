@@ -62,7 +62,8 @@ async function change(op, input, lost) {
 const record = async entry => (await change('voyage.record', { level: 'recorded', ...entry }, 'Read the Voyage')).id
 // The Ship is the role's own, as the Engine names it.
 let own
-const ship = async () => own ??= (await run('threads.list', {})).receipt.caller.id.split('@')[1]
+const me = async () => own ??= (await run('threads.list', {})).receipt.caller.id.split('@')
+const ship = async () => (await me())[1]
 
 async function list() { return (await run('voyage.list', {})).result.voyages }
 // A Voyage as its journal stands: what nothing has replaced.
@@ -122,8 +123,6 @@ async function unapproved(v, step) {
 }
 async function plan(v, steps, { page, reasons } = {}) {
   const old = v.plan, was = hold.carry(old?.refs, steps, reasons), before = new Map(old?.body.steps.map(s => [s.id, s])), ok = approval.approves(v.all ?? [], pressed)
-  const no = hold.refuses(v, steps, reasons)
-  if (no) throw new Said(no)
   const early = steps.find(s => approval.starts(before.get(s.id), s) && !ok(s))
   if (early) throw await unapproved(v, early)
   const refs = page ? [...was.filter(r => !planPage({ refs: [r] })), { kind: 'url', id: 'marlotte:page/' + page }] : was
@@ -147,6 +146,9 @@ function answerOf(v, d) {
   return { ...(choice ? { choice } : {}), ...(words ? { words } : {}) }
 }
 const changed = error => error.reason === 'already_superseded' ? new Said('Someone changed this Voyage since it was read, and nothing was recorded. Read it again, then make your change.') : error
+
+// Any other crew member marks its own steps in it (plan-hold.cjs).
+const planner = me => { if (me !== 'first-mate') throw new Said('Only First mate writes the plan. Tell First mate what should change. Nothing was recorded.') }
 
 // A started step with other words is other work, which hasn't started.
 const reworded = (was, now) => approval.begun(was) && !approval.same(was, now)
@@ -274,6 +276,7 @@ const tools = [
     steps: L(STEP, 'The plan, if you have one: a few short steps.') }, ['title', 'brief']),
     description: 'Start a Voyage when the owner gives you a goal that takes more than a quick reply. The brief and plan then live there, where the owner can see and change them, and not in the chat.',
     async call({ title, brief, mission: m, steps }) {
+      if (steps?.length) planner((await me())[0])
       const made = steps?.length ? outline(steps) : undefined, taken = new Set((await list()).map(v => v.voyage)), name = slug(title, 48) || 'voyage'
       const scope = m && slug(m, 48)
       if (m && !scope) throw new Said('Give the Mission a name with letters or digits. Nothing was recorded.')
@@ -293,9 +296,10 @@ const tools = [
     } },
   { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(STEP, 'The whole plan in order, a few short steps. A step you leave out is dropped. Leave steps out only to link the Page.'), minItems: 1 },
     page: S('The id of the Page with the reasoning behind this plan. The plan and the Page then link to each other. It stays until you name another.') }, ['voyage']),
-    description: 'Write or change a Voyage’s plan. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. A step starts only as they approved it, so changing its words means asking again. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
+    description: 'Write or change a Voyage’s plan, which only First mate does. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. A step starts only as they approved it, so changing its words means asking again. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
     async call({ voyage, steps, page }) {
       const v = await read(voyage)
+      planner(v.me)
       if (!steps && !page) throw new Said('Give steps, page or both. Nothing was recorded.')
       if (!steps && !v.plan) throw new Said('This Voyage has no plan yet, so it needs steps. Nothing was recorded.')
       if (page) await shownPage(page)
@@ -310,7 +314,8 @@ const tools = [
       const v = await read(voyage), steps = v.plan?.body.steps ?? []
       const now = steps.find(s => s.id === step)
       if (!now) throw new Said(`The plan has no step ${step}. Its steps: ${steps.map(s => s.id + ' ' + s.title).join('; ') || 'none'}.`)
-      const held = state === 'held'
+      const no = hold.refuses(v, now, state), held = state === 'held'
+      if (no) throw new Said(no)
       if (held && !why?.trim()) throw new Said('Say why it is on hold. The owner reads it on the step. Nothing was recorded.')
       if (held && encodeURIComponent(why.trim()).length > 800) throw new Said('Say why in one short sentence. Nothing was recorded.')
       if (now.status === state && (!held || hold.why(v.plan, step) === why.trim())) return { voyage, step, state }
@@ -326,8 +331,11 @@ const tools = [
       if (!approval.begun(now) && !approval.approves(v.all, pressed)(now)) throw await unapproved(v, now)
       const judgments = acceptance.open(v.all)
       const last = judgments.deciding(step), open = last && !judgments.of(last.id) ? last : undefined
-      if (open && open.body.holder.role !== v.me) throw new Said(`This step is with ${open.body.holder.role}, who reports it. Nothing was recorded.`)
-      const assignment = open?.id ?? await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
+      const has = hold.has(v.all, step), by = open?.body.holder.role, mate = 'first-mate'
+      // Who has it now, and not who had it before, but a result First mate recorded waits for the owner first.
+      const other = v.me !== mate && has && has !== v.me ? has : by !== v.me && [by, v.me].includes(mate) ? by : undefined
+      if (other) throw new Said(`This step is with ${other}, who reports it. Nothing was recorded.`)
+      const assignment = (by === v.me ? open?.id : undefined) ?? await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
       // Where the app can't keep the files, the result is recorded without them and its screen says so.
       const { work } = await app({ op: 'work', role: v.me }, 60_000).catch(() => ({}))
       await record({ voyage, kind: 'handback', ...(work ? { refs: [refTo(work)] } : {}), body: { assignment, outcome: result, ...(checked?.length ? { claims: checked } : {}), ...(commits?.length ? { commits } : {}) } })

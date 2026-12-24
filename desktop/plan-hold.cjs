@@ -13,33 +13,36 @@ const why = (plan, step) => plan?.refs?.map(read).find(h => h?.step === step)?.w
 const carry = (refs, steps, reasons = {}) => [...(refs ?? []).filter(r => { const h = read(r); return !h || (!(h.step in reasons) && steps.some(s => s.id === h.step && s.status === 'held')) }),
   ...Object.entries(reasons).map(([step, said]) => write(step, said))]
 
-const BEGUN = ['queued', 'running', 'done', 'failed']
-const words = s => JSON.stringify([s.title, s.outcome ?? ''])
-// Who has a step: whoever it was last given to, else the role it is for, else whoever began it by themselves.
-function has(all, s) {
-  // A plan may say it as a person would, such as First mate.
-  const given = all.findLast(x => x.kind === 'assignment' && x.body.step === s.id)?.body.holder.role ?? s.role?.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')
-  if (given || !BEGUN.includes(s.status)) return given
-  let by
-  for (const { body, caller } of all.filter(x => x.kind === 'plan')) {
-    if (!BEGUN.includes(body.steps.find(x => x.id === s.id)?.status)) by = undefined
-    else by ??= caller.replace(/^agent:/, '').split('@')[0]
+const MATE = 'first-mate', BEGUN = ['queued', 'running', 'done', 'failed']
+// Who has the step `id`, or nobody: whoever First mate gave it to since its role was last decided, else that role, else,
+// with no role, the crew member who began or reported it. First mate starting or reporting a step for someone doesn't
+// make it First mate's, and no one's own start or report takes a step another has.
+function has(all, id) {
+  let given, role, by, was
+  for (const { kind, body, caller } of all) {
+    const who = /^agent:([^@]+)/.exec(caller)?.[1]
+    if (kind === 'assignment' && body.step === id && body.holder.role !== MATE) {
+      if (who === body.holder.role) by ??= who
+      else given = body.holder.role
+    }
+    if (kind !== 'plan') continue
+    // A plan may say a role as a person would, such as First mate.
+    const s = body.steps.find(x => x.id === id), now = s?.role?.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') || undefined
+    if (now !== role || !s) given = by = undefined
+    if (s?.status === 'waiting') by = undefined
+    else if (BEGUN.includes(s?.status) && !BEGUN.includes(was) && who !== MATE) by ??= who
+    role = now
+    was = s?.status
   }
-  return by
+  return given ?? role ?? by
 }
-// Why this role may not record `steps` as the Voyage's next plan, or nothing. First mate holds a step and lets it go
-// on, as the owner does in the app (A-011). Any other crew member marks where its own steps stand, and leaves a held one.
-function refuses({ me, all = [], plan }, steps, reasons = {}) {
-  if (me === 'first-mate') return
-  const old = plan?.body.steps ?? [], next = new Map(steps.map(s => [s.id, s])), held = s => s?.status === 'held'
-  const moved = old.find(s => held(s) && (!held(next.get(s.id)) || (s.id in reasons && reasons[s.id].trim() !== why(plan, s.id)))) ??
-    steps.find(s => held(s) && !held(old.find(x => x.id === s.id)))
-  if (moved) return `Only First mate puts a step on hold or lets it go on, and this is about “${moved.title}”. Tell First mate what you found. Nothing was recorded.`
-  for (const s of old) {
-    const now = next.get(s.id), who = has(all, s)
-    // One with other words is other work, which goes back to waiting by itself.
-    if (now && now.status !== s.status && words(now) === words(s) && who && who !== me) return `“${s.title}” is with ${who}, who marks where it stands. Nothing was recorded.`
-  }
+// Why this role may not mark the step `now` as `state`, or nothing. First mate holds a step and lets it go on, as the
+// owner does in the app (A-011). Any other crew member marks its own steps, and leaves a held one.
+function refuses({ me, all }, now, state) {
+  if (me === MATE) return
+  if (state === 'held' || now.status === 'held') return `Only First mate puts a step on hold or lets it go on, and this is about “${now.title}”. Tell First mate what you found. Nothing was recorded.`
+  const who = has(all, now.id)
+  if (who && who !== me) return `“${now.title}” is with ${who}, who marks where it stands. If that isn’t right, tell First mate. Nothing was recorded.`
 }
 
-module.exports = { carry, refuses, why }
+module.exports = { carry, has, refuses, why }
