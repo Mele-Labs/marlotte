@@ -287,6 +287,12 @@ test('no program the project’s settings name for showing changes or signatures
   // The program does start when asked for, or none of this says anything.
   bare(project, '', 'log', '--format=%H', sha); assert.notEqual(fs.existsSync(ran), false)
 })
+test('a filter the project’s settings came to name since the copy was made isn’t started until the owner has said so', { todo: 'before hosted crew can start, see docs/engineering-notes.md' }, async () => {
+  const { project, copy, make } = repo('filter'), ran = join(base, 'filter-ran'); make('b.txt')
+  fs.writeFileSync(join(project, '.git/info/attributes'), '*.md filter=his\n'); git(copy, 'config', 'filter.his.clean', `echo ran >> '${ran}'; cat`)
+  fs.writeFileSync(join(copy, 'notes.md'), 'one\n'); await keep(copy, project).catch(() => {})
+  assert.equal(fs.existsSync(ran), false)
+})
 test('many commits that each say many times they revert the one before are gone through at once', async () => {
   const { w, project } = await ready_('chain'); w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD')
   fs.writeFileSync(join(project, 'b.txt'), 'his\n'); git(project, 'add', 'b.txt'); await w.rest()

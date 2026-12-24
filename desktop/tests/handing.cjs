@@ -83,9 +83,10 @@ test('handing', { timeout: 300_000 }, async t => {
   await row('s1', ['Waiting on you']); await row('s2', ['Not started'])
   assert.doesNotMatch(await me.evaluate(`document.querySelector('nav').innerText`), /Not started/)
   await both('3-reported'); await voyage()
-  // Where Accept stands from the first moment it can be seen.
-  await me.evaluate(`(() => { const start = performance.now(); window.stood = []; const see = () => { const b = [...document.querySelectorAll('button[data-sitting-action=accept]')].find(b => b.getClientRects().length), y = b && Math.round(b.getBoundingClientRect().y); if (b && window.stood.at(-1)?.[1] !== y) window.stood.push([Math.round(performance.now() - start), y]); if (performance.now() - start < 3000) requestAnimationFrame(see) }; see() })()`)
-  await me.click('[data-needs] [data-open-handback]'); await wait(3000); console.log('# Accept stood at, ms and y: ' + JSON.stringify(await me.evaluate('window.stood')) + ', of ' + await me.evaluate(`document.querySelectorAll('button[data-sitting-action=accept]').length`))
+  // Accept stands in its place from the first moment it can be seen, and looks unready until it takes a press.
+  await me.evaluate(`(() => { const start = performance.now(); window.stood = []; const see = () => { const b = [...document.querySelectorAll('button[data-sitting-action=accept]')].find(b => b.getClientRects().length), y = b && Math.round(b.getBoundingClientRect().y), soon = b?.ariaDisabled === 'true'; if (b && (window.stood.at(-1)?.[1] !== y || window.stood.at(-1)[2] !== soon)) window.stood.push([Math.round(performance.now() - start), y, soon]); if (performance.now() - start < 3000) requestAnimationFrame(see) }; see() })()`)
+  await me.click('[data-needs] [data-open-handback]'); await wait(3000); const stood = await me.evaluate('window.stood'); console.log('# Accept stood at, ms, y and unready: ' + JSON.stringify(stood))
+  assert.deepEqual([stood.map(x => x[2]), new Set(stood.map(x => x[1])).size], [[true, false], 1])
   await me.one('button[data-sitting-action=accept]')
   await said('first-mate', 'Marlotte puts it in.')
   await plan()

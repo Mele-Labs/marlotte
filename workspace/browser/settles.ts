@@ -5,7 +5,14 @@ const ANSWERS = 'button:is([data-quiz-press], [data-sitting-action], [data-crew-
 export const MOMENT = 600
 const NEAR = 8
 // Each by its own markup. One that he turned on by choosing or writing is the same one.
-const named = (b: Element) => b.outerHTML.replace(' disabled=""', '')
+const named = (b: Element) => b.outerHTML.replace(' disabled=""', '').replace(SOON, '')
+// Accept is large and first to hand, so for that moment it looks as unready as it is.
+const SOON = ' aria-disabled="true" data-settling=""'
+function shows(b: Element, soon: boolean) {
+  if (!b.matches('[data-sitting-action=accept]') || soon === b.hasAttribute('data-settling') || (soon && b.ariaDisabled)) return
+  if (soon) { b.setAttribute('aria-disabled', 'true'); b.setAttribute('data-settling', '') }
+  else for (const name of ['aria-disabled', 'data-settling']) b.removeAttribute(name)
+}
 
 // Each by its own markup, as the page is drawn again around it: where it is, since when, and when it was drawn.
 type Spot = { x: number; y: number; at: number; drawn: number }
@@ -20,6 +27,7 @@ function look(pressing = false) {
     const spot = same ?? { x, y, at: had && theirs ? had.at : now, drawn: had?.drawn ?? now }
     if (!same && spot.at === now) until = now + MOMENT
     next.set(key, [...next.get(key) ?? [], spot])
+    shows(b, now - spot.at < MOMENT)
   }
   spots = next
   changed = scrolled = false
@@ -70,7 +78,8 @@ export function guardAnswers() {
   window.addEventListener('click', event => {
     const b = (event.target as Element).closest?.(ANSWERS)
     // Nor does the rest of a double-click, however slow.
-    if (!event.isTrusted || !b || (event.detail < 2 && settled(b, !event.detail))) return
+    if (!event.isTrusted || !b) return
+    if (event.detail < 2 && settled(b, !event.detail)) return shows(b, false)
     event.preventDefault()
     event.stopImmediatePropagation()
   }, true)
