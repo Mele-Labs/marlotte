@@ -5,7 +5,7 @@
 // What they accepted is followed until it is in or they leave it out, also when its Voyage closes or the plan drops its step.
 const fs = require('node:fs')
 const { cite } = require('./marks.cjs')
-const { workOf, git, holds, under } = require('./work.cjs')
+const { workOf, git, holds, under, stopGit } = require('./work.cjs')
 const { merge, mend, halfway, skipped, branchOf, Held } = require('./merge.cjs')
 const { line, name, who, when, keyOf } = require('./planned.cjs')
 
@@ -13,6 +13,8 @@ const { line, name, who, when, keyOf } = require('./planned.cjs')
 const SHUT = ['dirty', 'branch', 'busy', 'half', 'copied']
 // What only the owner can merge, however often it is tried.
 const PLAIN = ['attributes', 'submodule', 'capitals', 'filter']
+// How long closing waits for a merge, how long for what it stops after that, and when one no longer keeps an update waiting.
+const CLOSE = 10_000, STOP = 2000, LONG = 120_000
 
 const tipOf = (dir, branch) => git(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).catch(() => undefined)
 const changedIn = async (dir, ...range) => (await git(dir, ['diff', '--name-only', '--no-renames', '-z', ...range])).split('\0').filter(Boolean)
@@ -87,6 +89,8 @@ class Landing {
   back = new Set()
   looked = 0
   looking
+  // Since when something is being done to the project, and whether the app is closing.
+  since; closing = false
   constructor(o) { Object.assign(this, o) }
 
   // Every result the owner accepted, wherever it is now. Of a Voyage that isn't open, those that were to go in.
@@ -208,26 +212,40 @@ class Landing {
   // Looks at the project again, as it is the project that says what is in it.
   place() {
     const dir = this.crew().project()
-    if (!dir || this.looking || this.now() - this.looked < this.later) return this.looking
+    if (!dir || this.closing || this.looking || this.now() - this.looked < this.later) return this.looking
     this.looked = this.now()
     return this.looking = (async () => {
       const state = () => JSON.stringify([this.stuck?.why, [...this.placed], [...this.shut.values()].map(v => [v.slug, v.through])]), was = state()
       await this.revisit()
       // What was left halfway keeps their Git shut, whether or not anything waits to go in.
-      await this.right(dir)
+      if (this.allowed()) await this.right(dir)
       const all = this.results().filter(x => x.sha)
       if (all.length) {
         // However it got there it is in, which is on record from then on.
-        for (const x of all) try { if (await this.inside(dir, x) && this.log && this.came(x.s)?.how !== 'in') this.log.done(x.s.word.key, this.ins(x.s.word), 'in') } catch { this.placed.set(x.sha, { look: 'unseen' }) }
-        if (!this.stuck) await this.enter(dir)
+        for (const x of all) if (!this.closing) try { if (await this.inside(dir, x) && this.log && this.came(x.s)?.how !== 'in') this.log.done(x.s.word.key, this.ins(x.s.word), 'in') } catch { this.placed.set(x.sha, { look: 'unseen' }) }
+        if (!this.stuck && this.allowed()) await this.enter(dir)
       }
       if (state() !== was) this.changed()
     })().catch(error => console.error('The project not looked at:', error.message)).finally(() => { this.looking = undefined })
   }
+  // Nothing is begun in the project once the app is closing, or while the Engine can't be reached.
+  allowed() { return !this.closing && this.mayMerge() }
+  merging() { return this.since !== undefined && this.now() - this.since < LONG }
+  // Ends once what is being done to the project is done. Git that hangs is told to stop, and what is left halfway is set right at
+  // the next start.
+  async close(limit = CLOSE) {
+    this.closing = true
+    let timer
+    const within = ms => Promise.race([Promise.resolve(this.looking).then(() => true), new Promise(go => { timer = setTimeout(go, ms) })]).finally(() => clearTimeout(timer))
+    if (await within(limit)) return
+    stopGit()
+    await within(STOP)
+  }
   // Sets right a merge that was stopped halfway. One that can't be is tried again only once something there is seen to have changed.
   async right(dir) {
     if (this.stuck && [this.stuck.seen, undefined].includes(await halfway(dir).catch(() => undefined))) return
-    try { this.back.add(await mend(dir)); this.stuck = undefined } catch (error) { await this.jam(dir, error) }
+    this.since = this.now()
+    try { this.back.add(await mend(dir)); this.stuck = undefined } catch (error) { await this.jam(dir, error) } finally { this.since = undefined }
   }
   // Another Marlotte may be at it, which is no trouble.
   async jam(dir, { why, on, to }) { this.stuck = ['half', 'copied'].includes(why) ? { why, on, to, seen: await halfway(dir).catch(() => undefined) } : undefined }
@@ -236,7 +254,7 @@ class Landing {
     for (const x of this.results().filter(x => this.due(x)).sort((a, b) => Date.parse(this.ins(a.s.word)) - Date.parse(this.ins(b.s.word)))) {
       const { v, s, sha } = x, { id, key } = s.word, at = this.ins(s.word), done = (how, more) => this.log.done(key, at, how, more)
       // What they said last holds, up to the moment the project is touched.
-      const still = () => this.results().some(y => y.s.word.id === id && this.ins(y.s.word) === at && this.due(y))
+      const still = () => this.allowed() && this.results().some(y => y.s.word.id === id && this.ins(y.s.word) === at && this.due(y))
       if (!sha) { done('none'); continue }
       if (!still() || this.placed.get(sha)?.look) continue
       try {
@@ -255,6 +273,7 @@ class Landing {
         if (!to) { done('branch'); continue }
         if (!first) this.log.goes(v.slug, to)
         this.coming = id
+        this.since = this.now()
         this.changed()
         const path = await this.crew().path?.(), hook = await skipped(dir)
         if (!still()) continue
@@ -264,10 +283,13 @@ class Landing {
         this.coming = undefined
         if (error.why === 'changed') continue
         if (['half', 'copied'].includes(error.why)) { await this.jam(dir, error); return }
+        // Whatever failed as the app went is tried again at the next start.
+        if (this.closing) return
         if (!error.why) console.error('Accepted work not brought in:', error.message)
         done(error.why ?? 'other', { ...(error.why === 'clash' ? { files: error.on.slice(0, 20), tip: await git(dir, ['rev-parse', 'HEAD']).catch(() => undefined) } : error.on ? { on: error.on } : {}), ...(error.why === 'branch' ? { to: this.log.on(v.slug) } : {}) })
       } finally {
         // Until the project has been looked at again it is still on its way.
+        this.since = undefined
         await this.inside(dir, x).catch(() => {})
         this.coming = undefined
         this.changed()

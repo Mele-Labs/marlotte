@@ -679,7 +679,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   const rulings = Sitting && require('./rulings.cjs').open({ pressed: sitting.pressed, saw: sitting.saw, told: entry => sitting.told(entry), blank: sitting.blank, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
     read: async voyage => { need(!closed); const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
-  const handover = rulings && require('./handover.cjs').open({ ...sitting.lets, every: rulings.every, closed: rulings.closed, unread: rulings.unread, row: rulings.row, read: rulings.read, pressed: sitting.pressed, saw: sitting.saw, log: require('./merge.cjs').log(cfg.crew?.hostDir ?? cfg.state), changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
+  const handover = rulings && require('./handover.cjs').open({ ...sitting.lets, every: rulings.every, closed: rulings.closed, unread: rulings.unread, row: rulings.row, read: rulings.read, pressed: sitting.pressed, saw: sitting.saw, log: require('./merge.cjs').log(cfg.crew?.hostDir ?? cfg.state), mayMerge: () => view?.state === 'ready' && !view.lost, changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
   // Reads those that are new here or changed, one at a time and never in the way of the one on screen. The ones
   // the conversation names go first, open or not. One that couldn't be read waits for the next recheck.
   let looking = false
@@ -1281,8 +1281,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     // Where the crew works, so the files kept with a result (work.cjs) can be read.
     joinWork(projects) { check.work = require('./work.cjs').reader(projects); void refresh(true) },
     // Pending journal work finished, the journal still open: a quit can be cancelled.
-    idle: () => sitting?.idle(),
-    async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
+    idle: () => sitting?.idle(), merging: () => !!handover?.merging(), // no update while accepted work is being put into the project
+    async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await Promise.all([sitting?.idle(), handover?.close()]) },
   }
 }
 
