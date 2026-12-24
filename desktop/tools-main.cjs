@@ -16,10 +16,16 @@ const LIMIT = 60_000 // for what was begun when the session ended
 const changes = message => message?.method === 'tools/call' && !reads.includes(message.params?.name) ? String(message.params?.name) : undefined
 // What a tool may ask of the open window. No record passes this way; those go through the Engine.
 let ops = {}
-// `voyage` is what journal.cjs opened. Returns what stops it.
-function serve(journal, voyage) {
+// `voyage` is what journal.cjs opened, and `work` keeps what a role changed (own-session.cjs). Returns what stops it.
+function serve(journal, voyage, work) {
   const mine = ops = {
     changed: () => voyage.refresh().then(() => ({})),
+    // Which of these entries the owner pressed for in this app, and what was on show at each press.
+    presses: ({ entries }) => {
+      if (!voyage.sitting) throw Error('This copy of Marlotte keeps no presses.')
+      return Object.fromEntries(entries.filter(voyage.sitting.pressed).map(x => [x.id, voyage.sitting.saw(x)]))
+    },
+    ...(work ? { work: ({ role }) => work(role) } : {}),
   }
   return () => { if (ops === mine) ops = {} }
 }
