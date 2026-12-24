@@ -5,14 +5,14 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/places-press.cjs [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), { ended } = require('./ending.cjs')
 const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
-let failed = 0
-const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+let failed = 0, ran = 0
+const check = (name, ok, seen) => { ran++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const list = [v('harbor', 'Harbor charts', 'mission:sea', { started: true, missionTitle: 'Sea room' }), v('tiles', 'Store tiles', 'mission:far', { started: true, missionTitle: 'Far shore' }), v('flags', 'Signal flags', 'ship', { started: true })]
 const crew = { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true })] }
 const dirs = []
@@ -164,10 +164,15 @@ async function underPress({ page, engine, id, all }) {
     s = await visit({ places: false }); await s.all(); await s.menu('Pricing')
     check('an Engine without places offers no move or archive', !/Move|Archive/.test(await s.page.locator('[data-module-menu]').innerText()))
     await s.page.keyboard.press('Escape')
-    check('no Archived list and nothing to drag', await s.page.locator('[data-archived]').isHidden() && !await s.page.locator('[draggable=true]').count())
+    check('no Archived list and nothing on the page to drag', await s.page.locator('[data-archived]').isHidden() && !await s.page.locator('main [draggable=true]').count())
+    // A sidebar Page can still be dragged there, to pin it, but never filed.
+    const asked = []; const was = s.engine.native.arrangePage; s.engine.native.arrangePage = async (...a) => { asked.push(a); return was?.(...a) }
+    const from = await s.page.locator('nav [data-rail-page]').first().boundingBox(), to = await s.page.locator('nav [data-journey-row], nav [data-slug=flags]').first().boundingBox()
+    await s.page.mouse.move(from.x + 40, from.y + 10); await s.page.mouse.down(); await s.page.mouse.move(from.x + 44, from.y + 16, { steps: 3 }); await s.page.mouse.move(to.x + 40, to.y + 10, { steps: 6 }); await s.page.waitForTimeout(150)
+    const marked = await s.page.locator('nav [data-drop]').count(); await s.page.mouse.up(); await s.page.waitForTimeout(250); check('a Page dropped on a Voyage stays where it is', !marked && !asked.length && !await s.page.locator('nav [data-filed]').count(), [marked, asked])
     await s.page.locator('nav [data-journey-row], nav [data-slug=flags]').first().click(); await s.page.locator('.journey h1').waitFor(); await s.page.waitForTimeout(200)
     check('and no Pages on a Voyage', await s.own.isHidden())
     await s.close()
   } catch (error) { check('could not go on', false, error.message.split('\n').slice(0, 4).join(' ')) } finally { await browser.close(); dirs.forEach(d => fs.rmSync(d, { recursive: true })) }
-  process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })()

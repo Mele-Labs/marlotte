@@ -1,8 +1,9 @@
+import { attention } from '../application/attention'
 import type { CrewView } from '../components/crew-conversation'
 import { discussed, face, waitingRows, type JournalView } from '../components/journal'
 import type { OwnAbout } from '../components/own-session'
 import type { MenuItem } from './menu'
-import { ready, screenOf, type Thing } from './things'
+import { ready, screenOf, voyageIn, type Thing } from './things'
 
 export type ThingPort = { view(): JournalView | null; step(): string | undefined; crew(): CrewView | undefined; go(key: string): Promise<void>
   ask(role: string, about: OwnAbout): void; page(id: string): MenuItem[][] }
@@ -17,7 +18,7 @@ export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): 
   const ask = asking(at)
   const [kind, a, b] = thing.key.split(':'), v = ready(at.view()), open = v?.voyage.slug === a ? v : undefined
   const go = (key: string) => () => void at.go(key), away = screenOf(root, at.view(), at.step()).key !== thing.key
-  const opens: MenuItem[] = away ? [{ icon: 'open', name: 'Open', run: go(thing.key) }] : []
+  const opens: MenuItem[] = away ? [{ icon: 'open', name: 'Open', voyage: voyageIn(thing.key), run: go(thing.key) }] : []
   if (thing.message) return []
   if (kind === 'page') return at.page(a)
   if (kind === 'mission') return [[...opens, ...ask({ kind: 'Mission', id: a, name: thing.name })]]
@@ -33,9 +34,11 @@ export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): 
     return [[...opens, ...(asked ? ask(asked.about) : [])]]
   }
   if (kind !== 'voyage') return []
-  const waits = open ? waitingRows(open) : []
+  // The one list where the app has it, in its order.
+  const waits = !open ? [] : attention.now() ? attention.needs(a).map(n => ({ name: n.title, end: n.kind === 'review' ? 'Result' : n.kind === 'question' ? 'Question' : '', key: 'need:' + n.id }))
+    : waitingRows(open).map(s => ({ name: s.name, end: s.result ? 'Result' : 'Question', key: `${s.result ? 'handback' : 'decision'}:${a}:${s.entry}` }))
   return [[...opens, ...ask({ kind: 'Voyage', id: a, name: thing.name })],
     [...(waits.length ? [{ icon: 'diamond' as const, name: 'Needs you', end: String(waits.length), more: (): MenuItem[] => waits.map(s => ({
-      icon: s.result ? 'review' : 'sitting', name: s.name, wrap: true, end: s.result ? 'Result' : 'Question', run: go(`${s.result ? 'handback' : 'decision'}:${a}:${s.entry}`),
+      icon: s.end === 'Result' ? 'review' : 'sitting', name: s.name, wrap: true, ...(s.end ? { end: s.end } : {}), run: go(s.key),
     })) }] : [])]]
 }

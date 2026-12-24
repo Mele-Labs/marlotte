@@ -70,7 +70,7 @@ if (plan.action === 'exit') {
   app.whenReady().then(() => failed(plan.error, true)).catch(() => {}).then(again => { plan.cleanup(); shut(again) })
 } else if (plan.action === 'open') {
   plan.cleanup()
-  if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
+  if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.show())
   app.whenReady().then(() => { if (installed) opens(plan.root); return start(plan.root) }).catch(async (error) => {
     const again = await failed(error)
     await mine?.stop()
@@ -137,6 +137,22 @@ function refuse(outcome) {
     .then(() => dialog.showMessageBox(startup.notice(outcome)))
     .finally(finish)
 }
+// The menu for where the owner writes.
+async function editing(win, v, params, notes) {
+  if (!params.isEditable) return
+  const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
+  const [asks, comments] = await v.executeJavaScript('[window.canDiscuss(), window.canComment()]').catch(() => [])
+  if (win.isDestroyed()) return
+  Menu.buildFromTemplate(editMenu(params, turns, {
+    replace: (word) => v.replaceMisspelling(word),
+    lookUp: () => v.showDefinitionForSelection(),
+    turn: (kind) => v.send('menu', 'turn:' + kind),
+    ...(asks === true ? { discuss: () => v.send('menu', 'discuss') } : {}),
+    ...(comments === true ? { comment: () => v.send('menu', 'comment') } : {}),
+    ...(notes ? { note: () => v.send('menu', 'here:note') } : {}),
+    deck: () => v.send('menu', 'here:deck'),
+  })).popup({ window: win })
+}
 async function start(root) {
   const views = new Set()
   if (installed) mine = await installed.open(pkg, {
@@ -180,6 +196,7 @@ async function start(root) {
   handle('page-link', (_, address) => !!crewHost?.hasPages && followLink(address, url => shell.openExternal(url)))
   const broadcast = (name, data) => {
     log.note('window told ' + name)
+    if (['voyage-changed', 'own-changed'].includes(name)) attention?.look()
     for (const view of views) if (!view.isDestroyed()) view.send(name, data)
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
@@ -188,7 +205,7 @@ async function start(root) {
   const below = deck({ presses: () => presses, engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
     app: { build: pkg.pin, profile: pkg.profile, pid: process.pid, runtime: process.versions.electron, engineHome: journal?.home ?? null, folder: root } })
   for (const [name, fn] of Object.entries(below)) handle('deck-' + name, fn)
-  let crewHost, dialogue, externalDialogue
+  let crewHost, dialogue, externalDialogue, attention
   if (journal) {
     try {
       // Compiled in by the packager. Null means a build without the native bridge.
@@ -265,6 +282,8 @@ async function start(root) {
   presses = voyage?.sitting
   crewHost?.join?.(voyage?.quiz, voyage?.rulings)
   if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
+  // The one list, where this app can take the owner's answers and has every conversation. Another would miss what its crew asks.
+  if (voyage?.sitting && crewHost?.hasOwn) attention = require('./attention.cjs').serve({ silent, front: () => !!BrowserWindow.getFocusedWindow(), win: () => BrowserWindow.getAllWindows()[0], reveal, journal: voyage.attention, own: crewHost, record: port.attention, handle, broadcast })
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
   const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage, crewHost?.work) : undefined
   if (dialogue) {
@@ -344,9 +363,24 @@ async function start(root) {
   })
   handle('preferences', () => port.preferences.snapshot())
   handle('sections', () => port.sections.read())
-  handle('sections-save', (sender, text) => {
-    const ok = port.sections.save(text)
-    if (ok) for (const v of views) if (v !== sender) v.send('sections-changed', text)
+  handle('sidebar', () => port.sidebar.read())
+  handle('sidebar-unread', () => port.sidebar.unread())
+  handle('sidebar-save', (sender, text) => {
+    const ok = port.sidebar.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('sidebar-changed', text)
+    return ok
+  })
+  handle('blocks', () => port.blocks.read())
+  handle('blocks-unread', () => port.blocks.unread())
+  handle('blocks-save', (sender, text) => {
+    const ok = port.blocks.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('blocks-changed', text)
+    return ok
+  })
+  handle('away', () => port.away.read())
+  handle('away-save', (sender, text) => {
+    const ok = port.away.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('away-changed', text)
     return ok
   })
   handle('beside', () => port.beside.read())
@@ -409,6 +443,7 @@ async function start(root) {
       up ??= mine?.up().catch((error) => why('The new build was not confirmed', error))
     })
   })
+  function reveal(win) { if (win && !silent) { win.show(); app.focus({ steal: true }) } }
   let up
   const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).filter(Boolean)
   const update = mine && require('./updates.cjs').updates({ installed: mine, say: note, changed: (view) => broadcast('updates-changed', view),
@@ -420,19 +455,20 @@ async function start(root) {
   // Nothing writes any more: the Engine stops, the last copy is made, and an update that waits goes on.
   const end = mine && (async () => { await mine.stop(); await update.go() })
   const closing = require('./closing.cjs').closer({
-    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat, why, end,
+    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, attention, voyage, work, chat, why, reveal, end,
   })
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
   async function close(list, quit) {
     if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
     const left = await unkept(list)
     if (!left.length) return
-    // Only how a Voyage is arranged, when no words are at stake.
-    const words = left.some(u => u !== 'arrangement')
+    // Only how something is arranged, when no words are at stake.
+    const words = left.some(u => !Array.isArray(u)), arranged = [...new Set(left.flatMap(u => Array.isArray(u) ? u : []))]
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
-      message: words ? 'Quit without your latest words?' : 'Quit without saving how you arranged this Voyage?',
-      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'It opens as it was saved last.' })
+      message: words ? 'Quit without your latest words?' : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
+      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'What isn’t saved opens as it was saved last.' })
     if (response !== 1) return
+    attention?.close()
     await Promise.allSettled([crewHost?.close(), voyage?.close()])
     await end?.()
     app.exit(0)
@@ -456,7 +492,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? [...(mine ? ['--updates'] : []), '--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasLayouts ? ['--layouts'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? [...(mine ? ['--updates'] : []), '--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasLayouts ? ['--layouts'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(attention ? ['--attention'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
@@ -485,20 +521,10 @@ async function start(root) {
     v.setWindowOpenHandler(() => ({ action: 'deny' }))
     v.on('will-navigate', (e) => e.preventDefault())
     v.on('will-attach-webview', (e) => e.preventDefault())
-    v.on('context-menu', async (_, params) => {
-      if (!params.isEditable) return
-      const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
-      if (win.isDestroyed()) return
-      Menu.buildFromTemplate(editMenu(params, turns, {
-        replace: (word) => v.replaceMisspelling(word),
-        lookUp: () => v.showDefinitionForSelection(),
-        turn: (kind) => v.send('menu', 'turn:' + kind),
-        ...(crewHost?.reports ? { note: () => v.send('menu', 'here:note') } : {}),
-        deck: () => v.send('menu', 'here:deck'),
-      })).popup({ window: win })
-    })
+    v.on('context-menu', (_, params) => editing(win, v, params, crewHost?.reports))
     win.on('close', (e) => {
       e.preventDefault()
+      if (views.size === 1 && attention?.hide(win)) return
       void close([v], false)
     })
     v.on('destroyed', () => views.delete(v))
@@ -565,11 +591,12 @@ async function start(root) {
     if (small?.over !== false) void close([...views], true)
   })
   app.on('window-all-closed', () => {
-    if (!closing.closing) void Promise.all([crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => end?.()).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
+    if (!closing.closing) void Promise.all([attention?.close(), crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => end?.()).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
   })
   if (!silent)
     app.on('activate', () => {
       if (!views.size) windowForDraft()
+      else if (![...views].some(v => BrowserWindow.fromWebContents(v)?.isVisible())) reveal(BrowserWindow.getAllWindows()[0])
     })
   menu()
   small?.waits('window', () => Promise.allSettled([crewHost?.close(), voyage?.close()]))

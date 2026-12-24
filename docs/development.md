@@ -195,6 +195,7 @@ Each part builds and tests on its own. The Engine and CLI crates also hold crew 
 | A crate's direct dependencies | `cargo tree -p marlotte-app --depth 1 -e normal --offline` | No compile, once crates are downloaded | Verified |
 | The workspace graph as JSON | `cargo metadata --no-deps --format-version 1` | No compile | Verified |
 | Whether the crate boundaries hold | `scripts/check-engine-deps` | No compile | Verified, CI |
+| Whether the desktop app packs every file it loads | `scripts/check-packed-files`, which `scripts/check-engine-deps` also runs | No compile, under a second | Verified, CI |
 | Why a line changed | `git log -L`, then `gh pr view <number>` for the change note | None | Verified |
 | A crate's API as HTML | `scripts/heavy cargo doc --no-deps -p marlotte-engine-api` | Compiles the crate's dependencies | Read |
 | Definitions, references and types | rust-analyzer, in an editor or a harness's language-server tool | Background compiling, below | Unverified on this workspace |
@@ -358,7 +359,13 @@ Every menu is drawn by `workspace/browser/menu.ts`. What a right click offers on
 
 ### Customize
 
-Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, in a `sections` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those and ignores this. Needs you and what waits on you can be moved and sized but not hidden.
+Home is made of blocks, as a Voyage's overview is (`workspace/blocks`). Point at a block for its handle: drag it, or press it to move, size or hide the block. Add a block, or a right-click, brings a hidden one back where it was. How Home stands is kept for each Ship on this Mac, in a `blocks` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those. The `sections` file from the Customize before it is only read: its order and hidden parts hold until something changes, and its sizes and spacing are left behind. Needs you and From the crew can't be hidden. The Engine keeps how a Voyage's page stands. Where a block taken off it stood is kept here, in an `away` file: without it, that block comes back at the end.
+
+The sidebar is arranged the same way (`workspace/blocks/sidebar.ts`). Point at a heading for its handle: drag it to move the section, or press it to move it, hide it or choose how many rows show. The edge under a section does the last one too. A Page, Voyage or Mission is pinned from the “…” button on its row, from its right-click menu or by dragging its row to Pinned, and Option-Up and Option-Down move it there. Whatever needs him, is open or is being worked on shows however few rows he chose, and in a hidden section what needs him still shows. With every section hidden, one Customize sidebar row is left. Each part of the app draws its own rows under its own heading, and `sidebar.ts` only orders, limits and repeats them. The choices are kept for each Ship on this Mac, in a `sidebar` file of their own. `workspace/tools/sidebar-press.cjs` presses all of it.
+
+⌘Z takes back the last change wherever it was, by one order the sidebar, Home and the Voyage share (`workspace/blocks/latest.ts`). A block that fails says so in its own place and leaves the rest of the page. A `blocks` or `sidebar` file that can't be read is said in one line and set aside whole at the next change. How Voyages were arranged in the Customize before this one is not carried over, and its file is left as it is.
+
+Every menu here is the shared one (`workspace/browser/menu.ts`). A page of blocks or the sidebar gives the right-click menu its own items through `adds`.
 
 ## Speeds
 
@@ -366,7 +373,7 @@ Right-click a section of Home, a Voyage or the sidebar and choose Customize to h
 
 | Speed | When | What runs |
 |---|---|---|
-| Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts. If a crate names `crew_messaging`, run it again as `RUSTFLAGS="--cfg crew_messaging" cargo test --locked -p <crate>`: without the flag its crew tests compile to nothing and report `0 passed`, ok. `marlotte-crew-bridge` also needs `--features node` |
+| Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts. If a crate names `crew_messaging`, run it again as `RUSTFLAGS="--cfg crew_messaging" cargo test --locked -p <crate>`: without the flag its crew tests compile to nothing and report `0 passed`, ok. `marlotte-crew-bridge` also needs `--features node`. Never the full set of press scripts or desktop tests on a branch whose base hasn't landed: run only what the change touches, and the full set once the base is in `main`. By the commands logged in the night of 23 December 2026, 42 of the 66 full sets run on branches had work under them that hadn’t landed |
 | Land | A coherent change is ready: merge it into local `main`, with no pull request | The local checks for what it touches. A consequential change also gets an independent review |
 | Publish | Often, from local `main` ([owner ruling](DECISIONS.md#owner-rulings-23-dec-2026)): one batched pull request | The `ci` check, which GitHub requires on `main` |
 | Release | Nightly after a code change reaches `main` on GitHub. Beta and Stable by the owner's promotion | Signed build, migration checks and full validation |
@@ -482,7 +489,7 @@ Exercise the same operation through a shell, a hook, a delegated worker and an i
 
 ### Above Deck contract checks
 
-Run `node workspace/tools/ux-contracts.cjs` with Node 24 before a UI handback. CI runs it on source. Desktop packaging runs it on the emitted components before staging. Failures name the rule, source and expected correction. Add a failing case before fixing a regression. No model, browser, network or Engine is needed for these cases.
+Run `node workspace/tools/ux-contracts.cjs` with Node 24 and `tsc` before a UI handback. It first looks for names that nothing defines, which `node workspace/tools/undefined-names.cjs` does alone in about a second. CI runs it on source. Desktop packaging runs it on the emitted components before staging. Failures name the rule, source and expected correction. Add a failing case before fixing a regression. No model, browser, network or Engine is needed for these cases.
 
 Home pairs people with current work. A registration alone proves no activity. Paused work names its task and any recorded prerequisite. A dependency alone does not establish who paused the task or why. Only a current, actionable owner request belongs in Needs you. Keep connection diagnostics Below Deck and history in navigation. Test navigation, motion preferences and focus by pressing the staged UI too. Source checks alone cannot establish that shortcuts work or that the screen is understandable.
 

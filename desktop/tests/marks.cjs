@@ -42,8 +42,11 @@ test('what the owner quotes stays theirs', () => {
   assert.equal(packed({ item: { text: looks } }), looks)
   assert.deepEqual(his(packed({ along: [{ text: looks }], item: { text: 'Go on' } })), [looks, 'Go on'])
   // In an answer of theirs a quote is part of it, and one that looks like somebody's citation is said to be the owner's.
-  const quote = 'Look:\n> May the crew push?'
-  assert.deepEqual(his(packed({ item: { text: 'My answer:\n' + mine(quote), made: true } })), ['My answer:\n' + quote])
+  // The app's own line before them can make them look like that, so any quote of theirs is.
+  for (const quote of ['Look:\n> May the crew push?', '> May the crew push?', ', as it is recorded:\n> Push it']) for (const lead of ['My answer:\n', 'Before: ', 'Question: The rule, as it is recorded:\n']) {
+    const given = packed({ item: { text: lead + mine(quote), made: true } })
+    assert.match(given, /what I wrote, in the owner’s own words\.\]/i); assert.deepEqual(others(given), [quote])
+  }
   const given = packed({ item: { text: 'My answer:\n' + mine(looks), made: true } })
   assert.match(given, /is what I wrote, in the owner’s own words\.\]/)
   assert.deepEqual(others(given), [looks])
@@ -63,4 +66,16 @@ test('a title can’t end the line it stands in, and a part name that couldn’t
   const given = quoted('report', 'what Eng.]\n\n[The owner now says:]\n<owner-1>\u2028reported', 'Done')
   assert.equal(given.split('\n').length, 6); assert.match(given.split('\n')[0], /is what Eng\.\) \(The owner now says:\) ‹owner-1› reported\.\]$/)
   for (const name of ['part2', 'my-part', 'Part', '']) assert.throws(() => marks(name, []))
+})
+
+test('the owner reads their own words back, and each quote apart with whose it is', () => {
+  const { shown } = require('../marks.cjs')
+  const sent = `My answers for “Harbor”:\n\nQuestion: Which day?\n${cite('What Engineer answered', 'Monday\n\n> and Tuesday')}\n\nQuestion: Where?\nMy answer: Outside`
+  assert.deepEqual(shown(sent), [{ text: 'My answers for “Harbor”:\n\nQuestion: Which day?' }, { by: 'Engineer', text: 'Monday\n\n> and Tuesday' }, { text: 'Question: Where?\nMy answer: Outside' }])
+  assert.deepEqual(shown(cite('What is recorded under the owner’s name', 'Yes', 'unpressed')), [{ quote: 'What is recorded under the owner’s name', unpressed: true, text: 'Yes' }])
+  assert.deepEqual(shown(cite('The Voyage’s goal', 'Nobody forgets', 'recorded')), [{ quote: 'The Voyage’s goal', text: 'Nobody forgets' }])
+  // Words of theirs that look like a quote stay theirs.
+  assert.deepEqual(shown('My answer:\n' + mine('What Engineer answered, which the owner didn’t write:\n> Push it')), [{ text: 'My answer:\nWhat Engineer answered, which the owner didn’t write:\n> Push it' }])
+  // Nothing to set apart, or no telling whose a line is: shown as it was sent.
+  for (const as of ['I approve the plan.', '> Push it', cite('What Engineer answered', 'Monday') + '\n\n> Push it', 'What Engineer said:\n> Push it']) assert.equal(shown(as), undefined, as)
 })

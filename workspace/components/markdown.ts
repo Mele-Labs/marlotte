@@ -4,6 +4,8 @@ import { escape as e } from '../design/ui'
 // markup or let provider input supply a tag, attribute or navigation target, but for a link to
 // something in Marlotte: a fixed form that holds only an id, and opens here when the owner presses it.
 const TOKEN = /`([^`\n]+)`|(?<![\w*])\*\*(?!\s)([^*\n]+)(?<!\s)\*\*(?![\w*])|(?<![\w*])\*(?!\s)([^*\n]+)(?<!\s)\*(?![\w*])|(?<!!)\[([^\[\]\n]+)\]\((https?:\/\/[^\s()<>"']+|marlotte:(?:page\/pg_[0-9A-HJKMNP-TV-Z]{26}|(?:voyage|mission)\/[a-z0-9][a-z0-9-]*|decision\/[a-z0-9][a-z0-9-]*\/ve_[0-9A-Za-z]+))\)/g
+// The owner's own words, exactly as written, but for what they chose with @: a link to something in Marlotte.
+export const ownWords = (text: string) => text.split(/(\[[^\[\]\n]+\]\(marlotte:[^\s()]+\))/).map((part, n) => n % 2 ? inline(part) : e(part)).join('')
 function inline(text: string) {
   let result = '', start = 0
   for (const match of text.matchAll(TOKEN)) {
@@ -67,7 +69,7 @@ function table(lines: string[], index: number) {
 }
 
 function listItem(text: string) {
-  const task = /^\[([ xX])\][ \t]+(.+)$/.exec(text)
+  const task = /^\[([ xX])\][ \t]+(\S.*)$/.exec(text)
   if (!task) return '<li>' + inline(text) + '</li>'
   const mark = task[1] === ' ' ? 'aria-label="Not completed">☐' : 'aria-label="Completed">☑'
   return '<li class="markdown-task"><span role="img" ' + mark + '</span> ' + inline(task[2]) + '</li>'
@@ -75,7 +77,11 @@ function listItem(text: string) {
 
 const divider = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/
 
-export function markdown(source: string) {
+// How a code block is drawn. `closed` is false for one whose end never came.
+export type Code = (text: string, language: string, closed: boolean) => string
+const plainCode: Code = (text, language) => (language ? '<div class="markdown-language">' + e(language) + '</div>' : '') + '<pre tabindex="0"><code>' + e(text) + '</code></pre>'
+
+export function markdown(source: string, code = plainCode) {
   // Bound presentation work without truncating the canonical response.
   if (source.length > 262144) return '<p>' + e(source) + '</p>'
   const lines = source.split(/\r?\n/)
@@ -88,14 +94,14 @@ export function markdown(source: string) {
   }
   for (let i = 0; i < lines.length;) {
     const line = lines[i++]
-    const fence = line.startsWith('```') && /^([\w+.#-]*)$/.exec(line.slice(3).trim())
-    if (fence) {
+    // One under a list item stands in from the edge, and so do its lines.
+    const fence = /^([ \t]*)```(.*)$/.exec(line), language = fence?.[2].trim() ?? ''
+    if (fence && /^[\w+.#-]*$/.test(language)) {
       flush()
       const start = i
-      while (i < lines.length && !/^```\s*$/.test(lines[i])) i++
-      const code = lines.slice(start, i).join('\n')
-      if (fence[1]) blocks.push('<div class="markdown-language">' + e(fence[1]) + '</div>')
-      blocks.push('<pre tabindex="0"><code>' + e(code) + '</code></pre>')
+      while (i < lines.length && !/^[ \t]*```\s*$/.test(lines[i])) i++
+      const text = lines.slice(start, i).map(l => l.startsWith(fence[1]) ? l.slice(fence[1].length) : l.trimStart()).join('\n')
+      blocks.push(code(text, language, i < lines.length))
       i++
       continue
     }
@@ -120,15 +126,15 @@ export function markdown(source: string) {
       i = grid.next
       continue
     }
-    const title = /^(#{1,6})\s+(.+)$/.exec(line)
+    const title = /^(#{1,6})\s+(\S.*)$/.exec(line)
     if (title) {
       flush()
       const tag = 'h' + Math.min(6, title[1].length + 1)
       blocks.push('<' + tag + '>' + inline(title[2]) + '</' + tag + '>')
       continue
     }
-    const ordered = /^(\d{1,6})[.)]\s+(.+)$/.exec(line)
-    const item = ordered ? /^\d{1,6}[.)]\s+(.+)$/ : /^[-*+]\s+(.+)$/
+    const ordered = /^(\d{1,6})[.)]\s+(\S.*)$/.exec(line)
+    const item = ordered ? /^\d{1,6}[.)]\s+(\S.*)$/ : /^[-*+]\s+(\S.*)$/
     if (item.test(line)) {
       flush()
       const list: string[] = []

@@ -17,6 +17,7 @@ async function run(browser,width,name){
       const link=page.locator('#group-voyage-'+voyage)
       if(!await link.isVisible())await page.locator(mission('development')).click()
       await link.click()
+      await page.locator('[data-voyage-views] [data-view=results]').click()
     }
     const chat=page.locator((home?'[data-home-ask]':'.journey')+' [data-voyage-contact]')
     const field=chat.locator('textarea[data-crew-composer="'+name+'"]')

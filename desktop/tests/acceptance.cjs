@@ -116,7 +116,9 @@ function said(v) {
   for (const same of v.steps.length > 1 ? [all, one] : [[...all, ...one]]) assert.equal(new Set(same).size, 1, JSON.stringify(same) + page + step)
   return all[0]
 }
-const lookAt = async w => { const v = await w.see(), html = screens.stepHTML(v, 's'); return { v, html, step: words(html), page: words(screens.journalHTML(v)), home: words(screens.homeHTML(v)) } }
+// The Voyage's own tabs that tell of its steps, beside a step's page.
+const tabs = v => words([screens.journalHTML(v), screens.planHTML(v), screens.resultsHTML(v)].join(' | '))
+const lookAt = async w => { const v = await w.see(), html = screens.stepHTML(v, 's'); return { v, html, step: words(html), page: tabs(v), home: words(screens.homeHTML(v)) } }
 
 for (const [name, change] of [['newer', w => w.report('There are 4.')], ['edited', w => w.report('There are 4.', w.first)]])
   real(`a ${name} result is shown in full as changed since they accepted, and waits again, over a restart`, async () => {
@@ -266,8 +268,10 @@ real('one sent back is not accepted, and what is recorded as the owner without a
   const { v, step, page } = await lookAt(w)
   assert.equal(said(v), false)
   // Only the earlier result, which they did accept, is said to be theirs.
-  assert.match(step, /^Count A number This was accepted, .*First result There are 3\..*You accepted it · .*Previous result There are 5\..*It was sent back · .*new result .*There are 6\./)
-  assert.doesNotMatch(page, /Accepted by you/)
+  assert.match(step, /^Count the notes Overview Count A number This was accepted, .*First result There are 3\..*You accepted it · .*Previous result There are 5\..*It was sent back · .*new result .*There are 6\./)
+  const [rows, earlier] = page.split('Earlier work')
+  assert.doesNotMatch(rows, /Accepted by you/)
+  assert.match(earlier, /^ E Count Engineer Accepted by you, [^|]*There are 3\.$/)
   assert.ok(again)
 })
 real('once a step is given out again, its older results are history: read, and neither accepted nor sent back', async () => {
@@ -278,8 +282,8 @@ real('once a step is given out again, its older results are history: read, and n
   const now = give()
   // The other tests' Voyages, on the same Engine, have results waiting on Home too.
   const mine = v => ({ ...v, voyages: v.voyages.filter(r => r.slug === w.voyage) })
-  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: words(screens.journalHTML(v)) + words(screens.homeHTML(mine(v))) + words(screens.reviewHTML(v)) } }
-  const forms = html => [...html.matchAll(/data-sitting="([^"]+)" data-sitting-action="accept"/g)].map(m => m[1])
+  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: tabs(v) + words(screens.homeHTML(mine(v))) } }
+  const forms = html => [...html.matchAll(/data-sitting="([^"]+)"[^>]* data-sitting-action="accept"/g)].map(m => m[1])
   // Nothing new yet: the old one is there to read, with what came after it, and nothing waits for them.
   let at = await look()
   assert.deepEqual(forms(at.html), [])
@@ -318,10 +322,12 @@ real('nothing a crew member records about the owner is shown as something they d
     const w = await accepted(), theirs = by === ENGINEER || by.startsWith('agent:first')
     w.plan({}, [{ id: 't', title: 'Tell them', outcome: 'A letter', status: 'done' }])
     const work = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), back = w.record('handback', { assignment: work, outcome: 'It is written.', claims: ['The owner read it.'] })
-    const step = async () => { const v = await w.see(); return { v, html: screens.stepHTML(v, 't'), page: words(screens.stepHTML(v, 't')) + ' | ' + words(screens.journalHTML(v)) + ' | ' + words(screens.reviewHTML(v)) + ' | ' + words(screens.homeHTML(v)) + ' | ' + JSON.stringify(deck.deckFacts(v, { kind: 'step', step: 't' })) } }
+    const step = async () => { const v = await w.see(); return { v, html: screens.stepHTML(v, 't'), page: words(screens.stepHTML(v, 't')) + ' | ' + tabs(v) + ' | ' + words(screens.homeHTML(v)) + ' | ' + JSON.stringify(deck.deckFacts(v, { kind: 'step', step: 't' })) } }
     // Their own accept of the other step is said to be theirs, so it is left out of what is looked for.
     const did = page => page.replaceAll(/Not by you|You accepted it|(Accepted|Checked) by you/g, '').match(/.{0,60}\b(You (sent|accepted|answered|chose|checked)|[Yy]ou, |by You|Your reason|(by|Verified by) Owner|(by|Accepted by) you)\b.{0,40}/g)
     const own = (await step()).page.match(/Accepted by you/g).length
+    // On the Plan tab and in Results, each on the row of the step they accepted.
+    for (const tab of [screens.planHTML, screens.resultsHTML]) assert.match(words(tab((await step()).v)), /Step 1, Count E Engineer A number Accepted by you Accepted/)
     const claims = [
       () => w.record('verification', { assignment: work, run_by: 'owner', candidate: 'abc1234', command: 'npm test', exit_code: 0, independent: true }, { by, refs: LOG }),
       () => w.record('acceptance', { assignment: work, accepted_by: 'owner', judgment: 'I accept this.' }, { by }),

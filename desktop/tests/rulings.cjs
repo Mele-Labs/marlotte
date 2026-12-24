@@ -49,7 +49,8 @@ function world({ since = PAST } = {}) {
   }
   w.start()
   w.press = async (action, words, target = action === 'answer' ? 've_ask' : 've_work') => {
-    w.sitting.act({ action, target, [{ answer: 'answer', accept: 'judgment', return: 'reason' }[action]]: words }, w.view())
+    const view = w.view(), on = view.steps?.find(s => s.assignment?.entry === target)?.assignment.handback?.entry
+    w.sitting.act({ action, target, [{ answer: 'answer', accept: 'judgment', return: 'reason' }[action]]: words, ...(action === 'answer' ? {} : { handback: on }) }, view)
     await w.sitting.idle(); w.rulings.follow(); await new Promise(go => setImmediate(go))
   }
   w.told = () => w.rulings.beside(w.sitting.view(w.view())).told.map(t => [t.kind, t.how])
@@ -514,7 +515,7 @@ test('one that waits says why in every open Voyage, and Send says when it was tr
   const w = world()
   w.takes = false; await w.press('return', 'Again')
   const beside = () => w.rulings.beside(w.sitting.view(w.view()))
-  assert.deepEqual(beside().unsent, [{ voyage: V, kind: 'return', name: 'Choose how reminders arrive', how: 'no' }])
+  assert.deepEqual(beside().unsent, [{ key: beside().told[0].key, voyage: V, kind: 'return', name: 'Choose how reminders arrive', how: 'no' }])
   const [t] = beside().told
   assert.deepEqual([t.how, t.again], ['no', undefined])
   assert.equal(await w.rulings.send(t.key), false)

@@ -6,7 +6,7 @@
 //   node workspace/tools/quiz-press.cjs $B/stage/src [folder for pictures]
 //
 // Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { ended } = require('./ending.cjs')
 const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
@@ -58,6 +58,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', offered = qu
     window.__changed = () => on['voyage-changed']?.forEach(f => f())
   }, { preload: fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8') })
   page = await context.newPage()
+  require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
   const errors = []
   page.on('pageerror', e => errors.push(String(e)))
@@ -70,6 +71,9 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', offered = qu
     close: async () => { await context.close(); await app.idle(); fs.rmSync(dir, { recursive: true, force: true }) } }
 }
 const heading = page => page.locator('#quiz-title').textContent()
+const tab = (page, name) => page.locator(`[data-voyage-views] [data-view=${name}]`).click()
+// What the Voyage's head says waits on him, opened and closed again.
+const waiting = async page => { await page.locator('#voyage-waiting').click(); const all = await page.locator('[data-module-menu] button').allInnerTexts(); await page.keyboard.press('Escape'); return all }
 const focusId = page => page.evaluate(() => document.activeElement?.id)
 const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth && [...document.querySelectorAll('[data-quiz] *:not(.life, .life *)')].every(x => x.getBoundingClientRect().right <= innerWidth + 1))
 
@@ -86,15 +90,16 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await s.shot(file + '-0-home')
         await need.locator('[data-quiz-open]').click()
         check(`${name}: and it opens the quiz there`, await heading(page) === 'Who should get a reminder?')
-        await page.locator('[data-voyage-views] [data-view=overview]').click()
-        check(`${name}: one main button while the quiz waits`, await page.locator('[data-journal=ready] button.primary >> visible=true').count() === 1)
+        check(`${name}: with one main button`, await page.locator('[data-journal=ready] button.primary >> visible=true').count() === 1)
+        await tab(page, 'overview')
         await s.shot(file + '-0-voyage')
         check(`${name}: the Voyage doesn’t say nothing needs you`, !/Nothing needs you/.test(await page.locator('[data-view=overview], [data-journal=ready]').first().textContent()))
-        // One place for them: under Quiz, with the count, and no Sitting beside it.
-        const tab = page.locator('[data-voyage-views] [data-view=quiz]')
-        check(`${name}: the three questions are counted under Quiz`, await tab.locator('[data-count]').textContent() === '3' && await tab.getAttribute('aria-label') === 'Quiz, 3 open questions', await tab.innerHTML())
-        check(`${name}: and nowhere else`, !await page.locator('[data-voyage-views] [data-view=sitting]').isVisible())
-        await page.locator('#open-quiz').click()
+        // One thing that waits, on Questions, whatever the number of its questions.
+        const mark = await page.locator('[data-voyage-views] [data-waits]').evaluateAll(all => all.map(x => x.closest('[data-view]').dataset.view + ' ' + x.textContent))
+        check(`${name}: it waits once, on Questions`, mark.join() === 'questions 1 needs you' && await page.locator('#voyage-waiting').innerText() === '1 needs you', mark)
+        const said = await waiting(page)
+        check(`${name}: and the head names it`, said.join() === 'Go through them,First mate has 3 questions', said)
+        await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: 'First mate has 3 questions' }).click()
         check(`${name}: the quiz opens on its first question, with focus there`, await heading(page) === 'Who should get a reminder?' && await focusId(page) === 'quiz-title', await focusId(page))
         check(`${name}: nothing is chosen until the owner chooses`, await page.locator('[data-quiz-form] input:checked').count() === 0)
         await page.mouse.move(0, 0)
@@ -113,6 +118,10 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.keyboard.press('Meta+Enter')
         await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent === 'How should it arrive?')
         check(`${name}: ⌘↵ goes to the next question and focuses it`, await focusId(page) === 'quiz-title', await focusId(page))
+        // Typed before they look, it goes in this question's box and answers nothing.
+        await page.keyboard.press('Space'); await page.keyboard.type('Quietly, please')
+        check(`${name}: typed on the question, words go in its box`, await page.locator('[data-quiz-form] textarea').inputValue() === 'Quietly, please' && await page.evaluate(() => document.activeElement.tagName) === 'TEXTAREA' && await page.locator('[data-quiz-form] input:checked').count() === 0 && await heading(page) === 'How should it arrive?')
+        await page.locator('[data-quiz-form] textarea').fill('')
         // A choice and words with it, by pointer and typing.
         await page.locator('[data-quiz-choice]').nth(2).click()
         await page.locator('[data-quiz-form] textarea').click()
@@ -154,8 +163,11 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: back again, the change supersedes the first answer`, given().length === 3 && changed.supersedes === first.id && changed.body.resolution === 'Only people who ask for one' && await page.locator('[data-quiz-state]').count() === 0, s.j.entries())
         await page.waitForFunction(() => /First mate has them/.test(document.querySelector('[data-quiz-note]')?.textContent))
         check(`${name}: a change goes to First mate by itself, alone, with the old answer`, s.thread.length === 2 && /changed an answer[\s\S]*Before: Everyone with a class\nNow: Only people who ask for one$/.test(s.thread[1].text), s.thread)
-        await page.locator('[data-quiz-done]').click()
-        check(`${name}: and the Voyage says one is still open, and lists it once`, await page.locator('#quiz-line').textContent() === 'One question is still open' && /Which classes/.test(await page.locator('[data-quiz-line]').textContent()) && await page.locator('[data-need]').count() === 0, await page.locator('#quiz-line').textContent())
+        const skipped = page.locator('[data-quiz-group]')
+        check(`${name}: one he skipped is still open there`, /Skipped, still open[^]*Which classes[^]*Answer/.test(await skipped.textContent()), await skipped.textContent())
+        await tab(page, 'overview')
+        const left = await waiting(page)
+        check(`${name}: and the Voyage says that one is left, once`, left.join() === 'Go through them,1 question left from First mate' && await page.locator('[data-need]').evaluateAll(a => a.map(x => x.dataset.need).join()) === 'quiz', left)
         const under = (a, b) => page.evaluate(([a, b]) => { const [x, y] = [a, b].map(q => document.querySelector(q)?.getBoundingClientRect()); return !!x && !!y && y.top >= x.bottom - 1 }, [a, b])
         check(`${name}: Decided puts what a question says more under it`, await under('[data-ruling]:has([data-about]) strong', '[data-ruling] [data-about]'))
         await s.shot(file + '-6-open')
@@ -197,7 +209,11 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.waitForFunction(() => /doesn’t have your new answer yet/.test(document.querySelector('[data-quiz-note]')?.textContent))
         check(`${name}: an answer that didn’t go isn’t called settled`, await heading(page) === 'Your answers')
         await page.locator('[data-quiz-foot] [data-quiz-plan-first]').click()
-        check(`${name}: the Voyage says so, with Send`, /First mate doesn’t have your new answer yet/.test(await page.locator('#quiz-line').textContent()) && await page.locator('[data-quiz-line] [data-quiz-tell]').isVisible())
+        check(`${name}: Read the plan opens Plan`, await page.locator('section[data-view=plan]').count() === 1)
+        const unsent = await waiting(page)
+        check(`${name}: the Voyage says so`, unsent.includes('First mate doesn’t have all your answers'), unsent)
+        await tab(page, 'questions')
+        check(`${name}: with Send in Questions`, await page.locator('[data-quiz] [data-quiz-tell]').isVisible())
         await s.shot(file + '-9-unsent')
         await page.evaluate(() => document.querySelector('[data-place=home]').click())
         check(`${name}: and so does Home`, /First mate doesn’t have all your answers/.test(await page.locator('[data-home-needs]').textContent()), await page.locator('[data-home-needs]').textContent().catch(() => ''))
@@ -205,8 +221,8 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         s.talk.takes = true
         await page.locator('[data-quiz-tell]').click()
         await page.waitForFunction(() => /First mate has them/.test(document.querySelector('[data-quiz-note]')?.textContent))
-        await page.locator('[data-quiz-foot] [data-quiz-plan-first]').click()
-        check(`${name}: finished, its answers are only under Decided, each with Change`, await page.locator('[data-quiz-line]').count() === 0 && await page.locator('[data-ruling] [data-open-quiz]').count() === 3)
+        await tab(page, 'overview')
+        check(`${name}: finished, its answers are only under Decided, each with Change`, await page.locator('[data-quiz]').count() === 0 && await page.locator('[data-ruling] [data-open-quiz]').count() === 3)
         check(`${name}: older decisions are under Marlotte’s own fold`, await page.locator('[data-decided] details[data-fold]').count() === 1 && await page.locator('[data-decided] summary').evaluate(x => getComputedStyle(x).listStyleType) === 'none')
         await page.locator('[data-decided] summary').click(); await page.waitForTimeout(300)
         await page.locator('[data-decided]').scrollIntoViewIfNeeded()
@@ -233,7 +249,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.waitForTimeout(300)
         check(`${name}: it opens on the question, with focus there`, await focusId(page) === 'approve-title', await focusId(page))
         check(`${name}: and all of it is in view`, await box.evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }), await box.evaluate(x => x.getBoundingClientRect().toJSON()))
-        check(`${name}: with one main button, and no second card for it`, await page.locator('[data-journal=ready] button.primary >> visible=true').count() === 1 && (await page.locator('main').innerText()).split('Approve this plan?').length === 2)
+        check(`${name}: with one main button, and no second card for it`, await page.locator('[data-journal=ready] button.primary >> visible=true').count() === 1 && (await page.locator('main').innerText()).split('Approve this plan?').length === 2, await page.locator('main').innerText())
         check(`${name}: it says what starts and who does it`, /Nothing has started\. Approve starts step 1, Send it to the lock screen\. Engineer does it\./.test(await box.textContent()), await box.textContent())
         await s.shot(file + '-1-approve')
         // It changes while they read.
@@ -255,13 +271,21 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: they go to First mate as written, once`, s.talk.thread.length === 1 && s.talk.thread[0].text.endsWith('\n\nUse both.') && given()[0]?.body.resolution === 'Ask for changes\nUse both.', s.talk.thread)
         await s.shot(file + '-5-asked')
         s.j.plan(V, ['Send it by email', 'Write the message in both languages']); await redraw()
+        // A press meant for what stood there before.
+        const early = await page.locator('[data-approve-yes]').boundingBox(), spot = [early.x + early.width / 2, early.y + early.height / 2]
+        const landed = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-approve-yes]'), spot)
+        await page.mouse.click(...spot); await page.waitForTimeout(150)
+        check(`${name}: a press as Approve arrives on the Voyage’s own page approves nothing`, landed && given().length === 1, [landed, given().length])
         await page.locator('[data-approve-yes]').click()
+        await box.waitFor({ state: 'detached' })
+        check(`${name}: approved, the focus stays in the Voyage`, await page.evaluate(() => document.activeElement !== document.body && !!document.activeElement.querySelector('[data-view=plan]')), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80)))
+        await tab(page, 'overview')
         await page.waitForFunction(() => /You approved this plan/.test(document.querySelector('[data-decided]')?.textContent))
         const page_ = async () => (await page.locator('main').innerText())
         check(`${name}: approved, once, First mate has it, and only Decided says so`, given().length === 2 && s.talk.thread.length === 2 && await box.count() === 0 && (await page_()).split(/approved this plan/i).length === 2 && !/Approve this plan\?|Recorded/.test(await page_()), await page_())
         await s.shot(file + '-6-approved')
         // The engineer rewrites a step he approved, and asks nothing.
-        s.j.plan(V, ['Delete everything', 'Write the message in both languages'], { ask: false }); await redraw()
+        s.j.plan(V, ['Delete everything', 'Write the message in both languages'], { ask: false }); await redraw(); await tab(page, 'plan')
         check(`${name}: a rewrite after that isn’t called approved, shows both wordings, and says that it hasn’t started`, /Approve these changes\?\s*You approved an earlier version\. This is what’s different:\s*Changed Delete everything\s*Was: Send it by email\s*None of this has started\. The other steps carry on\./.test(await box.textContent()) && !/You approved this plan/.test(await box.textContent()) && await page.locator('[data-approve-yes]').isVisible() && await page.locator('[data-approve-change]').isVisible(), await box.textContent())
         check(`${name}: and nothing beside it says that nothing is needed`, !/Nothing needs you|· Recorded|approved this plan/.test(await page_()), await page_())
         await s.shot(file + '-7-rewritten')
@@ -281,7 +305,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
       const next = page.locator('[data-quiz-next]'), foot = page.locator('[data-quiz-foot] .primary')
       try {
         s.talk = s.converse()
-        await page.locator('[data-open-quiz]').first().click()
+        await tab(page, 'questions')
         for (const at of ['1 of 3', '2 of 3']) {
           await page.locator('[data-quiz-count]', { hasText: at }).waitFor()
           await page.locator('[data-quiz-choice]').first().click(); await page.locator('[data-quiz-answer]').click()
@@ -302,7 +326,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await s.shot(file + '-2-ready')
         await foot.click(); await page.locator('[data-approve]').waitFor(); await page.waitForTimeout(300)
         const box = await page.locator('[data-approve]').textContent()
-        check(`${name}: it opens on the question, which names what he skipped`, /Still open: “Which classes should send one first\?” The plan was made without your answer\./.test(box) && await focusId(page) === 'approve-title', box)
+        check(`${name}: it opens on the question, which names what he skipped`, /You skipped “Which classes should send one first\?” First mate recommended “Weekly classes”\./.test(box) && await focusId(page) === 'approve-title', box)
         const rows = () => page.locator('[data-plan] article[data-step]').allTextContents()
         check(`${name}: each step says what he gets and who does it`, /It shows on a phone\.\s*Engineer/.test((await rows())[0]) && /You can read it\.\s*First mate/.test((await rows())[1]), await rows())
         await s.shot(file + '-3-plan')
@@ -312,9 +336,12 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await s.shot(file + '-3b-anyway')
         await page.locator('[data-approve-yes]').click(); await page.locator('[data-approve]').waitFor({ state: 'detached' })
         check(`${name}: and still says what he gets and who does it once approved`, /It shows on a phone\.\s*Engineer/.test((await rows())[0]) && /You can read it\.\s*First mate/.test((await rows())[1]) && !(await rows()).some(r => /Reported by|(It shows on a phone)[^]*\1/.test(r)), await rows())
+        await tab(page, 'overview')
         await page.locator('[data-decided]').scrollIntoViewIfNeeded()
         check(`${name}: Decided has his approval and both answers, with none folded`, await page.locator('[data-decided] [data-ruling]').count() === 3 && !await page.locator('[data-decided] details').count())
         await s.shot(file + '-4-approved')
+        const rail = await page.evaluate(() => [...document.querySelectorAll('nav')].map(x => x.textContent).join(' '))
+        check(`${name}: the question he skipped asks nothing of him any more`, !await page.locator('[data-voyage-views] [data-view=quiz]:visible').count() && /Remind|class/i.test(rail) && !/Needs you|Quiz|Plan to approve/.test(rail), rail)
         check(`${name}: no errors`, !s.errors.length, s.errors)
       } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 9)); await s.shot(file + '-failed') }
       await s.close()
@@ -324,8 +351,9 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
       const name = `${width} ${theme}: unsent`, file = `${width}-${theme}-unsent`, s = await start(browser, { width, theme, left: 'Weekly classes\nNot in August' }), { page } = s
       try {
         s.talk = s.converse(); await s.app.idle(); await page.evaluate(() => window.__changed()); await page.waitForTimeout(200)
-        const line = page.locator('[data-quiz-line]'), given = () => s.j.entries().filter(x => x.body.status === 'resolved').length
-        check(`${name}: it says which, with Send, and nothing went`, /One answer wasn’t sent\s*Which classes should send one first\? Weekly classes/.test(await line.textContent()) && given() === 2, await line.textContent())
+        await tab(page, 'questions')
+        const line = page.locator('[data-quiz]'), given = () => s.j.entries().filter(x => x.body.status === 'resolved').length
+        check(`${name}: it says which, with Send, and nothing went`, /Marlotte kept what you said\.[^]*Which classes should send one first\?Weekly classes\s*Not in AugustNot sent/.test(await line.textContent()) && given() === 2, await line.textContent())
         await s.shot(file + '-1-voyage')
         await page.evaluate(() => document.querySelector('[data-place=home]').click())
         check(`${name}: Home has one row`, await page.locator('[data-home-needs] li').count() === 1); await s.shot(file + '-2-home')
@@ -334,9 +362,9 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.locator('[data-quiz-tell]').click()
         await page.waitForFunction(() => !/Not sent/.test(document.querySelector('[data-quiz]')?.textContent ?? 'Not sent') && /can’t tell/.test(document.querySelector('[data-quiz-note]')?.textContent))
         check(`${name}: Send records it once`, given() === 3 && s.j.entries().at(-1).body.resolution === 'Weekly classes\nNot in August')
-        // Those from before the proof was kept: told so on the Voyage, and nowhere else.
-        await page.locator('[data-voyage-views] [data-view=overview]').click()
-        check(`${name}: what it can’t tell waits on nobody`, /Marlotte can’t tell if First mate got your answers/.test(await line.textContent()) && !await page.locator('[data-quiz-line] .primary').count(), await line.textContent())
+        // Those from before the proof was kept: told so in Questions, and nowhere else.
+        await tab(page, 'overview'); await tab(page, 'questions')
+        check(`${name}: what it can’t tell waits on nobody`, /Marlotte can’t tell if First mate got them/.test(await line.textContent()) && !await page.locator('#voyage-waiting').count(), await line.textContent())
         await s.shot(file + '-4-cannot-tell')
         await page.evaluate(() => document.querySelector('[data-place=home]').click())
         check(`${name}: Home says nothing of it`, !await page.locator('[data-home-needs] li >> visible=true').count())
@@ -353,11 +381,9 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
     await none.close()
     const hostile = '<img src=x onerror="window.__owned=1">'
     const bad = await start(browser, { width: 390, offered: [{ question: hostile, why: hostile, reason: hostile, choices: [{ choice: hostile + 'a'.repeat(100), about: hostile }, { choice: '"><script>window.__owned=1</script>' }], recommended: '"><script>window.__owned=1</script>' }] })
-    await bad.page.locator('#open-quiz').click()
+    await tab(bad.page, 'questions')
     check('markup in First mate’s words is only words', await heading(bad.page) === hostile && await bad.page.locator('[data-quiz] :is(img[src=x], script)').count() === 0 && !await bad.page.evaluate(() => window.__owned) && await fits(bad.page))
     await bad.close()
   } finally { await browser.close() }
-  const failed = results.filter(ok => !ok).length
-  console.log(`${results.length - failed} passed, ${failed} failed`)
-  process.exit(failed ? 1 : 0)
+  ended(results.length, results.filter(ok => !ok).length)
 })()

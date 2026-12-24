@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Checks that the desktop app packs every file it can load, without building it.
+
+    scripts/check-packed-files
+
+Starts at desktop/main.cjs and the preloads and follows every file they name, wherever in the code it stands:
+a require, an import, a path from __dirname, a worker, or a bare file name in a list. Then reads what
+desktop/package.mjs packs, and fails for:
+
+- a file reached that no build packs, or that one of the owner's two builds lacks, naming who loads it;
+- a require of a file that is neither in desktop/ nor made by package.mjs;
+- a file packed that nothing reaches;
+- a load whose name is worked out as it runs, unless WORKED_OUT says what it can be.
+
+The owner's two builds are the one with the crew, which scripts/try-marlotte opens, and the installed app. Every other
+build is held only to this: some build packs the file. A few files belong to those others alone, and ELSEWHERE names
+where the way to them is cut. INSTALLED names the loads that only the installed app takes.
+
+What it cannot see: a name put together from parts in any way but the ones it refuses, a file outside desktop/ and
+workspace/model, and what only the page loads, which package.mjs bundles itself. A name in a comment, in quotes,
+counts as a load.
+"""
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+STARTS = ["main.cjs", "preload.cjs", "inspection-preload.cjs"]
+# package.mjs joins these into preload.cjs. The tools beside it load them, the app doesn't.
+JOINED = {"inspection-preload.cjs"}
+
+# What package.mjs asks before it packs for the build with the crew.
+CREW_BLOCKS = {"journaling", "CREW_CLAUDE"}
+# And for the installed app.
+INSTALLED_BLOCKS = {"installed"}
+# Packed for another program than the app's own code.
+NOT_LOADED = {
+    "index.html": "the page", "page.js": "the page", "theme.css": "the page",
+    **{name: "a test's own way in, named as main in package.json" for name in
+       ("exercise.cjs", "build-test.cjs", "journey-test.cjs", "assignment-test.cjs", "launch.cjs")},
+    **{name: "scripts/ gives it, and operator.cjs starts it" for name in
+       ("voyage-view", "voyage-offline", "crewlib/protocol.py", "crewlib/roles.py")},
+    **{name: "desktop/tests/fixture-suites.cjs loads it in the review build" for name in
+       ("pilot-suites.cjs", "pilot-suite-history.cjs")},
+}
+# In the build with the crew these loads aren't taken: (who loads, what), and the build that does.
+ELSEWHERE = {
+    ("main.cjs", "assignment.cjs"): "assignment",
+    ("main.cjs", "attended.cjs"): "attended",
+    ("main.cjs", "example.cjs"): "exercise",
+    ("main.cjs", "build.cjs"): "build",
+    ("main.cjs", "operator.cjs"): "operator",
+    ("main.cjs", "inspection.cjs"): "voyage",
+    ("main.cjs", "packaged-dialogue.cjs"): "journal with --messaging",
+    ("main.cjs", "voyage-dialogue-host.cjs"): "journal with --messaging",
+    ("main.cjs", "pilot-evidence.cjs"): "review",
+    ("main.cjs", "pilot-menu.cjs"): "review",
+    ("main.cjs", "dialogue-rehearsal.cjs"): "a test's own stage",
+    ("journal.cjs", "crew-enrollment-status.cjs"): "journal with --crew-status",
+    ("journal.cjs", "visual-evidence.cjs"): "journal with --visuals",
+}
+# These loads are taken only in the installed app: (who loads, what).
+INSTALLED = {("main.cjs", name) for name in ("installed.cjs", "opening.cjs", "putting-back.cjs", "updates.cjs")}
+# Not loaded in the installed app, which has its own.
+OTHER = {"crew-pins.cjs": "main.cjs takes them from installed.cjs"}
+# (who loads, the expression): what it can be.
+WORKED_OUT = {
+    ("main.cjs", "codex ? './attended.cjs' : './conversation.cjs'"): ["attended.cjs", "conversation.cjs"],
+    ("main.cjs", "name"): ["index.html", "page.js", "theme.css"],
+    ("pilot-change.cjs", "n"): ["pilot-check.cjs", "pilot-example.cjs"],
+    # From Resources, beside the app's own files: package.mjs copies the guard there, and the native bridge.
+    ("assignment.cjs", "join"): [],
+    ("attended.cjs", "join"): [],
+    ("crew-startup.cjs", "before.path"): [],
+}
+# Required by name and made neither here nor by package.mjs.
+MISSING = {
+    "dialogue-rehearsal.cjs": "a test's stage adds it",
+    "policy.cjs": "the words of a sample in pilot-menu.cjs",
+}
+
+
+def without_comments(text):
+    return re.sub(r"^\s*//.*$", "", text, flags=re.M)
+
+
+def packed(text):
+    """Each file package.mjs writes into the app: its name, and which of the owner's two builds get it."""
+    found, blocks, start = {}, [], 0
+    for line in text.split("\n"):
+        indent = len(line) - len(line.lstrip())
+        while blocks and line.strip() and indent <= blocks[-1][0]:
+            blocks.pop()
+        # The last condition of an if that goes on for lines is not read, so its block counts as another build's.
+        for m in re.finditer(r"\bemit\(", line):
+            if re.search(r"const\s+$", line[:m.start()]):
+                continue
+            at = start + m.end()
+            alone = re.match(r"\s*(?:\} else )?if ?\((.*?)\) emit", line)
+            name = text[at:].lstrip().split(",")[0].strip()
+            asked = [b[1] for b in blocks] + ([alone.group(1)] if alone and alone.group(1) != "!bridge" else [])
+            gets = {build for build, own in (("crew", CREW_BLOCKS), ("installed", INSTALLED_BLOCKS)) if set(asked) <= own}
+            for file in filled(name, text[:at]):
+                found[file] = found.get(file, set()) | gets
+        if line.rstrip().endswith("{") and re.match(r"\s*(\} else |if ?\()", line):
+            condition = re.search(r"if ?\((.*)\) \{$", line.rstrip())
+            blocks.append((indent, condition.group(1) if condition else "else"))
+        start += len(line) + 1
+    return found
+
+
+def filled(name, before):
+    """The names an emit gives: 'a.cjs', or id + '.cjs' for each id of the loop it is in."""
+    variable = re.search(r"(?<!['\w])([a-z]\w*)(?!['\w.])", re.sub(r"'[^']*'", "''", name))
+    if not variable:
+        return ["".join(re.findall(r"'([^']*)'", name))]
+    loops = [m for m in re.finditer(r"for ?\(const (\w+) of \[([^\]]*)\]", before) if m.group(1) == variable.group(1)]
+    if not loops:
+        sys.exit("packed files: can't read what package.mjs packs as " + name)
+    parts = re.findall(r"'([^']*)'|(\w+)", name)
+    return ["".join(text if not var else item for text, var in parts) for item in re.findall(r"'([^']+)'", loops[-1].group(2))]
+
+
+def source(name):
+    """Where the source of a packed file is, or None."""
+    for path in (ROOT / "desktop" / name, ROOT / "workspace" / re.sub(r"\.js$", ".ts", name)):
+        if path.is_file():
+            return path
+
+
+def loads(name):
+    """What a file names, as it is called in the app, and the loads whose name isn't written out."""
+    path = source(name)
+    text = without_comments(path.read_text())
+    if path.suffix == ".ts":
+        return {(f"model/{n}.js", True) for n in re.findall(r"^(?:import|export) (?!type\b).*?from '\./([\w-]+)'", text, re.M)}, set()
+    here, worked = set(), set()
+    for call, given in re.findall(r"(\brequire|\bimport|\bjoin)\(\s*((?:__dirname\s*,\s*)?[^()]*)", text):
+        inside = given.startswith("__dirname")
+        given = re.sub(r"^__dirname\s*,\s*", "", given).strip()
+        if call == "join" and not inside:
+            continue
+        written = re.fullmatch(r"(['\"`])([^'\"`$]+)\1", given)
+        if not written:
+            worked.add(given)
+        elif written.group(2).startswith("./") or inside and not written.group(2).startswith(".."):
+            file = written.group(2).removeprefix("./")
+            here.add((file if pathlib.Path(file).suffix else next((file + x for x in (".cjs", ".js") if source(file + x)), file), True))
+    for file in re.findall(r"['\"`](?:\./)?((?:model/)?[\w-]+\.(?:cjs|mjs|js))['\"`]", text):
+        if source(file):
+            here.add((file, False))
+    return here, worked
+
+
+def follow(cut=()):
+    """Every file reached, and who loads it first. Then what is wrong with a load itself."""
+    reached, wrong, todo = {}, [], [(name, "the app") for name in STARTS]
+    while todo:
+        name, by = todo.pop(0)
+        if name in reached:
+            continue
+        reached[name] = by
+        if not source(name):
+            continue
+        here, worked = loads(name)
+        wrong += [f"desktop/{name} loads {what}, a name worked out as it runs: write it out, or say in WORKED_OUT what it can be"
+                  for what in sorted(worked) if (name, what) not in WORKED_OUT]
+        here |= {(file, True) for (at, _), files in WORKED_OUT.items() if at == name for file in files}
+        todo += [(file, name) for file, _ in sorted(here) if (name, file) not in cut]
+    return reached, wrong
+
+
+def main():
+    build = packed((ROOT / "desktop/package.mjs").read_text())
+    everywhere, wrong = follow()
+    crew, _ = follow(ELSEWHERE.keys() | INSTALLED)
+    owner, _ = follow(ELSEWHERE)
+    for name, by in everywhere.items():
+        if name in JOINED or name in MISSING:
+            continue
+        if name not in build:
+            wrong.append(f"desktop/{name} is loaded by desktop/{by}, and desktop/package.mjs packs it in no build")
+        elif name in crew and "crew" not in build[name]:
+            wrong.append(f"desktop/{name} is loaded by desktop/{crew[name]}, and desktop/package.mjs leaves it out of the build with the crew")
+        elif name in owner and "installed" not in build[name] and name not in OTHER:
+            wrong.append(f"desktop/{name} is loaded by desktop/{owner[name]}, and desktop/package.mjs leaves it out of the installed app")
+    for name in build:
+        if name not in everywhere and name not in NOT_LOADED:
+            wrong.append(f"desktop/package.mjs packs {name}, and nothing in the app loads it")
+    for at, name in sorted(ELSEWHERE.keys() | INSTALLED):
+        if everywhere.get(name) is None or (name, True) not in loads(at)[0] | {(n, True) for n, _ in loads(at)[0]}:
+            wrong.append(f"ELSEWHERE or INSTALLED says desktop/{at} loads {name}, and it doesn't: take the line out")
+    if wrong:
+        print("\n".join(sorted(set(wrong))))
+        sys.exit(1)
+    print(f"packed files: ok ({len(crew) - len(JOINED)} files with the crew, {len(owner) - len(JOINED)} in the installed app, {len(build)} in all builds)")
+
+
+main()

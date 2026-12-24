@@ -87,8 +87,10 @@ The Engine is still told how far First mate has read, and only what is true: the
 - A message the owner removed goes to First mate with the next message sent there, unless a later one had already gone in the same conversation.
 - Right after **New conversation**, before anything is said in it, everything said since a message First mate never read goes again, though First mate had it.
 - The file is left as it was. The newer build finds it again, and says it can't tell of any message the older one may have sent.
+- A command the owner ran from a message shows as a message of their own, as it is stored, with its output. It goes to First mate as the owner's words.
+- A command that was still running, or that ended while the Engine was away, shows without its output there.
 
-What someone going back to one is told: "The older version may send messages you removed, and may send some again that First mate already had, together with your next one."
+What someone going back to one is told: "The older version may send messages you removed, and may send some again that First mate already had, together with your next one. Commands you ran show as messages you wrote, and First mate reads them that way."
 
 A build that finds the file damaged, or from a newer build, renames it to `<role>-messages.own.unread-<time>.json`, says so once, and says it can't tell of each message the file would have settled.
 
@@ -154,6 +156,27 @@ To close a row, record the replacement revision, exact check and independent res
 | Recheck when | The `first-mate-handoff` Voyage's `rerun` step runs, which needs the owner's authorization for another paid session |
 
 What went where. Borrowed caller identity: [the crew's Voyage record](crew/voyage-record.md#who-you-are), and enforcement under [read-only access](#read-only-access-to-the-engine-asked-for-versus-enforced). Engine discovery: [find the crew's Engine](crew/voyage-record.md#find-the-crews-engine), and the `discovery` step of the Voyage `first-mate-handoff`. Missing assignment owners and incomplete context (Missions, a finished Voyage, an unpushed branch): its `ownership` and `context` steps, and checks in the Voyage `ship-inspector`. Token use: its `tokens` step, after `context`. The verdict is recorded in the Voyage `shared-voyage-record`. Owner handbacks report a test's consequential findings even when it completed ([brief the owner](crew/first-mate.md#brief-the-owner)).
+
+### Saving a session's record stops the desktop's main thread
+
+| Field | Record |
+|---|---|
+| Applies to | `save` and `put` in `desktop/own-session.cjs`, through `writeJson` in `desktop/private-files.cjs`. Each writes a whole file, with fsync, rename and fsync of the folder, and waits for the disk on the main thread |
+| Observed | Seen at runtime in the Node process of `desktop/tests/own-session.cjs`, not in the packaged app. Two sessions took one short turn each, with one tool call, and every synchronous call was timed over 14 runs. The longest stop in a run was 81 to 486 ms, with little CPU used, and the saves were nearly all of it. In the last six runs, 23 saves of the record took 0.46 to 0.84 s together, about 60% of it in the two fsyncs. Up to seven came back to back, where replies were recorded and turns ended. Sending wrote the drafts twice and the record once |
+| Interpretation | Inferred. The same code runs in Electron's main process, so on a busy disk the window can stop answering for as long. Sessions don't wait for each other's tools: with one session's tool held, the other's answered |
+| Revision and environment | main `54a91f75`, macOS 27.0, a Mac with a load of 14 to 24 |
+| Recheck when | The saves stop waiting on the main thread. Open until then |
+
+### Two crew sessions starting at once in a new repository
+
+| Field | Record |
+|---|---|
+| Applies to | Two Claude Code sessions started together, each making its own worktree of the same repository |
+| Observed | Seen at runtime with Apple git 2.54: two `git worktree add` at the same moment, 400 pairs each way. In brand new repositories 1 pair failed (`failed to read .git/worktrees/…/commondir`). In one repository that already had worktrees none did, there or in a later run of 1,200 pairs. In the desktop's own test, where a stand-in for Claude Code runs that command, 3 of 81 runs failed the same way: the session didn't start, and the owner's message was kept and marked not sent |
+| Not seen | Which git command the real Claude Code runs to make a worktree, and whether it tries again when that fails. No session of it was started for this |
+| Interpretation | Inferred. The first worktrees of a repository are the ones at risk. Nothing is lost when it happens |
+| Decision | Crew sessions aren't started one after another in this version. That would slow every start to avoid a rare failure that keeps his words |
+| Recheck when | It is seen once with the real Claude Code |
 
 ### Results and the owner's name: what is left to do
 

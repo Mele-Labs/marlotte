@@ -16,9 +16,10 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
 const { planPage } = require('./ship-search.cjs')
-const { asks, still } = require('./plan-approval.cjs')
+const { inForce } = require('./quiz.cjs')
+const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
-const { workOf } = require('./work.cjs')
+const { workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
 const acceptance = require('./acceptance.cjs')
 const hold = require('./plan-hold.cjs')
 
@@ -370,7 +371,6 @@ const listed = (all, oldest = () => null) => all.map(v => ({ slug: v.slug, title
 
 // What a list row and a brief must agree on to be the same record of the same Voyage.
 const mark = v => JSON.stringify([v.slug, v.scope, v.through, v.recorded, v.waiting])
-const said = s => typeof s === 'string' && /[^\s.…]/.test(s.replace(/\[redacted\]/gi, ''))
 
 // The oldest question waiting on the owner in a listed Voyage, in the brief's own words.
 // The brief lists open decisions newest first and leaves out the oldest first, so once it
@@ -386,7 +386,7 @@ function oldestAsk(v, brief) {
   const mine = decisions.filter(d => d.waiting_on === 'owner')
   need(mine.length === v.waiting)
   const { question, recommendation } = mine.at(-1)
-  return said(question) ? { question, ...(said(recommendation) ? { recommendation } : {}) } : null
+  return decision.legible(question) ? { question, ...(decision.legible(recommendation) ? { recommendation } : {}) } : null
 }
 
 // Only main sees this evidence. A readable journal may combine two reads
@@ -667,6 +667,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   // The journals a quiz can be in, other than the one on screen: each as it was at its row's `mark`.
   const others = new Map()
   const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
+    gone: (slug, since) => ['ready', 'empty'].includes(view?.state) && !view.lost && view.read > since && !rows.some(v => v.slug === slug),
     voyages: () => view?.state === 'ready' ? [...new Set([view.voyage, ...rows].filter(v => v.status === 'open').map(v => v.slug))] : [],
     now: slug => {
       if (view?.state !== 'ready') return
@@ -703,11 +704,13 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (read && !closed) { broadcast('voyage-changed'); quiz.follow(); quiz.moved() }
   }
   // A listed Voyage as Home and the sidebar show it. A quiz there counts once, however many questions it has.
+  // One is running as soon as any of its steps is, whether or not the Engine has given that step to anyone.
+  const going = v => v.started || !(v.slug === view.voyage.slug ? view.steps : inForce(others.get(v.slug)?.all ?? [])?.body.steps ?? []).some(begun) ? v : { ...v, started: true }
   const quizzed = v => {
     const q = quiz.brief(v.slug)
     if (!q) return v
-    const { waiting, has, ...shown } = q, { oldest, ...row } = v
-    return { ...row, waiting: Math.max(0, (v.waiting ?? 0) - waiting) + 1, ...(oldest && !has(oldest.question) ? { oldest } : {}), quiz: shown }
+    const { waiting, has, none, ...shown } = q, { oldest, ...row } = v
+    return { ...row, waiting: Math.max(0, (v.waiting ?? 0) - waiting) + (none ? 0 : 1), ...(oldest && !has(oldest.question) ? { oldest } : {}), ...(none ? {} : { quiz: shown }) }
   }
 
   // Main-only selection lifetime. This pins what was observed, never grants
@@ -1092,11 +1095,13 @@ async function open(pkg, handle, broadcast, options = {}) {
       return false
     } finally { pin?.release() }
   })
+  const projected = () => sitting && view?.state === 'ready' ? { ...view, voyages: rulings.listed(view.voyages)?.map(going).map(quizzed), ...rulings.beside(sitting.view(view)), quiz: quiz.view(view.voyage.slug) } : view
+  let handed // the Voyage the page was last given
   handle('operator-read', sender => {
+    handed = view?.voyage?.slug
     revalidate()
     if (!view) return view
-    let journal = sitting && view.state === 'ready'
-      ? { ...view, voyages: rulings.listed(view.voyages)?.map(quizzed), ...rulings.beside(sitting.view(view)), quiz: quiz.view(view.voyage.slug) } : view
+    let journal = projected()
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1120,16 +1125,15 @@ async function open(pkg, handle, broadcast, options = {}) {
     while (reading) await reading.catch(() => {})
     return !closed && await refresh(true) === true
   })
-  // Show another listed Voyage, in place.
-  handle('journal-choose', async (sender, slug) => {
-    need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug))
-    suites?.invalidate()
-    choosing?.controller.abort()
+  // Show another listed Voyage, in place. To stay keeps the one the page was last given, and takes no name from it.
+  const show = async slug => {
+    suites?.invalidate(); choosing?.controller.abort()
     wanted = slug
-    revalidate()
-    await refresh(true)
+    revalidate(); await refresh(true)
     return view?.state === 'ready' && view.voyage.slug === slug
-  })
+  }
+  handle('journal-choose', async (_, slug) => { need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug)); return show(slug) })
+  handle('journal-stay', async () => !!view?.voyages?.some(v => v.slug === handed) && show(handed))
   // Every Voyage's records, for Search. It takes nothing from the page, and asks only
   // what observe() asks.
   const search = require('./ship-search.cjs').open({ mark, offline: error => error instanceof Unreachable || error instanceof Outdated,
@@ -1175,8 +1179,10 @@ async function open(pkg, handle, broadcast, options = {}) {
     return true
   })
   if (quiz) handle('quiz-act', async (sender, request) => {
-    need(view?.state === 'ready' && request && request.voyage === view.voyage.slug)
+    // The conversation shows quizzes and plans of other Voyages than the one on screen. The press names which.
+    need(view?.state === 'ready' && request && typeof request.voyage === 'string' && quiz.answers(request.voyage))
     if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
+    if (request.action === 'plan') return quiz.startPlan(request.voyage, sender)
     if (request.action === 'tell') return quiz.send(request.voyage, sender)
     if (request.action === 'ruling') return rulings.send(request.question, sender)
     if (request.action === 'ruling-back') return rulings.leave(request.question)
@@ -1184,6 +1190,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
+      if (error instanceof Sitting.Moved) return 'changed'
       throw error
     }
     return true
@@ -1260,6 +1267,7 @@ async function open(pkg, handle, broadcast, options = {}) {
           (!wanted || wanted === view.voyage.slug)) return view.voyage.slug
     },
     pinAssignment,
+    attention: () => withQuestions(projected(), slug => { const row = rows.find(x => x.slug === slug), kept = others.get(slug); return row && kept?.all && !kept.failed && kept.mark === mark(row) ? kept.all : undefined }, slug => quiz?.brief(slug)),
     dismiss() { forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview() },
     refresh: () => refresh(true),
     sitting,
