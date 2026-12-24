@@ -59,7 +59,7 @@ Codex is driven through `codex app-server`: JSON lines over its own input and ou
 
 | In the app | Claude Code | Codex: may touch, asks, who answers |
 |---|---|---|
-| Ask first | `default` | Reads; asks before anything else; the person |
+| Ask first | `default` | Its folder; asks before all but plain reading; the person |
 | Edit freely | `acceptEdits` | Its folder; asks beyond it; the person |
 | Plan | `plan` | Reads, in plan mode; the person |
 | Auto | `auto` | Its folder; asks beyond it; Codex's own reviewer |
@@ -122,6 +122,8 @@ The host starts the program, as it does now, behind the pipe that holds it until
 **Choosing.** Each role has its own agent, so First mate can be on one and Engineer on the other in one Voyage. The model menu lists the models under each agent that is installed; picking one under the other moves the conversation there. The new one is told what was said so far, exactly as a new session is told today, and the line in the conversation names both. Going back returns to that agent's own session, and tells it what was said since.
 
 **A third** is one more folder and a line in the list. The shared tests run against every folder's stand-in.
+
+`CODEX_REAL=1` runs nine of the tests in `desktop/tests/agent-codex.cjs` with the installed Codex 0.174.0 in place of the stand-in, offline and with no account: starting, writing a reply, joining a turn, stopping, going back, allowing and refusing a command, showing an edit, and Marlotte's tools. They pass. The account and the limits are made up there, and its limits on commands are off.
 
 ## Credits
 

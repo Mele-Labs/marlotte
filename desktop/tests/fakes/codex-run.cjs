@@ -25,7 +25,7 @@ async function start(at, { env = {}, launch = {}, ...options } = {}) {
   let errors = '', seen = 0
   child.stderr.on('data', d => { errors += d })
   child.stdin.on('error', () => {})
-  const it = codex.connect({ write: text => child.stdin.write(text), on: e => events.push(e), folder: at.folder, instructions: 'YOU-ARE-THE-ENGINEER', wait: real ? 20_000 : 400, pause: 5, ...options })
+  const it = codex.connect({ write: text => child.stdin.write(text), on: e => events.push(e), folder: at.folder, instructions: 'YOU-ARE-THE-ENGINEER', wait: real ? 20_000 : 2000, pause: 5, ...options })
   readline.createInterface({ input: child.stdout }).on('line', it.line)
   const over = new Promise(go => child.once('close', code => { running.delete(child); it.ended(); go(code) }))
   const me = {
@@ -47,6 +47,10 @@ async function start(at, { env = {}, launch = {}, ...options } = {}) {
   me.opened = await it.open()
   return me
 }
-function clean() { for (const c of running) c.kill('SIGKILL'); fs.rmSync(base, { recursive: true, force: true }) }
+// Each ends by itself once nothing can be said to it. The real one may still be writing its record until then.
+async function clean() {
+  await Promise.all([...running].map(c => new Promise(go => { c.once('close', go); c.stdin.end(); setTimeout(() => c.kill('SIGKILL'), 3000).unref() })))
+  fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+}
 
 module.exports = { place, start, clean, wait, real }

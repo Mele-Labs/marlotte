@@ -50,7 +50,7 @@ model.listen(0, '127.0.0.1', () => {
   const asked = new Map()
   readline.createInterface({ input: process.stdin }).on('line', text => { const row = JSON.parse(text); if (row.method) asked.set(row.id, row.method); child.stdin.write(text + '\n') }).on('close', () => child.stdin.end())
   readline.createInterface({ input: child.stdout }).on('line', text => {
-    const row = JSON.parse(text), change = !row.method && CHANGED[asked.get(row.id)], result = change?.(row.result)
+    const row = JSON.parse(text), change = row.method ? undefined : CHANGED[asked.get(row.id)], result = change?.(row.result)
     process.stdout.write((result ? JSON.stringify({ id: row.id, result }) : text) + '\n')
   })
   child.on('exit', code => { model.close(); model.closeAllConnections(); process.exitCode = code ?? 1; process.stdin.destroy() })
