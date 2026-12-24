@@ -92,7 +92,8 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       errors: () => page.evaluate(() => [window.__press.errors, window.__hit ?? null]),
       fits: () => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
         wide: [...document.querySelectorAll('section.pages *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.tagName),
-        small: [...document.querySelectorAll('section.pages button')].filter(x => x.getClientRects().length && x.getBoundingClientRect().height < (innerWidth < 768 ? 44 : 28)).map(x => x.innerText) })) }
+        // 44 reads as 43.99997 where a button stands between two pixels.
+        small: [...document.querySelectorAll('section.pages button')].filter(x => x.getClientRects().length && x.getBoundingClientRect().height + .001 < (innerWidth < 768 ? 44 : 28)).map(x => x.innerText) })) }
     return s
   }
   const only = process.env.PAGES_ONLY && RegExp(process.env.PAGES_ONLY)
@@ -334,7 +335,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const open = async sel => { await s.pane.locator(sel).first().click(); await s.block.first().waitFor() }
       const saved = async () => { await keys.press('Meta+s'); await s.told('Saved'); await s.press.waitFor({ state: 'hidden' }) }
       await s.list(); await open('[data-page]')
-      await s.block.first().click(); await keys.press('End'); await keys.press('Enter'); await keys.type('Ben'); await saved()
+      await s.block.first().click(); await keys.press('End'); await keys.press('Enter'); await keys.type('Ben')
+      // A Voyage's block shows paragraphs to press. A Page's own are to write in.
+      await s.block.last().hover(); const looks = await s.block.last().evaluate(x => { const c = getComputedStyle(x.closest('[data-page-block]')); return [c.backgroundColor, c.cursor, c.marginLeft].join() })
+      check('pointing at a line in a Page lights nothing up', looks === 'rgba(0, 0, 0, 0),text,0px', looks); await saved()
       await leave(); await open('[data-page]')
       await s.told('Saved'); await is('a saved Page opens as it was', 'Ana|Ben')
       await keys.press('Meta+z'); await is('⌘Z works after coming back to it', 'Ana|')

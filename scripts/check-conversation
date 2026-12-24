@@ -9,6 +9,8 @@
 # desktop/tests/own-session.cjs` runs the installed Claude Code offline through the same host.
 # It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network.
 #
+# Before it, desktop/tests/acceptance.cjs reads what the owner accepted back from a real Engine, on every screen.
+#
 # What a pass does not show: a live model, its login or its cost, or a packaged and signed app.
 set -eu
 [ $# -ge 1 ] && [ -x "$1/Contents/MacOS/Electron" ] && [ ! -e "${2:-/nonexistent}" ] ||
@@ -40,4 +42,5 @@ for work in own off; do
     cp "$root/desktop/tests/fixtures/pages-desktop-main.cjs" "$stage/build-test.cjs"
     node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), main: "build-test.cjs", silent: true }))' "$stage/package.json"
 done
+MARLOTTE_BIN="$out/debug" node --test "$root/desktop/tests/acceptance.cjs"
 env -i PATH="$PATH" ${EVERY_KILL:+EVERY_KILL=1} node "$root/desktop/tests/${WALK:-conversation}.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/debug/marlotte-fleetd" "$base" "$out/addon/debug/examples/desktop-enrollment" $shots

@@ -70,6 +70,8 @@ const WRITING = [
   [`fixture.crew-hosts/${SHIP}`, /^(own-project\.json|presses-v1\.jsonl|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
   [`fixture.crew-hosts/${SHIP}/report-outbox-v1`, /^[0-9a-f-]{36}\.json$/],
   [`fixture.crew-hosts/${SHIP}/report-drafts-v1`, /^drafts\.json$/],
+  // Which of the crew's answers he has seen.
+  [`fixture.crew-hosts/${SHIP}/report-seen-v1`, /^drafts(?:-unread-\d+)?\.json$/],
   [`fixture.crew-hosts/${SHIP}/voyage-drafts-v1`, /^drafts\.json$/],
   [`fixture.crew-hosts/${SHIP}/own-drafts-v1`, /^drafts(?:-unread-\d+)?\.json$/],
   [`fixture.crew-hosts/${SHIP}/own-pictures-v1`, /^[0-9a-f]{64}\.json$/],
@@ -86,6 +88,7 @@ const LEFT = [
     'desktop-roots-v2', // which folders these are, made again with each new live folder
     'sitting-[A-Za-z0-9]{6}/pending\\.json', // answers not sent yet, in a folder each build names for itself: see unsent()
     'tools/.+', // questions from a running tool, emptied at each start
+    'own-settings/.+', // what a running session was started with, emptied at each start
     '[a-z0-9-]+\\.lock', // held by a running session
     // Of a session the app hosts itself. The launcher here starts none, and the Engine has what was said.
     'crew-events\\.jsonl', '[a-z0-9-]+\\.(?:session|hosted-session|claim|interrupted)\\.json',
@@ -108,12 +111,14 @@ const names = dir => { try { return fs.readdirSync(dir).sort() } catch (error) {
 const text = file => { try { return fs.readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return ''; throw error } }
 
 // What the store holds of the owner's, in one digest: every saved revision of every Page and, from the
-// second kind of copy on, every report and every message. A copy is always checked as it was made.
-const KIND = 2
+// second kind of copy on, every report and every message, and from the third how each Voyage is
+// arranged. A copy is always checked as it was made.
+const KIND = 3
 const READ = [
   [1, 'page_version', 'SELECT ship, page, revision, content, saved_by, saved_at FROM page_version ORDER BY ship, page, revision'],
   [2, 'reports', 'SELECT number, note, attached, expired_at FROM reports ORDER BY number'],
   [2, 'crew_message', 'SELECT id, body FROM crew_message ORDER BY id'],
+  [3, 'voyage_layout', 'SELECT ship, voyage, number, content FROM voyage_layout ORDER BY ship, voyage, number'],
 ]
 // The tables whose rows the Engine never changes or removes.
 const LASTING = ['page_version', 'crew_message', 'voyage_entries']
@@ -172,7 +177,7 @@ const words = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => name
 const unsent = from => {
   const crew = path.join(from, `fixture.crew-hosts/${SHIP}`)
   return names(crew).filter(name => /^sitting-[A-Za-z0-9]{6}$/.test(name)).map(name => path.join(crew, name, 'pending.json')).filter(file => fs.existsSync(file))
-    .flatMap(file => { try { return JSON.parse(text(file)).actions.map(({ state, final }) => ({ state, final })) } catch { return [{ damaged: file }] } }).filter(({ state }) => !['recorded', 'stale'].includes(state))
+    .flatMap(file => { try { return JSON.parse(text(file)).actions.map(({ state, final, input }) => ({ state, final, input })) } catch { return [{ damaged: file }] } }).filter(({ state }) => !['recorded', 'stale'].includes(state))
 }
 // Files in those folders that nothing here knows.
 const unknown = from => [`fixture.crew-hosts/${SHIP}`, 'test/records'].flatMap(top => {
@@ -384,8 +389,13 @@ function known() {
   if (bad) fail(`The list of your answers that were not sent yet can’t be read, and Marlotte doesn’t open with it there. Nothing was changed.\n  ${bad}\n`
     + `Move that file somewhere safe, then run this again: mv '${bad}' ~/Desktop/\nAn answer that was in it may have to be given again.`)
   // One that was refused, or can't be checked, is never sent by itself. The folder that holds it stays.
+  // One that was being sent when Marlotte stopped never goes by itself: only the owner sends it again.
+  const cut = waiting.find(({ state }) => state === 'sending')?.input
+  if (cut) fail('Marlotte closed before an answer you gave was recorded, and the new build would not show it. Nothing was changed.\n'
+    + `  ${cut.kind === 'decision' ? `“${cut.body.question.split('\n')[0]}”` : 'A result you accepted or sent back'}, in the Voyage ${cut.voyage}\n`
+    + `Open Marlotte and go to that Voyage. If it says Not recorded, ${cut.kind === 'decision' ? 'open the question and press Record answer again' : 'accept the result or send it back again'}. If it no longer waits for you, there is nothing to do. Then quit and run this again. To open it: ${path.join(root, 'scripts/try-marlotte')} open`)
   if (waiting.some(({ state, final }) => state !== 'refused' && !final)) fail('An answer you gave has not reached Marlotte’s Engine yet, and the new build would not show it. Nothing was changed.\n'
-    + 'Open Marlotte, wait until that answer shows as recorded, quit, then run this again. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
+    + 'Open Marlotte and wait until that answer shows as recorded. If it says Not recorded, press Record answer. Then quit and run this again. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
   if (found.length) fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed, and Marlotte still opens as before.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in scripts/try-marlotte, in WRITING if it is to be kept or in LEFT if it isn’t.`)
 }
 // Leaves the newest copy holding everything, and says whether the live base can be used as it is.
@@ -505,6 +515,10 @@ async function keep() {
     if (!hidden) spawn('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'activate', '-e', 'display alert (item 1 of argv) message (item 2 of argv) as critical', '-e', 'end run', title, message], { detached: true, stdio: 'ignore' })
       .on('error', error => say('No alert was shown: ' + error.message)).unref()
   }
+  // This Ship is this repository, so its folder is the main checkout, until the owner chooses another.
+  const common = spawnSync('/usr/bin/git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))) }).stdout?.trim()
+  const crew = path.join(base, `fixture.crew-hosts/${SHIP}`)
+  try { fs.mkdirSync(crew, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(crew, 'own-project.json'), JSON.stringify({ project: fs.realpathSync(common ? path.dirname(common) : root) }), { flag: 'wx', mode: 0o600 }) } catch (error) { if (error.code !== 'EEXIST') say('The Ship’s folder was not set: ' + error.message) }
   let engine, app, ending = false, told = false, lost = false, closed = false, strange = ''
   const begin = () => {
     // Beside its store, where an installed Engine keeps it, so a report can show its last lines.

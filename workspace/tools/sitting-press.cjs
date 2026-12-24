@@ -27,7 +27,7 @@ const offered = view()
 const after = {
   return: view({ handback: { ...handback, returned: { reason: said, level: 'recorded', by: 'owner', agent: false, at } } },
     { ve_3: { state: 'recorded', kind: 'return', said, handback: 've_4' } }),
-  accept: view({ accepted: { acceptedBy: 'owner', judgment: said, level: 'recorded', by: 'owner', agent: false, at } },
+  accept: view({ accepted: { acceptedBy: 'owner', own: true, judgment: said, level: 'recorded', by: 'owner', agent: false, at } },
     { ve_3: { state: 'recorded', kind: 'acceptance', said, handback: 've_4' } }),
 }
 
@@ -125,6 +125,33 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
         await page.evaluate(() => document.activeElement === document.querySelector('[data-view=step] h1#step-title')), await focused(page))
       await context.close()
     })
+    // A link to what another program just recorded, with the Voyage changing again while the app looks.
+    for (const [found, name] of [['there', 'opens it'], ['gone', 'says it isn’t there'], ['away', 'says the Engine is away'], ['unread', 'says so too when it could not look']]) await part('a link, ' + found, async () => {
+      const { page, context } = await open(browser), said = () => page.evaluate(() => document.body.innerText)
+      await page.evaluate(found => {
+        const p = window.__press, port = window.offlineVoyage, wait = ms => new Promise(go => setTimeout(go, ms))
+        let looks = -1
+        port.observe = async () => { const look = looks < 0 ? 0 : ++looks
+          // The second look overtakes the first, and takes until it is let go.
+          if (look === 1) { setTimeout(p.fire, 20); await wait(60) } else if (look) await new Promise(go => { p.finish = go })
+          return { journal: p.journal } }
+        port.refresh = async () => { if (found === 'unread') return false; looks = 0; return true }
+        p.land = () => { p.journal = { ...p.journal, revision: 2, ...(found === 'away' ? { lost: 'unreachable' } : {}),
+          voyages: [...p.journal.voyages, ...(found === 'there' ? [{ slug: 'posters', title: 'Print the posters', status: 'open', scope: 'mission:studio', recorded: p.journal.voyages[0].recorded }] : [])] }; p.finish() }
+        document.querySelector('.journey').insertAdjacentHTML('beforeend', '<button type="button" data-in-app="marlotte:mission/studio">Mission</button>')
+      }, found)
+      await page.locator('[data-in-app]').click()
+      await page.waitForTimeout(400)
+      const words = /isn’t in Marlotte|Couldn’t reach the Engine|Print the posters/g, before = (await said()).match(words)
+      if (found !== 'unread') {
+        check('a link waits for the newest look before it says or opens anything', !before, before)
+        await page.evaluate(() => window.__press.land())
+        await page.waitForTimeout(200)
+      }
+      const after = [...new Set((await said()).match(words))].join()
+      check('and then ' + name, after === { there: 'Print the posters', gone: 'isn’t in Marlotte' }[found] || (['away', 'unread'].includes(found) && after === 'Couldn’t reach the Engine'), after)
+      await context.close()
+    })
     // The calm line keeps its room beside a running step (v28).
     await part('calm while a step runs', async () => {
       const { page, context } = await open(browser, { journal: view({ handback: undefined }) })
@@ -156,24 +183,28 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     for (const width of [380, 1180]) await part(`Buttons at ${width}`, async () => {
       const { page, context } = await open(browser, { width })
       await openStep(page)
-      const tops = () => page.locator('[data-accept] button[data-sitting]').evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top)))
+      const tops = (row = '[data-judge]') => page.locator(row + ' button').evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top)))
       const before = await tops()
       check(`Accept and Send back share one row at ${width}`, before.length === 2 && before[0] === before[1], before)
-      const back = page.locator('[data-accept] button[data-sitting-action=return]')
+      await page.locator('[data-return-open]').click()
+      const back = page.locator('[data-accept] button[data-sitting-action=return]'), inView = () => page.locator('[data-send-back] button').evaluateAll(bs => bs.every(b => { const r = b.getBoundingClientRect(); return r.top >= 0 && document.elementFromPoint(r.x + r.width / 2, r.bottom - 1)?.closest('button') === b }))
+      const at = await tops('[data-send-back] [data-sitting-actions]'), seen = await inView()
       const box = await back.boundingBox()
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-      const moved = await tops()
-      check(`the empty-reason line moves no button at ${width}`, JSON.stringify(moved) === JSON.stringify(before) &&
-        await page.evaluate(() => !!document.querySelector('[data-sitting-actions] + [data-invalid]')), { before, moved })
+      const moved = await tops('[data-send-back] [data-sitting-actions]')
+      check(`both buttons are in view and don’t move, before and after an empty press at ${width}`, seen && await inView() && moved[0] === at[0], { at, moved, seen })
+      const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.dataset.sittingAction ?? 'none', [box.x + box.width / 2, box.y + box.height / 2])
+      check(`the empty-reason line puts no other button under the pointer at ${width}`, ['none', 'return'].includes(under) && moved[0] === moved[1] &&
+        await page.evaluate(() => !!document.querySelector('[data-send-back] [data-invalid]')), { under, moved })
       await context.close()
     })
     for (const theme of ['fieldnotes', 'midnight'])
       for (const action of ['return', 'accept']) await part(`${theme} ${action}`, async () => {
         const { page, context } = await open(browser, { theme })
         await openStep(page)
-        await page.locator('[data-accept] textarea').fill(said)
+        if (action === 'return') { await page.locator('[data-return-open]').click(); await page.locator('[data-accept] textarea').fill(said) }
         const pressed = `[data-accept] button[data-sitting-action=${action}]`
-        const other = `[data-accept] button[data-sitting-action=${action === 'return' ? 'accept' : 'return'}]`
+        const other = action === 'return' ? '[data-return-close]' : '[data-return-open]'
         await page.locator(pressed).focus()
         await page.keyboard.press('Space')
         const label = await page.locator(pressed).textContent()
@@ -232,13 +263,13 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     for (const reply of ['not-saved', 'throw']) for (const action of ['accept', 'return']) await part(`${reply} ${action}`, async () => {
       const { page, context } = await open(browser, { reply })
       await openStep(page)
-      await page.locator('[data-accept] textarea').fill(said)
+      if (action === 'return') { await page.locator('[data-return-open]').click(); await page.locator('[data-accept] textarea').fill(said) }
       const button = page.locator(`[data-accept] button[data-sitting-action=${action}]`), label = await button.innerHTML()
       await button.focus()
       await page.keyboard.press('Space')
       await page.waitForTimeout(80)
       check(`${reply} ${action}: focus on why`, await told(page) === why[reply], await told(page))
-      check(`${reply} ${action}: the words are kept and both buttons work`, await page.locator('[data-accept] textarea').inputValue() === said &&
+      check(`${reply} ${action}: the words are kept and both buttons work`, (action === 'accept' || await page.locator('[data-accept] textarea').inputValue() === said) &&
         await button.innerHTML() === label && await page.locator('[data-accept] button[data-sitting]:enabled:not([aria-disabled=true])').count() === 2)
       await push(page); await page.waitForTimeout(80)
       check(`${reply} ${action}: and after the journal is read again`, await told(page) === why[reply], await told(page))
@@ -453,7 +484,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       const both = v => ({ ...v, decisions: [first, other] })
       const { page, context } = await open(browser, { journal: both(offered), next: { [action]: both(after[action]) } })
       await openStep(page)
-      await page.locator('[data-accept] textarea').fill(said)
+      if (action === 'return') { await page.locator('[data-return-open]').click(); await page.locator('[data-accept] textarea').fill(said) }
       await page.locator(`[data-accept] button[data-sitting-action=${action}]`).click()
       await sitting(page)
       await page.locator(text).focus()

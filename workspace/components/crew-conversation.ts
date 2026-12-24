@@ -594,6 +594,26 @@ export function crewComposer(role: CrewRole, said = '', read?: Read): string {
 // Home's own lines for the crew: each role and the state the host reports, as a way into its
 // conversation. First mate stands apart from the rest; with no First mate, the line says why.
 export const firstMate = 'first-mate'
+// Who is in the crew, in its order. The sidebar and the org chart both read it. The order is only the app's:
+// who reports to whom is the Engine's to say. A role nobody holds is no one to talk to, but First mate always has a place.
+export const crewMembers = (view: CrewView, reading?: string) => view.roles.filter(r => r.status !== 'nobody' || r.name === firstMate || r.name === reading)
+// What the app's own two do, until the Ship says it in its own words.
+const DOES: Record<string, string> = { [firstMate]: 'Plans the work with you and leads the crew.', engineer: 'Writes the code, checks it and hands it back.' }
+export const crewDoes = (name: string, said?: string) => said?.trim() ? said : DOES[name] ?? ''
+// Whether someone is working, as a kind to count and the words to show. `known` is whether the Engine has the role.
+export type Standing = 'Needs you' | 'Working' | 'Ready' | 'Not started' | 'Elsewhere' | 'Vacant' | 'Not working' | 'Unknown'
+export function crewStanding(r: CrewRole | undefined, known: boolean): [Standing, string] {
+  if (!r) return ['Unknown', 'Marlotte couldn’t check']
+  const a = r.assignment, here = r.own || !!r.holding && !!r.running && !r.notice && !r.unavailable
+  if (!r.own && a === 'vacant') return ['Vacant', 'Nobody has this role']
+  if (!r.own && typeof a !== 'object') return ['Unknown', 'Marlotte couldn’t check']
+  if (here && working(r)) return ['Working', activity(r) === 'Turn in progress' ? 'Working' : activity(r)!]
+  if (here && r.status === 'waiting') return ['Needs you', 'Needs you']
+  if (r.status !== 'idle' && r.status !== 'nobody' && Object.hasOwn(glyphs, r.status) && r.status !== 'working' && r.status !== 'waiting') return ['Not working', crewGlyph(r.status).words]
+  if (r.own && !known) return ['Not started', 'Hasn’t started yet']
+  if (here) return ['Ready', 'Ready']
+  return ['Elsewhere', 'Outside Marlotte' + (typeof a === 'object' && a.harness ? ', in ' + a.harness : '')]
+}
 const present = (r: CrewRole, before = '', after = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
   + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && r.status === 'idle' && !working(r) && !heldSession(r) ? after : `<span data-home-state>${working(r) ? activitySignal : roleMark(r)}<span>${e(inboxLabel(r) ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
 export function crewHomeMate(view: CrewView): string {
@@ -602,7 +622,7 @@ export function crewHomeMate(view: CrewView): string {
   // The last words of the conversation, which this opens again.
   const last = mate?.thread.filter(i => i.kind === 'role' || i.kind === 'you').at(-1) as { kind: string; text: string } | undefined
   const said = mate?.messagingOnly ? '' : last && plainWords(last.text).slice(0, 200)
-  if (mate) return present(mate, monogram(mate.title, 'thread'), said && `<span data-home-said>${last!.kind === 'you' ? 'You: ' : ''}${e(said)}</span>${icon('chev')}`)
+  if (mate) return present(mate, monogram(mate.title, 'thread'), said && `<span data-home-said>${last!.kind === 'you' ? 'You: ' : ''}${e(said)}</span>`)
   const why = view.state === 'loading' || noCrew(view) ? '' : crewRailEmpty(view) ?? (view.state === 'ready' ? 'No First mate yet' : '')
   return why ? `<p role="status">${e(why)}</p>` : ''
 }
@@ -610,7 +630,7 @@ export function crewHomeMate(view: CrewView): string {
 // On a Mission's page, beside the heading over its Voyages.
 export const missionVoyageHTML = () => `<button type="button" id="mission-new-voyage">${icon('plus')}<span>New Voyage</span></button>`
 // Beside a Voyage's plan, and under a Mission's Voyages: its conversation, a press away.
-export const crewAskHTML = (mate: CrewRole, kind: string) => `<h2>Conversation</h2><button type="button" data-ask-voyage>${face(mate, 'sheet')}<span>Ask ${e(mate.title)} about this ${kind}</span>${icon('chev')}</button>`
+export const crewAskHTML = (mate: CrewRole, kind: string) => `<h2>${kind === 'Voyage' ? 'Crew' : 'Conversation'}</h2><button type="button" data-ask-voyage>${face(mate, 'sheet')}<span>Discuss with ${e(mate.title)}</span></button>`
 
 // New work starts by telling First mate. When it can't take a message, this says what is missing.
 export const canStart = (view: CrewView) => {

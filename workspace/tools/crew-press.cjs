@@ -232,9 +232,9 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await sheet.locator('textarea').fill('Check the evidence independently.')
       await sheet.locator('[data-save-structure]').click()
       await sheet.getByText('Changes to Inspector saved.').waitFor()
-      check('shows activity and vacancies from the roster', await sheet.locator('[data-roster-state]').allTextContents().then(a => a.join() === 'Idle,Editing a file,Vacant'))
+      check('shows activity and vacancies from the roster', await sheet.locator('[data-roster-state]').allTextContents().then(a => a.join() === 'Ready,Editing a file,Nobody has this role'))
       check('active task and role-specific destinations are visible', await sheet.getByText('Editing a file').isVisible() &&
-        await sheet.getByRole('button', { name: 'Open role · Inspector' }).isVisible())
+        await sheet.getByRole('button', { name: 'Open Inspector', exact: true }).isVisible())
       await shoot(page, 'chart')
       check('confirmed revision moves Inspector under First mate', await sheet.locator('li ul li').count() === 2)
       await page.setViewportSize({ width: 360, height: 844 })
@@ -263,7 +263,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await sheet.getByText('Verify the release.').waitFor()
       check('read after lost response restores committed change once', await page.evaluate(() => window.__crew.writes === 3))
       if (await sheet.locator('dialog').isVisible()) await sheet.getByText('Close').click()
-      await sheet.getByRole('button', { name: 'Message · First mate' }).click()
+      await sheet.getByRole('button', { name: 'Message First mate', exact: true }).click()
       await page.locator('[data-rail-toggle]').click()
       await page.evaluate(() => {
         const id = i => 'cr_' + String(i).repeat(26)
@@ -285,7 +285,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await sheet.getByRole('button', { name: 'Designer reports to Architecture. Change supervisor' }).click()
       check('reporting link edits the right role', await sheet.locator('h3').innerText() === 'Designer')
       await sheet.getByText('Cancel').click()
-      await sheet.getByRole('button', { name: 'Message · First mate' }).click()
+      await sheet.getByRole('button', { name: 'Message First mate', exact: true }).click()
       await page.evaluate(() => { window.__crew.chart.roles[1].title = 'Inspector' })
       await page.locator('[data-crew-chart]').click()
       await sheet.getByRole('button', { name: 'Edit Inspector · @engineer' }).click()
@@ -293,7 +293,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         await sheet.locator('h3').innerText() === 'Inspector · @engineer' &&
         (await sheet.locator('option').allTextContents()).includes('Inspector · @inspector'))
       if (await sheet.locator('dialog').isVisible()) await sheet.getByText('Close').click()
-      await sheet.getByRole('button', { name: 'Message · First mate' }).click()
+      await sheet.getByRole('button', { name: 'Message First mate · @first-mate' }).click()
       await page.evaluate(() => { window.__crew.chart.roles[0].reports_to = window.__crew.chart.roles[1].id })
       await page.locator('[data-crew-chart]').click()
       await sheet.getByText('Try again').waitFor()
@@ -307,6 +307,64 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       check('readable again, it comes back by itself, and keeps the focus on the page', !await sheet.getByText('Try again').count() &&
         await page.evaluate(() => document.activeElement.matches('[data-org-chart] h1')))
       await context.close()
+    })
+    await part('org chart and sidebar', async () => {
+      const mine = (name, title, more = {}) => role(name, title, 'idle', { own: true, holding: undefined, assignment: 'vacant', ...more })
+      const mate = mine('first-mate', 'First mate', { running: true, assignment: { harness: 'Claude Code', label: 'Marlotte on this Mac' } }), engineer = mine('engineer', 'Engineer')
+      const only = page => page.evaluate(() => { window.__crew.chart = { ship: 'marlotte', revision: 1, roles: [{ id: 'cr_' + '1'.repeat(26), name: 'first-mate', title: 'First mate' }] } })
+      for (const width of [1440, 390]) {
+        const { page, context } = await open(browser, { chart: true, wait: false, width, height: width === 390 ? 844 : 900, crew: { state: 'ready', roles: [mate, engineer] } }), at = width + ': '
+        await only(page)
+        const rail = async () => { if (width < 1024) await page.locator('[data-rail-toggle]').click() }, sheet = page.locator('[data-org-chart]'), button = page.locator('nav [data-rail-label] [data-crew-chart]')
+        await page.locator('nav [data-crew-rail=engineer]').waitFor({ state: 'attached' }); await rail()
+        const listed = await page.locator('nav [data-crew-rail] > span:not([data-monogram])').allInnerTexts()
+        check(at + 'the Org chart is a button beside the plus, not one of the crew', await button.count() === 1 && !await page.locator('nav [role=treeitem]', { hasText: 'Org chart' }).count() && await button.evaluate(b => b.nextElementSibling.matches('[data-rail-add]') && b.title === 'Org chart' && b.ariaLabel === 'Org chart'))
+        check(at + 'big enough to press', await button.evaluate((b, want) => { const r = b.getBoundingClientRect(); return r.width >= want && r.height >= want }, width === 390 ? 44 : 24))
+        if (width === 1440) { await page.locator('nav [data-rail-add=talk]').focus(); await page.keyboard.press('Shift+Tab'); check(at + 'the keyboard reaches it', await focused(page) === 'button[data-crew-chart]', await focused(page)); await page.keyboard.press('Enter') } else await button.click()
+        await sheet.locator('[data-chart-role]').first().waitFor()
+        check(at + 'and it is marked while its page is open', await button.getAttribute('aria-current') === 'page')
+        check(at + 'the chart shows everyone the sidebar does, in the same order', JSON.stringify(await sheet.locator('[data-chart-person] strong').allInnerTexts()) === JSON.stringify(listed), listed)
+        const cards = await sheet.locator('[data-chart-role]').allInnerTexts()
+        check(at + 'each says what it does and whether it is working', /Plans the work with you[^]*Ready/.test(cards[0]) && /Writes the code[^]*Hasn’t started yet/.test(cards[1]), cards)
+        check(at + 'and nothing of holding or assigning', !/Held by|Assigned|No responsibilities|on this Mac/.test(cards.join()), cards)
+        check(at + 'no reporting line is made up, and one the Engine doesn’t have can’t be edited', !await sheet.locator('li li, [data-reports-to]').count() && !await sheet.getByRole('button', { name: 'Edit Engineer' }).count())
+        check(at + 'drawing it wrote nothing', await page.evaluate(() => !window.__crew.acts.length && !window.__crew.writes))
+        await page.evaluate(v => window.__crew.set(v), { state: 'ready', roles: [mate, { ...engineer, status: 'working', running: true, assignment: { harness: 'Claude Code', label: '' } }] })
+        await sheet.getByText('Working', { exact: true }).waitFor(); check(at + 'one that starts is shown working', true)
+        await shoot(page, 'chart-own-' + width)
+        await sheet.getByRole('button', { name: 'Message Engineer' }).click()
+        await page.locator('nav [data-crew-rail=engineer][aria-current=page]').waitFor({ state: 'attached' })
+        check(at + 'Message opens its conversation', await button.getAttribute('aria-current') === null)
+        await context.close()
+      }
+    })
+    // The chart's shape, with nobody's line set, some and everyone's.
+    await part('org chart, by who has a line', async () => {
+      const crewed = [['first-mate', 'First mate'], ['engineer', 'Engineer'], ['architect', 'Architect'], ['designer', 'Designer'], ['inspector', 'Inspector'], ['lookout', 'Lookout']], id = i => 'cr_' + String(i + 1).repeat(26)
+      const mine = ([name, title], i) => role(name, title, i === 1 ? 'working' : 'idle', { own: true, holding: undefined, running: i < 2, assignment: i < 2 ? { harness: 'Claude Code', label: '' } : 'vacant' })
+      for (const theme of ['midnight', 'fieldnotes']) for (const width of [1440, 390]) {
+        const { page, context } = await open(browser, { theme, chart: true, wait: false, width, height: width === 390 ? 1500 : 900, crew: { state: 'ready', roles: crewed.map(mine) } }), sheet = page.locator('[data-org-chart]'), at = `${theme} ${width}: `
+        // How many there are, how many of them the Engine has, and who reports to whom.
+        for (const [name, many, known, lines] of [['two-none', 2, 1, {}], ['four-none', 4, 2, {}], ['six-none', 6, 2, {}], ['four-some', 4, 4, { 1: 0 }], ['six-some', 6, 5, { 1: 0, 2: 0, 3: 2 }], ['four-all', 4, 4, { 1: 0, 2: 0, 3: 0 }], ['six-all', 6, 6, { 1: 0, 2: 0, 3: 2, 4: 1, 5: 1 }]]) {
+          const rail = async sel => { if (width < 1024) await page.locator('[data-rail-toggle]').click(); await page.locator(sel).click() }
+          await rail('nav [data-place=home]')
+          await page.evaluate(([roles, view]) => { window.__crew.chart = { ship: 'marlotte', revision: 1, roles }; window.__crew.set(view) }, [crewed.slice(0, known).map(([n, title], i) => ({ id: id(i), name: n, title, ...(i in lines && { reports_to: id(lines[i]) }) })), { state: 'ready', roles: crewed.slice(0, many).map(mine) }])
+          await rail('nav [data-crew-chart]'); await sheet.locator('[data-chart-role]').nth(many - 1).waitFor(); await page.waitForTimeout(100)
+          const seen = await sheet.evaluate(el => { const box = x => { const r = x.getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round) }, of = q => [...el.querySelectorAll(q)].map(box)
+            return { mate: box(el.querySelector('[data-chart-role=first-mate]')), loose: of('[data-loose] > li > [data-chart-role]'), first: of('[data-chart-role]')[0], drawn: el.querySelectorAll('[data-reports-to]').length, nested: el.querySelectorAll('li li').length, heading: el.querySelector('h2')?.textContent, ruled: [...el.querySelectorAll('[data-loose] > li')].some(x => getComputedStyle(x, '::before').content !== 'none'), across: el.clientWidth, wide: el.scrollWidth <= el.clientWidth } })
+          const set = Object.keys(lines).length
+          check(at + name + ': First mate is on top', seen.mate.join() === seen.first.join(), seen)
+          if (width > 1000) check(at + name + ': at half width', Math.abs(seen.mate[2] * 2 + 16 - seen.across) <= 2, seen)
+          check(at + name + ': only the lines the Engine has are drawn', seen.drawn === set && seen.nested === set && !seen.ruled, seen)
+          check(at + name + ': the rest are under “No reporting line yet”', seen.loose.length === many - 1 - set && (seen.heading === 'No reporting line yet') === !!seen.loose.length, seen)
+          check(at + name + ': none of them wider than First mate' + (width > 1000 ? ', and side by side' : ''), seen.loose.every(x => x[2] <= seen.mate[2] + 1) && new Set(seen.loose.map(x => x[2])).size < 2 && (width < 1000 || seen.loose.length < 2 || seen.loose[0][1] === seen.loose[1][1]) && seen.wide, seen)
+          const cards = await sheet.locator('[data-chart-role]').evaluateAll(all => all.map(el => { const r = document.createRange(), lines = x => { r.selectNodeContents(x); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size }, by = el.closest('ul').getBoundingClientRect().width
+            return { name: el.dataset.chartRole, title: lines(el.querySelector('strong')), edit: [...el.querySelectorAll('button')].map(b => b.innerText.trim() ? lines(b) : 1), of: el.getBoundingClientRect().width / by } }))
+          check(at + name + ': no name or button on a card is broken over two lines', cards.every(c => c.title === 1 && c.edit.every(n => n < 2)), cards)
+          await shoot(page, `org-${name}-${theme}-${width}`)
+        }
+        check(at + 'the page has the button’s name', await sheet.locator('h1').innerText() === 'Org chart'); await context.close()
+      }
     })
     // One picture per state, as the references are cut.
     if (shots) for (const theme of ['midnight', 'fieldnotes']) for (const [name, a] of Object.entries(states)) {
@@ -354,7 +412,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
 
     // Allow once: the press names the card and the answer; focus follows the card to what became of it.
     await part('Allow once', async () => {
-      const { page, context } = await open(browser, { crew: crewOf(states.ask), next: { 'answer:allow': [crewOf(states.allowing), crewOf(states.sent)] } })
+      const { page, context } = await open(browser, { crew: crewOf(states.ask), next: { 'answer:allow': [crewOf(states.allowing)] } })
       await visit(page)
       await page.locator('button[data-crew-behavior=allow]').focus()
       await page.keyboard.press('Space')
@@ -363,6 +421,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await page.waitForSelector('[data-crew-card=allowing]')
       check('both answers are disabled while it goes', await page.locator('[data-card-actions] button:enabled').count() === 0, null)
       check('focus is on the card\'s outcome', (await focused(page)) === 'p[data-card-outcome]', await focused(page))
+      await page.evaluate(v => window.__crew.set(v), crewOf(states.sent))
       await page.waitForSelector('[data-crew-card=sent]')
       check('after the host settles it, focus is still on the outcome', (await focused(page)) === 'p[data-card-outcome]', await focused(page))
       check('the outcome says it was allowed once and sent', /Allowed once at .* · sent, waiting for Architecture/.test(await page.locator('[data-card-outcome]').innerText()),
