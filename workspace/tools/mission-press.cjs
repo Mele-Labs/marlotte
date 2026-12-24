@@ -1910,7 +1910,8 @@ if (require.main === module) (async () => {
         (await exchange.locator('p').allTextContents()).join('|')==='YouCan I resume the session?|First mateThe last check passed. Reopening is still untested.')
       check('a busy recipient becomes writable when idle', await inline.isEditable())
       check('First mate is ready inline without a suggested message', await inline.inputValue() === '' && await inline.getAttribute('data-crew-composer') === 'first-mate')
-      const oversized='x'.repeat(32769)
+      // One byte over, in words: the browser takes seconds to lay out a single word this long.
+      const oversized='word '.repeat(6553)+'word'
       await inline.fill(oversized)
       await inline.press('Enter')
       check('Voyage refuses oversized text before dispatch',await inline.inputValue()===oversized &&
@@ -2132,9 +2133,9 @@ if (require.main === module) (async () => {
       await button.focus()
       await page.keyboard.press('Enter')
       await until(page, 'sitting-title')
-      const path = await page.locator('header :is([data-crumb-mission], [data-crumb], .current) >> visible=true').allInnerTexts()
-      check('the Sitting keeps the Voyage’s title on the page and in the path, with no outline on the title', path.at(-1) === 'Sitting' && (await page.locator('#sitting-title').innerText()).startsWith(path.at(-2))
-        && await page.locator('#sitting-title').evaluate(x => getComputedStyle(x).outlineStyle) === 'none', path)
+      const crumbs = await page.locator('header :is([data-crumb-mission], [data-crumb], .current) >> visible=true').allInnerTexts()
+      check('the Sitting keeps the Voyage’s title on the page and in the path, with no outline on the title', crumbs.at(-1) === 'Sitting' && (await page.locator('#sitting-title').innerText()).startsWith(crumbs.at(-2))
+        && await page.locator('#sitting-title').evaluate(x => getComputedStyle(x).outlineStyle) === 'none', crumbs)
       check('the other decision opens the correct Sitting without sending', (await pressed(page)).sent.length === 0 && (await pressed(page)).chosen.join() === 'beta-one')
       await context.close()
     })
