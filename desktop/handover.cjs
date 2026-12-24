@@ -378,21 +378,46 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       void tell(v, keyOf('open', v.slug, s.step.id, s.from.id), `“${line(s.step.title)}” is approved, and nobody has it`, 'The plan names nobody for this step. Do it now, or name who does it with voyage_plan.')
     void place()
   }
-  // Whether what was accepted is in the project now: its commit is, or every file it changed is there as it was.
+  // Whether an accepted commit is in the project as it is now: it is in its history, or every file changed since the
+  // two parted is there as it was. Files brought in that second way change later, so it stays in while the project goes on from there.
   async function inside(dir, sha) {
-    if (await git(dir, ['merge-base', '--is-ancestor', sha, 'HEAD']).then(() => true, () => false)) return true
-    const files = (await git(dir, ['diff', '--name-only', '-z', sha + '^', sha])).split('\0').filter(Boolean)
-    return !files.length || git(dir, ['diff', '--quiet', sha, 'HEAD', '--', ...files.map(f => ':(top,literal)' + f)]).then(() => true, () => false)
+    const tip = await git(dir, ['rev-parse', 'HEAD']), was = placed.get(sha)
+    if (was?.at === tip) return was.in
+    let there = await holds(dir, sha, tip) || !!was?.in && await holds(dir, was.at, tip)
+    if (!there) {
+      const files = (await git(dir, ['diff', '--name-only', '-z', `${tip}...${sha}`])).split('\0').filter(Boolean)
+      there = !files.length || await git(dir, ['diff', '--quiet', sha, tip, '--', ...files.map(f => ':(top,literal)' + f)]).then(() => true, () => false)
+    }
+    placed.set(sha, { in: there, at: tip })
+    return there
   }
+  const onto = dir => git(dir, ['symbolic-ref', '--short', 'HEAD']).catch(() => undefined)
+  // Looks at the project again, as it is the project that says what is in it.
   function place() {
-    const dir = crew.project(), due = () => voyages().flatMap(v => v.steps.filter(s => s.accepted && s.role && s.role !== MATE).map(s => workOf(s.back.refs))).filter(sha => sha && !placed.get(sha))
-    if (!dir || looking || Date.now() - looked < later || !due().length) return looking
-    looked = Date.now()
+    const dir = crew.project(), all = new Set(voyages().flatMap(v => v.steps.filter(s => s.accepted && s.role && s.role !== MATE).map(s => workOf(s.back.refs))).filter(Boolean))
+    if (!dir || looking || now() - looked < later || !all.size) return looking
+    looked = now()
     return looking = (async () => {
-      let moved = false
-      for (const sha of new Set(due())) try { const now = await inside(dir, sha); if (placed.get(sha) !== now) { placed.set(sha, now); moved = true } } catch { /* not in this project */ }
-      if (moved) changed()
-    })().finally(() => { looking = undefined })
+      const was = JSON.stringify([dirty, branch, [...placed].map(([sha, p]) => [sha, p.in])])
+      branch = await onto(dir)
+      for (const sha of all) try { await inside(dir, sha) } catch { /* not in this project */ }
+      dirty = [...all].some(sha => placed.get(sha)?.in === false) && !!await uncommitted(dir).catch(() => '')
+      if (JSON.stringify([dirty, branch, [...placed].map(([sha, p]) => [sha, p.in])]) !== was) changed()
+    })().catch(() => {}).finally(() => { looking = undefined })
+  }
+  // What a commit would bring in besides its own that the owner hasn't accepted, by name. An earlier result of a step is
+  // settled by the accepted one that took its place, when that is brought in with it.
+  async function unsettled(dir, sha) {
+    const kept = await under(dir, sha), all = voyages(), names = []
+    const accepted = x => x.accepted && [sha, ...kept].includes(workOf(x.back.refs))
+    for (const one of kept) {
+      let name = 'work that isn’t in any open Voyage'
+      const s = all.flatMap(v => v.steps.map(s => ({ s, title: `“${line(s.step.title)}”${s.accepted ? ' as it was before' : ''}`, had: v.all.some(x => x.kind === 'handback' && workOf(x.refs) === one && v.all.some(a => a.kind === 'assignment' && a.id === x.body.assignment && a.body.step === s.step.id)) }))).find(x => x.had)
+      if (s && accepted(s.s)) continue
+      if (s) name = s.title
+      if (!names.includes(name)) names.push(name)
+    }
+    return names
   }
 
   return {
@@ -443,23 +468,16 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     },
     // What First mate needs to know before it brings an accepted result into the project.
     async bring({ voyage, step }) {
-      const all = voyages(), v = all.find(v => v.slug === voyage), s = v?.steps.find(s => s.step.id === step), sha = workOf(s?.back?.refs), dir = crew?.project()
+      const v = voyages().find(v => v.slug === voyage), s = v?.steps.find(s => s.step.id === step), sha = workOf(s?.back?.refs), dir = crew?.project()
       if (!s) throw Error('The app hasn’t read that step of that Voyage. Check the ids, or try again in a moment.')
       if (!s.accepted) throw Error('The owner hasn’t accepted this result, so it stays where it is.')
       if (!sha || !dir) throw Error('No files were kept with this result, so there is nothing for Marlotte to bring in.')
-      const branch = await git(dir, ['symbolic-ref', '--short', 'HEAD']).catch(() => undefined)
-      const done = await inside(dir, sha)
-      placed.set(sha, done)
-      if (done) return { in_the_project: true }
-      // The same crew member's other results that this one stands on, and the owner hasn't accepted.
-      const early = []
-      for (const o of all) for (const x of o.steps) {
-        const other = x !== s && !x.accepted && workOf(x.back?.refs)
-        if (other && await git(dir, ['merge-base', '--is-ancestor', other, sha]).then(() => true, () => false)) early.push(line(x.step.title))
-      }
+      const branch = await onto(dir)
+      if (await inside(dir, sha)) return { in_the_project: true, branch }
+      const early = await unsettled(dir, sha)
       const uncommitted_ = (await uncommitted(dir)).split('\n').filter(Boolean).length
       return { in_the_project: false, project: dir, branch, commit: sha, uncommitted_files: uncommitted_,
-        ...(early.length ? { wait: `It was built on work the owner hasn’t accepted: ${early.join(', ')}. Leave it until they have.` }
+        ...(early.length ? { wait: `It would also bring in work the owner hasn’t accepted: ${early.join(', ')}. Leave it until they have, or until a result they accepted takes its place.` }
           : !branch ? { wait: 'The project isn’t on a branch. Ask the owner to switch to one.' }
           : uncommitted_ ? { wait: 'The project has changes that aren’t committed. Don’t touch them. Tell the owner the work waits until those are committed.' }
           : { next: `git -C <project> merge --no-ff ${sha}. If it conflicts, run git -C <project> merge --abort, and tell the owner it didn’t fit and that you’re sorting it out. Never force it and never push. Then call this again to see that it’s in.` }) }

@@ -24,7 +24,7 @@ const { randomUUID } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
 const records = require('./private-files.cjs')
 const drafts = require('./voyage-drafts.cjs')
-const { instructions } = require('./goal.cjs')
+const { instructions, CREW: TITLES } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
 const { transcript } = require('./own-transcript.cjs')
 const messages = require('./own-messages.cjs')
@@ -32,8 +32,6 @@ const { TOOL } = require('./quiz.cjs')
 const kept = require('./work.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
-// Who can be written to before anyone has added them to the Ship.
-const TITLES = { 'first-mate': 'First mate', engineer: 'Engineer' }
 // Said to a message or a start for someone still in the old folder. His words stay in the box.
 const CHANGING = { refused: 'busy', why: 'The Ship’s folder is still changing. Try again in a moment.' }
 const MODES = ['default', 'acceptEdits', 'plan', 'auto']
@@ -1336,7 +1334,7 @@ function open(cfg, o) {
     member(name) {
       if (!Object.hasOwn(TITLES, name)) return
       const r = role(name), base = conversations(r)
-      return { ...base,
+      return { ...base, role: name,
         working: () => working(r),
         // It can go on without a press.
         holds: () => !!r.held && !!r.project,
@@ -1403,7 +1401,12 @@ function open(cfg, o) {
     picture: src => shots.keep(src),
   }
   // Keeps what a role has changed in its copy, for the result it is about to report (work.cjs).
-  const work = async name => { const r = role(name); return { work: await kept.keep(r.folder, r.project) } }
+  // Commits it names that aren't in what it works in come back as `missing`, and then nothing is kept.
+  const work = async (name, commits = []) => {
+    const r = role(name), missing = []
+    for (const c of r.folder ? commits : []) if (!/^[0-9a-f]{4,64}$/i.test(c) || !await kept.holds(r.folder, c, 'HEAD')) missing.push(c)
+    return missing.length ? { missing } : { work: await kept.keep(r.folder, r.project) }
+  }
   const projects = () => [...new Set([...roles.values()].map(r => r.project).filter(Boolean))]
   return { join: joinQuiz, work, projects, typed, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }

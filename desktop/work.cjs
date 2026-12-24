@@ -4,7 +4,9 @@
 // go into a commit under a ref of Marlotte's own, which no branch holds and no push takes by itself.
 //
 // Each commit follows the last one made for that copy, so its changes are what was done since. The first
-// follows the commit the copy was made from. The result's entry names it as `marlotte:work/<commit>`.
+// follows the commit the copy was made from. Where the project's work was merged into the copy since, it follows the two
+// put together, so what came from the project isn't shown as the crew's. The copy's own commit is its second parent, so
+// what was merged there is in its history. The result's entry names it as `marlotte:work/<commit>`.
 const fs = require('node:fs')
 const os = require('node:os')
 const { basename, extname, join } = require('node:path')
@@ -14,6 +16,7 @@ const REF = /^marlotte:work\/([0-9a-f]{40,64})$/
 // A result can change more than anyone reads on one page. What is left out is said.
 const LINES = 400, ALL = 3000, PICTURES = 12, SIZE = 16 * 1024 * 1024
 const IMAGES = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.gif': 'gif', '.webp': 'webp' }
+const KEPT = 'Work reported to Marlotte'
 const FIRST = 'Everything changed in this copy so far.'
 
 const refTo = sha => ({ kind: 'url', id: 'marlotte:work/' + sha })
@@ -25,7 +28,27 @@ function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024 } =
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.userInfo().homedir, LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1',
       GIT_AUTHOR_NAME: 'Marlotte', GIT_AUTHOR_EMAIL: 'marlotte@localhost', GIT_COMMITTER_NAME: 'Marlotte', GIT_COMMITTER_EMAIL: 'marlotte@localhost',
       ...(index ? { GIT_INDEX_FILE: index } : { GIT_OPTIONAL_LOCKS: '0' }) },
-  }, (error, out) => error ? reject(error) : resolve(encoding === 'utf8' ? out.trim() : out)))
+  }, (error, out) => error ? reject(Object.assign(error, { stdout: out })) : resolve(encoding === 'utf8' ? out.trim() : out)))
+}
+
+// Whether `commit` is in the history of `tip`. Neither when one of them isn't there.
+const holds = (dir, commit, tip) => git(dir, ['merge-base', '--is-ancestor', commit, tip]).then(() => true, () => false)
+// What was last kept with the project's work put into it, as the project has it wherever the two meet.
+async function together(folder, last, from, index) {
+  let tree, clash = []
+  const read = out => { const [id, ...names] = out.split('\0'); tree = id; clash = [...new Set(names.filter(Boolean))] }
+  const args = ['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', last, from]
+  // It ends with 1 when files clash, and still names the tree and the files.
+  await git(folder, args).then(read, error => { if (error.code !== 1 || !error.stdout) throw error; read(error.stdout) })
+  if (clash.length) {
+    await git(folder, ['read-tree', tree], { index })
+    for (const name of clash) {
+      const [mode, , id] = (await git(folder, ['ls-tree', '--full-tree', from, '--', name])).split(/\s/)
+      await git(folder, ['update-index', ...(id ? ['--add', '--cacheinfo', `${mode},${id},${name}`] : ['--force-remove', '--', name])], { index })
+    }
+    tree = await git(folder, ['write-tree'], { index })
+  }
+  return git(folder, ['commit-tree', tree, '-p', last, '-p', from, '-m', 'Where the reported work began'])
 }
 
 // The commit that holds the copy as it is now. Nothing when `folder` isn't a copy of its own: what the
@@ -36,12 +59,13 @@ async function keep(folder, project) {
   const temporary = fs.mkdtempSync(join(os.tmpdir(), 'marlotte-work-')), index = join(temporary, 'index')
   try {
     const last = await git(folder, ['rev-parse', '--verify', '--quiet', ref + '^{commit}']).catch(() => '')
-    const base = last || await git(folder, ['merge-base', 'HEAD', await git(project, ['rev-parse', '--verify', 'HEAD^{commit}'])])
+    const own = await git(folder, ['rev-parse', '--verify', 'HEAD^{commit}']), from = await git(folder, ['merge-base', own, await git(project, ['rev-parse', '--verify', 'HEAD^{commit}'])])
+    const base = !last ? from : await holds(folder, from, last) ? last : await together(folder, last, from, join(temporary, 'joined'))
     // Its own index, copied, already knows most files, so only what changed is read.
     try { fs.copyFileSync(await git(folder, ['rev-parse', '--path-format=absolute', '--git-path', 'index']), index) } catch { /* every file is read */ }
     await git(folder, ['add', '--all', '--', ':/'], { index })
     const tree = await git(folder, ['write-tree'], { index })
-    const made = await git(folder, ['commit-tree', tree, '-p', base, '-m', 'Work reported to Marlotte', ...(last ? [] : ['-m', FIRST])])
+    const made = await git(folder, ['commit-tree', tree, '-p', base, ...(own === base || own === last ? [] : ['-p', own]), '-m', KEPT, ...(last ? [] : ['-m', FIRST])])
     // Moved only from where it was read, so two at once can't lose one.
     await git(folder, ['update-ref', ref, made, last || '0'.repeat(made.length)])
     return made
@@ -98,4 +122,7 @@ function reader(projects) {
   }
 }
 
-module.exports = { git, keep, reader, refTo, workOf }
+// The commits kept under `tip` that `tip` would bring into a project it isn't in yet, itself left out.
+const under = async (dir, tip) => (await git(dir, ['log', '--format=%H%x00%s', tip, '--not', 'HEAD'])).split('\n').map(l => l.split('\0')).filter(([sha, name]) => name === KEPT && sha !== tip).map(([sha]) => sha)
+
+module.exports = { git, holds, keep, reader, under, refTo, workOf }
