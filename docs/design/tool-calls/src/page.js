@@ -5,9 +5,12 @@ let turn, card, stick = true, answered, draft = ''
 const you = t => $(`<p data-you>${esc(t)}</p>`), role = ps => $(`<div data-role>${ps.map(p => `<p>${esc(p)}</p>`).join('')}</div>`)
 const ASKED = 'Make charts open with no signal. Keep what’s been downloaded for thirty days, and show how old a chart is.'
 
-scroll.addEventListener('scroll', () => { stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40 })
+scroll.addEventListener('scroll', () => { stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40; if (!stick) tail = false })
 // With the list open he is reading, so nothing takes the page to its end.
-const follow = () => { if (stick) scroll.scrollTop = scroll.scrollHeight }
+// With the list open, the page stays with the newest work from the press that opened it until he presses or scrolls, and only
+// while there is new work. The answer never pushes the list away.
+let tail = false
+const follow = () => { if (stick && (tail && turn?.live || !card?.open?.has('card'))) scroll.scrollTop = scroll.scrollHeight }
 
 function composer() {
   const ask = turn?.asking, state = ask ? 'ask' : turn?.live ? 'live' : 'idle'
@@ -39,7 +42,7 @@ function chained(first) {
   if (!card) {
     if (!turn.begun().length) return
     if (v[0].tell) thread.append(role(v[0].tell))
-    card = new Card(turn, { by: set.by, look: 'sail' }); card.at = 0; card.reading = () => { stick = false }; card.stay = () => { stick = true }; card.following = () => stick; thread.append(card.el)
+    card = new Card(turn, { by: set.by, look: 'sail' }); card.at = 0; card.reading = () => { stick = tail = false }; card.stay = () => { stick = tail = true }; card.following = () => stick; thread.append(card.el)
   }
   const y = card.el.offsetTop, put = [], add = el => { put.push(el); card.el.before(el) }
   // Work under a remark keeps the remark as its name. One or two actions under a message are shown as themselves.
@@ -61,7 +64,7 @@ function draw(first) {
   const few = turn.calls.length < FEW || turn.begun().length < FEW && turn.live
   if (!card || card instanceof Lines !== few) {
     const next = few ? new Lines(turn) : new Card(turn, { by: set.by, look: set.look })
-    if (next instanceof Card) { next.reading = () => { stick = false }; next.stay = () => { stick = true }; next.following = () => stick }
+    if (next instanceof Card) { next.reading = () => { stick = tail = false }; next.stay = () => { stick = tail = true }; next.following = () => stick }
     const was = card?.el, h = was?.offsetHeight; if (was) was.replaceWith(next.el); else thread.append(next.el)
     card = next; card.update(true)
     if (was && !few && !calm()) { const el = card.el; el.style.overflow = 'hidden'; el.animate([{ height: h + 'px', background: 'transparent' }, { height: el.offsetHeight + 'px' }], { duration: 220, easing: EASE }).onfinish = () => { el.style.overflow = '' } }
