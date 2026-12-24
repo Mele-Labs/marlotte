@@ -5,7 +5,7 @@ import type { Unfinished } from './unfinished'
 import { comments, kept, node, numbered, press, REPORT, said, settle, unsent, type Report, type Reports, type ReportsPort } from './reports'
 import { boxOf, noteMode, outline } from './note-mode'
 import { seats } from './note-seats'
-import { find, insideOf, linesOf, marksOf, partAt, ready, saying, sceneAt, screenOf, short, shown, standing, thingAt, wordsIn, type Area, type Box, type Kind, type Place, type Thing } from './things'
+import { COMMENTING, find, insideOf, linesOf, marksOf, partAt, ready, saying, sceneAt, screenOf, short, shown, standing, thingAt, wordsIn, type Area, type Box, type Kind, type Place, type Thing } from './things'
 
 type Note = Report & { kind: Kind }
 type Where = { view: () => JournalView | null; step: () => string | undefined; pages?: () => Promise<Map<string, string> | undefined>; go?: (key: string) => Promise<void>; replies?: (n: number) => void; leaving?: (on: boolean) => void }
@@ -350,5 +350,5 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     draw()
   }
   void drafts.loaded.then(load)
-  return { on, all: () => notes, show, add, aim, mode, comment, comments: () => got.state === 'ok' || got.state === 'unavailable', way, load, unseen, see, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.filter(r => !r.resolved).length } }
+  return { on, all: () => notes, show, add, aim, mode, comment, comments: () => COMMENTING && (got.state === 'ok' || got.state === 'unavailable'), way, load, unseen, see, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.filter(r => !r.resolved).length } }
 }

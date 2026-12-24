@@ -58,6 +58,9 @@ function pageOf(el: HTMLElement): Thing {
   return { key: 'page:' + id, kind: 'page', name: short(title.trim()) || 'Untitled' }
 }
 
+// Commenting on a Page isn't offered yet: one conversation with one answer and one Resolve is still to be made. Until
+// then a block of a Page takes a note, as anything else does.
+export const COMMENTING: boolean = false
 export const wordsIn = (block: Element) => (block.querySelector('[data-words]')?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const quoteOf = (block: Element) => wordsIn(block).slice(0, 160)
 // The lines on screen of the blocks a comment is on, by the Engine's ids for them.
@@ -94,7 +97,7 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   if (slug) return { key: 'voyage:' + slug, kind: 'voyage', name: v?.voyages?.find(x => x.slug === slug)?.title ?? (short(wordsOf(el)) || slug) }
   if (d.pageBlock) {
     const page = el.closest<HTMLElement>('[data-page-editor]'), quote = quoteOf(el)
-    return page ? { ...pageOf(page), block: d.pageBlock, ...(quote ? { quote } : {}), ...(d.paragraph ? { blocks: [d.paragraph] } : {}) } : undefined
+    return page ? { ...pageOf(page), block: d.pageBlock, ...(quote ? { quote } : {}), ...(COMMENTING && d.paragraph ? { blocks: [d.paragraph] } : {}) } : undefined
   }
   if (d.pageEditor || d.page || d.draft) return pageOf(el)
   if (el.matches('nav [role=treeitem], [data-ship-tools] button')) {
