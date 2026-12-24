@@ -5,7 +5,7 @@ import { node, press } from './reports'
 type Build = { tag: string; label: string }
 type Offer = Build & { builtAt: string; changes: string[] }
 // What was written that a way back leaves behind. `more` is something else that these counts don't cover.
-type Written = { pages: number; voyages: number; messages: number; reports: number; more: boolean }
+type Written = { pages: number; voyages: number; messages: number; reports: number; decisions: number; rules: number; more: boolean }
 export type UpdateView = {
   state: 'idle' | 'checking' | 'downloading' | 'preparing' | 'waiting' | 'closing' | 'counting'
   build: Build
@@ -17,11 +17,16 @@ export type UpdateView = {
   // Set on a new build's first launch.
   finished: { label: string } | null
   previous: Build | null
-  // Counted, and waiting for a yes to exactly `state`. `kept` names the data to bring back, or null for a way back to `previous`.
-  // The Engine is stopped until that yes or `cancel`.
-  leaving: { written: Written; state: string | null; kept: string | null } | null
-  // A build didn't start, and `label` was put back. `aside` is data still to bring back.
-  recovery: { message: string; label: string; aside: string | null } | null
+  // Counted, and waiting for a yes to exactly `state`. `kept` names the data to bring back, or null for a way back to
+  // `previous`. The Engine is stopped until that yes or `cancel`. With `copied`, the copy from that time goes in whole and
+  // all since is set aside. Without it, `written` is only what the older build can't hold, and the rest stays.
+  leaving: { written: Written; state: string | null; copied: string | null; kept: string | null } | null
+  // A build didn't start, and `label` was put back.
+  recovery: { message: string; label: string } | null
+  // `label` was put back and its data wasn't, so it can't open what is here.
+  returns?: boolean
+  // Data that a failed way back set aside. It is named until it is brought back, whatever is dismissed.
+  aside: string | null
   // `back` when this build can open it.
   kept: { name: string; at: string; back: boolean }[]
   builds: Offer[]
@@ -54,12 +59,13 @@ export function strip(v: UpdateView): { mark: Icon; words: string; tone?: 'ready
   if (v.recovery) return { mark: 'reset', words: `Back on ${v.recovery.label}`, tone: 'trouble' }
   if (v.problem) return { mark: 'refused', words: 'Update problem', tone: 'trouble' }
   if (v.offer) return { mark: 'update', words: `${v.offer.label} ready`, tone: 'ready' }
+  if (v.aside) return { mark: 'held', words: 'Data set aside' }
   return { mark: 'done', words: v.finished ? `Updated to ${v.finished.label}` : v.build.label }
 }
 
 // The counts, as lines. Nothing when nothing would be left.
 export function leftBehind(w: Written): string[] {
-  const lines = ([[w.pages, 'Page'], [w.voyages, 'Voyage'], [w.messages, 'message'], [w.reports, 'note or report']] as const)
+  const lines = ([[w.pages, 'Page'], [w.voyages, 'Voyage'], [w.messages, 'message'], [w.reports, 'note or report'], [w.decisions, 'decision'], [w.rules, 'rule']] as const)
     .filter(([n]) => n).map(([n, one]) => n > 1 && one === 'note or report' ? `${n} notes or reports` : many(n, one))
   return w.more ? [...lines, lines.length ? 'Other changes that Marlotte can’t count' : 'Changes that Marlotte can’t count'] : lines
 }
@@ -129,9 +135,10 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     }
     if (v.leaving) return asking(v, v.leaving, h, p, failed)
     if (v.recovery) {
-      const { aside, label } = v.recovery
-      return [h(v.recovery.message), ...failed, p(`${label} is running again.` + (aside ? ' The data you had before is set aside on this Mac.' : ' Your data is on this Mac, and none of it was removed.')),
-        row(aside ? does('Bring it back', () => void act('countKept', aside), 'primary', true) : does('OK', () => { box.hidePopover(); void act('dismiss') }, 'primary', true)), ...more(v, false)]
+      const { label } = v.recovery, away = (text: string, primary = false) => does(text, () => { box.hidePopover(); void act('dismiss') }, primary ? 'primary' : 'dismiss', primary)
+      if (v.returns) return [h(v.recovery.message), ...failed, p(`${label} is running again, but can’t open your data until it’s put back the way it was.`), row(does('Put it back', () => void act('count'), 'primary', true)), ...more(v, false)]
+      return [h(v.recovery.message), ...failed, p(`${label} is running again.` + (v.aside ? ' The data you had before is set aside on this Mac.' : ' Your data is on this Mac, and none of it was removed.')),
+        row(...(canTake(v) ? [away('Not now'), does('Bring it back', () => void act('countKept', v.aside), 'primary', true)] : [away('OK', true)])), ...more(v, false)]
     }
     if (v.offer) {
       const { offer } = v, rest = offer.changes.length - FEW
@@ -142,17 +149,23 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     return [h(v.finished ? `Updated to ${v.finished.label}` : v.build.label), ...(failed.length ? failed : v.finished ? [] : [p('This is the newest build.')]),
       row(does('Check again', () => void act('check'), 'primary')), ...more(v)]
   }
+  const canTake = (v: UpdateView) => !!v.aside && v.kept.some(k => k.name === v.aside && k.back)
   // A yes to exactly what was counted. Anything written since asks again with the new counts.
-  function asking(v: UpdateView, { written, state, kept }: NonNullable<UpdateView['leaving']>, h: (t: string) => HTMLElement, p: (t: string) => HTMLElement, failed: HTMLElement[]): HTMLElement[] {
-    const lines = leftBehind(written), to = v.previous?.label ?? 'the earlier build', at = v.kept.find(k => k.name === kept)?.at
+  function asking(v: UpdateView, { written, state, copied, kept }: NonNullable<UpdateView['leaving']>, h: (t: string) => HTMLElement, p: (t: string) => HTMLElement, failed: HTMLElement[]): HTMLElement[] {
+    const lines = leftBehind(written), to = v.previous?.label, at = v.kept.find(k => k.name === kept)?.at
     return kept
       ? [h('Bring back the data set aside' + (at ? ` ${when(at)}` : '') + '?'), ...failed, ...(lines.length ? [p('This takes its place, and is set aside instead:'), bullets(lines)] : [p('Nothing you have now is missing from it.')]),
         row(does('Keep what’s here', () => void act('cancel'), 'cancel'), does('Bring it back and restart', () => void act('bringBack', { name: kept, state }), 'primary', true))]
-      : [h(`Go back to ${to}?`), ...failed, ...(lines.length ? [p('You’d leave behind what changed since:'), bullets(lines), p('It stays on this Mac. Once a newer build can open it, you can bring it back from Build history.')] : [p('Nothing you wrote is left behind.')]),
-        row(does(`Stay on ${v.build.label}`, () => void act('cancel'), 'cancel'), does('Go back and restart', () => void act('back', state), 'primary', true))]
+      : [h(to ? `Go back to ${to}?` : 'Put your data back?'), ...failed,
+        ...(copied ? [p(`Your data goes back to how it was ${when(copied)}.` + (lines.length ? ' What changed since is set aside:' : ' Nothing was written since.'))]
+          : [p(lines.length ? `${to ?? v.build.label} can’t open these, so they’re set aside:` : 'Everything you wrote stays.')]),
+        ...(lines.length ? [bullets(lines), p((copied ? '' : 'Everything else stays. ') + 'What’s set aside stays on this Mac. A build that can open it can bring it back from Build history.')] : []),
+        row(does(to ? `Stay on ${v.build.label}` : 'Not now', () => void act('cancel'), 'cancel'), does(to ? 'Go back and restart' : 'Put it back and restart', () => void act('back', state), 'primary', true))]
   }
   function more(v: UpdateView, back = true): HTMLElement[] {
     const el = node('footer')
+    // Said after the notice about it was put away, for as long as it is so.
+    if (!v.recovery && canTake(v)) el.append(does('Bring back the data set aside', () => void act('countKept', v.aside), 'aside'))
     if (back && v.previous) el.append(does(`Go back to ${v.previous.label}`, () => void act('count'), 'back'))
     el.append(does(v.kept.length ? 'Build history and data set aside' : 'Build history', () => { box.hidePopover(); void open() }, 'history'))
     return [el]

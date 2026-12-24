@@ -12,11 +12,11 @@ const results = [], check = (name, ok, seen) => { results.push(!!ok); console.lo
 const b = n => ({ tag: 'local-' + n, label: 'Build ' + n })
 const changes = ['Name the step when a result waits in another Voyage', 'Keep a half-typed answer after a step is given out again', 'Open Settings from the keyboard', 'Show a Page’s links in the sidebar', 'Stop the sidebar covering a Page’s first line', 'Say who sent each message']
 const offer = { ...b(1533), builtAt: '2026-12-24T08:10:00Z', changes }
-const calm = { state: 'idle', build: b(1531), offer: null, problem: null, progress: null, held: null, finished: null, previous: b(1528), leaving: null, recovery: null, kept: [], builds: [],
+const calm = { state: 'idle', build: b(1531), offer: null, problem: null, progress: null, held: null, finished: null, previous: b(1528), leaving: null, recovery: null, aside: null, kept: [], builds: [],
   history: [{ op: 'install', build: 'local-1531', label: 'Build 1531', time: '2026-12-23T18:02:00Z', outcome: 'ok', cause: null }, { op: 'failed', build: 'local-1530', label: 'Build 1530', time: '2026-12-23T12:00:00Z', outcome: 'failed', cause: 'it closed before its window opened' }] }
 const ready = { offer, builds: [offer, { ...b(1532), builtAt: '2026-12-24T07:00:00Z', changes: ['Say who sent each message'] }] }
-const counts = { pages: 2, voyages: 1, messages: 14, reports: 1, more: true }
-const none = { pages: 0, voyages: 0, messages: 0, reports: 0, more: false }
+const counts = { pages: 2, voyages: 1, messages: 14, reports: 1, decisions: 1, rules: 2, more: true }
+const none = { pages: 0, voyages: 0, messages: 0, reports: 0, decisions: 0, rules: 0, more: false }
 
 async function run(browser, width, height, theme) {
   const { page, context } = await open(browser, { width, height, theme, updates: { ...calm } })
@@ -95,37 +95,52 @@ async function run(browser, width, height, theme) {
     await button('Go back to Build 1528').click()
     is('going back counts first', await acts() === '[["count"]]')
     await say({ state: 'counting' })
-    await answer({ state: 'idle', leaving: { written: counts, state: 's1', kept: null } })
+    await answer({ state: 'idle', leaving: { written: counts, state: 's1', copied: null, kept: null } })
     const left = await words(box)
-    is('it says what would be left behind, and that not all of it can be counted', /^Go back to Build 1528\? You’d leave behind what changed since: 2 Pages 1 Voyage 14 messages 1 note or report Other changes that Marlotte can’t count It stays on this Mac\./.test(left), left)
+    is('it says what the older build can’t hold, that not all of it can be counted, and that the rest stays', /^Go back to Build 1528\? Build 1528 can’t open these, so they’re set aside: 2 Pages 1 Voyage 14 messages 1 note or report 1 decision 2 rules Other changes that Marlotte can’t count Everything else stays\./.test(left), left)
     is('it fits', await fits())
     await shoot('goback')
     await button('Go back and restart').click()
     is('the yes is to exactly what was counted', await acts() === '[["back","s1"]]')
-    await refuse('Something was written since', { leaving: { written: { ...counts, pages: 3 }, state: 's2', kept: null } })
+    await refuse('Something was written since', { leaving: { written: { ...counts, pages: 3 }, state: 's2', copied: '2026-12-23T18:02:00Z', kept: null } })
     is('anything written since asks again with the new counts', /Something was written since\..*3 Pages/.test(await words(box)), await words(box))
+    is('and where the whole copy goes in, it says from when', /Your data goes back to how it was .+\. What changed since is set aside: 3 Pages/.test(await words(box)) && !/Everything else stays/.test(await words(box)), await words(box))
+    await shoot('goback-copy')
     await escape()
     is('closed without a yes, it is cancelled, so the Engine starts again', await acts() === '[["cancel"]]')
     await answer({ leaving: null })
-    await say({ leaving: { written: none, state: null, kept: null } }); await foot.click()
-    is('with nothing to leave it says that', /Nothing you wrote is left behind\./.test(await words(box)), await words(box))
+    await say({ leaving: { written: none, state: null, copied: null, kept: null } }); await foot.click()
+    is('with nothing to leave it says that', /Everything you wrote stays\./.test(await words(box)), await words(box))
     await button('Stay on Build 1531').click(); await acts(); await answer({ leaving: null }); await escape()
 
     const kept = [{ name: 'k1', at: '2026-12-22T09:30:00Z', back: false }, { name: 'k2', at: '2026-12-23T19:00:00Z', back: true }]
-    await say({ recovery: { message: 'Build 1533 didn’t start', label: 'Build 1531', aside: 'k2' }, kept })
+    await say({ recovery: { message: 'Build 1533 didn’t start', label: 'Build 1531' }, aside: 'k2', kept })
     is('a build that didn’t start is said in the row, unasked', await words(foot) === 'Back on Build 1531')
     await foot.click()
-    is('with what runs now, where the data is and one thing to press', /^Build 1533 didn’t start Build 1531 is running again\. The data you had before is set aside on this Mac\. Bring it back Build history and data set aside$/.test(await words(box)), await words(box))
+    is('with what runs now, where the data is and one thing to press', /^Build 1533 didn’t start Build 1531 is running again\. The data you had before is set aside on this Mac\. Not now Bring it back Build history and data set aside$/.test(await words(box)), await words(box))
     await shoot('recovered')
-    await button('Bring it back').click()
+    await button('Not now').click()
+    is('it can be put away', await acts() === '[["dismiss"]]' && !await box.isVisible())
+    await answer({ recovery: null })
+    is('and the data stays named in the row', await words(foot) === 'Data set aside', await words(foot))
+    await foot.click()
+    await shoot('aside')
+    await button('Bring back the data set aside').click()
     is('it counts that data first', await acts() === '[["countKept","k2"]]')
-    await answer({ leaving: { written: { ...none, pages: 1 }, state: 's3', kept: 'k2' } })
+    await answer({ leaving: { written: { ...none, pages: 1 }, state: 's3', copied: null, kept: 'k2' } })
     is('and says what would take its place', /^Bring back the data set aside .*\? This takes its place, and is set aside instead: 1 Page Keep what’s here Bring it back and restart$/.test(await words(box)), await words(box))
     await button('Bring it back and restart').click()
     const yes = await acts()
     is('that yes names the data and the count', yes === '[["bringBack",{"name":"k2","state":"s3"}]]', yes)
     await answer({ leaving: null })
-    await say({ recovery: { message: 'Build 1533 didn’t start', label: 'Build 1531', aside: null } })
+    await say({ recovery: { message: 'Build 1533 didn’t start', label: 'Build 1531' }, previous: null, returns: true, aside: null, kept })
+    is('where only the data still has to go back, that is the one thing to press', /can’t open your data until it’s put back the way it was\. Put it back Build history/.test(await words(box)), await words(box))
+    await button('Put it back').click(); await acts()
+    await answer({ leaving: { written: { ...none, pages: 1 }, state: 's4', copied: '2026-12-23T18:02:00Z', kept: null } })
+    is('and it is asked without naming a build to go to', /^Put your data back\?.*set aside: 1 Page.*Not now Put it back and restart$/.test(await words(box)), await words(box))
+    await button('Put it back and restart').click()
+    is('that yes is to the count too', await acts() === '[["back","s4"]]')
+    await answer({ leaving: null, returns: false, previous: calm.previous })
     await button('OK').click()
     is('an ordinary failure is read and put away', await acts() === '[["dismiss"]]' && !await box.isVisible())
     await answer({ recovery: null, finished: { label: 'Build 1531' } })
@@ -145,7 +160,7 @@ async function run(browser, width, height, theme) {
     await shoot('history')
     await builds.getByRole('button', { name: 'Go back' }).click()
     is('its buttons ask in the popover', await box.isVisible() && await acts() === '[["count"]]')
-    await answer({ leaving: { written: none, state: null, kept: null } })
+    await answer({ leaving: { written: none, state: null, copied: null, kept: null } })
     await escape(); await answer({ leaving: null })
     await menu()
     await page.locator('nav [data-place=home]').click()
