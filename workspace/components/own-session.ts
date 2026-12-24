@@ -9,10 +9,10 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; stuck?: 'not-sent' | 'unsure'; images?: string[]; pictures?: string[]; missing?: string[] }
+  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
-  | { kind: 'event'; event: string; text?: string }
+  | { kind: 'event'; event: string; text?: string; begun?: boolean }
   | OwnTool)
 export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; parent?: string
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string> }
@@ -135,15 +135,18 @@ function todos(i: OwnTool): string {
   return `<section data-own-todos aria-label="To do"><p>${done} of ${list.length} done</p><ul>${list.map(t => `<li data-state="${e(t.status ?? 'pending')}">${icon(t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'running' : 'pending')}<span>${e(t.content ?? '')}</span><span class="visually-hidden">${t.status === 'completed' ? ', done' : t.status === 'in_progress' ? ', in progress' : ''}</span></li>`).join('')}</ul></section>`
 }
 
-function eventWords(i: { event: string; text?: string }, title: string): string {
+const SIGN_IN = 'Run <code>claude auth login</code> in Terminal'
+function eventWords(i: { event: string; text?: string; begun?: boolean }, title: string): string {
   const t = e(title)
+  if (i.event === 'signed-out') return `Claude Code couldn’t sign in${i.text ? `: ${e(i.text)}` : ''}. ${SIGN_IN}, then ${i.begun ? `tell ${t} to carry on` : 'send this again'}.`
+  if (i.event === 'ignored') return `Marlotte uses only your Claude subscription, so ${t} was started without ${e(i.text ?? '')} from your shell.`
   const words: Record<string, string> = {
-    'signed-out': 'Claude Code isn’t signed in on this Mac. Open Terminal, run claude, sign in, then send your message again.',
     failed: `${t} couldn’t finish that turn. Send your message again to retry.`,
     cut: 'You stopped this turn', new: 'New conversation', compacted: 'Claude Code summarised the conversation so far to make room',
     recalled: `New conversation. ${t} was given the one above.`,
     'recalled-part': `New conversation. ${t} was given the latest part of the one above. The oldest part was too long.`,
     'no-tools': `Marlotte’s tools aren’t available in this conversation, so ${t} can’t change Voyages or Pages here.`,
+    unfinished: `${t}’s session ended before a change it had begun was finished, so it may be half made. ${t} is told with your next message.`,
     unsaved: `Marlotte couldn’t save where ${t} works. The conversation is recorded, but after you reopen Marlotte ${t} starts a new conversation.`,
   }
   return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
@@ -156,7 +159,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   switch (i.kind) {
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
-      + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
+      + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.refused ? `<div data-own-stuck>${act('again', 'Send again')}</div>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
@@ -211,6 +214,8 @@ export function ownNoticeHTML(p: OwnPage): string {
   const more = said ? `<pre tabindex="0">${e(said)}</pre>` : ''
   if (why === 'no-project') return `<h2>The project folder isn’t there</h2><p>${e(p.project)} was moved or deleted. Put it back and try again, or choose another project.</p><div>${act('retry', 'Try again', true)}${act('project', 'Choose a project')}</div>`
   if (why === 'no-claude') return `<h2>Claude Code isn’t installed on this Mac</h2><p>Install it from claude.com/claude-code, run claude once in Terminal to sign in, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'signed-out') return `<h2>Claude Code couldn’t sign in</h2><p>${SIGN_IN}, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'no-plan') return `<h2>Claude Code isn’t using your subscription</h2><p>It would use ${e(said ?? '')}, which can be billed separately, so ${t} hasn’t started. ${SIGN_IN}, or take that out of your Claude Code settings, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'didnt-start') return `<h2>Claude Code didn’t start</h2>${more || '<p>It gave no reason. Run claude in Terminal in this project to see what it says.</p>'}<div>${act('retry', 'Try again', true)}${act('project', 'Choose another project')}</div>`
   return `<h2>Claude Code stopped</h2>${more}<p>Your next message carries on from here. What it was doing when it stopped may be half done.</p>`
 }
@@ -225,7 +230,7 @@ export function ownMenus(p: OwnPage): Record<'project' | 'mode' | 'model', { lab
       ...(p.git === false ? [] : [{ value: 'copy', name: 'Work in a separate copy', about: 'Your own files stay as they are' + (p.direct ? anew : ''), on: !p.direct, act: 'place' },
         { value: 'project', name: 'Work in your files', about: 'Changes show up in the project right away' + (p.direct ? '' : anew), on: p.direct, act: 'place' }]),
       { value: '', name: 'Choose another project', act: 'project' }] },
-    mode: { label: 'Mode', now: MODES[p.mode ?? 'default']?.name ?? p.mode!, items: p.modes.map(value => ({ value, ...(MODES[value] ?? { name: value }), on: value === (p.mode ?? 'default') })) },
+    mode: { label: 'Mode', now: p.mode ? MODES[p.mode]?.name ?? p.mode : 'Claude Code default', items: p.modes.map(value => ({ value, ...(MODES[value] ?? { name: value }), on: value === p.mode })) },
     model: { label: 'Model', now: named(models.find(m => m.value === p.model)!), items: models.map(m => ({ ...m, name: named(m), on: m.value === p.model })) },
   }
 }

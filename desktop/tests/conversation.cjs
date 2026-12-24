@@ -90,6 +90,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   // One question, the first time in a Ship. Cancel leaves nothing behind.
   await me.says('First mate hasn’t started')
   await me.shot('1b-not-started')
+  // Its mode comes from his settings, so none is claimed before Claude Code says it.
+  assert.equal(await me.evaluate(`document.querySelector('[data-own-pick=mode]').innerText.trim()`), 'Claude Code default')
   assert.equal((await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.length, 0)
   await me.run('answer', 1)
   await me.click('[data-own-act=retry]')
@@ -441,6 +443,39 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await closed()
   await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
   await me.click('[data-own-open=first-mate]')
+
+  // Signed out of Claude Code, Marlotte says so once and in its own words, and the message goes again.
+  const signedOut = path.join(base, 'signed-out'), account = path.join(base, 'own-account')
+  const talk = async () => {
+    await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+    await me.until(`document.querySelector('[data-own-open=first-mate]')`, 'the list')
+  }
+  await me.quit()
+  fs.writeFileSync(signedOut, '')
+  me = await open('own')
+  await talk(); await me.click('[data-own-open=first-mate]')
+  await say('Is the clock right?')
+  await me.says('Claude Code couldn’t sign in: your claude.ai login expired. Run claude auth login in Terminal, then send this again.')
+  assert.equal(await me.evaluate(`document.querySelector('main').innerText.includes('Add funds')`), false)
+  await both('13-signed-out')
+  await talk()
+  await me.until(`document.querySelector('[data-own-open=first-mate]').innerText.includes('Claude Code couldn’t sign in')`, 'the short words')
+  await both('13-signed-out-list')
+  await me.click('[data-own-open=first-mate]')
+  fs.rmSync(signedOut)
+  await me.click('[data-own-act=again]')
+  await me.says('You said Is the clock right?')
+  await idle()
+  // With no subscription to use it hasn’t started, and says what it would have used.
+  await me.quit()
+  fs.writeFileSync(account, '{"tokenSource":"none","apiKeySource":"apiKeyHelper"}')
+  me = await open('own')
+  await talk(); await me.click('[data-own-open=first-mate]')
+  await me.says('Claude Code isn’t using your subscription')
+  await both('14-no-plan')
+  fs.rmSync(account)
+  await me.click('[data-own-act=retry]')
+  await me.until(`document.querySelector('[data-own=first-mate]').dataset.state === 'idle'`, 'ready')
 
   // A new conversation starts from the menu, and what was said stays above it.
   await me.click('[data-own-act=more]')
