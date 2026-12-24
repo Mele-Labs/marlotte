@@ -16,6 +16,8 @@
   --board-boat: 300px;
   --board-cover: 0px;
   --board-foot: 0px;
+  /* The least a page of blocks needs for a second column. */
+  --board-wide: 860px;
 }
 .development [data-board][data-columns] { display: block; position: relative; }
 .development [data-board][data-reading] { visibility: hidden; }

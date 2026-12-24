@@ -43,7 +43,16 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   plus.setAttribute('aria-haspopup', 'menu')
   tools.append(plus)
   grid.append(tools, note, line, said)
-  const narrow = matchMedia('(max-width: 74.99em)'), scroller = pane.closest('main')!
+  // One column when the page itself hasn't the room for more, whatever takes it: a small window, a wide sidebar or First
+  // mate beside it. Out of sight it has no width, and stays as it was.
+  const narrow = { matches: false }
+  const fits = () => {
+    if (!grid.offsetWidth) return false
+    const was = narrow.matches
+    narrow.matches = grid.offsetWidth < parseFloat(getComputedStyle(grid).getPropertyValue('--board-wide'))
+    return was !== narrow.matches
+  }
+  const scroller = pane.closest('main')!
   const items = new Map<string, Item>(), toast = toaster(root, () => (items.get(last)?.handle ?? plus).focus({ preventScroll: true }))
   // How it is arranged, and everything that can happen to that, is state.ts. This draws it.
   const core = arranging(port, { usual, least, shortest, stays: kinds.filter(k => k.stays).map(k => k.kind) }, what => told(what))
@@ -492,7 +501,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       const height = Math.max(shortest(block.kind), now + (arrow === 'up' ? -1 : 1) * (ev.shiftKey ? 40 : 4))
       return change(tall(core.now(), id, height), `Height ${height}`, { run: 'height ' + id })
     }
-    if (narrow.matches) return say('Widths change in a wider window')
+    if (narrow.matches) return say('Widths change when the page has more room')
     wider(id, arrow === 'left' ? -1 : 1)
   }
   // The last column of a full row has only the one before it to trade with.
@@ -607,7 +616,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     let next: Arrangement
     if (was && own) next = restore(base, was.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b === own ? { ...b, id } : b) }))), id, least, share)
     else {
-      // In a narrow window he is looking at an order, not at the wide page's columns, so there it only goes where there is room.
+      // In one column he is looking at an order, not at the wide page's columns, so there it only goes where there is room.
       const by = narrow.matches && !after ? undefined : under
       const want = !by ? roomiest(base) : { ...below(base, by) } as Extract<Spot, { in: 'column' }>
       if (by && looking?.before && want.in === 'column') want.at--
@@ -804,7 +813,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     toast.hide()
   }
 
-  narrow.addEventListener('change', () => { held?.cancel(); place() })
+  new ResizeObserver(() => { if (!drawn || !fits()) return; held?.cancel(); pulling?.(); place() }).observe(grid)
   window.addEventListener('focus', () => { if (grid.isConnected) void core.look() })
   latest.add({ turn: again => grid.getClientRects().length ? core.turn(again) : 0, take: undo })
   // Home and other places can take the conversation while this is out of sight.
@@ -819,6 +828,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   function draws(id: string, dress: () => void) {
     pristine = undefined
     drawing = true
+    fits()
     open(id)
     const fresh = new Set(place())
     for (const it of items.values()) if (!fresh.has(it)) it.shows.draw()
