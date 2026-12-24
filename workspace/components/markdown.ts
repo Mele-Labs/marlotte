@@ -45,7 +45,7 @@ function table(lines: string[], index: number) {
   const rule = cells(lines[index + 1])
   if (!rule.length || !rule.every(cell => /^:?-{3,}:?$/.test(cell))) return
   const headers = cells(lines[index])
-  if (headers.length !== rule.length || headers.some(cell => !cell)) return
+  if (headers.length !== rule.length || headers.every(cell => !cell)) return
   const render = (cell: string) => inline(cell.replaceAll('\\|', '|'))
   const rows: string[][] = []
   let next = index + 2
@@ -57,7 +57,7 @@ function table(lines: string[], index: number) {
   }
   // A column whose cells are all a word or two takes only their width.
   const long = headers.map((_, i) => [headers, ...rows].some(row => row[i].length > 16) ? ' data-long' : '')
-  const head = headers.map((cell, i) => `<th scope="col"${long[i]}>` + render(cell) + '</th>').join('')
+  const head = headers.map((cell, i) => cell ? `<th scope="col"${long[i]}>` + render(cell) + '</th>' : '<td></td>').join('')
   const body = rows.map(row => '<tr>' + row.map((cell, i) => `<td${long[i]}>` + render(cell) + '</td>').join('') + '</tr>').join('')
   return {
     next,
