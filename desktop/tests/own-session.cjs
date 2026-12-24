@@ -1050,12 +1050,16 @@ test('Marlotte’s tools load beside the owner’s own servers, and without them
 })
 
 test('each session’s tools answer as its own role, wait for the same answer from him, and end with it', { timeout: 60_000 }, async () => {
-  // An Engine that says who asked, and takes its time.
+  // An Engine that says who asked, and answers neither until both have asked. So if one session's tools held up the
+  // other, there would be no answer.
   const cli = path.join(base, 'engine-cli')
   fs.writeFileSync(cli, `#!${process.execPath}
 const a = process.argv, who = require('node:path').basename(a[a.indexOf('--binding') + 1])
 if (Object.keys(process.env).some(k => !['MARLOTTE_FLEET_HOME', 'PATH', '__CF_USER_TEXT_ENCODING'].includes(k))) process.exit(9)
-setTimeout(() => console.log(JSON.stringify({ ok: true, receipt: { op: a[a.indexOf('call') + 1], caller: { kind: 'agent', id: who + '@marlotte', binding: who } }, result: { voyages: [{ voyage: 'v', title: 'Asked by ' + who, scope: 'ship' }] } })), 600)
+const fs = require('node:fs'), began = who => ${JSON.stringify(cli)} + '.' + who
+fs.writeFileSync(began(who), '')
+for (const until = Date.now() + 20_000; !['first', 'second'].every(x => fs.existsSync(began(x)));) { if (Date.now() > until) process.exit(1); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10) }
+console.log(JSON.stringify({ ok: true, receipt: { op: a[a.indexOf('call') + 1], caller: { kind: 'agent', id: who + '@marlotte', binding: who } }, result: { voyages: [{ voyage: 'v', title: 'Asked by ' + who, scope: 'ship' }] } }))
 `, { mode: 0o700 })
   const made = {}, of = role => async () => {
     const me = await session('tools-of-' + role, project, claim => { const t = require('../tools-main.cjs').session({ cli, home: base }, path.join(base, role)); return made[role] = t })
@@ -1066,13 +1070,8 @@ setTimeout(() => console.log(JSON.stringify({ ok: true, receipt: { op: a[a.index
     await me.idle()
     return me
   }
-  // Nothing waits for a tool but the session that asked.
-  let late = 0, was = performance.now()
-  const watch = setInterval(() => { late = Math.max(late, performance.now() - was - 10); was = performance.now() }, 10)
   const both = await Promise.all(['first', 'second'].map(role => of(role)()))
-  clearInterval(watch)
   for (const [n, me] of both.entries()) assert.match(me.page().items.findLast(i => i.kind === 'tool').output, new RegExp('Asked by ' + ['first', 'second'][n]))
-  assert.ok(late < 400, `held up for ${late} ms`)
   assert.ok(!both.some(me => me.page().items.some(i => i.event === 'no-tools')))
   // It has ended, and its tools with it.
   await both[0].s.close()

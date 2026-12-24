@@ -233,11 +233,13 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.click('button[data-sitting-action=accept]')
   await me.until(`document.querySelector('[data-stands]')?.innerText.startsWith('Accepted by you')`, 'the owner’s own accept')
   assert.deepEqual(await result(), [true, undefined, undefined])
-  // The step given other words isn't accepted, until they are put back.
-  const steps = (await fm.use('voyage_read', { voyage })).plan.steps, title = t => fm.use('voyage_plan', { voyage, steps: steps.map(({ status: state, ...s }) => ({ ...s, state, ...(s.id === 's1' ? { title: t } : {}) })) })
-  await title('Choose how every reminder arrives')
+  // The step given other words is other work, which waits for the owner and isn't accepted, until they are put back.
+  const steps = (await fm.use('voyage_read', { voyage })).plan.steps, titled = (title, more) => ({ voyage, steps: steps.map(({ status: state, ...s }) => ({ ...s, state, ...(s.id === 's1' ? { title, ...more } : {}) })) })
+  await fm.refused('voyage_plan', titled('Choose how every reminder arrives'), /hasn’t approved “Choose how every reminder arrives” as it is worded now/)
+  assert.deepEqual(await result(), [true, undefined, undefined])
+  await fm.use('voyage_plan', titled('Choose how every reminder arrives', { state: 'waiting' }))
   assert.deepEqual(await result(), [false, undefined, true])
-  await title(steps.find(s => s.id === 's1').title)
+  await fm.use('voyage_plan', titled(steps.find(s => s.id === 's1').title))
   assert.deepEqual(await result(), [true, undefined, undefined])
   // Reported again after it was accepted, the step has newer work, and only that counts.
   await fm.use('voyage_report', { voyage, step: 's1', result: 'Reminders arrive on the lock screen, an hour before.' })
