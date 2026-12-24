@@ -2,6 +2,7 @@
 // Nothing here is recorded. Once First mate has recorded the Voyage, its own page (journal.ts) takes this one's place.
 import { escape as e, icon } from '../design/ui'
 import { pressOf, type Work, working } from './at-work'
+import type { GoalNeed } from './journal'
 import type { OwnItem, OwnTool } from './own-session'
 
 type You = Extract<OwnItem, { kind: 'you' }>
@@ -133,7 +134,6 @@ export function newVoyageActs(v: NewVoyage, w: Work | undefined): string {
   return v.stands === 'read' && !working(w) ? off : ''
 }
 // What a goal waits on the owner for, on Home. Nothing while First mate has it, or once its Voyage is there.
-export type GoalNeed = { key: string; title: string; words: string }
 export function goalNeeds(v: NewVoyage, w: Work | undefined): string {
   if (v.gone || v.settled || v.slug) return ''
   if (v.maybe) return `First mate started ${started(v.maybe)}. Is that for this goal?`

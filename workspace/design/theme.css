@@ -4236,7 +4236,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-live-now] { margin: 0 0 var(--talk-space-8); font-weight: 600; }
 .development :is([data-live-now], [data-work-doing], [data-work-did] li) > span:not([data-signal]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .development [data-live-now] > span { display: block; }
-.development [data-own] [data-work-did], .development [data-work] [data-work-did] { display: grid; grid-auto-rows: 1.5em; gap: var(--talk-space-4); list-style: none; margin: 0 0 var(--talk-space-8); padding: 0; color: var(--ink-2); }
+.development [data-own-item=work] [data-work-did], .development :is([data-work-at], [data-own-work]) > [data-work] [data-work-did] { display: grid; grid-auto-rows: 1.5em; gap: var(--talk-space-4); list-style: none; margin: 0 0 var(--talk-space-8); padding: 0; color: var(--ink-2); }
 .development [data-work-did] li { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; }
 .development [data-work-did] li :is(svg, small) { flex: none; }
 .development [data-work] [data-work-doing] { display: flex; min-width: 0; }
@@ -4414,7 +4414,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 /* Under the steps, but in view while the owner reads them: what they asked for is being done. */
 /* The owner's word on the plan, and what is being done about it, at the foot of the page while the plan is on it. */
 .development [data-journal] [data-plan-dock]:has([data-approve], [data-work]) { position: sticky; bottom: calc(-1 * var(--talk-space-12)); z-index: 2; margin-block: var(--talk-space-16); padding-block: var(--talk-space-12) var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); background: var(--canvas); }
-.development [data-plan-dock] :is([data-approve], [data-work]) { margin: 0; padding: 0; border: 0; background: none; }
+.development [data-plan-dock] [data-approve] { margin: 0; padding: 0; border: 0; background: none; }
 .development [data-plan-dock] [data-approve] + [data-work-at]:not(:empty) { margin-top: var(--talk-space-12); }
 .development [data-approve-says] { flex: 1 1 16em; min-width: 0; }
 .development [data-approve-first] { color: var(--ink-2); }
@@ -4430,31 +4430,32 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-why] { margin-top: var(--talk-space-4); color: var(--ink-2); overflow-wrap: anywhere; }
 .development [data-new-title] ~ [data-work-at] > [data-work] { margin-top: var(--talk-space-16); }
 .development :is([data-work-at], [data-own-work]) { container-type: inline-size; }
-.development [data-work] { --work-face: 72px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--talk-space-14); margin-block: var(--talk-space-8) var(--talk-space-16); padding: var(--talk-space-16); border: var(--talk-rule) solid color-mix(in srgb, var(--primary) 45%, transparent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--primary) 12%, var(--elevated)); }
+.development :is([data-work-at], [data-own-work]) > [data-work] { --work-face: 72px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--talk-space-14); margin-block: var(--talk-space-8) var(--talk-space-16); padding: var(--talk-space-16); border: var(--talk-rule) solid color-mix(in srgb, var(--primary) 45%, transparent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--primary) 12%, var(--elevated)); }
 .development [data-own-work] [data-work] { --work-face: 52px; column-gap: var(--talk-space-12); margin-block: var(--talk-space-12) var(--talk-space-4); padding: var(--talk-space-14); }
-.development [data-work] > div { grid-column: 2 / -1; align-self: start; min-width: 0; }
-.development [data-work] > strong { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; }
-.development [data-journal] [data-work] > strong { font-size: 1.2em; }
-.development [data-work] [data-signal] { flex: none; }
+.development [data-plan-dock] [data-work-at] > [data-work] { --work-face: 52px; margin: 0; padding: var(--talk-space-14); }
+.development :is([data-work-at], [data-own-work]) > [data-work] > div { grid-column: 2 / -1; align-self: start; min-width: 0; }
+.development :is([data-work-at], [data-own-work]) > [data-work] > strong { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; }
+.development [data-work-at] > [data-work] > strong { font-size: 1.2em; }
+.development :is([data-work-at], [data-own-work]) > [data-work] [data-signal] { flex: none; }
 .development [data-work-doing] { display: flex; align-items: center; gap: var(--talk-space-8); }
 .development [data-work-doing] > span:last-child { min-width: 0; }
-.development [data-work] strong { font-weight: 600; }
-.development [data-work] strong + small { color: var(--ink-2); }
-.development [data-work] p { margin: var(--talk-space-4) 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
-.development [data-work] p:empty { display: none; }
-.development [data-work] :is(ul, ol) { display: grid; gap: var(--talk-space-4); margin: var(--talk-space-10) 0 0; padding: 0; list-style-position: inside; }
-.development [data-work=over] { grid-template-columns: auto minmax(0, 1fr) auto; border-color: var(--attention); background: var(--elevated); }
-.development [data-work=over] > [data-work-face] { grid-row: 1; }
-.development [data-work=over] > div { grid-column: 2; align-self: center; }
+.development :is([data-work-at], [data-own-work]) > [data-work] strong { font-weight: 600; }
+.development :is([data-work-at], [data-own-work]) > [data-work] strong + small { color: var(--ink-2); }
+.development :is([data-work-at], [data-own-work]) > [data-work] p { margin: var(--talk-space-4) 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.development :is([data-work-at], [data-own-work]) > [data-work] p:empty { display: none; }
+.development :is([data-work-at], [data-own-work]) > [data-work] :is(ul, ol) { display: grid; gap: var(--talk-space-4); margin: var(--talk-space-10) 0 0; padding: 0; list-style-position: inside; }
+.development :is([data-work-at], [data-own-work]) > [data-work=over] { grid-template-columns: auto minmax(0, 1fr) auto; border-color: var(--attention); background: var(--elevated); }
+.development :is([data-work-at], [data-own-work]) > [data-work=over] > [data-work-face] { grid-row: 1; }
+.development :is([data-work-at], [data-own-work]) > [data-work=over] > div { grid-column: 2; align-self: center; }
 /* Too narrow for one line, the clock and Stop have the next one to themselves. */
 @container (max-width: 27em) {
-  .development [data-work], .development [data-own-work] [data-work] { --work-face: 40px; grid-template-columns: auto auto minmax(0, 1fr); }
-  .development [data-work] > strong { grid-column: 2 / -1; }
-  .development [data-work]:not([data-work=over]) > [data-work-face] { grid-row: 1 / span 3; align-self: start; }
-  .development [data-work] > [data-work-time] { grid-column: 2; }
-  .development [data-work] > [data-work-stop] { justify-self: end; margin-top: var(--talk-space-4); }
-  .development [data-work=over] > div { grid-column: 2 / -1; }
-  .development [data-work=over] > button { grid-column: 2 / -1; justify-self: start; margin-top: var(--talk-space-8); }
+  .development :is([data-work-at], [data-own-work]) > [data-work] { --work-face: 40px; grid-template-columns: auto auto minmax(0, 1fr); }
+  .development :is([data-work-at], [data-own-work]) > [data-work] > strong { grid-column: 2 / -1; }
+  .development :is([data-work-at], [data-own-work]) > [data-work]:not([data-work=over]) > [data-work-face] { grid-row: 1 / span 3; align-self: start; }
+  .development :is([data-work-at], [data-own-work]) > [data-work] > [data-work-time] { grid-column: 2; }
+  .development :is([data-work-at], [data-own-work]) > [data-work] > [data-work-stop] { justify-self: end; margin-top: var(--talk-space-4); }
+  .development :is([data-work-at], [data-own-work]) > [data-work=over] > div { grid-column: 2 / -1; }
+  .development :is([data-work-at], [data-own-work]) > [data-work=over] > button { grid-column: 2 / -1; justify-self: start; margin-top: var(--talk-space-8); }
 }
 .development > [data-work-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); }
 /* With First mate beside it, a Voyage's page leaves the talking to the conversation. */

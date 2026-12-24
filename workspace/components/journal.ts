@@ -4,7 +4,6 @@ import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, type Subject, type Talk } from './discussion'
 import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, quizWaits, type Asking, type Quiz, type QuizNeed } from './quiz'
 import { person, providers } from './person'
-import type { GoalNeed } from './new-voyage'
 import { approvalHTML, needsHTML, planAsks, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 
@@ -2250,6 +2249,8 @@ function homePhase(s: Step, actionable: boolean, asked = false): string {
 }
 
 // `start` is the way to a new Voyage, or what is missing before one can start.
+// A goal he gave that waits on him (new-voyage.ts).
+export type GoalNeed = { key: string; title: string; words: string }
 export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false, start = '', goals: readonly GoalNeed[] = []): string {
   const goalRows = goals.map((g, i) => `<li>${diamond}<div><p id="home-goal-${i}">${e(g.words)}</p><p data-home-note>${e(g.title)}</p></div>
       <button type="button" id="open-home-goal-${i}" data-open-goal="${e(g.key)}" aria-describedby="home-goal-${i}">Open</button></li>`).join('')

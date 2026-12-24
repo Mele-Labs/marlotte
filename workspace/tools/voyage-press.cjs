@@ -113,6 +113,8 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
   const mate = async (status, how = 'done', more = {}) => {
     const now = new Date().toISOString(), had = run.on ?? []
     if (status === 'working') Object.assign(run, t.working ? {} : { began: now, on: lines.filter(i => i.kind === 'you' && !i.heard).map(i => i.id) }, { heard: now, making: undefined }, more)
+    // Longer ago is said of his press too.
+    if (more.began) for (const i of lines) if (run.on.includes(i.id)) i.at = more.began
     else if (t.working) { if (how === 'failed') add({ kind: 'event', event: 'failed', text: more.text }); run.ended = { on: had, how, at: now, began: run.began }; for (const i of lines) if (had.includes(i.id)) { i.heard = true; if (how !== 'done') i.unanswered = how === 'cut' ? 'stopped' : 'no' }; for (const k of ['began', 'heard', 'on', 'making']) delete run[k] }
     t.working = status === 'working'; rev++; await page.evaluate(s => { window.__crew.roles[0].status = s; window.__crewed() }, status); told(); await page.waitForTimeout(150) }
   return { page, j, store, paged: () => page.evaluate(() => window.__paged()).then(() => page.waitForTimeout(250)), errors, mate, run, on: () => on.slug, idle: () => app.idle(), calls, lines, add, here, there, third, scoped,
@@ -157,6 +159,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       await page.keyboard.type('Build something really cool. I am not sure what.')
       if (!one) check(at + 'the title follows the goal', await title.inputValue() === COOL, await title.inputValue())
       await page.keyboard.press('Enter'); await page.waitForTimeout(150)
+      check(at + 'what is on its way is named', /Sending your goal to First mate/.test(await text(page.locator('[data-beside]'))), await text(page.locator('[data-beside]')))
       await side('page')
       check(at + 'the goal sent, the Voyage’s page says so at once', await until(() => /First mate/.test(document.querySelector('.journey [data-work]')?.innerText ?? '')), await page.locator('.journey').first().innerText())
       await s.mate('working'); s.did('=Read', { file_path: '/example/harbor/docs/plan.md' }, '', { running: true }); await s.mate('working')
@@ -196,8 +199,23 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       // The wait after the last answer
       check(at + 'the last answer shows at once in the conversation', await until(() => /First mate|Sending/.test(document.querySelector('[data-beside] [data-own-now]')?.innerText ?? '') || /Sending|reads this next/.test(document.querySelector('[data-beside]').innerText)), await text(page.locator('[data-beside]')))
       await side('page')
-      check(at + 'and on the Voyage, where the steps will be', await work.isVisible() && /plan|Sending/.test(await text(work)), await work.count() && await text(work))
+      check(at + 'and on the Voyage, where the steps will be', await work.isVisible() && /Sending your answers to First mate/.test(await text(work)), await work.count() && await text(work))
+      // One clock for the whole wait, and Stop beside it as a button
+      const seconds = async () => (await page.locator('.journey [data-work-time]').textContent()).split(':').reduce((a, b) => a * 60 + Number(b), 0)
+      await page.waitForTimeout(2200); const waited = await seconds()
       await side('talk'); await s.mate('working')
+      const stopRow = where => page.locator(where + ' [data-work]').evaluate(x => { const r = q => x.querySelector(q).getBoundingClientRect(), t = r('[data-work-time]'), b = r('[data-work-stop]'), c = getComputedStyle(x.querySelector('[data-work-stop]')); return { apart: Math.abs((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2), line: parseFloat(c.borderTopWidth) > 0 && c.borderTopColor !== 'rgba(0, 0, 0, 0)' } })
+      const fine = r => r.apart <= 2 && r.line
+      const inTalk = await stopRow('[data-beside]'); check(at + 'Stop is a button on the clock’s row, in the conversation', fine(inTalk), inTalk)
+      await side('page'); const onPage = await stopRow('.journey'); check(at + 'and on the Voyage', fine(onPage), onPage)
+      check(at + 'the clock doesn’t go back when First mate begins', waited >= 2 && await seconds() >= waited, [waited, await seconds()])
+      check(at + 'both cards have moving bars', await page.locator('[data-beside] [data-own-work] [data-signal]').count() === 1 && await work.locator('[data-signal]').count() === 1)
+      // A minute with nothing new is said while the card's end stays in view
+      await side('talk'); await s.mate('working', '', { heard: new Date(Date.now() - 57500).toISOString() })
+      const quietly = await until(() => /Nothing new for a minute/.test(document.querySelector('[data-beside] [data-own-work] [data-work-quiet]')?.textContent ?? '')); await page.waitForTimeout(150)
+      const end = await page.locator('[data-beside] [data-own-work] [data-work]').evaluate(x => { let p = x.parentElement; while (p.scrollHeight <= p.clientHeight + 1 && p.parentElement) p = p.parentElement; return Math.round(p.getBoundingClientRect().bottom - x.getBoundingClientRect().bottom) })
+      check(at + 'after a quiet minute the whole card is still in view', quietly && end >= 0, [quietly, end])
+      await s.mate('working')
       check(at + 'the conversation says First mate is on the plan', /the plan/.test((await line.allInnerTexts()).join(' ')) && await page.locator('[data-beside] [data-own-work] img, [data-beside] [data-own-work] [data-monogram]').count() > 0, await line.allInnerTexts())
       check(at + 'and stands at its end', await page.locator('[data-own-thread]').evaluate(x => { while (x && x.scrollHeight <= x.clientHeight + 1) x = x.parentElement; return !x || x.scrollTop + x.clientHeight >= x.scrollHeight - 30 }))
       await side('page')
@@ -208,7 +226,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       if (reduced) check(at + 'with reduced motion nothing moves', await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length === 0))
       if (width === 1440) {
         await s.go('home'); await page.waitForTimeout(300)
-        check(at + 'Home says it is being planned, and so does the sidebar', await page.locator('main [data-now]', { hasText: 'Being planned' }).count() === 1 && await page.locator('nav [data-now]', { hasText: 'Being planned' }).count() === 1, await page.locator('main').innerText())
+        check(at + 'Home says it is being planned, and so does the sidebar', await page.locator('main [data-now]', { hasText: 'Being planned' }).count() === 1 && (await page.locator('main').innerText()).match(/Being planned/g).length === 1 && await page.locator('nav [data-now]', { hasText: 'Being planned' }).count() === 1, await page.locator('main').innerText())
         await page.locator('nav [data-journey-row]').click(); await page.waitForTimeout(400)
       }
       const own = page.locator('.pages[data-under] [data-page-text]')
@@ -229,9 +247,20 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(at + `${how}: says so, stops the clock and has a next press`, said.includes(words) && said.includes('no plan yet') && !await page.locator('.journey [data-work-time], .journey [data-work-stop]').count() && await page.locator('.journey [data-work] button').count() === 1 && await wide(), said)
         await say('Go on with the plan.'); await s.mate('working'); await side('page')
       }
+      const waitWide = await work.evaluate(x => x.getBoundingClientRect().width)
       const pg = s.store.write('What we are making', 'A lamp that knows the tide.'); s.did('page_make', { title: 'What we are making' }, { page: pg }); await s.paged()
       s.j.plan(NEW, steps, { page: pg }); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1, steps }); s.add({ kind: 'role', text: 'I assumed it is for one person.' }); await s.mate('idle'); await s.show(); await page.waitForTimeout(500)
       check(at + 'the plan is there with one Approve in view', await page.locator('.journey [data-approve-yes]').count() === 1 && await page.locator('[data-approve-yes] >> visible=true').count() === 1 && !await work.count(), await page.locator('[data-approve-yes]').count())
+      const planWide = () => page.locator('.journey [data-plan]').first().evaluate(x => x.getBoundingClientRect().width)
+      check(at + 'with a Page in the Ship and one in the Voyage, the plan is as wide as the wait was', Math.abs(await planWide() - waitWide) <= 1, [waitWide, await planWide()])
+      s.store.move(s.store.write('A second Page', 'Also here.'), { kind: 'move', place: { kind: 'voyage', id: NEW } }); await s.paged(); await page.waitForTimeout(300)
+      check(at + 'and with a Page listed on it', Math.abs(await planWide() - waitWide) <= 1, [waitWide, await planWide(), await page.locator('.journey [data-kind=pages]').innerText()])
+      if (width === 1440) { await page.setViewportSize({ width: 1900, height: 900 }); await page.waitForTimeout(300); const all = await page.locator('.journey [data-board]').evaluate(x => x.getBoundingClientRect().width); check(at + 'also in a wider window', Math.abs(await planWide() - all) <= 1, [all, await planWide()]); await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(300) }
+      check(at + 'no line says where the conversation is', !/Open beside this Voyage/.test(await page.locator('.journey').first().innerText()))
+      await s.mate('working')
+      const names = [await page.locator('.journey [data-meta]').first().textContent(), await page.locator('nav [data-journey-row]').first().textContent()]
+      check(at + 'it is a plan to approve everywhere, while First mate finishes its reply', names.every(x => /Plan to approve/.test(x) && !/Being planned|Not started|Needs you/.test(x)), names)
+      await s.mate('idle')
       check(at + 'his own words are kept under it', (await own.innerText()).includes('Only for the winter.') && await page.locator('p[data-plan-page] >> visible=true').count() === 1)
 
       // With more steps, or First mate still finishing its reply, nothing covers the plan and Approve stays in view
@@ -281,7 +310,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       await yes.scrollIntoViewIfNeeded(); const before = await place()
       await yes.click(); await page.waitForTimeout(500)
       check(at + 'approving is one press and moves nothing', s.calls.some(c => c[1]?.action === 'approve') && JSON.stringify(await place()) === JSON.stringify(before), [before, await place()])
-      check(at + 'and says what happens next', /First mate/.test(await text(work)), await work.count() && await text(work))
+      check(at + 'and says what happens next', /Telling First mate you approved|starting the work/.test(await text(work)), await work.count() && await text(work))
       await s.mate('working')
       check(at + 'then that First mate is starting the work', /First mate is starting the work/.test(await text(work)), await work.count() && await text(work))
       check(at + 'nothing is wider than the window, and nothing failed', await wide() && !s.errors.length, s.errors)
@@ -343,7 +372,12 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         w.j.plan(HERE, Array.from({ length: 8 }, (_, i) => ({ ...steps[i % 3], title: 'Step ' + (i + 1) })), {}); await w.show(); await w.page.waitForTimeout(700)
         check(at + 'a plan that arrives leaves the line he writes where it was', Math.abs(await top() - was) <= 2, [was, await top()])
         const here = w.page.locator('[data-plan-here] button >> visible=true'), told = await here.count(); check(at + 'and says so, with a press that goes to it', told === 1)
-        if (told) { await here.click(); await w.page.waitForTimeout(500); check(at + 'which goes to the plan', await w.page.locator('#journal-plan').evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.top < 400 }) && !await here.count()) }
+        if (told) {
+          await w.mate('idle'); await w.page.locator('.journey [data-approve-yes] >> visible=true').first().evaluate(x => x.click()); await w.page.waitForTimeout(500)
+          check(at + 'and goes once he has answered the plan', w.calls.some(c => c[1]?.action === 'approve') && !await here.count(), await here.count())
+          w.j.plan(HERE, Array.from({ length: 9 }, (_, i) => ({ ...steps[i % 3], title: 'Step ' + (i + 1) })), {}); await own.scrollIntoViewIfNeeded(); await w.show(); await w.page.waitForTimeout(700)
+        }
+        if (await here.count()) { await here.click(); await w.page.waitForTimeout(500); check(at + 'which goes to the plan', await w.page.locator('#journal-plan').evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.top < 400 }) && !await here.count()) }
       } else check(at + 'a plan that arrives leaves the line he writes where it was', false, await w.page.locator('main').innerText())
       check(at + 'nothing failed there', !w.errors.length, w.errors)
       await w.close()
