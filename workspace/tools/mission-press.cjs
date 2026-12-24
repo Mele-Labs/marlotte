@@ -2516,6 +2516,35 @@ if (require.main === module) (async () => {
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })
+    // Beside a page a message is about that page, and only what was there when Send was pressed goes.
+    part('What a message is about, beside a page', async () => {
+      const voyages = [v('harbor', 'Harbor charts', 'ship', { started: true }), v('tides', 'Tide alerts', 'ship', { started: true })], read = '2026-12-16T21:30:00Z'
+      const journal = { state: 'ready', read, voyages, voyage: { slug: 'harbor', title: 'Harbor charts', status: 'open', recorded: read, goal: 'Charts.' }, revision: 4, omitted: 0, partial: false, sitting: {}, steps: [], decisions: [], decided: [] }
+      const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
+      const { page, context } = await open(browser, { width: 1440, height: 900, journal, crew: theirs, own: true })
+      const side = page.locator('[data-beside]'), field = side.locator('textarea'), rest = () => page.waitForTimeout(300)
+      const about = async () => (await side.locator('[data-own-about]').innerText()).replace(/\s+/g, ' ').trim()
+      const go = async name => { await page.locator('nav button, nav a', { hasText: name }).first().click(); await page.locator('#journal-title', { hasText: name }).waitFor(); await rest() }
+      const sends = async () => (await pressed(page)).acts.filter(a => a.action === 'send').map(a => a.text + '|' + a.about?.id)
+      await go('Tide alerts'); await page.locator('[data-voyage-ask] button').click(); await rest()
+      await go('Harbor charts'); await page.keyboard.press('Meta+j'); await rest()
+      check('it is about the Voyage he is on, after he asked about another', await about() === 'Voyage Harbor charts', await about())
+      await page.locator('[data-voyage-ask] button').click(); await rest(); await go('Tide alerts')
+      check('and so with the panel open', await about() === 'Voyage Tide alerts', await about())
+      // Main answers a Send only when told to.
+      await page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act, held = []; window.__answer = () => held.shift()?.(); own.act = async r => { if (r.action === 'send') { const go = new Promise(f => held.push(f)); const out = await act(r); await go; return out } return act(r) } })
+      const answer = async () => { await page.evaluate(() => window.__answer()); await rest() }
+      await go('Harbor charts'); await field.fill('First'); await field.press('Enter'); await field.press('Enter')
+      await go('Tide alerts'); await field.pressSequentially(' half a th'); await answer(); await answer()
+      check('pressed twice, with more typed after, only the first words go', (await sends()).join() === 'First|harbor' && (await field.inputValue()).trim() === 'half a th', [await sends(), await field.inputValue()])
+      await go('Harbor charts'); await field.fill('One'); await field.press('Enter'); await field.pressSequentially(' two'); await field.press('Enter')
+      await go('Tide alerts'); await field.pressSequentially(' three'); await field.press('Enter'); await field.pressSequentially(' four'); await answer(); await answer(); await answer()
+      check('each press sends its own words, about where it was pressed', (await sends()).slice(1).join() === 'One|harbor, two|harbor, three|tides' && await field.inputValue() === ' four', [await sends(), await field.inputValue()])
+      await field.fill('Five'); await field.press('Enter'); await field.pressSequentially(' six'); await field.press('Enter'); await field.fill('Five sev'); await answer(); await answer()
+      check('and words changed since they were pressed wait for him', (await sends()).slice(4).join() === 'Five|tides' && await field.inputValue() === ' sev', [await sends(), await field.inputValue()])
+      check('no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
     // Review fixes: drafts kept per Voyage, item and panel; one panel's edit leaves another's change
     // notice; untouched templates redraft from new options; edited words, their context, Clarify's
     // choice, the caret and Close's focus survive a refresh.

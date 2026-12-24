@@ -30,7 +30,7 @@ function parts(text) {
 
 // What the owner attached or had open is part of what they said, so it is written under the words.
 const line = (word, value) => `[${word}: ${JSON.stringify(value)}]`
-const said = (text, { pictures, about }) => [text.trim(), [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : [])].join('\n')].filter(Boolean).join('\n\n')
+const said = (text, { pictures, about }) => [text.trim(), [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id, ...(about.voyage ? [about.voyage] : [])])] : [])].join('\n')].filter(Boolean).join('\n\n')
 function heard(body) {
   const out = { text: body }, [, words = '', under] = /^([\s\S]*?)(?:^|\n\n)((?:\[(?:Attached|Open): \[.*\]\]\n?)+)$/.exec(body) ?? []
   if (!under) return out
@@ -38,7 +38,7 @@ function heard(body) {
     for (const l of under.split('\n')) {
       const value = JSON.parse(l.slice(l.indexOf(' ') + 1, -1))
       if (l.startsWith('[Attached')) out.pictures = value.map(String)
-      else out.about = { kind: String(value[0]), name: String(value[1]), id: String(value[2]) }
+      else out.about = { kind: String(value[0]), name: String(value[1]), id: String(value[2]), ...(value[3] ? { voyage: String(value[3]) } : {}) }
     }
     out.text = words
   } catch { return { text: body } }

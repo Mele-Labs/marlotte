@@ -21,7 +21,7 @@ export function ownConversation(port: OwnPort, name: string) {
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
   // `given` is what was open here when `about` was given, if anything was.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, open: OwnAbout | undefined, given = '', removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, given = '', open: OwnAbout | undefined, removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
   // The page follows its newest line until the owner scrolls away from it.
@@ -99,7 +99,7 @@ export function ownConversation(port: OwnPort, name: string) {
   }
   // ---- The message box ----
   // Main keeps it as it is written, words and pictures, and only main knows what was sent. This shows it.
-  let kept = '', had = false, keeping = false, unkept = false, pressing = false, pressed: { about?: OwnAbout } | undefined
+  let kept = '', had = false, keeping = false, unkept = false, pressing = false, pressed: Pressed[] = []
   const draft = (): OwnDraft => ({ text: field.value, ...(about ? { about } : {}), ...(images.length ? { pictures: images.filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
   async function keep() {
     if (keeping || !had) return
@@ -150,15 +150,16 @@ export function ownConversation(port: OwnPort, name: string) {
     for (const x of parts) x.disabled = true
     if (!await act(request)) for (const x of parts) x.disabled = false
   }
-  // It is about what it was pressed in, wherever the conversation has gone by the time it is sent.
-  const send = () => deliver(tagged())
-  async function deliver(beside?: OwnAbout) {
-    if ((!field.value.trim() && !images.length) || (onlyVoyageWords(field.value) && !images.length) || !page) return
+  // One press: the words and pictures that were there, and what it was about.
+  type Pressed = { text: string; images: OwnPicture[]; beside?: OwnAbout }
+  const says = (p: Pressed) => p.images.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
+  async function send(press: Pressed = { text: field.value, images, beside: tagged() }) {
+    if (!says(press) || !page) return
     // Pressed again before main has answered the last one: it goes next.
-    if (pressing) { pressed = { about: beside }; return }
+    if (pressing) { pressed.push(press); return }
     // Sending is reason enough to ask where. The words wait in the box.
     if (!page.project && !await act({ action: 'project' })) return
-    const text = field.value, sent = images
+    const { text, images: sent, beside } = press
     pressing = true
     const ok = await act({ action: 'send', text, pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}) })
     pressing = false
@@ -176,9 +177,11 @@ export function ownConversation(port: OwnPort, name: string) {
       offer()
     }
     controls()
-    const next = ok ? pressed as { about?: OwnAbout } | undefined : undefined
-    pressed = undefined
-    if (next) void deliver(next.about)
+    // What is still in the box of each later press. Words he has changed since wait for him.
+    pressed = !ok ? [] : pressed.filter(p => p.text.startsWith(text)).map(p => ({ ...p, text: p.text.slice(text.length), images: p.images.filter(x => !sent.includes(x)) }))
+      .filter(p => says(p) && field.value.startsWith(p.text))
+    const next = pressed.shift()
+    if (next) void send(next)
   }
 
   // ---- The menus under the box ----
@@ -378,12 +381,9 @@ export function ownConversation(port: OwnPort, name: string) {
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnAbout) => `${a.kind} ${a.id}`
-  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it.
-  const tagged = () => {
-    if (!within() || about && given === key(open!)) return about
-    return key(open!) !== removed ? open : undefined
-  }
   const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
+  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it.
+  const tagged = () => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
   function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {

@@ -66,9 +66,6 @@ test('scripts/try-marlotte carries them to the next build', t => {
   open(host).keep(words)
   open(host, conversations).keep({ engineer: { text: 'Hello' } })
   const file = pictures(host).keep('data:image/png;base64,AAAA')
-  // Its own list of what to copy, and its own reading of it.
-  const script = fs.readFileSync(join(__dirname, '../../scripts/try-marlotte'), 'utf8')
-  const names = script.match(/^const names = .*$/m)[0], writing = script.match(/^const WRITING = \[[\s\S]*?^\]$/m)[0], beside = script.match(/^const beside = [\s\S]*?\]\)\)\)$/m)[0]
-  const found = new Function('fs', 'path', 'SHIP', 'from', `${names}\n${writing}\n${beside}\nreturn beside(from)`)(fs, require('node:path'), 'marlotte', dir)
+  const found = require('../../scripts/try-marlotte').words(dir)
   assert.deepEqual(Object.keys(found), ['voyage-drafts-v1/drafts', 'own-drafts-v1/drafts', 'own-pictures-v1/' + file].map(x => `fixture.crew-hosts/marlotte/${x}.json`))
 })
