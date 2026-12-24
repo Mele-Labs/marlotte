@@ -472,15 +472,28 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     const main = el.closest('main'), view = el.dataset.view!, long = askBox.querySelector<HTMLElement>(':is([data-own-detail], [data-own-choices])'), keeps = askBox.querySelector<HTMLElement>('[data-own-keeps]')
     const set = (name: string, px?: number) => px === undefined ? el.style.removeProperty(name) : el.style.setProperty(name, Math.max(0, Math.floor(px)) + 'px'), at = askBox.scrollTop
     for (const name of ['data-own-tight', 'data-own-least']) askBox.removeAttribute(name)
+    const block = view === 'block' ? el.closest<HTMLElement>('[data-board-body]') : null
+    block?.style.removeProperty('--asks-for')
     if (!asked || !main || !shown()) { for (const name of ['--own-room', '--own-long', '--own-keeps', '--own-ask', '--own-said', '--own-top']) set(name); return }
+    // Until he sizes the block, it makes room for its name and for all of what he would allow.
+    // What counts is how tall the block may be, and not how tall what is in it happens to be now.
+    let grows = 0
+    if (block?.style.maxHeight) {
+      for (const name of ['--own-long', '--own-keeps', '--own-ask', '--own-said', '--own-top']) set(name)
+      // Everything below what was said, with the space around the box.
+      const foot = el.getBoundingClientRect().bottom - get('[data-own-scroll]').getBoundingClientRect().bottom
+      const lead = el.getBoundingClientRect().top - block.getBoundingClientRect().top, most = parseFloat(block.style.maxHeight), wants = Math.ceil(lead + get('[data-own-head]').offsetHeight + foot - Math.max(0, (long?.offsetHeight ?? 0) - 120) + 4)
+      if (wants > most) block.style.setProperty('--asks-for', wants + 'px')
+      grows = Math.max(most, wants) - lead - (foot - get('[data-own-box]').offsetHeight)
+    }
     const line = view === 'box' ? main.querySelector('[data-home-mate]') : undefined, inside = ['box', 'here'].includes(view) ? main.getBoundingClientRect() : el.getBoundingClientRect()
     // On a Voyage who asks is named above the box, whole, unless the block is made too low for both.
-    const name = view === 'block' ? get('[data-own-head]').offsetHeight : 0, above = inside.height - name >= 300 ? name : 0
-    const room = inside.height - (line ? line.getBoundingClientRect().bottom - inside.top + main.scrollTop + 16 : above + 4), box = get('[data-own-box]')
+    const name = view === 'block' ? get('[data-own-head]').offsetHeight : 0, above = (grows || inside.height) - name >= 300 ? name : 0
+    const room = (grows || inside.height) - (line ? line.getBoundingClientRect().bottom - inside.top + main.scrollTop + 16 : above + 4), box = get('[data-own-box]')
     set('--own-room', room)
     set('--own-ask')
     const share = (least: number) => {
-      const free = room - (box.offsetHeight - (long?.offsetHeight ?? 0) - (keeps?.offsetHeight ?? 0)), some = keeps ? Math.min(keeps.scrollHeight, Math.max(least, free * .4)) : 0
+      const free = room - (box.offsetHeight - (long?.offsetHeight ?? 0) - (keeps?.offsetHeight ?? 0)), some = keeps ? Math.min(keeps.scrollHeight, Math.max(least, free * .4, free - (long?.scrollHeight ?? 0))) : 0
       set('--own-long', Math.max(least, free - some))
       set('--own-keeps', some)
     }
