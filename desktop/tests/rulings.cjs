@@ -477,7 +477,7 @@ test('First mate is told which result was accepted when it has changed since', a
   w.known = false; await w.press('accept', 'Accepted.')
   w.record('ve_newer', 'handback', { assignment: 've_work', outcome: 'They arrive by post.' })
   w.known = true; await w.poll()
-  assert.deepEqual(w.thread, ['I accepted a result.\n\n' + ABOUT + '\nWhat I accepted, which has changed since: They arrive by email.'])
+  assert.deepEqual(w.thread, ['I accepted a result.\n\n' + ABOUT + '\n\nWhat was reported has changed since. This was accepted:\nWhat the crew had reported, which the owner didn’t write:\n> They arrive by email.'])
 })
 test('with the record lost, each kind is shown as one that may not have arrived, and goes only when they press Send', async () => {
   for (const [action, words, kind] of CASES) {

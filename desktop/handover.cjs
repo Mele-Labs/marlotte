@@ -262,10 +262,10 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   async function message(v, s, m) {
     const { step, returned, from } = s, { all, plan } = v, dir = crew.project(), out = [`To do: ${name(step.title)}`, '']
     out.push(from === returned ? 'The owner sent this back to you.' : 'The owner approved this step, and it’s yours to do now.', '', `Voyage: ${name(v.title)}, id ${v.slug}`, `Step: ${s.n}, id ${step.id}`, '',
-      cite('The step, in the words the owner approved', `${line(step.title)}\nDone when: ${line(step.outcome ?? step.title)}`))
-    if (from === returned) out.push('', cite('What the owner wants changed, in the owner’s own words', returned.body.reason))
+      cite('The step', `${line(step.title)}\nDone when: ${line(step.outcome ?? step.title)}`, 'approved'))
+    if (from === returned) out.push('', cite('What the owner wants changed', returned.body.reason, 'owner'))
     const note = all.findLast(x => x.kind === 'handoff' && !all.some(y => y.supersedes === x.id) && who(x.caller) === MATE)
-    if (note) out.push('', cite('First mate’s note on the Voyage, which the owner didn’t write', note.body.next))
+    if (note) out.push('', cite('First mate’s note on the Voyage', note.body.next))
     let dirty = false
     if (dir && !m.direct()) try {
       const head = await git(dir, ['rev-parse', '--short', 'HEAD'])
@@ -334,7 +334,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (!without.has(id)) { without.set(id, undefined); without.set(id, await missing(m, k, workOf(refs)).catch(() => [])); changed() }
     const lacks = without.get(id), none = !workOf(refs) && !!crew.project() && !m.direct()
     if (lacks) return tell(v, keyOf('report', id), `${m.title} reported “${name(s.step.title)}”`,
-      `${cite(`What ${m.title} reported, which the owner didn’t write`, body.outcome)}${lacks.length ? `\n\nIt was to be built on these, and they aren’t in it:\n${lacks.join('\n')}\nFind out what that means for the result, and say so.` : ''}${none ? `\n\nNo files were kept with it, so there is nothing of it to bring into the project. If it should have changed files, find out where they are.` : ''}\n\nThe owner has it to accept or send back. Check it against the goal, then tell them in one sentence what they can look at, and anything that’s wrong with it.`)
+      `${cite(`What ${m.title} reported`, body.outcome)}${lacks.length ? `\n\nIt was to be built on these, and they aren’t in it:\n${lacks.join('\n')}\nFind out what that means for the result, and say so.` : ''}${none ? `\n\nNo files were kept with it, so there is nothing of it to bring into the project. If it should have changed files, find out where they are.` : ''}\n\nThe owner has it to accept or send back. Check it against the goal, then tell them in one sentence what they can look at, and anything that’s wrong with it.`)
   }
 
   // What a result was made without, for the owner to read before they accept it: the accepted steps by title, and
@@ -354,7 +354,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (s.bare) return tell(v, keyOf('held', s.set.id, s.step.id), `“${name(s.step.title)}” was marked done with no result`,
       `Nothing was reported for it, so the owner has nothing to accept, and the steps that need it wait. Set it waiting with voyage_step, and Marlotte gives it to ${m.title} again to report. If it isn’t needed any more, change the plan.`)
     if (!s.reported && ['held', 'failed'].includes(s.step.status) && who(s.set?.caller) === s.role) return tell(v, keyOf('held', s.set.id, s.step.id), `${m.title} ${s.step.status === 'held' ? 'put' : 'couldn’t do'} “${name(s.step.title)}”${s.step.status === 'held' ? ' on hold' : ''}`,
-      `${hold.why(v.plan, s.step.id) ? cite(`Why, in ${m.title}’s words, which the owner didn’t write`, hold.why(v.plan, s.step.id)) : 'They gave no reason in the plan.'}\n\nIf you can settle it, leave the answer with voyage_handoff and set the step waiting with voyage_step. Marlotte then gives it to ${m.title} again, with your note. If the plan has to change, change it. Ask the owner only what is theirs to decide.`)
+      `${hold.why(v.plan, s.step.id) ? cite(`Why, in ${m.title}’s words`, hold.why(v.plan, s.step.id)) : 'They gave no reason in the plan.'}\n\nIf you can settle it, leave the answer with voyage_handoff and set the step waiting with voyage_step. Marlotte then gives it to ${m.title} again, with your note. If the plan has to change, change it. Ask the owner only what is theirs to decide.`)
   }
   // Why what they are on is no longer wanted, and what made it so, or nothing. A step they stopped or finished themselves
   // is their own doing.
@@ -369,7 +369,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (!same(was, s.step)) return ['The plan now says something else for it.', since(x => x && same(x, s.step))]
     if (s.role !== role) return ['It’s someone else’s now.', since(x => x && named(x.role) === s.role)]
     if (!s.ok) return ['The owner’s approval no longer covers it.', since(x => x && JSON.stringify(x.needs) === JSON.stringify(s.step.needs))]
-    if (s.step.status === 'held' && who(s.set?.caller) !== role) return [hold.why(v.plan, id) ? `It’s on hold.\n\n${cite('Why, in First mate’s words, which the owner didn’t write', hold.why(v.plan, id))}` : 'It’s on hold, and no reason was given.', s.set?.id]
+    if (s.step.status === 'held' && who(s.set?.caller) !== role) return [hold.why(v.plan, id) ? `It’s on hold.\n\n${cite('Why, in First mate’s words', hold.why(v.plan, id))}` : 'It’s on hold, and no reason was given.', s.set?.id]
   }
 
   // Everything that goes by itself. Called after each read of a Voyage and whenever a conversation moves.
@@ -540,7 +540,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       const v = voyages().find(v => v.slug === voyage), m = crew?.member(role), s = v?.steps.find(s => s.step.id === step)
       if (!m || !s) return { told: false }
       return { told: await tell(v, keyOf('did', voyage, step, createHash('sha256').update(result).digest('hex').slice(0, 16)), `${m.title} did “${name(s.step.title)}” without being given it`,
-        `${cite(`What ${m.title} says it did, which the owner didn’t write`, result)}\n\nIt isn’t on the Voyage as a result, because the step wasn’t given to them. Look at what they did. If it should count, make it part of the plan. Otherwise tell the owner what you suggest.`) }
+        `${cite(`What ${m.title} says it did`, result)}\n\nIt isn’t on the Voyage as a result, because the step wasn’t given to them. Look at what they did. If it should count, make it part of the plan. Otherwise tell the owner what you suggest.`) }
     },
     // Whether an accepted result is in the project, and whether anything would stand in its way there.
     async bring({ voyage, step }) {
