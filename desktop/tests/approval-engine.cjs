@@ -26,12 +26,10 @@ async function owner(op, input) {
 const run = (...args) => JSON.parse(execFileSync(cli, ['--json', ...args], { env, encoding: 'utf8', maxBuffer: 16e6 })).result
 const journal = voyage => { const all = []; for (let after; ;) { const r = run('call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage, limit: 500, ...(after === undefined ? {} : { after }) })); all.push(...r.entries); if (r.next_after == null) return all; after = r.next_after } }
 
-function session(entry) {
-  const child = spawn(entry.command, entry.args, { env: { HOME: base, PATH: '/usr/bin:/bin', ...entry.env }, stdio: ['pipe', 'pipe', 'inherit'] }), asked = new Map()
-  sessions.push(child)
+function session(tools) {
+  sessions.push(tools)
   let last = 0
-  require('node:readline').createInterface({ input: child.stdout }).on('line', line => { const m = JSON.parse(line); asked.get(m.id)?.(m) })
-  const rpc = (method, params) => new Promise(go => { asked.set(++last, go); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: last, method, params }) + '\n') })
+  const rpc = (method, params) => tools.answer({ jsonrpc: '2.0', id: ++last, method, params })
   const call = async (name, input) => { const { result, error } = await rpc('tools/call', { name, arguments: input }); return error ? { failed: true, text: error.message } : { failed: !!result.isError, text: result.content[0].text } }
   return { rpc, call,
     async use(name, input) { const r = await call(name, input); assert.equal(r.failed, false, name + ': ' + r.text); return JSON.parse(r.text) },
@@ -65,7 +63,7 @@ const steps = voyage => { const all = journal(voyage); return all.filter(x => x.
 const status = (voyage, id = 's1') => steps(voyage).find(s => s.id === id)?.status
 
 test('approval against the Engine', { timeout: 600_000 }, async t => {
-  t.after(() => { stop?.(); for (const c of [...sessions, engine]) c?.kill('SIGKILL') })
+  t.after(async () => { stop?.(); await Promise.all(sessions.map(s => s.close())); engine?.kill('SIGKILL') })
   engine = spawn(fleetd, { env, stdio: 'ignore' })
   for (let n = 0; !fs.existsSync(join(home, 'private', 'owner.token')); n++) { assert.ok(n < 300 && engine.exitCode === null, 'the Engine did not start'); await wait(100) }
   await wait(500)
@@ -79,7 +77,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     await owner('crew.register', { scope: { ship: 'marlotte' }, role, title })
     const { claim, code } = run('crew', 'claim', '--ship', 'marlotte', '--role', role, '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
     await owner('crew.bind', { claim, code })
-    crew[role] = session(tools.config(at, join(home, 'bindings', claim + '.token')).mcpServers.marlotte)
+    crew[role] = session(tools.session(at, join(home, 'bindings', claim + '.token')))
     await crew[role].rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
   }
   const fm = crew['first-mate'], eng = crew.engineer
@@ -289,7 +287,8 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
         before.set(v, x.body.steps)
       }
     }
-    for (let i = 0; i < 260; i++) {
+    // Longer when chance has let him approve little.
+    for (let i = 0; i < 260 || (i < 1000 && (started < 6 || approvals < 6)); i++) {
       const v = pick(voyages)
       if (!roll(5)) {
         // Sometimes the plan he looks at has just been replaced under him.

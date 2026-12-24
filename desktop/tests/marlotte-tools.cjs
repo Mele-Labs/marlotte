@@ -11,7 +11,7 @@ const home = path.join(base, 'fixture'), stage = path.join(base, 'talk/src')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
-let engine, app, server
+let engine, app
 
 async function open() {
   const child = app = spawn(electron, [stage], { env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -40,15 +40,15 @@ async function open() {
     says: (words, ms) => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words), ms),
     shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) } }
 }
-// As Claude Code starts and speaks to a server from its --mcp-config entry.
-function session(entry) {
-  const child = server = spawn(entry.command, entry.args, { env: { HOME: base, PATH: '/usr/bin:/bin', ...entry.env }, stdio: ['pipe', 'pipe', 'inherit'] })
-  const asked = new Map()
+// In the app itself, as the app answers Claude Code there.
+function session(me, binding) {
   let last = 0
-  require('node:readline').createInterface({ input: child.stdout }).on('line', line => { const m = JSON.parse(line); asked.get(m.id)?.(m) })
-  const rpc = (method, params) => new Promise(go => { asked.set(++last, go); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: last, method, params }) + '\n') })
+  const send = (...messages) => me.run('tools', [binding, ...messages.map(m => ({ jsonrpc: '2.0', ...m }))])
+  const rpc = async (method, params) => (await send({ id: ++last, method, params }))[0]
   const call = async (name, input) => { const { result } = await rpc('tools/call', { name, arguments: input }); return { failed: !!result.isError, text: result.content[0].text } }
-  return { child, rpc, notify: method => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method }) + '\n'),
+  return { rpc,
+    async together(...calls) { for (const { result } of await send(...calls.map(([name, input]) => ({ id: ++last, method: 'tools/call', params: { name, arguments: input } })))) assert.ok(!result.isError, result.content[0].text) },
+    notify: method => send({ method }),
     async use(name, input) { const r = await call(name, input); assert.equal(r.failed, false, name + ': ' + r.text); return JSON.parse(r.text) },
     async refused(name, input, words) { const r = await call(name, input); assert.equal(r.failed, true, name + ' went through: ' + r.text); assert.match(r.text, words) } }
 }
@@ -63,7 +63,7 @@ async function owner(op, input, v = 1) {
 }
 
 test('Marlotte’s tools', { timeout: 240_000 }, async t => {
-  t.after(async () => { for (const p of [server, app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
+  t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   engine = spawn(fleetd, { env, stdio: 'ignore' })
   for (let n = 0; !fs.existsSync(path.join(home, 'private', 'owner.token')); n++) { assert.ok(n < 300 && engine.exitCode === null, 'the Engine did not start: ' + engine.exitCode); await wait(100) }
   await wait(500)
@@ -77,16 +77,10 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   const { claim, code } = marlotte('crew', 'claim', '--ship', 'marlotte', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
   await owner('crew.bind', { claim, code })
   const token = claim + '.token'
-  const { config } = require(path.join(stage, 'tools-main.cjs'))
-  const entry = config(journal, path.join(home, 'bindings', token)).mcpServers.marlotte
-  // The app writes this entry, so the program it names is the app's own.
-  entry.command = electron
-  if (shots) fs.writeFileSync(path.join(shots, 'mcp.json'), JSON.stringify({ mcpServers: { marlotte: entry } }))
-  assert.doesNotMatch(JSON.stringify(entry), new RegExp(fs.readFileSync(path.join(home, 'bindings', token), 'utf8').trim()))
-  const fm = session(entry)
+  const fm = session(me, path.join(home, 'bindings', token))
   const hello = await fm.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
   assert.equal(hello.result.protocolVersion, '2025-06-18')
-  fm.notify('notifications/initialized')
+  await fm.notify('notifications/initialized')
   assert.deepEqual((await fm.rpc('ping')).result, {})
   assert.equal((await fm.rpc('resources/list')).error.code, -32601)
   const offered = (await fm.rpc('tools/list')).result.tools, names = offered.map(x => x.name), takes = name => Object.keys(offered.find(x => x.name === name).inputSchema.properties)
@@ -329,13 +323,10 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   } else await fm.refused('page_move', { page, archive: true }, /can’t do that yet/)
 
   // Two changes at once: neither is lost.
-  await Promise.all([fm.use('voyage_step', { voyage, step: 's3', state: 'running' }), fm.use('voyage_brief', { voyage, title: 'Class reminders' })])
+  await fm.together(['voyage_step', { voyage, step: 's3', state: 'running' }], ['voyage_brief', { voyage, title: 'Class reminders' }])
   const both = await fm.use('voyage_read', { voyage })
   assert.deepEqual([both.title, both.plan.steps[1].status], ['Class reminders', 'running'])
 
-  // With the app closed, every tool still works: none of them needs the window.
-  me.run('quit').catch(() => {})
-  await gone(app)
   assert.equal((await fm.use('quiz_answers', { voyage })).done, true)
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'held' }, /why it is on hold/)
   await fm.use('voyage_step', { voyage, step: 's1', state: 'held', why: 'Reminders go by email / now: “100%” sure' })
@@ -347,10 +338,6 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
   assert.equal((await holds()).filter(Boolean).length, 0)
   assert.equal((await entries(voyage)).at(-1).caller, 'agent:first-mate@marlotte')
-  assert.equal(server.exitCode, null)
-  server.stdin.end()
-  await gone(server)
-  assert.equal(server.exitCode, 0)
   function entries(voyage) {
     const said = require('node:child_process').execFileSync(journal.cli, ['--json', '--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage })], { env, encoding: 'utf8' })
     return JSON.parse(said).result.entries

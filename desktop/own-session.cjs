@@ -61,17 +61,32 @@ function recall(thread, title) {
 }
 
 // The environment a terminal would give: an app opened from the Dock has almost none of it. Kept in
-// memory and passed on, never shown or written down.
+// memory and passed on, never shown or written down. The name and the shell are the account's own: macOS
+// gives them to a terminal, but not to an app that a script starts. Claude Code finds its sign-in by the name.
 function terminalEnv(base) {
+  const { username, shell } = os.userInfo()
   const start = Object.fromEntries(Object.entries(base).filter(([k]) => !/^(ELECTRON_|MARLOTTE_|NODE_OPTIONS$|CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|SSE_PORT)$)/.test(k)))
+  Object.assign(start, { USER: username, LOGNAME: username, SHELL: start.SHELL || shell || '/bin/zsh' })
   return new Promise(resolve => {
-    execFile(start.SHELL || '/bin/zsh', ['-ilc', 'printf "\\0marlotte\\0"; /usr/bin/env -0'],
+    execFile(start.SHELL, ['-ilc', 'printf "\\0marlotte\\0"; /usr/bin/env -0'],
       { env: { TERM: 'dumb', ...start }, timeout: 10_000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (_, out) => {
         const found = String(out ?? '').split('\0marlotte\0')[1]
         const env = found && Object.fromEntries(found.split('\0').filter(x => x.includes('=')).map(x => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))
         resolve(env?.PATH ? env : start)
       }).stdin?.end()
   })
+}
+// The owner's rule is their Claude subscription and nothing billed apart from it. Claude Code would take
+// any of these before it, so they are left out of what a session is given. A project's settings can name them
+// too, and are read again while it runs, so its own settings, which come first, have each of them empty.
+const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID',
+  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_GATEWAY']
+const HANDED = ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR']
+// The first thing Claude Code said, without its own lead-in or what to press in its own window. A bare
+// error code says nothing to the owner.
+const brief = words => {
+  const said = words.replace(/^Failed to authenticate[.:]\s*/, '').split(/ · |\n|(?<=[.!?])\s/)[0].replace(/\.$/, '').slice(0, 160)
+  return /^(API Error|Please run)/.test(said) ? undefined : said
 }
 function onPath(env, home) {
   for (const dir of [...(env.PATH ?? '').split(':'), join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin']) {
@@ -94,7 +109,7 @@ function always(suggestions) {
 
 // cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
 // o.pick(win) resolves to a folder or undefined. o.engine is own-engine.cjs and o.roles own-role.cjs.
-// o.tools(claim) is the entry for Marlotte's own tools under that claim's binding.
+// o.tools(claim) is Marlotte's own tools under that claim's binding, for that session alone (tools-main.cjs).
 function open(cfg, o) {
   need(isAbsolute(cfg.dir) && isAbsolute(cfg.key) && (cfg.program === 'claude' || isAbsolute(cfg.program)))
   const sample = cfg.program !== 'claude'
@@ -123,8 +138,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when } = r
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, open, unanswered, ran, when, changing } = r
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -133,7 +148,7 @@ function open(cfg, o) {
   function role(name) {
     let r = roles.get(name)
     if (r) return r
-    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], going: new Set(), late: {}, open: [], unanswered: {}, ran: [], when: {}, line: Promise.resolve() }
+    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], changing: [], going: new Set(), late: {}, open: [], unanswered: {}, ran: [], when: {}, line: Promise.resolve() }
     roles.set(name, r)
     let kept
     try { kept = records.readJson(file(name)) } catch { /* nothing to go back to */ }
@@ -148,6 +163,7 @@ function open(cfg, o) {
         ran: (Array.isArray(kept.ran) ? kept.ran : []).filter(t => UUID.test(t?.of) && [t.use, t.name].every(x => typeof x === 'string') && t.input && typeof t.input === 'object' && !Number.isNaN(Date.parse(t.at))),
         when: Object.fromEntries(Object.entries(kept.when ?? {}).filter(([id, at]) => UUID.test(id) && !Number.isNaN(Date.parse(at)))),
         late: Object.fromEntries(Object.entries(kept.late ?? {}).filter(([id, at]) => /^ms_[\w-]+$/.test(id) && !Number.isNaN(Date.parse(at)))),
+        changing: (Array.isArray(kept.changing) ? kept.changing : []).filter(c => /^\w{1,60}$/.test(c?.tool) && !Number.isNaN(Date.parse(c.at))).map(c => ({ tool: c.tool, text: str(c.text), at: c.at, done: c.done === true })),
         renewed: Number.isSafeInteger(renewed?.after) && str(renewed.at) ? { at: renewed.at, after: renewed.after } : undefined })
     }
     r.recall = !r.session
@@ -222,6 +238,8 @@ function open(cfg, o) {
     r.unanswered[id] = how
     touch(r, Object.assign(i, { unanswered: how, ran: done(r, id).length }))
   }
+  // One given that hasn't been answered.
+  function count(r, i) { r.open.push(i.id); r.when[i.id] = i.at }
   function over(r, answered) {
     const next = r.open.filter(id => r.thread.find(i => i.id === id)?.queued)
     if (!answered) for (const id of r.open) if (!next.includes(id)) mark(r, id, 'no')
@@ -282,6 +300,7 @@ function open(cfg, o) {
       // The app stopped in this turn. Claude Code may have finished it, or never had it.
       r.open = r.open.filter(id => !met.answered.has(id) && !r.thread.find(i => i.id === id)?.unsent)
       over(r, false)
+      unfinished(r)
       // Before anything new is said.
       for (const i of r.thread) if (i.unrecorded) void record(r, i)
     }
@@ -314,12 +333,14 @@ function open(cfg, o) {
     const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
     const next = (list, test) => { const n = list.findIndex(test); return n < 0 ? undefined : list.splice(0, n + 1).at(-1) }
     const whole = new Set(rows.flatMap(x => x.type === 'assistant' ? x.message.content.map(b => b.text?.trim()) : []))
-    let mine = false, asking = []
+    // `asked` is the owner's last message while nothing has been done about it, and `asking` all since the last answer.
+    let mine = false, asked, asking = []
     const answered = new Set()
     function each(row, parent) {
       if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
       const { content } = row.message ?? row, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
       const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
+      if (row.type === 'assistant' && !row.isApiErrorMessage && !parent) asked = undefined
       if (row.type === 'system' && row.subtype === 'local_command') {
         const text = printed(words), i = text && next(theirs, i => i.text === text)
         if (i) stand(row, i)
@@ -330,7 +351,12 @@ function open(cfg, o) {
         if (!parent) for (const id of asking) ends ? answered.add(id) : answered.delete(id)
         for (const b of blocks) {
           if (b.type === 'tool_use') tools.set(b.id, add(row, { kind: 'tool', use: b.id, name: b.name, input: bounded(b.input), ...(parent ? { parent } : {}) }))
-          else if (b.type === 'text' && b.text.trim() && !parent) {
+          else if (row.isApiErrorMessage && b.type === 'text' && !parent && !theirs.some(i => i.text === b.text.trim())) {
+            // Its own words, as they were shown then.
+            if (row.error !== 'authentication_failed') { add(row, { kind: 'event', event: 'failed', text: b.text.slice(0, 600) }); continue }
+            if (asked) asked.unsent = true
+            add(row, { kind: 'event', event: 'signed-out', text: brief(b.text.trim()), ...(asked ? {} : { begun: true }) })
+          } else if (b.type === 'text' && b.text.trim() && !parent) {
             const i = owed.get(row.uuid) ?? next(theirs, i => i.text === b.text.trim())
             if (i) stand(row, i)
             else if (mine) add(row, { id: row.uuid, kind: 'role', text: b.text.trim(), unrecorded: true })
@@ -349,6 +375,8 @@ function open(cfg, o) {
         const n = yours.findIndex(i => i.id === row.uuid), had = yours.splice(0, n + 1)
         mine = n >= 0
         if (mine) { stand(row, had.at(-1)); asking.push(had.at(-1).id) }
+        if (asked) delete asked.unsent
+        asked = mine ? had.at(-1) : undefined
         // One it hadn't had went with the next, except with a command, which nothing goes with.
         for (const i of /^<command-name>/.test(words) ? had.slice(-1) : had) delete i.unsent
       }
@@ -427,6 +455,12 @@ function open(cfg, o) {
     // owner chose the project itself. Marlotte never removes a copy: what is in it is work.
     r.git = await git(r.project, 'rev-parse', '--verify', 'HEAD') !== undefined
     const tree = !r.session && r.git && !r.direct
+    r.stale = false
+    const ignored = [...PAID, ...HANDED].filter(name => env[name])
+    // With its login expired, Claude Code would go on by itself with a Claude Console sign-in and say
+    // nothing of it. That is kept in the folder this names, and there is none here.
+    const noConsole = { ANTHROPIC_CONFIG_DIR: join(cfg.dir, 'no-console') }, plan = { ...env, ...noConsole }
+    for (const name of ignored) delete plan[name]
     // One copy until a session of its own is asked for: opened and never used, or lost by Claude Code, it
     // is the same copy next time.
     if (tree && !r.tree) { r.tree = `${r.name}-${randomUUID().slice(0, 8)}`; save(r) }
@@ -435,16 +469,17 @@ function open(cfg, o) {
     // A reply offered under the claim before this one may have said so meanwhile.
     r.lost = r.toolless = false
     r.trouble = undefined
+    const tools = r.tools = o.tools?.(seat.claim)
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
       '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions(r.name, r.title),
-      '--settings', JSON.stringify({ permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
+      '--settings', JSON.stringify({ apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...noConsole }, permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
       ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', r.tree] : []),
       // Beside the owner's own servers, never instead of them.
-      ...(o.tools ? ['--mcp-config', JSON.stringify(o.tools(seat.claim))] : []),
+      ...(tools ? ['--mcp-config', JSON.stringify({ mcpServers: tools.mcpServers })] : []),
       ...(r.asked.mode ? ['--permission-mode', r.asked.mode] : []), ...(r.asked.model ? ['--model', r.asked.model] : [])]
     // It waits for a word on its fourth pipe, so nothing of Claude Code runs before the session holds its
     // role. If the app is gone by then the pipe closes, and it ends instead.
-    const child = r.child = spawn('/bin/sh', ['-c', 'read -r _ <&3 || exit 0; exec 3<&-; exec "$@"', 'sh', program, ...args], { cwd: r.session ? r.folder : r.project, env, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
+    const child = r.child = spawn('/bin/sh', ['-c', 'read -r _ <&3 || exit 0; exec 3<&-; exec "$@"', 'sh', program, ...args], { cwd: r.session ? r.folder : r.project, env: plan, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
     child.stdio[3].on('error', () => {})
     const resumed = !!r.session
     let said = ''
@@ -465,7 +500,11 @@ function open(cfg, o) {
       if (r.child !== child) return
       let row
       try { row = JSON.parse(line) } catch { return }
-      try { read(r, row) } catch (error) { console.error('Claude Code line not read:', row?.type, error.message) }
+      try { read(r, row) } catch (error) {
+        console.error('Claude Code line not read:', row?.type, error.message)
+        // It would wait for ever.
+        if (row?.type === 'control_request' && r.child === child) write(r, { type: 'control_response', response: { subtype: 'error', request_id: row.request_id, error: 'Marlotte couldn’t read this request, so nothing was done.' } })
+      }
     })
     const role = await seat.started(child.pid ?? null).catch(() => 'role')
     if (role !== 'held' || closed) {
@@ -477,9 +516,17 @@ function open(cfg, o) {
     child.stdio[3].end('go\n')
     try {
       const about = await control(r, { subtype: 'initialize' })
+      // Said before any message is given to it.
+      if (!about.account?.subscriptionType) {
+        const { apiKeySource, tokenSource, apiProvider } = about.account ?? {}
+        const from = [apiKeySource, tokenSource, apiProvider].find(x => x && !['none', 'firstParty'].includes(x))
+        await leave(r)
+        env = undefined
+        return closed ? false : failed(from ? 'no-plan' : 'signed-out', from ? { said: from } : {})
+      }
+      if (ignored.length && r.ignored !== ignored.join()) { r.ignored = ignored.join(); event(r, 'ignored', { text: new Intl.ListFormat('en-GB').format(ignored) }) }
       r.modes = [...new Set([...MODES, about.current_permission_mode].filter(Boolean))]
-      r.mode ??= about.current_permission_mode ?? 'default'
-      if (about.current_permission_mode) r.mode = about.current_permission_mode
+      r.mode = about.current_permission_mode ?? r.asked.mode
       r.models = (about.models ?? []).map(({ value, displayName, description }) => ({ value, name: displayName ?? value, about: description }))
       r.model = r.asked.model ?? 'default'
       r.commands = (about.commands ?? []).map(({ name, description, argumentHint }) => ({ name, about: description, hint: argumentHint }))
@@ -498,6 +545,8 @@ function open(cfg, o) {
   function ended(r, child, said) {
     if (r.child !== child) return
     r.child = undefined
+    r.toolsEnd = r.tools?.close?.()
+    r.tools = undefined
     for (const { reject } of r.calls.values()) reject(Error('Ended'))
     r.calls.clear()
     const was = r.state, meant = r.leaving || closed, cutting = r.cutting
@@ -506,7 +555,10 @@ function open(cfg, o) {
     r.open = r.open.filter(id => !r.thread.find(i => i.id === id)?.queued)
     over(r, cutting)
     for (const i of r.thread) if (i.queued) { delete i.queued; delete i.missed; i.unsent = true; touch(r, i) }
-    if (!meant) {
+    if (r.paying) {
+      r.trouble = { why: 'no-plan', said: r.paying }
+      r.paying = env = undefined
+    } else if (!meant) {
       r.trouble = { why: was === 'starting' ? 'didnt-start' : 'ended', said: said.trim().split('\n').slice(-6).join('\n').slice(-600) }
     } else if (cutting) event(r, 'cut')
     r.leaving = false
@@ -577,11 +629,13 @@ function open(cfg, o) {
         r.folder = row.cwd
         save(r)
       }
+      // Only a key or a helper is named here, and not another provider, so this catches some of it and no more.
+      if (row.apiKeySource && row.apiKeySource !== 'none') { r.paying = row.apiKeySource; return void leave(r) }
       if (row.permissionMode) r.mode = row.permissionMode
       r.using = row.model
-      const had = r.tools?.includes(TOOL)
-      r.tools = row.tools
-      if (r.tools?.includes(TOOL) !== had) quiz?.equipped()
+      const had = r.offered?.includes(TOOL)
+      r.offered = row.tools
+      if (r.offered?.includes(TOOL) !== had) quiz?.equipped()
       const tools = o.tools && row.mcp_servers?.find(s => s.name === 'marlotte')
       if (o.tools && !r.toolless && !['connected', 'pending'].includes(tools?.status)) { r.toolless = true; event(r, 'no-tools') }
       state(r, 'working')
@@ -608,17 +662,20 @@ function open(cfg, o) {
     const parent = row.parent_tool_use_id
     if (!parent) { const i = r.thread.findIndex(i => i.writing); if (i >= 0 && row.message?.content?.some(b => b.type === 'text')) { r.thread.splice(i, 1); r.rev = ++revision } }
     for (const b of row.message?.content ?? []) {
-      if (b.type === 'text' && b.text.trim() && !parent) void record(r, push(r, { id: row.uuid, kind: 'role', text: b.text.trim() }))
+      // Claude Code's own words, not the role's. The end of the turn has them too.
+      if (row.error && row.error !== 'max_output_tokens') { if (!parent) r.failing = row.error }
+      else if (b.type === 'text' && b.text.trim() && !parent) void record(r, push(r, { id: row.uuid, kind: 'role', text: b.text.trim() }))
       if (b.type === 'tool_use') tool(r, b, parent)
     }
   }
   // Claude Code has taken it: it stands where the work reached it.
   function taken(r, id) {
-    const i = r.thread.find(i => i.id === id && i.queued)
+    const i = r.thread.find(i => (i.as ?? i.id) === id && i.queued)
     if (!i) return false
+    r.failing = undefined
     r.thread.splice(r.thread.indexOf(i), 1)
     delete i.queued
-    for (const x of i.missed ?? []) { delete x.unsent; touch(r, x) }
+    for (const x of i.missed ?? []) { delete x.unsent; delete x.refused; touch(r, x) }
     prune(r)
     delete i.missed
     const waits = r.thread.findIndex(x => x.queued || x.sending)
@@ -658,18 +715,72 @@ function open(cfg, o) {
   function finished(r, row) {
     const cutting = r.cutting, failed = row.is_error || (row.subtype && row.subtype !== 'success')
     settle(r)
-    over(r, cutting || !failed)
+    const words = String(row.result ?? row.errors?.join('\n') ?? ''), signIn = !cutting && failed && r.failing === 'authentication_failed'
+    if (signIn) refused(r, words)
+    // The line about signing in says how to go on.
+    over(r, cutting || !failed || signIn)
     if (cutting) event(r, 'cut')
     else if (failed) {
-      const words = String(row.result ?? row.errors?.join('\n') ?? '')
-      event(r, /\/login\b|authentication|OAuth/i.test(words) ? 'signed-out' : 'failed', words ? { text: words.slice(0, 600) } : {})
+      if (!signIn) event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
     }
     state(r, 'idle')
     void gather(r)
   }
+  // It couldn't sign in. A message it did nothing about is ready to send again, to one started afresh, which
+  // reads the sign-in anew.
+  function refused(r, words) {
+    r.stale = true
+    const n = r.thread.findLastIndex(i => i.kind === 'you' && !i.queued && !i.sending), i = r.thread[n]
+    const begun = !i || r.thread.slice(n + 1).some(x => ['role', 'tool'].includes(x.kind))
+    if (!begun) { i.unsent = i.refused = true; touch(r, i) }
+    event(r, 'signed-out', { ...(words.trim() ? { text: brief(words.trim()) } : {}), ...(begun ? { begun } : {}) })
+  }
+  const leaveStale = async r => { if ((r.lost || r.stale) && !working(r)) { if (r.stale) env = undefined; await leave(r) } }
+  async function resend(r, i, win) {
+    delete i.refused
+    i.sending = true
+    touch(r, i)
+    await leaveStale(r)
+    const ready = (r.child && !r.starting) || await start(r, win).catch(() => false)
+    delete i.sending
+    touch(r, i)
+    if (!ready || !r.child || r.leaving) { i.refused = true; return }
+    delete i.unsent
+    i.queued = true
+    count(r, i)
+    save(r)
+    // Claude Code passes over an id it has had.
+    write(r, { type: 'user', uuid: i.as = randomUUID(), parent_tool_use_id: null, message: { role: 'user', content: i.given } })
+    if (r.state === 'idle') state(r, 'working')
+  }
 
   // ---- What it asks ----
+  // A message to Marlotte's tools. They are this session's own, so what it asks is asked as its role.
+  async function serves(r, request_id, { server_name, message }) {
+    const { child, tools } = r
+    // Written down before it is begun, until this session has been told what came of it.
+    const tool = server_name === 'marlotte' && tools?.changes?.(message), title = message?.params?.arguments?.title
+    const one = tool && { tool, text: typeof title === 'string' ? title.slice(0, 200) : undefined, at: now().toISOString(), child }
+    if (one) { r.changing.push(one); save(r) }
+    const reply = server_name === 'marlotte' && tools?.answer ? await tools.answer(message)
+      : { jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32601, message: 'No such server' } }
+    if (one) {
+      if (r.child === child) r.changing.splice(r.changing.indexOf(one), 1)
+      else { one.done = !reply?.error && !reply?.result?.isError; unfinished(r) }
+      save(r)
+    }
+    if (r.child === child) write(r, { type: 'control_response', response: { subtype: 'success', request_id, response: { mcp_response: reply ?? { jsonrpc: '2.0', result: {}, id: 0 } } } })
+  }
+  // What the owner is told of a change whose session ended first. One that was finished shows for itself.
+  const left = r => r.changing.filter(c => c.child === undefined || c.child !== r.child && c.done !== undefined)
+  function unfinished(r) {
+    for (const c of left(r)) if (!c.done && !c.said) { c.said = true; push(r, { kind: 'event', event: 'unfinished', at: c.at, text: c.text }) }
+  }
   function asks(r, { request_id, request }) {
+    if (request?.subtype === 'mcp_message') return void serves(r, request_id, request).catch(error => {
+      console.error('Marlotte’s tools not answered:', error.message)
+      if (r.child) write(r, { type: 'control_response', response: { subtype: 'error', request_id, error: 'Marlotte couldn’t answer this. Look at what’s there before you do it again.' } })
+    })
     if (request?.subtype !== 'can_use_tool')
       return write(r, { type: 'control_response', response: { subtype: 'error', request_id, error: 'Not supported by this app' } })
     const i = tool(r, { id: request.tool_use_id ?? request_id, name: request.tool_name, input: request.input })
@@ -744,6 +855,7 @@ function open(cfg, o) {
   // The same press, sent again.
   function again(r, { id }, win) {
     const press = owing(r).find(p => p.id === id), i = r.thread.find(i => i.id === id)
+    if (i?.refused) { void resend(r, i, win); return { ok: true } }
     if (!press || !i || r.going.has(id)) return { refused: 'state' }
     delete i.stuck
     i.sending = true
@@ -784,9 +896,11 @@ function open(cfg, o) {
   }
   // Undefined once it has gone, or why it hasn't.
   async function give(r, press, win) {
-    const { text, about } = press, { images = [], missing } = r.thread.find(i => i.id === press.id) ?? shotsOf(press)
+    const { text } = press, { images = [], missing } = r.thread.find(i => i.id === press.id) ?? shotsOf(press)
     // Without the role it would answer as nobody.
-    if (r.lost && !working(r)) await leave(r)
+    await leaveStale(r)
+    // What the last one had begun is finished before another begins.
+    await r.toolsEnd
     if (!r.child || r.starting) { if (!(await start(r, win))) return 'start' }
     if (!r.child || r.leaving) return 'state'
     // Something said before may be there though nobody saw the answer.
@@ -810,23 +924,26 @@ function open(cfg, o) {
     const earlier = r.recall && !text.startsWith('/') ? recall(r.thread, r.title) : undefined
     if (!text.startsWith('/')) r.recall = false
     if (earlier) { event(r, earlier.whole ? 'recalled' : 'recalled-part') }
+    // Names are the owner's own data, so they go as quoted text on one line.
+    const has = ({ text, about }) => about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
     // Kept, but never given to Claude Code: its program ended first, or another app posted them.
     const missed = text.startsWith('/') ? [] : r.thread.filter(i => i.kind === 'you' && i.unsent)
     const item = push(r, { ...one, queued: true, ...(missed.length ? { missed } : {}) })
-    const before = missed.length ? `[From Marlotte: the owner also wrote this earlier, and you haven’t seen it.]\n${missed.map(i => i.text).join('\n\n')}\n\n[The owner now says:]\n` : ''
-    // Names are the owner's own data, so they go as quoted text on one line.
-    const beside = about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
+    const before = missed.length ? `[From Marlotte: the owner also wrote this earlier, and you haven’t seen it.]\n${missed.map(i => has(i) + i.text).join('\n\n')}\n\n[The owner now says:]\n` : ''
     const shots = [...missed.flatMap(i => i.images ?? []), ...images]
     const lost = [...missed, one].flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
     const without = lost && !text.startsWith('/') ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
+    const cut = text.startsWith('/') ? [] : left(r)
+    const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
     const ran = press.repeats ? done(r, press.repeats) : []
     const repeated = press.repeats && !text.startsWith('/') ? '[From Marlotte: this is the owner’s earlier message again. Its turn ended before an answer.' +
       (ran.length ? ` These may already have run for it, so check what they did before you repeat any:\n${ran.length > 40 ? `(${ran.length - 40} before these)\n` : ''}${ran.slice(-40).map(i => `- ${i.name} ${JSON.stringify(i.input).slice(0, 300)}`).join('\n')}` : '') + ']\n\n' : ''
-    const given = (earlier?.text ?? '') + repeated + without + before + beside + text
-    r.open.push(item.id)
-    r.when[item.id] = item.at
+    const given = (earlier?.text ?? '') + undone + repeated + without + before + has(press) + text
+    item.given = shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
+    count(r, item)
     save(r)
-    write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given } })
+    write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: item.given } })
+    if (cut.length) { r.changing = r.changing.filter(c => !cut.includes(c)); save(r) }
     if (r.state === 'idle') state(r, 'working')
   }
   // The first press ends the turn and keeps the session. Another, while that is still going on, ends
@@ -929,12 +1046,13 @@ function open(cfg, o) {
     // Writing to it starts it, so nothing running is only idle.
     const status = { off: r.trouble && !['ended', 'declined'].includes(r.trouble.why) ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
     return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, ...(sample ? { offline: true } : {}),
-      thread: r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you').slice(-3).map(({ kind, text, at }) => ({ kind, text: text.slice(0, 600), at })) }
+      thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you').slice(-3).map(({ kind, text, at }) => ({ kind, text: text.slice(0, 600), at })),
+        ...(r.trouble?.why === 'signed-out' || r.thread.at(-1)?.event === 'signed-out' ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread.at(-1)?.at ?? r.since }] : [])] }
   }
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
-    const lines = i => { const { missed, last, seq, keys, ...shown } = i, card = quiz?.card(i); return card ? { ...shown, quiz: card } : shown }
+    const lines = i => { const { missed, last, seq, keys, given, as, ...shown } = i, card = quiz?.card(i); return card ? { ...shown, quiz: card } : shown }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
@@ -973,6 +1091,8 @@ function open(cfg, o) {
       await leave(r)
       // One still starting ends itself, and writes nothing after this.
       await Promise.race([r.starting?.catch(() => {}), wait(3000)])
+      // Nor is a change that its tools had begun cut short. They have a limit of their own.
+      await r.toolsEnd
       // A reply still on its way is found in Claude Code's record next time.
       await Promise.race([r.line, wait(3000)])
     }))
@@ -988,7 +1108,7 @@ function open(cfg, o) {
       carries: i => [...(i.keys ?? []), ...carried(mate).filter(a => a.message === i.id || a.press === i.id).map(a => a.key)],
       // It can be asked for a quiz whenever it can be written to, as writing starts it. Only a session that
       // came up without the tool says otherwise.
-      asks: () => !!(mate.project && o.tools) && (!mate.tools || mate.tools.includes(TOOL)),
+      asks: () => !!(mate.project && o.tools) && (!mate.offered || mate.offered.includes(TOOL)),
       // It waits for the owner's answer before it goes on.
       waiting: () => mate.state === 'waiting',
       working: () => mate.state === 'working',
@@ -1030,7 +1150,7 @@ function open(cfg, o) {
 function serve(journal, handle, broadcast, { engine, roles, pagesChanged }) {
   const { BrowserWindow, dialog } = require('electron')
   const own = open({ dir: journal.crew.hostDir, program: journal.crew.own, key: join(journal.home, 'private') }, {
-    engine, roles, pagesChanged, tools: claim => require('./tools-main.cjs').config(journal, engine.token(claim)),
+    engine, roles, pagesChanged, tools: claim => require('./tools-main.cjs').session(journal, engine.token(claim)),
     changed: () => { broadcast('crew-changed'); broadcast('own-changed') },
     pick: async win => {
       const out = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], message: 'Choose the project your crew works in', buttonLabel: 'Choose' })

@@ -453,3 +453,5 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-planning-quizzes-7 | Minor | On hold, and "can't tell": neither says what happens next | resolved | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
 | UXR-20261223-planning-quizzes-8 | Minor | Plan: once approved, a step no longer says who does it | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
 | UXR-20261223-planning-quizzes-9 | Minor | Changed plan: a step that didn't change can show as New and Dropped | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-live-looks-1 | Minor | Sidebar: the mark moves when the pointer reaches the row | resolved | `fix/live-looks` 5aca248b, not reviewed again | [Implementation](2026-12-23-live-looks-implementation.md) |
+| UXR-20261223-live-looks-2 | Minor | Narrow: All Pages repeats the mark after the sidebar opens | resolved | `fix/live-looks` 5aca248b, not reviewed again | [Implementation](2026-12-23-live-looks-implementation.md) |
