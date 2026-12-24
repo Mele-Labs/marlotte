@@ -1150,6 +1150,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     putAway()
     beneath = undefined
     delete pane.dataset.under
+    pane.style.minHeight = ''
     pane.hidden = false
     for (const el of others) el.hidden = true
     path.removeAttribute('data-word')
@@ -1411,6 +1412,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     putAway()
     beneath = undefined
     delete pane.dataset.under
+    pane.style.minHeight = ''
     pane.hidden = true
     pane.replaceChildren()
     link.removeAttribute('aria-current')

@@ -173,7 +173,7 @@ if (require.main !== module) return
       check(at + 'once recorded, the Voyage takes its place', s.on() === NEW && await page.locator('#journal-title').innerText() === COOL, s.on())
       check(at + 'and with nothing in it yet it shows no tabs', !await page.locator('[data-voyage-views] button >> visible=true').count(), await page.locator('[data-voyage-views]').innerText().catch(() => ''))
       s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: quiz.map(q => q.question) }); await s.mate('idle'); await s.show()
-      if (one) check(at + 'the switch says First mate waits', await until(() => document.querySelector('[data-side=talk]')?.hasAttribute('data-waits') || !!document.querySelector('.journey [data-quiz-line]')))
+      if (one) check(at + 'on a narrow window the page says First mate waits, and what to press', await until(() => [...document.querySelectorAll('.journey button')].some(b => b.checkVisibility() && /^Answer 3 questions$/.test(b.innerText.trim())) && /waiting/.test(document.querySelector('#voyage-waiting')?.innerText ?? '')), await page.locator('.journey').first().innerText())
       await side('talk')
       const asked = page.locator('[data-own-quiz]').last()
       const askedInView = () => asked.locator('[data-quiz-choice]').first().evaluate(x => { const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!at && (x === at || x.contains(at) || !!at.closest('label')?.contains(x) || !!x.closest('li, label, fieldset')?.contains(at)) })
@@ -369,11 +369,11 @@ if (require.main !== module) return
       check(at + 'nothing failed', !s.errors.length, s.errors)
       await s.close()
 
-      // One press of Ask First mate on a Voyage
+      // One press of Ask First mate on a Voyage, or ⌘J where the conversation already stands beside it
       const v = await start(browser, { width }); await v.show()
       await v.page.locator('nav [data-journey-row]').evaluate(x => x.click()); await v.page.waitForTimeout(400)
-      const ask = v.page.locator(':is([data-voyage-ask] button, [data-beside-toggle]) >> visible=true').first(), had = await ask.count(); if (had) await ask.click(); await v.page.waitForTimeout(300)
-      check(at + 'Ask First mate on a Voyage opens the conversation about it, ready to write in', had && await v.page.evaluate(() => document.activeElement.matches('textarea[data-crew-composer]') && /Remind students/.test(document.activeElement.closest('form').innerText)), [had, await v.page.locator('main').innerText()])
+      const ask = v.page.locator(':is([data-voyage-ask] button, [data-beside-toggle]) >> visible=true').first(), beside = await v.page.locator('[data-beside] textarea[data-crew-composer]').isVisible().catch(() => false), had = await ask.count(); if (had) await ask.click(); else if (beside) await v.page.keyboard.press('Meta+j'); await v.page.waitForTimeout(300)
+      check(at + 'Ask First mate on a Voyage opens the conversation about it, ready to write in', (had || beside) && await v.page.evaluate(() => document.activeElement.matches('textarea[data-crew-composer]') && /Remind students/.test(document.activeElement.closest('form').innerText)), [had, await v.page.locator('main').innerText()])
       await v.close()
 
       // The plan arrives while he writes under it
@@ -389,6 +389,8 @@ if (require.main !== module) return
         if (told) {
           await w.mate('idle'); await w.page.locator('.journey [data-approve-yes] >> visible=true').first().click(); await w.page.waitForTimeout(500)
           check(at + 'and goes once he has answered the plan', w.calls.some(c => c[1]?.action === 'approve') && !await here.count(), [await here.count(), w.calls.slice(-3), await w.page.locator('.journey [data-approve]').first().innerText().catch(() => '')])
+          // With a plan, what he wrote is under it on the Plan tab.
+          await w.page.locator('[data-voyage-views] [data-view=plan]').click(); await own.waitFor()
           w.j.plan(HERE, Array.from({ length: 9 }, (_, i) => ({ ...steps[i % 3], title: 'Step ' + (i + 1) })), {}); await own.scrollIntoViewIfNeeded(); await w.show(); await w.page.waitForTimeout(700)
         }
         if (await here.count()) { await here.click(); await w.page.waitForTimeout(500); check(at + 'which goes to the plan', await w.page.locator('#journal-plan').evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.top < 400 }) && !await here.count()) }

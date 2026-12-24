@@ -3634,6 +3634,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       return () => {
         const now = on.isConnected ? on.getBoundingClientRect().top : at?.getClientRects().length ? at.getBoundingClientRect().top + off : was
         main.scrollTop += now - was
+        // At the end of the page there is nothing left to scroll, so the Page being written in makes the room, until he
+        // goes somewhere else.
+        const short = on.isConnected ? on.getBoundingClientRect().top - was : 0, page = on.closest<HTMLElement>('.pages[data-under]')
+        if (short > 1 && page) { page.style.minHeight = page.offsetHeight + short + 'px'; main.scrollTop += short }
       }
     }
     // Who is at work, where the page shows it. Nothing else is drawn again, so a place being read, a draft and
