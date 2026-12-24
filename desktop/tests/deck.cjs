@@ -50,6 +50,47 @@ test('a view names a role or a Voyage, never a path, and a link is not followed'
   assert.equal(port.session({}, 'first-mate').state, 'missing')
 })
 
+// Made up, and put together here so nothing in this file reads as a key.
+const keys = [['sk', 'ant', 'api03', 'made0up0for0this0check'].join('-'), 'gh' + 'p_' + 'Made0Up0For0This0Check0Only0000000000', 'Zm9v' + 'YmFyMDEyMzQ1Njc4OWFiY2RlZg']
+
+test('a key is shown nowhere in a record or a session, and what names a thing is', async t => {
+  const commit = '4f1c2d9a'.repeat(5), step = 'step-12-make-the-engine-start-again', path = os.userInfo().homedir + '/notes.md'
+  const about = { id: fixture.id(8), voyage: 'goal-to-result-2026-second-try', kind: 'handback', caller: 'agent:engineer', key: 'k8',
+    body: { step, commits: [commit], outcome: 'Ran with ' + keys[0] + '\n' + keys[1], env: { API_TOKEN: 'hunter2' }, claims: [{ text: 'password: hunter2' }, { text: 'password:hunter2' }] }, refs: [{ kind: 'commit', id: commit, sha256: 'ab'.repeat(32) }] }
+  const { port, file } = open(t, { engine: { entries: async () => ({ state: 'ok', entries: [about], partial: false }) } })
+  const got = await port.records({}, 'build'), shown = JSON.stringify(got)
+  for (const secret of [...keys.slice(0, 2), 'hunter2']) assert.ok(!shown.includes(secret), shown)
+  const [one] = got.entries
+  assert.deepEqual([one.id, one.voyage, one.caller, one.body.step, one.body.commits, one.refs], [about.id, about.voyage, about.caller, step, [commit], about.refs])
+  assert.equal(one.body.outcome, 'Ran with [removed]\n[removed]')
+  assert.equal(about.body.env.API_TOKEN, 'hunter2', 'the record itself is left as it is')
+
+  const from = port.session({}, 'first-mate').to
+  // The second is cut in two by the length a row is shown at.
+  fs.appendFileSync(file, [fixture.uses(20, 't9', 'Bash', { command: 'TOKEN=' + keys[0] + ' curl example.test', env: { KEY: 'hunter2' } }), fixture.gives(21, 't9', 'x '.repeat(1990) + keys[1]),
+    fixture.uses(22, 't10', 'Read', { file_path: path }), fixture.says(23, '\n' + keys[2])].join(''))
+  const session = port.session({}, 'first-mate', { after: from })
+  assert.equal(session.rows.length, 4)
+  const all = JSON.stringify(session.rows) + session.rows.map(r => port.entry({}, 'first-mate', r.at).text).join('\n')
+  for (const secret of [...keys, 'hunter2', keys[1].slice(0, 12), os.userInfo().homedir]) assert.ok(!all.includes(secret), secret)
+  assert.equal(session.rows[2].file, '~/notes.md')
+  assert.match(all, /curl example\.test/)
+  // A line that isn't JSON is cleaned as text.
+  const broken = fs.statSync(file).size
+  fs.appendFileSync(file, 'half a line ' + keys[0] + '\n')
+  assert.equal(port.entry({}, 'first-mate', broken).text, 'half a line [removed]')
+})
+
+test('a long line without a space is cleaned at once', t => {
+  const { port, file } = open(t)
+  const at = fs.statSync(file).size
+  fs.appendFileSync(file, fixture.gives(20, 't1', '"a","b",'.repeat(120_000) + 'k'.repeat(400_000)))
+  const from = process.cpuUsage()
+  port.entry({}, 'first-mate', at); port.session({}, 'first-mate', { after: at })
+  const { user } = process.cpuUsage(from)
+  assert.ok(user < 3_000_000, `${user / 1000} ms`)
+})
+
 test('what isn’t there is said', async t => {
   const { port } = open(t, { engine: undefined, hostDir: undefined })
   assert.equal((await port.records({}, 'build')).state, 'none')

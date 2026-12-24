@@ -22,6 +22,10 @@ const still = (all, was, now) => work(was) === work(now) && !dropped(all, was).s
 
 const asks = x => x.kind === 'decision' && x.body.status === 'requested' && mate(x.caller) && x.body.question === QUESTION.question && x.body.options?.join() === [APPROVE, CHANGES].join() && !!x.refs?.length
 
+// Whether the answer `x` is about a plan: `question` is the last one asked before it, and `plan` the plan it names. An
+// answer to something else put in the question's place says nothing of the plan. Pressed on the plan itself, it does.
+const ofPlan = (x, question, plan) => asks(question) || x.body.question === QUESTION.question && !!plan
+
 // The last such question, from where it was first asked (`asked`) to how it stands (`now`), and `current`, the plan in
 // force. `covers` is every entry of all of them, and `answers` is everything the owner said to any of them, oldest first, each with the `plan` it is about, and
 // `answer` the last when the question stands on it. `approved` is the last approval. `pressed(entry)` says whether an
@@ -37,7 +41,7 @@ function approvalOf(all, pressed) {
   const last = rows.at(-1)
   if (!last) return
   const options = last.asked.body.options, now = last.chain.at(-1)
-  const answers = rows.flatMap(({ asked, chain }) => chain.flatMap((x, i) => x.body.status === 'resolved' && x.caller === OWNER
+  const answers = rows.flatMap(({ asked, chain }) => chain.flatMap((x, i) => x.body.status === 'resolved' && x.caller === OWNER && ofPlan(x, chain.slice(0, i).findLast(y => y.body.status === 'requested'), planOf(x))
     ? [{ ...decision.readAnswer(options, x.body.resolution), entry: x, asked, plan: planOf(x) ?? planOf(chain.slice(0, i).findLast(asks)) }] : []))
     .filter(a => a.choice !== APPROVE || pressed(a.entry)).sort((a, b) => a.entry.seq - b.entry.seq)
   return { asked: last.asked, now, chain: last.chain.map(x => x.id), covers: rows.flatMap(r => r.chain.map(x => x.id)), plan: planOf(last.chain.findLast(asks)), options, answers,
@@ -58,4 +62,4 @@ const begun = s => ['queued', 'running', 'done', 'failed'].includes(s?.status)
 // Whether recording `step` in the place of `was` starts it. Reporting how started work ended starts nothing.
 const starts = (was, step) => begun(step) && !(begun(was) && same(was, step) && (was.status === step.status || ['done', 'failed'].includes(step.status)))
 
-module.exports = { asks, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, same, starts, still }
+module.exports = { asks, ofPlan, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, same, starts, still }

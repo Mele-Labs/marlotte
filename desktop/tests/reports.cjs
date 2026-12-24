@@ -166,6 +166,21 @@ test('a refused note is not kept as if it were waiting', async t => {
   assert.deepEqual([(await host.list()).reports.map(r => [r.words, r.refused]), engine.reports.length], [[['Too much', true]], 0])
 })
 
+test('how long resolved ones are kept is the Engine’s, and a lost change is not sent again', async t => {
+  const { engine, host } = make(t)
+  assert.deepEqual(await host.keeping(), { state: 'ok', age: 90, room: 2 * 1024 ** 3 })
+  assert.deepEqual([await host.hold({}, 'age', 30), (await host.keeping()).age], [{ state: 'ok' }, 30])
+  engine.lose = 'request'
+  assert.deepEqual([await host.hold({}, 'room', 5), (await host.keeping()).room], [{ state: 'unknown' }, 2 * 1024 ** 3])
+  for (const [what, value] of [['else', 5], ['age', 0], ['age', 1.5], ['age', '30']]) assert.deepEqual(await host.hold({}, what, value), { state: 'failed' })
+  engine.resolves = false
+  assert.equal('age' in await host.keeping(), false, 'this Engine deletes none for being resolved')
+  engine.off = true
+  assert.deepEqual([await host.keeping(), await host.hold({}, 'age', 30)], [{ state: 'unavailable' }, { state: 'unavailable' }])
+  for (const name of ['reportKeeping', 'keepReports']) delete engine.native[name]
+  assert.deepEqual([await host.keeping(), await host.hold({}, 'age', 30)], [{ state: 'unsupported' }, { state: 'unsupported' }])
+})
+
 test('the crew’s answers show on their reports, and each report is read from the Engine once', async t => {
   const { engine, store, host } = make(t)
   for (const words of ['One', 'Two', 'Three']) await host.note({}, randomUUID(), words, place())

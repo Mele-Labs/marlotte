@@ -116,6 +116,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   // The plan it was made with waits for the owner's word, once, however often it is recorded, and nothing starts before that.
   const approvals = async () => (await entries(voyage)).filter(x => x.kind === 'decision' && x.body.question.split('\n')[0] === 'Approve this plan?')
   const openApproval = async () => { const all = await approvals(), open = all.filter(x => x.body.status === 'requested' && !all.some(y => y.supersedes === x.id)); assert.ok(open.length < 2, 'one question'); return open[0] }
+  const recorded = () => me.until(`(t => t.includes('You approved this plan.') && !t.includes('Not recorded yet'))(document.querySelector('main').innerText)`, 'the approval recorded')
   await me.says('Approve this plan?')
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'running' }, /hasn’t approved/)
   await fm.refused('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.', status: 'running' }] }, /Use voyage_step|status/)
@@ -124,7 +125,8 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.equal((await openApproval()).id, asked.id, 'a step that only waits asks nothing new')
   // Only the owner's press approves it. A go-ahead First mate says they gave is no way in.
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'running', go_ahead: 'Just start with the first one.' }, /./)
-  await me.click('[data-approve-yes]'); await me.says('You approved this plan.')
+  await me.click('[data-approve-yes]')
+  await recorded()
   assert.equal(await openApproval(), undefined)
   await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
   const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { id: 's3', title: 'Write the message', outcome: 'You can read it.' }] })
@@ -139,7 +141,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.until(`document.querySelector('[data-approve-yes]')?.getClientRects().length`, 'Approve')
   await me.shot('1b-approve-changes')
   await me.click('[data-approve-yes]')
-  await me.says('You approved this plan.')
+  await recorded()
   assert.equal((await approvals()).at(-1).caller, 'person:owner')
   // The same plan again asks nothing.
   await fm.use('voyage_plan', { voyage, steps: planned.steps.map(({ status: _, ...x }) => x) })

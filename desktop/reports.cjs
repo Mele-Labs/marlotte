@@ -24,8 +24,8 @@ function scrub(text) {
     .replace(/\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)*/g, '[removed]')
     .replace(/\b(bearer|basic)\s+[A-Za-z0-9+/=._-]{8,}/gi, '$1 [removed]')
     .replace(/(:\/\/)[^\s/@]+@/g, '$1[removed]@')
-    .replace(/([\w-]*(?:key|token|secret|password|passwd|passcode|authorization|credential|cookie)[\w-]*["']?\s*[=:]\s*)(?!\[removed\])(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi, '$1[removed]')
-    .replace(/[^\s@<>()]+@[^\s@<>()]+\.[A-Za-z]{2,}/g, '[removed]')
+    .replace(/((?:key|token|secret|password|passwd|passcode|authorization|credential|cookie)[\w-]*["']?\s*[=:]\s*)(?!\[removed\])(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi, '$1[removed]')
+    .replace(/[^\s@<>()]{1,256}@[^\s@<>()]+\.[A-Za-z]{2,}/g, '[removed]')
     .replace(/\/Users\/[^/\s]+/g, '~')
     .replace(/[A-Za-z0-9+/_=-]{24,}/g, run => run.split('/').some(part =>
       part.length >= 24 && /\d/.test(part) && /[A-Za-z]/.test(part) && !uniform(part)) ? '[removed]' : run)
@@ -234,7 +234,12 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
     if (!Number.isSafeInteger(n) || n < 1 || typeof resolved !== 'boolean') return { state: 'failed' }
     return store.resolve(n, resolved).catch(() => ({ state: 'failed' }))
   }
-  return { start, save, picture, note, list, show, resolve, drafts, keep, seen, see }
+  const keeping = () => store.keeping().catch(() => ({ state: 'unavailable' }))
+  async function hold(_sender, what, value) {
+    if (!['age', 'room'].includes(what) || !Number.isSafeInteger(value) || value < 1) return { state: 'failed' }
+    return store.hold(what, value).catch(() => ({ state: 'failed' }))
+  }
+  return { start, save, picture, note, list, show, resolve, drafts, keep, keeping, hold, seen, see }
 }
 
 // Which lines of source draw each mark, for sourceOf. The packager writes this beside the page.
