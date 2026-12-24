@@ -10,7 +10,7 @@ const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'at-work-test-
 after(() => fs.rmSync(out, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out,
   'workspace/components/at-work.ts', 'workspace/components/new-voyage.ts'], { cwd: path.resolve(__dirname, '../..'), stdio: 'inherit' })
-const { owedTo, pressOf, shortOf, workOn, workTitle, workHTML, workLineHTML, clock, quietWords } = require(path.join(out, 'components/at-work.js'))
+const { owedTo, pressOf, shortOf, steadyClock, workOn, workTitle, workHTML, workLineHTML, clock, quietWords } = require(path.join(out, 'components/at-work.js'))
 const { goalNeeds, goalsStand, goalTitle, newVoyageSays } = require(path.join(out, 'components/new-voyage.js'))
 
 const T = Date.parse('2026-12-20T10:00:00Z'), at = s => new Date(T + s * 1000).toISOString()
@@ -28,12 +28,15 @@ test('a wait is only for the Voyage the message, or what was done about it, is a
   assert.equal(workOn(undefined, [], mine), undefined)
 })
 
-test('it counts from when the turn began, and ticks only what worked', () => {
+test('it counts from the owner’s press, and ticks only what worked', () => {
   const w = workOn(page(), [you('a', 1),
     tool('t1', 2, 'Read', { input: { file_path: '/x/one.ts' }, output: 'ok' }),
     tool('t2', 3, 'Read', { input: { file_path: '/x/two.ts' }, output: 'no', error: true }),
     tool('t3', 4, 'Read', { input: { file_path: '/x/three.ts' }, running: true })], mine)
-  assert.equal(w.from, at(5))
+  // Sent at 1, begun on at 5: one clock over both.
+  assert.equal(w.from, at(1))
+  assert.equal(workOn(page({ state: 'idle', on: undefined }), [you('a', 1, { sending: true })], mine).from, at(1))
+  assert.equal(workOn(page(), [you('a', 1)], 'any').from, at(5))
   assert.equal(w.did.length, 1)
   assert.match(w.did[0], /one\.ts/)
   assert.match(w.doing, /three\.ts/)
@@ -55,11 +58,21 @@ test('each ending is said as it was, and offers no Stop', () => {
   for (const [how, title] of [['cut', 'You stopped First mate'], ['failed', 'First mate couldn’t finish'], ['closed', 'First mate stopped before it was done'], ['done', 'First mate finished without a plan']]) {
     const html = workHTML(over(how), 'plan', T + 9e6)
     assert(html.includes(title), html)
-    assert(html.includes('after 1:00'), html)
+    assert(html.includes('after 1:04'), html)
     assert(!/still running|data-work-stop|You can leave/.test(html), html)
   }
   // Said again since, it is no longer how things stand.
   assert.equal(workOn(page({ state: 'idle', on: undefined, ended: { how: 'cut', at: at(65), began: at(5), on: ['a'] } }), [you('a', 1), you('b', 70)], mine), undefined)
+})
+
+test('the clock of one wait never goes back', () => {
+  const count = steadyClock(), on = s => ({ now: 'on', from: at(s), did: [] })
+  assert.equal(count('mine plan', on(1)).from, at(1))
+  // The Engine has the press by a time of its own.
+  assert.equal(count('mine plan', on(3)).from, at(1))
+  assert.equal(count('mine changes', on(9)).from, at(9))
+  count('mine changes', undefined)
+  assert.equal(count('mine changes', on(20)).from, at(20))
 })
 
 test('asking is not working', () => {
