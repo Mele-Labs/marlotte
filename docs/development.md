@@ -363,7 +363,7 @@ A change to guidance only (Markdown, `docs/`, the check scripts, `scripts/heavy`
 Local `main` is the branch in this Mac's repository. Every worktree shares it, so a landed change is available to every agent at once, with no push.
 
 1. Merge local `main` into your branch and resolve conflicts there. Keep both sides' landed work.
-2. Run the local checks for what changed, on the merged result. Record a failure that `main` already has; never hide it.
+2. Run the local checks for what changed, on the merged result, with `scripts/check-reports-native` every time. [When each check runs](#when-each-check-runs) names the others. Record a failure that `main` already has; never hide it.
 3. Commit, then run `scripts/check-limits --at HEAD --base main`. Land only when it exits 0.
 4. Run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
 5. First mate tells the running agents, who merge `main` at their next safe point.
@@ -376,6 +376,23 @@ Local `main` is the branch in this Mac's repository. Every worktree shares it, s
 - CI compares with the last published `main`, so it sees several landings as one change. Raises and recorded moves hold there too. A file renamed and then rewritten across several landings may no longer look like a rename to Git, and CI then reports its cap as new.
 
 Don't check `main` out in a worktree, because Git would then refuse step 4. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
+
+### When each check runs
+
+Nothing starts these by itself, and CI runs none of them. Whoever lands runs those whose condition holds. Whoever makes a release also runs those that say so.
+
+| Check | Run it |
+|---|---|
+| `scripts/check-reports-native` | At every landing, beside the presses. It takes the heavy turn only if `crates/` changed since its last build in that worktree |
+| `scripts/check-older-engine` | When `crates/` changed, with a worktree of `main`. Before a release also with one at schema 10 |
+| `scripts/check-pages-native` | When the Engine, the bridge or `desktop/pages-main.cjs` changed |
+| `scripts/check-opener-native` | When the addon, the enrollment or `desktop/crew-startup.cjs` changed, and before a release |
+| `scripts/check-dialogue-addon` | When the addon or the bridge changed |
+| `scripts/check-crew-offline` | When the offline crew list changed |
+| `scripts/check-pages-desktop` | When Pages, the bridge or an upgrade changed, and before a release |
+| `scripts/check-blocks-packaged` | Before a release. It is the only one that opens the signed app |
+
+Read the top of a script before its first run. It says what it needs.
 
 ## Several worktrees and agents at once
 
