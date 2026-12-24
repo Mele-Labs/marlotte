@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+// Builds the tip of local main and offers it to this Mac's Marlotte as an update. Run it when work has landed.
+//
+//     scripts/offer-build --data <dir> --identity <name> [--work <dir>]
+//
+// --data is the app's data folder and --identity the certificate it is signed with. --work keeps a clone of its own and
+// its compiled files between runs (default: target/offer-build here).
+//
+// The checks run in that clone, on exactly the commit, with nothing else in it. What passed is written into the app before
+// it is signed, and the app takes no build whose signed words differ from its offer's. So a build that was not checked
+// cannot be offered by writing a file. Whoever can use the signing key could still sign a false one.
+//
+// It takes the turn that scripts/heavy gives, once, for all of it. It installs nothing and pushes nothing.
+'use strict'
+const fs = require('node:fs')
+const path = require('node:path')
+const crypto = require('node:crypto')
+const { spawnSync } = require('node:child_process')
+
+/** What the app is made of. A commit that touches none of it makes the same app. */
+const PARTS = ['crates', 'desktop', 'workspace', 'Cargo.toml', 'Cargo.lock', 'scripts/package-app']
+const MAIN = 'refs/heads/main'
+const repo = path.resolve(__dirname, '..')
+
+function stop(why) {
+  process.stderr.write(`offer-build: ${why}\n`)
+  process.exit(1)
+}
+
+/** Nothing here can point Git, cargo or an Engine somewhere else. */
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GIT_|MARLOTTE_|RUSTFLAGS$|CARGO_(?!BUILD_JOBS$|HOME$))/.test(name)))
+
+function run(program, args, { cwd = repo, more = {}, show = false } = {}) {
+  const ran = spawnSync(program, args, { cwd, env: { ...env, ...more }, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', show ? 2 : 'pipe', show ? 2 : 'pipe'] })
+  if (ran.error) stop(`${program}: ${ran.error.message}`)
+  return { ok: ran.status === 0, out: (ran.stdout ?? '').trim(), error: (ran.stderr ?? '').trim() }
+}
+function git(args, cwd = repo) {
+  const ran = run('git', args, { cwd })
+  if (!ran.ok) stop(`git ${args[0]}: ${ran.error}`)
+  return ran.out
+}
+
+const options = { work: path.join(repo, 'target/offer-build') }
+for (let rest = process.argv.slice(2); rest.length; rest = rest.slice(2)) {
+  const name = rest[0].replace(/^--/, '')
+  if (!['data', 'identity', 'work'].includes(name) || rest[0] === name || !rest[1]) stop(`${rest[0]} is not an option with a value`)
+  options[name] = rest[1]
+}
+if (!options.data || !path.isAbsolute(options.data)) stop('--data must be a full path')
+if (!options.identity) stop('--identity names the certificate to sign with')
+if (!process.env.OFFER_BUILD_ALONE) {
+  const ran = spawnSync(path.join(repo, 'scripts/heavy'), [process.execPath, ...process.argv.slice(1)], { cwd: repo, stdio: 'inherit', env: { ...process.env, OFFER_BUILD_ALONE: '1' } })
+  process.exit(ran.status ?? 1)
+}
+
+const commit = git(['rev-parse', '--verify', `${MAIN}^{commit}`])
+const tag = `local-${git(['rev-list', '--count', commit])}-${commit.slice(0, 7)}`
+const offered = offers()
+if (offered.some((manifest) => manifest.build === tag)) {
+  console.log(`${tag} is offered already`)
+  process.exit(0)
+}
+const last = offered[0]
+if (last && run('git', ['merge-base', '--is-ancestor', last.commit, commit]).ok && run('git', ['diff', '--quiet', last.commit, commit, '--', ...PARTS]).ok) {
+  console.log(`nothing in the app changed since ${last.build}`)
+  process.exit(0)
+}
+
+/** The local builds on offer, newest first. */
+function offers() {
+  const dir = path.join(options.data, 'Updates/offers')
+  const number = (name) => Number(/^local-(\d+)-/.exec(name)?.[1] ?? 0)
+  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter(number) : []
+  return names.sort((a, b) => number(b) - number(a)).flatMap((name) => {
+    try { return [JSON.parse(fs.readFileSync(path.join(dir, name, 'manifest.json'), 'utf8'))] } catch { return [] }
+  })
+}
+
+const source = path.join(options.work, 'source')
+if (!fs.existsSync(path.join(source, '.git'))) {
+  fs.mkdirSync(options.work, { recursive: true })
+  git(['clone', '--quiet', '--no-checkout', repo, source])
+}
+git(['fetch', '--quiet', '--force', repo, `${MAIN}:refs/offer/main`], source)
+git(['checkout', '--quiet', '--force', '--detach', commit], source)
+// Everything goes but what cargo compiled, which it checks itself.
+git(['clean', '-ffdxq', '-e', '/target'], source)
+exact()
+
+/** The clone holds the commit and nothing else that Git can see. */
+function exact() {
+  if (git(['rev-parse', 'HEAD'], source) !== commit) stop('the source is no longer at the commit')
+  const changed = git(['status', '--porcelain', '--untracked-files=all'], source)
+  if (changed) stop(`the source is not what was committed:\n${changed}`)
+}
+
+const list = run('scripts/build-checks', ['--list'], { cwd: source })
+const commands = list.out.split('\n').filter(Boolean)
+if (!list.ok || !commands.length) stop('the commit has no scripts/build-checks')
+for (const command of commands) {
+  process.stderr.write(`offer-build: ${command}\n`)
+  if (!run('/bin/sh', ['-c', command], { cwd: source, show: true }).ok) stop(`${commit.slice(0, 7)} did not pass: ${command}. Nothing was offered.`)
+}
+exact()
+const checked = { commit, commands, at: new Date().toISOString().replace(/\.\d+Z$/, 'Z') }
+const changes = git(['log', '--no-merges', '-n', '100', '--format=%H %s', commit, '--', ...PARTS]).split('\n').filter(Boolean)
+  .map((line) => ({ commit: line.slice(0, 40), subject: line.slice(41) }))
+
+const out = path.join(options.work, 'out')
+fs.rmSync(out, { recursive: true, force: true })
+fs.mkdirSync(out)
+const written = { checked, changes }
+for (const [name, value] of Object.entries(written)) fs.writeFileSync(path.join(options.work, `${name}.json`), JSON.stringify(value))
+const packaged = run('scripts/package-app', [out], {
+  cwd: source,
+  show: true,
+  more: {
+    MARLOTTE_BUILD: tag,
+    MARLOTTE_COMMIT: commit,
+    MARLOTTE_CHECKED: path.join(options.work, 'checked.json'),
+    MARLOTTE_CHANGES: path.join(options.work, 'changes.json'),
+    MARLOTTE_SIGN_IDENTITY: options.identity,
+  },
+})
+if (!packaged.ok) stop('the app could not be packaged. Nothing was offered.')
+exact()
+
+const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'))
+const zip = fs.readFileSync(path.join(out, manifest.zip))
+if (manifest.build !== tag || manifest.commit !== commit || JSON.stringify(manifest.channels) !== '["local"]') stop('the package is not the build that was asked for')
+if (manifest.size !== zip.length || manifest.sha256 !== crypto.createHash('sha256').update(zip).digest('hex')) stop('the package is not the zip its manifest describes')
+if (JSON.stringify(manifest.checked) !== JSON.stringify(checked)) stop('the package does not say which checks passed')
+// main can move on meanwhile. It can also be taken back, and then this commit is not landed work any more.
+if (!run('git', ['merge-base', '--is-ancestor', commit, MAIN]).ok) stop('the commit is no longer on main. Nothing was offered.')
+// The build offers itself, and refuses when its own signed words are not the manifest's.
+const said = run(path.join(out, 'Marlotte.app/Contents/MacOS/marlotte-update'), ['offer', '--data', options.data, '--from', out])
+if (!said.ok) stop(`the build could not be offered: ${said.out || said.error}`)
+console.log(`${tag} is offered`)

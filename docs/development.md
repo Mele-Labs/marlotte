@@ -373,6 +373,8 @@ Local `main` is the branch in this Mac's repository. Every worktree shares it, s
 3. Commit, then run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
 4. First mate tells the running agents, who merge `main` at their next safe point.
 
+To offer what landed as an update to the installed Marlotte on this Mac, run `scripts/offer-build --data <dir> --identity <name>`. It is a step of its own and nothing runs it for you. It builds only the tip of local `main`, in a clone of its own, after every check in `scripts/build-checks` has passed there, and does nothing when the app did not change. The checks that passed are signed into the app, which takes no build whose offer says otherwise. It installs nothing. A check added to `ci.yml` goes into `scripts/build-checks` too, and `desktop/tests/offer-build.cjs` fails until it does.
+
 Don't check `main` out in a worktree, because Git would then refuse step 3. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
 
 ## Several worktrees and agents at once
