@@ -24,6 +24,14 @@ test('what looks like a secret is taken out, and ids are kept', () => {
     'https://me:pw@example.test/x', 'someone@example.test', 'a1'.repeat(20), 'eyJ' + 'hbGciOiJIUzI1NiJ9.e30.abc'])
     assert.match(scrub('before ' + secret + ' after'), /\[removed\]/, secret)
   assert.doesNotMatch(scrub('password: hunter2'), /hunter2/)
+  for (const [said, shown] of [['Authorization: Token hunter2 then', 'Authorization: [removed] then'], ['-H "Authorization: hunter2"', '-H "Authorization: [removed]"'],
+    ['Cookie: theme=dark; sid=hunter2\nnext', 'Cookie: [removed]\nnext'], ["-H 'Cookie: a=1; b=hunter2' x", "-H 'Cookie: [removed]' x"],
+    ['curl -u me:hunter2 example', 'curl -u [removed] example'], ['curl --user "me:hunter2" example', 'curl --user "[removed]" example'],
+    ['login --password hunter2 now', 'login --password [removed] now'], ["login --api-key 'hunter 2' now", 'login --api-key [removed] now'],
+    [String.raw`{\"token\":\"hunter 2\",\"a\":1}`, String.raw`{\"token\":[removed],\"a\":1}`], [String.raw`"password":"a\"hunter2"`, '"password":[removed]']])
+    assert.equal(scrub(said), shown)
+  for (const kept of ['docker run -u 1000:1000 image', 'pick --token --verbose', 'sort -k 2'])
+    assert.equal(scrub(kept), kept)
   for (const kept of ['req_01JABCDEFGHJKMNPQRSTVWXYZ0', '0b0f5f0e-6f8b-4a9d-9a52-0123456789ab', 'workspace/components/home-crew.ts:28', 'the token field is broken'])
     assert.equal(scrub(kept), kept)
   assert.equal(scrub(os.userInfo().homedir + '/x'), '~/x')
