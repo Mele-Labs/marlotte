@@ -488,6 +488,14 @@ test('⌘S from outside the Page saves only the one Page on screen, once', async
   assert.deepEqual(sent, [['pages-save', draft, false], ['pages-save', draft, false]], 'Caps Lock is no different')
 })
 
+test('a press of Accept carries only the handback it was drawn for', async () => {
+  const p = load(), request = { action: 'accept', target: 've_3', judgment: 'Fine.', handback: 've_4' }
+  const press = () => p.fire('click', { isTrusted: true, target: { closest: sel => sel.includes('data-sitting') ? { dataset: { sitting: 've_3', handback: 've_4' } } : null } })
+  for (const other of [{ ...request, handback: 've_5' }, { action: 'accept', target: 've_3', judgment: 'Fine.' }]) { press(); assert.equal(await p.answer(other), false) }
+  press(); await p.answer(request)
+  assert.deepEqual(p.sent, [['sitting-act', request]])
+})
+
 test('⌘↵ in an answer is one press of its own Record answer, and only a real one', async () => {
   const p = load(), request = { action: 'answer', target: 've_7', answer: 'Keep it' }
   // The answer's form, or one with no Record answer, such as a result's.
@@ -616,6 +624,30 @@ test('main is told that Send or Start was pressed only for the press of that one
   for (const wrong of [() => click(el('button', { ownAct: 'send' }), false), () => click(el('button', { ownAct: 'more' })), () => enter({ isTrusted: false }), () => enter({ repeat: true }), () => enter({ shiftKey: true }), () => enter({ isComposing: true })]) { wrong(); assert.equal(await act('send'), false) }
   click(el('button', { ownAct: 'send' })); assert.equal(await act('send', { role: 'engineer' }), false)
   click(el('button', { ownAct: 'send' })); p.tick(); assert.equal(await act('send'), false) // drawn again later
+})
+
+test('an answer goes only with a real press on that request, for what that button says', async () => {
+  const p = load(false, false, false, true), ask = { dataset: { request: 'i1 r1' }, answers: false, querySelector: () => ask.answers ? {} : null }
+  // A button, a field or an option inside a request.
+  const el = (kind, ownAct) => ({ dataset: { ownAct }, matches: s => s.startsWith('[data-own-ask] :is(') && kind !== 'button', closest(s) { return s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s === '[data-own-ask]' ? ask : s.startsWith('[data-own-ask] button') && kind === 'button' ? this : null } })
+  const click = (ownAct, more) => p.fire('click', { isTrusted: true, detail: 1, target: el('button', ownAct), ...more }), enter = (kind, more) => p.fire('keydown', { isTrusted: true, key: 'Enter', target: el(kind), ...more })
+  // What reached main, or nothing.
+  const answer = async (behavior, id = 'r1', role = 'first-mate') => { const n = p.sent.length; await p.crew.own.act({ role, action: 'answer', id: 'i1', request: id, behavior }); return p.sent.length > n && p.sent.at(-1).at(-1) === true }
+  assert.equal(await answer('allow'), false, 'a script, with the owner about')
+  for (const [button, says] of [['allow', 'allow'], ['always', 'always'], ['deny', 'deny'], ['instead', 'deny'], ['answers', 'allow']]) { click(button); assert.deepEqual([await answer(says), await answer(says)], [true, false], button) }
+  click('allow'); assert.equal(await answer('allow', 'r2'), false, 'another request')
+  click('allow'); assert.equal(await answer('always'), false, 'more than was pressed')
+  click('deny'); assert.equal(await answer('allow'), false)
+  click('allow'); assert.equal(await answer('allow', 'r1', 'engineer'), false)
+  click('back'); assert.equal(await answer('allow'), false)
+  click('allow', { detail: 2 }); assert.equal(await answer('allow'), false, 'the second press of a double-click')
+  click('allow', { isTrusted: false }); assert.equal(await answer('allow'), false, 'a script’s click')
+  enter('words'); assert.equal(await answer('allow'), false, 'words instead never allow')
+  enter('words'); assert.equal(await answer('deny'), true)
+  ask.answers = true
+  enter('option'); assert.equal(await answer('allow'), true)
+  for (const more of [{ repeat: true }, { shiftKey: true }, { isComposing: true }, { isTrusted: false }]) { enter('words', more); assert.equal(await answer('allow'), false, JSON.stringify(more)) }
+  click('answers'); p.tick(); assert.equal(await answer('allow'), false, 'later')
 })
 
 test('one Return is one message, whichever way it is sent', async () => {

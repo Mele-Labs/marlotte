@@ -42,6 +42,15 @@ test('a file that can\'t be read is an error, never an empty start', t => {
   fs.writeFileSync(file, '{"at":1,"fields"')
   assert.throws(() => open(dir).read())
 })
+test('a file that can\'t be read is never written over', t => {
+  const { dir, file } = place(t), drafts = open(dir)
+  drafts.keep(words)
+  fs.writeFileSync(file, '{"at":1,"fields":{"answer-a-text":"Half a thou')
+  assert.equal(drafts.keep(words), false)
+  assert.match(fs.readFileSync(file, 'utf8'), /Half a thou$/)
+  assert.equal(drafts.aside(), true)
+  assert.equal(drafts.keep(words), true)
+})
 test('a folder that can\'t be written says so', t => {
   const { dir, folder } = place(t)
   open(dir).keep(words)

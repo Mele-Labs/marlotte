@@ -75,6 +75,20 @@ export type Look = { hide?: true; size?: number; space?: typeof spaces[number] }
 export type Arrangement = { order?: string[]; parts: Record<string, Look> }
 // By Ship, then by screen.
 export type Arrangements = Record<string, Record<string, Arrangement>>
+// How Home's blocks stand on this Mac, by Ship. `away` is how the page stood when each hidden block was hidden. It is
+// a file of its own, so a build from before it still has what Customize kept.
+type Laid = { v: 1; blocks: { id: string; kind: string; shows: Record<string, string | string[]>; column: number; order: number; width: number; height: number }[] }
+export type BlocksKept = Record<string, { home?: { number: number; layout: Laid | null; away: Record<string, Laid> } }>
+// How a Voyage's page stood when a block was taken off it, by Ship, Voyage and kind, so that it can go back there. The
+// Engine keeps the page itself. Losing this loses only the place, so it is a file of its own.
+export type AwayKept = Record<string, Record<string, Record<string, Laid>>>
+// How the sidebar stands on this Mac, by Ship: its sections in order, those hidden, how many rows each shows (0 is
+// all of them) and what is pinned. A file of its own, for the same reason.
+export type Rail = { order: string[]; hidden: string[]; counts: Record<string, number>; pins: string[] }
+export type Sidebars = Record<string, Rail>
+const railParts = ['pinned', 'missions', 'voyages', 'other', 'crew', 'pages']
+export const usualRail: Rail = { order: railParts, hidden: [], counts: {}, pins: [] }
+export const FEW: Record<string, number> = { pages: 8 }
 // The conversation beside a Page is sized the same way. Its width is kept in a file of its own
 // (desktop/profile.cjs): a build that doesn't know a preference can't open the preferences that hold it.
 export const beside = { min: 320, max: 640, step: 1, initial: 400 } as const
@@ -179,7 +193,7 @@ export const ids = Object.keys(catalog) as Id[]
 // An older copy of the app refuses all its preferences when they hold one it doesn't know. So what came
 // after the first ones is kept in a file of its own (desktop/profile.cjs), which that copy leaves alone.
 // Add every new preference and every new word here. desktop/tests/choices.cjs holds what the first ones were.
-const later: readonly Id[] = ['send', 'underway', 'atwork', 'sending', 'loading', 'word.sendWith', 'word.returnKey', 'word.commandReturn', 'word.changed', 'word.notes', 'word.notesAge', 'word.notesRoom',
+const later: readonly Id[] = ['send', 'underway', 'atwork', 'sending', 'loading', 'word.sendWith', 'word.returnKey', 'word.commandReturn', 'word.changed', 'word.notes', 'word.notesAge', 'word.notesRoom', 'word.waitingOnYou',
   'word.underway', 'word.atwork', 'word.sending', 'word.loading']
 export const first = ({ id, value }: Edit) => !later.includes(id) && (value === undefined || catalog[id].kind !== 'binding' || firstChords.includes(value as string))
 // What he chose since, by name. null is one taken back. One this copy doesn't know is kept and not used.
@@ -241,6 +255,77 @@ export function arranged(value: unknown): boolean {
     Object.values(screen.parts).every((look) => plain(look) && Object.entries(look).every(([k, v]) =>
       k === 'hide' ? v === true : k === 'space' ? spaces.some((x) => x === v) : k === 'size' &&
         typeof v === 'number' && v >= sectionSizes.min && v <= sectionSizes.max && v % sectionSizes.step === 0))))
+}
+export function blocksKept(value: unknown): BlocksKept {
+  return typeof value === 'string' && value && blocked(value) ? JSON.parse(value) : {}
+}
+const keys = (v: unknown, ...names: string[]): v is Record<string, unknown> => plain(v) && Object.keys(v).sort().join() === names.sort().join()
+const name = (v: unknown) => typeof v === 'string' && /^[\w-]{1,64}$/.test(v)
+function laid(v: unknown): boolean {
+  const count = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999
+  const shown = (v: unknown) => typeof v === 'string' && v.length <= 200
+  return keys(v, 'v', 'blocks') && v.v === 1 && Array.isArray(v.blocks) && v.blocks.length <= 32 && v.blocks.every((b: unknown) =>
+    keys(b, 'id', 'kind', 'shows', 'column', 'order', 'width', 'height') && name(b.id) && name(b.kind) && [b.column, b.order, b.width, b.height].every(count) &&
+    plain(b.shows) && Object.entries(b.shows).every(([k, x]) => name(k) && (shown(x) || Array.isArray(x) && x.length <= 512 && x.every(shown))))
+}
+// What the store takes (`bound` in desktop/profile.cjs), less its own words around it, counted as it writes it.
+const BLOCKS = 65_000
+const fits = (text: string) => encodeURIComponent(JSON.stringify(text)).replace(/%../g, 'x').length <= BLOCKS
+export function awayKept(value: unknown): AwayKept {
+  return typeof value === 'string' && value && awayFrom(value) ? JSON.parse(value) : {}
+}
+export function awayFrom(value: unknown): boolean {
+  if (value === '') return true
+  if (typeof value !== 'string' || !fits(value)) return false
+  let all: unknown
+  try { all = JSON.parse(value) } catch { return false }
+  const named = (v: unknown, each: (x: unknown) => boolean) => plain(v) && Object.entries(v).every(([k, x]) => name(k) && each(x))
+  return named(all, ship => named(ship, voyage => named(voyage, laid)))
+}
+// The page as it stood, kept with the rest. The Voyages arranged longest ago make room.
+export function awayWith(kept: AwayKept, ship: string, voyage: string, kind: string, stood: Laid): AwayKept {
+  const { [voyage]: had, ...others } = kept[ship] ?? {}, voyages = Object.entries({ ...others, [voyage]: { ...had, [kind]: stood } })
+  const next = () => ({ ...kept, [ship]: Object.fromEntries(voyages) })
+  while (voyages.length > 1 && !fits(JSON.stringify(next()))) voyages.shift()
+  // Another Ship's make room last.
+  while (!fits(JSON.stringify(next()))) {
+    const other = Object.keys(kept).find(k => k !== ship && Object.keys(kept[k]).length)
+    if (!other) break
+    const [, ...rest] = Object.entries(kept[other])
+    kept = { ...kept, [other]: Object.fromEntries(rest) }
+  }
+  return next()
+}
+export function blocked(value: unknown): boolean {
+  if (value === '') return true
+  if (typeof value !== 'string' || !fits(value)) return false
+  let all: unknown
+  try { all = JSON.parse(value) } catch { return false }
+  return plain(all) && Object.entries(all).every(([ship, x]) => name(ship) && keys(x, 'home') && keys(x.home, 'number', 'layout', 'away') &&
+    Number.isSafeInteger(x.home.number) && (x.home.number as number) >= 0 && (x.home.layout === null || laid(x.home.layout)) &&
+    plain(x.home.away) && Object.entries(x.home.away).every(([id, l]) => name(id) && laid(l)))
+}
+// One section put before another, or after the last that shows.
+export function moved(order: string[], id: string, before: string | undefined, end: string | undefined): string[] {
+  const rest = order.filter(x => x !== id), at = before ? rest.indexOf(before) : end ? rest.indexOf(end) + 1 : rest.length
+  return [...rest.slice(0, at), id, ...rest.slice(at)]
+}
+export function sidebars(value: unknown): Sidebars {
+  if (typeof value !== 'string' || !value || !railed(value)) return {}
+  // A section this version doesn't have keeps its place, and one the file doesn't name goes to the end.
+  return Object.fromEntries(Object.entries(JSON.parse(value) as Sidebars).map(([ship, x]) => [ship, { ...x, order: [...x.order, ...railParts.filter(id => !x.order.includes(id))] }]))
+}
+export function railed(value: unknown): boolean {
+  if (value === '') return true
+  if (typeof value !== 'string' || value.length > 262_144) return false
+  let all: unknown
+  try { all = JSON.parse(value) } catch { return false }
+  const once = (v: unknown, fits: (x: unknown) => boolean, most: number): v is string[] => Array.isArray(v) && v.length <= most && new Set(v).size === v.length && v.every(fits)
+  const part = (x: unknown) => typeof x === 'string' && /^[a-z][a-z-]{0,31}$/.test(x)
+  return plain(all) && Object.entries(all).every(([ship, x]) => /^[\w-]{1,64}$/.test(ship) && plain(x) && Object.keys(x).sort().join() === 'counts,hidden,order,pins' &&
+    once(x.order, part, 64) && once(x.hidden, part, 64) && !x.hidden.includes('pinned') &&
+    plain(x.counts) && Object.keys(x.counts).length <= 64 && Object.entries(x.counts).every(([k, n]) => part(k) && Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 9999) &&
+    once(x.pins, p => typeof p === 'string' && /^(voyage|mission|page):\S.{0,199}$/.test(p), 64))
 }
 export function valid(d: Definition, v: unknown) {
   switch (d.kind) {

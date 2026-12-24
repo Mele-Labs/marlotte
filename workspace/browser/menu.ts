@@ -227,7 +227,7 @@ export const groups = (...all: MenuItem[][]): MenuItem[] => all.filter(g => g.le
 
 export type MenuRow = [name: string, run: () => void, off?: boolean, svg?: string]
 type Row = MenuRow | MenuItem
-const itemOf = (r: Row): MenuItem => Array.isArray(r) ? { name: r[0], run: r[1], off: r[2], svg: r[3] } : r
+export const itemOf = (r: Row): MenuItem => Array.isArray(r) ? { name: r[0], run: r[1], off: r[2], svg: r[3] } : r
 // A small menu at a point, and the same one under the button that opens it.
 export function popMenu(root: HTMLElement, label: string, items: Row[], x: number, y: number, how: Parameters<typeof openMenu>[4] & { top?: number } = {}) {
   openMenu(root, label, items.map(itemOf), { x, y, top: how.top }, how)
