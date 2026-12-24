@@ -28,7 +28,7 @@ export function inputs() {
         /^design\/art\/[\w.-]+\.(png|svg)$/.test(p))
     ) {
       paths.push(p)
-    } else if (stat.isFile() && /^blocks\/([a-z-]+\/)?test\.cjs$/.test(p)) return
+    } else if (stat.isFile() && /^blocks\/([a-z-]+\/)?(orders-)?test\.cjs$/.test(p)) return
     else throw Error('Unexpected input or link ' + p)
   }
   for (const p of paths) if (!fs.lstatSync(p).isFile()) throw Error('Invalid file ' + p)

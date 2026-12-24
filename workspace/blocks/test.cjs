@@ -1,7 +1,7 @@
 // The rules of an arrangement and of keeping one: node --test workspace/blocks/test.cjs
 const { test } = require('node:test'), assert = require('node:assert/strict')
 require('node:module').registerHooks({ resolve: (id, c, next) => next(c.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, c) })
-const a = require('./arrangement.ts'), { keeper } = require('./keep.ts')
+const a = require('./arrangement.ts'), { arranging } = require('./state.ts')
 const wide = { talk: 5 }, least = kind => wide[kind] ?? 3
 const b = (id, kind = 'x') => ({ id, kind, shows: {}, height: 0, place: 0 }), col = (width, ...blocks) => ({ width, blocks })
 const start = [[col(0, b('n'), b('p'), b('u')), col(0, b('c'))]]
@@ -82,81 +82,76 @@ test('an order given in one column is kept beside the wide page, and changes not
   assert.deepEqual(a.stacked([]), [])
 })
 
-const port = (replies, sent = []) => ({ sent, list: async () => ({ state: 'ok', layouts: [{ number: 2, layout: { v: 1, blocks: [] } }, { voyage: 'v', number: 5, layout: null }] }), set: async c => (sent.push(c), replies.shift()(c)) })
-const saved = number => () => ({ state: 'saved', saved: { voyage: 'v', number, layout: null } }), L = n => ({ v: 1, blocks: [n] })
-const later = () => new Promise(r => setTimeout(r, 5))
-test('changes made while one is being saved go as one, from the number the Engine gave', async () => {
-  const p = port([saved(6), saved(7)]), told = [], k = keeper(p, 'v', s => told.push(s))
-  await k.read(); k.save(L(1)); k.save(L(2)); k.save(L(3)); await later()
-  assert.deepEqual(p.sent.map(s => [s.base, s.layout.blocks[0]]), [[5, 1], [6, 3]])
-  assert.deepEqual(told, ['kept']); assert.ok(k.settled())
-})
-test('another window’s change is never written over, and his is offered again', async () => {
-  const p = port([() => ({ state: 'conflict', saved: { voyage: 'v', number: 9, layout: L(8) } }), saved(10)]), told = [], k = keeper(p, 'v', s => told.push(s))
-  await k.read(); k.save(L(1)); await later()
-  assert.deepEqual(told, ['conflict']); assert.ok(!k.settled())
-  k.save(L(2)); await later(); assert.equal(p.sent.length, 1, 'nothing goes until he answers')
-  k.mine(); await later()
-  assert.deepEqual([p.sent[1].base, p.sent[1].layout], [9, L(2)]); assert.equal(told.at(-1), 'kept')
-})
-test('taking the other arrangement sends nothing, and the next change starts from it', async () => {
-  const p = port([() => ({ state: 'conflict', saved: { voyage: 'v', number: 9, layout: L(8) } }), saved(10)]), k = keeper(p, 'v', () => {})
-  await k.read(); k.save(L(1)); await later()
-  assert.deepEqual(k.others(), L(8)); assert.equal(p.sent.length, 1)
-  k.save(L(3)); await later(); assert.equal(p.sent[1].base, 9)
-})
-test('closing waits for what is on its way, and says when something isn’t saved', async () => {
-  const p = port([saved(6), saved(7), () => ({ state: 'unavailable' })]), k = keeper(p, 'v', () => {})
-  await k.read(); k.save(L(1)); k.save(L(2))
-  assert.equal(await k.close(), true); assert.equal(p.sent.length, 2)
-  k.save(L(3)); assert.equal(await k.close(), false); assert.ok(!k.settled())
-})
-test('an Engine that isn’t answering leaves the change unsaved and says so', async () => {
-  const p = port([() => { throw Error('gone') }, saved(6)]), told = [], k = keeper(p, 'v', s => told.push(s))
-  await k.read(); k.save(L(1)); await later(); assert.deepEqual(told, ['unsaved'])
-  k.mine(); await later(); assert.deepEqual(p.sent[1], { voyage: 'v', base: 5, layout: L(1) }); assert.equal(told.at(-1), 'kept')
-})
-
-// Replies held back, to come when and in what order a test says.
-function gated() {
-  const lists = [], sets = [], hold = to => x => new Promise(go => to.push({ x, go }))
-  return { lists, sets, list: hold(lists), set: hold(sets) }
+// Replies held back, to come when and in what order a test says. Every order at once is orders-test.cjs.
+const row = (voyage, number, layout = null) => ({ ...(voyage ? { voyage } : {}), number, layout }), listed = (...layouts) => ({ state: 'ok', layouts }), later = () => new Promise(r => setTimeout(r, 1))
+const tall = (x, id, height) => a.tall(x, id, height), L = x => a.toLayout(x), height = (of, id) => a.find(of.now(), id)?.height
+async function opened(...layouts) {
+  const lists = [], sets = [], told = [], hold = to => x => new Promise(go => to.push({ x, go: async y => { go(y); await later() } }))
+  const of = arranging({ list: hold(lists), set: hold(sets) }, { usual: start, least, shortest: () => 80, stays: ['must'] }, what => told.push(what ?? of.standing()))
+  of.open('v'); await lists[0].go(listed(...layouts))
+  return { of, lists, sets, told, saves: (n, number) => sets[n].go({ state: 'saved', saved: row('v', number) }), reads: async (...to) => { void of.look(); await lists.at(-1).go(listed(...to)) } }
 }
-const row = (voyage, number, layout = null) => ({ ...(voyage ? { voyage } : {}), number, layout }), listed = (...layouts) => ({ state: 'ok', layouts })
-test('a read that began before his change never replaces it, whichever answer comes first', async () => {
-  const p = gated(), told = [], k = keeper(p, 'v', s => told.push(s))
-  const first = k.read(); p.lists[0].go(listed(row('v', 5, L(0)))); assert.deepEqual((await first).own, { layout: L(0) })
-  const late = k.read(), later1 = k.read(); k.save(L(1)); p.sets[0].go({ state: 'saved', saved: row('v', 6, L(1)) }); await later()
-  p.lists[1].go(listed(row('v', 5, L(0)))); assert.equal((await late).own, undefined)
-  k.save(L(2)); assert.equal(p.sets[1].x.base, 6, 'the next change starts from his own, so there is no false conflict')
-  p.lists[2].go(listed(row('v', 5, L(0)))); assert.equal((await later1).own, undefined, 'nor while one is on its way')
-  p.sets[1].go({ state: 'saved', saved: row('v', 7, L(2)) }); await later(); assert.deepEqual(told, ['kept', 'kept'])
+test('changes made while one is being saved go as one, from the number the Engine gave', async () => {
+  const { of, sets, saves } = await opened(row('v', 5, L(start)))
+  for (const h of [100, 200, 300]) of.change(tall(of.now(), 'p', h))
+  assert.equal(sets.length, 1); await saves(0, 6)
+  assert.deepEqual(sets.map(s => [s.x.voyage, s.x.base, s.x.layout.blocks.find(y => y.id === 'p').height]), [['v', 5, 100], ['v', 6, 300]])
+  const closed = of.close(); await saves(1, 7); assert.ok(await closed); assert.ok(of.settled())
 })
-test('a read asked while his change was on its way isn’t believed after it, and reads in the wrong order leave the newest', async () => {
-  const p = gated(), k = keeper(p, 'v', () => {})
-  k.save(L(1)); const during = k.read(); p.sets[0].go({ state: 'saved', saved: row('v', 1, L(1)) }); await later()
-  p.lists[0].go(listed()); assert.equal((await during).own, undefined)
-  const a1 = k.read(), a2 = k.read(); p.lists[2].go(listed(row('v', 9, L(9)))); assert.deepEqual((await a2).own, { layout: L(9) })
-  p.lists[1].go(listed(row('v', 8, L(8)))); assert.equal((await a1).own, undefined); k.save(L(3)); assert.equal(p.sets[1].x.base, 9)
+test('two versions wait for his answer: his goes over the one he was told of, or theirs is shown', async () => {
+  for (const mine of [true, false]) {
+    const { of, sets } = await opened(row('v', 5, L(start))), theirs = L(tall(of.now(), 'c', 400))
+    of.change(tall(of.now(), 'p', 100)); await sets[0].go({ state: 'conflict', saved: row('v', 9, theirs) })
+    assert.equal(of.standing(), 'conflict'); of.change(tall(of.now(), 'p', 200)); assert.equal(sets.length, 1, 'nothing goes until he answers')
+    of[mine ? 'mine' : 'others']('voyage'); assert.equal(of.standing(), 'kept')
+    if (mine) assert.deepEqual([sets[1].x.base, sets[1].x.layout.blocks.find(y => y.id === 'p').height], [9, 200])
+    else { assert.equal(sets.length, 1); assert.deepEqual([height(of, 'p'), height(of, 'c')], [0, 400]); of.undo(); assert.deepEqual([height(of, 'p'), height(of, 'c')], [200, 0], 'and choosing theirs can be taken back'); assert.equal(sets[1].x.base, 9) }
+  }
 })
-test('what couldn’t be shown yet isn’t taken as known', async () => {
-  const p = gated(), k = keeper(p, 'v', () => {}); let ready = false
-  const r = k.read(undefined, () => ready); p.lists[0].go(listed(row('v', 9, L(9)))); assert.equal(await r, undefined)
-  k.save(L(1)); assert.equal(p.sets[0].x.base, 0, 'so his change meets the other as a conflict, never over it')
+test('an Engine that isn’t answering leaves the change unsaved, and closing says so', async () => {
+  const { of, sets, saves } = await opened()
+  of.change(tall(of.now(), 'p', 100)); await sets[0].go({ state: 'unavailable' })
+  assert.equal(of.standing(), 'unsaved'); assert.equal(await of.close(), false); of.mine('voyage'); assert.equal(sets[1].x.base, 0); await saves(1, 1); assert.equal(await of.close(), true)
 })
-test('the Ship’s default is read by the same rule', async () => {
-  const p = gated(), s = keeper(p, undefined, () => {}), k = keeper(p, 'v', () => {})
-  const late = k.read(s); s.save(L(1)); assert.ok(!('voyage' in JSON.parse(JSON.stringify(p.sets[0].x)))); p.sets[0].go({ state: 'saved', saved: row('', 1, L(1)) }); await later()
-  p.lists[0].go(listed(row('', 0))); const got = await late; assert.equal(got.ship, undefined); assert.deepEqual(got.own, { layout: null })
-  s.save(L(2)); assert.equal(p.sets[1].x.base, 1)
+test('Undo takes back his own change and leaves what someone else did since', async () => {
+  const { of, sets, saves, reads } = await opened(row('v', 5, L(start)))
+  of.change(tall(of.now(), 'p', 100)); await saves(0, 6)
+  await reads(row('v', 7, L(tall(of.now(), 'c', 400))))
+  assert.deepEqual(of.undo(), { state: 'done' }); assert.deepEqual([height(of, 'p'), height(of, 'c')], [0, 400]); assert.equal(sets[1].x.base, 7)
+  assert.deepEqual(of.redo(), { state: 'done' }); assert.deepEqual([height(of, 'p'), height(of, 'c')], [100, 400])
+})
+test('and says so when it was the same block, and saves nothing', async () => {
+  for (const after of [x => tall(x, 'p', 400), x => a.remove(x, 'p')]) {
+    const { of, sets, saves, reads } = await opened(row('v', 5, L(start)))
+    of.change(tall(of.now(), 'p', 100)); await saves(0, 6); await reads(row('v', 7, L(after(of.now()))))
+    const now = of.now(), said = of.undo(); assert.equal(said.state, 'theirs'); assert.ok(said.ids.includes('p')); assert.equal(of.now(), now); assert.equal(sets.length, 1)
+  }
+})
+test('the Ship’s default is taken back only while it is still his', async () => {
+  for (const someone of [false, true]) {
+    const { of, sets, saves, reads } = await opened(), before = of.start()
+    of.change(tall(of.now(), 'p', 100)); await saves(0, 1); assert.ok(of.makeDefault(of.now())); assert.ok(!sets[1].x.voyage)
+    assert.deepEqual(of.start(), before, 'not until the Engine has it'); await sets[1].go({ state: 'saved', saved: row('', 1) }); assert.equal(a.find(of.start(), 'p').height, 100)
+    if (someone) await reads(row('', 2, L(tall(start, 'c', 400))), row('v', 1, L(of.now())))
+    assert.equal(of.undoDefault(), !someone); assert.equal(sets.length, someone ? 2 : 3)
+  }
+})
+test('what he must always see is there, and only taking one away is kept while that makes one too many', async () => {
+  const full = { v: 1, blocks: Array.from({ length: 32 }, (_, i) => ({ id: 'z' + i, kind: 'x', shows: {}, column: i * 10, order: 0, width: 0, height: 0 })) }
+  const { of, sets } = await opened(row('v', 5, full))
+  assert.equal(a.all(of.now()).length, 33); assert.equal(of.change(tall(of.now(), 'z1', 100)), false); assert.equal(sets.length, 0); assert.equal(of.makeDefault(of.now()), false)
+  assert.ok(of.change(a.remove(of.now(), 'z1'))); assert.equal(sets[0].x.layout.blocks.length, 32); assert.ok(sets[0].x.layout.blocks.some(y => y.kind === 'must'))
 })
 test('an arrangement from a newer version is never written over', async () => {
-  const p = gated(), k = keeper(p, 'v', () => {}), v2 = { v: 2, blocks: [] }
-  const r = k.read(); p.lists[0].go(listed(row('v', 3, v2))); await r; assert.ok(k.newer())
-  k.save(L(1)); k.mine(); await later(); assert.equal(p.sets.length, 0); assert.ok(k.settled())
-  const again = k.read(); p.lists[1].go(listed(row('v', 4, { v: 1, blocks: [] }))); await again; assert.ok(!k.newer()); k.save(L(2)); assert.equal(p.sets[0].x.base, 4)
-  p.sets[0].go({ state: 'conflict', saved: row('v', 5, v2) }); await later(); k.mine(); await later(); assert.equal(p.sets.length, 1)
-  assert.deepEqual(k.others(), v2); k.save(L(3)); assert.equal(p.sets.length, 1)
+  const v2 = { v: 2, blocks: [] }, { of, sets, reads } = await opened(row('v', 3, v2))
+  assert.ok(of.newer() && !of.can()); of.change(tall(of.now(), 'p', 100)); assert.equal(sets.length, 0)
+  await reads(row('v', 4, L(start))); assert.ok(of.can()); of.change(tall(of.now(), 'p', 100)); await sets[0].go({ state: 'conflict', saved: row('v', 5, v2) })
+  of.mine('voyage'); assert.equal(sets.length, 1); assert.ok(of.newer()); of.others('voyage'); assert.ok(!of.can())
+})
+test('while he moves something, nothing moves under him', async () => {
+  const { of, lists, reads } = await opened(row('v', 5, L(start))), now = of.now()
+  void of.look(); of.hold(); await lists[1].go(listed(row('v', 6, L(tall(start, 'c', 400))))); assert.equal(of.now(), now)
+  of.release(); await lists[2].go(listed(row('v', 6, L(tall(start, 'c', 400))))); assert.equal(height(of, 'c'), 400)
 })
 test('no block is read smaller than it can be made, whoever wrote it', () => {
   const need = k => ({ a: 5 })[k] ?? 3, short = k => ({ a: 120 })[k] ?? 80, at1 = (id, kind, column, width, height) => ({ id, kind, shows: {}, column, order: 0, width, height }), read = (...blocks) => a.settled(a.fromLayout({ v: 1, blocks }), need, short)

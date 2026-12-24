@@ -271,6 +271,34 @@ const parts = {
       check('one that comes while he holds a block isn’t written over unseen', e.saved[0].number === 3 && (await s.toast().innerText()).includes('somewhere else'), [e.sets, e.saved[0].number]); await s.close()
     }
   },
+  async 'someone else, after him'({ visit, check }) {
+    const look = async s => { await s.page.evaluate(() => window.dispatchEvent(new Event('focus'))); await s.page.waitForTimeout(400) }
+    const base = () => [B('n', 'needs-you', 0, 0, 12), B('p', 'plan', 0, 1, 12), B('d', 'decided', 0, 2, 12)], tall = (bs, id, height) => bs.map(b => b.id === id ? { ...b, height } : b)
+    const theirs = (e, change, voyage = 'harbor') => { const at = e.saved.find(x => voyage ? x.voyage === voyage : !x.voyage); at.number++; at.layout = lay(change(at.layout.blocks)) }, height = (e, id) => e.saved[0].layout.blocks.find(b => b.id === id)?.height
+    {
+      const e = keeping([{ voyage: 'harbor', number: 1, layout: lay(base()) }]), s = await visit({ engine: e }); await s.grip('plan').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(400)
+      check('his change is saved', height(e, 'p') > 0, e.saved); theirs(e, bs => tall(bs, 'd', 300)); await look(s)
+      await s.grip('plan').focus(); await s.page.keyboard.press('Meta+z'); await s.page.waitForTimeout(400); check('Undo takes back his own and leaves what another window did since', height(e, 'p') === 0 && height(e, 'd') === 300, e.saved)
+      await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(400); theirs(e, bs => tall(bs, 'p', 444)); await look(s); const sets = e.sets.length
+      await s.grip('plan').focus(); await s.page.keyboard.press('Meta+z'); await s.page.waitForTimeout(400); check('and when it was the same block, says so and saves nothing', height(e, 'p') === 444 && e.sets.length === sets && (await s.toast().innerText()).includes('“Plan” was changed somewhere else since'), [await s.toast().innerText(), e.saved]); await s.close()
+    }
+    {
+      const e = keeping(), s = await visit({ engine: e }); await s.grip('plan').focus(); await s.page.keyboard.press('Delete'); await s.rest(); await s.add('Make this the Ship’s default'); await s.page.waitForTimeout(400)
+      theirs(e, bs => tall(bs, bs[0].id, 333), ''); await look(s); const now = JSON.stringify(e.saved), undo = s.toast().locator('button', { hasText: 'Undo' }), there = await undo.count(); if (there) await undo.click(); await s.page.waitForTimeout(400)
+      check('nor does undoing a Ship’s default save over another', !!there && JSON.stringify(e.saved) === now && (await s.toast().innerText()).includes('can’t be undone'), [there, await s.toast().allInnerTexts(), e.saved]); await s.close()
+    }
+    {
+      const e = keeping([{ voyage: 'harbor', number: 1, layout: lay(Array.from({ length: 32 }, (_, i) => B('z' + i, 'decided', i * 10, 0, 12))) }]), s = await visit({ engine: e })
+      check('32 blocks without Needs you show it as well', await s.page.locator('[data-board-block]').count() === 33); await s.grip('needs-you').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest()
+      check('which is more than the Engine keeps, and is said', !e.sets.length && (await s.toast().innerText()).includes('Remove a block first'), [e.sets.length, await s.toast().allInnerTexts()])
+      await s.grip('decided').first().focus(); await s.page.keyboard.press('Delete'); await s.page.waitForTimeout(400); check('and removing one makes it fit', e.saved[0].layout.blocks.length === 32 && e.saved[0].layout.blocks.some(b => b.kind === 'needs-you'), e.saved[0].layout.blocks.length); await s.close()
+    }
+    {
+      const e = keeping([{ voyage: 'harbor', number: 1, layout: lay(base()) }]), s = await visit({ engine: e }); await s.grip('plan').focus(); await s.page.keyboard.press('Enter'); await s.page.waitForSelector('[data-module-menu]'); theirs(e, bs => bs.filter(b => b.id !== 'p')); await look(s)
+      const remove = s.page.locator('[data-module-menu] button', { hasText: 'Remove' }); if (await remove.count()) await remove.click(); await s.rest()
+      check('a menu left open on a block removed elsewhere does nothing', !e.sets.length && !(await s.order()).includes('plan'), [e.sets, await s.order()]); await s.close()
+    }
+  },
   async 'arranged by a newer Marlotte'({ visit, check }) {
     const v2 = { v: 2, blocks: [{ id: 'z', kind: 'plan', shows: {}, column: 5, order: 0, width: 40, height: 0 }] }, fixed = async s => !await s.page.locator('[data-board-add]').isVisible() && !await s.page.locator('[data-board-handle] >> visible=true').count(), note = s => s.page.locator('[data-board-note]')
     const e = keeping([{ voyage: 'harbor', number: 3, layout: v2 }]), s = await visit({ engine: e })

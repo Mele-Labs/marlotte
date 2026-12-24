@@ -18,6 +18,9 @@ export type Narrowest = (kind: string) => number
 export type Layout = { v: 1; blocks: { id: string; kind: string; shows: Shows; column: number; order: number; width: number; height: number }[] }
 export const MOST = 32
 export const TWELFTHS = 12
+// The largest number, and the most in all, that the Engine keeps for one arrangement.
+const TALLEST = 9999, BYTES = 16 * 1024
+export const keeps = (l: Layout) => l.blocks.length <= MOST && l.blocks.every(b => [b.column, b.order, b.width, b.height].every(n => n <= TALLEST)) && new TextEncoder().encode(JSON.stringify(l)).length <= BYTES
 const COLUMNS = 3
 // A later version may mean something else by the same numbers, or hold what this one would drop.
 export const readable = (l: Layout | null | undefined) => !l || (l.v as number) === 1
@@ -165,7 +168,8 @@ export function widen(a: Arrangement, r: number, n: number, width: number, least
   const next = was.map((w, i) => i === n ? to : i === n + 1 ? w + was[n] - to : w)
   return a.map((x, i) => i !== r ? x : row.map((c, k) => ({ ...c, width: row.length === 1 && next[k] === TWELFTHS ? 0 : next[k] })))
 }
-export function tall(a: Arrangement, id: string, height: number): Arrangement {
+export function tall(a: Arrangement, id: string, to: number): Arrangement {
+  const height = Math.min(TALLEST, to)
   if (find(a, id)!.height === height) return a
   return a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b.id === id ? { ...b, height } : b) })))
 }
@@ -192,4 +196,76 @@ export function newId(a: Arrangement): string {
   let n = 1
   while (find(a, 'b' + n)) n++
   return 'b' + n
+}
+
+// ---- What one arrangement has that another doesn't ----
+// Said of each block, as `id what`: whether it is `there`, what it `shows`, its `height`, its `place` in
+// one column, and its `spot`, which is where it stands and how wide.
+const standing = (a: Arrangement, ids: Set<string>) => JSON.stringify(a.map(row => row.map(c => c.blocks.map(b => b.id).filter(id => ids.has(id))).filter(c => c.length)).filter(row => row.length))
+// The blocks any one of which, moved, takes `a` to `b`. Every block when no single one does.
+export function moved(a: Arrangement, b: Arrangement): { ids: string[]; one: boolean } {
+  const ids = new Set(all(a).map(x => x.id).filter(id => find(b, id)))
+  if (standing(a, ids) === standing(b, ids)) return { ids: [], one: true }
+  const one = [...ids].filter(id => { const rest = new Set(ids); rest.delete(id); return standing(a, rest) === standing(b, rest) })
+  return one.length ? { ids: one, one: true } : { ids: [...ids], one: false }
+}
+const widthOf = (a: Arrangement, id: string) => a.flat().find(c => c.blocks.some(b => b.id === id))!.width
+export function changes(a: Arrangement, b: Arrangement): Set<string> {
+  const out = new Set(moved(a, b).ids.map(id => id + ' spot'))
+  for (const id of new Set([...all(a), ...all(b)].map(x => x.id))) {
+    const x = find(a, id), y = find(b, id)
+    if (!x || !y || x.kind !== y.kind) { out.add(id + ' there'); continue }
+    if (JSON.stringify(x.shows) !== JSON.stringify(y.shows)) out.add(id + ' shows')
+    if (x.height !== y.height) out.add(id + ' height')
+    if (x.place !== y.place) out.add(id + ' place')
+    if (widthOf(a, id) !== widthOf(b, id)) out.add(id + ' spot')
+  }
+  return out
+}
+// Puts a block back where it stood in `was`, by the blocks around it there that are still here.
+function back(a: Arrangement, was: Arrangement, block: Placed, least: Narrowest): Arrangement {
+  const r = was.findIndex(row => row.some(c => c.blocks.some(b => b.id === block.id))), n = was[r].findIndex(c => c.blocks.some(b => b.id === block.id))
+  const column = was[r][n].blocks, i = column.findIndex(b => b.id === block.id)
+  const near = (ids: Placed[]) => { for (const { id } of ids) if (find(a, id)) return home(a, id) }
+  const rowOf = (ids: Placed[]) => { const at = ids.find(b => find(a, b.id)); return at && a.findIndex(row => row.some(c => c.blocks.some(b => b.id === at.id))) }
+  const inColumn = (id: string, by: number): Spot => { const row = rowOf([{ id } as Placed])!, col = a[row].findIndex(c => c.blocks.some(b => b.id === id)); return { in: 'column', row, column: col, at: a[row][col].blocks.findIndex(b => b.id === id) + by } }
+  const above = column.slice(0, i).reverse().find(b => find(a, b.id)), under = column.slice(i + 1).find(b => find(a, b.id))
+  let spot: Spot | undefined = above ? inColumn(above.id, 1) : under ? inColumn(under.id, 0) : undefined
+  if (spot?.in === 'column' && !roomIn(a[spot.row], spot.column, block.kind, least)) spot = { in: 'row', row: spot.row + 1 }
+  if (!spot) {
+    const row = rowOf(was[r].flatMap(c => c.blocks)), left = near(was[r].slice(0, n).flatMap(c => c.blocks))
+    if (row !== undefined) spot = roomBeside(a[row], block.kind, least) ? { in: 'side', row, column: left ? a[row].length : 0 } : { in: 'row', row: row + 1 }
+    else { const before = rowOf(all(was.slice(0, r)).reverse()); spot = { in: 'row', row: before === undefined ? 0 : before + 1 } }
+  }
+  return put(a, block, spot, least)
+}
+// Takes `from` to `to` back, on top of what is there now. Undefined when there is no one way to.
+export function reverse(now: Arrangement, from: Arrangement, to: Arrangement, least: Narrowest): Arrangement | undefined {
+  if (JSON.stringify(now) === JSON.stringify(to)) return from
+  const { ids, one } = moved(from, to)
+  if (!one) return
+  let a = now, stood = !ids.length
+  for (const { id } of all(to)) if (!find(from, id) && find(a, id)) { a = remove(a, id); stood = false }
+  for (const block of all(from)) {
+    const was = find(to, block.id)
+    if (was && was.kind !== block.kind) return
+    if (!was) { a = back(a, from, find(a, block.id) ? { ...block, id: newId(a) } : block, least); stood = false; continue }
+    if (!find(a, block.id)) continue
+    const own = { ...(was.height !== block.height && { height: block.height }), ...(was.place !== block.place && { place: block.place }), ...(JSON.stringify(was.shows) !== JSON.stringify(block.shows) && { shows: block.shows }) }
+    a = a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b.id === block.id ? { ...b, ...own } : b) })))
+  }
+  if (ids.length) {
+    const block = find(a, ids[0])
+    if (!block) return
+    a = back(remove(a, block.id), from, block, least)
+  }
+  // Only the widths of a row changed: they go back where its columns are the same ones.
+  if (stood) for (const row of from) {
+    const names = (x: Column[]) => JSON.stringify(x.map(c => c.blocks.map(b => b.id))), then = to.find(x => names(x) === names(row))
+    if (!then || row.every((c, i) => c.width === then[i].width)) continue
+    const here = a.findIndex(x => names(x) === names(row))
+    if (here < 0) return
+    a = a.map((x, i) => i !== here ? x : x.map((c, k) => ({ ...c, width: row[k].width })))
+  }
+  return a
 }
