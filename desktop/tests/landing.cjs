@@ -8,6 +8,8 @@ const { open } = require('../handover.cjs')
 const { keep, refTo, under } = require('../work.cjs')
 const { log } = require('../merge.cjs')
 const { world, repo, ready_, until, git, base, MATE, ONE, TWO } = require('./fixtures/handing-over.cjs')
+require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
+const { handHTML, moveHTML } = require('../../workspace/components/hand.ts')
 
 test('a second result that has all it was to be built on is said to have it, and shows only their own changes', async () => {
   const { project, copy, make } = repo('second'), w = world({ steps: [ONE, TWO], project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
@@ -144,15 +146,18 @@ test('two steps accepted right after each other go in one after the other', asyn
 })
 
 // ---- Accepted work is followed until it is in, or he leaves it out ----
-test('work he took out again is said to be out, isn’t offered again, and the next step isn’t told to build on it', async () => {
+test('work he took out again is said to be out, goes in again only where that would do something, and the next step isn’t told to build on it', async () => {
   for (const how of ['revert', 'reset']) {
     const { w, project, put, row } = await ready_('out-' + how.length, [ONE, { ...TWO, needs: ['s1'] }])
     w.crew.engineer.busy = false; w.accept(); await w.until(() => w.hand().hand?.placed)
     if (how === 'revert') git(project, 'revert', '--no-edit', '-m', '1', 'HEAD'); else git(project, 'reset', '-q', '--hard', 'HEAD^1')
     await w.until(() => w.hand().hand?.state === 'taken')
-    assert.deepEqual([w.hand().hand.branch, w.hand().hand.bring, row()], ['main', undefined, undefined], how)
+    // The same commit put in again would do nothing after a revert, so only the reset has the button.
+    const drawn = () => { const s = w.hand(); return [(handHTML(s) + moveHTML(s, true)).replace(/<[^>]+>/g, ''), /data-quiz-press="bring" data-quiz-on="([^"]+)"/.exec(moveHTML(s, true))?.[1]] }
+    const shows = { revert: ['The work was in main, and has been taken out since.', undefined], reset: ['The work was in main, and has been taken out since.Put it in', w.hand().hand.bring] }[how]
+    assert.deepEqual([w.hand().hand.branch, !!w.hand().hand.bring, drawn(), row()], ['main', how === 'reset', shows, undefined], how)
     w.start(); await w.until(() => w.hand().hand?.state === 'taken'); await w.rest()
-    assert.equal(put('b.txt'), false, how)
+    assert.equal(put('b.txt'), false, how); assert.deepEqual(drawn(), shows, how)
     assert.match((await w.h.bring({ voyage: 'tides', step: 's1' })).taken_out, /it has been taken out since/)
   }
   const { w, project } = await ready_('out-next', [ONE, { ...TWO, needs: ['s1'] }])
