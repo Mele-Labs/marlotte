@@ -13,7 +13,7 @@ const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-(ask|answer|skip|tell)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
+const ANSWERS = /data-(quiz-|approve-|own-act=(allow|always|answers|deny))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 // Up once it answers, however busy the Mac is.

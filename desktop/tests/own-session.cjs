@@ -1920,10 +1920,11 @@ test('whatever the order, no message is lost and none is given twice', { timeout
   // What Claude Code did something about.
   const acted = () => lines('acted').flatMap(inside)
   const times = (list, word) => list.filter(x => x === word).length
+  let held = 0, released = 0, gone = 0
   for (let seed = from; seed < from + seeds; seed++) {
     let x = seed * 2654435761 % 2 ** 32
     const rnd = n => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n }, any = list => list[rnd(list.length)]
-    const name = 'random-' + seed, moves = [], said = [], left = new Map(), spare = new Map()
+    const name = 'random-' + seed, moves = [], said = [], left = new Map(), spare = new Map(), dropped = []
     fs.writeFileSync(log, ''); fs.writeFileSync(path.join(home, 'handed'), ''); fs.rmSync(out, { force: true })
     let me = await session(name), crashed = false, turned
     await me.act('project')
@@ -1934,8 +1935,11 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       const did = acted(), now = mine(), say = () => `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${JSON.stringify(me.page().trouble)}\n${fs.readFileSync(log, 'utf8')}`
       assert.deepEqual(now.map(word).toSorted(), said.toSorted(), 'each is there once, ' + say())
       exact(me, say)
+      // One held for later and removed was never given, and never is.
+      for (const w of dropped) assert.equal(times(did, w), 0, `${w} was removed while it waited, ${say()}`)
       for (const i of now) {
         const w = word(i), n = times(did, w)
+        if (i.later) { assert.equal(n, 0, `${w} still waits its turn, ${say()}`); held++; continue }
         assert.ok(n <= 1 + (spare.get(w) ?? 0), `${w} was given twice, ${say()}`)
         if (left.has(w)) assert.equal(n, left.get(w), `${w} was removed, ${say()}`)
         else if (i.unsent) assert.equal(n, 0, `${w} would go again, ${say()}`)
@@ -1945,11 +1949,20 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       }
     }
     for (let n = 0; n < 14; n++) {
-      const move = any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both'])
+      // What is held is mostly gone by the next move, so one that does something about it often comes right after.
+      const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold'])
       moves.push(move)
       const act = (action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
       if (move === 'crash') { me.dies(1 + rnd(9)); crashed = true }
-      if (['send', 'busy', 'crash'].includes(move)) { const text = `M${said.length + 1}x${move === 'busy' ? ' stay busy' : ''}`; if ((await act('send', { text })).ok || me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)) said.push(text.split(' ')[0]) }
+      if (['send', 'busy', 'crash'].includes(move)) { const text = `M${said.length + dropped.length + 1}x${move === 'busy' ? ' stay busy' : ''}`; if ((await act('send', { text })).ok || me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)) said.push(text.split(' ')[0]) }
+      // Held until the turn is done: one or two, in a turn that goes on.
+      if (move === 'hold') {
+        if (me.page().state !== 'working') { const text = `M${said.length + dropped.length + 1}x stay busy`; if ((await act('send', { text })).ok) { said.push(text.split(' ')[0]); await me.until('it to begin', p => me.died || p.state === 'working' || p.items.some(i => i.stuck || i.unsent)).catch(() => {}) } }
+        for (let k = 0; k <= rnd(2); k++) { const text = `M${said.length + dropped.length + 1}x`; if ((await act('send', { text, later: true })).ok) said.push(text) }
+      }
+      if (move === 'now') { const i = any(mine().filter(i => i.later)); if (i) { if (rnd(3) === 0) { me.dies(1 + rnd(9)); crashed = true } released++; await act('again', { id: i.id }) } }
+      if (move === 'stop') await act('stop')
+      if (move === 'unhold') { const i = any(mine().filter(i => i.later)); if (i && (await act('drop', { id: i.id })).ok) { said.splice(said.indexOf(word(i)), 1); dropped.push(word(i)) } }
       if (move === 'command') await act('send', { text: '/context' })
       if (move === 'fail') fs.writeFileSync(out, '')
       if (move === 'mend') fs.rmSync(out, { force: true })
@@ -1959,8 +1972,8 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       // One taken back is put back while another goes.
       if (move === 'swap') { const [i, other] = mine().filter(i => i.unsent); if (other && (await act('drop', { id: i.id })).ok) { await act('again', { id: other.id }); await act('undo', { id: i.id }) } }
       // Both were on their way when the app was killed, and he sends one of them again.
-      if (move === 'both') { fs.writeFileSync(out, ''); await act('send', { text: `M${said.push(`M${said.length + 1}x`)}x` }); await settle(); fs.rmSync(out)
-        const text = `M${said.length + 1}x`; me.dies(1 + rnd(9)); crashed = true
+      if (move === 'both') { fs.writeFileSync(out, ''); await act('send', { text: `M${said.push(`M${said.length + dropped.length + 1}x`) + dropped.length}x` }); await settle(); fs.rmSync(out)
+        const text = `M${said.length + dropped.length + 1}x`; me.dies(1 + rnd(9)); crashed = true
         if ((await act('send', { text })).ok || JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)) said.push(text)
         await settle(); moves.push('opened after ' + me.died); await reopen(); check()
         const i = any(mine().filter(i => i.unsure)); if (i && (await act('again', { id: i.id })).ok) spare.set(word(i), (spare.get(word(i)) ?? 0) + 1) }
@@ -1976,7 +1989,7 @@ test('whatever the order, no message is lost and none is given twice', { timeout
     // He signs in and sends whatever waits. Then nothing is left, and all is where it was said to be.
     fs.rmSync(out, { force: true })
     await reopen(); check()
-    for (const i of mine().filter(i => i.stuck)) await me.s.act({ role: 'first-mate', action: 'again', id: i.id }, {}, true)
+    for (const i of mine().filter(i => i.stuck || i.later)) await me.s.act({ role: 'first-mate', action: 'again', id: i.id }, {}, true)
     await settle()
     if (me.page().items.some(i => i.unsent)) await me.act('again', { id: me.order().findLast(i => i.unsent).id })
     for (let n = 0; n < 4 && mine().some(i => i.unsent || i.queued || i.sending); n++) {
@@ -1989,8 +2002,11 @@ test('whatever the order, no message is lost and none is given twice', { timeout
     assert.ok(!mine().some(i => i.unsent), `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${JSON.stringify(me.page().trouble)}`)
     await reopen(); check()
     await me.close()
+    gone += dropped.length
     if (said.length > 3) assert.ok(lines('handed').length, `seed ${seed}: nothing ever went, so nothing was tried`)
   }
+  t.diagnostic(`${seeds} orders: ${held} times one was seen held, ${released} sent now, ${gone} removed while held`)
+  if (seeds > 5) assert.ok(held && released && gone, 'the ones held were tried')
   fs.rmSync(log); fs.rmSync(path.join(home, 'handed'))
 })
 
