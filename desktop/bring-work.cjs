@@ -19,6 +19,7 @@
 // are held from before anything is read until the end, so it is never open meanwhile.
 const fs = require('node:fs'), path = require('node:path')
 const { randomUUID } = require('node:crypto')
+const looksAt = require('./trial-moved.cjs').at
 
 const refuse = (message, detail) => { throw Object.assign(Error(message), { said: true, detail }) }
 const json = file => { try { return JSON.parse(fs.readFileSync(file)) } catch (error) { if (error.code === 'ENOENT') return undefined; throw error } }
@@ -207,6 +208,16 @@ function bringer(at, keep, step = () => {}) {
   }
   function known(trial) {
     if (!knows(trial)) refuse('Update the trial first: it can’t say yet that your work has moved', `Nothing was changed. Run this, then try again:\n${path.join(__dirname, '../scripts/try-marlotte')} prepare --name ${path.basename(trial.kept)}`)
+    // Where its app looks goes by the home that was packed into it. This is what it was packed from, checked against it then.
+    const packed = path.join(trial.base, 'real/src/package.json'), mark = movedOf(trial)
+    let looks, why
+    try {
+      const home = JSON.parse(fs.readFileSync(packed)).buildPlan?.journal?.home
+      if (typeof home !== 'string') throw Error('it doesn’t name the folder of its Engine')
+      looks = looksAt(home)
+      if (looks !== mark) why = `Its app looks for that ${looks ? `in ${looks}` : `nowhere, as it was made for ${home}`}, and it would be written in ${mark}.`
+    } catch (error) { why = `${packed} can’t be read: ${error.message}.` }
+    if (why) refuse('The trial would not see that your work has moved, or that can’t be told', `${why}\nNothing was changed. Make the trial’s app again, then try again:\n${path.join(__dirname, '../scripts/try-marlotte')} prepare --name ${path.basename(trial.kept)}`)
   }
 
   /**

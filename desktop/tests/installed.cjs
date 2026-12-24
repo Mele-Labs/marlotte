@@ -276,6 +276,9 @@ test('the work of another Marlotte comes into a new one that has only been opene
   const packed = path.join(trial, 'real/Marlotte Development.app/Contents/Resources')
   fs.mkdirSync(packed, { recursive: true })
   fs.copyFileSync(path.join(app, 'Contents/Resources/app.asar'), path.join(packed, 'app.asar'))
+  // And what it was packed from, naming the folder that a real trial of this name has.
+  fs.mkdirSync(path.join(trial, 'real/src'))
+  fs.writeFileSync(path.join(trial, 'real/src/package.json'), JSON.stringify({ buildPlan: { journal: { home: path.join(folder, '.marlotte-trial/d21-crew-' + name + 'trial', 'fixture') } } }))
   const opened = await start()
   await opened.quit()
   assert.deepEqual(pages(), [])

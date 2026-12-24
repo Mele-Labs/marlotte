@@ -20,6 +20,8 @@ if (!engine) return test('bring-work: NOT RUN', { skip: 'needs INSTALLED_BUILDS 
 
 const name = 'bring' + process.pid, dir = `/private/tmp/d21-${name}`, trial = `/private/tmp/d21-crew-${name}-live`, app = path.join(dir, 'Marlotte.app'), moved = path.join(dir, 'Marlotte Trial', name, 'moved')
 const ASAR = path.join(trial, 'real/Marlotte Development.app/Contents/Resources/app.asar')
+// What a trial's app was packed from. In a test its folder is not the one that a real trial has, which this names.
+const PACKED = path.join(trial, 'real/src/package.json'), packed = home => JSON.stringify({ buildPlan: { journal: { home } } }), HOME = path.join(dir, '.marlotte-trial/d21-crew-' + name, 'fixture')
 const HOSTS = 'fixture.crew-hosts/marlotte', PAGE = '11111111-2222-4333-8444-555555555555', PICTURE = Buffer.from('a picture')
 const put = (at, files) => { for (const [file, bytes] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(at, file)), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(at, file), bytes, { mode: 0o600 }) } }
 const sql = (at, ...lines) => { const db = new DatabaseSync(path.join(at, 'fixture/fleet.sqlite')); try { for (const line of lines) db.exec(line) } finally { db.close() } }
@@ -61,7 +63,7 @@ test.before(async () => {
   await ran(trial)
   fs.mkdirSync(path.dirname(moved), { recursive: true })
   put(trial, {
-    'real/Marlotte Development.app/Contents/Resources/app.asar': 'a build with trial-moved.cjs', [HOSTS + '/presses-v1.jsonl']: '["told"]\n["key","proof"]\n',
+    'real/Marlotte Development.app/Contents/Resources/app.asar': 'a build with trial-moved.cjs', 'real/src/package.json': packed(HOME), [HOSTS + '/presses-v1.jsonl']: '["told"]\n["key","proof"]\n',
     ready: '', [`fixture/reports/1/picture.png`]: PICTURE, [HOSTS + '/desktop-roots-v2']: 'other folders', [HOSTS + '/own-project.json']: '{"project":"/the/project"}',
     [HOSTS + '/first-mate.own.json']: '{"version":1,"session":"a-session","folder":"/the/project/.claude/worktrees/x"}', [`${HOSTS}/page-drafts-v1/${PAGE}.json`]: '{"text":"not saved yet"}',
     [HOSTS + '/own-drafts-v1/drafts.json']: '{"first-mate":"not sent yet"}', [HOSTS + '/sitting-xyz789/pending.json']: '{"actions":[{"state":"waiting","input":"an answer"}]}',
@@ -206,6 +208,31 @@ test('a trial that can’t say that the work has moved is to be updated first', 
   refuses(base, /Update the trial first/, ['--back'])
 })
 
+test('a trial whose app would look for the mark elsewhere, or can’t say where, is refused before anything moves, in both directions', t => {
+  const base = fresh(), elsewhere = path.join(dir, '.marlotte-trial/d21-crew-other/fixture')
+  fs.rmSync(moved, { force: true })
+  t.after(() => { fs.rmSync(PACKED, { recursive: true, force: true }); fs.writeFileSync(PACKED, packed(HOME)) })
+  const all = args => {
+    for (const [now, says] of [
+      [() => fs.writeFileSync(PACKED, packed(elsewhere)), /Its app looks for that in .*Marlotte Trial\/other\/moved, and it would be written in .*\/moved\.\nNothing was changed/],
+      [() => fs.writeFileSync(PACKED, packed(path.join(trial, 'fixture'))), /looks for that nowhere, as it was made for .*-live\/fixture/],
+      [() => fs.writeFileSync(PACKED, '{"buildPlan":{}}'), /package\.json can’t be read: it doesn’t name the folder/],
+      [() => fs.writeFileSync(PACKED, '{"buildPlan"'), /package\.json can’t be read: .*JSON/],
+      [() => fs.chmodSync(PACKED, 0), /package\.json can’t be read: EACCES/],
+      [() => fs.rmSync(PACKED), /package\.json can’t be read: ENOENT[^]*scripts\/try-marlotte prepare --name bring/],
+    ]) { now(); refuses(base, says, args) }
+    fs.writeFileSync(PACKED, packed(HOME))
+  }
+  all([])
+  // The one that matches is told, in the file that its app looks for.
+  well(run(base))
+  assert.equal(require('../trial-moved.cjs')(HOME), true)
+  well(run(base, ['--back']))
+  all(['--back'])
+  well(run(base, ['--back']))
+  well(run(base, ['--back']))
+})
+
 test('cut off before the trial was told, nothing has changed, whatever is written in the trial after that', () => {
   const base = fresh(), before = state(base), at = spec(base)
   fs.rmSync(moved, { force: true })
@@ -290,6 +317,7 @@ test('the trial’s app looks for the mark itself, whatever opened it, and no ot
   const looks = require('../trial-moved.cjs'), home = path.join(dir, '.marlotte-trial/d21-crew-looks/fixture'), mark = path.join(dir, 'Marlotte Trial/looks/moved')
   assert.equal(process.env.MARLOTTE_MOVED, undefined)
   assert.equal(looks(home), false)
+  assert.equal(looks.at(home), mark)
   put(path.dirname(mark), { moved: '' })
   assert.equal(looks(home), true)
   for (const other of ['.marlotte-trial/d21-crew-other/fixture', 'Library/Application Support/Marlotte Desktop/Fleet', 'd21-crew-looks/fixture']) assert.equal(looks(path.join(dir, other)), false)

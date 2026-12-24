@@ -1335,6 +1335,8 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
     assert.deepEqual(await me.step('questions'), [])
     assert.equal(await me.quit(), 0)
   }
+  // What desktop/bring-work.cjs reads to know where the app that the owner opens looks for the mark.
+  assert.equal(JSON.parse(fs.readFileSync(path.join(base, 'real/src/package.json'))).buildPlan.journal.home, path.join(base, 'fixture'))
   // Its work moved to the installed Marlotte. Whatever opens it, First mate doesn't start, and says why, and all of it is there.
   const mark = path.join(HOME, 'Marlotte Trial/shape/moved'), shape = path.join(base, 'shape'), reads = () => me.evaluate(`document.querySelector('[data-own=first-mate] [data-own-notice]')?.innerText ?? ''`)
   fs.mkdirSync(path.dirname(mark), { recursive: true })
