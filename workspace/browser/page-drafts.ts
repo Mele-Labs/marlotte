@@ -1047,6 +1047,12 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (list?.state === 'ok') list = { ...list, pages }
     lastHeard = pages
     heard(pages)
+    // The first Page of the Voyage shown, just written by First mate, takes the place of the empty one under it.
+    if (beneath && !beneath.page && shown && !shown.page && !dirty(shown) && !pane.contains(document.activeElement) && pages.some((p) => inVoyage(p, beneath!.voyage))) {
+      const at = beneath
+      lift()
+      void under(at)
+    }
     if (!shown && !pane.hidden) drawRows()
     const mine = (p: ListedPage) => p.by === 'person:owner' && [...live.values()].some((w) => w.sending)
     const fresh = before ? pages.filter((p) => p.revision > Math.max(before.get(p.page) ?? 0, own.get(p.page) ?? 0) && !mine(p)) : []
@@ -1113,14 +1119,15 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     w.ground = v
     return w
   }
-  function show(w: Writing) {
+  // `still` leaves the focus and the scroll where they are.
+  function show(w: Writing, still = false) {
     w.old = false
     w.told = undefined
     w.comparing = false
     live.set(w.id, w)
     shown = w
-    if (!w.left) main.scrollTop = 0
-    draw(true)
+    if (!w.left && !still) main.scrollTop = 0
+    draw(!still)
     // Words from before that never got there.
     again(w)
     void catchUp().catch(() => {})
@@ -1143,6 +1150,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     const mine = ++turn
     if (!(await leaving()) || mine !== turn) return false
     putAway()
+    beneath = undefined
+    delete pane.dataset.under
+    pane.style.minHeight = ''
     pane.hidden = false
     for (const el of others) el.hidden = true
     path.removeAttribute('data-word')
@@ -1373,7 +1383,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   }
   // Wherever the focus is, while a Page is open and nothing covers it.
   document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || !shown || covered()) return
+    if (e.defaultPrevented || !shown || covered() || (beneath && !pane.contains(document.activeElement))) return
     if (undoKey(e)) {
       if (undo(e.shiftKey)) e.preventDefault()
     } else if (e.key.toLowerCase() === 's' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
@@ -1391,14 +1401,72 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   })
   // Another page shown, by any route, puts Pages away with its text kept.
   const away = new MutationObserver(() => {
-    if (pane.hidden || others.every((el) => el.hidden)) return
+    if (pane.hidden || (beneath ? !get('section.journey').hidden : others.every((el) => el.hidden))) return
+    if (beneath) lift()
+    else putOff()
+  })
+  function putOff() {
     turn++
+    lift()
+  }
+  // What is under a Voyage goes, and a Page being opened meanwhile still opens.
+  function lift() {
+    laid++
     putAway()
+    beneath = undefined
+    delete pane.dataset.under
+    pane.style.minHeight = ''
     pane.hidden = true
     pane.replaceChildren()
     link.removeAttribute('aria-current')
     rove(get('nav [role=tree]'))
-  })
+  }
+  // A Voyage's text, written in place under the Voyage: the Page its plan names, or until there is one, the
+  // first of its own Pages, or a new one that is made with the first words. Nothing that is being read moves for it,
+  // and one with words of his own stays until he leaves the Voyage or closes the app. It is among the Voyage’s Pages after that.
+  let beneath: { voyage: string; title: string; page?: string } | undefined
+  let laid = 0
+  const inVoyage = (p: { place?: PagePlace; archived?: boolean }, voyage: string) => p.place?.kind === 'voyage' && p.place.id === voyage && !p.archived
+  async function under(at?: { voyage: string; title: string; page?: string }) {
+    if (!at) return void (beneath && lift())
+    if (beneath?.voyage === at.voyage) {
+      if (beneath.page === at.page || pane.contains(document.activeElement)) return
+      // His own turned out to be the plan's.
+      if (shown?.page && shown.page === at.page) { beneath = at; pane.dataset.under = 'plan'; return }
+      if (shown && !beneath.page && (shown.page || dirty(shown))) return
+    }
+    // The Page they came from goes at once, not when this one has been read.
+    if (beneath || !pane.hidden) lift()
+    const mine = ++laid, opened = turn, here: PagePlace = { kind: 'voyage', id: at.voyage }, belongs = (p: { place?: PagePlace; archived?: boolean }) => inVoyage(p, at.voyage)
+    beneath = at
+    await keeping
+    const all = await port.list().catch(() => undefined), page = at.page ?? all?.pages?.filter(belongs).map((p) => p.page).sort()[0] // ids sort by when each was made
+    const kept = all?.drafts.find((d) => page ? d.page === page : !d.page && belongs(d))
+    let w = [...live.values()].find((w) => page ? w.page === page : !w.page && w.place && belongs(w))
+    if (!w && kept) {
+      const said = await port.draft(kept.id).catch(() => undefined)
+      if (said?.state === 'ok') w = recall(drafted(said))
+    } else if (!w && page) {
+      const said = await port.read(page).catch(() => undefined)
+      if (said?.state === 'ok') w = recall(writing(said.version))
+    } else if (!w && all?.state === 'ok' && all.places) {
+      w = writing()
+      if ((await port.place?.(w.id, here).catch(() => undefined))?.state !== 'kept') w = undefined
+      else {
+        w.place = here
+        w.doc = renamePage(w.doc, at.title)
+        w.saved = textOf(w)
+      }
+    }
+    if (mine !== laid || opened !== turn) return
+    // Without one, the Voyage still has the way to its Pages.
+    if (!w || get('section.journey').hidden) return void (beneath = undefined)
+    back = undefined
+    pane.dataset.under = at.page ? 'plan' : 'own'
+    pane.toggleAttribute('data-same-title', w.doc.title.trim() === at.title.trim())
+    pane.hidden = false
+    show(w, true)
+  }
   for (const el of others) away.observe(el, { attributes: true, attributeFilter: ['hidden'] })
   window.addEventListener('blur', () => { if (shown && timer) void now(shown) })
   window.addEventListener('focus', () => void (!pane.hidden && !shown ? refresh() : look()))
@@ -1473,7 +1541,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     return about
   }
   return {
-    create, openPage, openDraft, undo, changed, refresh, planned,
+    create, openPage, openDraft, undo, changed, refresh, planned, under,
     // Puts the caret at a paragraph of the Page on screen, and brings it into view.
     goTo(paragraph: string) {
       const key = shown?.doc.blocks.find((b) => b.id === paragraph)?.key
@@ -1482,12 +1550,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       steps.reveal()
     },
     // The Page on screen, and every one whose words aren't all saved.
-    at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
+    // What is written under a Voyage is there to read, so the lists beside it leave it out.
+    beneath: () => (beneath && !pane.hidden && shown ? shown.page ?? shown.id : undefined),
+    at: () => beneath ? undefined : shown && { id: shown.id, page: shown.page }, held: unsaved,
     // A line of it by the Engine's own name for its paragraph, and the other way round. A line not saved yet has none.
     paragraph: (key: string) => shown?.doc.blocks.find((b) => b.key === key)?.id ?? undefined,
     line: (paragraph: string) => shown?.doc.blocks.find((b) => b.id === paragraph)?.key,
     // The Page shown. `save` is for the press of Send beside it.
-    open: () => (pane.hidden || !shown ? undefined : opened(shown)),
+    open: () => (pane.hidden || beneath || !shown ? undefined : opened(shown)),
     asks: () => !!steps && !covered() && steps.asks(), comments: () => !!steps && !covered() && steps.comments(),
     // The saved Pages as they were last heard of.
     listed: () => lastHeard,

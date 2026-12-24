@@ -4,7 +4,9 @@ import { face, type CrewRole } from './crew-conversation'
 import { ownWords, plainWords } from './markdown'
 
 // What the owner has open beside the conversation. First mate is told its name and id.
-export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string; passage?: OwnPassage }
+// A Voyage not recorded yet is a 'New Voyage': its id is the Mission it goes in, or 'ship', and its name the owner's own or UNNAMED.
+export const UNNAMED = 'Untitled'
+export type OwnAbout = { kind: 'New Voyage' | 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string; passage?: OwnPassage }
 // What he picked in a Page, as he saw it: whole blocks, or only some `words` in them. `blocks` are the Engine's ids for
 // them at `revision`, and `count` is how many there are before new ones have theirs. `behind` says the Page has changes that aren't saved.
 export type OwnPassage = { text: string; blocks: string[]; count?: number; words?: true; revision?: number; behind?: true }
@@ -31,7 +33,7 @@ function read(text: string, apart = false): string {
 
 const many = (p?: OwnPassage) => { const n = p && !p.words ? p.count ?? p.blocks.length : 0; return n > 1 ? `<span>· ${n} blocks</span>` : '' }
 // `alone` is a command, which takes nothing with it.
-export const ownAboutHTML = (a: OwnOpen, remove = false, alone = '') => `<span data-about${a.passage || a.gone || alone ? ' data-passage' : ''}><span>${e(a.kind)} <b>${e(a.name)}</b>${many(a.passage)}</span>${a.passage ? `<q>${e(read(a.passage.text))}</q>` : a.gone ? '<small>What you selected is gone</small>' : ''}${alone ? `<small>${e(alone)} goes without this</small>` : ''}${remove ? `<button type="button" data-own-act="about" aria-label="${a.passage || a.gone ? 'Remove what you selected' : `Don’t mention ${e(a.name)}`}">${icon('close')}</button>` : ''}</span>`
+export const ownAboutHTML = (a: OwnOpen, remove = false, alone = '') => `<span data-about${a.passage || a.gone || alone ? ' data-passage' : ''}><span>${e(a.kind)}${a.kind === 'New Voyage' && a.name === UNNAMED ? '' : ` <b>${e(a.name)}</b>`}${many(a.passage)}</span>${a.passage ? `<q>${e(read(a.passage.text))}</q>` : a.gone ? '<small>What you selected is gone</small>' : ''}${alone ? `<small>${e(alone)} goes without this</small>` : ''}${remove ? `<button type="button" data-own-act="about" aria-label="${a.passage || a.gone ? 'Remove what you selected' : `Don’t mention ${e(a.name)}`}">${icon('close')}</button>` : ''}</span>`
 // What it was about, and the way there. What was selected in it stands with the owner's words.
 export function aboutHTML(about?: OwnAbout): string {
   if (!about) return ''

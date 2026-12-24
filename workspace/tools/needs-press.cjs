@@ -8,6 +8,7 @@
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const { open, showing, v, pw, EXE } = require('./mission-press.cjs')
 const { ended } = require('./ending.cjs')
+const { named, stepNeeds } = require('../../desktop/step-needs.cjs'), names = { harbor: 'Harbor map', tides: 'Tide tables' }
 let all = 0, failed = 0
 const check = (name, ok, seen) => { all++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const by = { level: 'recorded', by: 'first-mate', agent: true, at: '2026-12-16T21:30:00Z' }
@@ -41,7 +42,7 @@ const seen = page => page.evaluate(() => ({ at: document.activeElement?.id || do
     const s = await open(browser, { journal: journals.harbor, listed: listed(needs), refuse })
     await s.page.evaluate(({ journals, refuse }) => { const p = window.__press
       p.choose = async slug => { p.chosen.push(slug); if (p.hold) await p.hold; if (refuse) return false; p.journal = journals[slug]; return true } }, { journals, refuse })
-    await s.page.waitForSelector('[data-home-needs] [data-notice]')
+    await s.page.waitForSelector('[data-home-needs] li button')
     return s
   }
   const lands = async (name, setup, id, to, voyage) => { for (const [way, press] of Object.entries(ways)) {
@@ -63,6 +64,33 @@ const seen = page => page.evaluate(() => ({ at: document.activeElement?.id || do
     }
     await lands('The second of two results in the Voyage on show', { needs: [review('harbor', 1, true), review('harbor', 2, true)], harbor: { steps: [result(1), result(2)] } }, 'result:harbor:2', 'step-title', 'Harbor map')
     await lands('The second of two results in another Voyage', { needs: [review('tides', 1), review('tides', 2)], tides: { steps: [result(1), result(2)] } }, 'result:tides:2', 'result-ve_a2', 'Tide tables')
+
+    // A step that stands still: its own button on the Overview, or the conversation of whoever has it. On Home the button is on the row itself.
+    const step = (voyage, more) => { const ask = named({ role: 'engineer', of: 'engineer', kind: 'apart', voyage, step: 's1', title: 'Sounding 1', press: 'bring', on: 've_9', apart: { why: 'dirty', bring: 've_9', leave: 've_9' }, ...more }); return { ask, needs: stepNeeds([ask], [], () => names[voyage]) } }
+    for (const voyage of ['harbor', 'tides']) {
+      const { ask, needs } = step(voyage), { page, context } = await visit({ needs, [voyage]: { asking: [ask], steps: [result(1)] } }), row = page.locator('[data-home-needs] li')
+      check(`Accepted work in ${names[voyage]} that isn’t in the project has both its buttons on Home`, (await row.locator('button').allInnerTexts()).sort().join() === 'Leave it out,Try again', await row.innerText())
+      await context.close()
+      for (const way of Object.keys(ways).filter(w => !w.startsWith('Home'))) {
+        const { page, context } = await visit({ needs, [voyage]: { asking: [ask], steps: [result(1)] } })
+        await ways[way](page, needs[0].id)
+        await page.waitForFunction(() => document.activeElement?.id === 'open-s1-apart').catch(() => {})
+        const s = await seen(page)
+        check(`Try again in ${names[voyage]}, from ${way}`, s.at === 'open-s1-apart' && s.says === 'Try again' && s.voyage === names[voyage] && !s.errors.length, s)
+        await context.close()
+      }
+    }
+
+    // Three answers, when Git can't tell: the usual one is the row's own, and the other two stand apart from each other under it.
+    {
+      const { ask, needs } = step('harbor', { press: 'there', apart: { why: 'rewritten', there: 've_9', bring: 've_9', leave: 've_9' } }), { page, context } = await visit({ needs, harbor: { asking: [ask], steps: [result(1)] } })
+      const answers = async list => { const row = page.locator(list + ' li', { hasText: 'can’t tell whether' }), of = await row.locator('button').allInnerTexts(), at = await row.locator('[data-leave-out] button').evaluateAll(all => all.map(b => { const r = b.getBoundingClientRect(); return [r.left, r.right, r.top] })); return { of, apart: at.length === 2 && at[0][2] === at[1][2] ? Math.round(at[1][0] - at[0][1]) : at } }
+      const right = s => s.of.slice().sort().join() === 'It’s there,Leave it out,Put it in' && s.apart === 8
+      const home = await answers('[data-home-needs]'); check('What Git can’t tell has its three answers on Home, clear of each other', right(home), home)
+      await Object.entries(ways).find(([w]) => !w.startsWith('Home'))[1](page, needs[0].id); await page.waitForFunction(() => document.activeElement?.id === 'open-s1-apart').catch(() => {})
+      const voyage = await answers('[data-needs]:visible'); check('and in its Voyage', right(voyage), voyage)
+      await context.close()
+    }
 
     // The sidebar opens a Voyage. What needs him there is one press on, in its head.
     for (const n of [1, 2]) for (const [slug, name] of [['harbor', 'Harbor map'], ['tides', 'Tide tables']]) {

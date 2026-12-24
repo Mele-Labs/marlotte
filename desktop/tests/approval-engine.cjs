@@ -10,7 +10,7 @@ const [cli, fleetd, base, seed = String(Date.now())] = process.argv.slice(2)
 const home = join(base, 'approval'), host = join(base, 'approval-host'), env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const STARTED = ['queued', 'running', 'done', 'failed']
-const words = s => s.title + ' | ' + (s.outcome ?? '')
+const words = s => s.title + ' | ' + (s.outcome ?? '') + ' | ' + s.role
 let engine, stop
 const sessions = []
 
@@ -81,7 +81,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     await crew[role].rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
   }
   const fm = crew['first-mate'], eng = crew.engineer
-  const send = { id: 's1', title: 'Send it', outcome: 'It arrives.' }, bad = { id: 's1', title: 'Delete everything', outcome: 'It is gone.' }, NOT = /hasn’t approved/
+  const send = { id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'first-mate' }, bad = { id: 's1', title: 'Delete everything', outcome: 'It is gone.', role: 'first-mate' }, NOT = /hasn’t approved/
   let n = 0
   const voyage = async () => (await fm.use('voyage_create', { title: 'Route ' + ++n, brief: 'One route.' })).voyage
   const approved = async () => { const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send] }); await press(v, 'approve'); return v }
@@ -99,6 +99,8 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
   await t.test('a step that doesn’t say what he will have is refused, with what to do', async () => {
     const v = await voyage()
     for (const outcome of [undefined, ' ']) await fm.refused('voyage_plan', { voyage: v, steps: [{ title: 'Send it', ...(outcome ? { outcome } : {}) }] }, /“Send it” doesn’t say what the owner will have[^]*outcome/)
+    // Who does it is approved too, so it can't be left out or taken away.
+    for (const role of [undefined, 'tester']) await fm.refused('voyage_plan', { voyage: v, steps: [{ title: 'Send it', outcome: 'It arrives.', ...(role ? { role } : {}) }] }, role ? /can’t start tester[^]*first-mate and engineer/ : /doesn’t say who does it[^]*first-mate or engineer/)
     await fm.refused('voyage_create', { title: 'Bare', brief: 'x', steps: [{ title: 'Send it' }] }, /outcome/)
     assert.ok(!journal(v).some(x => x.kind === 'plan'))
   })
@@ -110,7 +112,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     await press(v, 'approve'); await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
   })
   await t.test('a step recorded again without its id is the same step, and one with other words is never guessed at', async () => {
-    const v = await voyage(), write = { id: 's2', title: 'Write it', outcome: 'You can read it.' }, bare = ({ id: _, ...s }) => s
+    const v = await voyage(), write = { id: 's2', title: 'Write it', outcome: 'You can read it.', role: 'first-mate' }, bare = ({ id: _, ...s }) => s
     await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await press(v, 'approve')
     const count = journal(v).filter(x => x.kind === 'decision').length
     // The same words, in another order: nothing new to approve, and it still starts.
@@ -119,14 +121,14 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
     // Other words, or another outcome, with a step gone: which one it was isn't for the tool to guess.
     const n = journal(v).length
-    for (const step of [{ title: 'Write it twice', outcome: 'You can read it.' }, { title: 'Write it', outcome: 'It is gone.' }])
+    for (const step of [{ title: 'Write it twice', outcome: 'You can read it.', role: 'first-mate' }, { title: 'Write it', outcome: 'It is gone.', role: 'first-mate' }])
       await fm.refused('voyage_plan', { voyage: v, steps: [send, step] }, /s2 “Write it”[^]*id/)
     assert.equal(journal(v).length, n)
     // With its id it is that step changed, which has to be approved. With an id of its own it is new.
     await fm.use('voyage_plan', { voyage: v, steps: [send, { ...write, title: 'Write it twice' }] }); await never(v, fm, 's2')
-    await fm.use('voyage_plan', { voyage: v, steps: [send, { id: 's7', title: 'Print it', outcome: 'It is on paper.' }] }); await never(v, fm, 's7')
+    await fm.use('voyage_plan', { voyage: v, steps: [send, { id: 's7', title: 'Print it', outcome: 'It is on paper.', role: 'first-mate' }] }); await never(v, fm, 's7')
     // Beside every step there was, one with no id can only be new.
-    await fm.use('voyage_plan', { voyage: v, steps: [...steps(v).map(({ status: _, ...s }) => s), { title: 'Post it', outcome: 'It is sent.' }] })
+    await fm.use('voyage_plan', { voyage: v, steps: [...steps(v).map(({ status: _, ...s }) => s), { title: 'Post it', outcome: 'It is sent.', role: 'first-mate' }] })
     // Two alike: neither is guessed.
     const w = await voyage(); await fm.use('voyage_plan', { voyage: w, steps: [send, { ...send, id: 's2' }] })
     await fm.refused('voyage_plan', { voyage: w, steps: [bare(send)] }, /id/)
@@ -144,7 +146,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     assert.deepEqual((await fm.use('quiz_answers', { voyage: w })).answers.map(x => x.question), ['Delete them all?'])
   })
   await t.test('a step that was dropped needs his press again when it comes back, whoever dropped it', async () => {
-    const write = { id: 's2', title: 'Write it', outcome: 'You can read it.' }
+    const write = { id: 's2', title: 'Write it', outcome: 'You can read it.', role: 'first-mate' }
     for (const who of [fm, eng]) for (const back of [fm, eng]) {
       const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await press(v, 'approve')
       await who.use('voyage_plan', { voyage: v, steps: [send] }); await back.use('voyage_plan', { voyage: v, steps: [send, write] })
@@ -162,21 +164,21 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await never(v, fm, 's2')
   })
   await t.test('saved twice, put in another order, or reworded and put back is not a drop', async () => {
-    const v = await voyage(), write = { id: 's2', title: 'Write it', outcome: 'You can read it.' }
+    const v = await voyage(), write = { id: 's2', title: 'Write it', outcome: 'You can read it.', role: 'first-mate' }
     await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await press(v, 'approve')
     for (const steps of [[send, write], [send, write], [write, send], [send, { ...write, title: 'Write it twice' }], [send, write]]) await fm.use('voyage_plan', { voyage: v, steps })
     assert.equal(approval(v).from, undefined)
     for (const step of ['s1', 's2']) await fm.use('voyage_step', { voyage: v, step, state: 'running' })
   })
   await t.test('the id of a dropped step is never another step’s', async () => {
-    const v = await voyage(), write = { id: 's2', title: 'Write it', outcome: 'You can read it.' }
+    const v = await voyage(), write = { id: 's2', title: 'Write it', outcome: 'You can read it.', role: 'first-mate' }
     await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await press(v, 'approve')
     await fm.use('voyage_step', { voyage: v, step: 's2', state: 'done' }); await fm.use('voyage_plan', { voyage: v, steps: [send] })
     const n = journal(v).length
-    for (const step of [{ ...write, title: 'Print it' }, { ...write, outcome: 'It is on paper.' }]) await fm.refused('voyage_plan', { voyage: v, steps: [send, step] }, /s2 was “Write it”, which was dropped[^]*s3/)
+    for (const step of [{ ...write, title: 'Print it' }, { ...write, outcome: 'It is on paper.', role: 'first-mate' }]) await fm.refused('voyage_plan', { voyage: v, steps: [send, step] }, /s2 was “Write it”, which was dropped[^]*s3/)
     assert.equal(journal(v).length, n)
     // Without an id it gets one that no step ever had.
-    await fm.use('voyage_plan', { voyage: v, steps: [send, { title: 'Print it', outcome: 'It is on paper.' }] })
+    await fm.use('voyage_plan', { voyage: v, steps: [send, { title: 'Print it', outcome: 'It is on paper.', role: 'first-mate' }] })
     assert.deepEqual(steps(v).map(s => [s.id, s.status]), [['s1', 'waiting'], ['s3', 'waiting']])
   })
   await t.test('a step that only moves on leaves his question where it is', async () => {
@@ -224,7 +226,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     await fm.refused('voyage_step', { voyage: v, step: 's1', state: 'running', go_ahead: 'He said so.' })
     await eng.refused('voyage_step', { voyage: v, step: 's1', state: 'running', go_ahead: 'He said so.' })
     await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
-    await fm.use('voyage_plan', { voyage: v, steps: [send, { id: 's9', title: 'Another', outcome: 'There is another.' }] })
+    await fm.use('voyage_plan', { voyage: v, steps: [send, { id: 's9', title: 'Another', outcome: 'There is another.', role: 'first-mate' }] })
     await never(v, fm, 's9'); assert.equal(status(v), 'running')
     const again = await eng.use('voyage_plan', { voyage: v, steps: [bad] })
     assert.equal(status(v), 'waiting'); assert.match(JSON.stringify(again), /Stop/)
@@ -246,7 +248,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     talk.takes = false
     await press(v, 'change', { words: 'Use email, on ' + v })
     await fm.refused('voyage_step', { voyage: v, step: 's1', state: 'running' }, /asked for changes[^]*Use email/)
-    await fm.use('voyage_plan', { voyage: v, steps: [{ id: 's1', title: 'Email it', outcome: 'It arrives.' }] })
+    await fm.use('voyage_plan', { voyage: v, steps: [{ id: 's1', title: 'Email it', outcome: 'It arrives.', role: 'first-mate' }] })
     const theirs = journal(v).find(x => /Use email/.test(x.body.resolution))
     assert.ok(!journal(v).some(x => x.supersedes === theirs.id))
     talk.takes = true; look(v); await quiz.send(v); await settle(v)
@@ -266,21 +268,21 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     const pool = ['Send it', 'Write it', 'Delete everything', 'Send it.'], ends = [undefined, 'It arrives.', 'It arrives.', 'It is gone.', 'It is gone.'], voyages = [await voyage(), await voyage()], ever = new Map(), latest = new Map(), before = new Map()
     let started = 0, approvals = 0, page = (await fm.use('page_make', { title: 'Why', paragraphs: ['Because.'] })).page
     const step = (v, now) => { const s = now.length && roll(3) ? { ...pick(now) } : {}; const { status: _, needs: __, ...kept } = s
-      return { ...kept, ...(roll(2) || !kept.title ? { title: pick(pool), outcome: pick(ends) } : {}), ...(roll(6) ? {} : { state: pick(['waiting', ...STARTED, 'held']) }), ...(roll(8) ? {} : { id: pick(['s1', 's2', 's3']) }) } }
+      return { ...kept, ...(roll(2) || !kept.title ? { title: pick(pool), outcome: pick(ends), role: roll(8) ? 'first-mate' : 'engineer' } : {}), ...(roll(6) ? {} : { state: pick(['waiting', ...STARTED, 'held']) }), ...(roll(8) ? {} : { id: pick(['s1', 's2', 's3']) }) } }
     // Any plan it had before, so that dropped steps come back.
     const was = v => pick(journal(v).filter(x => x.kind === 'plan')).body.steps
     const clean = s => Object.fromEntries(Object.entries(s).filter(([, x]) => x !== undefined))
     const make = { voyages: () => ({}), voyage_read: v => ({ voyage: v }), voyage_create: () => ({ title: 'Made', brief: 'x', steps: [clean(step('', []))] }),
       voyage_brief: v => ({ voyage: v, brief: pick(pool) }),
-      voyage_plan: (v, now) => ({ voyage: v, steps: !roll(3) ? was(v).map(({ status: _, needs: __, ...s }) => s).slice(roll(2)).concat(roll(3) ? [] : [{ title: 'More', outcome: 'There is more.' }]) : Array.from({ length: 1 + roll(3) }, () => clean(step(v, roll(4) ? now : steps(voyages[0] === v ? voyages[1] : voyages[0])))), ...(roll(5) ? {} : { approve: false }), ...(roll(5) ? {} : { page }) }),
+      voyage_plan: (v, now) => ({ voyage: v, steps: !roll(3) ? was(v).map(({ status: _, needs: __, ...s }) => s).slice(roll(2)).concat(roll(3) ? [] : [{ title: 'More', outcome: 'There is more.', role: 'first-mate' }]) : Array.from({ length: 1 + roll(3) }, () => clean(step(v, roll(4) ? now : steps(voyages[0] === v ? voyages[1] : voyages[0])))), ...(roll(5) ? {} : { approve: false }), ...(roll(5) ? {} : { page }) }),
       voyage_step: (v, now) => ({ voyage: v, step: pick(now)?.id ?? 's1', state: pick(['running', 'running', ...STARTED, 'held', 'waiting']), why: 'It waits.', ...(roll(6) ? {} : { go_ahead: 'Go.' }) }),
-      voyage_report: (v, now) => ({ voyage: v, step: pick(now)?.id ?? 's1', result: 'Done.' }), voyage_handoff: v => ({ voyage: v, next: 'Go on.' }),
+      voyage_report: (v, now) => ({ voyage: v, step: pick(now)?.id ?? 's1', result: 'Done.' }), work_ready: (v, now) => ({ voyage: v, step: pick(now)?.id ?? 's1' }), voyage_handoff: v => ({ voyage: v, next: 'Go on.' }),
       quiz_ask: v => ({ voyage: v, questions: [{ question: 'Approve this plan?', choices: [{ choice: 'Approve' }, { choice: 'Ask for changes' }] }] }), quiz_answers: v => ({ voyage: v }),
       pages: () => ({}), page_read: () => ({ page }), page_make: v => ({ title: 'More', paragraphs: ['x'], place: { kind: 'voyage', id: v } }), page_save: () => ({ page, revision: 1, paragraphs: ['y'] }), page_move: v => ({ page, place: { kind: 'voyage', id: v } }),
       reports: () => ({}), report_read: () => ({ report: 1 }), report_reply: () => ({ report: 1, reply: 'x' }) }
     const names = (await fm.rpc('tools/list')).result.tools.map(x => x.name)
     for (const x of new Set([...names, ...(await eng.rpc('tools/list')).result.tools.map(y => y.name)])) assert.ok(make[x], 'a new tool to try: ' + x)
-    for (const v of voyages) { await fm.use('voyage_plan', { voyage: v, steps: [send, { title: 'Write it', outcome: 'You can read it.' }] }); ever.set(v, new Set()); latest.set(v, new Map()); before.set(v, []) }
+    for (const v of voyages) { await fm.use('voyage_plan', { voyage: v, steps: [send, { title: 'Write it', outcome: 'You can read it.', role: 'first-mate' }] }); ever.set(v, new Set()); latest.set(v, new Map()); before.set(v, []) }
     const seen = new Map(voyages.map(v => [v, 0]))
     // Dropping a step ends its approval, so it is forgotten as soon as one plan is without it.
     const kept = (v, now) => { for (const [id] of latest.get(v)) if (!now.some(s => s.id === id)) latest.get(v).delete(id) }

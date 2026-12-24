@@ -16,8 +16,14 @@ parsers did. It misses catalogue_lists_every_operation_with_schemas in crates/ma
 Needs Lizard at the version in scripts/lizard.txt, since another can count differently. Without it this fails.
 
     uv tool install "$(cat scripts/lizard.txt)"
+
+What Lizard said of a file is kept by the file's Git blob id, in marlotte-limits.cache in the Git folder all worktrees
+share, so only a file nobody measured before is read. Another Lizard or another version of this script starts afresh.
+It's written whole or not at all, a damaged one is ignored, and it can be deleted. LIMITS_CACHE names another place.
 """
+import contextlib
 import csv
+import hashlib
 import json
 import os
 import pathlib
@@ -36,6 +42,8 @@ READS = set("""r c cbl cc cjs cob cobol cpp cs cxx dart erl es escript f f03 f08
 SAME_AS = {".mts": ".ts", ".cts": ".ts"}
 # The words that make Lizard skip a function or the rest of a file, and words of the same length that don't.
 MARKERS = {b"#lizard " + b"forgive": b"#lizard-forgive", b"GENERATED " + b"CODE": b"GENERATED-CODE"}
+
+KEEPS = 5000  # As many files as the cache holds before it starts again with those of the present run.
 
 
 def every_file():
@@ -63,10 +71,52 @@ def program():
     return found
 
 
+class Cache:
+    """{blob id and language: [[name, line, length], ...]}. The file's first line is the SHA-256 of the rest."""
+
+    def __init__(self, lizard):
+        self.how = hashlib.sha256(os.path.realpath(lizard).encode() + NEEDS.read_bytes() + pathlib.Path(__file__).read_bytes()).hexdigest()
+        self.path = os.environ.get("LIMITS_CACHE")
+        if not self.path:
+            here = pathlib.Path(__file__).resolve().parent
+            run = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=here, capture_output=True, text=True)
+            self.path = here / run.stdout.rstrip("\n") / "marlotte-limits.cache" if run.returncode == 0 else None
+        self.known = self.read()
+
+    def read(self):
+        if not self.path:
+            return {}
+        try:
+            told, _, body = pathlib.Path(self.path).read_bytes().partition(b"\n")
+            if told.decode() != hashlib.sha256(body).hexdigest():
+                return {}
+            kept = json.loads(body)
+            return kept["files"] if kept["how"] == self.how else {}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+
+    def keep(self, new, used):
+        if not self.path:
+            return
+        # Read again, as others may have written since. What is lost when two write at once is only measured again.
+        files = {**self.read(), **new}
+        if len(files) > KEEPS:
+            files = {**used, **new}
+        body = json.dumps({"how": self.how, "files": files}, separators=(",", ":")).encode()
+        beside = f"{self.path}.{os.getpid()}"
+        try:
+            pathlib.Path(beside).write_bytes(hashlib.sha256(body).hexdigest().encode() + b"\n" + body)
+            os.replace(beside, self.path)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.unlink(beside)
+
+
 def functions():
     lizard = program()
+    cache = Cache(lizard)
     with tempfile.TemporaryDirectory() as folder:
-        real = {}
+        real, keys = {}, {}
         for name in every_file():
             data = pathlib.Path(name).read_bytes()
             ending = os.path.splitext(name)[1].lower()
@@ -75,6 +125,9 @@ def functions():
                 ending = SCRIPTS[first[1].decode()] if first else ""
             ending = SAME_AS.get(ending, ending)
             if ending[1:] not in READS:
+                continue
+            keys[name] = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() + ending
+            if keys[name] in cache.known:
                 continue
             # Each file is read through a copy, so its name and what else is in the folder can't make Lizard skip it.
             for marker, plain in MARKERS.items():
@@ -91,9 +144,16 @@ def functions():
         for copy, name in real.items():
             said = said.replace(copy, name)
         sys.exit(f"Lizard failed: {said}")
+    found = {name: [] for name in real.values()}
     for row in csv.reader(run.stdout.splitlines() if run else []):
-        name, start, end = row[6], int(row[9]), int(row[10])
-        yield {"file": real[name], "name": row[7], "line": start, "value": end - start + 1}
+        start, end = int(row[9]), int(row[10])
+        found[real[row[6]]].append([row[7], start, end - start + 1])
+    new = {keys[name]: rows for name, rows in found.items()}
+    if new:
+        cache.keep(new, {key: cache.known[key] for key in keys.values() if key in cache.known})
+    for name, key in keys.items():
+        for called, start, length in new.get(key) or cache.known.get(key, []):
+            yield {"file": name, "name": called, "line": start, "value": length}
 
 
 def main():

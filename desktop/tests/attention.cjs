@@ -75,7 +75,7 @@ test('a result in a Voyage that isn’t open is listed neither while that Voyage
 
 test('a message is left to the decision or the quiz it carries only where that says it didn’t go', () => {
   let ask
-  const own = { stopped: listed => { ask = listed; return { reading: false, all: [] } }, settled: () => undefined }
+  const own = { stopped: listed => { ask = listed; return { reading: false, all: [] } }, planless: () => undefined, settled: () => undefined }
   const unsent = [{ key: 'a:b', voyage: 'maps', kind: 'decision', name: 'Which harbor?' }], row = { slug: 'maps', title: 'Maps', status: 'open', recorded: at }
   from(view({ unsent }), own)
   assert.deepEqual([ask([], 'maps'), ask(['a:b'], 'maps'), ask(['a:b', 'c:d'], 'maps'), ask(['c:d'], 'maps')], [false, true, false, false])
@@ -85,9 +85,61 @@ test('a message is left to the decision or the quiz it carries only where that s
   assert.equal(ask(['c:d'], 'maps'), false)
 })
 
+test('a Voyage only the owner can move on is always in the list, once, with one number everywhere', () => {
+  const words = 'First mate finished without a plan', same = 'First mate finished without changing the plan', row = (slug, more) => ({ slug, title: slug[0].toUpperCase() + slug.slice(1), status: 'open', recorded: at, ...more })
+  const own = (all = []) => ({ stopped: () => ({ reading: false, all }), planless: (_, changes) => ({ id: 'm1', title: changes ? same : words, at: Date.parse(at) }), settled: () => undefined })
+  const step = { id: 'a', title: 'Draw it', status: 'waiting', ...by }
+  const talk = (id, more) => ({ id, key: 'role:first-mate', kind: 'stopped', title: 'First mate stopped before answering you', stuck: ['First mate'], inConversation: true, ...more })
+  const asked = { steps: [step], quiz: { approval: { covers: [], answer: { choice: 'Ask for changes', state: 'recorded' }, anyway: 'p1', told: 'sent' } } }
+  // What stands in the Voyage, whether it is the one on screen or another, and what the list has for it.
+  const cases = {
+    'no plan': [{}, { planned: false }, ['stopped']], 'a plan': [{ steps: [step] }, { planned: true }, []],
+    'a question': [{ decisions: [ask('1')] }, { planned: false, waiting: 1, questions: [{ entry: '1', question: 'Question 1?', at }] }, ['question']],
+    'its message not sent': [{}, { planned: false }, ['unsent'], [{ id: 'unread:first-mate', key: 'role:first-mate', kind: 'unsent', title: 'First mate doesn’t have your message', stuck: [], inConversation: true, voyage: 'maps' }]],
+    'the same stop, in the conversation': [{}, { planned: false }, ['stopped'], [talk('stopped:m1')]],
+    'another stop, in the conversation': [{}, { planned: false }, ['stopped', 'stopped'], [talk('stopped:m0', { voyage: 'tides' })], 1],
+    'Claude’s limit': [{}, { planned: false }, ['limit'], [talk('stopped:m1', { kind: 'limit', count: 0, stuck: [] })], 0],
+    'Claude’s limit on something else': [{}, { planned: false }, ['limit'], [talk('stopped:m0', { kind: 'limit', count: 0, stuck: [], voyage: 'tides' })], 0],
+    'changes asked for, and the same plan': [asked, { planned: true, changing: true }, ['stopped']],
+    'changes asked for, and a result to read': [{ ...asked, steps: [{ ...step, assignment: work('w') }] }, { planned: true, changing: true, finished: [{ n: 1, title: 'Draw it', by: 'engineer' }] }, ['review', 'stopped']],
+    'changes asked for, and First mate asks': [asked, { planned: true, changing: true }, ['question'], [talk('q', { kind: 'question', voyage: 'maps' })]],
+    'closed': [{ voyage: row('maps', { status: 'done' }) }, { planned: false, status: 'done' }, []], 'not read yet': [{ partial: true }, {}, []],
+  }
+  for (const [name, [here, there, wanted, talks, count = wanted.length]] of Object.entries(cases)) for (const shown of [true, false]) {
+    const maps = row('maps', shown ? { ...here.voyage, changing: there.changing } : there), tides = row('tides')
+    const v = shown ? view({ voyages: [maps], ...here }) : view({ voyage: tides, steps: [step], voyages: [tides, maps] }), list = from(v, own(talks)), says = name + (shown ? ', on screen' : ', elsewhere')
+    assert.deepEqual(list.needs.map(n => n.kind), wanted, says)
+    attention.take({ ...list, gone: {}, settings: {}, mac: 'on' })
+    try {
+      assert.deepEqual([attention.count('maps'), attention.count()], [count, count + Number(name.startsWith('another'))], says)
+      assert.equal(page.voyageStands(v, maps).waits, count > 0, says + ': the sidebar')
+      if (shown) assert.equal(page.needsHim(v).length, count, says + ': its page')
+      if (name === 'changes asked for, and the same plan') {
+        // Open, from Home, goes to First mate's own card on the page, which says how it ended and has the way on.
+        assert.match(page.homeHTML(v), /First mate finished without changing the plan[\s\S]*data-notice="unchanged:maps:m1" data-slug="maps"[^>]*>Open</, says + ': Home')
+        if (shown) assert.deepEqual([page.waitingIn(v).map(w => [w.tab, w.focus]), /data-work-at="changes"/.test(page.journalHTML(v))], [[['overview', 'work-over']], true])
+      }
+      if (name !== 'no plan') continue
+      const home = page.homeHTML(v)
+      assert.match(home, /data-count>1<[\s\S]*First mate finished without a plan[\s\S]*data-notice="planless:maps:m1" data-slug="maps"[^>]*>Open</, says + ': Home')
+      if (shown) {
+        // Its page has it on First mate's own card, and says neither that twice nor that nothing waits.
+        const html = page.journalHTML(v)
+        assert.match(html, /data-voyage-waiting[\s\S]*1 needs you/); assert.match(html, /data-work-at="plan"/); assert.doesNotMatch(html, /finished without a plan|Nothing needs you/)
+        assert.deepEqual(page.waitingIn(v).map(w => [w.tab, w.focus]), [['overview', 'work-over']])
+      }
+    } finally { attention.take(undefined) }
+  }
+  // While its record is read again, it stays.
+  let v = view({ voyage: row('tides'), steps: [step], voyages: [row('tides'), row('maps', { planned: false })] })
+  const source = today({ journal: () => v, own: own() })
+  source(); v = { ...v, voyages: [row('tides'), row('maps')] }
+  assert.equal(source().needs.length, 1)
+})
+
 test('nothing read yet is not nothing waiting', () => {
   assert.equal(from(null).known, false)
-  assert.equal(from(view(), { stopped: () => ({ reading: true, all: [] }), settled: () => undefined }).known, false)
+  assert.equal(from(view(), { stopped: () => ({ reading: true, all: [] }), planless: () => undefined, settled: () => undefined }).known, false)
   assert.equal(from(view()).known, true)
   assert.equal(from({ state: 'empty', read: at }).known, true)
 })

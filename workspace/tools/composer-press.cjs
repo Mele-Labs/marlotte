@@ -35,7 +35,7 @@ const standIn = ({ models }) => {
     if (r.action !== 'open') p.own.push(r)
     if (p.refuse) return { refused: p.refuse }
     const item = m.items.find(i => i.id === r.id)
-    if (r.action === 'send') { p.add({ kind: 'you', text: r.text, ...(r.later ? { later: true } : {}) }); if (!r.later) m.state = 'working' }
+    if (r.action === 'send') { const id = p.add({ kind: 'you', text: r.text, ...(r.later ? { later: true } : {}) }); if (!r.later) Object.assign(m, { state: 'working', on: [id], began: new Date().toISOString() }) }
     if (r.action === 'stop') { m.state = 'idle'; for (const i of m.items) { delete i.running; if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'; if (i.later) i.later = 'held' } }
     if (r.action === 'answer') { item.ask.state = r.behavior === 'deny' ? 'denied' : 'allowed'; delete item.running; if (r.answers) item.answers = r.answers; if (!m.items.some(i => i.ask?.state === 'waiting')) m.state = 'working' }
     if (r.action === 'again') delete item.later
@@ -139,7 +139,7 @@ const standIn = ({ models }) => {
       check(`and what always allowing covers, its rule and how long, ${s.at}`, /^Any command that starts with npm test, for Claude Code in this Ship’s folder\. Saved as Bash\(npm test \*\) in \.claude\/settings\.local\.json\.$/.test((await s.box.locator('[data-own-keeps]').innerText()).trim()) && !await s.seen('[data-own-keeps] li') && await s.box.locator('[data-own-ask]').evaluate(a => [...a.querySelectorAll('[data-own-answers] button, [data-own-keeps] *')].every(b => b.scrollWidth <= b.clientWidth + 1 || getComputedStyle(b).display === 'inline')), await s.box.locator('[data-own-keeps]').innerText())
       await s.ripe(); await s.shot('permission'); await s.sound()
       await s.page.evaluate(() => { window.__press.refuse = 'state' })
-      await s.box.locator('[data-own-act=allow]').click(); await s.rest()
+      await s.box.locator('[data-own-act=allow]').click(); await s.ripe()
       check(`an answer that didn't go can be pressed again, ${s.at}`, await s.box.locator('[data-own-act=allow]').isEnabled() && /no longer waiting/.test(await s.box.innerText()))
       await s.page.evaluate(() => { window.__press.refuse = undefined })
       await s.ripe(); await s.box.locator('[data-own-words]').fill('Only the two harbors'); await s.page.keyboard.press('Enter'); await s.rest()
