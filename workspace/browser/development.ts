@@ -3180,8 +3180,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const onItsWay = (view: Ready): Work | undefined => {
       const q = view.quiz, a = q?.approval, of = view.steps.length ? a?.answer && { told: a.told, unsent: a.unsent, state: a.answer.state } : q?.id && !quizOpen(q) ? { told: q.told, unsent: q.unsent, state: q.answers?.some(x => x && 'state' in x && x.state === 'waiting') ? 'waiting' : 'recorded' } : undefined
       const moving = of && !of.unsent && (of.state === 'waiting' || ['no', 'changed', 'late', 'sending', 'waiting', 'asking'].includes(of.told ?? ''))
-      if (!moving) { going = undefined; return }
-      const key = view.voyage.slug + (view.steps.length ? a!.answer!.choice : '')
+      if (!moving) return
+      // One press, however often its state is read, and not the one before it.
+      const key = JSON.stringify([view.voyage.slug, view.steps.length ? [a!.covers, a!.answer!.choice, a!.answer!.words] : [q!.id, q!.answers?.map(x => x && 'words' in x ? [x.pick, x.words] : 0)]])
       if (going?.key !== key) going = { key, at: new Date().toISOString() }
       return of.told === 'asking' ? { now: 'asks', from: going.at, did: [] } : { now: 'next', from: going.at, did: [], ...(view.steps.length ? {} : { answers: true }), ...(of.told === 'waiting' ? { busy: true } : {}) }
     }
@@ -3202,7 +3203,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         return !w || starting!.slug || ['not-sent', 'more', 'unsure'].includes(starting!.stands ?? '') || starting!.maybe && !atWork(w) ? undefined : { w, waits: 'goal', button: talkTo }
       }
       if (lastView?.state !== 'ready' || lastView.lost || lastView.voyage.status !== 'open' || place.view === 'mission') return
-      const view = lastView, w = watch.on({ voyage: view.voyage.slug }), on = atWork(w) && w.now !== 'next' ? w : onItsWay(view) ?? w
+      const view = lastView, w = watch.on({ voyage: view.voyage.slug }), sent = atWork(w) && w.now !== 'next' ? undefined : onItsWay(view), on = !sent ? w : atWork(w) && atWork(sent) && w.from < sent.from ? { ...sent, from: w.from } : sent
       if (!on) return
       const waits = waitsFor(view, atWork(on) && !!on.plan)
       // With the plan there, more talk is the conversation's. What ended says so only while what was waited for hasn't come.

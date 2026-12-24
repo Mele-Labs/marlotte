@@ -113,9 +113,9 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
   const mate = async (status, how = 'done', more = {}) => {
     const now = new Date().toISOString(), had = run.on ?? []
     if (status === 'working') Object.assign(run, t.working ? {} : { began: now, on: lines.filter(i => i.kind === 'you' && !i.heard).map(i => i.id) }, { heard: now, making: undefined }, more)
+    else if (t.working) { if (how === 'failed') add({ kind: 'event', event: 'failed', text: more.text }); run.ended = { on: had, how, at: now, began: run.began }; for (const i of lines) if (had.includes(i.id)) { i.heard = true; if (how !== 'done') i.unanswered = how === 'cut' ? 'stopped' : 'no' }; for (const k of ['began', 'heard', 'on', 'making']) delete run[k] }
     // Longer ago is said of his press too.
     if (more.began) for (const i of lines) if (run.on.includes(i.id)) i.at = more.began
-    else if (t.working) { if (how === 'failed') add({ kind: 'event', event: 'failed', text: more.text }); run.ended = { on: had, how, at: now, began: run.began }; for (const i of lines) if (had.includes(i.id)) { i.heard = true; if (how !== 'done') i.unanswered = how === 'cut' ? 'stopped' : 'no' }; for (const k of ['began', 'heard', 'on', 'making']) delete run[k] }
     t.working = status === 'working'; rev++; await page.evaluate(s => { window.__crew.roles[0].status = s; window.__crewed() }, status); told(); await page.waitForTimeout(150) }
   return { page, j, store, paged: () => page.evaluate(() => window.__paged()).then(() => page.waitForTimeout(250)), errors, mate, run, on: () => on.slug, idle: () => app.idle(), calls, lines, add, here, there, third, scoped,
     did: (name, input, output, more) => add({ kind: 'tool', use: 'u' + (n + 1), name: name.startsWith('=') ? name.slice(1) : 'mcp__marlotte__' + name, input, output: typeof output === 'string' ? output : JSON.stringify(output), ...(name === 'voyage_create' ? { turn: run.on ?? [] } : {}), ...more }),

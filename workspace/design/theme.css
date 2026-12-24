@@ -4424,7 +4424,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-plan-here] { position: sticky; top: var(--talk-space-12); z-index: 3; flex: none; height: 0; display: flex; justify-content: center; }
 .development [data-plan-here][hidden] { display: none; }
 .development [data-plan-here] button { display: flex; align-items: center; gap: var(--talk-space-6); height: var(--desk-row); padding-inline: var(--talk-space-14); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: var(--elevated); color: var(--ink); }
-.development [data-work-face] { flex: none; grid-row: 1 / span 2; display: grid; width: var(--work-face); height: var(--work-face); }
+.development [data-work-face] { flex: none; grid-row: 1 / span 2; align-self: start; display: grid; width: var(--work-face); height: var(--work-face); }
 .development [data-work-face] > * { grid-area: 1 / 1; width: 100%; height: 100%; }
 .development [data-own-work]:empty { display: none; }
 .development [data-own-why] { margin-top: var(--talk-space-4); color: var(--ink-2); overflow-wrap: anywhere; }
@@ -4437,6 +4437,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development :is([data-work-at], [data-own-work]) > [data-work] > strong { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; }
 .development [data-work-at] > [data-work] > strong { font-size: 1.2em; }
 .development :is([data-work-at], [data-own-work]) > [data-work] [data-signal] { flex: none; }
+.development :is([data-work-at], [data-own-work]) > [data-work] > [data-work-stop] { min-height: var(--desk-row); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
+.development :is([data-work-at], [data-own-work]) > [data-work] > [data-work-stop]:hover { background: var(--selection); }
 .development [data-work-doing] { display: flex; align-items: center; gap: var(--talk-space-8); }
 .development [data-work-doing] > span:last-child { min-width: 0; }
 .development :is([data-work-at], [data-own-work]) > [data-work] strong { font-weight: 600; }
@@ -4451,9 +4453,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 @container (max-width: 27em) {
   .development :is([data-work-at], [data-own-work]) > [data-work] { --work-face: 40px; grid-template-columns: auto auto minmax(0, 1fr); }
   .development :is([data-work-at], [data-own-work]) > [data-work] > strong { grid-column: 2 / -1; }
-  .development :is([data-work-at], [data-own-work]) > [data-work]:not([data-work=over]) > [data-work-face] { grid-row: 1 / span 3; align-self: start; }
+  .development :is([data-work-at], [data-own-work]) > [data-work]:not([data-work=over]) > [data-work-face] { grid-row: 1 / span 3; }
   .development :is([data-work-at], [data-own-work]) > [data-work] > [data-work-time] { grid-column: 2; }
-  .development :is([data-work-at], [data-own-work]) > [data-work] > [data-work-stop] { justify-self: end; margin-top: var(--talk-space-4); }
+  .development :is([data-work-at], [data-own-work]) > [data-work] > [data-work-stop] { justify-self: end; }
   .development :is([data-work-at], [data-own-work]) > [data-work=over] > div { grid-column: 2 / -1; }
   .development :is([data-work-at], [data-own-work]) > [data-work=over] > button { grid-column: 2 / -1; justify-self: start; margin-top: var(--talk-space-8); }
 }
@@ -4462,7 +4464,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development[data-beside-on] .journey [data-quiz-line], .development:has([data-beside-switch]:not([hidden])) .journey [data-voyage-ask] { display: none; }
 .development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }
 .development [data-now] { display: inline-flex; align-items: center; gap: var(--talk-space-6); }
-.development :has(> [data-now]) > :is([data-rail-work], [data-home-report], [data-voyage-state]):not([data-now]),
+.development :has(> [data-now]) > :is([data-rail-work], [data-home-report], [data-voyage-state], .visually-hidden):not([data-now]),
 .development :is(.home-brief, .journey, [data-own-card]) [data-home-work] li > button:has(> [data-now]) > :is([data-voyage-state], [data-home-report]) { display: none; }
 .development [data-own-later] { padding: var(--talk-space-8) var(--talk-space-6) var(--talk-space-4) var(--talk-space-14); border-bottom: var(--talk-rule) solid var(--divider); }
 .development [data-own-later] ul { list-style: none; margin: 0; padding: 0; }
