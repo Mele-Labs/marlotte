@@ -351,6 +351,8 @@ async function start(root) {
   ipcMain.on('ready', (e) => {
     if (!trusted(e)) return
     const win = BrowserWindow.fromWebContents(e.sender)
+    // Quit before it was ready to be seen.
+    if (!win) return
     if (!silent) win.show()
     else win.rendered = true
   })

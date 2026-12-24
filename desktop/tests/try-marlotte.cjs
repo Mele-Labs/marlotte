@@ -201,9 +201,10 @@ it('0. each message, Voyage record and answer is in a copy while the window is o
   assert.equal(await me.quit(), 0)
   await does('stop')
   fs.rmSync(base, { recursive: true, force: true })
-  const again = await open(); await again.list()
+  const again = await open()
   assert.deepEqual([all(store, MESSAGES), all(store, ENTRIES).length], [['Only said here'], 3])
-  assert.equal(await again.quit(), 0)
+  // Quit as soon as it is open.
+  assert.equal(await again.quit(), 0, again.child.err)
 })
 it('1. one command at a time, and a refused one says what is running and what to do', async () => {
   const preparing = start('prepare')
@@ -217,8 +218,6 @@ it('1. one command at a time, and a refused one says what is running and what to
   assert.match(first.err, /already opening|is open/)
   const other = both.find(child => child !== first)
   await until('the other opened', () => other.out.includes('"ready":true'))
-  // Asked to quit before its page is up, the app does not.
-  await wait(2000)
   other.stdin.write(JSON.stringify({ id: 1, step: 'quit' }) + '\n')
   assert.equal(await other.ended, 0, other.err)
 

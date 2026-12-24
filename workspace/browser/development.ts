@@ -1178,6 +1178,8 @@ window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() 
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
 window.prepareClose = async () => {
+  // Nothing can be written before the page has what it opens with.
+  if (!data) return true
   if (composing || (dialog.open && dialog.querySelector('[data-alias]'))) return false
   capture()
   frozen = true
