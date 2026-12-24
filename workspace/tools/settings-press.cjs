@@ -5,7 +5,7 @@
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), assert = require('node:assert/strict')
-const { open, crew, pw, EXE } = require('./mission-press.cjs')
+const { open, crew, showing, v, mission, pw, EXE } = require('./mission-press.cjs')
 const stage = process.env.MARLOTTE_DIALOGUE_STAGE, [shots] = process.argv.slice(2)
 const { desktop } = require('../../desktop/profile.cjs'), model = require(path.join(stage, 'model/preferences.js'))
 if (shots) fs.mkdirSync(shots, { recursive: true })
@@ -13,7 +13,7 @@ const GB = 1024 ** 3, none = { state: 'none', roles: [] }, SIZES = [90, 100, 110
 const dirs = [], tests = [], test = (name, fn, more = {}) => tests.push({ name, fn, more })
 
 // The preferences as main keeps them, and an Engine that keeps notes.
-async function visit(browser, { width = 1440, height = width < 700 ? 844 : 900, theme = 'midnight', dir, view = crew, own = false, engine = { state: 'ok', age: 90, room: 2 * GB }, before = [] } = {}) {
+async function visit(browser, { width = 1440, height = width < 700 ? 844 : 900, theme = 'midnight', dir, view = crew, own = false, journal, engine = { state: 'ok', age: 90, room: 2 * GB }, before = [] } = {}) {
   if (!dir) { dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'settings-press-'))); dirs.push(dir) }
   const port = desktop(dir, model), at = () => port.preferences.snapshot().profile
   const set = (id, value) => assert.equal(port.preferences.save(at().revision, { id, scope: model.catalog[id].allowed.at(-1), value }).problem, undefined, id)
@@ -42,7 +42,7 @@ async function visit(browser, { width = 1440, height = width < 700 ? 844 : 900, 
     }
     return context
   } }
-  const { page, context } = await open(stored, { width, height, theme, crew: view, own, ...(engine && { feedback: (name, ...args) => notes[name]?.(...args) ?? {} }) })
+  const { page, context } = await open(stored, { width, height, theme, crew: view, own, ...(journal && { journal }), ...(engine && { feedback: (name, ...args) => notes[name]?.(...args) ?? {} }) })
   host.tell = profile => page.evaluate(x => window.settingsTell(x), profile).catch(() => {})
   await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, String(model.inspect(at(), 'theme', 'device').effective))
   const s = { page, host, dir, set, at, width, q: x => page.locator('dialog.prefs ' + x), value: id => model.inspect(at(), id, 'device').effective,
@@ -149,6 +149,13 @@ test('the same in a conversation of their own', async s => {
   await field.click(); await s.page.keyboard.type('One'); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(120); assert.equal(await field.inputValue(), 'One\n'); assert.equal(await acts(), 0)
   await s.page.keyboard.press('Meta+Enter'); await s.page.waitForTimeout(120); assert.equal(await acts(), 1)
 }, { own: [{ kind: 'role', text: 'Ready when you are.' }], view: { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true } : r) }, before: [['send', 'command']] })
+test('and in a Voyage’s own conversation', async s => {
+  await s.page.locator(mission('development')).click(); await s.page.locator('#group-voyage-crew-talk').click()
+  const field = s.page.locator('[data-voyage-contact] textarea'), acts = () => s.page.evaluate(() => window.__press.acts.length)
+  await field.click(); await s.page.keyboard.type('One'); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(120); assert.equal(await field.inputValue(), 'One\n'); assert.equal(await acts(), 0)
+  await s.page.keyboard.press('Meta+Enter'); await s.page.waitForTimeout(120); assert.equal(await acts(), 1)
+}, { before: [['send', 'command']], journal: showing([v('crew-talk', 'Crew talk', 'mission:development', { started: true })], 'crew-talk', { decisions: [], workKey: 'overview' }),
+  view: { state: 'ready', roles: [{ ...crew.roles[0], conversation: 1, offline: true, assignment: { harness: 'Offline test', label: 'Ship' } }] } })
 test('keeping notes for less time, or in less room, asks first, and more does not', async s => {
   const shown = id => s.control(id).evaluate(x => x.selectedOptions[0].textContent)
   await s.show(); await s.go('notes'); assert.equal(await shown('notesAge'), 'For 90 days')
