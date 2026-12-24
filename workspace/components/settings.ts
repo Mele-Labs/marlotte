@@ -36,7 +36,7 @@ function match(into: Element, from: Element) {
 }
 const put = (into: HTMLElement, html: string) => { const next = into.cloneNode(false) as HTMLElement; next.innerHTML = html; match(into, next) }
 
-// How long the Engine keeps answered notes, in days, and how much room their pictures and logs may take, in
+// How long the Engine keeps resolved notes, in days, and how much room their pictures and logs may take, in
 // bytes. No `age` when this Engine never deletes a note.
 export type Keeping = { state: string; age?: number; room?: number }
 export type NotesPort = { read(): Promise<Keeping>; save(which: 'age' | 'room', value: number): Promise<{ state: string }> }
@@ -55,6 +55,8 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   // What What I've changed shows, so a row stays while he is there, also once it is back as it was.
   let kept = new Set<string>()
   const notes = new Map<string, Note>()
+  // A choice typed letter by letter for the Engine's two waits for Return, or for him to leave it.
+  let typed: { id: Kept; value: number } | undefined, typing = false, lettered = 0
 
   // ---- What there is, and what it is now ----
   const keeps = (id: string): id is Kept => id === 'notesAge' || id === 'notesRoom'
@@ -89,13 +91,16 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   const commit = (edit: Edit, from?: number) => inTurn(() => p.commit(edit, from ?? p.profile().revision))
   // What he sees is what changes, wherever it was set before.
   const scope = (id: Id): Scope => catalog[id].allowed.includes('device') ? 'device' : 'application'
+  // What he last asked the Engine for, so its own change is never taken for someone else's.
+  const mine = new Map<Kept, Scalar>()
   async function set(id: Row['id'], value: Scalar): Promise<string | undefined> {
     if (!keeps(id)) { const issue = await commit({ scope: scope(id), id, value }); return issue && (issue === 'stale' ? say.elsewhere : w(issue)) }
     const was = now(id)
     return inTurn(async () => {
       // Set somewhere else meanwhile, it isn't written over.
       await look()
-      if (now(id) !== was) return keeping?.state === 'ok' ? say.elsewhere : say.away
+      if (now(id) !== was && now(id) !== mine.get(id)) return keeping?.state === 'ok' ? say.elsewhere : say.away
+      mine.set(id, value)
       const saved = await port!.save(id === 'notesAge' ? 'age' : 'room', value as number).catch(() => ({ state: 'unknown' }))
       await look()
       return saved.state === 'ok' ? undefined : saved.state === 'unknown' ? say.unknown : saved.state === 'unavailable' ? say.away : say.unsaved
@@ -103,12 +108,15 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   }
   const look = async () => { keeping = await port!.read().catch(() => ({ state: 'unavailable' })); draw() }
   const rowOf = (id: string) => rows.find((r) => r.id === id)!
+  // Less of either deletes, so it asks first.
+  const deletes = (id: string, value: Scalar) => keeps(id) && Number(value) < Number(now(id) ?? 0)
   async function change(r: Row, value: Scalar, sure = false, back = false) {
     const was = now(r.id)
+    if (typed?.id === r.id) typed = undefined
     notes.delete(r.id)
     if (was === undefined || value === was) return
-    if (keeps(r.id) && value < was && !sure) {
-      notes.set(r.id, { say: r.id === 'notesAge' ? say.older(say.days(value as number)) : say.fuller(option(r.id, value)), acts: [['sure', say.sure], ['keep', say.keep]], value, asks: true })
+    if (deletes(r.id, value) && !sure) {
+      notes.set(r.id, { say: r.id === 'notesAge' ? say.older(say.days(value as number)) : say.fuller(option(r.id, value)), acts: [['keep', say.keep(option(r.id, was))], ['sure', say.sure]], value, asks: true })
       return tell(notes.get(r.id)!.say)
     }
     const issue = await set(r.id, value)
@@ -121,22 +129,24 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
 
   // ---- Rows ----
   const button = (k: string, action: string, id: string, label: string, more = '') => `<button type="button" data-k="${k}" data-cfg="${action}"${id ? ` data-id="${id}"` : ''}${more}>${label}</button>`
+  // The preload lets through only the number that the choice or the button he pressed names.
+  const holds = (id: string, v?: Scalar) => keeps(id) && v !== undefined ? ` data-holds="${v}"` : ''
   const samples = () => '<div class="samples">' + (['midnight', 'fieldnotes'] as const).map((mode) =>
     `<button type="button" data-k="${mode}" data-mode="${mode}" aria-pressed="${p.get('theme') === mode}" data-theme="${mode}"${shut('theme') ? ' disabled' : ''}>
       <span class="sample"><span>${emblem(mode)}<i></i><i></i><i></i><i></i></span>
       <span><b>${text('conversations')}</b><span class="example">${portrait('surveyor', 'S', !!p.get('art'))}${text('message')}</span><i></i></span></span>
       <span>${text(mode)}${p.get('theme') === mode ? icon('check') : ''}</span></button>`).join('') + '</div>'
   function editor(r: Row): string {
-    const value = notes.get(r.id)?.asks ? notes.get(r.id)!.value : now(r.id), name = text(r.word), no = shut(r.id) ? ' disabled' : ''
+    const value = typed?.id === r.id ? typed.value : notes.get(r.id)?.asks ? notes.get(r.id)!.value : now(r.id), name = text(r.word), no = shut(r.id) ? ' disabled' : ''
     if (!keeps(r.id) && catalog[r.id].kind === 'binding') return button('c', 'listen', r.id, listening === r.id ? e(say.press) : `<kbd>${e(option(r.id, value!))}</kbd>`,
       ` data-control="${r.id}" aria-label="${name}: ${listening === r.id ? e(say.orEscape) : e(option(r.id, value!))}"${listening === r.id ? ' data-listening' : ''}${no}`)
     if (r.on) return `<button type="button" role="switch" data-k="c" data-cfg="flip" data-id="${r.id}" data-control="${r.id}" aria-checked="${value === true}" aria-label="${name}"${no}><i></i></button>`
     const all = values(r.id)
-    return `<select data-k="c" data-control="${r.id}" aria-label="${name}" data-now="${value === undefined ? '' : all.indexOf(value)}"${no}>${all.map((v, i) => `<option value="${i}">${e(option(r.id, v))}</option>`).join('')}</select>`
+    return `<select data-k="c" data-control="${r.id}" aria-label="${name}" data-now="${value === undefined ? '' : all.indexOf(value)}"${no}>${all.map((v, i) => `<option value="${i}"${holds(r.id, v)}>${e(option(r.id, v))}</option>`).join('')}</select>`
   }
   function note(id: string, back: string): string {
     const n = notes.get(id) ?? (back ? { say: '', acts: [['back', back] as [string, string]] } : undefined)
-    return n ? `<p data-k="note" data-note${n.asks ? ' data-asks' : ''}>${n.say ? `<span>${e(n.say)}</span>` : ''}${(n.acts ?? []).map(([does, label]) => button(does, does, id, e(label), shut(id) ? ' disabled' : '')).join('')}</p>` : ''
+    return n ? `<p data-k="note" data-note${n.asks ? ' data-asks' : ''}>${n.say ? `<span>${e(n.say)}</span>` : ''}${(n.acts ?? []).map(([does, label]) => button(does, does, id, e(label), (does === 'keep' ? '' : holds(id, does === 'back' ? initial(id as Row['id']) : n.value)) + (shut(id) ? ' disabled' : ''))).join('')}</p>` : ''
   }
   // `back` is the way to how it was, for what he has changed.
   function row(r: Row, back = false): string {
@@ -162,7 +172,7 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
     if (id === 'keys') return mine.map((r) => row(r)).join('') + `<h3 data-k="fixed">${e(say.keysFixed)}</h3><dl data-k="fixed-keys">${fixed.filter(there).map((x) => `<div><dt>${e(x.name)}</dt><dd><kbd>⌘${e(x.key)}</kbd></dd></div>`).join('')}</dl>`
     return mine.map((r) => row(r)).join('')
   }
-  const there = (x: { needs?: string }) => !x.needs || (x.needs === 'crew' ? crewed : noted())
+  const there = (x: { needs?: string }) => !x.needs || (x.needs === 'crew' ? crewed : x.needs === 'mac' ? desktop : noted())
   // Rows from several sections, under the name of each.
   const grouped = (all: Row[], words: Word[], back: boolean) => [...new Set(all.map((r) => r.section))].map((id) => part(id, all.filter((r) => r.section === id).map((r) => row(r, back)).join(''))).join('') + (words.length ? part('labels', words.map(nameRow).join('')) : '')
   const part = (id: Section, inside: string) => `<section data-k="${id}" data-group="${id}" aria-label="${title(id)}">${button('go', 'go', id, title(id) + icon('chev'), ' data-go')}${inside}</section>`
@@ -207,8 +217,11 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
     if (to) inRow(id, to)?.focus({ preventScroll: true })
     else if (box().open && !get(':focus')) (inRow(id, '[data-set] :is(select, button, input):not(:disabled), [data-mode][aria-pressed=true]') ?? get('[data-title]'))?.focus({ preventScroll: true })
   }
+  // A question puts the keys on keeping, never on deleting: a second press then deletes nothing.
+  const settle = (id: string, to = '') => redraw(id, notes.get(id)?.asks ? '[data-cfg=keep]' : to)
+  const enter = () => { const now = typed; if (now) void change(rowOf(now.id), now.value).then(() => settle(now.id)) }
   function clean() {
-    listening = naming = undefined
+    listening = naming = typed = undefined
     notes.clear()
   }
   function go(id: Section | 'changed', focus = false) {
@@ -296,6 +309,7 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   // Escape undoes one thing at a time, and then closes.
   function cancel() {
     if (listening) { const id = listening; listening = undefined; return redraw(id) }
+    if (typed) { const id = typed.id; typed = undefined; return redraw(id) }
     if (naming && !onscreen) { const id = 'word.' + naming; naming = undefined; notes.delete(id); return redraw(id, '[data-cfg=word]') }
     if (query && !naming) { const field = get<HTMLInputElement>('[data-filter]')!; field.value = ''; filterTo(''); return field.focus() }
     close()
@@ -338,7 +352,7 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   }
 
   function handle(b: HTMLElement) {
-    const action = b.dataset.cfg!, id = b.dataset.id ?? '', r = rowOf(id), wants = notes.get(id)?.value, after = () => redraw(id)
+    const action = b.dataset.cfg!, id = b.dataset.id ?? '', r = rowOf(id), wants = notes.get(id)?.value, after = () => settle(id)
     if (listening && action !== 'listen') listening = undefined
     if (action === 'close') close()
     if (action === 'list') { box().dataset.view = 'list'; clean(); draw(); get(`[data-section=${section}]`)!.focus() }
@@ -358,12 +372,12 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
     if (action === 'flip') void change(r, b.getAttribute('aria-checked') !== 'true').then(after)
     if (action === 'sure') void change(r, wants!, true).then(after)
     if (action === 'keep') { notes.delete(id); redraw(id) }
-    if (action === 'undo') void change(r, wants!, true).then(after)
+    if (action === 'undo') void change(r, wants!).then(after)
     if (action === 'back' && id.startsWith('word.')) { const word = id.slice(5) as Word; onscreen = false; void rename(word, english[word], p.profile().revision) }
     else if (action === 'back') {
       const other = commands.find((x) => x !== id && p.get(x) === initial(r.id))
       if (other) { notes.set(id, { say: `⌘${initial(r.id)} ${say.is} “${w(rowOf(other).word)}”. ${say.first}` }); tell(notes.get(id)!.say); redraw(id) }
-      else void change(r, initial(r.id), false, true).then(() => redraw(id, '[data-cfg=undo], [data-cfg=sure]'))
+      else void change(r, initial(r.id), false, true).then(() => settle(id, '[data-cfg=undo]'))
     }
   }
   function attach() {
@@ -382,14 +396,18 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
     el.onchange = (ev) => {
       const control = ev.target as HTMLSelectElement
       if (control.tagName !== 'SELECT') return
-      const r = rowOf(control.dataset.control!)
-      void change(r, values(r.id)[control.selectedIndex]).then(() => redraw(r.id))
+      const r = rowOf(control.dataset.control!), value = values(r.id)[control.selectedIndex]
+      if (typing && keeps(r.id)) { notes.delete(r.id); typed = { id: r.id, value: value as number }; return draw() }
+      void change(r, value).then(() => settle(r.id))
     }
+    el.onpointerdown = () => { typing = false }
     el.oncancel = (event) => {
       event.preventDefault()
       cancel()
     }
     el.addEventListener('focusout', (ev) => {
+      // Where he went stays where he is.
+      if (typed && (ev.target as HTMLElement).dataset.control === typed.id) { const { id, value } = typed; void change(rowOf(id), value).then(draw) }
       if (!listening || (ev.relatedTarget as HTMLElement | null)?.dataset.id === listening) return
       listening = undefined
       draw()
@@ -399,6 +417,13 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
       if (event.isComposing || event.keyCode === 229) return
       if (listening) { event.preventDefault(); return void press(listening, event) }
       const on = event.target as HTMLElement, field = get<HTMLInputElement>('[data-filter]')!
+      if (on.tagName === 'SELECT') {
+        // A letter picks from the closed list. A space does too in the middle of a name, and else opens it.
+        const letter = event.key.length === 1 && !event.metaKey && (event.key !== ' ' || event.timeStamp - lettered < 1000)
+        if (letter) lettered = event.timeStamp
+        if (letter || ['ArrowDown', 'ArrowUp', ' '].includes(event.key)) typing = letter
+        if (typed && (event.key === 'Enter' || event.key === 'Tab' && deletes(typed.id, typed.value))) { event.preventDefault(); return enter() }
+      }
       if (event.metaKey && chord(event.key) === 'F') {
         event.preventDefault()
         if (slim()) el.dataset.view = 'list'

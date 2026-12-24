@@ -597,7 +597,7 @@ export function mount(root: HTMLElement, app: Session, prefs?: Preferences) {
     if (op === 'settings')
       return show(
         ship.name,
-        `<p>Profile · ${e(ship.profile)}</p>${b('larger', 'Larger text')}${b('smaller', 'Smaller text')}${b('normal', 'Reset text size')}${b('theme', 'Switch to ' + (s.theme === 'midnight' ? 'Fieldnotes' : 'Midnight'))}${b('art', s.art ? 'Use initials' : 'Use Expedition crew')}`,
+        `${b('larger', 'Larger text')}${b('smaller', 'Smaller text')}${b('normal', 'Reset text size')}${b('theme', 'Switch to ' + (s.theme === 'midnight' ? 'Fieldnotes' : 'Midnight'))}${b('art', s.art ? 'Use initials' : 'Use Expedition crew')}`,
       )
     if (op === 'search') {
       show(

@@ -51,7 +51,7 @@ impl NativeCrew {
         )
     }
 
-    /// `{state: "ok", age, room}`: days, or null when this Engine deletes no answered report, and bytes.
+    /// `{state: "ok", age, room}`: days, or null when this Engine deletes no resolved report, and bytes.
     #[napi]
     pub async fn report_keeping(&self) -> napi::Result<Value> {
         told(self.host.keeping().await, |now| json!({ "state": "ok", "age": now.age, "room": now.room }))

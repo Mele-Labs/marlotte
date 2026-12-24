@@ -48,7 +48,7 @@ export function pageStore(host: PagesPort) {
     // Whether the Engine can hold where a Page belongs.
     places: () => !!list?.places,
     hold(from: () => HeldDraft[]) { held = from },
-    listen(tell: (list: PageList) => void) { told.add(tell); if (list) tell(list) } }
+    listen(tell: (list: PageList) => void) { told.add(tell); if (list) tell(list); return () => void told.delete(tell) } }
 }
 
 type Back = { label: string; run(): void }
@@ -124,7 +124,7 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
 }
 
 // A small menu at a point: what can be done with one thing. Closing it goes back to where he was.
-export function popMenu(root: HTMLElement, label: string, items: [name: string, run: () => void, off?: boolean][], x: number, y: number) {
+export function popMenu(root: HTMLElement, label: string, items: [name: string, run: () => void, off?: boolean, mark?: string][], x: number, y: number) {
   const from = document.activeElement as HTMLElement | null
   const box = document.createElement('dialog')
   box.dataset.moduleMenu = ''
@@ -133,10 +133,11 @@ export function popMenu(root: HTMLElement, label: string, items: [name: string, 
     box.remove()
     if (back && from?.isConnected) from.focus({ preventScroll: true })
   }
-  for (const [name, run, off] of items) {
+  for (const [name, run, off, mark] of items) {
     const b = document.createElement('button')
     b.type = 'button'
     b.textContent = name
+    if (mark) b.insertAdjacentHTML('afterbegin', mark)
     b.disabled = !!off
     b.onclick = () => { close(false); run() }
     box.append(b)

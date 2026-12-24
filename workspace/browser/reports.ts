@@ -2,7 +2,7 @@ import { icon } from '../components/module-menu'
 import { when } from '../components/journal'
 import { called } from '../components/deck'
 import type { NotesPort } from '../components/settings'
-import type { Kind, Place } from './things'
+import type { Area, Kind, Place } from './things'
 import type { Drafts, Unfinished } from './unfinished'
 
 type Part = 'picture' | 'part' | 'voyage' | 'app' | 'engine'
@@ -15,7 +15,7 @@ export type Answer = { text: string; at: string; from: string }
 export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: number | null; words: string; at: string; refused: boolean; page: boolean; answers: Answer[]; draft?: true
   // Who resolved it and when, or null while it is open.
   resolved?: { by: string; at: string } | null
-  kind: Kind | null; key: string; name: string; quote: string; was: string; part: string; path: string; screen: string }
+  kind: Kind | null; key: string; name: string; quote: string; was: string; part: string; path: string; screen: string; area?: Area | null }
 // `resolves` when this Engine can resolve one and open it again.
 // `moved` names the Page that each draft of one was saved as.
 export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; resolves?: boolean; unreadable: number; reports: Report[]; moved?: Record<string, string> }
@@ -31,6 +31,9 @@ export type ReportsPort = {
   keep(all: Drafts): Promise<boolean>
   resolve(number: number, resolved: boolean): Promise<{ state: 'ok'; resolved: boolean } | { state: string }>
   list(): Promise<Reports | { state: 'failed' }>
+  // How many answers to each report he has seen, by its number.
+  seen(): Promise<Record<string, number>>
+  see(all: Record<string, number>): Promise<boolean>
   show(number: number): Promise<{ state: 'ok'; record: string; picture: string | null } | { state: 'failed' }>
   changed(fn: () => void): () => void
 }
@@ -184,7 +187,7 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
     if (got.state === 'failed') return into.append(node('p', 'Marlotte couldn’t read your notes and reports.', 'failed'), press('Try again', again))
     if (got.state === 'unsupported') into.append(node('p', 'This Engine can’t keep notes and reports.', 'failed'))
     else if (got.state !== 'ok') into.append(node('p', 'Marlotte can’t reach the Engine, so some may be missing.', 'failed'), press('Try again', again))
-    else if (!got.reports.length) into.append(node('p', 'Nothing here yet. Press ⌥⌘N and click anything to leave a note.', 'quiet'))
+    else if (!got.reports.length) into.append(node('p', 'Nothing here yet. Right-click anything, or press the note button and drag.', 'quiet'))
     if (got.unreadable) into.append(node('p', got.unreadable === 1 ? 'One that wasn’t sent can’t be read.' : got.unreadable + ' that weren’t sent can’t be read.', 'failed'))
     const lists = [false, true].map(() => node('ul', '', 'reportList'))
     for (const r of got.reports) {

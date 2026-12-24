@@ -101,7 +101,7 @@ export const english = {
   commandReturn: '⌘Return',
   changed: 'What I’ve changed',
   notes: 'Notes',
-  notesAge: 'Keep answered notes and reports',
+  notesAge: 'Keep resolved notes and reports',
   notesRoom: 'Space for note pictures and logs',
 } as const
 export type Word = keyof typeof english

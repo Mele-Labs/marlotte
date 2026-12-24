@@ -16,7 +16,7 @@ const { randomUUID } = require('node:crypto')
 const unsent = require('./voyage-drafts.cjs')
 const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
 
-const FOLDER = 'report-outbox-v1', DRAFTS = 'report-drafts-v1', EVERY = 5000
+const FOLDER = 'report-outbox-v1', DRAFTS = 'report-drafts-v1', SEEN = 'report-seen-v1', EVERY = 5000
 const uuid = s => typeof s === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s)
 const number = n => Number.isSafeInteger(n) && n > 0
 
@@ -250,7 +250,7 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
     if (said.state !== 'unknown') settling.delete(what)
     return said.state === 'ok' ? { state: 'ok', resolved: said.now.state === 'resolved' } : { state: said.state }
   }
-  // How long the Engine keeps answered ones. An earlier native part can't say, and then nothing is offered.
+  // How long the Engine keeps resolved ones. An earlier native part can't say, and then nothing is offered.
   async function keeping() {
     if (!native.reportKeeping) return { state: 'unsupported' }
     const said = await native.reportKeeping()
@@ -291,6 +291,8 @@ function reportStore({ native, ship, hostDir, check, submit, stopped, standing =
         put(spot, draft) { try { file.keep({ drafts: { ...file.read().drafts, [spot]: draft } }) } catch { /* the window still has it */ } },
       }
     },
+    // How many answers to each report he has seen, by its number. Only this Mac's: the Engine has the answers.
+    seen(ok) { return unsent.open(hostDir, { folder: SEEN, valid: ok, none: { seen: {} } }) },
     // The Page a draft became, or null. Its reports can go now, and unsent words are on that Page.
     placed(draft, page) {
       for (const row of waiting().rows) if (row.draft === draft) settle(row, page)

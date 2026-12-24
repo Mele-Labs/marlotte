@@ -78,6 +78,27 @@ test('a key an older copy gives to something else does not lock the preferences'
   now((p, set, get) => { assert.equal(p.snapshot().problem, undefined); assert.deepEqual(['search', 'larger', 'smaller', 'normal'].map(get), ['U', 'K', '+', '-']); assert.equal(set('theme', 'fieldnotes'), undefined) })
 })
 
+test('a new shortcut holds once saved, also where an older copy gave one of his away', t => {
+  const { now, before } = make(t), keys = get => ['search', 'larger', 'smaller', 'normal'].map(get)
+  now((_, set) => { set('search', '⇧K'); set('larger', 'K') })
+  before((_, set) => { set('search', 'U'); set('normal', 'K') })
+  now((p, set, get) => {
+    assert.deepEqual(keys(get), ['U', '+', '-', 'K']); assert.equal(set('search', '⇧P'), undefined); assert.deepEqual(keys(get), ['⇧P', '+', '-', 'K'])
+    // A key of the first ones, freeing one he had given away before: nothing else moves.
+    assert.equal(set('normal', '0'), undefined); assert.deepEqual(keys(get), ['⇧P', '+', '-', '0'])
+    assert.equal(set('larger', '⇧P'), 'invalid'); assert.deepEqual(keys(get), ['⇧P', '+', '-', '0'])
+  })
+  now((p, set, get) => { assert.equal(p.snapshot().problem, undefined); assert.deepEqual(keys(get), ['⇧P', '+', '-', '0']) })
+})
+
+test('and where the first press after going back frees that key', t => {
+  const { now, before } = make(t), keys = get => ['search', 'larger', 'smaller', 'normal'].map(get)
+  now((_, set) => { set('search', '⇧K'); set('larger', 'K') })
+  before((_, set) => { set('search', 'U'); set('normal', 'K') })
+  now((p, set, get) => { assert.equal(set('normal', '0'), undefined); assert.deepEqual(keys(get), ['U', '+', '-', '0']) })
+  now((p, set, get) => assert.deepEqual(keys(get), ['U', '+', '-', '0']))
+})
+
 test('a choice from a newer copy is kept and not used', t => {
   const { dir, now } = make(t), file = path.join(dir, 'choices')
   now((_, set) => set('send', 'command'))

@@ -52,7 +52,7 @@ async function visit(browser, { width = 1440, height = width < 700 ? 844 : 900, 
     // The Engine's two are typed, as at the keyboard: the preload takes no change that a script made. The
     // wait is for the browser to forget the letters before.
     pick: async (id, label) => {
-      if (id.startsWith('notes')) { await page.waitForTimeout(1100); await s.control(id).focus(); await page.keyboard.type(label) } else await s.control(id).selectOption({ label })
+      if (id.startsWith('notes')) { await page.waitForTimeout(1100); await s.control(id).focus(); await page.keyboard.type(label); await page.keyboard.press('Enter') } else await s.control(id).selectOption({ label })
       await page.waitForTimeout(120)
     },
     does: async (id, act) => { await s.row(id).locator(`[data-cfg=${act}]`).click(); await page.waitForTimeout(80) },
@@ -100,7 +100,7 @@ test('Settings opens where he left it, says nothing of layers, and holds only wh
   await s.show()
   assert.deepEqual(await s.q('[data-section]').allInnerTexts(), ['Appearance', 'Motion', 'Conversations', 'Shortcuts', 'Notes', 'What I’ve changed'])
   const seen = []
-  for (const id of ['appearance', 'motion', 'behavior', 'keys', 'notes']) { await s.go(id); seen.push(...await s.q('[data-list] [data-row]').evaluateAll(a => a.map(x => x.dataset.row))); assert.doesNotMatch(await s.q('').innerText(), /This device|Effective|Inherited|Default|After reset|Profile|Personal|Every Ship/i) }
+  for (const id of ['appearance', 'motion', 'behavior', 'keys', 'notes']) { await s.go(id); seen.push(...await s.q('[data-list] [data-row]').evaluateAll(a => a.map(x => x.dataset.row))); assert.doesNotMatch(await s.q('').innerText(), /This device|Effective|Inherited|Default|After reset|Profile|Personal/i) }
   assert.deepEqual(seen, ['theme', 'art', 'scale', 'focus', 'reduce', 'identity', 'feedback', 'press', 'evidence', 'send', 'search', 'larger', 'smaller', 'normal', 'notesAge', 'notesRoom'])
   await s.page.keyboard.press('Escape'); assert.equal(await s.q('').isVisible(), false); assert.match(await s.page.evaluate(() => document.activeElement.dataset.do), /settings/)
   await s.show(); assert.equal(await s.q('[data-title]').innerText(), 'Notes')
@@ -156,17 +156,55 @@ test('and in a Voyage’s own conversation', async s => {
   await s.page.keyboard.press('Meta+Enter'); await s.page.waitForTimeout(120); assert.equal(await acts(), 1)
 }, { before: [['send', 'command']], journal: showing([v('crew-talk', 'Crew talk', 'mission:development', { started: true })], 'crew-talk', { decisions: [], workKey: 'overview' }),
   view: { state: 'ready', roles: [{ ...crew.roles[0], conversation: 1, offline: true, assignment: { harness: 'Offline test', label: 'Ship' } }] } })
+const shown = (s, id) => s.control(id).evaluate(x => x.selectedOptions[0].textContent)
+const TIME = days => `Delete notes resolved more than ${days} ago? They can’t be brought back. Open notes stay. The Engine’s record of what happened before then goes too.`
+const ROOM = size => `Delete the oldest pictures and logs until the rest fit in ${size}? They can’t be brought back. This includes notes that are still open. The words stay.`
 test('keeping notes for less time, or in less room, asks first, and more does not', async s => {
-  const shown = id => s.control(id).evaluate(x => x.selectedOptions[0].textContent)
-  await s.show(); await s.go('notes'); assert.equal(await shown('notesAge'), 'For 90 days')
-  await s.pick('notesAge', 'For a year'); assert.deepEqual(s.host.saved, [['age', 365]])
-  // Each letter picks the next choice that has it, so this passes through a longer one, which saves, to a shorter.
-  await s.pick('notesAge', 'For 30 days'); const was = await s.host.engine.age; assert.ok(was >= 365); assert.match(await s.note('notesAge'), /answered more than 30 days ago are deleted for good, and so is the Engine’s own history/)
-  const saves = s.host.saved.length; await s.does('notesAge', 'keep'); assert.notEqual(await shown('notesAge'), 'For 30 days'); assert.deepEqual([s.host.engine.age, s.host.saved.length], [was, saves])
+  await s.show(); await s.go('notes'); assert.equal(await shown(s, 'notesAge'), 'For 90 days')
+  for (const id of ['notesAge', 'notesRoom']) assert.match(await s.row(id).innerText(), /For every Ship on this Engine\./)
+  await s.pick('notesAge', 'For a year'); assert.deepEqual(s.host.saved, [['age', 365]]); assert.equal(await s.note('notesAge'), '')
+  await s.pick('notesAge', 'For 30 days'); assert.equal(await s.note('notesAge'), TIME('30 days') + ' Keep for a year Delete'); assert.equal(await s.on(), 'notesAge keep')
+  await s.does('notesAge', 'keep'); assert.equal(await shown(s, 'notesAge'), 'For a year'); assert.deepEqual(s.host.saved, [['age', 365]])
   await s.pick('notesAge', 'For 30 days'); await s.does('notesAge', 'sure'); assert.equal(s.host.engine.age, 30); assert.equal(await s.note('notesAge'), '')
-  await s.pick('notesRoom', '1 GB'); assert.match(await s.note('notesRoom'), /more than 1 GB now, the oldest pictures and logs are deleted/); await s.does('notesRoom', 'sure'); assert.equal(s.host.engine.room, GB)
+  await s.pick('notesRoom', '1 GB'); assert.equal(await s.note('notesRoom'), ROOM('1 GB') + ' Keep 2 GB Delete'); await s.does('notesRoom', 'sure'); assert.equal(s.host.engine.room, GB)
   await s.go('changed'); await s.does('notesRoom', 'back'); assert.equal(s.host.engine.room, 2 * GB)
-  s.host.lose = true; await s.pick('notesRoom', '5 GB'); assert.match(await s.note('notesRoom'), /didn’t confirm/); assert.equal(await s.control('notesRoom').evaluate(x => x.selectedOptions[0].textContent), '2 GB')
+  // Undo makes it less again, so it asks as well.
+  await s.does('notesRoom', 'undo'); assert.match(await s.note('notesRoom'), /fit in 1 GB\?/); assert.equal(await s.on(), 'notesRoom keep'); assert.equal(s.host.engine.room, 2 * GB)
+  await s.does('notesRoom', 'sure'); assert.equal(s.host.engine.room, GB)
+  await s.go('notes'); s.host.lose = true; await s.pick('notesRoom', '5 GB'); assert.match(await s.note('notesRoom'), /didn’t confirm/); assert.equal(await shown(s, 'notesRoom'), '1 GB')
+})
+for (const key of ['Enter', 'Space']) test(`${key} twice deletes nothing, wherever it is asked`, async s => {
+  const twice = async () => { await s.page.keyboard.press(key); await s.page.keyboard.press(key); await s.page.waitForTimeout(150) }
+  await s.show(); await s.go('changed')
+  for (const [id, what] of [['notesAge', 'age'], ['notesRoom', 'room']]) {
+    const was = s.host.engine[what]
+    await s.row(id).locator('[data-cfg=back]').focus(); await twice(); assert.deepEqual([s.host.engine[what], s.host.saved.length], [was, 0], id); assert.match(await s.note(id), /^Go back to/)
+    await s.row(id).locator('[data-cfg=back]').focus(); await s.page.keyboard.press(key); await s.page.waitForTimeout(120); assert.equal(await s.on(), id + ' keep')
+    await s.page.keyboard.press(key); await s.page.waitForTimeout(80)
+  }
+  await s.go('notes')
+  for (const [id, less] of [['notesAge', 'For 30 days'], ['notesRoom', '1 GB']]) { await s.pick(id, less); assert.equal(await s.on(), id + ' keep'); await s.page.keyboard.press(key); await s.page.waitForTimeout(100); assert.equal(await s.note(id), '') }
+  assert.equal(s.host.saved.length, 0)
+}, { engine: { state: 'ok', age: 365, room: 5 * GB } })
+test('Return twice on an Undo that makes it less deletes nothing', async s => {
+  await s.show(); await s.go('changed'); await s.does('notesAge', 'back'); assert.equal(s.host.engine.age, 90); assert.equal(await s.on(), 'notesAge undo')
+  await s.page.keyboard.press('Enter'); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(150); assert.deepEqual(s.host.saved, [['age', 90]])
+}, { engine: { state: 'ok', age: 30, room: 2 * GB } })
+test('a choice typed for the notes waits for Return or for him to leave it, and Escape drops it', async s => {
+  const type = async (id, words) => { await s.page.waitForTimeout(1100); await s.control(id).focus(); await s.page.keyboard.type(words, { delay: 30 }); await s.page.waitForTimeout(100) }
+  await s.show(); await s.go('notes')
+  await type('notesAge', 'For a year'); assert.equal(await shown(s, 'notesAge'), 'For a year'); assert.deepEqual(s.host.saved, []); assert.equal(await s.note('notesAge'), '')
+  await s.page.keyboard.press('Escape'); assert.equal(await s.q('').isVisible(), true); assert.equal(await shown(s, 'notesAge'), 'For 90 days'); assert.deepEqual(s.host.saved, [])
+  await type('notesAge', 'For a year'); await s.page.keyboard.press('Tab'); await s.page.waitForTimeout(100); assert.deepEqual(s.host.saved, [['age', 365]]); assert.equal(await s.on(), 'notesRoom SELECT')
+  await type('notesRoom', '5 GB'); await s.q('[data-title]').click(); await s.page.waitForTimeout(100); assert.deepEqual(s.host.saved.at(-1), ['room', 5 * GB])
+  await type('notesAge', 'For good'); await s.go('keys'); await s.page.waitForTimeout(100); assert.deepEqual(s.host.saved.at(-1), ['age', 36500])
+  // Less, and he leaves: it asks, and leaves nothing deleted.
+  await s.go('notes'); await type('notesAge', 'For 30 days'); await s.page.keyboard.press('Tab'); await s.page.waitForTimeout(100); assert.equal(await s.on(), 'notesAge keep'); assert.match(await s.note('notesAge'), /Keep for good/)
+  await s.does('notesAge', 'keep'); await type('notesRoom', '1 GB'); await s.page.keyboard.press('Escape'); await s.page.keyboard.press('Escape'); await s.page.waitForTimeout(100); assert.equal(s.host.saved.length, 3)
+})
+test('changed somewhere else meanwhile, it isn’t written over', async s => {
+  await s.show(); await s.go('notes'); s.host.engine.room = 20 * GB; await s.pick('notesRoom', '5 GB')
+  assert.match(await s.note('notesRoom'), /changed somewhere else/); assert.equal(s.host.engine.room, 20 * GB); assert.equal(await shown(s, 'notesRoom'), '20 GB')
 })
 test('a value set some other way stays among the choices', async s => { await s.show(); await s.go('notes'); assert.equal(await s.control('notesAge').evaluate(x => x.selectedOptions[0].textContent), 'For 45 days'); assert.equal(await s.control('notesRoom').evaluate(x => x.selectedOptions[0].textContent), '512 MB') }, { engine: { state: 'ok', age: 45, room: GB / 2 } })
 test('an Engine that never deletes notes says nothing of time, and one that is away says so', async s => {
@@ -181,10 +219,10 @@ test('with no crew and no notes, neither is here nor found', async s => {
 }, { view: none, engine: null })
 test('search finds what is here by what people call it, and nothing that isn’t', async s => {
   await s.show(); const wrong = []
-  for (const [x, name] of Object.entries({ 'dark mode': 'Theme', theme: 'Theme', 'font size': 'Text size', zoom: 'Text size', bigger: 'Text size', avatars: 'Crew portraits', pictures: 'Crew portraits', contrast: 'Keyboard outline', 'focus ring': 'Keyboard outline', animations: 'Reduce motion', dizzy: 'Reduce motion', hover: 'Pointing at a button', enter: 'Send with', 'new line': 'Send with', 'tool commands': 'Show what crew did under each message', hotkeys: 'Search and commands', 'cmd k': '', retention: 'Keep answered notes and reports', screenshots: 'Space for note pictures and logs', 'disk space': 'Space for note pictures and logs',
-    undo: 'What I’ve changed', reset: 'What I’ve changed', defaults: 'What I’ve changed', 'what have I changed': 'What I’ve changed', 'label': '', 'reply arrival': '', 'default model': 'Model and permissions', permissions: 'Model and permissions', 'hide section': 'Sections of Home and the sidebar', sound: 'Sound', autosave: 'Saving', shortcts: 'Search and commands'})) { const got = await s.seek(x); if (name ? !got.some(y => y.trim() === name) : got.length) wrong.push([x, got]) }
+  for (const [x, name] of Object.entries({ 'dark mode': 'Theme', theme: 'Theme', 'font size': 'Text size', zoom: 'Text size', bigger: 'Text size', avatars: 'Crew portraits', pictures: 'Crew portraits', contrast: 'Keyboard outline', 'focus ring': 'Keyboard outline', animations: 'Reduce motion', dizzy: 'Reduce motion', hover: 'Pointing at a button', enter: 'Send with', 'new line': 'Send with', 'tool commands': 'Show what crew did under each message', hotkeys: 'Search and commands', 'cmd k': '', 'resolved notes': 'Keep resolved notes and reports', retention: 'Keep resolved notes and reports', screenshots: 'Space for note pictures and logs', 'disk space': 'Space for note pictures and logs',
+    undo: 'What I’ve changed', reset: 'What I’ve changed', defaults: 'What I’ve changed', 'what have I changed': 'What I’ve changed', label: 'Names', rename: 'Names', names: 'Names', skills: 'Skills and MCP servers', mcp: 'Skills and MCP servers', instructions: 'Instructions for crew', 'claude.md': 'Instructions for crew', 'reply arrival': '', 'default model': 'Model and permissions', permissions: 'Model and permissions', 'hide section': 'Sections of Home and the sidebar', sound: 'Sound', autosave: 'Saving', shortcts: 'Search and commands'})) { const got = await s.seek(x); if (name ? !got.some(y => y.trim() === name) : got.length) wrong.push([x, got]) }
   assert.deepEqual(wrong, [])
-  for (const x of ['world', 'notifications', 'badge', 'secrets', 'quiet hours', 'updates', 'github', 'worktree', 'telemetry']) assert.deepEqual(await s.seek(x), [], x)
+  for (const x of ['world', 'notifications', 'badge', 'secrets', 'quiet hours', 'updates', 'github', 'pull requests', 'worktree', 'telemetry']) assert.deepEqual(await s.seek(x), [], x)
   assert.equal(await s.q('[data-title]').innerText(), 'Nothing by that name'); await s.q('[data-cfg=all]').click(); assert.equal(await s.q('[data-filter]').inputValue(), ''); assert.equal(await s.q('[data-title]').innerText(), 'Appearance')
   await s.seek('bigger'); await s.q('[data-filter]').press('Enter'); assert.equal(await s.on(), 'scale SELECT'); await s.pick('scale', '110%'); assert.equal(s.value('scale'), 110)
   await s.page.keyboard.press('Escape'); assert.equal(await s.q('').isVisible(), true); assert.equal(await s.q('[data-filter]').inputValue(), ''); await s.page.keyboard.press('Escape'); assert.equal(await s.q('').isVisible(), false)

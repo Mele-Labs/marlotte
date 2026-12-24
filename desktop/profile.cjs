@@ -458,11 +458,19 @@ function withChoices(kept, own, model) {
       const now = all(), next = model.change(now, revision, edit)
       if (next.problem || next.profile.revision === now.revision) return next
       const choices = own.read()
+      // Shortcuts an older copy gave away since aren't in use: `together` leaves out all of them. A new one is
+      // put beside what is in use, or it would be left out with them.
+      const binds = id => Object.hasOwn(model.catalog, id) && model.catalog[id].kind === 'binding'
+      const idle = !binds(edit.id) ? [] : Object.keys(choices.set).filter(id => id !== edit.id && binds(id) &&
+        [null, ...model.catalog[id].chords].includes(choices.set[id]) && model.inspect(now, id, 'device').effective !== (choices.set[id] ?? model.catalog[id].initial))
       // A key can be free here and still be another's in the first file, which an older copy would refuse.
-      if (!Object.hasOwn(choices.set, edit.id) && model.first(edit) && !model.change(profile, profile.revision, edit).problem)
+      if (!idle.length && !Object.hasOwn(choices.set, edit.id) && model.first(edit) && !model.change(profile, profile.revision, edit).problem)
         return over(kept.save(profile.revision, edit))
       const set = { ...choices.set, [edit.id]: edit.value ?? null }
-      return over(own.save({ revision: choices.revision + 1, set }) ? {} : { problem: 'uncertain' })
+      for (const id of idle) delete set[id]
+      const wanted = { revision: choices.revision + 1, set }, use = p => model.inspect(p, edit.id, 'device').effective
+      if (use(model.together(profile, wanted)) !== use(next.profile)) return over({ problem: 'invalid' })
+      return over(own.save(wanted) ? {} : { problem: 'uncertain' })
     },
   }
 }

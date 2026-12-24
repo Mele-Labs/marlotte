@@ -50,6 +50,47 @@ test('a note carries what the crew needs, and says it is saved only once the Eng
   assert.deepEqual(await host.note({}, randomUUID(), 'Two', place()), { state: 'saved', number: 2, picture: false })
 })
 
+test('a note on an area says where it was and what was in it, and comes back as it was left', async t => {
+  const { engine, host } = make(t)
+  const area = { box: { x: 12, y: 480, width: 366, height: 180 }, around: { x: 16, y: -20, width: 358, height: 900 }, inside: [{ name: 'Resume after restart', path: 'article[data-step="wake"]' }, { name: 'password: hunter2', path: 'article[data-step="review"]' }] }
+  const on = place({ part: 'Plan', area })
+  const drafted = { spot: { key: randomUUID(), words: 'Half', at: '2026-12-23T10:00:00Z', place: on } }
+  assert.equal(host.keep({}, drafted), true)
+  assert.deepEqual(host.drafts(), drafted)
+  assert.equal((await host.note({}, randomUUID(), 'These two', on)).state, 'saved')
+  assert.deepEqual(engine.reports[0].attached.filter(r => r.kind.startsWith('area')), [
+    { kind: 'area', id: '366x180 at 12,480', title: 'The area he dragged across, in the window' }, { kind: 'area-on', id: '358x900 at 16,-20', title: 'Plan' },
+    { kind: 'area-inside', id: 'article[data-step="wake"]', title: 'Resume after restart' }, { kind: 'area-inside', id: 'article[data-step="review"]', title: 'password: [removed]' }])
+  const [row] = (await host.list()).reports
+  assert.deepEqual(row.area, { ...area, inside: [area.inside[0], { ...area.inside[1], name: 'password: [removed]' }] })
+  await host.note({}, randomUUID(), 'No area', place())
+  assert.equal((await host.list()).reports[0].area, null)
+  for (const bad of [null, {}, { ...area, box: { ...area.box, x: 1.5 } }, { ...area, box: { ...area.box, width: -1 } }, { ...area, inside: Array(13).fill(area.inside[0]) }, { ...area, inside: [{ name: 'x'.repeat(401), path: '' }] }])
+    assert.deepEqual(await host.note({}, randomUUID(), 'Bad', place({ area: bad })), { state: 'failed' }, JSON.stringify(bad))
+})
+
+test('which answers he has seen is kept, and a count never goes down', t => {
+  const first = make(t)
+  assert.deepEqual(first.host.seen(), {})
+  assert.equal(first.host.see({}, { 1: 2, 3: 1 }), true)
+  assert.equal(first.host.see({}, { 1: 1, 4: 1 }), true)
+  for (const bad of [null, [], { x: 1 }, { 1: 0 }, { 1: '2' }]) assert.equal(first.host.see({}, bad), false, JSON.stringify(bad))
+  assert.deepEqual(make(t, first.engine, first.root).host.seen(), { 1: 2, 3: 1, 4: 1 })
+})
+
+test('a damaged record of what he has seen is put aside, and a fresh one is kept', t => {
+  for (const early of [true, false]) {
+    const { host, root, engine } = make(t), folder = path.join(root, 'report-seen-v1'), file = path.join(folder, 'drafts.json')
+    assert.equal(host.see({}, { 1: 1 }), true)
+    fs.writeFileSync(file, '{"seen":{"1":')
+    if (early) assert.deepEqual(host.seen(), {})
+    assert.equal(host.see({}, { 1: 2 }), true)
+    assert.deepEqual(make(t, engine, root).host.seen(), { 1: 2 })
+    const aside = fs.readdirSync(folder).filter(f => /^drafts-unread-\d+\.json$/.test(f))
+    assert.deepEqual(aside.map(f => fs.readFileSync(path.join(folder, f), 'utf8')), ['{"seen":{"1":'])
+  }
+})
+
 test('with no Engine a note is kept, said to be unsent, and sent once with the same key', async t => {
   const engine = reportsEngine(), first = make(t, engine), id = randomUUID()
   engine.off = true
@@ -125,7 +166,7 @@ test('a refused note is not kept as if it were waiting', async t => {
   assert.deepEqual([(await host.list()).reports.map(r => [r.words, r.refused]), engine.reports.length], [[['Too much', true]], 0])
 })
 
-test('how long answered ones are kept is the Engine’s, and a lost change is not sent again', async t => {
+test('how long resolved ones are kept is the Engine’s, and a lost change is not sent again', async t => {
   const { engine, host } = make(t)
   assert.deepEqual(await host.keeping(), { state: 'ok', age: 90, room: 2 * 1024 ** 3 })
   assert.deepEqual([await host.hold({}, 'age', 30), (await host.keeping()).age], [{ state: 'ok' }, 30])
@@ -133,7 +174,7 @@ test('how long answered ones are kept is the Engine’s, and a lost change is no
   assert.deepEqual([await host.hold({}, 'room', 5), (await host.keeping()).room], [{ state: 'unknown' }, 2 * 1024 ** 3])
   for (const [what, value] of [['else', 5], ['age', 0], ['age', 1.5], ['age', '30']]) assert.deepEqual(await host.hold({}, what, value), { state: 'failed' })
   engine.resolves = false
-  assert.equal('age' in await host.keeping(), false, 'this Engine deletes none for being answered')
+  assert.equal('age' in await host.keeping(), false, 'this Engine deletes none for being resolved')
   engine.off = true
   assert.deepEqual([await host.keeping(), await host.hold({}, 'age', 30)], [{ state: 'unavailable' }, { state: 'unavailable' }])
   for (const name of ['reportKeeping', 'keepReports']) delete engine.native[name]
