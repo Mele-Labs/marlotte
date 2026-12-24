@@ -444,5 +444,14 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-decisions-3 | Major | Two that disagree: "This one holds" ends the other decision and doesn't say so | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
 | UXR-20261223-decisions-4 | Minor | After a change: the same difference is repeated on everything that uses it | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
 | UXR-20261223-decisions-5 | Minor | Keyboard: saving a rule loses the place | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-planning-quizzes-1 | Major | Voyage: it says "Nothing needs you" beside a plan that waits for him | resolved | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-2 | Major | Quiz, finished: it never says a plan is coming or ready | resolved | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-3 | Major | Approval: it doesn't say what starts, or who does it | resolved | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-4 | Major | Plan: what each step will do disappears once he approves | resolved | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-5 | Minor | Decided: his approval isn't there, and an answer is folded away | resolved | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-6 | Minor | Home: First mate's line shows link code | resolved | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-7 | Minor | On hold, and "can't tell": neither says what happens next | resolved | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-8 | Minor | Plan: once approved, a step no longer says who does it | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-9 | Minor | Changed plan: a step that didn't change can show as New and Dropped | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
 | UXR-20261223-live-looks-1 | Minor | Sidebar: the mark moves when the pointer reaches the row | resolved | `fix/live-looks` 5aca248b, not reviewed again | [Implementation](2026-12-23-live-looks-implementation.md) |
 | UXR-20261223-live-looks-2 | Minor | Narrow: All Pages repeats the mark after the sidebar opens | resolved | `fix/live-looks` 5aca248b, not reviewed again | [Implementation](2026-12-23-live-looks-implementation.md) |

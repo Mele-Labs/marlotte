@@ -197,7 +197,7 @@ async function drive(win) {
       const title='Reassignment hides old work'
       assert.ok(await run('document.querySelector("[data-inconsistent]").innerText.includes('+JSON.stringify(title)+')'))
       const overview=async expected=>{
-        await run('document.querySelector("nav [data-view=overview]").click()')
+        await run('document.querySelector("[data-voyage-views] [data-view=overview]").click()')
         await until(()=>visible('[data-current-work] [data-inconsistent]'),'overview warning')
         assert.equal(await run('document.querySelector("[data-current-work] [data-inconsistent]").innerText'),expected)
         await shot(expected.includes('Saved')?'saved-overview':'repeat-overview')

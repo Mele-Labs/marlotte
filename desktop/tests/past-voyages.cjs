@@ -370,5 +370,8 @@ test('the answers given are not changed, and the module can reach nothing', () =
   const freeze = v => { if (v && typeof v === 'object') { Object.values(v).forEach(freeze); Object.freeze(v) } return v }
   detail('v1', freeze(read(past())))
   const source = fs.readFileSync(join(__dirname, '../past-voyages.cjs'), 'utf8')
-  assert.doesNotMatch(source, /require\(|import\(|process\.|fetch|eval|Function\(/)
+  // Its one module is text alone too.
+  const uses = "require('./decision-text.cjs')", text = fs.readFileSync(require.resolve('../decision-text.cjs'), 'utf8')
+  assert.equal(source.split(uses).length, 2)
+  for (const s of [source.replace(uses, ''), text]) assert.doesNotMatch(s, /require\(|import\(|process\.|fetch|eval|Function\(/)
 })

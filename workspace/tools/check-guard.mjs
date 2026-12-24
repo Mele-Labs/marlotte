@@ -81,6 +81,7 @@ async function exercise() {
   )
   reject('unknown', { 'browser/probe.ts': 'import "../tools/driver"' }, /error TS/)
   reject('package', { 'components/probe.ts': 'import "node:fs"' }, /error TS/)
+  reject('template in a plain string', { 'components/probe.ts': "export const probe = (x: string) => x ? '<b data-x=\"${x}\">' : ''" }, /plain string holds/)
   reject('indirect', { 'model/probe.ts': 'export const probe = self.history.length' }, /Host API/)
   reject('no DOM', { 'application/probe.ts': 'export const probe = new Image()' }, /error TS/)
   reject('network', { 'browser/probe.ts': 'export const probe = fetch' }, /host API/)
