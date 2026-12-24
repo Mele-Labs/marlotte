@@ -8,6 +8,7 @@
 //
 // This records what macOS does today. The tool sandbox does not start, so a
 // failure here may mean the platform changed: qualify again before relying on it.
+const engineRoles = require('./fakes/roles.cjs')
 const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -64,8 +65,8 @@ after(() => {
 
 const roles = () => ({
   ok: true,
-  result: { roles: [{ role: { kind: 'role', id: 'cr_fm', title: 'First mate' }, ship: SHIP, name: 'first-mate',
-    holder: { binding: 'bd_1', epoch: 1, provider: 'p', harness: 'h', label: 'x', since: '2026-12-17T00:00:00Z' }, claims: [] }] },
+  result: engineRoles.roles([{ role: { kind: 'role', id: 'cr_fm', title: 'First mate' }, ship: SHIP, name: 'first-mate',
+    holder: { binding: 'bd_1', epoch: 1, provider: 'p', harness: 'h', label: 'x', since: '2026-12-17T00:00:00Z' }, claims: [] }]),
   receipt: { id: 'rc_1', op: 'crew.roles', v: 1, at: '2026-12-17T00:00:00Z', outcome: 'ok',
     caller: { kind: 'agent', id: 'first-mate@' + SHIP, via: 'socket', binding: 'bd_1', epoch: 1 } },
 })
