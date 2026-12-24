@@ -1494,12 +1494,14 @@ function open(cfg, o) {
         ...(signedOut ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread[out]?.at ?? r.since }] : [])] }
   }
   // What a message the app put together quotes, apart from the owner's words. One whose keys are gone could be theirs.
-  const partsOf = (r, i) => i.kind === 'you' && /^> /m.test(i.text) && carriedBy(r, i).length ? shown(i.text) : undefined
+  // One that can't be told apart safely is `unsplit`, and shown whole.
+  const quotes = (r, i) => i.kind === 'you' && /^>/m.test(i.text) && carriedBy(r, i).length > 0
+  const partsOf = (r, i) => quotes(r, i) ? shown(i.text) : undefined
   const theirs = (r, i) => partsOf(r, i)?.filter(p => !p.by && !p.quote).map(p => p.text).join('\n\n') ?? i.text
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
-    const lines = i => { const { last, seq, keys, read, stands, ended, ...rest } = i, card = quiz?.card(i), answers = quiz?.given(i), parts = partsOf(r, i), made = i.kind === 'you' && carriedBy(r, i).length > 0; return { ...rest, ...(made ? { made } : {}), ...(card ? { card } : {}), ...(answers ? { answers } : {}), ...(parts ? { parts } : {}) } }
+    const lines = i => { const { last, seq, keys, read, stands, ended, ...rest } = i, card = quiz?.card(i), answers = quiz?.given(i), parts = partsOf(r, i), unsplit = !parts && quotes(r, i); return { ...rest, ...(unsplit ? { unsplit } : {}), ...(card ? { card } : {}), ...(answers ? { answers } : {}), ...(parts ? { parts } : {}) } }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], effort: r.effort, real: r.real, version: r.version, commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }

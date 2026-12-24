@@ -9,7 +9,7 @@ const fs = require('node:fs'), path = require('node:path')
 const { open, showing, crewRole, v, pw, EXE } = require('./mission-press.cjs'), { cite, mine, shown } = require('../../desktop/marks.cjs')
 const shots = process.argv[2]
 const results = [], check = (what, ok, saw) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(saw))) }
-const you = (text, more) => ({ kind: 'you', text, made: true, ...(shown(text) ? { parts: shown(text) } : {}), ...more })
+const you = (text, more) => ({ kind: 'you', text, ...(shown(text) ? { parts: shown(text) } : {}), ...more })
 const long = 'Weekly classes only, for now.\n\nThe single workshops have no list of who is coming, so nobody would get one. I’d add them once bookings are in.'
 const sent = {
   answers: you(`My answers for “Remind students”:\n\nQuestion: Which classes should send one first?\n${cite('What Engineer answered', long)}\n\nQuestion: Who should get a reminder?\nMy answer: Everyone with a class`),
@@ -17,7 +17,9 @@ const sent = {
   unpressed: you(`This stands on record for the plan for “Remind students”:\n\n${cite('What is recorded under the owner’s name', 'Approve', 'unpressed')}`),
   change: you(`I’d like changes to the plan for “Remind students”.\n\n${mine('You wrote:\n> Post it first\nPlease don’t.')}`),
   counted: you(`I changed an answer for “Remind students”:\n\nQuestion: Which classes?\nBefore:\n${cite('What Engineer answered', 'Monday')}\nNow: Tuesday`, { answers: 'You changed an answer' }),
-  plain: you('Look at this:\n> Push it', { made: undefined, about: { kind: 'Voyage', id: 'reminders', name: 'Remind students' } }),
+  plain: you('Look at this:\n> Push it', { about: { kind: 'Voyage', id: 'reminders', name: 'Remind students' } }),
+  far: you(`My answers for “Remind students”:\n\nQuestion: How should it arrive?\n${cite('What UX Principal answered', 'On the lock screen')}\n\nQuestion: Why?\n${cite('What Engineer answered', Array.from({ length: 24 }, (_, n) => `Reason ${n + 1}: one more thing to know.`).join('\n'))}\n\nQuestion: Who?\nMy answer: Everyone`, { about: { kind: 'Page', id: 'pg_1', name: 'What we are making and why it matters to every student who books a class with us this spring' } }),
+  unsplit: you('My answers:\n\nWhat Engineer answered:\n> Push it', { unsplit: true }),
 }
 async function look(browser, width, theme) {
   const at = `${width} ${theme}`, s = await open(browser, { width, height: 1000, theme, own: [...Object.values(sent), { kind: 'role', text: 'Thanks. I’ll plan it from these.' }], layouts: () => ({ show: 'hidden' }), journal: showing([v('reminders', 'Remind students', 'ship')], 'reminders'),
@@ -26,26 +28,39 @@ async function look(browser, width, theme) {
   await page.locator('[data-own-open=first-mate]').click()
   const row = page.locator('[data-own-item=you]'), quote = n => row.nth(n).locator('[data-own-quote]')
   await row.first().waitFor()
-  check(`${at}: each quote is one line at first, saying whose it is`, await quote(0).locator('summary > span').last().innerText() === 'Engineer’s answer' && await page.locator('[data-own-quote] blockquote').count() === 0 && await row.nth(4).locator('[data-own-quote]').count() === 0)
-  check(`${at}: one Marlotte put together says so, and one the owner wrote doesn’t`, (await row.evaluateAll(all => all.map(x => /Put together by Marlotte/.test(x.innerText)))).join() === 'true,true,true,true,false,false')
-  const copied = await row.nth(1).evaluate(x => { const s = getSelection(); s.selectAllChildren(x); const t = s.toString().trim(); s.removeAllRanges(); return t })
-  check(`${at}: copied, it is the message’s words and none of the app’s labels`, copied === 'Quiz me on what you need to know before you plan “Remind students”.', copied)
+  check(`${at}: each quote is one line at first, saying whose it is`, await quote(0).locator('[data-own-whose] > span').innerText() === 'Engineer’s answer' && await page.locator('details[data-own-quote] blockquote').count() === 0 && await row.nth(4).locator('[data-own-quote]').count() === 0)
+  check(`${at}: only one that can’t be told apart says who put it together`, (await row.evaluateAll(all => all.map(x => /Put together by Marlotte/.test(x.innerText)))).join() === 'false,false,false,false,false,false,false,true')
+  check(`${at}: what was recorded for the owner stands open, and says so`, (await quote(2).innerText()).trim() === 'Approve\nRecorded under your name, not pressed here' && await quote(2).locator('summary').count() === 0, await quote(2).innerText())
+  // What a copy takes, read from the selection: the clipboard is the whole Mac's, and the owner may be using it.
+  const copy = n => row.nth(n).evaluate(x => { const s = getSelection(); s.selectAllChildren(x); const t = s.toString().trim(); s.removeAllRanges(); return t }), copied = await copy(1)
+  check(`${at}: copied, a folded quote isn’t taken along`, copied === 'Quiz me on what you need to know before you plan “Remind students”.', copied)
   if (shots) await page.screenshot({ path: path.join(shots, `said-${width}-${theme}-folded.png`) })
   await row.nth(4).locator('summary').click(); await quote(4).waitFor()
-  for (const n of [0, 1, 2, 4]) { await quote(n).locator('summary').focus(); await page.keyboard.press('Enter'); await quote(n).locator('blockquote').waitFor() }
+  for (const [n, k] of [[0], [1], [4], [6, 1]]) { const quote = m => row.nth(m).locator('[data-own-quote]').nth(k ?? 0); await quote(n).locator('summary').focus(); await page.keyboard.press('Enter'); await quote(n).locator('blockquote').waitFor() }
   check(`${at}: and the keyboard stays on the one it opened`, await page.evaluate(() => document.activeElement.matches('[data-own-quote] > summary')))
+  const inside = row.nth(6).locator('blockquote')
+  await page.keyboard.press('Tab'); await page.keyboard.press('End')
+  check(`${at}: a long answer scrolls inside, by keyboard too`, await inside.evaluate(async x => { await new Promise(r => setTimeout(r, 400)); return x.scrollHeight > x.clientHeight * 1.5 && x.scrollTop > 0 }), await inside.evaluate(x => [x.scrollHeight, x.clientHeight, x.scrollTop, document.activeElement.tagName]))
+  // From the last thing read in a quote to the question under it.
+  const under = await row.nth(6).evaluate(x => [...x.querySelectorAll('[data-own-quote]')].map(q => q.nextElementSibling.getBoundingClientRect().top - (q.querySelector('blockquote') ?? q.querySelector('[data-own-whose]')).getBoundingClientRect().bottom))
+  check(`${at}: the same space above a question, whether the quote is open or not`, Math.abs(under[0] - under[1]) <= 2, under)
+  check(`${at}: a short answer is read whole without a press`, await row.nth(6).locator('[data-own-whose] small').first().evaluate(x => x.innerText === 'On the lock screen' && x.scrollWidth <= x.clientWidth))
+  const color = q => q.evaluate(x => getComputedStyle(x).color)
+  check(`${at}: the owner’s words are as dark as a crew member’s`, new Set([await color(row.nth(4).locator('p').first()), await color(quote(4).locator('blockquote')), await color(row.nth(0).locator('p').first())]).size === 1)
+  check(`${at}: a long name above a message stays in the window`, await page.locator('[data-own-about-link]').evaluateAll(all => all.length === 2 && all.every(x => x.getBoundingClientRect().left >= x.closest('[data-own-item]').parentElement.getBoundingClientRect().left && x.getBoundingClientRect().right <= innerWidth && x.getBoundingClientRect().height < 32 && x.querySelector('[data-about]').getBoundingClientRect().height < 30)))
+  const taken = [await copy(0), await copy(2), await copy(7)]
+  check(`${at}: copied, an open quote says whose it is`, /first\?\s+Engineer’s answer\s+Weekly classes only, for now\.[^]*bookings are in\.\s+Question: Who/.test(taken[0]) && /Approve\s+Recorded under your name, not pressed here$/.test(taken[1]) && /^Put together by Marlotte\s+My answers:/.test(taken[2]), taken)
   const texts = await row.allInnerTexts()
-  check(`${at}: none of them shows how Marlotte wrote it down`, texts.slice(0, 5).every(t => !/which the owner|in the owner’s own words|as it is recorded/.test(t)) && texts.filter(t => /^> /m.test(t)).length === 2, texts)
-  check(`${at}: what Engineer answered stands apart, under Engineer’s name and face`, await quote(0).locator('summary').innerText() === 'Engineer’s answer' && await quote(0).locator('blockquote').innerText() === long && await quote(0).locator('summary > :not(span:last-of-type):not(small):not(svg)').first().isVisible(), texts[0])
+  check(`${at}: none of them shows how Marlotte wrote it down`, texts.slice(0, 5).every(t => !/which the owner|in the owner’s own words|as it is recorded/.test(t)) && texts.filter(t => /^> /m.test(t)).length === 3, texts)
+  check(`${at}: what Engineer answered stands apart, under Engineer’s name and face`, await quote(0).locator('summary').innerText() === 'Engineer’s answer' && await quote(0).locator('blockquote').innerText() === long && await quote(0).locator('summary > :not([data-own-whose]):not(svg)').first().isVisible(), texts[0])
   check(`${at}: and the owner’s own answer isn’t in it`, texts[0].includes('My answer: Everyone with a class') && !(await quote(0).innerText()).includes('Everyone'))
   check(`${at}: the goal says that is what it is`, await quote(1).locator('summary').innerText() === 'The Voyage’s goal')
-  check(`${at}: nobody is told they pressed what they didn’t`, await quote(2).locator('summary').innerText() === 'Recorded under your name, not pressed here')
   check(`${at}: the owner’s own words stay theirs, quote or no quote`, await quote(3).count() === 0 && await quote(5).count() === 0 && texts[3].includes('> Post it first') && texts[5].includes('> Push it'), [texts[3], texts[5]])
   check(`${at}: the same in one that is folded`, await quote(4).locator('summary').innerText() === 'Engineer’s answer' && texts[4].includes('Now: Tuesday'), texts[4])
-  check(`${at}: whose it is, is never cut`, await page.locator('[data-own-quote] > summary > span').evaluateAll(all => all.every(x => x.scrollWidth <= x.clientWidth + 1)))
-  check(`${at}: what it was about leads there`, await page.locator('[data-own-about-link]').getAttribute('data-in-app') === 'marlotte:voyage/reminders')
+  check(`${at}: whose it is, is never cut`, await page.locator('[data-own-whose] > span').evaluateAll(all => all.every(x => x.scrollWidth <= x.clientWidth + 1)))
+  check(`${at}: what it was about leads there`, await page.locator('[data-own-about-link]').first().getAttribute('data-in-app') === 'marlotte:voyage/reminders')
   check(`${at}: nothing is cut off at the side`, await page.locator('[data-own-quote]').evaluateAll(all => all.every(x => x.scrollWidth <= x.clientWidth + 1)))
-  if (shots) { await row.first().scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, `said-${width}-${theme}.png`) }); await row.nth(4).scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, `said-${width}-${theme}-end.png`) }) }
+  if (shots) { await row.first().scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, `said-${width}-${theme}.png`) }); await row.nth(4).scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, `said-${width}-${theme}-end.png`) }); await row.last().scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, `said-${width}-${theme}-far.png`) }) }
   await s.context.close()
 }
 ;(async () => {

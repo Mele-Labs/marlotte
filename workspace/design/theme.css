@@ -4376,13 +4376,19 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 /* What a message of the owner's quotes, apart from their own words. */
 .development [data-own-parts] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-10); }
 .development [data-own-parts] > p { margin: 0; }
-.development [data-own-parts] > small { color: var(--ink-2); }
-/* Copied, the message gives the owner's words and any quote they opened, without what the app says about them. */
-.development :is([data-own-parts] > small, [data-own-quote] > summary) { -webkit-user-select: none; user-select: none; }
-/* Whose it is, is always read whole. The start of what it says gives way first. */
-.development [data-own] [data-own-quote] > summary > span:not([data-lamp]) { white-space: normal; overflow-wrap: anywhere; }
-.development [data-own] [data-own-quote] > summary > small { flex: 0 999 auto; min-width: 0; }
-.development [data-own-quote] blockquote { margin: var(--talk-space-4) 0 0; padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); white-space: pre-wrap; overflow-wrap: anywhere; }
+.development [data-own-item=you] details > div p { color: var(--ink); }
+.development :is([data-own-parts], [data-own-quote]) > small { display: block; color: var(--ink-2); }
+/* Copied, a quote that stands open takes whose it is along, so pasted it can't pass for the owner's words. A folded one isn't copied. */
+.development [data-own-quote]:not([open]) > summary { -webkit-user-select: none; user-select: none; }
+/* Whose it is, is always read whole. The start of what it says gives way first, and has its own line in a narrow window. */
+.development [data-own] [data-own-whose][data-own-whose] { display: flex; align-items: baseline; gap: 0 var(--talk-space-8); white-space: normal; overflow-wrap: anywhere; }
+.development [data-own] [data-own-whose] > small { flex: 0 999 auto; min-width: 0; max-width: 100%; }
+@media (max-width: 47.99em) { .development [data-own] [data-own-whose][data-own-whose] { flex-direction: column; align-items: stretch; } }
+.development [data-own-quote] blockquote { margin: 0; padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); max-height: 16em; overflow-y: auto; }
+.development [data-own-quote] > summary + blockquote { margin-block: var(--talk-space-4) var(--talk-space-8); }
+@media (min-width: 48em) { .development [data-own-quote] > summary + blockquote { margin-bottom: var(--talk-space-12); } }
+.development [data-own-quote] > blockquote + small { margin-top: var(--talk-space-4); }
+.development [data-own-about-link] { max-width: 100%; min-width: 0; white-space: nowrap; }
 .development :is([data-own-quiz], [data-own-plan]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-12); padding: var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development :is([data-own-quiz], [data-own-plan]) p { margin: 0; }
 .development [data-own-quiz] [data-quiz] { scroll-margin-block: calc(var(--crew-face-sheet) + 2 * var(--talk-space-16)) var(--talk-space-16); }

@@ -18,7 +18,7 @@ type Input = Record<string, unknown>
 // what it is. `unpressed` is recorded in the owner's name with no press here.
 export type OwnPart = { text: string; by?: string; quote?: string; unpressed?: true }
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; parts?: OwnPart[]; made?: boolean | undefined; answers?: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
+  | { kind: 'you'; text: string; parts?: OwnPart[]; unsplit?: boolean; answers?: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
@@ -436,15 +436,15 @@ const taken = (i: OwnItem & { kind: 'you' }, title: string) => i.undo ? `<small>
 
 // What it was about, and the way there.
 const aboutHTML = (a?: OwnAbout) => !a ? '' : ['Page', 'Voyage'].includes(a.kind) ? `<button type="button" data-own-about-link data-in-app="marlotte:${a.kind.toLowerCase()}/${e(a.id)}">${ownAboutHTML(a)}</button>` : ownAboutHTML(a)
-// What the owner sent, with nobody else's words among theirs: each quote is a line of its own, which opens. One the app
-// put together says so.
+// What the owner sent, with nobody else's words among theirs: each quote is a line of its own, which opens. What is
+// recorded in the owner's name without their press always stands open. A message that can't be told apart says who made it.
 function said(i: OwnItem & { kind: 'you' }, isOpen: (id: string) => boolean): string {
-  const made = i.made ? '<small>Put together by Marlotte</small>' : ''
-  if (!i.parts) return made ? `<div data-own-parts>${made}<p>${ownWords(i.text)}</p></div>` : ownWords(i.text)
-  return `<div data-own-parts>${made}${i.parts.map((p, n) => {
+  if (!i.parts) return i.unsplit ? `<div data-own-parts><small>Put together by Marlotte</small><p>${ownWords(i.text)}</p></div>` : ownWords(i.text)
+  return `<div data-own-parts>${i.parts.map((p, n) => {
     if (!p.by && !p.quote) return `<p>${ownWords(p.text)}</p>`
+    if (p.unpressed) return `<div data-own-quote="${n}"><blockquote>${e(p.text)}</blockquote><small>Recorded under your name, not pressed here</small></div>`
     const open = isOpen(`${i.id} ${n}`), by = p.by && { name: p.by.toLowerCase().replaceAll(' ', '-'), title: p.by, status: 'idle', running: false, busy: false, thread: [] } as unknown as CrewRole
-    return `<details data-own-quote="${n}"${open ? ' open' : ''}><summary>${by ? face(by, 'thread') : ''}<span>${p.by ? `${e(p.by)}’s answer` : p.unpressed ? 'Recorded under your name, not pressed here' : e(p.quote!)}</span>${open || p.unpressed ? '' : `<small>${e(p.text.split('\n')[0]!)}</small>`}${icon('chev')}</summary>${open ? `<blockquote>${e(p.text)}</blockquote>` : ''}</details>`
+    return `<details data-own-quote="${n}"${open ? ' open' : ''}><summary>${by ? face(by, 'thread') : ''}<span data-own-whose><span>${p.by ? `${e(p.by)}’s answer` : e(p.quote!)}</span>${open ? '' : `<small>${e(p.text.split('\n')[0]!)}</small>`}</span>${icon('chev')}</summary>${open ? `<blockquote>${e(p.text)}</blockquote>` : ''}</details>`
   }).join('')}</div>`
 }
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
@@ -452,7 +452,7 @@ function said(i: OwnItem & { kind: 'you' }, isOpen: (id: string) => boolean): st
 export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = [], named: (i: OwnTool) => string | undefined = () => undefined): string {
   const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
   switch (i.kind) {
-    case 'you': return li('you', `${aboutHTML(i.about)}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts ? said({ ...i, made: undefined }, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`
+    case 'you': return li('you', `${aboutHTML(i.about)}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts || i.unsplit ? said(i, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? `<small>${crewLamp('send')}Sending</small>` : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
