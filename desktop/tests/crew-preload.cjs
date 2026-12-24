@@ -12,7 +12,7 @@ const { join } = require('node:path')
 
 const source = require('../preload-source.cjs').inspectionPreload()
 
-function load(chart = false, status = false, pages = false) {
+function load(chart = false, status = false, pages = false, own = false) {
   const listeners = { click: [], keydown: [], beforeinput: [], paste: [], cut: [] }, sent = [], timers = []
   const exposed = {}
   const electron = {
@@ -34,7 +34,7 @@ function load(chart = false, status = false, pages = false) {
   } }
   vm.runInNewContext(source, {
     require: id => { assert.equal(id, 'electron'); return electron },
-    process: { argv: ['electron', '.', '--operator-view', '--journal-view', ...(status ? ['--journal-only', '--crew-status'] : []), ...(chart ? ['--crew-structure'] : []), ...(pages ? ['--pages'] : [])] },
+    process: { argv: ['electron', '.', '--operator-view', '--journal-view', ...(status ? ['--journal-only', '--crew-status'] : []), ...(chart ? ['--crew-structure'] : []), ...(pages ? ['--pages'] : []), ...(own ? ['--own-sessions'] : [])] }, navigator: { userActivation: { isActive: true } },
     window, document, CSS: { escape: s => s }, setTimeout: fn => timers.push(fn), performance: { now: () => 0 }, Error, Promise, Number,
   })
   const fire = (type, event) => listeners[type].forEach(fn => fn(event))
@@ -490,7 +490,7 @@ test('⌘S from outside the Page saves only the one Page on screen, once', async
 
 test('a press of Accept carries only the handback it was drawn for', async () => {
   const p = load(), request = { action: 'accept', target: 've_3', judgment: 'Fine.', handback: 've_4' }
-  const press = () => p.fire('click', { isTrusted: true, target: { closest: () => ({ dataset: { sitting: 've_3', handback: 've_4' } }) } })
+  const press = () => p.fire('click', { isTrusted: true, target: { closest: sel => sel.includes('data-sitting') ? { dataset: { sitting: 've_3', handback: 've_4' } } : null } })
   for (const other of [{ ...request, handback: 've_5' }, { action: 'accept', target: 've_3', judgment: 'Fine.' }]) { press(); assert.equal(await p.answer(other), false) }
   press(); await p.answer(request)
   assert.deepEqual(p.sent, [['sitting-act', request]])
@@ -581,4 +581,95 @@ test('a note or a report is sent only by his own press, once, with the words its
   await api.keep({})
   await api.drafts()
   assert.deepEqual(sent.slice(4).map(x => x[0]), ['report-keep', 'report-drafts'])
+})
+
+test('how long notes are kept changes only to the number he chose, soon after, and only Delete makes it less', async () => {
+  const heard = { click: [], keydown: [], change: [], focusout: [] }, sent = [], exposed = {}, engine = { state: 'ok', age: 90, room: 200 }
+  let now = 0
+  vm.runInNewContext(source, {
+    require: () => ({ contextBridge: { exposeInMainWorld: (name, api) => { exposed[name] = api } }, ipcRenderer: { invoke: async (...args) => { if (args[0] === 'report-keeping') return { ...engine }; sent.push(args.slice(1)); return { state: 'ok' } }, on() {}, removeListener() {} } }),
+    process: { argv: ['electron', '.', '--reports'] }, window: { addEventListener: (type, fn) => heard[type]?.push(fn) },
+    document: { querySelector: () => null, querySelectorAll: () => [] }, CSS: { escape: s => s }, setTimeout() {}, performance: { now: () => now }, Error, Promise, Number,
+  })
+  const api = exposed.development.reports, fire = (type, target, more) => heard[type].forEach(fn => fn({ type, isTrusted: true, target, ...more })), hold = (what, value) => api.hold(what, value).then(said => said.state === 'ok')
+  const on = (row, el) => ({ ...el, closest(sel) { return sel.startsWith('.prefs') ? { dataset: { row } } : sel === el.is ? this : null } })
+  const select = (row, value) => on(row, { is: 'select', selectedOptions: [{ dataset: { holds: String(value) } }] }), button = (row, cfg, value) => on(row, { is: 'button[data-cfg]:enabled', dataset: { cfg, holds: String(value) } })
+  assert.equal(await hold('age', 365), false, 'no press')
+  fire('change', select('notesAge', 365)); assert.equal(await hold('age', 365), false, 'before the Engine has said what it keeps')
+  await api.keeping()
+  fire('change', select('notesAge', 365)); assert.deepEqual([await hold('age', 365), await hold('age', 365)], [true, false], 'once')
+  for (const [what, value] of [['room', 365], ['age', 400], ['else', 365]]) { fire('change', select('notesAge', 365)); assert.equal(await hold(what, value), false, what + value) }
+  fire('change', select('notesAge', 365), { isTrusted: false }); assert.equal(await hold('age', 365), false, 'a script’s')
+  fire('change', select('notesAge', 365)); now = 2001; assert.equal(await hold('age', 365), false, 'too late')
+  // Typed: it goes when he presses Return on it or leaves it, however long after.
+  for (const [type, more] of [['keydown', { key: 'Enter' }], ['focusout', {}]]) { fire('change', select('notesAge', 365)); now += 9000; fire(type, select('notesAge', 365), more); assert.equal(await hold('age', 365), true, type); fire(type, select('notesAge', 365), more); assert.equal(await hold('age', 365), false, type + ' again') }
+  // Less than now.
+  for (const press of [() => fire('change', select('notesRoom', 100)), () => fire('click', button('notesRoom', 'back', 100)), () => fire('click', button('notesRoom', 'undo', 100)), () => fire('click', button('notesRoom', 'keep', 100))]) { press(); assert.equal(await hold('room', 100), false) }
+  fire('change', select('notesRoom', 300)); fire('click', button('notesRoom', 'keep', 300)); assert.equal(await hold('room', 300), false, 'Keep lets nothing through')
+  fire('click', button('notesRoom', 'sure', 100)); assert.equal(await hold('room', 50), false); assert.equal(await hold('room', 100), false, 'spent')
+  fire('click', button('notesRoom', 'sure', 100)); assert.equal(await hold('room', 100), true)
+  fire('click', button('notesRoom', 'undo', 300)); assert.equal(await hold('room', 300), true)
+  assert.deepEqual(sent, [['age', 365], ['age', 365], ['age', 365], ['room', 100], ['room', 300]])
+})
+
+test('main is told that Send or Start was pressed only for the press of that one, once', async () => {
+  const p = load(false, false, false, true), last = () => p.sent.at(-1).slice(1)
+  const el = (tag, data, inside = {}) => ({ dataset: data, matches: s => tag === 'textarea' && s.startsWith('[data-own] textarea'), closest(s) { return s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s === '[data-id]' ? { dataset: { id: inside.id } } : s.startsWith('[data-own] button') && tag === 'button' && ['send', 'again', 'retry'].includes(data.ownAct) ? this : null } })
+  const act = async (action, more) => { await p.crew.own.act({ role: 'first-mate', action, ...more }); return last()[1] }
+  const click = (target, isTrusted = true) => p.fire('click', { isTrusted, target }), enter = more => p.fire('keydown', { isTrusted: true, key: 'Enter', target: el('textarea', {}), ...more })
+  assert.equal(await act('send'), false) // a script, with the owner about
+  for (const action of ['send', 'retry']) { click(el('button', { ownAct: action })); assert.deepEqual([await act(action), await act(action)], [true, false]) }
+  enter(); assert.equal(await act('send'), true)
+  click(el('button', { ownAct: 'again' }, { id: 'a' })); assert.deepEqual([await act('again', { id: 'b' }), await act('again', { id: 'a' })], [false, true])
+  for (const wrong of [() => click(el('button', { ownAct: 'send' }), false), () => click(el('button', { ownAct: 'more' })), () => enter({ isTrusted: false }), () => enter({ repeat: true }), () => enter({ shiftKey: true }), () => enter({ isComposing: true })]) { wrong(); assert.equal(await act('send'), false) }
+  click(el('button', { ownAct: 'send' })); assert.equal(await act('send', { role: 'engineer' }), false)
+  click(el('button', { ownAct: 'send' })); p.tick(); assert.equal(await act('send'), false) // drawn again later
+})
+
+test('an answer goes only with a real press on that request, for what that button says', async () => {
+  const p = load(false, false, false, true), ask = { dataset: { request: 'i1 r1' }, answers: false, querySelector: () => ask.answers ? {} : null }
+  // A button, a field or an option inside a request.
+  const el = (kind, ownAct) => ({ dataset: { ownAct }, matches: s => s.startsWith('[data-own-ask] :is(') && kind !== 'button', closest(s) { return s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s === '[data-own-ask]' ? ask : s.startsWith('[data-own-ask] button') && kind === 'button' ? this : null } })
+  const click = (ownAct, more) => p.fire('click', { isTrusted: true, detail: 1, target: el('button', ownAct), ...more }), enter = (kind, more) => p.fire('keydown', { isTrusted: true, key: 'Enter', target: el(kind), ...more })
+  // What reached main, or nothing.
+  const answer = async (behavior, id = 'r1', role = 'first-mate') => { const n = p.sent.length; await p.crew.own.act({ role, action: 'answer', id: 'i1', request: id, behavior }); return p.sent.length > n && p.sent.at(-1).at(-1) === true }
+  assert.equal(await answer('allow'), false, 'a script, with the owner about')
+  for (const [button, says] of [['allow', 'allow'], ['always', 'always'], ['deny', 'deny'], ['instead', 'deny'], ['answers', 'allow']]) { click(button); assert.deepEqual([await answer(says), await answer(says)], [true, false], button) }
+  click('allow'); assert.equal(await answer('allow', 'r2'), false, 'another request')
+  click('allow'); assert.equal(await answer('always'), false, 'more than was pressed')
+  click('deny'); assert.equal(await answer('allow'), false)
+  click('allow'); assert.equal(await answer('allow', 'r1', 'engineer'), false)
+  click('back'); assert.equal(await answer('allow'), false)
+  click('allow', { detail: 2 }); assert.equal(await answer('allow'), false, 'the second press of a double-click')
+  click('allow', { isTrusted: false }); assert.equal(await answer('allow'), false, 'a script’s click')
+  enter('words'); assert.equal(await answer('allow'), false, 'words instead never allow')
+  enter('words'); assert.equal(await answer('deny'), true)
+  ask.answers = true
+  enter('option'); assert.equal(await answer('allow'), true)
+  for (const more of [{ repeat: true }, { shiftKey: true }, { isComposing: true }, { isTrusted: false }]) { enter('words', more); assert.equal(await answer('allow'), false, JSON.stringify(more)) }
+  click('answers'); p.tick(); assert.equal(await answer('allow'), false, 'later')
+})
+
+test('one Return is one message, whichever way it is sent', async () => {
+  const field = { value: 'Hello', dataset: { crewComposer: 'first-mate', conversation: '', crewTarget: 'role' }, matches: s => s.startsWith('[data-own] textarea'), closest: s => s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s.startsWith('textarea[data-crew-composer]') ? field : null }
+  const old = p => p.crew.act({ action: 'send', role: 'first-mate', text: 'Hello', conversation: '' }), own = p => p.crew.own.act({ action: 'send', role: 'first-mate', text: 'Hello' })
+  const pressed = () => { const p = load(false, false, false, true); p.fire('keydown', { isTrusted: true, key: 'Enter', target: field }); return p }
+  let p = pressed(); await own(p)
+  assert.equal(p.sent.at(-1)[2], true)
+  assert.equal(await old(p), false)
+  assert.equal(await p.crew.hold({ action: 'send', role: 'first-mate', text: 'Hello', conversation: '' }), false)
+  assert.equal(p.sent.length, 1)
+  p = pressed(); await old(p); await own(p)
+  assert.deepEqual(p.sent.map(x => [x[0], x[2]]), [['crew-act', undefined], ['own-act', false]])
+  // Beside a Page, Send waits for the Page to be saved. Its press is held for that message, and for no other.
+  p = pressed()
+  const n = p.crew.own.hold('first-mate')
+  assert.equal(p.crew.own.hold('first-mate'), undefined)
+  assert.equal(await old(p), false)
+  const later = more => p.crew.own.act({ action: 'send', role: 'first-mate', text: 'Hello', held: n, ...more }).then(() => p.sent.at(-1).slice(1))
+  assert.equal((await later({ role: 'engineer' }))[1], false)
+  assert.equal((await later({ action: 'again', id: 'a' }))[1], false)
+  assert.equal(JSON.stringify(await later()), JSON.stringify([{ action: 'send', role: 'first-mate', text: 'Hello' }, true]))
+  assert.equal((await later())[1], false)
+  assert.equal(load(false, false, false, true).crew.own.hold('first-mate'), undefined)
 })

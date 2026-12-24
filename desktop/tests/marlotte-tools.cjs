@@ -118,6 +118,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   // The plan it was made with waits for the owner's word, once, however often it is recorded, and nothing starts before that.
   const approvals = async () => (await entries(voyage)).filter(x => x.kind === 'decision' && x.body.question.split('\n')[0] === 'Approve this plan?')
   const openApproval = async () => { const all = await approvals(), open = all.filter(x => x.body.status === 'requested' && !all.some(y => y.supersedes === x.id)); assert.ok(open.length < 2, 'one question'); return open[0] }
+  const recorded = () => me.until(`(t => t.includes('You approved this plan.') && !t.includes('Not recorded yet'))(document.querySelector('main').innerText)`, 'the approval recorded')
   await me.says('Approve this plan?')
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'running' }, /hasn’t approved/)
   await fm.refused('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.', status: 'running' }] }, /Use voyage_step|status/)
@@ -126,7 +127,8 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.equal((await openApproval()).id, asked.id, 'a step that only waits asks nothing new')
   // Only the owner's press approves it. A go-ahead First mate says they gave is no way in.
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'running', go_ahead: 'Just start with the first one.' }, /./)
-  await me.click('[data-approve-yes]'); await me.says('You approved this plan.')
+  await me.click('[data-approve-yes]')
+  await recorded()
   assert.equal(await openApproval(), undefined)
   await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
   const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { id: 's3', title: 'Write the message', outcome: 'You can read it.' }] })
@@ -141,7 +143,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.until(`document.querySelector('[data-approve-yes]')?.getClientRects().length`, 'Approve')
   await me.shot('1b-approve-changes')
   await me.click('[data-approve-yes]')
-  await me.says('You approved this plan.')
+  await recorded()
   assert.equal((await approvals()).at(-1).caller, 'person:owner')
   // The same plan again asks nothing.
   await fm.use('voyage_plan', { voyage, steps: planned.steps.map(({ status: _, ...x }) => x) })
@@ -220,6 +222,35 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   // Every act of a tool is First mate's, and only the owner's own answers are the owner's.
   assert.deepEqual(new Set(all.filter(x => x.kind !== 'decision').map(x => x.caller)), new Set(['agent:first-mate@marlotte']))
   assert.deepEqual(new Set(all.filter(x => x.kind === 'decision').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))
+
+  // One recorded under the owner's name, with no press in the app, isn't theirs.
+  await owner('voyage.record', { voyage, kind: 'acceptance', level: 'recorded', body: { assignment: all.find(x => x.kind === 'assignment').id, accepted_by: 'owner', judgment: 'Accepted.' } }, 2)
+  const result = async () => { const { accepted, said_to_be_accepted_by: by, step_reworded_since_accepted: reworded } = (await fm.use('voyage_read', { voyage })).work[0]; return [accepted, by, reworded] }
+  assert.deepEqual(await result(), [false, 'someone, under the owner’s name', undefined])
+  // Nor is a crew member's word that the owner accepted it anything but that crew member's.
+  marlotte('--caller', 'agent:engineer', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'claim-1', '--input',
+    JSON.stringify({ voyage, kind: 'acceptance', level: 'recorded', body: { assignment: all.find(x => x.kind === 'assignment').id, accepted_by: 'owner', judgment: 'Fine.' } }))
+  const claimed = (await fm.use('voyage_read', { voyage })).work[0]
+  assert.deepEqual([claimed.accepted, claimed.said_to_be_accepted_by], [false, 'agent:engineer'])
+  // Only the press is.
+  await me.click('[data-open-step=s1]')
+  await me.click('button[data-sitting-action=accept]')
+  await me.until(`document.querySelector('[data-stands]')?.innerText.startsWith('Accepted by you')`, 'the owner’s own accept')
+  assert.deepEqual(await result(), [true, undefined, undefined])
+  // The step given other words is other work, which waits for the owner and isn't accepted, until they are put back.
+  const steps = (await fm.use('voyage_read', { voyage })).plan.steps, titled = (title, more) => ({ voyage, steps: steps.map(({ status: state, ...s }) => ({ ...s, state, ...(s.id === 's1' ? { title, ...more } : {}) })) })
+  await fm.refused('voyage_plan', titled('Choose how every reminder arrives'), /hasn’t approved “Choose how every reminder arrives” as it is worded now/)
+  assert.deepEqual(await result(), [true, undefined, undefined])
+  await fm.use('voyage_plan', titled('Choose how every reminder arrives', { state: 'waiting' }))
+  assert.deepEqual(await result(), [false, undefined, true])
+  // Put back, the words are the ones the owner approved, so it can be marked done without asking again.
+  await fm.use('voyage_plan', titled(steps.find(s => s.id === 's1').title, { state: 'waiting' }))
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'done' })
+  assert.deepEqual(await result(), [true, undefined, undefined])
+  // Reported again after it was accepted, the step has newer work, and only that counts.
+  await fm.use('voyage_report', { voyage, step: 's1', result: 'Reminders arrive on the lock screen, an hour before.' })
+  assert.deepEqual((await fm.use('voyage_read', { voyage })).work.map(w => [w.given_out_again_since, w.accepted]), [[true, false], [undefined, false]])
+  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
 
   // Pages: First mate's own, the owner's edit in between, and neither lost.
   assert.deepEqual(await fm.use('pages', {}), { pages: [] })

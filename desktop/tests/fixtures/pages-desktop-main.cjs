@@ -2,7 +2,7 @@
 // The hidden entry of a staged desktop, for tests/pages-desktop.cjs. It supplies the crew bridge
 // that a packaged build pins, never shows or activates a window, and then runs the real main.
 // Each line on stdin is one step for the page; each line on stdout is its outcome.
-const { app, BrowserWindow, dialog, Menu } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs'), path = require('node:path')
 const sleep = require('node:timers/promises').setTimeout
@@ -34,6 +34,14 @@ dialog.showOpenDialog = async () => ({ canceled: !folder, filePaths: folder ? [f
 // A menu that main would pop up is held here, as it would draw over whatever is on the screen.
 let popped
 Menu.prototype.popup = function () { popped = this }
+// For a while, each read the page makes of the journal is overtaken by another before it is answered.
+let racing = 0, raced = 0
+const handle = ipcMain.handle.bind(ipcMain)
+ipcMain.handle = (key, fn) => handle(key, key !== 'operator-read' ? fn : async (event, ...args) => {
+  const out = await fn(event, ...args)
+  if (Date.now() < racing) { raced++; event.sender.send('voyage-changed'); await sleep(150) }
+  return out
+})
 app.once('browser-window-created', (_, win) => {
   win.show = win.focus = () => {}
   const wc = win.webContents
@@ -63,6 +71,12 @@ app.once('browser-window-created', (_, win) => {
     choose([label, inner]) { let x = popped.items.find(i => i.label === label); if (inner) x = x.submenu.items.find(i => i.label === inner); x.click(undefined, win, wc) },
     type: text => wc.insertText(text),
     // A real Return also sends the character, which is what starts a new line.
+    // Scrolled by hand, up to the top.
+    async top(selector) {
+      const at = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+      // One turn of the wheel goes a page at most.
+      for (let n = 0; n < 20 && await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollTop`); n++) { wc.sendInputEvent({ type: 'mouseWheel', ...at, deltaX: 0, deltaY: 100000, canScroll: true }); await sleep(300) }
+    },
     key([keyCode, ...modifiers]) { for (const type of ['keyDown', ...(keyCode === 'Return' ? ['char'] : []), 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers }) },
     async shot(file) { await sleep(300); fs.writeFileSync(file, (await wc.capturePage()).toPNG()) },
     state: () => ({ visible: win.isVisible(), focused: win.isFocused(), version: process.versions.electron }),
@@ -75,6 +89,8 @@ app.once('browser-window-created', (_, win) => {
     questions: () => questions,
     answer(n) { answer = n },
     folder(path) { folder = path },
+    race(ms) { raced = 0; racing = Date.now() + ms },
+    raced: () => raced,
   }
   wc.once('did-finish-load', () => {
     say({ ready: true })

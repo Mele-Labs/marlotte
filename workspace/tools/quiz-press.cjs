@@ -317,7 +317,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: after a question about the plan it can still be approved as it is`, await page.locator('[data-approve-yes]').textContent() === 'Approve as it is' && !await page.locator('[data-approve] .primary').count(), await page.locator('[data-approve]').textContent())
         await s.shot(file + '-3b-anyway')
         await page.locator('[data-approve-yes]').click(); await page.locator('[data-approve]').waitFor({ state: 'detached' })
-        check(`${name}: and still says what he gets and who does it once approved`, /It shows on a phone\.\s*Engineer/.test((await rows())[0]) && /You can read it\.\s*First mate/.test((await rows())[1]) && !(await rows()).some(r => /Reported by/.test(r)), await rows())
+        check(`${name}: and still says what he gets and who does it once approved`, /It shows on a phone\.\s*Engineer/.test((await rows())[0]) && /You can read it\.\s*First mate/.test((await rows())[1]) && !(await rows()).some(r => /Reported by|(It shows on a phone)[^]*\1/.test(r)), await rows())
         await page.locator('[data-decided]').scrollIntoViewIfNeeded()
         check(`${name}: Decided has his approval and both answers, with none folded`, await page.locator('[data-decided] [data-ruling]').count() === 3 && !await page.locator('[data-decided] details').count())
         await s.shot(file + '-4-approved')

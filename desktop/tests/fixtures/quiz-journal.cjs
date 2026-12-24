@@ -105,4 +105,4 @@ function conversation(host, { takes = true, asks = true, kept = {} } = {}) {
     write: async (text, about, keys = []) => { t.tries++; if (t.takes) hears(text, about, keys); else if (t.leaves) { const line = { kind: 'you', at: new Date().toISOString(), text, about, keys, stuck: t.leaves }; t.thread.push(line); t.left.push({ text, about, keys, line }); for (const k of keys) t.kept[k] = t.leaves } return t.takes } })
   return t
 }
-module.exports = { Changed: require('../../sitting.cjs').Changed, quiz, journal, conversation }
+module.exports = { Moved: require('../../sitting.cjs').Moved, quiz, journal, conversation }

@@ -10,9 +10,9 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use marlotte_delivery::{Engine, EngineRestart, UpdateError, Updater};
+use marlotte_delivery::{Engine, EngineRestart, EngineStart, UpdateError, Updater};
 use marlotte_engine_api::{Call, EngineStatusOp, NoInput};
-use marlotte_engine_client::{find_engined, EngineClient, Stopped, SystemLaunchctl};
+use marlotte_engine_client::{find_engined, ClientError, EngineClient, Stopped, SystemLaunchctl};
 
 /// How long a stop waits for the old Engine to exit. It holds `fleet.lock` until it does, and an Engine started before
 /// then finds the lock held and exits.
@@ -21,7 +21,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(20);
 
 /// Restarts the Engine when the switch or revert that launched this build changed the bundled `marlotte-fleetd`, and
 /// otherwise does nothing. The launch path calls it once `Updater::confirm_healthy` has returned, off the main thread:
-/// it can wait up to 15 seconds, for the old Engine to exit and the new one's socket to appear.
+/// it can wait up to 10 seconds for the old Engine to exit, then up to 30 for the new one to answer.
 pub fn restart_engine_after_update(updater: &Updater) -> Result<EngineRestart, UpdateError> {
     match EngineClient::from_env() {
         Ok(client) => updater.restart_engine(&SocketEngine::at(client)),
@@ -71,12 +71,14 @@ impl Engine for SocketEngine {
         Ok(())
     }
 
-    fn start(&self) -> Result<(), String> {
+    fn start(&self) -> Result<EngineStart, String> {
         let stopped = self.stopped.borrow().clone().ok_or("no Engine was stopped to start again")?;
-        let restarted = block_on(self.client.restart_after(Some(&stopped), &SystemLaunchctl, self.engined.as_deref()))?
-            .map_err(|e| e.to_string())?;
+        let restarted = match block_on(self.client.restart_after(Some(&stopped), &SystemLaunchctl, self.engined.as_deref()))? {
+            Err(ClientError::Starting(message)) => return Ok(EngineStart::Starting(message)),
+            restarted => restarted.map_err(|e| e.to_string())?,
+        };
         match restarted.mismatch {
-            None => Ok(()),
+            None => Ok(EngineStart::Running),
             Some(mismatch) => Err(mismatch),
         }
     }
@@ -94,7 +96,7 @@ impl Engine for Unreachable {
         Err(self.0.clone())
     }
 
-    fn start(&self) -> Result<(), String> {
+    fn start(&self) -> Result<EngineStart, String> {
         Err(self.0.clone())
     }
 }

@@ -12,7 +12,7 @@
 // Whether First mate was given an answer is never read from what the conversation says. Each answer has a key,
 // made of its question's entry and the entry that answers it, so a changed answer has another. The conversation
 // (own-session.cjs) writes the key down with the press that carries it, and says where that press stands.
-const { TooLong, Changed } = require('./sitting.cjs')
+const { TooLong, Moved } = require('./sitting.cjs')
 const decision = require('./decision-text.cjs')
 const { planPage } = require('./ship-search.cjs')
 const { APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, still: same } = require('./plan-approval.cjs')
@@ -60,6 +60,9 @@ function planned(all, pressed) {
 // How that plan stands to an answer recorded at `seq`: made or approved with it. Nothing when it came first.
 const madeWith = (plan, seq) => !plan ? undefined : plan.approved > seq ? 'approved' : plan.made > seq ? 'made' : undefined
 
+// Whether First mate has read the Voyage for itself since `at`, as its own conversation shows.
+const readBy = (thread, voyage, at, by = ['voyage_read']) => thread.some(i => i.kind === 'tool' && by.some(name => i.name === 'mcp__marlotte__' + name) && i.input?.voyage === voyage && i.output && !i.running && !i.error && i.at > at)
+
 // `now` gives one Voyage, or with no name the one on screen: its `view` as the page has it, and `all`, its
 // journal, once that has been read. `voyages` names every open one. `gone` says whether one isn't listed any more, by
 // a list read after `since`. `changed` is told when what is shown changed.
@@ -81,7 +84,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
       const p = presses[r.now.id], { body } = r.asked, skip = r.asked.id + ':skipped', reached = key => given[key] && given[key] !== 'dropped', gone = skipped.has(r.now.id) || reached(skip), say = (said, state) => ({ ...decision.readAnswer(body.options, said), state })
       const answer = p && !['refused', 'stale'].includes(p.state) ? say(p.said, p.state === 'recorded' ? 'recorded' : 'waiting')
         : p ? say(p.said, 'refused')
-        : r.now.body.status === 'resolved' ? { ...say(r.now.body.resolution, 'recorded'), ...(r.now.caller === OWNER ? {} : { by: named(r.now.caller) }) }
+        : r.now.body.status === 'resolved' ? { ...say(r.now.body.resolution, 'recorded'), ...(sitting.pressed(r.now) ? {} : { by: r.now.caller === OWNER ? 'someone' : named(r.now.caller) }) }
         : yes?.seq > r.asked.seq ? { skipped: true, passed: true } : gone ? { skipped: true } : null
       // Named by the entry an answer now would supersede.
       // Only an answer the journal has, or a skip, is one to give First mate.
@@ -136,13 +139,11 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
   // ---- What First mate was given ----
   function words({ shown, answer: a }) {
     if (a.skipped) return 'Skipped.' + (shown.recommended ? ' You recommended: ' + shown.recommended : '')
-    return (a.by ? `Answered by ${a.by}, not by me: ` : '') + [a.choice, a.words].filter(Boolean).join('\n')
+    return (a.by === 'someone' ? 'Recorded under my name, not pressed in this app: ' : a.by ? `Answered by ${a.by}, not by me: ` : '') + [a.choice, a.words].filter(Boolean).join('\n')
   }
   // The answers First mate hasn't been given. `was` on one is what it was given instead.
   const missing = (z, given) => z.rows.filter(r => !r.key || (!given[r.key] || given[r.key] === 'dropped') && !readOf(z, r))
-  // Or read for itself since it was recorded, as its own conversation shows.
-  const LOOKS = ['quiz_answers', 'voyage_read'].map(name => 'mcp__marlotte__' + name)
-  const readOf = (z, r) => r.now.body.status === 'resolved' && !!talk?.thread().some(i => i.kind === 'tool' && LOOKS.includes(i.name) && i.input?.voyage === z.voyage && i.output && !i.running && !i.error && i.at > r.now.recorded_at)
+  const readOf = (z, r) => r.now.body.status === 'resolved' && !!talk && readBy(talk.thread(), z.voyage, r.now.recorded_at, ['quiz_answers', 'voyage_read'])
   // The key of every answer First mate was given to these questions, replaced since or not.
   const keysOf = (z, given) => Object.keys(given).filter(k => z.plan ? z.all.includes(k) : z.rows.some(r => k.startsWith(r.asked.id + ':')))
   // Whether First mate heard something the owner had said of the plan before, after what they decided last. A message
@@ -173,7 +174,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
   const told = (z, how) => how === 'waiting' && talk.waiting() ? 'asking' : ['no', 'late', 'changed'].includes(how) && unproved(z) ? 'unproved' : how
   // Whether what First mate lacks goes by itself: once for each, and never a message the owner took back, one this
   // Mac can't tell was sent, or what only someone else answered.
-  const mine = r => r.answer.skipped || !r.answer.by
+  const mine = r => r.answer.skipped || r.now.caller === OWNER
   // Those of them that go by themselves. One in the owner's name with no proof here of their press (sitting.cjs) was
   // recorded by a build that kept none, or by another program. It stays recorded, waits on nobody, and goes only with Send.
   const proved = r => mine(r) && (r.answer.skipped || sitting.pressed(r.now))
@@ -197,7 +198,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
   // it answers something else said of the Voyage.
   function working(voyage, rows = []) {
     if (!talk?.working()) return
-    const thread = talk.thread(), at = thread.findLastIndex(i => i.kind === 'you' && !i.stuck && !i.sending && !i.queued && !i.unsent), last = thread[at]
+    const thread = talk.thread(), at = thread.findLastIndex(i => i.kind === 'you' && !i.stuck && !i.sending && !i.queued && !i.unsent && !i.later), last = thread[at]
     if (!last) return
     const uses = name => thread.slice(at + 1).filter(i => i.kind === 'tool' && i.name === 'mcp__marlotte__' + name && !i.error && (i.input?.voyage ?? i.input?.place?.id) === voyage)
     const plan = uses('voyage_plan')
@@ -220,9 +221,9 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
     const last = z.plan && z.rows.at(-1), before = last ? lacks.filter(r => r !== last) : [], rows = last ? [last, ...before] : lacks
     const one = rows.length === 1, first = !keysOf(z, given).some(k => given[k] !== 'dropped')
     const { choice, words: note } = rows[0].answer
-    const text = z.plan ? (choice === APPROVE ? `I approve the plan for “${z.title}”.${z.moved ? '\n\nThe plan has changed since I approved it. I haven’t approved what changed, so don’t start that.' : ''}` : `I’d like changes to the plan for “${z.title}”.`) + (note ? '\n\n' + note : '') +
+    const text = z.plan ? (choice === APPROVE ? `I approve the plan for “${decision.line(z.title)}”.${z.moved ? '\n\nThe plan has changed since I approved it. I haven’t approved what changed, so don’t start that.' : ''}` : `I’d like changes to the plan for “${decision.line(z.title)}”.`) + (note ? '\n\n' + note : '') +
       (before.length ? `\n\nBefore that I had asked for changes, and you didn’t get it:\n\n${before.map(r => r.answer.words).join('\n\n')}` : '')
-      : `${first ? 'My answers' : how === 'late' ? one ? 'I answered a question I had skipped' : 'I answered questions I had skipped' : one ? 'I changed an answer' : 'I changed some answers'} for “${z.title}”:\n\n` +
+      : `${first ? 'My answers' : how === 'late' ? one ? 'I answered a question I had skipped' : 'I answered questions I had skipped' : one ? 'I changed an answer' : 'I changed some answers'} for “${decision.line(z.title)}”:\n\n` +
       rows.map(r => r.shown.question + '\n' + (r.was ? `Before: ${r.was.answer.skipped ? 'skipped' : words({ answer: r.was.answer })}\nNow: ` : '') + words(r)).join('\n\n') + affects(rows)
     sending.add(name(z))
     changed()
@@ -362,7 +363,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
         const { view, all } = now(voyage), a = approvalOf(all, sitting.pressed), said = r.action === 'approve' ? '' : String(r.words ?? '').trim()
         const p = a && plans(voyage), seen = all.find(x => x.id === r.question && x.kind === 'plan')
         // A step that only moved on since makes it no other plan.
-        if (seen && !(p && same(all, seen, a.current))) throw new Changed()
+        if (seen && !(p && same(all, seen, a.current))) throw new Moved()
         need(p && seen && (p.open || (r.action === 'approve' && p.anyway)) && (r.action === 'approve' || (said && said.isWellFormed())))
         if (Buffer.byteLength(said) > WORDS) throw new TooLong()
         sitting.act({ action: 'answer', target: a.now.id, plan: seen.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
@@ -371,7 +372,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
       }
       const z = current(voyage), row = z?.rows.find(x => x.now.id === r.question)
       // Answered, taken back or asked again since it was drawn.
-      if (!row && now(voyage)?.all.some(x => x.id === r.question)) throw new Changed()
+      if (!row && now(voyage)?.all.some(x => x.id === r.question)) throw new Moved()
       need(row)
       if (r.action === 'skip') {
         need(!row.answer?.state)
@@ -410,7 +411,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
     async startQuiz(voyage, sender) {
       const v = now()?.view.voyage
       if (!talk?.asks() || v?.slug !== voyage) return false
-      return await talk.write(`Quiz me on what you need to know before you plan “${v.title}”.${v.goal ? ` The goal: ${v.goal}` : ''}`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
+      return await talk.write(`Quiz me on what you need to know before you plan “${decision.line(v.title)}”.${v.goal ? ` The goal: ${v.goal}` : ''}`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
     },
     // Asks First mate for a plan, the same way.
     async startPlan(voyage, sender) {
@@ -465,4 +466,4 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
   }
 }
 
-module.exports = { open, quizOf, inForce, TOOL }
+module.exports = { open, quizOf, inForce, readBy, TOOL }

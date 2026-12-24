@@ -9,7 +9,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
-const { quiz, journal, conversation, Changed } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
+const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
@@ -45,7 +45,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     if (r.action === 'tell') return host.send(r.voyage)
     if (r.action === 'ask') return host.startQuiz(r.voyage)
     if (r.action === 'plan') return host.startPlan(r.voyage)
-    try { host.act(r, r.voyage); await app.idle(); rev++; if (slow) await new Promise(go => setTimeout(go, slow)); return true } catch (error) { return error instanceof Changed ? 'changed' : false }
+    try { host.act(r, r.voyage); await app.idle(); rev++; if (slow) await new Promise(go => setTimeout(go, slow)); return true } catch (error) { return error instanceof Moved ? 'changed' : false }
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
@@ -361,7 +361,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       const open = async () => { await s.go('home'); await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click(); await page.waitForSelector('[data-plan]') }
       try {
         await s.show(); await open()
-        await plan.locator('[data-ask-plan]').click(); await page.waitForSelector('[data-own-thread] >> visible=true'); s.t.working = true; await s.show()
+        await plan.locator('[data-ask-plan]').click(); s.t.working = true; await s.show(); await page.waitForSelector('[data-own-item=you] >> visible=true')
         check(`ask for a plan ${width}: one press sends it, once`, s.lines.filter(x => x.kind === 'you').length === 1 && /Please propose a plan/.test(await text(page.locator('[data-own-item=you]'))) && await page.locator('[data-own-box] textarea').inputValue() === '', s.lines)
         await open()
         check(`ask for a plan ${width}: while it is at it, no quiz and no second plan are offered`, !await page.locator('[data-quiz-ask], [data-ask-plan]').count(), await text(plan))
@@ -613,7 +613,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
     // What was said about one plan is never in the box for the next, in either place.
     for (const from of ['card', 'page']) await part(`changes from the ${from}`, async () => {
       const s = await start(browser), { page } = s, WORDS = 'Use both.', asked = () => s.j.entries().filter(x => x.body.status === 'resolved' && /Ask for changes/.test(x.body.resolution))
-      const card = page.locator('[data-own-plan]'), own = page.locator('[data-journal] [data-approve]')
+      const card = page.locator('[data-own-plan]'), own = page.locator('[data-journal] [data-plan] [data-approve]')
       const toPage = async () => { await s.go('home'); await page.locator('[data-home-needs] [data-quiz-open], [data-home-work] [data-home-continue]').first().click(); await own.first().waitFor() }
       try {
         s.j.plan(HERE, steps)

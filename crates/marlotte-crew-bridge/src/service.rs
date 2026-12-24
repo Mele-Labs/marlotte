@@ -7,6 +7,7 @@ mod conversation;
 compile_error!("enrolled messaging cannot use rehearsal credentials");
 #[cfg(any(feature = "messaging-dialogue", feature = "messaging-rehearsal"))]
 mod dialogue;
+mod layouts;
 mod left_over;
 mod pages;
 mod release;

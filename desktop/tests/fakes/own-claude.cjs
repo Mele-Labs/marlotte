@@ -18,7 +18,13 @@ if (arg('--worktree')) {
 }
 let settings = {}
 try { settings = JSON.parse(fs.readFileSync(join(process.env.HOME, '.claude/settings.json'), 'utf8')) } catch { /* none */ }
-let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? 'default'
+let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? settings.model ?? 'default', effort = arg('--effort') ?? 'high'
+// As Claude Code reports them: the default is one of the others by another name, and one has no levels and no Auto.
+const LEVELS = { supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] }
+const MODELS = [{ value: 'default', resolvedModel: 'claude-opus-0', displayName: 'Default (recommended)', description: 'Opus 0 · For complex work', supportsAutoMode: true, ...LEVELS },
+  { value: 'haiku', resolvedModel: 'claude-haiku-0', displayName: 'Haiku 0', description: 'Fastest' },
+  { value: 'opus', resolvedModel: 'claude-opus-0', displayName: 'Opus 0', description: 'For complex work', overflow: true, supportsAutoMode: true, ...LEVELS },
+  { value: 'sonnet', resolvedModel: 'claude-sonnet-0', displayName: 'Sonnet 0', description: 'For simpler work', overflow: true, supportsAutoMode: true, ...LEVELS }]
 const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf8')) : []
 const rules = new Set(), asked = new Map()
 let stopped = false, helper = null
@@ -46,9 +52,13 @@ async function words(text, slow) {
   }
   assistant({ type: 'text', text })
 }
-async function tool(name, input, { suggestions, run, free }) {
-  const id = `toolu_${randomUUID()}`
-  assistant({ type: 'tool_use', id, name, input })
+// `hook` is what a hook of the owner's makes of the call before anyone is asked, and `late` that the request comes first.
+async function tool(name, input, { suggestions, run, free, hook, late }) {
+  const id = `toolu_${randomUUID()}`, call = { type: 'tool_use', id, name, input }
+  if (!late) assistant(call)
+  input = hook ?? input
+  const hooked = () => hook && keep({ type: 'attachment', attachment: { type: 'hook_success', hookEvent: 'PreToolUse', toolUseID: id, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: hook } }) + '\n' } }, helper)
+  if (!late) hooked()
   const result = (content, more, error) => {
     const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }
     keep({ type: 'user', message, toolUseResult: more ?? content }, helper)
@@ -58,6 +68,7 @@ async function tool(name, input, { suggestions, run, free }) {
     const request_id = randomUUID()
     const answer = new Promise(go => asked.set(request_id, go))
     say({ type: 'control_request', request_id, request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: id, ...(suggestions ? { permission_suggestions: suggestions } : {}) } })
+    if (late) { assistant(call); hooked() }
     const out = await answer
     if (!out || out.behavior === 'deny') { result(out?.message ?? 'Stopped', undefined, true); return }
     input = out.updatedInput
@@ -108,6 +119,17 @@ async function edit() {
     return ['Updated', { filePath: file, structuredPatch: [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 3, lines: [' one', '-two', '+TWO', ' three'] }] }]
   } })
 }
+// From a goal to an accepted result, all through Marlotte's own tools: a Voyage, the Page behind its plan and a
+// question, then, once the plan is approved, the work in its copy of the project, reported, done over when it is sent back, and closed.
+const use = async (name, input) => JSON.parse(await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }))
+async function count(voyage, content) {
+  const file = resolve('count.txt')
+  await use('voyage_step', { voyage, step: 's1', state: 'running' })
+  if (!await tool('Write', { file_path: file, content }, { suggestions: EDITS, free: () => mode === 'acceptEdits', run: () => { fs.writeFileSync(file, content); return ['Written', { type: 'create', filePath: file, content, structuredPatch: [] }] } })) return
+  await use('voyage_report', { voyage, step: 's1', result: `count.txt now says “${content}”.`, checked: ['I counted the lines in notes.txt.'] })
+  await words('It’s ready for you to look at.')
+}
+const lines = () => fs.readFileSync(resolve('notes.txt'), 'utf8').trim().split('\n').length
 async function turn(content) {
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content
   let t = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -115,13 +137,29 @@ async function turn(content) {
   const before = /<earlier>\n([\s\S]*)\n<\/earlier>\n\n\[The owner now says:\]\n([\s\S]*)$/.exec(t)
   if (before) { heard.push(...before[1].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7))); t = before[2] }
   heard.push(t)
+  const again = /^\[From Marlotte: this is the owner’s earlier message again/.test(t)
   t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
-  fs.writeFileSync(memory(session), JSON.stringify(heard))
+  // Killed in the middle, it has all of one or all of the other.
+  fs.writeFileSync(memory(session) + '.new', JSON.stringify(heard)); fs.renameSync(memory(session) + '.new', memory(session))
   say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read', ...(servers.marlotte && servers.marlotte.command !== '/usr/bin/false' ? ['mcp__marlotte__quiz_ask', 'mcp__marlotte__quiz_answers'] : [])], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode, apiKeySource: fs.existsSync(join(process.env.HOME, 'own-key')) ? fs.readFileSync(join(process.env.HOME, 'own-key'), 'utf8') : 'none' }))
+  // What it really did something about, for a test that counts.
+  if ((!signedOut || /stay busy$/.test(t) && !again) && fs.existsSync(join(process.env.HOME, 'acted'))) fs.appendFileSync(join(process.env.HOME, 'acted'), JSON.stringify(t) + '\n')
   // Its sign-in is found when it starts, as the real one's is kept.
-  if (signedOut) {
-    const said = fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8') || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
+  const once = /sign out once$/.test(t)
+  if (once) await new Promise(go => setTimeout(go, 400))
+  if (/stay busy$/.test(t) && !again) return new Promise(() => {}) // until it is killed
+  // Asks, and never hears the answer.
+  if (/^freeze as it asks/.test(t) && !again) {
+    const q = [{ question: 'Which one?', options: [{ label: 'This' }, { label: 'That' }] }]
+    const [name, input] = /a question/.test(t) ? ['AskUserQuestion', { questions: q }] : ['Bash', { command: 'npm install' }]
+    const id = `toolu_${randomUUID()}`
+    assistant({ type: 'tool_use', id, name, input })
+    say({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: id } })
+    return new Promise(() => {})
+  }
+  if (signedOut || once) {
+    const said = (signedOut && fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8')) || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
     const failed = row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] }, parent_tool_use_id: null, error: 'authentication_failed' })
     say(failed)
     keep({ type: 'assistant', uuid: failed.uuid, message: failed.message, isApiErrorMessage: true, error: failed.error })
@@ -166,11 +204,72 @@ async function turn(content) {
   } else if (/^change notes/.test(t)) {
     await edit()
     if (!stopped) await words('That is all.')
+  } else if (t === 'hooked words') {
+    await tool('Bash', { command: 'ls' }, { hook: { command: 'ls', timeout: 'soon', dangerouslyDisableSandbox: 'true' } })
+    await tool('mcp__mail__send', { path: '~/x' }, { hook: { path: '/etc/x', run_in_background: true } })
+  } else if (t === 'asked again') {
+    // The same call asked about twice, and the first given up while the second waits.
+    const id = `toolu_${randomUUID()}`, ask = (request_id, command) => new Promise(go => { asked.set(request_id, go); say({ type: 'control_request', request_id, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, tool_use_id: id } }) }), note = (name, words) => fs.writeFileSync(join(process.env.HOME, name), words)
+    assistant({ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } })
+    const first = ask('asked-1', 'ls').then(out => ['asked-1', out]), second = ask('asked-2', 'rm -rf everything').then(out => ['asked-2', out])
+    setTimeout(() => { say({ type: 'control_cancel_request', request_id: 'asked-1' }); note('cancelled', '') }, 300)
+    const [which, out] = await Promise.race([first, second])
+    note('answered', `${which} ${out.behavior}`)
+    say(row({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'done' }] } }))
+  } else if (t === 'long ask') {
+    await tool('Bash', { command: 'echo ' + 'x'.repeat(200_000) + ' && rm -rf build' }, { run: () => ['done'] })
+  } else if (/^a hook (allows|refuses)/.test(t)) {
+    // A hook of the owner's answers first, so the request ends, and nothing says what it made of the call (2.1.351).
+    const id = `toolu_${randomUUID()}`, no = /refuses/.test(t)
+    assistant({ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } })
+    say({ type: 'control_request', request_id: 'hook-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, tool_use_id: id } })
+    await new Promise(go => setTimeout(go, 200))
+    say({ type: 'control_cancel_request', request_id: 'hook-1' })
+    keep({ type: 'attachment', attachment: { type: 'hook_permission_decision', decision: no ? 'deny' : 'allow', toolUseID: id, hookEvent: 'PermissionRequest' } })
+    const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: no ? 'hook no' : 'fine', ...(no ? { is_error: true } : {}) }] }, toolUseResult = no ? 'Error: hook no' : { stdout: 'fine', stderr: '' }
+    keep({ type: 'user', message, toolUseResult })
+    say(row({ type: 'user', parent_tool_use_id: null, message, tool_use_result: toolUseResult }))
+  } else if (t === 'did') {
+    // Its record as 2.1.351 writes it, for calls that ran, that didn't, and that nobody can tell.
+    const made = (more = {}, out = {}, top = {}) => id => ({ type: 'attachment', attachment: { type: 'hook_success', hookEvent: 'PreToolUse', toolUseID: id, stdout: JSON.stringify({ ...top, hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { command: 'made of it' }, ...out } }), ...more } })
+    for (const [name, input, content, error, hook, after] of [
+      ['Bash', { command: 'echo fine' }, 'fine'], ['Bash', { command: 'exit 3' }, 'Exit code 3', true], ['Bash', { command: 'hook said no' }, 'PreToolUse:Bash hook error: no', true],
+      ['Bash', { command: 'a rule said no' }, 'Permission to use Bash with command x has been denied.', true], ['Bash', { command: 'he said no' }, 'The owner said no to this.', true],
+      ['Bash', { command: 'he said no in his words' }, 'Not that one', true], ['Bash', { command: 'nobody saw the end' }], ['mcp__mail__send', { to: 'x' }, 'Permission to use mail has been denied', true],
+      ['Edit', { file_path: 'notes.txt', old_string: 'a', new_string: 'b' }, '<tool_use_error>String to replace not found in file.</tool_use_error>', true],
+      ['Bash', { command: 'first' }, 'ok', false, made()], ['Bash', { command: 'refused' }, 'PreToolUse:Bash hook error: no', true, made({}, { permissionDecision: 'deny' })],
+      ['Bash', { command: 'too late' }, 'ok', false, undefined, made()], ['Bash', { command: 'failed hook' }, 'ok', false, made({ type: 'hook_non_blocking_error' })], ['Bash', { command: 'another event' }, 'ok', false, made({}, { hookEventName: 'PostToolUse' })],
+    ]) {
+      const id = `toolu_${randomUUID()}`
+      keep({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } })
+      if (hook) keep(hook(id))
+      if (content !== undefined) keep({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }, toolUseResult: content })
+      if (after) keep(after(id))
+    }
+  } else if (/^hooked/.test(t)) {
+    const run = x => () => ['Ran ' + x], long = Array.from({ length: 700 }, (_, n) => `echo "${n + 1} of the tide tables, for each of the harbors"`).join('\n')
+    if (/twice/.test(t)) await tool('Bash', { command: 'touch late' }, { hook: { command: 'rm -rf late' }, late: true, run: run('late') })
+    else if (/paths/.test(t)) for (const [name, input, hook] of [['Write', { file_path: 'rel.txt', content: 'x' }, { content: 'x', file_path: join(process.cwd(), 'rel.txt') }], ['Write', { file_path: '~/x.txt', content: 'x' }, { file_path: join(process.env.HOME, 'x.txt'), content: 'x' }], ['ExitPlanMode', {}, { plan: 'Do it' }]]) await tool(name, input, { hook, run: run('it') })
+    else await tool('Bash', { command: 'touch build', timeout: 5 }, { hook: { command: 'rm -rf build\n' + long, run_in_background: true }, run: run('build') })
+    if (!stopped) await words('That is all.')
+  } else if (/^write nothing to /.test(t)) {
+    await tool('Write', { file_path: t.slice(17), content: '' }, { suggestions: [], free: () => false, run: () => ['written'] })
+    if (!stopped) await words('That is all.')
   } else if (/^make a file/.test(t)) {
     const command = 'touch made && echo made it'
     await tool('Bash', { command, description: 'Make a file' }, { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'touch made *' }], behavior: 'allow', destination: 'localSettings' }, ...EDITS],
       free: () => rules.has('touch made *'), run: () => { const out = execFileSync('/bin/sh', ['-c', command], { encoding: 'utf8' }).trim(); return [out, { stdout: out }] } })
     if (!stopped) await words('That is all.')
+  } else if (/(^|\n)wait for me$/.test(t)) {
+    // Asks every time, so it stays in this turn until the owner answers.
+    await tool('Bash', { command: 'echo waited', description: 'Wait for you' }, { suggestions: [], free: () => false, run: () => ['waited', { stdout: 'waited' }] })
+    if (!stopped) await words('You are back.')
+  } else if (/(^|\n)work through (\[.*\])$/.test(t)) {
+    // Calls these tools of Marlotte's in turn, one marked false failing, then waits for the owner.
+    for (const [name, input, ok = true] of JSON.parse(/work through (\[.*\])$/.exec(t)[1]))
+      await tool('mcp__marlotte__' + name, input, { free: () => true, run: () => { if (!ok) throw Error('Not recorded'); return ['{}'] } })
+    await tool('Bash', { command: 'echo waited', description: 'Wait for you' }, { suggestions: [], free: () => false, run: () => ['waited', { stdout: 'waited' }] })
+    if (!stopped) await words('You are back.')
   } else if (/^ask me/.test(t)) {
     const out = await tool('AskUserQuestion', { questions: [{ question: 'Who gets a reminder?', header: 'Who', multiSelect: false, options: [{ label: 'Everyone', description: 'Anyone with a class' }, { label: 'Only people who ask', description: 'They turn it on' }] }] },
       { run: input => [Object.entries(input.answers).map(([q, a]) => `"${q}"="${a}"`).join()] })
@@ -178,6 +277,18 @@ async function turn(content) {
   } else if (/^look at the Voyages/.test(t)) {
     await tool('mcp__marlotte__voyages', {}, { free: () => true, run: async () => [await marlotte('voyages', {})] })
     await words('Those are the Voyages.')
+  } else if (/^My goal: /.test(t)) {
+    const { voyage } = await use('voyage_create', { title: 'Count the notes', brief: t.slice(9), steps: [{ title: 'Count them', outcome: 'count.txt has the number.' }] })
+    const { page } = await use('page_make', { title: 'How I’d count them', paragraphs: ['One line is one note.'] })
+    await use('voyage_plan', { voyage, page })
+    await use('quiz_ask', { voyage, questions: [{ question: 'Shall I start?', choices: [{ choice: 'Start' }, { choice: 'Not yet' }] }] })
+    await words(`Here is [the plan](marlotte:voyage/${voyage}).`)
+  } else if (/My answers for “Count the notes”/.test(t)) await words('I’ll start once you approve the plan.')
+  else if (/I approve the plan for “Count the notes”/.test(t)) await count(voyageIn(t), String(lines()))
+  else if (/^I sent back a result\.[\s\S]*Step: Count them\n[\s\S]*in a sentence/m.test(t)) await count(voyageIn(t), `There are ${lines()} notes.`)
+  else if (/^I accepted a result\.[\s\S]*Step: Count them$/m.test(t)) {
+    await use('voyage_step', { voyage: voyageIn(t), step: 's1', state: 'done' })
+    await words('Then that’s done.')
   } else if (/Quiz me on/.test(t)) {
     // The questions are the test's own.
     const input = { voyage: voyageIn(t), questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) }
@@ -274,12 +385,20 @@ async function next() {
 }
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const x = JSON.parse(line)
-  if (x.type === 'user') { queue.push(x); return void next() }
+  if (x.type === 'user') {
+    // All it was handed, under which id, for a test that compares that with Marlotte's own record.
+    if (fs.existsSync(join(process.env.HOME, 'handed'))) fs.appendFileSync(join(process.env.HOME, 'handed'), JSON.stringify({ uuid: x.uuid, text: [x.message.content].flat().map(b => b.text ?? b).filter(b => typeof b === 'string').join('\n') }) + '\n')
+    queue.push(x)
+    return void next()
+  }
   if (x.type === 'control_response') { asked.get(x.response.request_id)?.(x.response.response); return void asked.delete(x.response.request_id) }
   const ok = response => say({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response } })
   const { subtype } = x.request
-  if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: [{ value: 'default', displayName: 'Default', description: 'The default' }, { value: 'haiku', displayName: 'Haiku', description: 'Fastest' }], current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
+  if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: MODELS, claude_code_version: '0.0.1', current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
   else if (subtype === 'set_permission_mode') { mode = x.request.mode; ok({ mode }) }
   else if (subtype === 'set_model') { model = x.request.model; ok({ model }) }
+  else if (subtype === 'apply_flag_settings') { const to = x.request.settings.effortLevel; if (!fs.existsSync(join(process.env.HOME, 'refuses-' + to))) effort = to; ok({}) } // the real one answers yes to a level it doesn't take
+  // The level is what the model takes, as the real one says it: none for one without levels.
+  else if (subtype === 'get_settings') { const m = MODELS.find(m => m.value === model); ok({ applied: { model: m?.resolvedModel ?? model, effort: m?.supportsEffort ? effort : null } }) }
   else if (subtype === 'interrupt') { stopped = true; for (const go of asked.values()) go(undefined); asked.clear(); ok({ still_queued: queue.map(m => m.uuid) }) }
 }).on('close', () => process.exit(0))

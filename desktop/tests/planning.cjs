@@ -104,7 +104,9 @@ test('planning', { timeout: 240_000 }, async () => {
   const needs = async rows => { await home(); await me.until(`[...document.querySelectorAll('[data-home-needs] li')].filter(x => x.getClientRects().length).map(x => x.querySelector('p').textContent).join() === ${JSON.stringify(rows.join())}`, 'Home: ' + rows) }
   await me.run('size', [1280, 900])
   await me.run('folder', path.join(base, 'work'))
-  await me.run('answer', 1)
+  // The Ship's folder, once. His own Send starts First mate, and nothing is asked.
+  await me.click('[data-own-folder] [data-own-act=project]')
+  await me.until(`document.querySelector('[data-own-pick=project]')?.innerText.trim() === 'work'`, 'the folder')
 
   // A goal, from the sidebar. First mate starts the Voyage and asks.
   await me.shot('0-home')
