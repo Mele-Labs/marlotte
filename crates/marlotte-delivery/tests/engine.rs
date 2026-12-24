@@ -85,6 +85,20 @@ fn an_unreachable_engine_has_nothing_stopped() {
 }
 
 #[test]
+fn an_engine_still_starting_is_not_a_failed_restart() {
+    let world = switched_to_61(Some("engined 60"), Some("engined 61"));
+    let updater = world.updater("build-61-abcdef0");
+    updater.confirm_healthy().unwrap();
+    let said = "The Engine is still starting".to_owned();
+    let engine = FakeEngine { pid: Some(4242), still_starting: Some(said.clone()), ..FakeEngine::default() };
+    assert_eq!(updater.restart_engine(&engine).unwrap(), EngineRestart::Starting(said));
+    assert_eq!(*engine.calls.borrow(), ["status", "stop 4242", "start"], "it is not stopped again");
+    let record = updater.records().pop().unwrap();
+    assert_eq!((record.op, record.outcome), (Op::Engine, Outcome::Ok));
+    assert_eq!(updater.restart_engine(&engine).unwrap(), EngineRestart::Unchanged, "once per switch");
+}
+
+#[test]
 fn a_engine_that_does_not_stop_is_not_started_again() {
     let world = switched_to_61(Some("engined 60"), Some("engined 61"));
     let updater = world.updater("build-61-abcdef0");
