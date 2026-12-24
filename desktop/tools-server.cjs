@@ -333,7 +333,7 @@ const tools = [
       const last = judgments.deciding(step), open = last && !judgments.of(last.id) ? last : undefined
       const has = hold.has(v.all, step), by = open?.body.holder.role, mate = 'first-mate'
       // Who has it now, and not who had it before, but a result First mate recorded waits for the owner first.
-      const other = v.me !== mate && has && has !== v.me ? has : by !== v.me && [by, v.me].includes(mate) ? by : undefined
+      const other = v.me === mate ? (has !== mate && by !== mate ? by : undefined) : has && has !== v.me ? has : by === mate ? by : undefined
       if (other) throw new Said(`This step is with ${other}, who reports it. Nothing was recorded.`)
       const assignment = (by === v.me ? open?.id : undefined) ?? await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
       // Where the app can't keep the files, the result is recorded without them and its screen says so.
@@ -463,9 +463,10 @@ const tools = [
     } },
 ]
 
-const INSTRUCTIONS = 'You work in Marlotte with the owner. A Ship holds Missions, which hold Voyages. A Voyage is one goal with its brief, plan, decisions and results. ' +
+const instructions = role => 'You work in Marlotte with the owner. A Ship holds Missions, which hold Voyages. A Voyage is one goal with its brief, plan, decisions and results. ' +
   'The owner sees Voyages in the app beside this chat, so keep plans, progress and results there and keep the chat short. ' +
-  'For a new goal: look at voyages, create or read the Voyage, ask a quiz only if the answers would change the plan, write the plan, then keep each step’s state true as you work. ' +
+  (role === 'first-mate' ? 'For a new goal: look at voyages, create or read the Voyage, ask a quiz only if the answers would change the plan, write the plan, then keep each step’s state true as you work. '
+    : 'First mate writes the plan. Read the Voyage, keep the state of your own steps true as you work, and tell First mate when the plan should change. ') +
   'To show them something, link to it as the tools say: you can’t open it for them. ' +
   'Pages hold what the owner will read again. Reports are the notes and issues they left in the app: read them when they say they left some, and reply to each one you deal with.'
 
@@ -512,8 +513,9 @@ async function call({ name, arguments: input = {} }) {
   }
 }
 const methods = {
-  initialize: p => ({ protocolVersion: PROTOCOLS.includes(p?.protocolVersion) ? p.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} },
-    serverInfo: { name: 'marlotte', version: '1' }, instructions: INSTRUCTIONS }),
+  // Without the Engine's word on who this is, nobody is told to write the plan.
+  initialize: async p => ({ protocolVersion: PROTOCOLS.includes(p?.protocolVersion) ? p.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} },
+    serverInfo: { name: 'marlotte', version: '1' }, instructions: instructions((await me().catch(() => []))[0]) }),
   ping: () => ({}),
   // Asked afresh, as the Engine may have been replaced by a newer one.
   'tools/list': async () => (listed = undefined, { tools: (await offered()).map(({ name, description, input, reads }) => ({ name, description, inputSchema: input, annotations: { readOnlyHint: !!reads, destructiveHint: false, openWorldHint: false } })) }),

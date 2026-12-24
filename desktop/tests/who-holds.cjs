@@ -45,8 +45,9 @@ say(true, { result: { id: 'e' + seq } })
     worker.on('error', fail)
     // The app answers at once that nothing was pressed.
     worker.on('message', m => m.n === 1 ? go(m.reply) : m.ask && worker.postMessage({ said: m.ask, ok: true, result: {} }))
-    worker.postMessage({ n: 1, message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: tool === 'voyage_create' ? input : { voyage: 'tides', ...input } } } })
+    worker.postMessage({ n: 1, message: tool === 'initialize' ? { jsonrpc: '2.0', id: 1, method: tool } : { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: tool === 'voyage_create' ? input : { voyage: 'tides', ...input } } } })
   })
+  if (tool === 'initialize') return reply.result.instructions
   const now = JSON.parse(fs.readFileSync(file, 'utf8')), plans = now.filter(x => x.kind === 'plan')
   return { failed: !!reply.result.isError, text: reply.result.content[0].text, added: now.length - all.length, now: Object.fromEntries(plans.at(-1).body.steps.map(s => [s.id, s.status])) }
 }
@@ -115,4 +116,20 @@ test('what First mate holds and lets go on, or sets going for someone, they can 
   goes(await calls(t, 'engineer', [none], 'voyage_step', DONE, { by: 'engineer', then }), { a: 'done' })
   refused(await calls(t, 'reviewer', [none], 'voyage_step', DONE, { by: 'engineer', then }), /is with engineer,/)
   goes(await calls(t, 'engineer', [none], 'voyage_step', DONE), { a: 'done' })
+})
+
+test('a step First mate takes over is First mate’s to report, though the result before it still waits', async t => {
+  const report = { step: 'a', result: 'Done.' }, had = [gave('engineer', 'a', 'engineer')], then = [...had, wrote('first-mate', step('a', { role: 'first-mate' }))]
+  goes(await calls(t, 'first-mate', [step('a')], 'voyage_report', report, { then }), { a: 'running' })
+  refused(await calls(t, 'engineer', [step('a')], 'voyage_report', report, { then }), /is with first-mate,/)
+  // While it is still the engineer's, First mate leaves the result that waits alone.
+  refused(await calls(t, 'first-mate', [step('a')], 'voyage_report', report, { then: had }), /is with engineer,/)
+})
+
+test('only First mate is told to write the plan', async t => {
+  const says = me => calls(t, me, [step('a')], 'initialize')
+  assert.match(await says('first-mate'), /ask a quiz only if the answers would change the plan, write the plan,/)
+  const others = await says('engineer')
+  assert.doesNotMatch(others, /quiz|write the plan/)
+  assert.match(others, /First mate writes the plan/)
 })
