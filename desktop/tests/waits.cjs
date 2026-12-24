@@ -50,6 +50,11 @@ test('a message it has not begun on is not called work on it', () => {
   assert.equal(workTitle({ ...sending, answers: true }, 'plan'), 'Sending your answers to First mate')
   assert.equal(workTitle(sending, 'goal'), 'Sending your goal to First mate')
   assert.equal(workTitle(sending, 'begin'), 'Telling First mate you approved')
+  // Pressed Ask again, it isn't his message that is new, also when it held his answers.
+  const again = workOn(page({ state: 'idle', on: undefined }), [you('b', 9, { sending: true, repeats: 'a', answers: 'qz' })], mine)
+  assert.equal(workTitle(again, 'plan'), 'Asking First mate again')
+  // Its lantern is lit from the press on: nothing stands empty beside the words.
+  assert(!/data-flight/.test(workHTML(sending, 'plan', T + 9e6)))
   for (const w of [next, sending]) assert(!/still running|data-work-stop/.test(workHTML(w, 'plan', T + 9e6)))
 })
 

@@ -2417,6 +2417,7 @@ test('the page says only what will help with a sign-in, a subscription or a chan
   assert.deepEqual([up(waiting, 0), up(waiting, 1), up([waiting[0]], 0)], ['One', 'TwoFirst mate reads these next', 'OneFirst mate reads this next'])
   const said = more => plain(c.ownItemHTML(you({ unanswered: 'no', ran: 1, ...more }), page, false))
   assert.equal(said(), 'HelloNo answer. First mate may already have done some of it: the action below.Ask again')
+  assert.match(said({ unanswered: 'stopped' }), /Ask again$/)
   assert.equal(said({ half: ['Reminders'] }), 'HelloA change to “Reminders” may be half made, and this got no answer. Ask again, and First mate looks at what’s there first.Ask again')
   assert.equal(said({ half: ['Reminders', '', 'Tides'] }), 'HelloChanges to “Reminders” and “Tides” may be half made, and this got no answer. Ask again, and First mate looks at what’s there first.Ask again')
   assert.equal(half(undefined), 'A change may be half made. Your next message tells First mate to look before doing it again.')
