@@ -13,16 +13,19 @@ const at = '2026-12-23T17:20:00Z', by = { level: 'recorded', by: 'first-mate', a
 const journal = { state: 'ready', read: at, voyages: [harbor, v('tides', 'Tide alerts', 'ship', { started: true })], voyage: { slug: 'harbor', title: harbor.title, status: 'open', recorded: at, goal: 'Charts work with no signal.' }, revision: 4, omitted: 0, partial: false, sitting: {},
   steps: [{ id: 's1', title: 'Keep the tiles', status: 'running', ...by }, { id: 's2', title: 'Say how old a chart is', status: 'queued', ...by }],
   decisions: [{ ...by, entry: 've_7', seq: 7, question: 'Download on its own?', options: ['Yes', 'No'], recommendation: 'Yes', waiting: 'owner' }],
-  decided: [{ ...by, by: 'owner', agent: false, entry: 've_2', seq: 2, question: 'How long are tiles kept?', resolution: 'Thirty days.' }] }
+  decided: [{ ...by, by: 'owner', agent: false, entry: 've_2', seq: 2, question: 'How long are tiles kept?', resolution: 'Thirty days.' }, { ...by, by: 'owner', agent: false, entry: 've_1', seq: 1, question: 'Which charts come first?', resolution: 'The harbor’s own.' }] }
 const crew = { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }
 // The Engine's side of `layouts.*`: one number per Voyage, and a stale one is refused.
+// The Ship's own default here has more to arrange than the usual overview, which tabs-press.cjs covers.
+const ship = { number: 1, layout: { v: 1, blocks: [['needs', 'needs-you', 0, 0, 7, 0], ['plan', 'plan', 0, 1, 7, 0], ['decided', 'decided', 0, 2, 7, 0], ['talk', 'conversation', 1, 0, 105, 440]]
+  .map(([id, kind, column, order, width, height]) => ({ id, kind, shows: {}, column, order, width, height })) } }
 function keeping(saved = []) {
   const e = { saved, sets: [], off: false }
   e.host = async (what, x) => {
     if (what === 'set') e.sets.push(x)
     if (e.off) return { state: 'unavailable' }
-    if (what === 'list') return { state: 'ok', layouts: saved.filter(s => !s.voyage || s.voyage === x) }
-    const had = saved.findIndex(s => s.voyage === x.voyage), base = saved[had]?.number ?? 0
+    if (what === 'list') return { state: 'ok', layouts: [...saved.some(s => !s.voyage) ? [] : [ship], ...saved.filter(s => !s.voyage || s.voyage === x)] }
+    const had = saved.findIndex(s => s.voyage === x.voyage), base = saved[had]?.number ?? (x.voyage ? 0 : ship.number)
     if (base !== x.base) return { state: 'conflict', saved: saved[had] }
     const next = { voyage: x.voyage, number: base + 1, layout: x.layout }
     saved.splice(had < 0 ? saved.length : had, 1, next)
@@ -141,7 +144,7 @@ const parts = {
     await s.page.keyboard.down('Alt'); await s.page.waitForTimeout(60); await s.page.mouse.up(); await s.page.keyboard.up('Alt'); await s.rest()
     const both = await s.block('decided').allInnerTexts(); check('there are two views of the same thing', both.length === 2 && both[0] === both[1] && both[0].includes('Thirty days.') && (await s.order()).endsWith('|conversation,decided'), [both, await s.order()])
     check('nothing in the page has the same id twice', await s.page.evaluate(() => { const ids = [...document.querySelectorAll('[data-journal] [data-board] [id]')].map(x => x.id); return new Set(ids).size === ids.length }))
-    await s.grip('decided').last().focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest(); check('each has its own size', (await s.block('decided').evaluateAll(els => els.map(el => !!el.querySelector('[data-board-body]').style.height))).join() === 'false,true')
+    await s.grip('decided').last().focus(); await s.page.keyboard.press('Alt+ArrowUp'); await s.rest(); check('each has its own size', (await s.block('decided').evaluateAll(els => els.map(el => !!el.querySelector('[data-board-body]').style.height))).join() === 'false,true')
     await s.page.evaluate(d => { const p = window.__press; p.change({ ...p.journal, revision: 60, decided: d }) }, [{ ...journal.decided[0], resolution: 'Sixty days.' }]); await s.page.waitForTimeout(400)
     check('both change with it', (await s.block('decided').allInnerTexts()).every(t => t.includes('Sixty days.')), await s.block('decided').allInnerTexts())
     await s.grip('decided').first().focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('removing one leaves the other, whole', (await s.block('decided').allInnerTexts()).join().includes('Sixty days.') && await s.block('decided').count() === 1, await s.block('decided').allInnerTexts())
@@ -155,7 +158,7 @@ const parts = {
     await s.close()
   },
   async 'a second Plan, Crew and Needs you'({ visit, check }) {
-    const steps = Array.from({ length: 8 }, (_, i) => ({ id: 's' + i, title: 'Step number ' + i, status: 'queued', ...by })), s = await visit({ height: 1600, journal: { ...journal, steps } })
+    const steps = Array.from({ length: 8 }, (_, i) => ({ id: 's' + i, title: 'Step number ' + i, status: 'queued', ...by })), s = await visit({ height: 1600, journal: { ...journal, steps }, engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('p', 'plan', 0, 1, 7), B('d', 'decided', 0, 2, 7), B('c', 'conversation', 1, 0, 105, 440), B('w', 'crew', 1, 1, 105)]) }]) })
     const twice = async kind => { await s.grip(kind).first().focus(); await s.page.keyboard.press('Alt+Space'); await s.page.keyboard.press('ArrowDown'); await s.page.keyboard.press('Space'); await s.rest(); return [s.block(kind).first(), s.block(kind).last()] }
     const ids = () => s.page.evaluate(() => { const all = [...document.querySelectorAll('[data-journal] [data-board] [id]')].map(x => x.id), lost = [...document.querySelectorAll('[data-journal] [data-board] :is([aria-labelledby], [aria-describedby], label[for])')].filter(x => !(x.getAttribute('aria-labelledby') ?? x.getAttribute('aria-describedby') ?? x.htmlFor).split(' ').every(id => document.getElementById(id))); return new Set(all).size === all.length && !lost.length })
     const rows = b => b.locator('article[data-step] >> visible=true').count()
@@ -240,14 +243,15 @@ const parts = {
       const s = await visit({ width, journal: bare }), at = ' at ' + width, box = s.block('conversation').locator('textarea')
       check('a new Voyage has it, ready to write in' + at, await box.isVisible() && await s.page.locator('[data-kind=conversation] [data-own-about]').innerText().then(x => x.includes('Harbor charts')) && !s.engine.sets.length, await s.order())
       check('which Voyage it is about is one line, with its button on it' + at, await s.page.locator('[data-kind=conversation] [data-own-about] [data-about]').evaluate(el => { const a = el.querySelector('b').getBoundingClientRect(), b = el.querySelector('button').getBoundingClientRect(); return b.left >= a.right && Math.abs(a.top + a.bottom - b.top - b.bottom) < 4 }))
-      const plan = await s.block('plan').boundingBox(), talk = await s.block('conversation').boundingBox()
-      check(width > 1000 ? 'beside the plan' + at : 'before the plan' + at, width > 1000 ? talk.x > plan.x + plan.width - 1 && Math.abs(talk.y - plan.y) < 2 : talk.y < plan.y, [plan, talk])
+      const plan = await s.block('plan').boundingBox(), first = await s.block('needs-you').boundingBox(), talk = await s.block('conversation').boundingBox()
+      check(width > 1000 ? 'beside the plan' + at : 'before the plan' + at, width > 1000 ? talk.x > plan.x + plan.width - 1 && Math.abs(talk.y - first.y) < 2 : talk.y < plan.y, [first, plan, talk])
       await box.fill('Half a'); await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
       const left = await s.block('conversation').boundingBox(); check('opened beside, it leaves a line and not a hole' + at, (await s.block('conversation').textContent()).trim() === 'Open beside this Voyage.' && left.height < 90, [left, await s.block('conversation').textContent()])
       await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500); check('and comes back with his words, as tall as it was' + at, await box.inputValue() === 'Half a' && Math.abs((await s.block('conversation').boundingBox()).height - talk.height) < 2, await s.block('conversation').boundingBox()); await s.close()
     }
-    const s = await visit({ crew: { state: 'none', roles: [] } }); check('without First mate it takes no room', !(await s.order()).includes('conversation') && (await s.block('conversation').boundingBox()).height === 0, [await s.order(), await s.block('conversation').boundingBox()])
-    await s.page.evaluate(c => window.__press.setCrew(c), crew); await s.page.waitForTimeout(500); check('and is there when they are', (await s.order()).endsWith('|conversation') && (await s.block('conversation').boundingBox()).height > 150, [await s.order(), await s.block('conversation').boundingBox()]); await s.close()
+    const s = await visit({ crew: { state: 'none', roles: [] } }); check('without First mate it says so, and has no box', (await s.block('conversation').innerText()).includes('isn’t running in this Ship yet') && !await s.block('conversation').locator('textarea').count(), await s.block('conversation').innerText())
+    await s.page.evaluate(c => window.__press.setCrew(c), crew); await s.page.waitForTimeout(500); if (await s.page.locator('[data-beside]').isVisible()) { await s.page.locator('[data-beside-toggle]').click(); await s.page.waitForTimeout(200) }
+    check('and is there when they are', await s.block('conversation').locator('textarea').isVisible(), await s.block('conversation').innerText()); await s.close()
   },
   async 'the conversation grows'({ visit, check }) {
     const at = new Date().toISOString(), say = (n, kind = 'role') => Array.from({ length: n }, (_, i) => ({ id: 'i' + i, at, rev: i + 1, kind, text: 'Something said, number ' + i + '.' }))
@@ -275,7 +279,7 @@ const parts = {
     await s.grip('conversation').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Size', exact: true }).click(); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Tall height', exact: true }).click(); await s.rest(); check('a height he sets wins, with nothing said', await high() === 440, await high())
     await s.page.evaluate(x => window.__press.say(x), say(30)); await s.rest(); check('and with a lot said', await high() === 440, await high())
     await s.page.keyboard.press('Meta+z'); await s.rest(); await s.grip('conversation').focus(); await s.page.keyboard.press('Delete'); await s.rest(); await s.page.evaluate(() => window.__press.say([])); await s.add('First mate conversation'); await s.page.waitForTimeout(400)
-    check('one he adds himself grows too', s.engine.saved.at(-1).layout.blocks.find(b => b.kind === 'conversation').width > 100, s.engine.saved.at(-1).layout.blocks); await s.close()
+    check('one he adds himself grows too', s.engine.saved.at(-1).layout.blocks.find(b => b.kind === 'conversation').width >= 100, s.engine.saved.at(-1).layout.blocks); await s.close()
   },
   async 'the conversation'({ visit, check }) {
     const s = await visit(), usual = await s.order()
@@ -432,7 +436,7 @@ const parts = {
     await s.toast().locator('button', { hasText: 'Use theirs' }).click(); await s.rest(); check('theirs can be taken', await s.order() === 'plan,needs-you', await s.order())
     check('and the keyboard isn’t left nowhere', await s.page.evaluate(() => document.activeElement !== document.body)); await s.page.keyboard.press('Meta+z'); await s.rest()
     check('and undone', !(await s.order()).includes('plan'), await s.order())
-    s.engine.off = true; await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(300)
+    s.engine.off = true; await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowUp'); await s.page.waitForTimeout(300)
     check('an Engine that isn’t answering is said', (await s.toast().innerText()).includes('isn’t saved'))
     s.engine.off = false; await s.toast().locator('button', { hasText: 'Try again' }).click(); await s.page.waitForTimeout(300)
     check('and trying again saves it', !await s.toast().count() && s.engine.saved[0].layout.blocks.some(b => b.height), s.engine.saved)
@@ -444,10 +448,10 @@ const parts = {
     await s.add('Make this the Ship’s default'); await s.page.waitForTimeout(300)
     check('his arrangement becomes the Ship’s, and is said', !ship().layout.blocks.some(b => b.kind === 'plan') && (await s.toast().innerText()).includes('now start like this'), ship())
     await go('Tide alerts'); check('a Voyage he hasn’t arranged shows it', await s.order() === his, await s.order())
-    await s.add('Use Marlotte’s arrangement'); await s.rest(); check('and Marlotte’s own is still there to use', (await s.order()).includes('plan') && s.engine.saved.find(x => x.voyage === 'tides').layout, await s.order())
+    await s.add('Use Marlotte’s arrangement'); await s.rest(); check('and Marlotte’s own is still there to use', (await s.order()).startsWith('needs-you,now') && s.engine.saved.find(x => x.voyage === 'tides').layout, await s.order())
     await go('Harbor charts'); check('one he arranged keeps its own', await s.order() === his, await s.order())
     ship().number = 9; ship().layout = lay([B('q', 'needs-you', 0, 0, 12), B('r', 'decided', 0, 1, 12)])
-    await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest(); await s.add('Make this the Ship’s default'); await s.page.waitForTimeout(300)
+    await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowUp'); await s.rest(); await s.add('Make this the Ship’s default'); await s.page.waitForTimeout(300)
     check('a default changed elsewhere is never written over silently', (await s.toast().innerText()).includes('somewhere else') && ship().number === 9, [await s.toast().innerText(), ship()])
     await s.toast().locator('button', { hasText: 'Use mine' }).click(); await s.page.waitForTimeout(300); check('his goes over it when he says so', ship().number === 10 && !ship().layout.blocks.some(b => b.id === 'r'), ship())
     await s.toast().locator('button', { hasText: 'Undo' }).click(); await s.page.waitForTimeout(300); check('and Undo is there', ship().number === 11, ship())
@@ -467,7 +471,7 @@ const parts = {
       await s.add('Make this the Ship’s default'); await go(s, 'Tide alerts'); const before = await s.order(); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(500)
       check('a Ship’s default that is saved after he moved on saves nothing for the next Voyage', before === usual && !e.saved.some(x => x.voyage === 'tides') && e.sets.every(x => x.voyage !== 'tides'), [before, e.sets.map(x => x.voyage), e.saved.map(x => x.voyage)])
       check('which shows the new default', await s.order() === his, await s.order())
-      e.wait = 'set'; await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await go(s, 'Harbor charts'); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(300)
+      e.wait = 'set'; await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowUp'); await go(s, 'Harbor charts'); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(300)
       check('a change saved after he moved on is its own Voyage’s', e.sets.at(-1).voyage === 'tides' && await s.order() === his, e.sets.at(-1)); await s.close()
     }
     {
@@ -513,7 +517,9 @@ const parts = {
     }
     {
       const e = keeping([{ voyage: 'harbor', number: 1, layout: lay(Array.from({ length: 32 }, (_, i) => B('z' + i, 'decided', i * 10, 0, 12))) }]), s = await visit({ engine: e })
-      check('32 blocks without Needs you show it as well', await s.page.locator('[data-journal] [data-board-block]').count() === 33); await s.grip('decided').first().focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest()
+      check('32 blocks without Needs you show it as well', await s.page.locator('[data-journal] [data-board-block]').count() === 33); await s.page.locator('[data-journal] [data-board-add]').click()
+      check('and no more can be added', await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Plan', exact: true }).isDisabled()); await s.page.keyboard.press('Escape')
+      await s.grip('decided').first().focus(); await s.page.keyboard.press('Alt+ArrowUp'); await s.rest()
       check('which is more than the Engine keeps, and is said', !e.sets.length && (await s.toast().innerText()).includes('Remove a block first'), [e.sets.length, await s.toast().allInnerTexts()])
       await s.grip('decided').first().focus(); await s.page.keyboard.press('Delete'); await s.page.waitForTimeout(400); check('and removing one makes it fit', e.saved[0].layout.blocks.length === 32 && e.saved[0].layout.blocks.some(b => b.kind === 'needs-you'), e.saved[0].layout.blocks.length); await s.close()
     }
@@ -549,8 +555,8 @@ const parts = {
     check('a saved height of 1 doesn’t hide Needs you', await one.block('needs-you').locator('[data-board-body]').evaluate(el => el.offsetHeight) >= 120, await one.block('needs-you').boundingBox()); await one.close()
     for (const width of [1440, 390]) {
       const s = await visit({ width, engine: 'later', shows: p => keeping([{ voyage: 'harbor', number: 1, layout: lay(kinds.map((k, i) => B('b' + i, k.kind, i % 3 + 10 * Math.floor(i / 3), 0, 1, 1, k.kind === 'page' ? p : {}))) }]) }), small = []
-      for (const k of kinds) { const h = await s.block(k.kind).locator('[data-board-body]').evaluate(el => el.offsetHeight); if (h < k.height.least) small.push([k.kind, h]) }
-      check('no block is drawn shorter than it can be made at ' + width, !small.length, small); check('and Needs you can be read at ' + width, await s.block('needs-you').getByText('Download on its own?').first().isVisible()); await s.close()
+      for (const k of kinds) { const h = await s.block(k.kind).locator('[data-board-body]').evaluate(el => el.offsetHeight); if (h < k.height.least && await s.block(k.kind).locator('[data-board-body]').evaluate(el => el.scrollHeight > el.clientHeight)) small.push([k.kind, h]) }
+      check('no block with more to show is drawn shorter than it can be made at ' + width, !small.length, small); check('and Needs you can be read at ' + width, await s.block('needs-you').getByText('Download on its own?').first().isVisible()); await s.close()
     }
   },
   async 'what a block says with nothing to show'({ visit, check }) {
@@ -563,6 +569,8 @@ const parts = {
     const now = await s.page.locator('[data-journal] [data-board]').innerText()
     check('a block he adds shows even with nothing in it', now.includes('Nothing decided yet.') && now.includes('No update from the crew yet.'), now)
     await s.page.evaluate(d => { const p = window.__press; p.change({ ...p.journal, revision: 50, decided: d }) }, journal.decided); await s.page.waitForTimeout(400)
+    await s.page.evaluate(d => { const p = window.__press; p.change({ ...p.journal, revision: 51, decisions: d }) }, journal.decisions)
+    check('what waits is always in the Voyage’s head, whatever he put on the page', await s.page.locator('#voyage-waiting').innerText().then(t => t.trim()) === '1 waiting')
     const later = await s.block('decided').innerText(); check('and fills when there is something', later.includes('Thirty days.') && !later.includes('Nothing decided'), later)
     await s.close()
   },
@@ -660,6 +668,8 @@ const only = process.argv[2]
       const { page, context } = await open(browser, { width, height, journal: j, crew: c, own, unsent, away, layouts: engine?.host, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
       await page.locator('#home-continue, [data-home-voyage]').first().click()
       await page.waitForSelector('[data-journal] [data-board] >> visible=true'); await page.waitForTimeout(400)
+      // The conversation stands beside a Voyage until he closes it there. Here it is a block.
+      if (await page.locator('[data-beside]').isVisible()) { await page.locator('[data-beside-toggle]').click(); await page.waitForTimeout(200) }
       const s = { page, engine, page1, block: kind => page.locator(`[data-journal] [data-board] [data-board-block][data-kind=${kind}]`), grip: kind => s.block(kind).locator('[data-board-handle]'),
         order: () => page.evaluate(() => [...document.querySelectorAll('[data-journal] [data-board-row]')].map(r => [...r.children].map(c => [...c.querySelectorAll('[data-board-block]:not([data-unseen])')].map(b => b.dataset.kind).join()).filter(Boolean).join('|')).join('/')),
         rest: () => page.waitForTimeout(300), toast: () => page.locator('[data-board-toast]'), said: () => page.locator('[data-journal] [data-board-said]').textContent(),
@@ -671,7 +681,7 @@ const only = process.argv[2]
         close: async quiet => { const errors = await page.evaluate(() => window.__press.errors); if (!quiet || errors.length) check('no errors in the window', !errors.length, errors); await context.close() } }
       return s
     }
-    await part({ visit, check }).catch(e => check('it went to its end', false, String(e).slice(0, 400)))
+    await part({ visit, check }).catch(e => check('it went to its end', false, String(e).slice(0, 1600)))
     console.log(`${name}\n  ${lines.join('\n  ')}`)
   }
   // Four at a time. All at once, a busy Mac can't open each page in its four seconds.

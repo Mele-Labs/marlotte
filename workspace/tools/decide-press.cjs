@@ -76,9 +76,8 @@ async function open(browser, journal, { dir = folder(), width = 1180, height = 8
   await page.locator('#home-continue').click()
   await page.waitForSelector('[data-journal=ready] >> visible=true')
   s.push = async next => { s.journal = next; await page.evaluate(() => window.__changed()); await page.waitForTimeout(120) }
-  s.step = async id => { await page.locator(`button[data-open-step=${id}] >> visible=true`).click(); await page.waitForSelector('[data-view=step] [data-accept]') }
-  s.back = async () => { await page.locator('[data-voyage-views] [data-view=overview]').click(); await page.waitForSelector('[data-journal=ready]:not([data-view]) >> visible=true') }
-  s.sitting = async () => { await page.locator('[data-voyage-views] [data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
+  s.tab = async name => { await page.locator(`[data-voyage-views] [data-view=${name}]`).click(); await page.waitForSelector(name === 'overview' ? '[data-journal=ready]:not([data-view]) >> visible=true' : `section[data-view=${name}]`) }
+  s.step = async id => { await s.tab('plan'); await page.locator(`button[data-open-step=${id}] >> visible=true`).click(); await page.waitForSelector('[data-view=step] [data-accept]') }
   s.words = sel => page.locator(sel).inputValue()
   s.close = async () => { check('no error on the page', !s.errors.length, s.errors); await context.close() }
   return s
@@ -203,10 +202,10 @@ const complaint = 'Ask a second pilot.'
       check('and still there once the newer one is accepted', (await shown()).join().includes(complaint), await shown())
       await s.close()
     })
-    for (const own of [true, false]) await part('⌘↵ in the Sitting', async () => {
+    for (const own of [true, false]) await part('⌘↵ in Questions', async () => {
       const name = '⌘↵ from ' + (own ? 'the words' : 'an option')
       const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]))
-      await s.sitting()
+      await s.tab('questions')
       if (own) await s.page.locator(answer).fill('Two, by tide'); else await s.page.locator('#answer-ve_7-0').check()
       await s.page.keyboard.press('Meta+Enter')
       await s.page.waitForTimeout(120)
@@ -216,7 +215,7 @@ const complaint = 'Ask a second pilot.'
     })
     await part('⌘↵ without him', async () => {
       const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]))
-      await s.sitting()
+      await s.tab('questions')
       await s.page.locator(answer).fill('Two')
       await s.page.evaluate(() => document.querySelector('[data-answer] textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true })))
       await s.page.waitForTimeout(120)
@@ -241,7 +240,7 @@ const complaint = 'Ask a second pilot.'
     })
     for (const [width, theme] of [[1180, 'midnight'], [390, 'fieldnotes']]) await part('an option and words ' + width, async () => {
       const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]), { width, theme })
-      await s.sitting()
+      await s.tab('questions')
       const option = s.page.locator('#answer-ve_7-0'), said = () => s.page.locator('[data-both]').innerText()
       const shot = async name => { if (shots) await s.page.screenshot({ path: path.join(shots, name + '-' + width + '.png') }) }
       const together = 'Your words are added as a note.'
@@ -270,7 +269,7 @@ const complaint = 'Ask a second pilot.'
       await shot('both-recorded')
       await s.push(view([], [], {}))
       await s.push({ ...view([]), decided: [{ ...by, by: 'owner', agent: false, question: d.question, resolution: 'Keep it\nbut by tide', asked: 've_7' }] })
-      await s.back()
+      await s.tab('overview')
       check(width + ' and so does the Voyage', await s.page.locator('[data-resolution]').innerText() === 'Keep it\nbut by tide', await s.page.locator('[data-resolution]').innerText())
       await s.close()
     })
@@ -279,9 +278,9 @@ const complaint = 'Ask a second pilot.'
       const journal = view([step('d1', 've_3', handback('ve_4', 'First try.')), step('d2', 've_13', handback('ve_14', 'Other.'))], [ask('ve_7', 'One chart or two?'), ask('ve_8', 'Keep the light?')])
       let s = await open(browser, journal)
       await s.step('d1'); await s.page.locator('[data-return-open]').click(); await s.page.locator(reason).pressSequentially(complaint)
-      await s.sitting()
-      await s.page.locator('[data-choose=ve_7]').click(); await s.page.locator(answer).pressSequentially('Two, by tide')
-      await s.page.locator('[data-choose=ve_8]').click(); await s.page.locator('#answer-ve_8-1').check()
+      await s.tab('questions')
+      await s.page.locator('#answer-ve_7-text').pressSequentially('Two, by tide')
+      await s.page.locator('#answer-ve_8-1').check()
       const dir = s.dir
       // As a quit does, right after the last key.
       check('a quit waits for the last word', await s.page.evaluate(() => window.prepareClose()))
@@ -289,13 +288,11 @@ const complaint = 'Ask a second pilot.'
       s = await open(browser, journal, { dir })
       await s.step('d1')
       check('the reason is still there', await s.words(reason) === complaint, await s.words(reason))
-      await s.sitting()
-      await s.page.locator('[data-choose=ve_7]').click()
-      check('the answer is still there', await s.words(answer) === 'Two, by tide', await s.words(answer))
-      await s.page.locator('[data-choose=ve_8]').click()
+      await s.tab('questions')
+      check('the answer is still there', await s.words('#answer-ve_7-text') === 'Two, by tide', await s.words('#answer-ve_7-text'))
       check('the choice is still there', await s.page.locator('#answer-ve_8-1').isChecked())
       // Recorded, its draft goes, also from this Mac.
-      await s.page.locator('[data-choose=ve_7]').click(); await s.page.locator(record).click()
+      await s.page.locator('[data-sitting=ve_7]').click()
       await s.push(view(journal.steps, [ask('ve_8', 'Keep the light?')], { ve_7: { state: 'recorded', kind: 'decision', said: 'Two, by tide', question: 'One chart or two?', decision: ask('ve_7', 'One chart or two?') } }))
       await s.page.waitForTimeout(80)
       const kept = fs.readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.json')).map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join()
@@ -341,7 +338,7 @@ const complaint = 'Ask a second pilot.'
     })
     await part('words that can’t be kept', async () => {
       const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]))
-      await s.sitting()
+      await s.tab('questions')
       s.failing = true
       await s.page.locator(answer).pressSequentially('Two')
       await s.page.waitForTimeout(120)

@@ -20,7 +20,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, journalRow, when, clock, stepHTML, reviewHTML, railWork, sittingHTML, homeHTML, handbackStep } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, journalRow, when, clock, stepHTML, resultsHTML, questionsHTML, tabsIn, railWork, homeHTML, handbackStep } = require(join(out, 'components/journal.js'))
 // A step's evidence, its handback and Accept are in the step, opened from its plan row.
 // The overview and every step, as the owner reads them across the views.
 const whole = v => journalHTML(v) + v.steps.map(s => stepHTML(v, s.id)).join('')
@@ -199,7 +199,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
     assert.match(stepHTML(multi,'d1'),new RegExp(`data-stands[^>]*>[^]*?<span>${label}\\. Its result is waiting for you\\.`,'s'))
     assert.ok(journalHTML(multi).includes(label+' · Needs you'))
   }
-  const sitting = sittingHTML(v)
+  const sitting = questionsHTML(v)
   assert.match(sitting, /<h2 id="q-ve_\d+" tabindex="-1">Publish a Nightly tonight\?<\/h2>.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
   // Handbacks came from the implementers and one from outside, so no one reporter is named for the page.
@@ -222,17 +222,17 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   const revised = { ...v, sitting: {}, steps: [{ ...r, assignment: { ...r.assignment, accepted: undefined,
     handback: { ...r.assignment.handback, commits: ['revision-b'] },
     checks: [{ ...r.assignment.checks[0], candidate: 'revision-b', independent: false, exit: 1 }, ...r.assignment.checks] } }] }
-  for (const page of [reviewHTML(revised), stepHTML(revised, 'r1')]) {
-    assert.doesNotMatch(page, /Verified by/)
-    assert.match(page, /waiting for you\. Nobody else has checked it yet\..*1 check failed.*Other or unconfirmed revision/s)
-  }
-  assert.match(reviewHTML(revised), /data-review-action data-open-step="r1">Review step 1/)
-  assert.doesNotMatch(reviewHTML({ ...revised, sitting: undefined }), /data-review-action/)
+  const judged = stepHTML(revised, 'r1')
+  assert.doesNotMatch(judged + resultsHTML(revised), /Verified by/)
+  assert.match(judged, /waiting for you\. Nobody else has checked it yet\..*1 check failed.*Other or unconfirmed revision/s)
+  // Results has what was asked for and reported, how the checks went and the way to them, and only then Accept.
+  assert.match(resultsHTML(revised), /<dt>Asked for<\/dt>.*data-proof="bad" data-open-step="r1".*1 check failed.*data-accept=/s)
+  assert.doesNotMatch(resultsHTML({ ...revised, sitting: undefined }), /<form/)
   assert.match(stepHTML(revised, 'r1'), /<div data-send-back hidden>\s*<label [^>]*>What should change\?<\/label>/)
   const delayed = { ...v, steps: [{ ...r, assignment: { ...r.assignment, accepted: undefined,
     handback: { ...r.assignment.handback, seq: 7, commits: [], outcome: 'Updated report' },
     checks: [{ ...r.assignment.checks[0], seq: 8 }] } }] }
-  for (const page of [reviewHTML(delayed), stepHTML(delayed, 'r1')]) {
+  for (const page of [stepHTML(delayed, 'r1')]) {
     assert.doesNotMatch(page, /Verified by|1 check passed/)
     assert.match(page, /Nobody else has checked it yet\..*Updated report.*Other or unconfirmed revision.*b1407f4c0ffee/s)
   }
@@ -264,7 +264,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   // A plan read at a glance has nothing to search. A longer one does.
   assert.ok(!html.includes(clearFilters))
   assert.ok(journalHTML({ ...v, steps: Array.from({ length: 7 }, (_, n) => ({ ...v.steps[0], id: 'long-' + n })) }).includes(clearFilters))
-  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-evidence="|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
+  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-evidence="|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-step-back|id="voyage-waiting"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)
@@ -846,7 +846,7 @@ test('a finished step that is started again says so, not how it ended before', a
     const v = await revised([...before, p3]), html = journalHTML(v)
     assert.match(row(html), /Started again/, how); assert.doesNotMatch(row(html), /Done|Needs you|Checked by|Accepted by/, how)
     // Nothing asks for a review of the result it had before, anywhere.
-    for (const [where, page] of Object.entries({ voyage: html, review: reviewHTML(v), step: stepHTML(v, 's') })) assert.doesNotMatch(text(page), /Review step 1|In review|Awaiting acceptance|Not accepted yet|Accept<|Pending work/, how + ' ' + where)
+    for (const [where, page] of Object.entries({ voyage: html, results: resultsHTML(v), step: stepHTML(v, 's') })) assert.doesNotMatch(text(page), /Review step 1|In review|Awaiting acceptance|Not accepted yet|Accept<|Pending work/, how + ' ' + where)
     assert.doesNotMatch(text(html), /1 of 2 verified/, how)
     // Its new result is judged as any other.
     const next = handed(a)
@@ -862,21 +862,21 @@ test('a check of an earlier required outcome doesn’t verify a new one, and sta
   // A late check of the old assignment was still a check of the old work.
   const late = checked(a)
   const v = await revised([p1, a, back, pass, ok, p2, late])
-  for (const html of [stepHTML(v, 's'), reviewHTML(v), journalHTML(v)]) assert.doesNotMatch(text(html), /Verified by/)
+  for (const html of [stepHTML(v, 's'), resultsHTML(v), journalHTML(v)]) assert.doesNotMatch(text(html), /Verified by/)
   const step = text(stepHTML(v, 's'))
   assert.match(step, /This step changed after the work was assigned/)
   assert.match(step, /Accepted by/)
   assert.match(step, /Search built\./)
   assert.equal((step.match(/npm test /g) ?? []).length, 2)
 
-  // Work assigned for the new outcome counts, and the old record stays in the Review,
+  // Work assigned for the new outcome counts, and the old record stays in Results,
   // also while the Engine still lists the old assignment as open.
   const a2 = assigned(), pass2 = checked(a2)
   const next = await revised([p1, a, back, pass, p2, a2, pass2], [a2, a])
   assert.equal(next.steps[0].assignment.entry, a2.id)
   assert.match(text(stepHTML(next, 's')), /Verified by Reviewer/)
-  assert.match(reviewHTML(next), new RegExp(`data-review="${a.id}"`))
-  assert.match(text(reviewHTML(next)), /This step changed after the work was assigned/)
+  assert.match(resultsHTML(next), new RegExp(`data-re(?:view|sult)="${a.id}"`))
+  assert.match(text(resultsHTML(next)), /This step changed after the work was assigned/)
 })
 
 test('a revision that keeps the outcome keeps its evidence', async () => {
@@ -895,12 +895,12 @@ test('a step with no recorded outcome is read by its title', async () => {
   assert.doesNotMatch(text(stepHTML(await revised([p1, a, pass, planned(2, ['s', 'Finds by body'])]), 's')), /Verified by/)
 })
 
-test('the evidence of a retired step stays in the Review, outside the plan and its counts', async () => {
+test('the evidence of a retired step stays in Results, outside the plan and its counts', async () => {
   const p1 = planned(1, ['s', 'Finds by title'], ['t', 'Else', 'Other']), a = assigned(), back = handed(a), pass = checked(a, 1)
   const v = await revised([p1, a, back, pass, planned(2, ['t', 'Else', 'Other'])], [a])
   assert.deepEqual(v.steps.map(s => s.id), ['t'])
-  const review = reviewHTML(v)
-  assert.match(review, new RegExp(`data-review="${a.id}"`))
+  const review = resultsHTML(v)
+  assert.match(review, new RegExp(`data-re(?:view|sult)="${a.id}"`))
   assert.match(text(review), /Not in the current plan/)
   assert.match(text(review), /Search built\./)
   assert.match(text(review), /Verification failed/)
@@ -918,12 +918,12 @@ test('the newest independent check decides, a failure included', async () => {
 // Evidence whose step can't be established: not verified, not counted, still readable.
 const uncertain = (v, a) => {
   const step = stepHTML(v, 's')
-  assert.doesNotMatch(text(step) + text(reviewHTML(v)) + text(journalHTML(v)), /Verified by|Assigned before this step changed|This step changed after/)
+  assert.doesNotMatch(text(step) + text(resultsHTML(v)) + text(journalHTML(v)), /Verified by|Assigned before this step changed|This step changed after/)
   assert.match(text(step), /Its evidence may be out of date/)
   assert.equal((step.match(/data-command/g) ?? []).length, 1)
   assert.match(text(step), /Search built\./)
   assert.match(text(step), /Accepted by/)
-  assert.match(reviewHTML(v), new RegExp(`data-review="${a.id}"`))
+  assert.match(resultsHTML(v), /data-accepted/)
   assert.match(railWork(v), /0\/\d+ verified/)
 }
 
@@ -955,8 +955,8 @@ test('without the plan’s entry, a cut outcome matches nothing, whatever its lo
     const v = await revised([p1, a, b, ...rest, other], [], { plan: { entry: 've_unread', revision: 2, steps: [{ id: 's', title: 'Search', status: 'done', outcome: cut }] } })
     uncertain(v, a)
     // A step the brief doesn't list keeps its evidence, and isn't called retired.
-    assert.match(reviewHTML(v), new RegExp(`data-review="${b.id}"`))
-    assert.doesNotMatch(text(reviewHTML(v)), /Not in the current plan/)
+    assert.match(resultsHTML(v), new RegExp(`data-review="${b.id}"`))
+    assert.doesNotMatch(text(resultsHTML(v)), /Not in the current plan/)
   }
 })
 
@@ -997,7 +997,7 @@ test('the newest assignment decides its step, and an older handback is history, 
   assert.match(text(before), /First result.*Verified by Reviewer.*Search built.*The step was given out again after this/s)
   assert.doesNotMatch(step, /data-accept=|waiting for you/)
   assert.equal(handbackStep(v, a.id)?.id, 's')
-  for (const page of [journalHTML, homeHTML, reviewHTML]) assert.doesNotMatch(text(page({ ...v, sitting: {} })), /Review (earlier work for )?step 1/)
+  for (const page of [journalHTML, homeHTML, resultsHTML]) assert.doesNotMatch(text(page({ ...v, sitting: {} })), /Review (earlier work for )?step 1/)
   assert.doesNotMatch(text(journalHTML({ ...v, sitting: {} })), /Verified by/)
 
   // The order the brief lists them in doesn't matter, nor whether it still lists them.
@@ -1024,10 +1024,10 @@ test('the newest assignment decides its step, and an older handback is history, 
   // A newer assignment the record can't place still comes before an older one it can.
   const gone = planned(2, ['t', 'Else']), lost = assigned(), again = planned(3, ['s', 'Finds by title'])
   assert.equal((await revised([p1, a, back, pass, gone, lost, again], [lost, a])).steps[0].assignment.entry, lost.id)
-  // A retired step has no page, so its handback is read in the Review.
+  // A retired step has no page, so its handback is read in Results.
   const retired = await revised([p1, a, back, planned(2, ['t', 'Else'])], [a])
   assert.equal(handbackStep(retired, a.id), undefined)
-  assert.match(reviewHTML(retired), new RegExp(`data-review="${a.id}"`))
+  assert.match(resultsHTML(retired), new RegExp(`data-re(?:view|sult)="${a.id}"`))
 })
 
 test('a failure of one assignment outweighs a pass of another for the same outcome', async () => {
