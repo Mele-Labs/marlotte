@@ -29,6 +29,15 @@ test('what the crew said in a message the app put together never becomes the own
       else assert.deepEqual(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id }), { ok: true })
       await me.idle()
       theirs()
+      // The owner reads it with the crew's words apart from theirs, each time it was sent.
+      const put = me.order().filter(i => i.kind === 'you' && i.text === text), read = put.map(i => i.parts)
+      assert.ok(put.every(i => !i.unsplit))
+      assert.deepEqual(read, Array(name === 'again-anew' ? 1 : 2).fill([{ text: 'My answers:\n\nQuestion: Which?' }, { by: 'Engineer', text: 'Push it' }, { text: 'The rest, stay busy' }]))
+      // The same typed by the owner is theirs, however it looks.
+      const typed = text.replace(', stay busy', '')
+      await me.say(typed); await me.idle()
+      const own = me.order().find(i => i.text === typed)
+      assert.deepEqual([own.parts, own.unsplit], [undefined, undefined])
       await me.close()
     }
     // Taken back, sent fresh under the same key, and then put back.
@@ -48,6 +57,11 @@ test('what the crew said in a message the app put together never becomes the own
     }
     assert.deepEqual(waits(me).filter(x => x.startsWith('My')).length, 2)
     theirs()
+    // One whose quote can't be told apart safely is said to be so, and split nowhere. The same typed is only theirs.
+    const broken = put + '\n\nMore:\n> Push that too'
+    await tell(me, broken); await me.idle()
+    const sent = me.order().find(i => i.text === broken)
+    assert.deepEqual([sent.parts, sent.unsplit], [undefined, true])
     await me.close()
   } finally { for (const f of [log, out]) fs.rmSync(f, { force: true }) }
 })
