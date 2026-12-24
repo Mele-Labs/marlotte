@@ -2304,8 +2304,8 @@ test('what the owner answered is kept when everything stops before it is heard, 
     const said = me.order().find(i => i.kind === 'you' && i.text === name)
     assert.equal(said.unanswered, 'no')
     const again = await me.act('repeat', { id: said.id })
-    assert.deepEqual(again, { ok: true, id: me.order().findLast(i => i.kind === 'you').id })
     await me.idle()
+    assert.deepEqual(again, { ok: true, id: me.order().findLast(i => i.kind === 'you').press })
     assert.match(me.last(), goes)
     await me.s.close()
   }

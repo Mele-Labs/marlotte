@@ -1024,7 +1024,7 @@ function open(cfg, o) {
     // The line about signing in says how to go on.
     if (signIn) refused(r, words, !undone.includes(taken.at(-1)))
     r.begun.clear()
-    over(r, { ...is(taken, cutting ? 'stopped' : signIn ? 'ended' : failed ? 'unanswered' : 'answered'), ...is(undone, 'refused') })
+    over(r, { ...is(taken, cutting ? 'stopped' : signIn ? 'ended' : failed ? 'unanswered' : 'answered'), ...is(undone, 'refused') }, cutting ? 'cut' : failed ? 'failed' : 'done')
     if (cutting) event(r, 'cut')
     else if (failed) {
       if (!signIn) event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
