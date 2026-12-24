@@ -1,6 +1,6 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
-import { copyText, paintRun, time, typedKey } from './command'
+import { copyText, paintRun, time, typedKey, openRest } from './command'
 import { icon, type OwnRun } from '../components/command'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
@@ -16,7 +16,7 @@ export function ownConversation(port: OwnPort, name: string) {
   el.innerHTML = ownBoxHTML(name)
   const get = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!
   const head = get('[data-own-head]'), thread = get('[data-own-thread]'), notice = get('[data-own-notice]'), field = get<HTMLTextAreaElement>('textarea'),
-    picks = get('[data-own-picks]'), offers = get('[data-own-offers]'), pictures = get('[data-own-pictures]'), feedback = get('[data-own-feedback]'),
+    picks = get('[data-own-picks]'), offers = get('[data-own-offers]'), pictures = get('[data-own-pictures]'), feedback = get('[data-own-feedback]'), unread = get('[data-own-unread]'),
     sendButton = get<HTMLButtonElement>('[data-own-act=send]'), stopButton = get<HTMLButtonElement>('[data-own-act=stop]')
   const items = new Map<string, OwnItem>(), rows = new Map<string, HTMLElement>(), opened = new Set<string>()
   let then: (() => void) | undefined
@@ -60,7 +60,9 @@ export function ownConversation(port: OwnPort, name: string) {
     const i = items.get(row.dataset.id!)
     return i?.kind !== 'role' ? [] : [...row.querySelectorAll<HTMLElement>('[data-own-block]')].flatMap(block => { const run = runs.get(runKey(i.kept ?? i.id, Number(block.dataset.ownBlock))); return run ? [{ block, run }] : [] })
   }
-  const paint = (row: HTMLElement) => { for (const { block, run } of blocks(row)) paintRun(block, run, { title: page!.title, open: opened.has(run.id) }) }
+  const paint = (row: HTMLElement) => { for (const { block, run } of blocks(row)) paintRun(block, run, { open: opened.has(run.id) }) }
+  // A long command that was opened stays open.
+  const restKey = (id: string, b: Element) => `${id} rest ${[...b.closest('[data-id]')!.querySelectorAll('[data-own-code]')].indexOf(b.closest('[data-own-code]')!)}`
   function tick() {
     const on = [...runs.values()].some(run => run.running)
     if (on) ticking ??= setInterval(() => { if (shown()) for (const row of rows.values()) for (const { block, run } of blocks(row)) if (run.running) time(block, run) }, 1000)
@@ -76,6 +78,7 @@ export function ownConversation(port: OwnPort, name: string) {
     const held = old?.contains(document.activeElement)
     if (old) old.replaceWith(next)
     rows.set(id, next)
+    for (const b of next.querySelectorAll<HTMLElement>('[data-own-act=rest]')) if (opened.has(restKey(id, b))) openRest(b)
     paint(next)
     // The line answered is gone from under the keyboard, so the message box takes it.
     if (held && !next.querySelector('[data-waiting]')) field.focus({ preventScroll: true })
@@ -122,6 +125,9 @@ export function ownConversation(port: OwnPort, name: string) {
         const words = ownNoticeHTML(next)
         put(notice, words)
         notice.hidden = !words
+        // Said once, for all of them.
+        const ran = next.order.map(id => items.get(id)).some(i => i?.kind === 'run' && i.unsent && !i.running)
+        unread.textContent = ran ? `${next.title} reads what you ran with your next message.` : ''
         // The one the keyboard is on is drawn again under it.
         const on = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-own-pick]')?.dataset.ownPick
         put(picks, ownBarHTML(next))
@@ -174,7 +180,7 @@ export function ownConversation(port: OwnPort, name: string) {
     void keep()
   }
 
-  const refusals: Record<string, string> = { project: 'Choose a project first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '', 'no-folder': 'It didn’t run: the folder it works in isn’t there.', unrecorded: 'It didn’t run: Marlotte’s Engine isn’t answering, so it couldn’t be recorded. Try again in a moment.' }
+  const refusals: Record<string, string> = { project: 'Choose a project first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '', 'no-folder': 'It didn’t run: the folder it works in isn’t there.', gone: 'It didn’t run: the folder it showed isn’t there any more. It now shows where it would run.', moved: 'It didn’t run: that isn’t the folder it works in any more. It now shows which one is.', 'prompt-gone': 'Not sent: the command had stopped asking.', unrecorded: 'It didn’t run: Marlotte’s Engine isn’t answering, so it couldn’t be recorded. Try again in a moment.' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
@@ -343,10 +349,10 @@ export function ownConversation(port: OwnPort, name: string) {
   const playing = (block: HTMLElement) => { const i = items.get(block.closest<HTMLElement>('[data-id]')!.dataset.id!); return i?.kind === 'role' ? runs.get(runKey(i.kept ?? i.id, Number(block.dataset.ownBlock))) : undefined }
   async function play(block: HTMLElement) {
     const button = block.querySelector<HTMLButtonElement>('[data-own-act=run]')
-    if (!button || button.ariaBusy === 'true') return
+    if (!button || button.ariaBusy === 'true' || playing(block)?.running) return
     button.ariaBusy = 'true'
     watch(block)
-    await act({ action: 'run', id: block.closest<HTMLElement>('[data-id]')!.dataset.id!, block: Number(block.dataset.ownBlock) })
+    await act({ action: 'run', id: block.closest<HTMLElement>('[data-id]')!.dataset.id!, block: Number(block.dataset.ownBlock), folder: block.dataset.ownFolder })
     button.ariaBusy = null
   }
 
@@ -360,8 +366,8 @@ export function ownConversation(port: OwnPort, name: string) {
       const keys = (ev.target as HTMLElement).dataset.ownType === 'keys' && typedKey(ev), field = ev.target as HTMLInputElement
       if (ev.key === 'Enter' && ev.metaKey) { ev.preventDefault(); if (!ev.repeat && !run?.running) void play(block); return }
       if (ev.key === 'c' && ev.ctrlKey && run?.running) { ev.preventDefault(); return void act({ action: 'halt', id: run.id }) }
-      if (keys && run) { ev.preventDefault(); return void act({ action: 'type', id: run.id, text: '', key: keys }) }
-      if (field.dataset.ownType && ev.key === 'Enter' && run) { ev.preventDefault(); const text = field.value; field.value = ''; return void act({ action: 'type', id: run.id, text }) }
+      if (keys && run) { ev.preventDefault(); return void act({ action: 'type', id: run.id, text: '', key: keys, asks: 'keys' }) }
+      if (field.dataset.ownType && ev.key === 'Enter' && run) { ev.preventDefault(); const text = field.value; field.value = ''; return void act({ action: 'type', id: run.id, text, asks: field.dataset.ownType }) }
     }
     // Beside a Page, Escape puts the conversation away and leaves the work going.
     if (ev.key === 'Escape' && el.dataset.view === 'beside' && !found.length && !ev.isComposing) { ev.preventDefault(); return then?.() }
@@ -419,9 +425,11 @@ export function ownConversation(port: OwnPort, name: string) {
       if (ok) setTimeout(() => { b.innerHTML = icon('copy'); if (feedback.textContent === 'Copied') feedback.textContent = '' }, 1500)
       return
     }
-    if (action === 'run' && block) return void play(block)
+    // The second press of a double click isn't another run.
+    if (action === 'run' && block) return void (ev.detail < 2 && play(block))
     if (action === 'halt' && run) return void act({ action, id: run.id })
-    if (action === 'fold' && block && run) { watch(block); opened.has(run.id) ? opened.delete(run.id) : opened.add(run.id); return paintRun(block, run, { title: page!.title, open: opened.has(run.id) }) }
+    if (action === 'fold' && block && run) { watch(block); opened.has(run.id) ? opened.delete(run.id) : opened.add(run.id); return paintRun(block, run, { open: opened.has(run.id) }) }
+    if (action === 'rest' && id) { opened.add(restKey(id, b)); if (block) watch(block); return openRest(b) }
     if (action === 'about') { removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
     if (action === 'send') return void send()

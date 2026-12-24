@@ -793,15 +793,16 @@ test('a command in a message runs as it is written, where the crew member works,
   const said = me.page().items.findLast(i => i.kind === 'role')
   assert.equal(said.commands.length, 3) // not the json, and not the one cut short
   // Only a block that is there, once at a time, whatever else is asked for.
-  assert.deepEqual(await me.act('run', { id: said.id, block: 3 }), { refused: 'state' })
-  assert.deepEqual(await Promise.all([me.act('run', { id: said.id, block: 0, command: 'touch other', text: 'touch other' }), me.act('run', { id: said.id, block: 0 })]), [{ ok: true }, { refused: 'state' }])
+  const { folder } = me.page()
+  assert.deepEqual(await me.act('run', { id: said.id, block: 3, folder }), { refused: 'state' })
+  assert.deepEqual(await Promise.all([me.act('run', { id: said.id, block: 0, folder, command: 'touch other', text: 'touch other' }), me.act('run', { id: said.id, block: 0, folder })]), [{ ok: true }, { refused: 'state' }])
   const one = await ended(me)
   assert.deepEqual([one.command, one.folder, one.code, one.output, one.unsent], [said.commands[0], me.page().folder, 0, `\x1b[32mgreen\x1b[0m\n${me.page().folder}`, true])
   assert.ok(!fs.existsSync(path.join(one.folder, 'other')))
   // Answered, failed, and kept in the Engine as one run of that message.
-  await me.act('run', { id: said.id, block: 2 })
+  await me.act('run', { id: said.id, block: 2, folder })
   const asks = await me.until('its question', () => runsOf(me).find(i => i.asks === 'line'))
-  await me.act('type', { id: asks.id, text: 'Sam' })
+  await me.act('type', { id: asks.id, text: 'Sam', asks: 'line' })
   const two = await ended(me)
   assert.deepEqual([two.code, two.output.startsWith('Name: Sam\nhello Sam\n1\n')], [3, true])
   await me.until('the Engine to have it', () => me.crew.messages.some(m => m.reply_to === two.id && m.body.startsWith('[Ended: ')))
@@ -827,10 +828,10 @@ test('a command the app closed on says so, and one that was never recorded never
   await me.idle()
   const { id } = me.page().items.findLast(i => i.kind === 'role')
   me.crew.offline = true
-  assert.deepEqual(await me.act('run', { id, block: 0 }), { refused: 'unrecorded' })
+  assert.deepEqual(await me.act('run', { id, block: 0, folder: me.page().works }), { refused: 'unrecorded' })
   assert.deepEqual(runsOf(me), [])
   me.crew.offline = false
-  await me.act('run', { id, block: 1 })
+  await me.act('run', { id, block: 1, folder: me.page().works })
   await me.until('some output', () => runsOf(me)[0]?.output === 'start')
   // The Engine is away as it ends, so how it ended waits on this Mac.
   me.crew.offline = true
@@ -847,7 +848,7 @@ test('a command the app closed on says so, and one that was never recorded never
   assert.match(back.last(), /Marlotte closed while it ran\. It had printed:\nstart/)
   // Stop, as in a terminal.
   const again = back.page().items.findLast(i => i.commands?.length)
-  await back.act('run', { id: again.id, block: 1 })
+  await back.act('run', { id: again.id, block: 1, folder: back.page().works })
   const live = await back.until('it to run', () => runsOf(back).find(i => i.running && i.output === 'start'))
   // Said while it runs: First mate has what it printed so far, and how it ended goes with the next.
   await back.say('what have I said?')
@@ -856,4 +857,43 @@ test('a command the app closed on says so, and one that was never recorded never
   assert.deepEqual(await back.act('halt', { id: live.id }), { ok: true })
   const last = await ended(back)
   assert.deepEqual([last.stopped, last.unsent], [true, true])
+})
+test('a command runs only in the folder that was shown', played, async () => {
+  const me = await session('run-moved')
+  await me.act('project')
+  await me.say('show me the commands')
+  await me.idle()
+  const { id } = me.page().items.findLast(i => i.kind === 'role'), { folder, works } = me.page()
+  assert.equal(works, folder)
+  assert.deepEqual(await me.act('run', { id, block: 0 }), { refused: 'moved' })
+  assert.deepEqual(await me.act('run', { id, block: 0, folder: project }), { refused: 'moved' })
+  fs.renameSync(folder, folder + '-away')
+  try {
+    // The separate copy is gone and the page hasn't heard yet.
+    assert.deepEqual(await me.act('run', { id, block: 0, folder }), { refused: 'gone' })
+    assert.deepEqual(runsOf(me), [])
+    assert.equal(me.page().works, project)
+  } finally { fs.renameSync(folder + '-away', folder) }
+})
+test('after a force-quit First mate is told the output was lost, and output that breaks lines oddly opens again', played, async () => {
+  const me = await session('run-lost')
+  await me.act('project')
+  await me.say('show me the commands')
+  await me.idle()
+  const { id } = me.page().items.findLast(i => i.kind === 'role')
+  await me.act('run', { id, block: 1, folder: me.page().works })
+  await me.until('some output', () => runsOf(me)[0]?.output === 'start')
+  // All the Engine has after a force-quit is that it was run.
+  me.crew.offline = true
+  await me.s.close()
+  me.crew.offline = false
+  const file = path.join(me.dir, 'first-mate.own.json'), kept = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.writeFileSync(file, JSON.stringify({ ...kept, owed: kept.owed.filter(x => x.who !== 'run') }))
+  const back = await session('run-lost')
+  await back.read()
+  await back.act('open')
+  await back.say('what have I said?')
+  await back.idle()
+  assert.match(back.last(), /Marlotte closed while it ran, so what it printed was lost\./)
+  assert.ok(!back.last().includes('(nothing)'))
 })

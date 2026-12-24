@@ -130,7 +130,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await state(0, 'done')
   assert.deepEqual(await me.evaluate(`[document.querySelector('${code(0)} [data-own-out]').innerText, document.querySelector('${code(0)} [data-sgr="32"]')?.innerText, document.querySelector('${code(0)} [data-own-place]').title]`),
     ['green\n' + (await page()).folder, 'green', 'Runs in ' + (await page()).folder])
-  await me.says('First mate reads this with your next message.')
+  await me.says('First mate reads what you ran with your next message.')
   // From the keyboard, and then to where it asks. It goes on while the owner is elsewhere.
   await me.evaluate(`document.querySelector('${code(2)} pre').focus()`)
   await me.run('key', ['Return', 'meta'])
@@ -146,21 +146,46 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await state(2, 'failed')
   await me.says('Failed with exit code 3 after')
   assert.equal(await me.evaluate(`document.querySelector('${code(2)} [data-own-out]').innerText.split('\\n').length`), 12)
+  // However it wraps, its last line is the one in view.
+  assert.equal(await me.evaluate(`(() => { const out = document.querySelector('${code(2)} [data-own-out]'); out.style.cssText = 'width: 3em; height: 5em'; const at = out.firstElementChild.getBoundingClientRect().bottom <= out.getBoundingClientRect().bottom + 1 && out.scrollHeight > out.clientHeight; out.style.cssText = ''; return at })()`), true)
   await me.click(code(2) + ' [data-own-act=fold]')
   assert.match(await me.evaluate(`document.querySelector('${code(2)} [data-own-out]').innerText`), /^Name: Sam\nhello Sam\n1\n/)
+  // Said once, however many were played.
+  assert.equal(await me.evaluate(`document.querySelector('main').innerText.split('reads what you ran').length`), 2)
   await me.shot('1e-failed')
   await me.click(code(1) + ' [data-own-act=run]')
   await me.until(`document.querySelector('${code(1)} [data-own-out]').innerText === 'start'`, 'its first line')
+  // It asks nothing, so there is no line to answer on and the keyboard stays on the button.
+  assert.equal(await me.evaluate(`document.querySelector('${code(1)} [data-own-type]').hidden && document.activeElement.dataset.ownAct`), 'run')
   // It stays where it was pressed, with its Stop, whatever is below it.
   assert.equal(await me.evaluate(`(() => { const all = document.querySelector('[data-own-scroll]').getBoundingClientRect(), it = document.querySelector('${code(1)}').getBoundingClientRect(); return it.top >= document.querySelector('[data-own-head]').getBoundingClientRect().bottom && it.bottom <= all.bottom + 1 })()`), true)
   await me.shot('1f-running')
+  // Stop has a place of its own: pressed again there as it ends, nothing starts.
+  const spot = await me.evaluate(`(() => { const b = document.querySelector('${code(1)} [data-own-act=halt]').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`)
   await me.click(code(1) + ' [data-own-act=halt]')
   await state(1, 'stopped')
+  assert.equal(await me.evaluate(`document.elementFromPoint(${spot}).closest('button')?.dataset.ownAct ?? ''`), '')
+  await me.run('key', ['Return'])
+  await wait(300)
+  assert.equal(await me.evaluate(`document.querySelector('${code(1)} [data-own-run]').dataset.state`), 'stopped')
   await say('what have I said?')
   await me.says('pressed play on 3 commands')
   await me.says('hello Sam')
   await idle()
-  assert.equal(await me.evaluate(`[...document.querySelectorAll('[data-own-run] small')].filter(s => s.innerText).length`), 0)
+  assert.equal(await me.evaluate(`document.querySelector('[data-own-unread]').innerText`), '')
+
+  // A long one shows its length, start and end before it is pressed.
+  await say('show me a long command')
+  await me.until(`[...document.querySelectorAll('[data-own-block] [data-own-lines]')].at(-1)?.innerText === '72 lines'`, 'how long it is')
+  await idle()
+  const deep = `[...document.querySelectorAll('[data-own-block]')].at(-1)`
+  const seen = () => me.evaluate(`[...${deep}.querySelectorAll('pre:not([data-own-out])')].map(x => x.innerText).join('\\n')`)
+  assert.match(await seen(), /echo first[\s\S]*40 blank lines[\s\S]*echo last/)
+  assert.ok(!(await seen()).includes('echo step 15'))
+  assert.equal(await me.evaluate(`[...${deep}.querySelectorAll('pre:not([data-own-out])')].every(x => x.scrollHeight <= x.clientHeight + 1)`), true)
+  await me.shot('1g-long')
+  await me.click('[data-own-act=rest]')
+  assert.match(await seen(), /echo step 15/)
 
   // A change waits, shows itself, and goes ahead when allowed.
   await say('change notes')

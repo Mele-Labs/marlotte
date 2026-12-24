@@ -2,6 +2,7 @@
 // A command from a crew member's message, run for the owner as their own terminal would run it: their login
 // shell and its setup, in a real terminal, so colour, passwords and questions work. macOS's own `script`
 // gives the terminal. Nothing is written to disk here: what is kept is in the Engine (own-session.cjs).
+const { randomUUID } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
 
 // The commands in a message, as the page draws them (workspace/components/markdown.ts). The page shows a
@@ -35,14 +36,15 @@ const line = (text, from) => text.indexOf('\n', from) + 1 || from
 function short(first, last, missing) {
   if (!first) { const at = line(last, HEAD); first = last.slice(0, at); last = last.slice(at) }
   const at = last.length > TAIL ? line(last, last.length - TAIL) : 0
-  return [first, last.slice(at), missing + at]
+  return [first, last.slice(at), { characters: missing.characters + at, lines: missing.lines + last.slice(0, at).split('\n').length - 1 }]
 }
+const count = (n, what) => `${n.toLocaleString('en-US')} ${what}${n === 1 ? '' : 's'}`
 const styled = s => [s.bold && 1, s.dim && 2, s.italic && 3, s.under && 4, s.swap && 7, s.fore !== undefined && 30 + s.fore, s.back !== undefined && 40 + s.back].filter(Boolean).join(';')
 // Text as a terminal leaves it: a progress bar is its last state, not every one it had. Each line of what
 // comes out stands alone, with only the plain codes for weight and the eight colours.
 function screen() {
   const row = soft => ({ cells: [], soft })
-  let rows = [row()], x = 0, y = 0, style = {}, now = '', saved = [0, 0], rest = '', head = '', tail = '', left = 0
+  let rows = [row()], x = 0, y = 0, style = {}, now = '', saved = [0, 0], rest = '', head = '', tail = '', left = { characters: 0, lines: 0 }
   const flat = ({ cells }) => {
     let out = '', on = '', end = cells.length
     while (end && (!cells[end - 1] || (cells[end - 1][0] === ' ' && !cells[end - 1][1]))) end--
@@ -70,6 +72,8 @@ function screen() {
     if (x >= COLS) { x = 0; down(true); rows[y].soft = true }
     rows[y].cells[x++] = [c, now]
   }
+  // Written over where it stands, as progress is and a question isn't.
+  const again = () => { if (rows[y].cells.length) rows[y].again = true }
   const clear = (r, a, b) => { for (let i = a; i < Math.min(b, r.cells.length); i++) r.cells[i] = undefined }
   function sgr(params) {
     const p = params.split(/[;:]/).map(Number)
@@ -94,6 +98,7 @@ function screen() {
   }
   function control(params, what) {
     const [a = 0, b = 0] = params.split(';').map(Number), n = a || 1, top = Math.max(0, rows.length - ROWS)
+    if ('ADFGHK'.includes(what)) again()
     switch (what) {
       case 'A': y = Math.max(0, y - n); break
       case 'B': for (let i = 0; i < Math.min(n, ROWS); i++) down(); break
@@ -113,7 +118,8 @@ function screen() {
     if (y >= rows.length) y = rows.length - 1
   }
   return {
-    get column() { return x },
+    // The line it has begun and not ended, and whether that was written over.
+    get open() { return { text: plain(flat({ cells: rows[y].cells.slice(0, x) })) + (rows[y].cells[x - 1]?.[0] === ' ' ? ' ' : ''), again: !!rows[y].again } },
     write(text) {
       rest += text
       let at = 0
@@ -129,17 +135,21 @@ function screen() {
         else if (single) { if (single === '7') saved = [x, y]; else if (single === '8') [x, y] = [saved[0], Math.min(saved[1], rows.length - 1)]; else if (single === 'M') y = Math.max(0, y - 1) }
         else if (t[0] === '\x1b') { /* a title, a link or a character set: nothing to see */ }
         else if (t === '\n') { down(); settle() }
-        else if (t === '\r') x = 0
-        else if (t === '\b') x = Math.max(0, x - 1)
+        else if (t === '\r') { rows[y].again = true; x = 0 }
+        else if (t === '\b') { again(); x = Math.max(0, x - 1) }
         else if (t === '\t') x = Math.min(COLS - 1, (Math.floor(x / 8) + 1) * 8)
         else if (t >= ' ' && !/[\x7f-\x9f]/.test(t)) put(t)
       }
       rest = rest.slice(at)
     },
-    text() {
+    text() { return this.kept().output },
+    // What it printed, and how much of the middle was left out.
+    kept() {
       let first = head, last = tail + joined(rows).replace(/\n+$/, ''), missing = left
       if (first || last.length > HEAD + TAIL) [first, last, missing] = short(first, last, missing)
-      return first ? `${first}${first.endsWith('\n') ? '' : '\n'}… ${missing.toLocaleString('en-US')} characters left out …\n${last}` : last
+      if (!first) return { output: last }
+      const dropped = missing.lines ? count(missing.lines, 'line') : count(missing.characters, 'character')
+      return { output: `${first}${first.endsWith('\n') ? '' : '\n'}… ${dropped} left out …\n${last}`, dropped }
     },
   }
 }
@@ -150,6 +160,9 @@ const plain = text => text.replace(/\x1b\[[0-9;]*m/g, '')
 // the command's.
 const MARK = '\x1b]7770;'
 const QUIET = 250 // before looking at whether it waits for the owner
+const STILL = 5000 // before a line that doesn't read as a question may be one
+// How a question ends. A count such as [2/5] isn't one.
+const asking = line => /[?:>$#\])»❯›]\s*$/.test(line) && !/[([]\d+\/\d+[)\]]\s*$/.test(line)
 // Its input stays open while it runs. When it closes, because the owner stopped it or because this app is
 // gone however that happened, everything on its terminal is told to end, and then is ended. Once `script` has gone, another may have the terminal.
 const HOLD = `exec /usr/bin/script "$@" < <(exec 2>/dev/null; /bin/cat
@@ -157,16 +170,26 @@ const HOLD = `exec /usr/bin/script "$@" < <(exec 2>/dev/null; /bin/cat
   [ -n "$t" ] && { all() { /bin/ps -t "$t" -o pid=; }; was=$(all); kill -HUP $was; /bin/sleep 1; kill -0 $$ && was="$was $(all)"; kill -KILL $was; })`
 const ARROWS = { ArrowUp: '\x1b[A', ArrowDown: '\x1b[B', ArrowRight: '\x1b[C', ArrowLeft: '\x1b[D', Enter: '\r', Escape: '\x1b', Backspace: '\x7f', Tab: '\t' }
 
-// `o.changed()` when there is more to show; `o.ended({ code, ms, stopped })` once, after its last output.
+// Every process now: who started it, its group and terminal, and when it began, since a number is used again.
+const ps = args => new Promise(go => execFile('/bin/ps', args, { env: { LC_ALL: 'C' }, maxBuffer: 256 * 1024 * 1024 }, (error, out) => go(error ? [] : out.split('\n'))))
+const processes = async () => (await ps(['-A', '-o', 'pid=,ppid=,pgid=,tty=,state=,lstart='])).flatMap(l => {
+  const [, pid, parent, group, tty, state, start] = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.+?)\s*$/.exec(l) ?? []
+  return pid && !state.startsWith('Z') ? [{ pid: Number(pid), parent: Number(parent), group: Number(group), tty, start }] : []
+})
+
+// `o.changed()` when there is more to show; `o.ended({ code, ms, stopped, left })` once, after its last
+// output. `left` is how many processes it started are still there after Stop.
 function run({ command, folder, env, shell }, o) {
+  // Handed down to everything the command starts, so what moved to another group or terminal can be found.
+  const mark = 'MARLOTTE_RUN=' + randomUUID()
   const from = Date.now(), child = spawn('/bin/bash', ['-c', HOLD, 'sh', '-q', '/dev/null',
-    '/bin/sh', '-c', `stty cols ${COLS} rows ${ROWS}; printf '\\033]7770;%s\\007' "$(tty)"; exec "$@"`, 'sh', shell, '-ilc', `printf '\\033]7770;go\\007'; ${command}`],
+    '/bin/sh', '-c', `stty cols ${COLS} rows ${ROWS}; printf '\\033]7770;%s\\007' "$(tty)"; exec "$@"`, 'sh', shell, '-ilc', `printf '\\033]7770;go\\007'; export ${mark}; ${command}`],
   { cwd: folder, stdio: ['pipe', 'pipe', 'pipe'],
     // Nobody can turn a pager's pages here, so each prints all of it.
     env: { LANG: 'en_US.UTF-8', ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', PAGER: 'cat', GIT_PAGER: 'cat', GH_PAGER: 'cat', MANPAGER: 'cat' } })
   const seen = screen()
-  let before = '', tty, begun = false, asks, stopped = false, over = false, looking, forcing
-  function begin(text) { begun = true; before = ''; seen.write(text) }
+  let before = '', tty, begun = false, asks, sure = false, stopped = false, over = false, looking, still, forcing, watching, sweeping, finishing, typing = Promise.resolve()
+  function begin(text) { begun = true; before = ''; seen.write(text); watching ??= setInterval(() => void find(), 1000).unref() }
   // Setup that itself asks for something, such as a key's passphrase, is shown.
   const slow = setTimeout(() => { if (!begun) { begin(before); look() } }, 8000)
   function heard(text) {
@@ -178,53 +201,106 @@ function run({ command, folder, env, shell }, o) {
       if (at >= 0) begin(before.slice(at + MARK.length + 3))
     }
     clearTimeout(looking)
+    clearTimeout(still)
     looking = setTimeout(look, QUIET)
     o.changed()
   }
-  // The terminal itself says whether what is typed is hidden, or read key by key.
-  function look() {
-    if (over || !begun || !tty) return
-    execFile('/bin/stty', ['-f', tty, '-a'], (error, out) => {
-      if (over || error) return
-      const next = /(^|\s)-icanon/.test(out) ? 'keys' : /(^|\s)-echo\s/.test(out) ? 'secret' : seen.column ? 'line' : undefined
-      if (next !== asks) { asks = next; o.changed() }
-    })
+  // The terminal itself says whether what is typed is hidden, or read key by key. If neither, a line begun
+  // and not ended may be a question, and only its words can say so.
+  const terminal = () => new Promise(go => {
+    if (over || !tty) return go()
+    execFile('/bin/stty', ['-f', tty, '-a'], (error, out) => go(over || error ? undefined : /(^|\s)-icanon/.test(out) ? 'keys' : /(^|\s)-echo\s/.test(out) ? 'secret' : seen.open.text ? 'line' : 'none'))
+  })
+  function ask(next, certain) { if (next === asks && certain === sure) return; asks = next; sure = certain; o.changed() }
+  async function look() {
+    if (!begun) return
+    const next = await terminal()
+    if (!next) return
+    const { text, again } = seen.open, question = asking(text)
+    if (next !== 'line') return ask(next === 'none' ? undefined : next, next === 'secret' || next === 'keys' && question)
+    if (question && !again) return ask('line', true)
+    ask(undefined, false)
+    clearTimeout(still)
+    if (question || !again) still = setTimeout(async () => { if (await terminal() === 'line') ask('line', false) }, STILL)
   }
+
+  // ---- What it started ----
+  // Everything on its terminal, what those started, and what carries its mark. Each is remembered by when
+  // it began, so that nothing else is ever taken for it.
+  const known = new Map()
+  async function find(marks) {
+    const [all, marked] = await Promise.all([processes(), marks ? ps(['-AEww', '-o', 'pid=,command=']) : []])
+    const by = new Map(all.map(p => [p.pid, p])), ours = p => !!p && known.get(p.pid) === p.start
+    // Once `script` has gone, another may have the terminal.
+    const open = child.exitCode === null && child.signalCode === null && tty
+    const has = new Set(marked.filter(l => l.includes(mark)).map(l => parseInt(l, 10)))
+    const keeps = p => p.pid === child.pid || p.parent === child.pid && p.tty === '??' // `script`, and what holds its input
+    for (let more = true; more;) {
+      more = false
+      for (const p of all) if (p.pid > 1 && p.pid !== process.pid && !ours(p) && !keeps(p)
+        && (open === '/dev/' + p.tty || has.has(p.pid) || ours(by.get(p.parent)) || known.has(p.group) && (!by.has(p.group) || ours(by.get(p.group))))) { known.set(p.pid, p.start); more = true }
+    }
+    return all.filter(ours)
+  }
+  // Ends all of it: asked first, then made to. Gives back what is still there.
+  const sweep = () => sweeping ??= (async () => {
+    let left = await find(true)
+    for (const signals of [['SIGHUP', 'SIGTERM'], ['SIGKILL']]) {
+      for (const { pid } of left) for (const signal of signals) try { process.kill(pid, signal) } catch { /* gone, or not the owner's to end */ }
+      for (let i = 0; i < 10 && left.length; i++) { await new Promise(go => setTimeout(go, 100)); left = await find() }
+      left = await find(true)
+      if (!left.length) break
+    }
+    if (child.exitCode === null) child.stdin.end()
+    return left
+  })()
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', heard)
   child.stdin.on('error', () => {})
   const end = Promise.withResolvers()
-  const done = code => {
-    if (over) return
+  const done = async code => {
+    if (finishing) return
+    finishing = true
+    const ms = Date.now() - from, left = stopped || sweeping ? (await sweep()).length : 0
     over = true
-    for (const t of [slow, looking, forcing]) clearTimeout(t)
+    clearInterval(watching)
+    for (const t of [slow, looking, still, forcing]) clearTimeout(t)
     if (!begun) begin(before)
     child.stdin.destroy()
     end.resolve()
-    o.ended({ code, ms: Date.now() - from, stopped })
+    o.ended({ code, ms, stopped, ...(left ? { left } : {}) })
   }
   child.once('error', error => { if (!begun) begin(error.message); done(127) })
   child.once('close', code => done(code ?? 137))
   // What it left running can hold its output open.
   child.once('exit', code => setTimeout(() => done(code ?? 137), 500).unref())
   return {
-    get output() { return begun ? seen.text() : '' },
+    get output() { return this.kept.output },
+    get kept() { return begun ? seen.kept() : { output: '' } },
     get asks() { return asks },
-    // What is typed goes to it and nowhere else.
-    type(text, key) {
-      if (over) return false
-      if (!key) { asks = undefined; o.changed() }
-      child.stdin.write(key ? ARROWS[key] ?? key : text + '\n')
-      return true
+    get sure() { return sure },
+    // What is typed goes to it and nowhere else, one after another. `shown` is how the page was asking: if the
+    // terminal no longer asks that way it goes nowhere, since a hidden answer would now be printed.
+    type(text, key, shown = asks) {
+      return typing = typing.then(async () => {
+        const now = await terminal()
+        if (over || finishing) return false
+        if (!now || now !== shown) { void look(); return 'gone' }
+        if (!key) ask(undefined, false)
+        child.stdin.write(key ? ARROWS[key] ?? key : text + '\n')
+        return true
+      })
     },
-    // Control-C, as at a terminal. Everything on it is ended if that isn't enough, or on a second press.
+    // Control-C, as at a terminal, then everything it started is ended. That doesn't wait for a command
+    // that won't end, nor on a second press.
     stop() {
       if (over) return
-      if (stopped) return child.stdin.end()
+      if (stopped) return void sweep()
       stopped = true
-      child.stdin.write('\x03')
-      forcing = setTimeout(() => child.stdin.end(), 3000)
+      forcing = setTimeout(sweep, 3000)
+      // Found first: once it ends, what it started has nobody to name it by.
+      void find(true).then(() => { if (!over) child.stdin.write('\x03') })
     },
-    close() { child.stdin.end(); return end.promise },
+    close() { void sweep(); child.stdin.end(); return end.promise },
   }
 }
 

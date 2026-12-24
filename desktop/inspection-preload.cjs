@@ -133,12 +133,12 @@ if (process.argv.includes('--operator-view')) {
     let played
     const play = (event, find) => {
       const block = event.isTrusted && !event.repeat && find(event.target)
-      played = block ? JSON.stringify([block.closest('[data-id]')?.dataset.id, Number(block.dataset.ownBlock)]) : undefined
+      played = block ? JSON.stringify([block.closest('[data-id]')?.dataset.id, Number(block.dataset.ownBlock), block.dataset.ownFolder]) : undefined
       setTimeout(() => { played = undefined }, 0)
     }
     window.addEventListener('click', event => play(event, at => at.closest?.('button[data-own-act=run]:enabled')?.closest('[data-own-block]')), true)
     window.addEventListener('keydown', event => { if (event.key === 'Enter' && event.metaKey) play(event, at => at.closest?.('[data-own-block]')) }, true)
-    const plays = ({ id, block }) => { const ok = played !== undefined && played === JSON.stringify([id, block]); played = undefined; return ok }
+    const plays = ({ id, block, folder }) => { const ok = played !== undefined && played === JSON.stringify([id, block, folder]); played = undefined; return ok }
     if (process.argv.includes('--own-sessions')) actions.crew.own = {
       page: (role, since) => ipc.invoke('own-page', role, since),
       files: (role, query) => ipc.invoke('own-files', role, query),

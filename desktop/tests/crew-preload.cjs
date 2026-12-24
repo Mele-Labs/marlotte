@@ -545,9 +545,9 @@ test('a note or a report is sent only by his own press, once, with the words its
 
 test('a command plays only from a real press of its own button, or ⌘↵ in it, once', async () => {
   const p = load(false, false, false, true), { own } = p.crew
-  const block = (id, n) => { const at = { dataset: { ownBlock: String(n) }, closest: sel => sel === '[data-id]' ? { dataset: { id } } : at }; return at }
+  const block = (id, n) => { const at = { dataset: { ownBlock: String(n), ownFolder: '/copy' }, closest: sel => sel === '[data-id]' ? { dataset: { id } } : at }; return at }
   const target = (at, button) => ({ closest: sel => sel === '[data-own-block]' ? at : sel === 'button[data-own-act=run]:enabled' && button ? { closest: () => at } : null })
-  const play = { action: 'run', role: 'first-mate', id: 'm1', block: 1 }
+  const play = { action: 'run', role: 'first-mate', id: 'm1', block: 1, folder: '/copy' }
   assert.equal(await own.act(play), false, 'typing somewhere a moment ago is not a press')
   p.fire('click', { isTrusted: false, target: target(block('m1', 1), true) })
   assert.equal(await own.act(play), false)
@@ -556,6 +556,8 @@ test('a command plays only from a real press of its own button, or ⌘↵ in it,
   p.fire('click', { isTrusted: true, target: target(block('m1', 1), true) })
   assert.equal(await own.act({ ...play, block: 0 }), false, 'another command')
   assert.equal(await own.act(play), false)
+  p.fire('click', { isTrusted: true, target: target(block('m1', 1), true) })
+  assert.equal(await own.act({ ...play, folder: '/elsewhere' }), false, 'a folder that wasn’t shown')
   p.fire('click', { isTrusted: true, target: target(block('m1', 1), true) })
   assert.deepEqual(await own.act(play), { ok: true })
   assert.equal(await own.act(play), false)

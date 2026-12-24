@@ -121,6 +121,8 @@ async function turn(content) {
     if (!stopped) await words('You answered ' + (out ?? 'nothing'))
   } else if (/^show me the commands/.test(t)) {
     await words('Run these:\n\n```bash\nprintf \'\\033[32mgreen\\033[0m\\n\'; pwd # a note\n```\n\n```json\n{ "a": 1 }\n```\n\n1. Then:\n   ```sh\n   echo start; for i in 1 2 3 4 5 6 7 8 9; do sleep 1; done; echo late\n   ```\n2. And:\n   ```zsh\n   printf "Name: "; read name; echo "hello $name"; seq 1 40; exit 3\n   ```\n\n```sh\necho cut')
+  } else if (/^show me a long command/.test(t)) {
+    await words('Run this:\n\n```sh\necho first' + '\n'.repeat(41) + Array.from({ length: 30 }, (_, i) => 'echo step ' + i).join('\n') + '\necho last\n```')
   } else if (/^look at the Voyages/.test(t)) {
     await tool('mcp__marlotte__voyages', {}, { free: () => true, run: async () => [await marlotte('voyages', {})] })
     await words('Those are the Voyages.')

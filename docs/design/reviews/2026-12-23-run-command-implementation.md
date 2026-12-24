@@ -182,3 +182,12 @@ A subagent of the coordinating session, with its own context. It pressed the sta
 
 ## Resolution
 
+Findings 1 to 4 and 6 are resolved in the commit that adds this section.
+
+1. Only a line that ends as a question, or a terminal that hides what is typed, asks at once and takes the keyboard. A line written over is progress. A line that ends some other way and stands still for five seconds gets a box, and the keyboard stays where it was. The box keeps its room until the command ends. Stop has moved beside Copy, so output and the box never move it, and the keyboard is never taken from it.
+2. Folded output stays at its end, however it wraps.
+3. The button names the lines left out, as does the gap in the output.
+4. Said once, under the message box.
+6. A word with a dash in it is kept whole where it fits.
+
+Finding 5 is open. Home and the sidebar are where the lantern animations are being built, so showing a running or waiting command there is to be built on top of them.

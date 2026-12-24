@@ -268,4 +268,4 @@ export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-
   + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-about></div><div data-own-pictures></div>`
   + `<textarea rows="1" data-crew-composer="${e(name)}" aria-controls="own-offers-${e(name)}" aria-autocomplete="list"></textarea>`
   + `<div data-own-bar><div data-own-picks></div><button type="button" data-own-act="stop" aria-label="Stop">${icon('stop')}</button><button type="button" data-own-act="send" class="primary" aria-label="Send">${icon('send')}</button></div>`
-  + '<p data-own-feedback role="status"></p></form>'
+  + '<p data-own-unread></p><p data-own-feedback role="status"></p></form>'

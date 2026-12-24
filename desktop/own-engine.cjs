@@ -34,13 +34,29 @@ const said = (text, { pictures, about }) => [text.trim(), [...(pictures?.length 
 // The owner ran a command from a crew member's message: which one, and in a reply to that, how it ended and
 // what it printed. `ran.of` is the Engine's id for the message it was in.
 const ran = run => `[Ran: ${JSON.stringify(run)}]`, ended = end => `[Ended: ${JSON.stringify(end)}]`
+// Read back without a pattern that can start over: this is every message saved, whatever a command printed.
+const more = line => (line.startsWith('[Attached: [') || line.startsWith('[Open: [')) && line.endsWith(']]')
 function heard(body) {
-  const run = /^\[Ran: (\{(?:[^"}]|"(?:[^"\\]+|\\.)*")*\})\](?:\[Ended: (\{.*\})\])?$/.exec(body)
-  if (run) try { const { of, block, folder, command } = JSON.parse(run[1]); return { kind: 'run', of, block, folder, command, ...(run[2] ? done(JSON.parse(run[2])) : {}) } } catch { /* words like any other */ }
-  const out = { text: body }, [, words = '', under] = /^([\s\S]*?)(?:^|\n\n)((?:\[(?:Attached|Open): \[.*\]\]\n?)+)$/.exec(body) ?? []
-  if (!under) return out
+  if (body.startsWith('[Ran: {')) try {
+    // Inside the first part every quote is escaped, so this can only be where the second begins.
+    const at = body.indexOf('}][Ended: {"'), first = at < 0 ? body : body.slice(0, at + 2)
+    if (first.endsWith('}]')) {
+      const { of, block, folder, command } = JSON.parse(first.slice(6, -1))
+      if (typeof command === 'string') {
+        let how = {}
+        // Part of it may be all that came. How it ended isn't known then.
+        if (at >= 0) try { how = done(JSON.parse(body.slice(at + 10, -1))) } catch { /* as if it never came */ }
+        return { kind: 'run', of, block, folder, command, ...how }
+      }
+    }
+  } catch { /* words like any other */ }
+  const out = { text: body }, lines = body.split('\n')
+  let at = lines.length
+  while (at && more(lines[at - 1])) at--
+  if (at === lines.length || at === 1 || at && lines[at - 1]) return out
+  const words = lines.slice(0, Math.max(0, at - 1)).join('\n'), under = lines.slice(at)
   try {
-    for (const l of under.split('\n')) {
+    for (const l of under) {
       const value = JSON.parse(l.slice(l.indexOf(' ') + 1, -1))
       if (l.startsWith('[Attached')) out.pictures = value.map(String)
       else out.about = { kind: String(value[0]), name: String(value[1]), id: String(value[2]) }
@@ -50,7 +66,7 @@ function heard(body) {
   return out
 }
 
-const done = ({ code, ms, stopped, closed, output }) => ({ code, ms, output: String(output), ...(stopped ? { stopped: true } : {}), ...(closed ? { closed: true } : {}) })
+const done = ({ code, ms, stopped, closed, left, dropped, output }) => ({ code, ms, output: String(output), ...(dropped ? { dropped: String(dropped) } : {}), ...(left ? { left: Number(left) } : {}), ...(stopped ? { stopped: true } : {}), ...(closed ? { closed: true } : {}) })
 
 // `cli` and `home` are the packager's. Every answer has a `state`: ok or posted; offline, refused and
 // ended kept nothing; unknown may have been kept, and only the same words under the same key may follow.

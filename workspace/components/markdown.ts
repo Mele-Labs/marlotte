@@ -59,7 +59,7 @@ function table(lines: string[], index: number) {
 }
 
 function listItem(text: string) {
-  const task = /^\[([ xX])\][ \t]+(.+)$/.exec(text)
+  const task = /^\[([ xX])\][ \t]+(\S.*)$/.exec(text)
   if (!task) return '<li>' + inline(text) + '</li>'
   const mark = task[1] === ' ' ? 'aria-label="Not completed">☐' : 'aria-label="Completed">☑'
   return '<li class="markdown-task"><span role="img" ' + mark + '</span> ' + inline(task[2]) + '</li>'
@@ -116,15 +116,15 @@ export function markdown(source: string, code = plainCode) {
       i = grid.next
       continue
     }
-    const title = /^(#{1,6})\s+(.+)$/.exec(line)
+    const title = /^(#{1,6})\s+(\S.*)$/.exec(line)
     if (title) {
       flush()
       const tag = 'h' + Math.min(6, title[1].length + 1)
       blocks.push('<' + tag + '>' + inline(title[2]) + '</' + tag + '>')
       continue
     }
-    const ordered = /^(\d{1,6})[.)]\s+(.+)$/.exec(line)
-    const item = ordered ? /^\d{1,6}[.)]\s+(.+)$/ : /^[-*+]\s+(.+)$/
+    const ordered = /^(\d{1,6})[.)]\s+(\S.*)$/.exec(line)
+    const item = ordered ? /^\d{1,6}[.)]\s+(\S.*)$/ : /^[-*+]\s+(\S.*)$/
     if (item.test(line)) {
       flush()
       const list: string[] = []

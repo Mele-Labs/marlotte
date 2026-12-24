@@ -18,7 +18,8 @@ test('output is what a terminal leaves on it', () => {
   assert.equal(show('w'.repeat(250)), 'w'.repeat(250))
   const long = show(Array.from({ length: 50_000 }, (_, i) => 'line ' + i).join('\r\n'))
   assert.ok(long.length < 21_000)
-  assert.match(long, /^line 0\n[\s\S]*\n… [\d,]+ characters left out …\nline \d+\n[\s\S]*\nline 49999$/)
+  assert.match(long, /^line 0\n[\s\S]*\n… 4\d,\d{3} lines left out …\nline \d+\n[\s\S]*\nline 49999$/)
+  assert.match(show('w'.repeat(90_000)), /… [\d,]+ characters left out …/)
   assert.equal(plain('\x1b[1;31mno\x1b[0m'), 'no')
 })
 
@@ -39,6 +40,26 @@ test('it can be answered: a line, one that stays hidden, and single keys', mac, 
   const keys = await go('stty -icanon -echo; dd bs=3 count=1 2>/dev/null | od -An -c', once(h => h.asks === 'keys' && h.type('', 'ArrowUp'))).over
   assert.match(keys.output, /033\s+\[\s+A/)
 })
+test('only a line that ends as a question asks, and progress never does', mac, async () => {
+  const asked = async command => { const seen = []; await go(command, h => { if (h.asks) seen.push(h.asks + h.sure) }).over; return [...new Set(seen)].join() }
+  const [counter, watch, steps, name, yes, hidden, still] = await Promise.all([
+    'for i in 1 2 3; do printf "\\r$i0%% done:"; sleep .5; done', 'for i in 1 2 3; do printf "watching $i"; sleep .5; echo; done', 'printf "[1/4] "; sleep 1',
+    'printf "Name: "; sleep 1', 'printf "Go on? [y/N] "; sleep 1', 'read -s -t 1 "p?Password: "', 'printf "Your name please "; sleep 6'].map(asked))
+  assert.deepEqual([counter, watch, steps, name, yes, hidden, still], ['', '', '', 'linetrue', 'linetrue', 'secrettrue', 'linefalse'])
+})
+test('what is typed after its prompt has gone is not sent, shown or kept', mac, async () => {
+  const h = go('read -s -t 1 "p?Password: "; echo; echo gave up; sleep 3; echo end')
+  for (let i = 0; i < 100 && h.asks !== 'secret'; i++) await new Promise(go => setTimeout(go, 20))
+  assert.equal(h.asks, 'secret')
+  // The page still shows the hidden line as the terminal stops asking.
+  while (!h.output.includes('gave up')) await new Promise(go => setTimeout(go, 1))
+  assert.equal(await h.type('hunter2', undefined, 'secret'), 'gone')
+  const { output } = await h.over
+  assert.ok(output.endsWith('gave up\nend'), output)
+  // Keys typed fast go in the order they were pressed.
+  const keys = await go('stty -icanon -echo; dd bs=1 count=6 2>/dev/null | od -An -c', once(h => h.asks === 'keys' && [...'abcdef'].forEach(k => h.type('', k, 'keys')) === undefined)).over
+  assert.match(keys.output, /a\s+b\s+c\s+d\s+e\s+f/)
+})
 test('Stop ends it, one that won’t listen too, and nothing it started is left', mac, async () => {
   const easy = await go('echo up; sleep 60', once(h => h.output.includes('up') && (h.stop(), true))).over
   assert.equal(easy.stopped, true)
@@ -46,6 +67,21 @@ test('Stop ends it, one that won’t listen too, and nothing it started is left'
   const hard = await go('trap "" INT HUP; echo up; sleep 61.5; sleep 61.5', once(h => h.output.includes('up') && (h.stop(), h.stop(), true))).over
   assert.equal(hard.stopped, true)
   assert.throws(() => execFileSync('/usr/bin/pgrep', ['-f', '^sleep 61.5']))
+})
+test('Stop ends all it started, in the background, in another group or on no terminal, and says what is left', mac, async () => {
+  const alive = n => { try { return execFileSync('/usr/bin/pgrep', ['-f', `^sleep ${n}`], { encoding: 'utf8' }).trim() } catch { return '' } }
+  // Its own session, no terminal and nobody who started it. macOS shows what Apple's own programs were
+  // given to nobody, so one of those that leaves this fast can't be found.
+  const away = `/usr/bin/perl -e 'use POSIX; exit if fork; POSIX::setsid(); exit if fork; exec @ARGV' ${JSON.stringify(process.execPath)} -e 'setTimeout(() => {}, 66500)'`
+  const own = go('sleep 63.5 & (sleep 64.5; :) & nohup sleep 65.5 >/dev/null 2>&1 & ' + away + '; perl -e \'use POSIX; POSIX::setsid() if !fork; exec "sleep", "67.5"\' & sleep 1.6; echo up; sleep 60', once(h => h.output.endsWith('up') && (h.stop(), true)))
+  const { stopped, left } = await own.over
+  assert.deepEqual([stopped, left, ...[63.5, 64.5, 65.5, 67.5].map(alive)], [true, undefined, '', '', '', ''])
+  assert.throws(() => execFileSync('/usr/bin/pgrep', ['-f', '[}], 66500']))
+  // One that ends by itself leaves what it started, as a terminal does.
+  await go('nohup sleep 68.5 >/dev/null 2>&1 & disown; echo ok').over
+  const pid = alive(68.5)
+  assert.ok(pid)
+  process.kill(Number(pid))
 })
 test('it ends with the app, however the app ends', mac, async () => {
   const code = `require(${JSON.stringify(path.join(__dirname, '../command-run.cjs'))}).run({ command: 'trap "" INT HUP; echo up; sleep 62.5; sleep 62.5', folder: '/', env: { HOME: '/tmp', PATH: '/usr/bin:/bin' }, shell: '/bin/zsh' }, { changed() { console.log('up') }, ended() {} })`

@@ -109,4 +109,14 @@ for (const [text, name] of [['rm\u00a0x','U+00A0'],['a\u202eb','U+202E'],['a\u20
 assert(!codeHTML('<b>', '<i>').includes('data-own-act="run"'))
 assert(!/<[bi]>/.test(codeHTML('<b>', '<i>', { block: 0, folder: '"<b>', place: '<i>' })))
 assert.equal(outputHTML('\x1b[1;31mno <b>\x1b[0m ok'), '<span data-sgr="1 31">no &lt;b&gt;</span> ok')
+// A long one shows how long it is, its start and its end, and says what is between.
+const play = { block: 0, folder: '/a', place: 'a' }, long = codeHTML('echo first' + '\n'.repeat(41) + 'rm last', 'sh', play)
+assert(long.includes('42 lines') && long.includes('40 blank lines') && /echo first[\s\S]*rm last/.test(long) && !long.includes('data-own-act="rest"'))
+const sixty = codeHTML(Array.from({ length: 60 }, (_, i) => 'step ' + i).join('\n'), 'sh', play), [start, end] = sixty.split('data-own-act="rest"')
+assert(sixty.includes('60 lines') && start.includes('step 0\n') && !start.slice(start.indexOf('<pre')).replace(/<span data-own-rest hidden>[\s\S]*?<\/span>/, '').includes('step 30') && end.includes('step 59') && /Show \d+ more lines/.test(end))
+assert(codeHTML('x'.repeat(9000) + '; rm last', 'sh', play).split('data-own-act="rest"')[1]?.includes('rm last'))
+assert(!codeHTML('npm test', 'sh', play).includes('data-own-lines'))
+assert(codeHTML('gh run --dry-run', 'sh', play).includes('<span data-own-word>--dry-run</span>'))
+// Words with a line break of an odd kind take no longer than others.
+for (const start of ['# ', '- ', '1. ', '- [x] ']) { const from = Date.now(); messageBody(start + ' '.repeat(100_000) + 'x\u2028', () => ''); assert(Date.now() - from < 500, start) }
 console.log('PASS commands read alike by main and the page, unseen characters shown')
