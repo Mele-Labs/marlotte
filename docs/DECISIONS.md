@@ -288,4 +288,8 @@ First mate's working rules from this, which the owner has not ruled on separatel
 - It can be gathered for a Voyage, a Mission or a Ship.
 - The Engine finds the tasks. The app keeps no list of its own.
 
+**Marlotte may read pull requests with the Mac's GitHub sign-in.** Asked "Do you approve Marlotte using your Mac's existing GitHub sign-in to read pull requests, their checks and deployments, and nothing else?", the owner answered "Yes".
+
+This covers reading pull requests, their checks and their deployments. Merging, commenting, reviewing, changing anything on GitHub, reading anything else there, and copying or storing the sign-in each need their own approval.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
