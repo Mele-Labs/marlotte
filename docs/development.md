@@ -60,7 +60,7 @@ Apply [Everything is a setting](DECISIONS.md#everything-is-a-setting) as each fe
 | Rust | 1.98.1, installed with Homebrew, no rustup | Verified |
 | Rust | 1.90, the `rust-version` every crate declares | Unverified. No build has used 1.90 |
 | Xcode | Command Line Tools only. Full Xcode isn't needed, because gpui compiles its shaders at run time (`crates/marlotte/Cargo.toml`) | Verified |
-| `python3` | Needed by one test in `crates/marlotte`. Also runs `scripts/check-guidance` and `scripts/check-engine-deps` | Verified with 3.14 |
+| `python3` | Needed by one test in `crates/marlotte`. Also runs `scripts/check-guidance`, `scripts/check-engine-deps` and `scripts/check-limits` | Verified with 3.14 |
 | Network | The first build downloads crates from crates.io | Verified |
 
 ### Linux
@@ -367,6 +367,18 @@ Local `main` is the branch in this Mac's repository. Every worktree shares it, s
 2. Run the local checks for what changed, on the merged result. Record a failure that `main` already has; never hide it.
 3. Commit, then run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
 4. First mate tells the running agents, who merge `main` at their next safe point.
+
+Step 3 also runs `scripts/hooks/pre-push`, which stops the landing if the commit breaks [limits.json](../limits.json). Each Mac needs this once, for all its worktrees:
+
+```bash
+git config core.hooksPath scripts/hooks
+```
+
+```bash
+uv tool install lizard==1.26.2
+```
+
+Run `scripts/check-limits` yourself before that. It takes a few seconds and names each file or function, the limit and what to do. After making something smaller, run it with `--record` and commit the lower cap. Don't lower caps while `limits.json` still leaves room for branches that haven't landed. Without the first command, or with `git push --no-verify`, only CI holds the limits. The check never raises a cap. A reason to raise one is the owner's to accept.
 
 Don't check `main` out in a worktree, because Git would then refuse step 3. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
 

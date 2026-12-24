@@ -32,7 +32,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif ! files=$(git diff --name-only "$BASE" HEAD 2>/dev/null); then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif grep -qvE '^(docs/.*|.*\.md|scripts/check-guidance|scripts/check-engine-deps|scripts/heavy|\.github/workflows/ci\.yml|\.github/workflows/nightly\.yml|\.gitignore)$' <<< "$files"; then
+          elif grep -qvE '^(docs/.*|.*\.md|scripts/check-guidance|scripts/check-engine-deps|scripts/check-limits|scripts/measure-size|scripts/limitslib/.*|scripts/hooks/.*|limits\.json|scripts/heavy|\.github/workflows/ci\.yml|\.github/workflows/nightly\.yml|\.gitignore)$' <<< "$files"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only docs and guidance changed; publishing nothing"
