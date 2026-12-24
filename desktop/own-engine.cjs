@@ -73,7 +73,7 @@ function engine({ cli, home, native, submit }) {
         if (reply.ok === true && reply.receipt?.op === op && reply.receipt.caller?.binding) return resolve({ state: 'ok', result: reply.result, binding: reply.receipt.caller.binding })
         const { code, reason } = reply.error ?? {}
         if (['binding_ended', 'unknown_binding'].includes(reason) || error?.code === 64) return resolve({ state: 'ended' })
-        resolve({ state: reply.ok === false && code && code !== 'internal' ? 'refused' : 'unknown', code })
+        resolve({ state: reply.ok === false && code && !['internal', 'outcome_unknown'].includes(code) ? 'refused' : 'unknown', code })
       })
     child.stdin.on('error', () => {})
     child.stdin.end(JSON.stringify(input))

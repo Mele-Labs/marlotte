@@ -12,8 +12,10 @@
 // Whether First mate was given an answer is never read from what the conversation says. Each answer has a key,
 // made of its question's entry and the entry that answers it, so a changed answer has another. The conversation
 // (own-session.cjs) writes the key down with the press that carries it, and says where that press stands.
+const { randomUUID } = require('node:crypto')
 const { TooLong } = require('./sitting.cjs')
 const decision = require('./decision-text.cjs')
+const { cite, mine: asMine, plain } = require('./marks.cjs')
 const { APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, still: same } = require('./plan-approval.cjs')
 
 const TOOL = 'mcp__marlotte__quiz_ask'
@@ -88,7 +90,7 @@ function open({ sitting, now, voyages, changed: tell }) {
       const key = r.now.body.status === 'resolved' && !p ? r.asked.id + ':' + r.now.id : answer?.skipped ? skip : undefined
       // What First mate was given for it before this: an earlier answer, or that it was skipped.
       const before = byId.get(r.chain.findLast(id => id !== r.now.id && reached(r.asked.id + ':' + id)))
-      const was = before ? { seq: before.seq, answer: { ...decision.readAnswer(body.options, before.body.resolution), ...(before.caller === OWNER ? {} : { by: named(before.caller) }) } }
+      const was = before ? { seq: before.seq, answer: { ...decision.readAnswer(body.options, before.body.resolution), ...(sitting.pressed(before) ? {} : { by: before.caller === OWNER ? 'someone' : named(before.caller) }) } }
         : reached(skip) && !answer?.skipped ? { seq: r.asked.seq, answer: { skipped: true } } : undefined
       return { ...r, was, plan, shown: { entry: r.now.id, ...decision.read(body) }, answer, key }
     }) }
@@ -117,9 +119,12 @@ function open({ sitting, now, voyages, changed: tell }) {
   const name = z => (z.plan ? 'plan ' : '') + z.voyage
 
   // ---- What First mate was given ----
+  // An answer the owner didn't press stands apart, with whose it is, so nothing in it can pass for more of theirs.
+  const notMine = (by, said) => by === 'someone' ? cite('What is recorded under the owner’s name', said, 'unpressed') : cite(`What ${by} answered`, said)
   function words({ shown, answer: a }) {
-    if (a.skipped) return 'Skipped.' + (shown.recommended ? ' You recommended: ' + shown.recommended : '')
-    return (a.by === 'someone' ? 'Recorded under my name, not pressed in this app: ' : a.by ? `Answered by ${a.by}, not by me: ` : '') + [a.choice, a.words].filter(Boolean).join('\n')
+    if (a.skipped) return 'Skipped.' + (shown.recommended ? ' You recommended: ' + plain(shown.recommended) : '')
+    const said = [a.choice, a.words].filter(Boolean).join('\n')
+    return a.by ? notMine(a.by, said) : asMine(said)
   }
   // The answers First mate hasn't been given. `was` on one is what it was given instead.
   const missing = (z, given) => z.rows.filter(r => !r.key || (!given[r.key] || given[r.key] === 'dropped') && !readOf(z, r))
@@ -200,10 +205,11 @@ function open({ sitting, now, voyages, changed: tell }) {
     const last = z.plan && z.rows.at(-1), before = last ? lacks.filter(r => r !== last) : [], rows = last ? [last, ...before] : lacks
     const one = rows.length === 1, first = !keysOf(z, given).some(k => given[k] !== 'dropped')
     const { choice, words: note } = rows[0].answer
-    const text = z.plan ? (choice === APPROVE ? `I approve the plan for “${decision.line(z.title)}”.${z.moved ? '\n\nThe plan has changed since I approved it. I haven’t approved what changed, so don’t start that.' : ''}` : `I’d like changes to the plan for “${decision.line(z.title)}”.`) + (note ? '\n\n' + note : '') +
-      (before.length ? `\n\nBefore that I had asked for changes, and you didn’t get it:\n\n${before.map(r => r.answer.words).join('\n\n')}` : '')
+    const text = z.plan && !sitting.pressed(rows[0].now) ? `This stands on record for the plan for “${decision.line(z.title)}”:\n\n${notMine('someone', [choice, note].filter(Boolean).join('\n'))}`
+      : z.plan ? (choice === APPROVE ? `I approve the plan for “${decision.line(z.title)}”.${z.moved ? '\n\nThe plan has changed since I approved it. I haven’t approved what changed, so don’t start that.' : ''}` : `I’d like changes to the plan for “${decision.line(z.title)}”.`) + (note ? '\n\n' + asMine(note) : '') +
+      (before.length ? `\n\nBefore that I had asked for changes, and you didn’t get it:\n\n${before.map(r => asMine(r.answer.words)).join('\n\n')}` : '')
       : `${first ? 'My answers' : how === 'late' ? one ? 'I answered a question I had skipped' : 'I answered questions I had skipped' : one ? 'I changed an answer' : 'I changed some answers'} for “${decision.line(z.title)}”:\n\n` +
-      rows.map(r => r.shown.question + '\n' + (r.was ? `Before: ${r.was.answer.skipped ? 'skipped' : words({ answer: r.was.answer })}\nNow: ` : '') + words(r)).join('\n\n') + affects(rows)
+      rows.map(r => plain(r.shown.question) + '\n' + (r.was ? `Before:${r.was.answer.by ? '\n' : ' '}${r.was.answer.skipped ? 'skipped' : words({ answer: r.was.answer })}\nNow:${r.answer.by ? '\n' : ' '}` : '') + words(r)).join('\n\n') + affects(rows)
     sending.add(name(z))
     changed()
     try { return await talk.write(text, { kind: 'Voyage', id: z.voyage, name: z.title }, rows.map(r => r.key), sender) === true } catch { return false } finally { sending.delete(name(z)); changed() }
@@ -314,7 +320,7 @@ function open({ sitting, now, voyages, changed: tell }) {
     async startQuiz(voyage, sender) {
       const v = now()?.view.voyage
       if (!talk?.asks() || v?.slug !== voyage) return false
-      return await talk.write(`Quiz me on what you need to know before you plan “${decision.line(v.title)}”.${v.goal ? ` The goal: ${v.goal}` : ''}`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
+      return await talk.write(`Quiz me on what you need to know before you plan “${decision.line(v.title)}”.${v.goal ? `\n\n${cite('The Voyage’s goal', v.goal, 'recorded')}` : ''}`, { kind: 'Voyage', id: voyage, name: v.title }, ['quiz-me:' + randomUUID()], sender) === true
     },
     // What First mate's own call to its tool shows in the conversation, once the Engine took it.
     card(i) {

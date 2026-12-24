@@ -41,29 +41,30 @@ function sound(e) {
     && ['left', 'repeats'].every(k => e[k] === undefined || UUID.test(e[k])) && (e.at === undefined || !Number.isNaN(Date.parse(e.at)))
 }
 
-// What Claude Code's own record says of each id it has: answered, refused, or taken when it shows no answer.
+// What Claude Code's own record says of each id it has: answered, refused, begun when it shows something done and no
+// answer, or taken when it shows neither.
 function fates(rows) {
   const had = new Map(), texts = []
-  let open = [], last
+  let open = []
   for (const row of rows) {
     const { content } = row.message ?? {}, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
     if (row.type === 'user' && !row.isMeta && !row.origin && !blocks.some(b => b.type === 'tool_result')) {
       const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
-      if (/^\[Request interrupted/.test(words)) { for (const id of open) had.set(id, 'stopped'); open = []; last = undefined; continue }
+      if (/^\[Request interrupted/.test(words)) { for (const id of open) had.set(id, 'stopped'); open = []; continue }
       texts.push({ id: row.uuid, words })
       // Its own commands are answered beside the conversation.
       if (/^<command-name>/.test(words)) { had.set(row.uuid, 'answered'); continue }
-      had.set(last = row.uuid, 'taken')
+      had.set(row.uuid, 'taken')
       open = [...open.filter(id => had.get(id) !== 'answered'), row.uuid]
     } else if (row.type === 'assistant') {
       if (row.isApiErrorMessage && row.error === 'authentication_failed') {
-        if (last) { had.set(last, 'refused'); open = open.filter(id => id !== last) }
+        for (const id of open) if (had.get(id) === 'taken') had.set(id, 'refused')
+        open = open.filter(id => had.get(id) !== 'refused')
       } else {
         // Its last words end a turn. Words before a tool, or that say why it couldn't go on, don't.
         const ends = !row.isApiErrorMessage && row.message?.stop_reason !== 'tool_use' && blocks.at(-1)?.type === 'text'
-        for (const id of open) had.set(id, ends ? 'answered' : 'taken')
+        for (const id of open) had.set(id, ends ? 'answered' : 'begun')
       }
-      last = undefined
     }
   }
   return { had, texts, first: Date.parse(rows.find(r => r.timestamp)?.timestamp) }
@@ -157,7 +158,7 @@ function open(file) {
       const without = conversation && counted === undefined, stale = state === 'damaged' || (counted ?? 0) > count
       const older = without && state === 'ok', strange = without || stale || state === 'none' && !conversation
       const { had, texts, first } = fates(rows), changes = {}
-      const fate = (uuid, open = true) => { const found = had.get(uuid); return found === 'taken' ? open ? 'unanswered' : 'ended' : found }
+      const fate = (uuid, open = true) => { const found = had.get(uuid); return found === 'begun' ? open ? 'unanswered' : 'ended' : found === 'taken' ? open ? 'unanswered' : 'unsure' : found }
       const known = new Set(Object.values(all).flatMap(e => Object.keys(e.ids))), mine = new Set(messages.flatMap(({ id }) => ids(id)))
       // Something this file doesn't know of has these words in it. That is enough to doubt, and never to settle.
       const elsewhere = ({ text }) => !!text && texts.some(t => !known.has(t.id) && `\n${t.words}\n`.includes(`\n${text}\n`) && !(mine.has(t.id) && t.words.trim() === text))

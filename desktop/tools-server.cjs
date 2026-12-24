@@ -41,6 +41,8 @@ async function run(op, input, key) {
     let reply
     try { reply = JSON.parse(stdout) } catch { return reject(Error('unknown')) }
     if (reply.ok === true && reply.receipt?.op === op && reply.receipt.caller?.binding) return resolve(reply)
+    // The command says itself when it can't tell whether a change was made.
+    if (key && ['internal', 'outcome_unknown'].includes(reply.error?.code)) return reject(Error('unknown'))
     if (reply.ok === false && reply.error) return reject(new Said(String(reply.error.message), reply.error.reason ?? reply.error.code))
     reject(Error('unknown'))
   }))

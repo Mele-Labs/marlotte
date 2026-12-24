@@ -197,7 +197,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   for(const [state,label] of [['failed','Failed'],['held','On hold']]){
     multi.steps[1].status=state
     assert.match(stepHTML(multi,'d1'),new RegExp(`data-stands[^>]*>[^]*?<span>${label}\\. Its result is waiting for you\\.`,'s'))
-    assert.ok(journalHTML(multi).includes(label+' · Needs you'))
+    assert.ok(journalHTML(multi).includes(label+' · Waiting on you'))
   }
   const sitting = sittingHTML(v)
   assert.match(sitting, /<h2 id="q-ve_\d+" tabindex="-1">Publish a Nightly tonight\?<\/h2>.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
@@ -248,8 +248,8 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.doesNotMatch(html, /data-evidence/, 'The overview lists the plan; the evidence is in each step')
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
   // A check flagged independent by its own holder is not verification.
-  // Its handback waits on the owner, so its step reads Needs you, in attention.
-  assert.match(text(actionable), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<(?:(?!<article).)*Needs you/s)
+  // Its handback waits on the owner, so its step reads Waiting on you, in attention.
+  assert.match(text(actionable), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<(?:(?!<article).)*Waiting on you/s)
   assert.match(text(d1html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
   // The qualifier wraps as one unit, never as "(not" over "independent)".
   assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
@@ -844,7 +844,7 @@ test('a finished step that is started again says so, not how it ended before', a
     const row = html => text(html.match(/<article data-step="s"[^]*?<\/article>/)[0])
     assert.doesNotMatch(row(journalHTML(await revised(before))), /Started again/, how)
     const v = await revised([...before, p3]), html = journalHTML(v)
-    assert.match(row(html), /Started again/, how); assert.doesNotMatch(row(html), /Done|Needs you|Checked by|Accepted by/, how)
+    assert.match(row(html), /Started again/, how); assert.doesNotMatch(row(html), /Done|Needs you|Waiting on you|Checked by|Accepted by/, how)
     // Nothing asks for a review of the result it had before, anywhere.
     for (const [where, page] of Object.entries({ voyage: html, review: reviewHTML(v), step: stepHTML(v, 's') })) assert.doesNotMatch(text(page), /Review step 1|In review|Awaiting acceptance|Not accepted yet|Accept<|Pending work/, how + ' ' + where)
     assert.doesNotMatch(text(html), /1 of 2 verified/, how)

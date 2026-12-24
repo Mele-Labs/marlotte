@@ -14,6 +14,7 @@ const { quizOf, readBy } = require('./quiz.cjs')
 const decision = require('./decision-text.cjs')
 const acceptance = require('./acceptance.cjs')
 const approval = require('./plan-approval.cjs')
+const { cite, mine: asMine } = require('./marks.cjs')
 
 const OWNER = 'person:owner'
 const { line } = decision
@@ -53,10 +54,13 @@ function rulingsOf(all, pressed) {
 // Accept takes no words, and the Engine's record of one needs some (workspace/components/journal.ts sends these).
 const PLAIN = 'Accepted.'
 const KIND = { acceptance: ['I accepted a result.', 'Step', 'My words'], return: ['I sent back a result.', 'Step', 'What should change'], decision: ['I answered a question.', 'Question', 'My answer'] }
-// What it is about stands on lines of its own, and the owner's words come last, as they wrote them.
-function message(r, title, changed) {
+// What it is about stands on lines of its own, and the owner's words come last, as they wrote them. What the crew
+// reported, or what was recorded with no press in this app (`own`), stands apart as that.
+function message(r, title, changed, own) {
   const [did, what, mine] = KIND[r.kind]
-  return `${did}\n\nVoyage: ${line(title)}\n${what}: ${line(r.name)}` + (changed ? `\nWhat I accepted, which has changed since: ${line(changed)}` : '') + (r.kind === 'acceptance' && r.words === PLAIN ? '' : `\n\n${mine}:\n${r.words}`)
+  const about = `Voyage: ${line(title)}\n${what}: ${line(r.name)}` + (changed ? `\n\nWhat was reported has changed since. This was accepted:\n${cite('What the crew had reported', changed)}` : '')
+  if (!own) return `This stands on record.\n\n${about}\n\n${cite('What is recorded under the owner’s name', [did, r.words].filter(Boolean).join('\n'), 'unpressed')}`
+  return `${did}\n\n${about}` + (r.kind === 'acceptance' && r.words === PLAIN ? '' : `\n\n${mine}:\n${asMine(r.words)}`)
 }
 
 // Where one that waits for the owner's press can stand.
@@ -84,7 +88,8 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     const work = acceptance.open(all, { pressed, saw }), waiting = work.waiting()
     const changed = waiting.filter(x => x.was).map(({ n, title, was }) => ({ n, title, ...(was.own ? {} : { outside: true }) }))
     const finished = waiting.filter(x => !x.was).map(({ n, title, by }) => ({ n, title, by }))
-    return { ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
+    const hands = work.inHand()
+    return { ...(hands.length ? { inHand: hands } : {}), ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
   }
   // First mate's conversation, once there is one: write(text, about, keys, sender), delivered(), since(),
   // began(), again(key, sender) and load(). `sender` is the page the owner pressed in, where First mate can be started from.
@@ -121,7 +126,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   }
   async function write(v, r, sender) {
     going.add(r.key)
-    try { return await talk.write(message(r, v.title, moved(v, r)), { kind: 'Voyage', id: v.slug, name: v.title }, [r.key], sender) === true } catch { return false } finally { going.delete(r.key); changed() }
+    try { return await talk.write(message(r, v.title, moved(v, r), pressed(r.entry)), { kind: 'Voyage', id: v.slug, name: v.title }, [r.key], sender) === true } catch { return false } finally { going.delete(r.key); changed() }
   }
   // Each goes by itself once it is recorded. One the owner took back, that didn't go, or that a crew member has since
   // replaced waits for their press.
@@ -205,10 +210,11 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     listed(rows) {
       const shown = now()
       return rows?.map(r => {
-        const { accepted, ...waits } = results(r.slug === shown?.slug ? shown.all : others.get(r.slug)?.all)
+        const { accepted, inHand, ...waits } = results(r.slug === shown?.slug ? shown.all : others.get(r.slug)?.all)
         const unread = r.status === 'open' && r.slug !== shown?.slug ? missed(latest.get(r.slug) ?? r) : undefined
         // All clear is said of what is there now, or a moment ago, and of nothing older.
-        return { ...r, ...waits, ...(accepted && (!unread || unread === 'reading') ? { accepted } : {}), ...(unread ? { unread } : {}), ...(places.has(r.slug) ? { place: places.get(r.slug) } : {}) }
+        // The one shown is read whole, and its own steps say who has them.
+        return { ...r, ...waits, ...(inHand && r.slug !== shown?.slug ? { inHand } : {}), ...(accepted && (!unread || unread === 'reading') ? { accepted } : {}), ...(unread ? { unread } : {}), ...(places.has(r.slug) ? { place: places.get(r.slug) } : {}) }
       })
     },
     // The conversation moved, so what is said of it here may have too.

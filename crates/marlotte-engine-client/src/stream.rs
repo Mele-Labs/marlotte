@@ -29,7 +29,8 @@ pub struct EventStream {
 
 impl EngineClient {
     /// Opens the event stream: every event after `cursor` (from the oldest kept when `None`), a
-    /// `subscription.gap` first when retention removed some of them, then live events.
+    /// `subscription.gap` first when retention removed some of them, then live events. Only the opening has a limit,
+    /// [`crate::ANSWER_WAIT`]: a silent stream is an idle Engine.
     pub async fn events(&self, cursor: Option<Cursor>) -> Result<EventStream, ClientError> {
         let uri = match cursor {
             Some(cursor) => format!("ws://localhost/v1/events?cursor={cursor}"),
@@ -48,7 +49,10 @@ impl EngineClient {
             request.headers_mut().insert(name, value);
         }
         let stream = self.open().await?;
-        match tokio_tungstenite::client_async(request, stream).await {
+        let Ok(opened) = tokio::time::timeout(crate::ANSWER_WAIT, tokio_tungstenite::client_async(request, stream)).await else {
+            return Err(self.not_answering());
+        };
+        match opened {
             Ok((socket, _)) => Ok(EventStream { socket }),
             Err(tungstenite::Error::Http(response)) => Err(crate::error::rejected(
                 response.status().as_u16(),
