@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 module.exports = async (me, titles) => {
   const wait = ms => new Promise(go => setTimeout(go, ms)), box = '[data-own=first-mate] textarea[data-crew-composer]'
   const journal = () => me.evaluate(`window.offlineVoyage.observe().then(x => ({ on: x.journal.voyage.slug, all: x.journal.voyages.map(v => v.slug) }))`)
-  const { on, all } = await journal(), to = Object.keys(titles).find(slug => slug !== on && all.includes(slug)), link = slug => `[data-own-item=role] [data-in-app="marlotte:voyage/${slug}"]`
+  const { on, all } = await journal(), to = Object.keys(titles).find(slug => slug !== on && all.includes(slug)), link = slug => `:nth-last-child(1 of [data-own-item=role]) [data-in-app="marlotte:voyage/${slug}"]` // in First mate's newest message: older ones link to the same Voyage, out of sight
   assert.ok(to, 'another Voyage to go to')
   await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`); await me.click('[data-own-open=first-mate]')
   await me.write(box, `See [the first one](marlotte:voyage/${to}) and [the other Ship’s](marlotte:voyage/not-in-this-ship)`); await me.run('key', ['Return'])
