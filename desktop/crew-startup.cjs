@@ -9,7 +9,8 @@ const { verify } = require('./crew-state.cjs')
 const need = (ok, cause) => { if (!ok) throw Error('Crew package unavailable', { cause }) }
 const pin = x => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x)
 class EngineUnavailable extends Error {
-  constructor(cause) { super('Crew Engine unavailable', { cause }) }
+  // `slow` when it gave no answer at all, which says nothing against it.
+  constructor(cause, slow = false) { super('Crew Engine unavailable', { cause }); Object.assign(this, { slow, refused: !slow }) }
 }
 
 // Never surface paths, native errors or catalogue contents in the sheet.
@@ -49,6 +50,20 @@ function executable(file, expected) {
   } finally { fs.closeSync(fd) }
 }
 
+/** Until the Engine says yes. Only silence, which is `false`, is asked about again, until `patience` is up. Anything else
+ * it says ends it at once. `scope` throws when the answer would be about something else by now. */
+async function answered(ask, scope, patience = 180_000, pause = 500) {
+  for (const since = Date.now(); ; await new Promise(go => setTimeout(go, pause))) {
+    let ready
+    scope()
+    try { ready = await ask() } catch (error) { throw new EngineUnavailable(error) }
+    scope()
+    if (ready === true) return
+    if (ready !== false) throw new EngineUnavailable()
+    if (Date.now() - since >= patience) throw new EngineUnavailable(undefined, true)
+  }
+}
+
 // Called once before the app starts. No digest, path or provider selection
 // comes from renderer IPC, argv or environment variables.
 function handoff({ bridgeDigest, journalDigest, launcherDigest, acquire, offlineReview = false }) {
@@ -83,11 +98,7 @@ function handoff({ bridgeDigest, journalDigest, launcherDigest, acquire, offline
         const { ship, hostDir, worktrees } = journal.crew
         need(native.matches(ship, journal.home, hostDir, journal.repo, worktrees) === true, 'the crew service no longer matches its Ship')
       }
-      scope()
-      let ready
-      try { ready = await native.checkDesktop() } catch (error) { throw new EngineUnavailable(error) }
-      scope()
-      if (ready !== true) throw new EngineUnavailable()
+      await answered(() => native.checkDesktop(), scope)
       checkLaunch()
     }
     return Object.freeze({ native, offlineReview, checkPlan, checkLaunch, checkEngine })
@@ -162,4 +173,4 @@ function take(digest,dialogue) {
   checkAddon(addon,dialogue)
   return addon.takeDesktop()
 }
-module.exports = { takeDialogue:digest=>take(digest,true), handoff, refusal, offlineBootstrap, checkAddon }
+module.exports = { takeDialogue:digest=>take(digest,true), handoff, answered, refusal, offlineBootstrap, checkAddon }

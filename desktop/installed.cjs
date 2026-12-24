@@ -13,7 +13,8 @@
 //              opens the app that is installed by then, and quits
 //     setup    the folder is made, or checked. Until it is, Electron has a private temporary folder: its own choice would be
 //              the daily app's. So a folder that is refused has nothing written in it, and no log either
-//     keep     the Engine starts, on exactly this folder and with nothing of the app's environment
+//     keep     the Engine starts, on exactly this folder and with nothing of the app's environment. From 2 seconds on, a small
+//              window says that Marlotte is opening (opening.cjs)
 //     confirm  once the window is up, marlotte-update is told that this build works
 // Quitting goes the other way: the window, the crew, the Engine, the last copy, and then an update if one waits.
 const fs = require('node:fs')
@@ -32,7 +33,9 @@ function inside(resources) {
   return { engine: bin('marlotte-fleetd'), cli: bin('marlotte-cli'), update: bin('marlotte-update'), enrolment: bin('desktop-enrollment'), launcher: path.join(resources, 'launch', 'claude') }
 }
 
-let held, keeper, launch
+let held, keeper, launch, stopping
+// Stops whatever `open` has started, at any moment of it.
+let stop = async () => true
 const waiting = new Map()
 let last = 0
 
@@ -123,44 +126,47 @@ const ask = (op, input) => new Promise((resolve, reject) => {
 })
 
 /** The rest of the order above. */
-async function open(pkg, { fork, say, tell, gone }) {
+async function open(pkg, { fork, say, tell, gone, doing }) {
   const it = spec(pkg), own = inside(process.resourcesPath), data = ['--data', it.base]
   keeper = fork(path.join(__dirname, 'keeper-main.cjs'))
   keeper.on('message', message => {
     if (message.say) return say(message.say)
     if (message.tell) return tell(message.tell)
     if (message.gone) return gone()
+    if (message.doing) return doing(message.doing)
     const asked = waiting.get(message.id)
     waiting.delete(message.id)
-    message.error === undefined ? asked?.resolve(message.result) : asked?.reject(Error(message.error))
+    message.error === undefined ? asked?.resolve(message.result) : asked?.reject(Object.assign(Error(message.error), { plain: message.plain, slow: message.slow }))
   })
-  let ending = false
+  let ending = false, whole = false
   keeper.on('exit', code => {
     for (const { reject } of waiting.values()) reject(Error(GONE))
     waiting.clear()
     keeper = undefined
     if (ending) return
+    // Before there is a window, `opened` below fails with this, and that is said.
+    if (!whole) return say('The keeper stopped while opening, ' + code)
     say('The keeper stopped, ' + code)
     tell({ title: 'Marlotte has stopped saving', message: 'The window stays open: copy anything newer out of it, then quit it. Open Marlotte again and it goes on from there.' })
     gone()
   })
-  // False when something may be in no copy.
-  const stop = async () => {
-    if (ending) return true
-    const whole = await ask('stop').catch(error => { say(error.message); return false })
+  // False when something may be in no copy. Once, however often it is asked.
+  stop = () => stopping ??= (async () => {
+    const kept = await ask('stop').catch(error => { say(error.message); return false })
     ending = true
     keeper?.kill()
-    return whole
-  }
+    return kept
+  })()
   // Whatever stops it here, the Engine doesn't stay behind.
-  try { return await opened() } catch (error) { await stop(); throw error }
+  try { const mine = await opened(); whole = true; return mine } catch (error) { await stop(); throw error }
   async function opened() {
-    const kept = await ask('open', { base: it.base, home: it.home, profile: it.profile, ship: it.ship, copies: path.join(it.base, 'Copies'), engine: own.engine, update: own.update, aside: (await updater(own.update, ['status', ...data])).kept.map(({ name }) => name), every: it.every ?? 60_000 })
+    const kept = await ask('open', { base: it.base, home: it.home, profile: it.profile, ship: it.ship, copies: path.join(it.base, 'Copies'), engine: own.engine, update: own.update, patience: it.patience, aside: (await updater(own.update, ['status', ...data])).kept.map(({ name }) => name), every: it.every ?? 60_000 })
     setup.project(it)
     const crew = setup.crew(it, require('./crew-state.cjs'))
     const journal = { cli: own.cli, cliHash: it.pins.cli, home: path.join(it.base, it.home), repo: it.repo, state: crew.state,
       crew: { claude: own.launcher, ship: it.ship, ...crew, own: it.own, path: `${path.dirname(own.launcher)}:/usr/bin:/bin` } }
     pkg.buildPlan = { version: 1, journal }
+    doing('crew')
     return {
       pins: { bridgeDigest: it.pins.bridge, launcherDigest: it.pins.launcher, journalDigest: createHash('sha256').update(JSON.stringify(journal)).digest('hex') },
       note: kept.note, launch, data, program: own.update,
@@ -177,4 +183,4 @@ async function open(pkg, { fork, say, tell, gone }) {
   }
 }
 
-module.exports = { begin, open, inside }
+module.exports = { begin, open, leave: () => stop(), inside }

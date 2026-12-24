@@ -35,7 +35,7 @@ exports.takeDesktop = () => {
   globalThis.record.taken = (globalThis.record.taken ?? 0) + 1
   return {
     matches: (...scope) => { globalThis.record.scope = scope; return JSON.stringify(scope) === JSON.stringify(enrolled) },
-    checkDesktop: async () => process.env.FAKE_ENGINE !== 'down',
+    checkDesktop: async () => { if (process.env.FAKE_ENGINE === 'down') throw Error('down'); return true },
     pendingDecisions: async () => [],
     prepare: none, interrupted: none, reserveOpenings: none, firstMate: none, engineer: none, register: none, cancel: none,
   }

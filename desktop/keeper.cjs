@@ -290,9 +290,9 @@ function writing() {
 //     tell(title, text)   for the owner, over whatever is on screen
 //     gone()          the folder it saves in is not there any more, for the window to say
 //     by              what knows the files in WRITING, for the log
-//     started(pid)    told of each Engine as it starts
+//     started(pid)    told of each Engine as it starts. quits() is whether to stop starting it, once it changes no store
 //     patience        milliseconds an Engine that runs and says nothing is waited for. A busy Mac takes time
-async function supervise({ engine: file, env, every = 60_000, say, tell, gone, by, slow, started = () => {}, patience = 180_000 }) {
+async function supervise({ engine: file, env, every = 60_000, say, tell, gone, by, slow, started = () => {}, quits = () => false, patience = 180_000 }) {
   let engine, answered = false, ends = 0, ending = false, told = false, lost = false, closed = false, strange = '', often, watch
   const begin = () => {
     // Beside its store, where an installed Engine keeps it, so a report can show its last lines.
@@ -310,15 +310,15 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     begin()
     const waits = slow && setTimeout(() => say(slow), 5000)
     try { for (let since = Date.now(); !(await answers()); await wait(50)) {
-      if (ends < 3) {
+      if (ends < 3 && (!quits() || writing())) {
         if (Date.now() - since <= patience) continue
         // Once it has changed the store, it has as long again to answer.
         if (writing()) { since = Date.now(); continue }
       }
       const stopped = ends >= 3
       await halt()
-      throw Error(`Marlotte’s Engine ${stopped ? 'stopped as it started' : 'is running but doesn’t answer, so it was stopped'}. What you wrote is still there. Its log, ${path.join(home, 'fleet.log')}, says:\n`
-        + (text(path.join(home, 'fleet.log')).trim().split('\n').slice(-10).join('\n') || 'nothing'))
+      throw Object.assign(Error(`Marlotte’s Engine ${stopped ? 'stopped as it started' : 'is running but doesn’t answer, so it was stopped'}. What you wrote is still there. Its log, ${path.join(home, 'fleet.log')}, says:\n`
+        + (text(path.join(home, 'fleet.log')).trim().split('\n').slice(-10).join('\n') || 'nothing')), { slow: !stopped })
     } } finally { clearTimeout(waits) }
     answered = true
   }
