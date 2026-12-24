@@ -869,13 +869,15 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await idle()
   assert.equal((await said()).filter(([, body]) => body === 'Remind them on Monday').length, 1)
   // Killed at any moment after Return, the words are in the box or in the conversation, never both and never neither.
-  const kills = process.env.EVERY_KILL ? Array.from({ length: 26 }, (_, n) => n * 2) : [4, 12, 24], found = []
-  for (const ms of kills) {
-    const words = `Killed after ${ms}.`, pictured = ms % 4 === 0
+  // The same for a Return pressed at once, before the box is known to be kept. A save takes about 20 ms, and up to 80 on a busy
+  // Mac, and what was never on disk is lost with the app. So this holds at 200 ms, and what the earlier ones find is printed.
+  const kills = [...(process.env.EVERY_KILL ? Array.from({ length: 26 }, (_, n) => n * 2) : [4, 12, 24]).map(ms => ({ ms, words: `Killed after ${ms}.`, pictured: ms % 4 === 0 })),
+    ...[0, 5, 20, 60, 200].map(ms => ({ ms, words: `Killed at once, after ${ms}.`, pictured: true, once: true }))], found = []
+  for (const { ms, words, pictured, once } of kills) {
     await me.write(box, words)
     if (pictured) await paste()
     // In the box means kept, however busy this Mac is.
-    for (let n = 0; ; n++) { const b = JSON.parse(fs.readFileSync(saved, 'utf8'))['first-mate']; if (b?.text === words && (b.pictures?.length ?? 0) === (pictured ? 1 : 0)) break; assert.ok(n < 200, 'the box to be kept: ' + JSON.stringify(b)); await wait(30) }
+    for (let n = 0; !once; n++) { const b = JSON.parse(fs.readFileSync(saved, 'utf8'))['first-mate']; if (b?.text === words && (b.pictures?.length ?? 0) === (pictured ? 1 : 0)) break; assert.ok(n < 200, 'the box to be kept: ' + JSON.stringify(b)); await wait(30) }
     me.run('key', ['Return']).catch(() => {})
     await wait(ms)
     app.kill('SIGKILL')
@@ -883,25 +885,33 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     await reopen()
     await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading && p.state === 'idle')`, 'what was said')
     const inBox = await me.evaluate(`document.querySelector('${box}').value`), [line, ...more] = (await page()).items.filter(i => i.text === words)
+    if (once && ms < 200) {
+      const drops = await me.evaluate(`document.querySelectorAll('[data-own-picture-drop]').length`)
+      found.push(`at once ${ms}: ${line ? 'sent' : inBox === words ? drops ? 'box' : 'box without its picture' : 'lost'}`)
+      if (inBox || drops) { await me.evaluate(`document.querySelector('${box}').focus()`); await me.run('key', ['Return']); await emptied() }
+      if (line?.stuck || line?.unsent) await me.click('[data-own-act=again]')
+      await idle()
+      continue
+    }
     assert.deepEqual([inBox === words, !!line, more.length], line ? [false, true, 0] : [true, false, 0], ms + ' ms: ' + inBox)
     assert.equal(await me.evaluate(`document.querySelectorAll('[data-own-picture-drop]').length`), pictured && !line ? 1 : 0)
     if (pictured && line && (line.stuck || line.unsent)) assert.deepEqual([line.images?.length, line.missing], [1, undefined])
     // Claude Code had it, and was killed before it answered.
     if (line && !line.stuck && !line.unsent) assert.equal(line.unanswered === 'no', !(await page()).items.some(i => i.kind === 'role' && i.text.includes(words)), ms + ' ms: ' + line.unanswered)
-    found.push(`${ms}: ${line ? line.stuck ?? (line.unsent ? 'unsent' : 'sent') : 'box'}`)
+    found.push(`${once ? 'at once ' : ''}${ms}: ${line ? line.stuck ?? (line.unsent ? 'unsent' : 'sent') : 'box'}`)
     if (!line) { await me.evaluate(`document.querySelector('${box}').focus()`); await me.run('key', ['Return']); await emptied() }
-    if (line?.stuck) await me.click('[data-own-act=again]')
-    if (line?.stuck || !line) await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes(${JSON.stringify(words)}${pictured ? " + '** with '" : ''})))`, 'its answer')
+    if (line?.stuck || line?.unsent) await me.click('[data-own-act=again]')
+    if (line?.stuck || line?.unsent || !line) await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes(${JSON.stringify(words)}${pictured ? " + '** with '" : ''})))`, 'its answer')
     await idle()
   }
   console.log('killed after Return,', found.join(', '))
   await say('And that is all')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes('And that is all**')))`, 'the last answer')
   await idle()
-  const once = await said(), shownNow = (await page()).items
-  for (const ms of kills) {
-    assert.equal(once.filter(([yours, body]) => yours && body.startsWith(`Killed after ${ms}.`)).length, 1, 'in the Engine once, ' + ms)
-    assert.deepEqual(shownNow.filter(i => i.text === `Killed after ${ms}.`).map(i => [i.stuck, i.unsent]), [[undefined, undefined]], 'shown once, ' + ms)
+  const all = await said(), shownNow = (await page()).items
+  for (const { ms, words } of kills.filter(k => !k.once || k.ms >= 200)) {
+    assert.equal(all.filter(([yours, body]) => yours && body.startsWith(words)).length, 1, 'in the Engine once, ' + ms)
+    assert.deepEqual(shownNow.filter(i => i.text === words).map(i => [i.stuck, i.unsent]), [[undefined, undefined]], 'shown once, ' + ms)
   }
 
   // Beside a Voyage the same conversation stands by itself where there is room. ⌘J puts it away and back, and it knows what is open.
