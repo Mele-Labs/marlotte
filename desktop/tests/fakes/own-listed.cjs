@@ -216,15 +216,18 @@ test('a message Claude Code began on and never saved stays listed, whatever it a
   assert.deepEqual(listed(twice), [])
 })
 
-test('killed at any of the first writes of a message, it is listed as long as the conversation offers to send it again', { timeout: 120_000, skip: real && 'counts the stand-in’s work' }, async () => {
-  for (let n = 1; n <= 6; n++) {
+test('killed at any write of a message, it is there to send again or has its answer, and it is listed as long as the conversation offers to send it again', { timeout: 120_000, skip: real && 'counts the stand-in’s work' }, async () => {
+  let n = 1
+  for (; n <= 40; n++) {
     let me = await session('listed-killed-' + n)
     await me.act('project'); await me.say('Hello'); await me.idle()
     me.died = undefined; me.dies(n)
     await me.s.act({ role: 'first-mate', action: 'send', text: 'Do it' })
-    for (let t = 0; t < 200 && !me.died; t++) await wait(10)
-    assert.ok(me.died, 'write ' + n)
+    for (let t = 0; t < 500 && !me.died && !/You said \*\*Do it\*\*/.test(me.last()); t++) await wait(10)
+    if (!me.died) { await me.idle().catch(() => {}); await me.settled() }
     await me.close()
+    // It was all done before this many.
+    if (!me.died) break
     me = await session('listed-killed-' + n); await me.read(); await wait(100)
     const mine = me.order().find(i => i.text === 'Do it'), offers = !!mine && !!(mine.stuck || mine.unsent || mine.unsure || mine.unanswered === 'no')
     assert.equal(listed(me).length, offers ? 1 : 0, `write ${n}, ${me.died}: ${waits(me)}`)
@@ -233,6 +236,7 @@ test('killed at any of the first writes of a message, it is listed as long as th
     if (n < 4) assert.ok(offers, `write ${n}: ${waits(me)}`)
     await me.close()
   }
+  assert.ok(n > 5 && n <= 40, `every write of it was tried: ${n - 1}`)
 })
 }
 

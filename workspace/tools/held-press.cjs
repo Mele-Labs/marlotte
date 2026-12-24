@@ -94,6 +94,14 @@ const parts = {
     await s.held('Notes and reports', 'dialog[data-panel] li summary >> nth=1', 'One more', async () => { await s.crew.native.createReport(JSON.stringify({ note: 'One more', part: { kind: 'issue' } }), 'more'); s.crew.answer(3, 'Done, and it says so now.'); await s.store.hear(); await s.page.evaluate(() => window.__press.tell('reports-changed')) })
     await s.close()
   },
+  async 'comments on a Page'({ visit }) {
+    const s = await visit(), [line] = s.pages.pages.get(s.page1).at(-1).version.paragraphs
+    const comment = async note => { await s.crew.native.createReport(JSON.stringify({ note, attached: [{ kind: 'note', id: require('node:crypto').randomUUID() }, { kind: 'screen', id: 'Pages' }, { kind: 'page', id: 'page:' + s.page1, title: 'Offline' }, { kind: 'ship', id: 'demo' }, { kind: 'quote', id: 'First line' }, { kind: 'paragraph', id: line.id }, { kind: 'revision', id: '1' }] }), note); await s.store.hear(); await s.page.evaluate(() => window.__press.tell('reports-changed')) }
+    await comment('Which line?'); await s.page.locator('[data-ship-pages]').first().click(); await s.page.locator('section.pages [data-page^=pg_]').first().click()
+    await s.page.locator('[data-comment-marks] button').click(); await s.page.locator('[data-comment-box]').waitFor(); await s.page.waitForTimeout(300)
+    await s.held('comments on a Page', '[data-comment-mate] button', 'And the one after', () => comment('And the one after?'))
+    await s.close()
+  },
 }
 
 ;(async () => {

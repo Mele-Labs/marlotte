@@ -47,7 +47,8 @@ records.saveJson = goes(async (file, value) => {
 const { open, always } = require('../../own-session.cjs')
 const crewOf = require('./own-crew.cjs')
 const wait = ms => new Promise(go => setTimeout(go, ms))
-const all = [], crews = new Map()
+// What `reports.list` in crew-runtime.cjs gives, by the session's name.
+const all = [], crews = new Map(), comments = new Map()
 after(async () => { for (const s of all) await s.close(); provider?.close(); fs.rmSync(base, { recursive: true, force: true }) })
 async function session(name, picks = project, tools) {
   await ready
@@ -56,7 +57,7 @@ async function session(name, picks = project, tools) {
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()
   crews.set(name, crew)
-  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() { me.changes++ }, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, goes(async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args))])), roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
+  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() { me.changes++ }, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, goes(async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args))])), roles: crew.roles, again: 50, tools, comments: async () => comments.get(name)?.(), pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
     s, dir, crew, saved, changes: 0, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
@@ -136,4 +137,4 @@ async function askTwice({ me, mine, word, act, tell, settle, ask, left, out, bus
   return true
 }
 const hooks = { set onSaved(fn) { onSaved = fn }, set beforeSaved(fn) { beforeSaved = fn }, get beforeSaved() { return beforeSaved } }
-module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, get provider() { return provider } }
+module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, comments, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, get provider() { return provider } }

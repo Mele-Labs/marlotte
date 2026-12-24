@@ -8,6 +8,7 @@ const P = {
   settings: '<path d="M2 4h3m3 0h6M2 8h7m3 0h2M2 12h2m3 0h7"/><circle cx="6.5" cy="4" r="1.5"/><circle cx="10.5" cy="8" r="1.5"/><circle cx="5.5" cy="12" r="1.5"/>',
   palette: '<path d="M13 10A6 6 0 1 0 8 14c2 0 0-4 2-4z"/><path d="M5 7h.2M8 5h.2M11 7h.2"/>',
   home: '<path d="M2.5 7.2 8 2.8l5.5 4.4v6.3h-3.7V9.8H6.2v3.7H2.5z"/>',
+  comment: '<path d="M2.8 11.8c2.2-.3 3.4-1.7 3.4-4.2V4.2H2.8v3.4h3.4M9.8 11.8c2.2-.3 3.4-1.7 3.4-4.2V4.2H9.8v3.4h3.4"/>',
   conversation: '<path d="M2.5 3.5h11v7.5H8l-3 2.5V11H2.5z"/>',
   workspace:
     '<rect x="2.5" y="2.5" width="4.5" height="5" rx="1"/><rect x="9" y="2.5" width="4.5" height="3" rx="1"/><rect x="2.5" y="9.5" width="4.5" height="4" rx="1"/><rect x="9" y="7.5" width="4.5" height="6" rx="1"/>',
