@@ -461,4 +461,8 @@ First mate's engineering limits from this, for this Ship: a new file stays under
 
 Measured that day: the button and app tests of one landing take about 24 minutes in all, one after another. They haven't been tried on Windows or Linux.
 
+**The tests themselves have to get faster.** 24 December, about the 24 minutes above: "This is the exact thing we have to solve. Your an AI model, there has to be a better way to do this other than 'offloading the work elsewhere'". Then: "Either way we need to fix the problem. if offloading is a solution thats fine but once again this is painful." So the time a change waits for its tests is cut first, and the owner's PC is extra.
+
+**Tasks page, first try.** 24 December. "I have no way to search the tasks". "Keyboard navigation doesn't work at all (its a prototype so I would at least expect the real version to work)". "When I click the page column and get the nice card, there is no way to jump to that page". "When I select a bunch of tasks, I should get more options than just ask first mate. Bulk delete, mark complete, move, etc".
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
