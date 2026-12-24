@@ -4245,6 +4245,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-box] [data-about] { padding-inline-start: var(--talk-space-10); border-radius: var(--r-md); background: var(--elevated); }
 .development [data-passage] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--talk-space-2) var(--talk-space-6); }
 .development [data-passage] > q { grid-column: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; padding-inline-start: var(--talk-space-8); border-inline-start: var(--talk-space-2) solid var(--primary); color: var(--ink); quotes: none; }
+.development [data-passage] > small { grid-column: 1; }
 .development [data-own-box] [data-passage] { padding-block: var(--talk-space-8); }
 .development [data-passage] > button { grid-area: 1 / 2; }
 .development [data-own-box] [data-about] button { flex: none; display: grid; place-items: center; width: var(--talk-glyph); height: var(--talk-glyph); min-height: 0; padding: 0; border: 0; background: none; }

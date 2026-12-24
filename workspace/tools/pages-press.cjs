@@ -2159,6 +2159,52 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
         by: () => s.pane.locator('[data-by]').evaluateAll(a => a.map(x => x.dataset.by + ':' + x.querySelector('[data-words]').textContent).join('|')) })
     }
     const set = (i, text) => all => { all[i].text = text }
+    // The open Page, as First mate saves it.
+    const written = async s => { const change = fn => s.engine.mate(s.at0, p => { const all = fn(p.paragraphs); return { title: p.title, paragraphs: all ?? p.paragraphs } })
+      s.drawn = () => s.block.evaluateAll(a => a.map(x => x.textContent).join('|'))
+      s.mate = async fn => { const n = s.stored().length; change(fn); await s.page.evaluate(id => window.__heard['pages-changed'].forEach(fn => fn({}, id)), s.at0); for (let i = 0; i < 100 && await s.block.count() !== s.stored().length; i++) await s.page.waitForTimeout(50); check('First mate’s change is in the Page', await s.block.count() === s.stored().length && n !== s.stored().length) }
+      return s }
+    await part('what he selected changes', async () => {
+      const s = await noted({ mate: true }), { page } = s, keys = page.keyboard, talk = page.locator('[data-beside]'), tag = talk.locator('[data-own-about]'), field = talk.locator('textarea')
+      const quoted = () => tag.innerText().then(x => x.replace(/\s+/g, ' ').trim()), sent = () => page.evaluate(() => window.__press.own.filter(r => r.action === 'send')), box = () => page.evaluate(() => window.__press.box?.about?.passage)
+      const held = () => s.block.evaluateAll(a => a.flatMap((x, i) => x.parentElement.dataset.held ? [i] : []).join()), shift = async (i, j) => { await s.click(i, 1); await keys.down('Shift'); await s.click(j, 1); await keys.up('Shift') }
+      const send = async words => { const n = (await sent()).length; await field.click(); await keys.type(words); await keys.press('Enter'); await page.waitForFunction(n => window.__press.own.filter(r => r.action === 'send').length > n, n); return (await sent()).at(-1) }
+      // Every message's words are the ones its revision has in its blocks.
+      const agrees = p => { const v = s.engine.pages.get(s.at0)[p.revision - 1]?.version; return !!v && p.blocks.map(id => v.paragraphs.find(x => x.id === id)?.text).join('\n') }
+      await shift(2, 3); await keys.press('Shift+Meta+j'); await field.waitFor(); await s.click(2, 4); await keys.type(' CHANGED'); check('what is shown changes with the block', await quoted() === 'Page Harbor notes · 2 blocks Rope CHANGED Lamp oil', await quoted())
+      let { about } = await send('Enough?'); check('its words, blocks and revision belong together', about.passage.text === '- Rope CHANGED\n- Lamp oil' && agrees(about.passage) === about.passage.text && !about.passage.behind, about)
+      await s.click(1, 0); for (let i = 0; i < 5; i++) await keys.press('Shift+ArrowRight'); await keys.press('Shift+Meta+j'); await s.click(1, 0); await keys.type('All '); check('some words keep to themselves', await quoted() === 'Page Harbor notes Buoys', await quoted())
+      await s.click(1, 6); await keys.type('xx'); check('and change with what is written in them', await quoted() === 'Page Harbor notes Buxxoys', await quoted())
+      ;({ about } = await send('Which?')); check('they are in the revision named', about.passage.text === 'Buxxoys' && about.passage.words && agrees(about.passage).includes('All Buxxoys are'), about)
+      await s.click(6, 1); await keys.press('Escape'); await keys.press('Shift+Meta+j'); await s.click(6, 1); await keys.press('Escape'); await keys.press('Backspace'); check('it says when they are gone', await quoted() === 'Page Harbor notes What you selected is gone', await quoted()); await s.shoot('discuss-gone')
+      ;({ about } = await send('Still?')); check('and then only the Page goes', about.id === s.at0 && !about.passage, about)
+      // A command takes nothing with it. A path is his words.
+      await page.evaluate(() => { window.__press.commands = [{ name: 'compact' }]; window.__press.say([{ id: 'i1', at: new Date().toISOString(), rev: 2, kind: 'role', text: 'Ready when you are.' }]) }); await shift(2, 3); await keys.press('Shift+Meta+j'); await keys.type('/src/app.ts does this too'); check('words that start with a path keep what he selected', !(await quoted()).includes('goes without') && (await quoted()).includes('Rope'), await quoted())
+      await keys.press('Meta+a'); await keys.type('/compact now'); check('a command says it goes alone, before it is sent', (await quoted()).includes('/compact goes without this'), await quoted()); await s.shoot('discuss-command')
+      const alone = await send(''); check('goes alone', !alone.about, alone); check('and leaves what he selected for the next', await quoted() === 'Page Harbor notes · 2 blocks Rope CHANGED Lamp oil', await quoted()); await s.close()
+    })
+    await part('selected while First mate writes', async () => {
+      const s = await written(await noted()), { page } = s, keys = page.keyboard, held = () => s.block.evaluateAll(a => a.flatMap((x, i) => x.parentElement.dataset.held ? [x.textContent] : []).join())
+      const shift = async (i, j) => { await s.click(i, 1); await keys.down('Shift'); await s.click(j, 1); await keys.up('Shift') }, has = async (name, want) => check(name, await held() === want, await held()), all = s.drawn
+      await shift(2, 4); await s.mate(a => { a.splice(4, 1) }); await has('the last one goes, and the rest stay selected', 'Rope,Lamp oil'); let was = await all(); await keys.press('Backspace'); check('and Backspace takes only those', await all() === was.replace('|Rope|Lamp oil', ''), await all()); await s.undo(); await page.keyboard.press('Meta+s'); await s.told('Saved')
+      await shift(2, 3); await s.mate(a => { a.splice(2, 1) }); await has('so when the first one goes', 'Lamp oil'); was = await all(); await keys.press('Backspace'); check('nothing else changes', await all() === was.replace('|Lamp oil', ''), await all()); await s.undo(); await page.keyboard.press('Meta+s'); await s.told('Saved')
+      await shift(1, 3); await s.mate(a => { a.splice(2, 0, { id: null, text: 'Hers' }) }); check('what she adds among them isn’t selected', !(await held()).includes('Hers') && !!(await held()), await held()); const kept = (await held()).split(','); was = await all(); await keys.press('Backspace')
+      check('so it stays', await all() === was.split('|').filter(x => !kept.includes(x)).join('|'), await all()); await s.undo(); await page.keyboard.press('Meta+s'); await s.told('Saved')
+      await shift(1, 1); await keys.press('Escape'); await keys.press('Escape'); await s.click(0, 1); await keys.press('Escape'); await s.mate(a => { a.splice(0, 1) }); was = await all(); await keys.press('Backspace'); await keys.type('x'); check('with all of it gone, keys do nothing', await all() === was, [was, await all()]); await s.close()
+    })
+    await part('every way to delete', async () => {
+      for (const key of ['Backspace', 'Delete', 'Alt+Backspace', 'Meta+Backspace', 'Alt+Delete', 'deleteBackward', 'deleteForward', 'deleteToEndOfParagraph', 'deleteWordBackward']) {
+        const s = await noted(), { page } = s, cdp = await page.context().newCDPSession(page); await s.click(2, 2); await page.keyboard.down('Shift'); await s.click(3, 2); await page.keyboard.up('Shift')
+        if (key.startsWith('delete')) await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', commands: [key] }); else await page.keyboard.press(key)
+        await s.is(key + ' takes the blocks selected, and nothing else', SHOWN.toSpliced(2, 2)); await s.close()
+      }
+    })
+    await part('a new Page, before and after a restart', async () => {
+      const s = await visit({ mate: true }), { page } = s, keys = page.keyboard, tag = page.locator('[data-beside] [data-own-about]'); await s.list(); await s.pane.getByRole('button', { name: 'New Page' }).click(); await s.title.fill('Tides'); await s.block.first().click(); await keys.type('Rope'); await keys.press('Escape'); await keys.press('Shift+Meta+j'); await tag.waitFor()
+      const kept = () => page.evaluate(() => window.__press.box?.about); await page.waitForFunction(() => window.__press.box?.about?.passage?.revision); const about = await kept(), at = s.engine.pages.get(about.id)?.[about.passage.revision - 1]?.version
+      check('it is saved first, and what is kept of the message names that revision', at?.paragraphs.find(p => p.id === about.passage.blocks[0])?.text === 'Rope' && about.passage.text === 'Rope', about)
+      s.engine.off = true; await s.block.first().click(); await keys.press('End'); await keys.type(' two'); await page.waitForFunction(() => window.__press.box?.about?.passage?.text === 'Rope two'); check('words no revision has are never named as one', !(await kept()).passage.revision && (await kept()).passage.behind, await kept()); await s.close()
+    })
     for (const width of [1440, 390]) await part('two writers, he only reads ' + width, async () => {
       const s = await shared(Array.from({ length: 60 }, (_, i) => 'Line ' + i), { width }), n = name => `${width} First mate saves: ${name}`, main = s.page.locator('main')
       await s.block.nth(30).click(); await s.page.keyboard.press('Meta+ArrowLeft'); for (let i = 0; i < 4; i++) await s.page.keyboard.press('ArrowRight')

@@ -20,7 +20,7 @@ import {
 } from '../application/page-editor'
 import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
-import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Passage, type Place, type Step } from './page-writer'
+import { changedIn, element, SIGNED, tooLong, writer, type Editing, type Linked, type Passage, type Place, type Step } from './page-writer'
 import type { OwnOpen } from '../components/own-session'
 import type { MenuItem } from './menu'
 import { archivedHTML, awayHTML, backHTML, conflictHTML, wroteIt, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
@@ -1414,17 +1414,51 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       return { about: w.page ? about() : undefined, behind: dirty(w) && (w.saved === saved || trouble(w) || !!w.asks) }
     } }
   }
-  // A passage of it, in the words he picked. The save gives new blocks the ids First mate changes them by.
-  function discussed(w: Writing, { text, keys, words }: Passage): OwnOpen {
-    const own = opened(w), was = new Map(w.doc.blocks.map((b) => [b.key, b.id]))
-    const passage = () => {
-      const now = new Map(w.doc.blocks.map((b) => [b.key, b.id]))
-      return { text, blocks: keys.flatMap((k) => now.get(k) ?? was.get(k) ?? []), ...(words ? { words } : {}), ...(w.base ? { revision: w.base } : {}) }
+  // A passage of it, read again each time it is asked for: the words as they are now, with the ids and the
+  // revision they are in. Unsaved words are in none, so they go without one. The save gives new blocks their ids.
+  function discussed(from: Writing, { text, keys, words, at }: Passage): OwnOpen {
+    // It may have been put away and opened again since.
+    const its = () => live.get(from.id) ?? [...live.values()].find((w) => from.page && w.page === from.page) ?? from
+    const ids = new Map<string, string>(), was = new Map<string, string>()
+    let [start, end] = at ?? [0, 0], seen: PageDocument | undefined, now = text, all: PageDocument['blocks'] = []
+    function look() {
+      const w = its()
+      if (w.doc === seen) return w
+      seen = w.doc
+      const named = new Set(ids.values())
+      all = w.doc.blocks.filter((b) => keys.includes(b.key) || (b.id && named.has(b.id)))
+      // What he picked in the first and last of them moves with the words around it.
+      for (const b of all) {
+        const old = was.get(b.key)
+        if (words && old !== undefined && old !== b.text) {
+          const [head, tail] = changedIn(old, b.text), by = b.text.length - old.length
+          if (b.key === keys[0]) start = start >= tail ? start + by : Math.min(start, head)
+          if (b.key === keys.at(-1) && end > head) end = end >= tail ? end + by : tail + by
+        }
+        was.set(b.key, b.text)
+        if (b.id) ids.set(b.key, b.id)
+      }
+      now = words ? all.map((b) => b.text.slice(b.key === keys[0] ? start : 0, b.key === keys.at(-1) ? end : undefined)).join('\n') : pageParts({ ...w.doc, blocks: all }).map((x) => x.text).join('\n')
+      return w
     }
-    return { ...own, passage: { ...passage(), count: keys.length }, async save() {
-      const { about, behind } = await own.save()
-      return { about: about && { ...about, passage: { ...passage(), ...(behind ? { behind } : {}) } }, behind }
-    } }
+    const passage = () => {
+      const w = look()
+      return now.trim() ? { text: now, blocks: all.flatMap((b) => b.id ?? []), ...(words ? { words } : {}), ...(dirty(w) ? { behind: true as const } : w.base ? { revision: w.base } : {}) } : undefined
+    }
+    look()
+    // First mate reads it from the Engine, so what is written there is saved now, and kept with its revision.
+    if (dirty(from)) void opened(from).save()
+    return {
+      kind: 'Page', key: from.id,
+      get id() { return opened(its()).id },
+      get name() { return opened(its()).name },
+      get passage() { const p = passage(); return p && { ...p, count: all.length } },
+      get gone() { return !passage() },
+      async save() {
+        const { about, behind } = await opened(its()).save(), p = passage()
+        return { about: about && { ...about, ...(p ? { passage: p } : {}) }, behind }
+      },
+    }
   }
   return {
     create, openPage, openDraft, undo, changed, refresh, planned,

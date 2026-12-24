@@ -96,8 +96,16 @@ export type Step = { doc: PageDocument; before: Place; after: Place }
 // A Page or a Voyage a link can go to, and what the writer asks of links.
 export type Linked = { href: string; name: string; what: string }
 export type Links = { list(): Promise<Linked[]>; open(href: string): void }
+// The part of `from` that is not in `to`: where it starts, and where it ends in `from`.
+export function changedIn(from: string, to: string): [number, number] {
+  let head = 0, tail = 0
+  const most = Math.min(from.length, to.length)
+  while (head < most && from[head] === to[head]) head++
+  while (tail < most - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++
+  return [head, from.length - tail]
+}
 // What he picked to ask about: whole blocks as they are saved, or only some `words`. `keys` are the blocks it is in.
-export type Passage = { text: string; keys: string[]; words?: true }
+export type Passage = { text: string; keys: string[]; words?: true; at?: [number, number] }
 // Takes a passage to First mate, while they can be asked.
 export type Discuss = { can(): boolean; start(passage: Passage): void }
 // `more` is what the app offers on any part of the window.
@@ -917,18 +925,28 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   })
 
   // Whole blocks he selected, from the first he took to the last. The caret stays in the last, so writing goes on there.
-  let picks: { from: string; to: string } | undefined
+  // `keys` are what he saw taken. What someone else adds among them is not his.
+  let picks: { from: string; to: string; keys: Set<string> } | undefined
   const heard = element('span')
   heard.ariaLive = 'polite'
   heard.className = 'visually-hidden'
   tools.append(heard)
-  // With all that is nested under them.
+  // Those still there, side by side, around the one he is in.
   function pickedRange(): [number, number] | undefined {
-    const ends = picks && [index(now(), picks.from), index(now(), picks.to)]
-    return ends && ends.every((n) => n >= 0) ? family(now(), [Math.min(...ends), Math.max(...ends)]) : undefined
+    if (!picks) return
+    const { blocks } = now(), mine = (n: number) => !!blocks[n] && picks!.keys.has(blocks[n].key), at = index(now(), picks.to)
+    let i = at >= 0 ? at : blocks.findIndex((_, n) => mine(n)), j = i
+    if (i < 0) return
+    while (mine(i - 1)) i--
+    while (mine(j + 1)) j++
+    const from = index(now(), picks.from), inside = (n: number) => i <= n && n <= j
+    if (at < 0) picks.to = blocks[inside(from) && from > i ? i : j].key
+    if (!inside(from)) picks.from = blocks[at === i ? j : i].key
+    return [i, j]
   }
   function pick(from: string, to: string, at?: Place) {
-    picks = { from, to }
+    const ends = [index(now(), from), index(now(), to)], [a, z] = family(now(), [Math.min(...ends), Math.max(...ends)])
+    picks = { from, to, keys: new Set(now().blocks.slice(a, z + 1).map((b) => b.key)) }
     styling.next = run = undefined
     select(at ?? caret(to, now().blocks[index(now(), to)].text.length), true)
     shown.get(to)!.line.scrollIntoView({ block: 'nearest' })
@@ -1220,7 +1238,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     hideBar()
     // Where he comes back to.
     if (at) select(at, true)
-    asks.discuss.start({ text, keys: all.map((b) => b.key), ...(words ? { words } : {}) })
+    asks.discuss.start({ text, keys: all.map((b) => b.key), ...(words ? { words, at: [from!.at, to!.at] as [number, number] } : {}) })
   }
 
   // What the next letter is written with, when that is not what is before it: `set` by a key.
@@ -1734,6 +1752,12 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
 
   body.addEventListener('beforeinput', (e) => {
     if (history(e) || composing) return
+    // However the Mac names it, a delete takes the blocks he sees selected.
+    const range = pickedRange()
+    if (range && e.inputType.startsWith('delete')) {
+      e.preventDefault()
+      return drop(range)
+    }
     // Writing goes on at the caret.
     unpick()
     const at = place()
@@ -2016,8 +2040,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     const spot = (p: Point): Point => {
       const from = was.get(p.key), to = into.get(p.key)
       if (from === undefined || to === undefined || from === to) return p
-      let head = 0
-      while (head < from.length && from[head] === to[head]) head++
+      const [head] = changedIn(from, to)
       return { key: p.key, at: p.at <= head ? p.at : Math.min(to.length, Math.max(head, p.at + to.length - from.length)) }
     }
     const moves = (at: Place) => { const to = find(at); return { anchor: spot(to.anchor), focus: spot(to.focus) } }
@@ -2035,8 +2058,17 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     run = undefined
     styling.next = undefined
     if (rests) hideBar()
+    const picked = !!picks
     draw()
-    if (here) select(moves(here), true)
+    const range = pickedRange()
+    if (range && here) {
+      const { key, text } = now().blocks[index(now(), picks!.to)]
+      select(caret(key, text.length), true)
+    } else if (picked && here) {
+      // All he had selected is gone, so the next key is for nothing else.
+      left = moves(here)
+      body.blur()
+    } else if (here) select(moves(here), true)
     if (left) left = moves(left)
     if (still) pane!.scrollTop += still.getBoundingClientRect().top - top!
     beside()

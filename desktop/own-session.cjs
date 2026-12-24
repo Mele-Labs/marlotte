@@ -875,7 +875,10 @@ function open(cfg, o) {
   // The press. One write takes it out of the box, and from there it goes, or says that it didn't. `apart` is
   // words that were never in the box.
   // `keys` are of what it carries.
+  // A command is Claude Code's own, so nothing goes in front of it. A path or any other words that start with "/" are the owner's.
+  const command = (r, text) => { const name = /^\/(\S+)/.exec(text)?.[1]; return !!name && (r.commands?.length ? r.commands.some(c => c.name === name) : /^[\w:-]+$/.test(name)) }
   function send(r, { text = '', pictures = [], about, apart, repeats, keys = [] }, win) {
+    if (command(r, text)) about = undefined
     pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: shots.keep(p.src) || undefined }) : p)
     const words = written(text, pictures, about)
     need(text.trim() || pictures.length)
@@ -958,28 +961,28 @@ function open(cfg, o) {
     if (read) r.thread.splice(r.thread.indexOf(read), 1)
     const { at, ...words } = line(press), one = { ...words, id: uuidOf(kept.messages[0]), last: kept.messages.at(-1), ...(images.length ? { images } : {}), ...(missing ? { missing } : {}) }
     if (!r.child || r.leaving) { push(r, { ...one, unsent: true }); return }
-    // A slash command is Claude Code's own, so nothing goes in front of it.
-    const earlier = r.recall && !text.startsWith('/') ? recall(r.thread, r.title) : undefined
-    if (!text.startsWith('/')) r.recall = false
+    const bare = command(r, text)
+    const earlier = r.recall && !bare ? recall(r.thread, r.title) : undefined
+    if (!bare) r.recall = false
     if (earlier) { event(r, earlier.whole ? 'recalled' : 'recalled-part') }
     // Names are the owner's own data, so they go as quoted text on one line.
     const has = ({ text, about }) => {
-      if (!about || text.startsWith('/')) return ''
+      if (!about || command(r, text)) return ''
       const p = about.passage, where = p && [p.revision && `revision ${p.revision}`, p.blocks.length && `paragraphs ${JSON.stringify(p.blocks)}`].filter(Boolean).join(', ')
       return `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.` + (p ? ` They selected ${p.words ? 'these words' : 'these blocks'} in it${where && ` (${where})`} and this is about them: ${JSON.stringify(p.text)}.` +
         (p.behind ? ' Their latest changes to the Page aren’t saved, so page_read may give older words than these.' : '') + ' If they ask for a change, read the Page and save it with only those paragraphs changed.' : '') + ']\n\n'
     }
     // Kept, but never given to Claude Code: its program ended first, or another app posted them.
-    const missed = text.startsWith('/') ? [] : r.thread.filter(i => i.kind === 'you' && i.unsent)
+    const missed = bare ? [] : r.thread.filter(i => i.kind === 'you' && i.unsent)
     const item = push(r, { ...one, queued: true, ...(missed.length ? { missed } : {}) })
     const before = missed.length ? `[From Marlotte: the owner also wrote this earlier, and you haven’t seen it.]\n${missed.map(i => has(i) + i.text).join('\n\n')}\n\n[The owner now says:]\n` : ''
     const shots = [...missed.flatMap(i => i.images ?? []), ...images]
     const lost = [...missed, one].flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
-    const without = lost && !text.startsWith('/') ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
-    const cut = text.startsWith('/') ? [] : left(r)
+    const without = lost && !bare ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
+    const cut = bare ? [] : left(r)
     const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
     const ran = press.repeats ? done(r, press.repeats) : []
-    const repeated = press.repeats && !text.startsWith('/') ? '[From Marlotte: this is the owner’s earlier message again. Its turn ended before an answer.' +
+    const repeated = press.repeats && !bare ? '[From Marlotte: this is the owner’s earlier message again. Its turn ended before an answer.' +
       (ran.length ? ` These may already have run for it, so check what they did before you repeat any:\n${ran.length > 40 ? `(${ran.length - 40} before these)\n` : ''}${ran.slice(-40).map(i => `- ${i.name} ${JSON.stringify(i.input).slice(0, 300)}`).join('\n')}` : '') + ']\n\n' : ''
     const given = (earlier?.text ?? '') + undone + repeated + without + before + has(press) + text
     item.given = shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given

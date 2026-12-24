@@ -138,6 +138,7 @@ export function ownConversation(port: OwnPort, name: string) {
     // One button: Stop while it works, until there are words to send.
     sendButton.hidden = busy() && !words
     stopButton.hidden = !busy() || words
+    tags()
     void keep()
   }
 
@@ -161,7 +162,7 @@ export function ownConversation(port: OwnPort, name: string) {
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
   type Pressed = { text: string; images: OwnPicture[]; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
   const says = (p: Pressed) => p.images.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
-  async function send(press: Pressed = { text: field.value, images, beside: tagged(), there: true }) {
+  async function send(press: Pressed = { text: field.value, images, beside: command(field.value) ? undefined : tagged(), there: true }) {
     if (!says(press) || !page) return
     if (!page.project) { feedback.textContent = refusals.project; return }
     // First mate reads a Page from the Engine, so what is written there goes first. Asked for in the press itself.
@@ -192,8 +193,8 @@ export function ownConversation(port: OwnPort, name: string) {
       pinned = true
       last = 0
       if (el.dataset.view === 'box') { el.dataset.view = 'whole'; then?.() }
-      // The next ones are about whatever is open then.
-      say(undefined)
+      // The next ones are about whatever is open then. What a command couldn’t take is still here.
+      if (!command(text)) say(undefined)
       paintPictures()
       offer()
     }
@@ -386,7 +387,7 @@ export function ownConversation(port: OwnPort, name: string) {
     const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
     if (!b) return
     const action = b.dataset.ownAct!, id = row?.dataset.id
-    if (action === 'about') { if (!about?.passage) removed = open ? key(open) : ''; say(undefined); return field.focus() }
+    if (action === 'about') { if (!about?.passage && !about?.gone) removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
     if (action === 'send') return void send()
     if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy() || !page?.session]])
@@ -411,8 +412,10 @@ export function ownConversation(port: OwnPort, name: string) {
   const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
   // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it,
   // but not what he picked himself.
-  const tagged = (): OwnOpen | undefined => !within() || about?.passage || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
-  function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
+  const tagged = (): OwnOpen | undefined => !within() || about?.passage || about?.gone || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
+  function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true, command(field.value)) : '') }
+  // A command is Claude Code's own and takes nothing else with it. Anything else that starts with "/" is his words.
+  function command(text: string) { const [its = '', name] = /^\/(\S+)/.exec(text) ?? []; return page?.commands.some(c => c.name === name) ? its : '' }
   function say(next?: OwnOpen, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
@@ -429,7 +432,9 @@ export function ownConversation(port: OwnPort, name: string) {
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''
       open = next
+      // What he picked in it may have changed with it.
       tags()
+      void keep()
     },
     // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
     start({ text, about }: { text?: string; about?: OwnOpen } = {}) {
