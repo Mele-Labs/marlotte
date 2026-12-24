@@ -313,7 +313,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     if (got.state !== 'failed') drafts.move(got.moved)
     merge()
     again()
-    pages = notes.some(n => n.kind === 'page') ? await at.pages?.().catch(() => undefined) : undefined
+    pages = notes.some(n => n.kind === 'page') ? await at.pages?.().catch(() => undefined).finally(released) : undefined
     draw()
     open?.again()
     talks.again()

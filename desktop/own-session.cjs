@@ -249,7 +249,7 @@ function open(cfg, o) {
 
   // ---- The message box ----
   // The only place that knows whether words were sent (own-box.cjs).
-  const { shots, known, unread, saved: boxSaved, box, sent, beyond, owing, put, onDisk, press, carried, carriedBy, delivered, shotsOf, written } = require('./own-box.cjs')(cfg.dir)
+  const { shots, picture, hold: inBox, known, unread, saved: boxSaved, box, sent, beyond, owing, put, onDisk, press, carried, carriedBy, delivered, shotsOf, written } = require('./own-box.cjs')(cfg.dir)
   // Once Claude Code has answered, no picture need be kept.
   function prune(r) {
     const spent = unneeded(r)
@@ -1124,7 +1124,7 @@ function open(cfg, o) {
   // words that were never in the box.
   // `from` is who wrote it, when that isn't the owner. `keys` are of what it carries. `later` is one the owner wants to wait until this turn is done.
   async function send(r, { text = '', pictures = [], about, apart, repeats, from, keys = [], later, comment }, win) {
-    pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: shots.keep(p.src) || undefined }) : p)
+    pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: picture(p.src) || undefined }) : p)
     const words = written(text, pictures, about)
     // Something newer is said with no turn going on: nothing older follows it by itself.
     if (!apart && !working(r)) hold(r)
@@ -1133,7 +1133,7 @@ function open(cfg, o) {
     const one = { id: randomUUID(), at: now().toISOString(), ...words, ...(from ? { from } : {}), ...(repeats ? { repeats } : {}), ...(later === true && working(r) ? { later: true } : {}), ...(UUID.test(comment) ? { comment } : {}) }
     r.going.add(one.id)
     const carry = b => { const all = [...(b.carried ?? []).filter(a => !keys.includes(a.key)), ...keys.map(key => ({ key, press: one.id }))]; return all.length ? { carried: all } : {} }
-    if (!await onDisk(r, b => ({ ...(apart ? b : { text: '', ...beyond(b) }), sent: [...b.sent ?? [], one], ...carry(b) }))) { r.going.delete(one.id); return { refused: 'unsaved' } }
+    if (!await inBox(r, words, b => ({ ...(apart ? b : { text: '', ...beyond(b) }), sent: [...b.sent ?? [], one], ...carry(b) }))) { r.going.delete(one.id); return { refused: 'unsaved' } }
     // One that couldn't be kept is still here to send until the app closes.
     const images = pictures.map(p => p.src ?? shots.read(p.file)), here = images.filter(Boolean)
     push(r, { ...line(one), ...(one.later ? {} : { sending: true }), ...(here.length ? { images: here } : {}), ...(here.length < images.length ? { missing: pictures.filter((_, n) => !images[n]).map(p => p.name) } : {}) })
@@ -1667,9 +1667,9 @@ function open(cfg, o) {
     keep(name, { text, about, pieces, pictures = [] }) {
       need(NAME.test(name))
       const words = written(text, pictures, about, pieces)
-      return onDisk(role(name), b => ({ ...beyond(b), ...words }))
+      return inBox(role(name), words, b => ({ ...beyond(b), ...words }))
     },
-    picture: src => shots.keep(src),
+    picture,
   }
   // Keeps what a role has changed in its copy, for the result it is about to report (work.cjs).
   // Commits it names that aren't in what it works in come back as `missing`, and then nothing is kept.

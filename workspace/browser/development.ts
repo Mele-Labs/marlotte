@@ -26,7 +26,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { asRead } from '../components/at-work'
 import { lights, relight } from './patch'
-import { midway, released } from './released'
+import { afterPress, midway, released } from './released'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewMembers, crewDoes, crewStanding, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
 import { attention, type AttentionPort, type Need } from '../application/attention'
@@ -1307,7 +1307,7 @@ async function start() {
   }
   const kept = window.development.sidebar
   if (kept && host?.journal) {
-    side = sidebar(root, root.querySelector<HTMLElement>('nav [role=tree]')!, kept, {
+    side = sidebar(root, root.querySelector<HTMLElement>('nav [role=tree]')!, afterPress(kept), {
       pages: () => store?.rows().filter(r => !r.place || r.place.kind === 'ship').length ?? 0,
       relist: () => relisting(),
       thing(key) {
@@ -1438,8 +1438,8 @@ async function start() {
     }, failed: paint })
     edges.push(width)
     const shows = (kept?: number) => { besideKept = kept; width() }
-    port.beside.changed(shows)
-    void port.beside.read().then(shows, () => {})
+    afterPress(port.beside).changed(shows)
+    void afterPress(port.beside).read().then(shows, () => {})
   }
   attachCutNames(root, to => shipThings().find(x => x.href === to.replace(/^marlotte:(?:decision|result)\/([^/]+).*/, 'marlotte:voyage/$1'))?.name)
   const toggleSidebar = () => {
@@ -1528,7 +1528,7 @@ async function start() {
     p.stop()
   })
   window.addEventListener('focus', () => {
-    void p.reload().then(paint)
+    void p.reload().finally(released).then(paint)
   })
   focusEditor()
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
@@ -2931,7 +2931,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (port.journal) {
       brief.append(homeNote)
       const kept = window.development.blocks, here = kept && onThisMac(kept, window.development.sections, homeUsual, () => homeBlocks?.look())
-      homeBlocks = board(root, home, { conversation: () => 'none', ...(store ? { pages: pageBlocks(store) } : {}), dress() {} }, here, homePlace(here))
+      homeBlocks = board(root, home, { conversation: () => 'none', ...(store ? { pages: pageBlocks(store) } : {}), dress() {} }, here && afterPress(here), homePlace(here))
     }
     paintBrief = () => {
       const html = homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot()), goals.needs())
@@ -3194,7 +3194,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       },
       ...(store ? { pages: pageBlocks(store) } : {}),
       dress: () => dress(lastView),
-    }, port.layouts, window.development.away && { ...voyagePlace, ...placesHere(window.development.away, () => shipId) })
+    }, port.layouts && afterPress(port.layouts), window.development.away && { ...voyagePlace, ...placesHere(window.development.away, () => shipId) })
     crewSeen = overview.refresh
     blocks = overview
     attachSteps([pane, brief], port, { slug: () => lastView?.state === 'ready' ? lastView.voyage.slug : undefined, draw: () => render(lastView), read: () => observe(), failed: text => say(text, { failed: true }) })
@@ -3223,7 +3223,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // An answered question keeps its card, and so its tab, until he leaves it.
     const tabsNow = (view: JournalView | null) => tabsIn(view, ownPages(), place.view === 'questions' && (asked.length || place.quiz) ? 'questions' : undefined)
     store?.listen(() => paintTabs(tabsNow(lastView)))
-    const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, quiz.place(view.quiz), view.voyage, !!view.lost) : ''
+    const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, { ...quiz.place(view.quiz), begun: words.kept(view.voyage.slug, view.quiz?.unsaid).some(k => k.question) }, view.voyage, !!view.lost) : ''
     const approving = () => quiz.approving(!pane.hidden && document.visibilityState === 'visible')
     const drawnFor = (view: JournalView | null): string => {
       if (place.view === 'mission') return missionHTML(view, place.mission)
@@ -4446,7 +4446,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (b) void visit(b.dataset.ownOpen!)
   })
   function render() {
-    if (pane.hidden) return
+    if (pane.hidden || midway(pane, render)) return
     const r = role()
     if (r?.own && port!.own) {
       return talk(r.name).place(pane)
