@@ -9,7 +9,7 @@ const SAYS = {
   return: ['Going back didn’t work', 'Putting the later version back.', 'Marlotte couldn’t put the later version back'],
   busy: ['Finishing the update', '', 'Marlotte couldn’t finish the update'],
 }
-module.exports = ahead => {
+const words = ahead => {
   const [what, doing, failed] = SAYS[ahead], title = [what + '.', doing, 'Your work is safe.'].filter(Boolean).join(' ')
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>:root{color-scheme:light dark}body{margin:0;height:100vh;display:grid;place-content:center;font:13px/1.45 system-ui,sans-serif;text-align:center;background:Canvas;color:CanvasText;cursor:default;user-select:none;-webkit-app-region:drag}
@@ -19,3 +19,27 @@ i{display:block;position:relative;overflow:hidden;width:200px;height:3px;border-
 <main role="group" aria-labelledby="what" aria-describedby="doing then" tabindex="-1" autofocus><h1 id="what">${what}</h1><p id="doing">${doing} Your work is safe.</p><p id="then">Marlotte opens by itself. This can take a minute.</p><i aria-hidden="true"></i></main></html>`
   return { title, page: 'data:text/html;charset=utf-8,' + encodeURIComponent(html), failed: { message: failed, detail: 'Your work is still on this Mac. Open Marlotte again to try once more.' } }
 }
+/** Shows it until `settle` ends, and gives the code to exit with. When that fails, `failed` tells the owner. */
+function show({ ahead, silent, settle, failed }) {
+  const { app, BrowserWindow, Menu } = require('electron')
+  const { page, title, failed: unable } = words(ahead)
+  let win
+  app.on('window-all-closed', () => {})
+  // Nothing stops it halfway, and nothing here is for a person to press. app.exit asks nobody.
+  app.on('before-quit', e => e.preventDefault())
+  return app.whenReady().then(() => {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [] }]))
+    win = new BrowserWindow({ width: 380, height: 170, useContentSize: true, title, titleBarStyle: 'hidden', show: false, closable: false, minimizable: false, maximizable: false, resizable: false, fullscreenable: false,
+      webPreferences: { sandbox: true, contextIsolation: true, javascript: false, partition: 'back' } })
+    win.setWindowButtonVisibility(false)
+    if (!silent) win.once('ready-to-show', () => win.show())
+    void win.loadURL(page)
+    return settle()
+  }).then(() => 0, async error => {
+    // It says that Marlotte opens by itself.
+    win?.destroy()
+    await failed(error.unsettled ? Object.assign(error, unable) : error)
+    return 1
+  })
+}
+module.exports = { show }
