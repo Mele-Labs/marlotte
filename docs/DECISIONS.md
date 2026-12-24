@@ -368,4 +368,6 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 
 **Starting a Voyage: Talk it through, with the look of Write it.** Shown three directions in `design/voyage-start`, the owner answered: "I like a combination of 2 + 3. If I could resize the convesation part and take some of the nice UI from 2, I would go with 3". So New Voyage opens First mate with the Voyage beside it, the line between the two can be dragged, and the Voyage's side is the Page from the second direction.
 
+**Customize happens on the page.** Shown two directions in `design/notes-customize`, the owner answered: "Build the on the page one. Also the pull requests block sucks but thats a different thing". There is no mode to enter: a block's handle and edges show when it is pointed at. The pull requests block is redesigned on its own.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
