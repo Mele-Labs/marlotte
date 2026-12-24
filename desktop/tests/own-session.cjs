@@ -2199,6 +2199,59 @@ test('a command First mate never got to read goes again with the next message, a
   await third.say('Four'); await third.idle()
   assert.equal(gave(third), 0)
 })
+test('a command that never started is never told as run', played, async () => {
+  const me = await session('run-never'), next = async (who, pattern) => { await who.say('what have I said?'); await who.idle(); assert.match(who.last(), pattern) }
+  await me.act('project')
+  await me.say('show me the names'); await me.idle()
+  const { id } = me.page().items.findLast(i => i.kind === 'role'), press = { id, block: 0, folder: me.page().works }
+  // The Engine keeps the press and its answer is lost, so nothing runs.
+  me.crew.deaf = true
+  assert.deepEqual(await me.act('run', press), { refused: 'unrecorded' })
+  me.crew.deaf = false
+  await next(me, /what have I said/)
+  await me.until('the press to be read', () => runsOf(me).length)
+  assert.equal(runsOf(me)[0].unrun, 'press')
+  await next(me, /pressed play on:\n.*\nIt didn’t run: Marlotte never started it\./)
+  assert.doesNotMatch(me.last(), /owner ran/)
+  // The same once Marlotte has opened again. With its own file gone, nobody can tell.
+  await me.s.close()
+  let back = await session('run-never'); await back.read()
+  assert.equal(runsOf(back)[0].unrun, 'press')
+  await back.s.close()
+  fs.rmSync(path.join(me.dir, 'first-mate.own.json'))
+  await wait(1100) // the Engine's times are whole seconds
+  back = await session('run-never'); await back.read()
+  assert.equal(runsOf(back)[0].unrun, 'unknown')
+})
+test('a command Marlotte closed on as it was starting may not have run, and says so', played, async () => {
+  const me = await session('run-closing')
+  await me.act('project')
+  await me.say('show me the names'); await me.idle()
+  // His login files still run when Marlotte closes.
+  const slow = ['.profile', '.zprofile', '.bash_profile'].map(x => path.join(home, x)).filter(x => !fs.existsSync(x))
+  for (const x of slow) fs.writeFileSync(x, 'sleep 20\n')
+  try {
+    await me.act('run', { id: me.page().items.findLast(i => i.kind === 'role').id, block: 0, folder: me.page().works })
+    await me.s.close()
+  } finally { for (const x of slow) fs.rmSync(x) }
+  const back = await session('run-closing'); await back.read()
+  assert.equal(runsOf(back)[0].unrun, 'closing', JSON.stringify(runsOf(back)))
+  await back.say('what have I said?'); await back.idle()
+  assert.match(back.last(), /It may not have run: Marlotte closed as it was starting\./)
+})
+test('a new session is told what a command that still runs has printed', played, async () => {
+  const me = await session('run-recalled')
+  await me.act('project')
+  await me.say('show me the commands'); await me.idle()
+  await me.act('run', { id: me.page().items.findLast(i => i.kind === 'role').id, block: 1, folder: me.page().works })
+  await me.until('some output', () => runsOf(me)[0]?.output === 'start')
+  await me.say('Hello'); await me.idle()
+  await killed(me)
+  const { session: was } = saved(path.join(me.dir, 'first-mate.own.json'))
+  fs.rmSync(execFileSync('/usr/bin/find', [home, '-name', was + '.jsonl'], { encoding: 'utf8' }).trim())
+  await me.say('what have I said?'); await me.idle()
+  assert.match(me.last(), /still running\. So far it printed:\nstart/)
+})
 test('a command runs only in the folder that was shown', played, async () => {
   const me = await session('run-moved')
   await me.act('project')
@@ -2235,7 +2288,7 @@ test('after a force-quit First mate is told the output was lost, and output that
   await back.act('open')
   await back.say('what have I said?')
   await back.idle()
-  assert.match(back.last(), /Marlotte closed while it ran\. What it printed was lost, and something it started may still be running\./)
+  assert.match(back.last(), /Marlotte closed while it ran, or just before\. What it printed was lost, and something it started may still be running\./)
   assert.ok(!back.last().includes('(nothing)'))
 })
 test('a command has the account’s name and shell, whatever started the app', played, async () => {

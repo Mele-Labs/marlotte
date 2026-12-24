@@ -88,7 +88,8 @@ export function runTime(ms: number): string {
 // How it stands, in its own words, and the time that goes with them.
 export function runState(run: OwnRun): { state: 'running' | 'done' | 'failed' | 'stopped' | 'closed'; words: string } {
   if (run.running) return { state: 'running', words: 'Running' }
-  if (run.code === undefined) return { state: 'closed', words: 'Marlotte closed while it ran. What it printed was lost, and it may still be running' }
+  if (run.code === undefined) return run.unrun === 'press' ? { state: 'failed', words: 'It didn’t run' } : { state: 'closed', words: run.unrun ? 'Nobody can tell whether it ran' : 'Marlotte closed while it ran, or just before. What it printed was lost, and it may still be running' }
+  if (run.unrun === 'closing') return { state: 'closed', words: 'Marlotte closed as it was starting, so it may not have run' }
   if (run.closed) return { state: 'closed', words: 'Ended when Marlotte closed' }
   if (run.unrun) return { state: 'failed', words: run.unrun === 'folder' ? 'It didn’t run: your login shell couldn’t get to this folder' : 'It didn’t run: the shell ended before it started' }
   if (run.stopped) return { state: 'stopped', words: 'Stopped after' }
