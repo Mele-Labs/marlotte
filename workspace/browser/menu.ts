@@ -2,7 +2,8 @@ import { icon, type Icon } from '../components/module-menu'
 
 // Every menu in the app: a right click's, a “More” button's, and the ones that open beside their items.
 type Look = { icon?: Icon; svg?: string; name: string; end?: string; keys?: string; off?: boolean; on?: boolean; risk?: boolean; wrap?: boolean; waits?: boolean }
-export type Act = Look & { run(): void }
+// `stays` is for one that works over Search as well as over the window.
+export type Act = Look & { run(): void; stays?: boolean }
 export type More = Look & { more(): MenuItem[]; find?: string }
 export type MenuItem = Act | More | '-' | { head: string }
 type At = { x: number; y: number; top?: number }
@@ -217,6 +218,10 @@ export function openMenu(root: HTMLElement, label: string, items: MenuItem[], at
   else box.focus({ preventScroll: true })
 }
 
+// The same items, with something done before each, except those that stay.
+export const after = (first: () => void, all: MenuItem[]): MenuItem[] => all.map(x => x === '-' || 'head' in x ? x
+  : 'more' in x ? { ...x, more: () => after(first, x.more()) } : x.stays ? x : { ...x, run: () => { first(); x.run() } })
+
 // A line between the groups that have something in them.
 export const groups = (...all: MenuItem[][]): MenuItem[] => all.filter(g => g.length).flatMap((g, i) => i ? ['-' as const, ...g] : g)
 
@@ -228,6 +233,6 @@ export function popMenu(root: HTMLElement, label: string, items: Row[], x: numbe
   openMenu(root, label, items.map(itemOf), { x, y, top: how.top }, how)
 }
 export function menuUnder(root: HTMLElement, button: HTMLElement, label: string, items: Row[], how: Parameters<typeof openMenu>[4] = {}) {
-  const at = button.getBoundingClientRect()
-  popMenu(root, label, items, at.left, at.bottom, { from: button, ...how, top: at.top })
+  const at = button.getBoundingClientRect(), by = window.event
+  popMenu(root, label, items, at.left, at.bottom, { from: button, keys: by instanceof KeyboardEvent || (by instanceof MouseEvent && !by.detail), ...how, top: at.top })
 }

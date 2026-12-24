@@ -179,7 +179,7 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
         // He is still typing, so his box stays. What goes with the next report is gathered when he goes on to it.
         id = crypto.randomUUID()
         for (const el of [...body.children]) if (el !== field) el.remove()
-        said.textContent = how + ` What you ${kept.before ? 'changed' : 'typed'} after that is kept for your next report.`
+        said.textContent = how + ' These words start your next report.'
         delete said.dataset.failed
         save.textContent = 'Next report'
         send = () => { box.close(); void open(place, back) }
