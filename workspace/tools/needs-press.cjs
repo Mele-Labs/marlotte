@@ -81,6 +81,17 @@ const seen = page => page.evaluate(() => ({ at: document.activeElement?.id || do
       }
     }
 
+    // Three answers, when Git can't tell: the usual one is the row's own, and the other two stand apart from each other under it.
+    {
+      const { ask, needs } = step('harbor', { press: 'there', apart: { why: 'rewritten', there: 've_9', bring: 've_9', leave: 've_9' } }), { page, context } = await visit({ needs, harbor: { asking: [ask], steps: [result(1)] } })
+      const answers = async list => { const row = page.locator(list + ' li', { hasText: 'can’t tell whether' }), of = await row.locator('button').allInnerTexts(), at = await row.locator('[data-leave-out] button').evaluateAll(all => all.map(b => { const r = b.getBoundingClientRect(); return [r.left, r.right, r.top] })); return { of, apart: at.length === 2 && at[0][2] === at[1][2] ? Math.round(at[1][0] - at[0][1]) : at } }
+      const right = s => s.of.slice().sort().join() === 'It’s there,Leave it out,Put it in' && s.apart === 8
+      const home = await answers('[data-home-needs]'); check('What Git can’t tell has its three answers on Home, clear of each other', right(home), home)
+      await Object.entries(ways).find(([w]) => !w.startsWith('Home'))[1](page, needs[0].id); await page.waitForFunction(() => document.activeElement?.id === 'open-s1-apart').catch(() => {})
+      const voyage = await answers('[data-needs]:visible'); check('and in its Voyage', right(voyage), voyage)
+      await context.close()
+    }
+
     // The sidebar opens a Voyage. What needs him there is one press on, in its head.
     for (const n of [1, 2]) for (const [slug, name] of [['harbor', 'Harbor map'], ['tides', 'Tide tables']]) {
       const { page, context } = await visit({ needs: asked(slug, n), [slug]: { decisions: questions(n) } })
