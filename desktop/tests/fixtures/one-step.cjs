@@ -9,7 +9,7 @@ module.exports = () => {
   const connect = me => {
     const h = require('../../handover.cjs').open({ every: () => [{ slug: 'tides', title: 'Tides', all: journal }], closed: () => false, pressed: x => x.id === 've_3', saw: () => [], goes: x => x.key === 'press' ? [{ step: null, at: new Date().toISOString() }] : [], go() {}, changed() {}, later: 0 })
     me.crew.onAssign = ({ step, role }) => { journal = [...journal, row(journal.length + 1, 'assignment', 'agent:first-mate@marlotte', { step, holder: { role } })] }
-    me.s.join({ connect() {}, look() {}, follow() {}, card() {} }, undefined, h)
+    me.s.join({ connect() {}, look() {}, follow() {}, card() {}, given() {} }, undefined, h)
     return h
   }
   return { step, approve, connect }

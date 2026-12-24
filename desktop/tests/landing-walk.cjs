@@ -51,16 +51,19 @@ async function pressAll(where, go, but = 'x-none') {
     const there = await me.evaluate(`(() => {
       for (const b of document.querySelectorAll('[data-press-here]')) b.removeAttribute('data-press-here')
       const b = ${listed}.filter(b => ${NAME}(b) === ${JSON.stringify(name)})[${nth}]; if (!b) return false
-      b.setAttribute('data-press-here', '')
-      window.looks = () => [document.querySelector('main').innerText, document.querySelectorAll('dialog[open],[popover]:popover-open,[role=menu]').length, document.querySelectorAll('main [aria-expanded=true],main details[open]').length, document.activeElement?.id, window.copied].join('|')
+      b.setAttribute('data-press-here', ''); b.scrollIntoView({ block: 'center' })
+      window.looks = () => [document.body.innerText, [...document.querySelectorAll('textarea,input')].map(x => x.value).join(), document.querySelectorAll('dialog[open],[popover]:popover-open,[role=menu]').length, document.querySelectorAll('main [aria-expanded=true],main details[open]').length, document.activeElement?.id, window.copied].join('|')
       window.pressed = false; window.was = looks(); window.watch?.disconnect()
       window.watch = new MutationObserver(() => { window.pressed = true }); watch.observe(b, { attributes: true, attributeFilter: ['disabled', 'aria-expanded', 'aria-pressed'] })
       return true })()`)
     if (!there) { dead.push(name + ' (not there a second time)'); continue }
+    await me.still('[data-press-here]')
+    const over = await me.evaluate(`(() => { const b = document.querySelector('[data-press-here]'), r = b?.getBoundingClientRect(), top = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); window.was = looks(); return !top || b.contains(top) ? '' : top.outerHTML.slice(0, 120) })()`)
+    if (over) dead.push(name + ' (under ' + over + ')')
     await me.click('[data-press-here]')
     let did
     for (let n = 0; n < 30 && !did; n++) { await wait(50); did = await me.evaluate(`window.pressed || window.looks() !== window.was`) }
-    if (!did) dead.push(name)
+    if (!did) { dead.push(name); await me.shot('dead-' + i) }
     await me.run('key', ['Escape'])
   }
   console.log(`# ${where}: pressed ${names.length}: ${names.join(' / ').slice(0, 1500)}`)

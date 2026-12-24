@@ -2219,6 +2219,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-journal] [data-needs] > li > div:not([data-talk-actions]) { padding-top: calc((var(--needs-line) - 1lh) / 2); }
 .development [data-journal] [data-needs] [data-diamond] { padding-top: calc((var(--needs-line) - var(--desk-glyph)) / 2); }
 .development [data-journal] [data-needs] li p { margin: 0; }
+.development [data-journal] [data-needs] li :is([data-merge-command], [data-leave-out]) { margin-top: var(--talk-space-8); }
 .development [data-journal] [data-needs] li p:first-child { color: var(--ink); }
 .development [data-journal] [data-needs] li .journey-note { margin-top: var(--talk-space-4); }
 .development [data-journal] [data-needs] button { align-self: start; min-height: var(--needs-line); }

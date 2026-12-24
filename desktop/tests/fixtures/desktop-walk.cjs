@@ -47,9 +47,17 @@ module.exports = ({ electron, fleetd, base, shots, env, home }) => {
       throw Error('waited for ' + what + ' | ' + await evaluate('document.querySelector("main").innerText.slice(0, 1500)') + ' | ' + JSON.stringify(await run('questions')))
     }
     const seen = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
+    // Until it has stood in one place for longer than that moment, as what loads above it may still push it down.
+    const still = async selector => {
+      for (let was, since = Date.now(); Date.now() - since < 800; await wait(50)) {
+        const at = await evaluate(`(b => { const r = b?.getBoundingClientRect(); return r ? r.x + ' ' + r.y + b.outerHTML : '' })(${seen(selector)})`)
+        if (at !== was) { was = at; since = Date.now() }
+      }
+    }
     const me = {
       run, evaluate, until,
-      async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await wait(700); await run('click', selector) },
+      async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await still(selector); await run('click', selector) },
+      still,
       says: words => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words)),
       async write(selector, words) { await until(seen(selector), selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`); await run('type', words) },
       shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) },
