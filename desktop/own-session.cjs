@@ -27,6 +27,7 @@ const { instructions } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
 const { transcript } = require('./own-transcript.cjs')
 const { TOOL } = require('./quiz.cjs')
+const kept = require('./work.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
 // Who can be written to before anyone has added them to the Ship.
@@ -1022,7 +1023,10 @@ function open(cfg, o) {
     },
     picture: src => shots.keep(src),
   }
-  return { join: joinQuiz, typed, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
+  // Keeps what a role has changed in its copy, for the result it is about to report (work.cjs).
+  const work = async name => { const r = role(name); return { work: await kept.keep(r.folder, r.project) } }
+  const projects = () => [...new Set([...roles.values()].map(r => r.project).filter(Boolean))]
+  return { join: joinQuiz, work, projects, typed, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 

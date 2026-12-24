@@ -52,6 +52,8 @@ if (process.argv.includes('--operator-view')) {
     }
     actions.visual = ticket => typeof ticket==='string' && consume('visual:' + ticket)
       ? ipc.invoke('journal-visual',ticket) : Promise.resolve(null)
+    // A picture in the result on show. It is only drawn, so it needs no press.
+    actions.picture = ticket => typeof ticket === 'string' && /^(?:work|result)-/.test(ticket) ? ipc.invoke('journal-visual', ticket) : Promise.resolve(null)
     actions.evidence = ticket => typeof ticket === 'string' && consume('evidence:' + ticket)
       ? ipc.invoke('journal-evidence', ticket) : Promise.resolve(null)
     // Unsent words, kept on this Mac. Neither sends anything, so neither needs a press.

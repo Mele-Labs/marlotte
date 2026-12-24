@@ -34,9 +34,11 @@ function rulingsOf(all) {
     return quizzed.has(asked.id) ? [] : made(asked.id, { target: x.supersedes, name: first(asked.body.question), words: [choice, words].filter(Boolean).join('\n') })
   })
 }
-const message = (r, title) => (r.kind === 'acceptance' ? `I accepted the result of “${r.name}” in “${title}”.`
-  : r.kind === 'return' ? `I sent back the result of “${r.name}” in “${title}”. What should change:`
-  : `My answer in “${title}”:\n\n${r.name}`) + (r.kind === 'decision' ? '\n' : '\n\n') + r.words
+// Accept takes no words, and the Engine's record of one needs some (workspace/components/journal.ts sends these).
+const PLAIN = 'Accepted.'
+const message = (r, title) => r.kind === 'acceptance' ? `I accepted the result of “${r.name}” in “${title}”.` + (r.words === PLAIN ? '' : '\n\n' + r.words)
+  : r.kind === 'return' ? `I sent back the result of “${r.name}” in “${title}”. What should change:\n\n${r.words}`
+  : `My answer in “${title}”:\n\n${r.name}\n${r.words}`
 
 // `now` gives the open Voyage as { slug, title, all }. `read` reads the whole journal of another, or throws.
 // `changed` is told when what is shown changed.

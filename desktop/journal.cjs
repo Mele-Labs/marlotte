@@ -17,6 +17,7 @@ const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
 const { planPage } = require('./ship-search.cjs')
 const decision = require('./decision-text.cjs')
+const { workOf } = require('./work.cjs')
 
 const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries', 'fleet.status'])
 const CALLER = 'app:observer'
@@ -176,17 +177,24 @@ function fold(voyage, brief, journal, check) {
     return rows?.length ? { media: rows } : {}
   }
 
+  // One handback as it is shown, with the owner's send-back of it when it has one.
+  function handed(back) {
+    need(text(back.body.outcome) && list(back.body.claims, 64) && list(back.body.commits, 64))
+    const returned = latest('return', r => r.handback === back.id), work = check.work?.of(back.refs)
+    if (returned) need(text(returned.body.reason))
+    return { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
+      refs: refs((back.refs ?? []).filter(r => !workOf([r])), check), ...media(back), ...(work ? { work } : {}), ...source(back),
+      ...(returned ? { returned: { reason: returned.body.reason, ...source(returned) } } : {}) }
+  }
+
   function assignment(id) {
     const x = byId.get(id)
     if (!x) return undefined
     const b = x.body
     need(text(b.step, 4096) && b.holder && text(b.holder.role, 128) && maybe(b.holder.alias, 128) &&
       maybe(b.holder.provider, 128) && maybe(b.holder.harness, 128) && maybe(b.branch, 256))
-    const back = latest('handback', h => h.assignment === id)
-    if (back) need(text(back.body.outcome) && list(back.body.claims, 64) && list(back.body.commits, 64))
-    // The newest handback, sent back without acceptance.
-    const returned = back && latest('return', r => r.handback === back.id)
-    if (returned) need(text(returned.body.reason))
+    const backs = journal.all.filter(h => h.kind === 'handback' && !superseded.has(h.id) && h.body.assignment === id)
+    const back = backs.pop()
     const checks = journal.all.filter(v => v.kind === 'verification' && v.body.assignment === id && !superseded.has(v.id))
       .map(v => {
         const c = v.body
@@ -204,9 +212,9 @@ function fold(voyage, brief, journal, check) {
       ...(Object.keys(opens).length ? { opens } : {}),
       entry: id, step: b.step, holder: b.holder, branch: b.branch, failed: outweighing(x), ...source(x),
       ...({ changed: { changed: true }, unknown: { unknown: true } }[basis(x)]),
-      handback: back && { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
-        refs: refs(back.refs, check), ...media(back), ...source(back),
-        ...(returned ? { returned: { reason: returned.body.reason, ...source(returned) } } : {}) },
+      handback: back && handed(back),
+      // What came before it for the same work, oldest first.
+      ...(backs.length ? { before: backs.map(handed) } : {}),
       checks,
       accepted: accepted && { acceptedBy: accepted.body.accepted_by, judgment: accepted.body.judgment, ...source(accepted) },
     }
@@ -433,6 +441,7 @@ async function observe(binding, check, chosen, proof) {
   await check.opener?.find(journal.all.flatMap(x => [...(x.refs ?? []),
     ...(x.kind === 'assignment' && typeof x.body.branch === 'string' ? [{ kind: 'branch', id: x.body.branch }] : []),
     ...(x.kind === 'handback' && Array.isArray(x.body.commits) ? x.body.commits.filter(c => typeof c === 'string').map(id => ({ kind: 'commit', id })) : [])]))
+  await check.work?.find(journal.all.filter(x => x.kind === 'handback'))
   const result = { state:'ready', ...fold(v, brief, journal, check) }
   const all = journal.all
   if (!journal.partial) journals.set(result.steps, all)
@@ -923,8 +932,9 @@ async function open(pkg, handle, broadcast, options = {}) {
       finally { reading = false }
     })
   }
-  if (cfg.visuals || cfg.repo) handle('journal-visual', (_,ticket) => {
+  handle('journal-visual', (_,ticket) => {
     if (closed || (wanted && wanted!==view?.voyage?.slug)) return null
+    if (typeof ticket === 'string' && ticket.startsWith('work-')) return check.work?.picture(ticket) ?? null
     if (typeof ticket === 'string' && ticket.startsWith('result-')) return check.media.load(view,ticket)
     return cfg.visuals ? require('./visual-evidence.cjs').load(cfg,view,ticket) : null
   })
@@ -1165,6 +1175,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     sitting,
     // First mate's conversation joins it with connect(). See quiz.cjs.
     quiz, rulings,
+    // Where the crew works, so the files kept with a result (work.cjs) can be read.
+    joinWork(projects) { check.work = require('./work.cjs').reader(projects); void refresh(true) },
     // Pending journal work finished, the journal still open: a quit can be cancelled.
     idle: () => sitting?.idle(),
     async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },

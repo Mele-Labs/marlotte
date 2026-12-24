@@ -384,6 +384,19 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.says('My answer in “Print the posters”:')
   await idle()
 
+  // In both themes, at the size he uses.
+  const both = async name => {
+    if (!shots) return
+    await me.run('size', [1440, 900])
+    for (const value of ['fieldnotes', 'midnight']) {
+      await me.evaluate(`development.read().then(r => development.commit(r.profile.revision, { scope: 'application', id: 'theme', value: '${value}' })).then(() => 1)`)
+      await me.until(`document.documentElement.dataset.theme === '${value}'`, value)
+      await wait(400)
+      await me.shot(name + '-' + value)
+    }
+    await me.run('size', [1280, 900])
+  }
+
   // From a goal to a result the owner accepted. Every record is the Engine's and every file is really written.
   const N = 'count-the-notes', mineSaid = async words => (await page()).items.filter(i => i.kind === 'you' && i.text.includes(words)).length
   const notes = () => marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: N })).entries
@@ -419,11 +432,23 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const plain = counted()
   assert.match(plain, /^\d+$/)
   await result(`count.txt now says “${plain}”.`)
-  await me.shot('18-first-result')
+  // What it changed is there to see, as it was when it was reported, and opens on the lines. Nothing asks for words yet.
+  const files = () => me.evaluate(`[...document.querySelectorAll('section[data-evidence] > [data-work] [data-change-file] summary')].map(s => s.innerText.replace(/\\s+/g, ' ').trim())`)
+  assert.ok((await files()).includes('count.txt +1 −0'), JSON.stringify(await files()))
+  await me.says('What First mate checked')
+  assert.equal(await me.evaluate(`document.querySelector('[data-accept] textarea').getClientRects().length`), 0)
+  await both('18-first-result')
+  await me.click('[data-change-file][data-evidence$="-count.txt"] > summary')
+  await me.until(`document.querySelector('[data-change-file][open] [data-line=add]')?.getClientRects().length`, 'the lines')
+  await wait(400)
+  await me.shot('18b-opened')
+  await me.click('[data-return-open]')
+  await me.until(`document.activeElement === document.querySelector('[data-accept] textarea')`, 'the box for what should change')
+  await me.shot('18c-send-back')
   await me.write('[data-accept] textarea', 'Say it in a sentence')
   await me.click('button[data-sitting-action=return]')
-  await me.says('Recorded. First mate has it.')
-  await me.shot('19-sent-back')
+  await me.says('First mate has it.')
+  await both('19-sent-back')
   await back()
   await me.says('What should change:')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'idle' && p.items.filter(i => i.text === 'It’s ready for you to look at.').length === 2)`, 'the second result')
@@ -432,18 +457,22 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.quit()
   me = await open('own')
   await result(`count.txt now says “There are ${plain} notes.”.`)
-  await me.shot('20-second-result')
-  await me.write('[data-accept] textarea', 'That is what I wanted')
+  // Under the first result and his words, with only what changed since.
+  assert.deepEqual(await files(), ['count.txt +1 −1'])
+  assert.match(await me.evaluate(`document.querySelector('section[data-evidence]').innerText`), new RegExp(`First result[^]*says “${plain}”[^]*You sent it back[^]*Say it in a sentence[^]*new result[^]*There are ${plain} notes`))
+  await both('20-second-result')
   await me.click('button[data-sitting-action=accept]')
-  await me.says('Recorded. First mate has it.')
+  await me.says('First mate has it.')
+  await me.says('Accepted by you')
+  await both('21-accepted')
   await back()
   await me.says('Then that’s done.')
   await idle()
-  await me.shot('21-accepted')
+  await me.shot('22-told')
   for (const words of ['I sent back the result of “Count them”', 'I accepted the result of “Count them”', 'My answers for “Count the notes”', 'My answer in “Print the posters”']) assert.equal(await mineSaid(words), 1, words)
   const made = notes(), of = kind => made.filter(x => x.kind === kind)
   assert.deepEqual([of('handback').length, of('return').map(x => [x.caller, x.body.reason]), of('acceptance').map(x => [x.caller, x.body.judgment])],
-    [2, [['person:owner', 'Say it in a sentence']], [['person:owner', 'That is what I wanted']]])
+    [2, [['person:owner', 'Say it in a sentence']], [['person:owner', 'Accepted.']]])
   assert.equal(of('return')[0].body.handback, of('handback')[0].id)
   assert.equal(of('plan').at(-1).body.steps[0].status, 'done')
   assert.match(of('plan').at(-1).refs[0].id, /^marlotte:page\//)
@@ -545,18 +574,6 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
     assert.deepEqual(shownNow.filter(i => i.text === `Killed after ${ms}.`).map(i => [i.stuck, i.unsent]), [[undefined, undefined]], 'shown once, ' + ms)
   }
 
-  // In both themes, at the size he uses.
-  const both = async name => {
-    if (!shots) return
-    await me.run('size', [1440, 900])
-    for (const value of ['fieldnotes', 'midnight']) {
-      await me.evaluate(`development.read().then(r => development.commit(r.profile.revision, { scope: 'application', id: 'theme', value: '${value}' })).then(() => 1)`)
-      await me.until(`document.documentElement.dataset.theme === '${value}'`, value)
-      await wait(400)
-      await me.shot(name + '-' + value)
-    }
-    await me.run('size', [1280, 900])
-  }
   // Beside a Voyage, ⌘J opens the same conversation, and it knows what is open.
   const beside = '[data-beside] ' + box, jay = () => me.run('key', ['j', 'meta'])
   const about = () => me.evaluate(`document.querySelector('[data-beside]:not([hidden]) [data-own-about]')?.innerText.trim() ?? null`)

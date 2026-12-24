@@ -12,6 +12,7 @@ const { randomUUID } = require('node:crypto')
 const sleep = require('node:timers/promises').setTimeout
 const decision = require('./decision-text.cjs')
 const { planPage } = require('./ship-search.cjs')
+const { refTo } = require('./work.cjs')
 
 const { MARLOTTE_TOOLS_CLI: CLI, MARLOTTE_FLEET_HOME: HOME, MARLOTTE_BINDING_FILE: BINDING, MARLOTTE_TOOLS_FOLDER: FOLDER } = process.env
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
@@ -245,7 +246,7 @@ const tools = [
       return { ...said, step, state }
     } },
   { name: 'voyage_report', input: O({ voyage: VOYAGE, step: S('The step’s id.'), result: S('What happened, in plain language the owner can judge.'), checked: L(S('One thing you checked, and what you saw.'), 'Only what you really checked.'), commits: L(S('A commit.'), 'Commits that hold the work.') }, ['voyage', 'step', 'result']),
-    description: 'Record the result of a step you worked on. It goes to the owner to accept or send back. Report failures too.',
+    description: 'Record the result of a step you worked on. It goes to the owner to accept or send back. The files you changed in your copy since your last result are shown with it, and pictures among them are shown as pictures. Report failures too.',
     async call({ voyage, step, result, checked, commits }) {
       const v = await read(voyage)
       if (!v.plan?.body.steps.some(s => s.id === step)) throw new Said(`The plan has no step ${step}. Nothing was recorded.`)
@@ -253,7 +254,9 @@ const tools = [
       const open = v.of('assignment').findLast(a => a.body.step === step && !accepted.has(a.id))
       if (open && open.body.holder.role !== v.me) throw new Said(`This step is with ${open.body.holder.role}, who reports it. Nothing was recorded.`)
       const assignment = open?.id ?? await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
-      await record({ voyage, kind: 'handback', body: { assignment, outcome: result, ...(checked?.length ? { claims: checked } : {}), ...(commits?.length ? { commits } : {}) } })
+      // Where the app can't keep the files, the result is recorded without them and its screen says so.
+      const { work } = await app({ op: 'work', role: v.me }, 60_000).catch(() => ({}))
+      await record({ voyage, kind: 'handback', ...(work ? { refs: [refTo(work)] } : {}), body: { assignment, outcome: result, ...(checked?.length ? { claims: checked } : {}), ...(commits?.length ? { commits } : {}) } })
       return { voyage, step, recorded: true, waiting_on: 'owner' }
     } },
   { name: 'voyage_handoff', input: O({ voyage: VOYAGE, next: S('What should happen next.'), underway: L(S('One thing.'), 'What is unfinished.'), questions: L(S('One question.'), 'What is still unanswered.') }, ['voyage', 'next']),

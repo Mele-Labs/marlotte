@@ -1,6 +1,6 @@
 'use strict'
 // The app's half of Marlotte's tools (tools-server.cjs): the entry a session loads them from, and
-// what a tool may ask of the open window: today, to show a change at once. No record passes this way; those
+// what a tool may ask of the open window: to show a change at once, and to keep the files a result is about. No record passes this way; those
 // go through the Engine. A request is a file in a private folder and so is its answer, so there is no listener.
 const fs = require('node:fs')
 const { join } = require('node:path')
@@ -22,8 +22,8 @@ function text(path) {
   } finally { fs.closeSync(fd) }
 }
 
-// `voyage` is what journal.cjs opened. Returns what stops it.
-function serve(journal, voyage) {
+// `voyage` is what journal.cjs opened, and `work` keeps what a role changed (own-session.cjs). Returns what stops it.
+function serve(journal, voyage, work) {
   const folder = folderOf(journal)
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
   const st = fs.lstatSync(folder)
@@ -32,6 +32,7 @@ function serve(journal, voyage) {
   for (const name of fs.readdirSync(folder)) fs.rmSync(join(folder, name), { force: true })
   const ops = {
     changed: () => voyage.refresh().then(() => ({})),
+    ...(work ? { work: ({ role }) => work(role) } : {}),
   }
   const taken = new Set()
   async function look() {

@@ -17,7 +17,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
-import { evidenceView, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
+import { evidenceView, PLAIN, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { quizHTML, quizName, quizOpen, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -1594,6 +1594,7 @@ type Port = {
   journal?: boolean
   act?(action: string, head: number, goal?: string): Promise<boolean>
   visual?(ticket:string):Promise<string|null>
+  picture?(ticket: string): Promise<string | { src?: string } | null>
   // A file, commit or branch the record names. Null when it can't be read now.
   evidence?(ticket: string): Promise<Evidence | null>
   recheck?(ticket: string): Promise<boolean>
@@ -2182,9 +2183,32 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       p.innerHTML = '<strong>Not recorded.</strong> ' + lost
     } else p.textContent = said!
     // Under the buttons, so it never moves one under the pointer.
-    if (!note) (text.form?.querySelector('[data-sitting-actions]') ?? text).after(p)
+    if (!note) text.closest('[data-accept]') ? text.form!.append(p) : (text.form?.querySelector('[data-sitting-actions]') ?? text).after(p)
     if (!lost) text.setAttribute('aria-invalid', 'true')
     text.setAttribute('aria-describedby', p.id)
+  }
+  // The box for what should change opens when Send back is pressed, and on words kept from before.
+  const sendingBack = new Map<string, boolean>()
+  const showReturn = (form: Element) => {
+    const text = form.querySelector('textarea')!, on = sendingBack.get(text.id) ?? !!text.value.trim()
+    form.querySelector<HTMLElement>('[data-return]')!.hidden = !on
+    form.querySelector<HTMLElement>('[data-judge]')!.hidden = on
+    form.querySelector('[data-return-open]')!.setAttribute('aria-expanded', String(on))
+  }
+  // The pictures of a result, each read once.
+  const shots = new Map<string, Promise<string | undefined>>()
+  const drawPictures = () => {
+    for (const slot of pane.querySelectorAll<HTMLElement>('[data-result-picture]')) {
+      const ticket = slot.dataset.resultPicture!
+      if (!shots.has(ticket)) shots.set(ticket, (port?.picture?.(ticket) ?? Promise.resolve(null)).then(got => typeof got === 'string' ? got : got?.src, () => undefined))
+      void shots.get(ticket)!.then(src => {
+        if (!src) { shots.delete(ticket); slot.textContent = 'This picture can’t be shown now.'; return }
+        const media = document.createElement(slot.dataset.kind === 'video' ? 'video' : 'img')
+        if (media instanceof HTMLVideoElement) { media.controls = true; media.preload = 'metadata' } else media.alt = slot.dataset.name!
+        media.src = src
+        slot.replaceChildren(media)
+      })
+    }
   }
   const clear = (text: HTMLTextAreaElement) => {
     if ([invalid.delete(text.id), failed.delete(text.id)].includes(true)) explain(text)
@@ -2198,7 +2222,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     both(text)
   }
   if (port.operator) {
-    const focusHandback = (entry: string) => pane.querySelector<HTMLElement>(`[data-evidence="${CSS.escape(entry)}"] > h2`)?.focus()
+    const focusHandback = (entry: string) => pane.querySelector<HTMLElement>(`#evidence-${CSS.escape(entry)}`)?.focus()
     // Home's briefing opens the same places the Voyage's own pages do.
     duties.onclick = brief.onclick = event => {
       if ((event.target as Element).closest('[data-needs-all]')) {
@@ -2458,6 +2482,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         render(lastView)
         return
       }
+      const turn = (event.target as Element).closest('button[data-return-open], button[data-return-close]')
+      if (turn) {
+        const form = answering(turn)!, text = form.querySelector('textarea')!, on = turn.hasAttribute('data-return-open')
+        sendingBack.set(text.id, on)
+        clear(text)
+        showReturn(form)
+        return (on ? text : form.querySelector<HTMLElement>('[data-return-open]')!).focus()
+      }
       const sit = (event.target as Element).closest<HTMLButtonElement>('button[data-sitting]:enabled:not([aria-disabled=true])')
       if (sit && port.answer) {
         const form = answering(sit)!, text = form.querySelector('textarea')!
@@ -2466,12 +2498,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         // Its markup, keycap and all, to give it back as it was.
         const label = sit.innerHTML
         // The option chosen and the words go apart. The host puts them in the record.
-        const words = text.value.trim(), radios = [...form.querySelectorAll<HTMLInputElement>('input[type=radio]')]
+        const words = action === 'accept' ? PLAIN : text.value.trim(), radios = [...form.querySelectorAll<HTMLInputElement>('input[type=radio]')]
         const pick = radios.findIndex(r => r.checked), whole = [radios[pick]?.value, words].filter(Boolean).join('\n')
         clear(text)
         if (!whole || new TextEncoder().encode(whole).length > 2000) {
-          invalid.set(text.id, whole ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
-            : action === 'return' ? 'Say why you’re sending it back.' : 'Choose an option or write an answer.')
+          invalid.set(text.id, whole ? 'Keep it under 2,000 characters.' : action === 'return' ? 'Say what should change.' : 'Choose an option or write an answer.')
           explain(text)
           text.focus()
           return
@@ -3024,8 +3055,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // Keep disclosures, focus and scroll across refreshes.
       // A disclosure seen before keeps the state the owner left it in; a new one opens as drawn.
       const seen = new Map(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => [d.dataset.evidence!, d.open]))
-      const patches = new Map(Array.from(pane.querySelectorAll<HTMLElement>('[data-change-file][open] > pre'),
-        el => [el.parentElement!.dataset.evidence!, { top:el.scrollTop, focused:el === document.activeElement }]))
+      const patches = new Map(Array.from(pane.querySelectorAll<HTMLElement>('[data-change-file][open] pre'),
+        el => [el.closest<HTMLElement>('[data-change-file]')!.dataset.evidence!, { top:el.scrollTop, focused:el === document.activeElement }]))
       const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
       const wasInside = pane.contains(document.activeElement)
       const top = main.scrollTop
@@ -3074,6 +3105,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) {
         if (invalid.has(text.id) || failed.has(text.id)) explain(text)
         both(text)
+        if (text.closest('[data-return]')) showReturn(text.form!)
         // Words begun on an earlier result never become this one's. They stay to be read.
         const of = text.closest<HTMLElement>('[data-accept]')?.dataset.accept
         const earlier = of && [...drafts].reverse().find(([k, x]) => k.startsWith(`accept-${of}-`) && k !== text.id && typeof x === 'string' && x.trim())?.[1]
@@ -3090,9 +3122,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const same = readWas && thread && reviewShown && reviewShown === reviewWas ? { read: readWas, thread } : undefined
       if (same) [...same.thread.querySelectorAll('details')].reverse().forEach((d, i) => { d.open = same.read.open[i] ?? false })
       const reviewFocus = same && same.read.focused >= 0 ? [...same.thread.querySelectorAll<HTMLElement>('summary')].reverse()[same.read.focused] : undefined
+      drawPictures()
       let focusedPatch: HTMLElement | undefined
-      for (const el of pane.querySelectorAll<HTMLElement>('[data-change-file][open] > pre')) {
-        const saved = patches.get(el.parentElement!.dataset.evidence!)
+      for (const el of pane.querySelectorAll<HTMLElement>('[data-change-file][open] pre')) {
+        const saved = patches.get(el.closest<HTMLElement>('[data-change-file]')!.dataset.evidence!)
         if (!saved) continue
         el.scrollTop = saved.top
         if (saved.focused) focusedPatch = el

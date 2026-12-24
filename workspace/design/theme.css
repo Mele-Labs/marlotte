@@ -2618,14 +2618,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development[data-reduce=off]:not([data-no-identity]) [data-working-now] [data-crew-glyph] { animation: crew-breathe var(--t-crew-signal) steps(9) infinite; }
 /* A step, and the Review: read at the reading width. */
 .development .journey[data-journal=ready]:is([data-view=step], [data-view=review]) { max-width: var(--desk-width); }
-.development [data-view=step] [data-requirement] { border-inline-start: var(--talk-space-2) solid var(--primary); padding-inline-start: var(--talk-space-16); margin-block: var(--talk-space-16); }
-.development [data-view=step] [data-requirement] h2 { margin: 0; font: var(--desk-label); color: var(--ink-2); }
-.development [data-view=step] [data-requirement] p { margin: var(--talk-space-4) 0 0; color: var(--ink); }
 .development [data-view=step] [data-acceptance] { color: var(--attention); font-weight: 600; }
 .development [data-journal] [data-proof-summary] { margin-block: var(--talk-space-12); color: var(--ink); font-weight: 600; }
-.development [data-journal] [data-checks] { margin-block: var(--talk-space-16); border-block: var(--talk-rule) solid var(--divider); }
-.development [data-journal] [data-checks] summary { padding-block: var(--talk-space-12); font-weight: 600; color: var(--primary); cursor: pointer; }
-.development [data-journal] [data-checks] code:not([data-short]) { overflow-wrap: anywhere; white-space: pre-wrap; }
+.development [data-journal] :is([data-checks], [data-named]) code:not([data-short]) { overflow-wrap: anywhere; white-space: pre-wrap; }
 .development [data-view=step] > [data-meta] { margin-top: 0; }
 .development [data-view=step] > section[data-evidence] { margin-top: var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); }
 .development [data-view=step] > section[data-evidence] > h2 { margin-top: var(--talk-space-16); font-size: 1em; }
@@ -3073,9 +3068,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-change-list] { margin-block: var(--talk-space-12); min-width: 0; }
 .development [data-change-list] summary { cursor: pointer; color: var(--primary); padding-block: var(--talk-space-10); }
 .development [data-change-list] h3 { margin-block: var(--talk-space-12) 0; font-size: 1em; }
-.development [data-change-file] code { font-size: .92em; overflow-wrap: anywhere; }
 .development [data-lines] { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-inline-start: var(--talk-space-6); }
-.development [data-change-file] pre { font-size: .86em; max-height: 25em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 .development [data-line] { display: block; padding-inline: var(--talk-space-6); }
 .development [data-line=add] { background: color-mix(in srgb,var(--primary) 15%,transparent); }
 .development [data-line=remove] { background: color-mix(in srgb,var(--attention) 16%,transparent); }
@@ -3890,6 +3883,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development nav [data-rail-none] { padding: var(--talk-space-4) var(--talk-space-10); color: var(--muted); font-size: max(.91em, var(--desk-min-type)); }
 .development nav [data-rail-page] { position: relative; grid-template-columns: var(--talk-space-24) minmax(0, 1fr); }
 .development nav [data-rail-page]:has(> [data-unsaved]) { grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto; }
+.development nav [data-rail-page][data-by-row] { grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto; }
+.development nav [data-rail-page][data-by-row]:has(> [data-unsaved]) { grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto auto; }
 .development nav [data-rail-page]:is(:hover, :focus-visible, :focus-within) { padding-inline-end: calc(var(--talk-space-24) + var(--talk-space-10)); }
 .development nav [data-rail-page] [data-page-actions] { position: absolute; inset-block-start: calc(50% - var(--talk-space-24) / 2); inset-inline-end: var(--talk-space-6); width: var(--talk-space-24); height: var(--talk-space-24); background: none; }
 /* A Page filed in a Mission or a Voyage, a step in from it. */
@@ -4370,3 +4365,47 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* A link in a message to something in Marlotte. */
 .development button[data-in-app] { display:inline; min-height:0; padding:0; background:none; border:0; font:inherit; text-align:inherit; color:var(--primary); text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--primary) 45%,transparent); text-underline-offset:.2em; cursor:pointer; }
 .development button[data-in-app]:hover { text-decoration-color:currentColor; }
+
+/* Marlotte's one fold (components/fold.ts). The row is the button. Turned back halfway, it turns from where it is. */
+.development [data-fold] { interpolate-size: allow-keywords; min-width: 0; }
+.development [data-fold] > summary { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; min-height: var(--desk-row); margin-inline: calc(-1 * var(--talk-space-8)); padding: var(--talk-space-2) var(--talk-space-8); border-radius: var(--r-md); list-style: none; color: var(--ink-2); font-weight: 400; cursor: pointer; }
+.development [data-fold] > summary::-webkit-details-marker { display: none; }
+.development [data-fold] > summary:hover { background: var(--selection); color: var(--ink); text-decoration: none; }
+.development [data-fold] > summary:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--talk-rule)); }
+.development [data-fold] > summary > :is(span, code) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-fold] > summary > code { color: var(--ink); font-size: .92em; }
+.development [data-fold] > summary > :is(svg, small, [data-lines]) { flex: none; }
+.development [data-fold] > summary > svg:last-child { margin-inline-start: auto; }
+.development [data-fold][open] > summary > svg:last-child { rotate: .25turn; }
+.development [data-fold]::details-content { block-size: 0; overflow: clip; opacity: 0; }
+.development [data-fold][open]::details-content { block-size: auto; opacity: 1; }
+.development [data-fold-body] { max-height: min(60vh, 34em); overflow: auto; overscroll-behavior: auto; padding-block: var(--talk-space-4) var(--talk-space-12); }
+.development [data-fold-body] > pre { margin: 0; padding-block: var(--talk-space-8); border-radius: var(--r-sm); background: var(--sidebar); font-family: var(--mono); font-size: max(.86em, var(--desk-min-type)); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+@media (prefers-reduced-motion: no-preference) {
+  .development:not([data-reduce=on]) [data-fold]::details-content { transition: block-size var(--t-standard) var(--ease), opacity var(--t-standard) var(--ease), content-visibility var(--t-standard) allow-discrete; }
+  .development:not([data-reduce=on]) [data-fold] > summary > svg:last-child { transition: rotate var(--t-standard) var(--ease); }
+}
+
+/* A result, where the owner judges it: what was done, what there is to see of it, then the two buttons. */
+.development [data-journal] [data-stands] { display: flex; align-items: baseline; gap: var(--talk-space-8); margin-block: var(--talk-space-12); color: var(--ink-2); }
+.development [data-journal] [data-stands][data-waits] { color: var(--ink); }
+.development [data-view=step] > section[data-evidence] { border-top: 0; margin-top: var(--talk-space-24); }
+.development [data-view=step] section[data-evidence] > [data-holder] h2 { margin: 0; font-size: 1em; }
+.development [data-journal] [data-evidence] > [data-holder] small { color: var(--ink-2); }
+.development [data-view=step] section[data-evidence] > [data-outcome] { font-size: 1.16em; line-height: 1.5; margin-block: var(--talk-space-8) var(--talk-space-16); }
+.development [data-journal] [data-evidence] h3 { margin-block: var(--talk-space-16) var(--talk-space-4); font-size: 1em; }
+.development [data-journal] [data-evidence] h3 > [data-lines] { font-weight: 400; }
+.development [data-journal] [data-past-result] { color: var(--ink-2); }
+.development [data-journal] [data-past-result] > h2 { margin: 0; font-size: 1em; font-weight: 600; }
+.development [data-journal] [data-past-result] > [data-outcome] { margin-block: var(--talk-space-4); }
+.development [data-journal] [data-sent-back] { width: fit-content; max-width: 85%; margin: var(--talk-space-16) 0 var(--talk-space-24) auto; padding: var(--talk-space-10) var(--talk-space-14); border-radius: var(--r-lg); background: var(--selection); color: var(--ink); }
+.development [data-journal] [data-sent-back] small { color: var(--ink-2); }
+.development [data-journal] [data-sent-back] p { margin: var(--talk-space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.development [data-result-pictures] { display: grid; gap: var(--talk-space-16); margin-block: var(--talk-space-16); }
+.development [data-result-pictures] figure { margin: 0; }
+.development [data-result-pictures] :is(img, video) { display: block; max-width: 100%; max-height: 60vh; border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); }
+.development [data-result-pictures] figcaption { margin-top: var(--talk-space-4); color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
+.development [data-journal] [data-return] { display: grid; gap: var(--talk-space-8); }
+.development [data-journal] :is([data-return], [data-judge])[hidden] { display: none; }
+.development [data-journal] [data-accept] button:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
+.development [data-journal] [data-accept] button.primary:is(:enabled:not([aria-disabled=true])) { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
