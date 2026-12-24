@@ -221,13 +221,13 @@ fn compare(was: &Path, now: &Path) -> rusqlite::Result<Written> {
     let mut written = Written::default();
     for table in &new {
         let known = old.contains(table);
-        let (count, thing, key) = match table.as_str() {
-            "page_version" => (&mut written.pages, "ship, page", "ship, page, revision"),
-            "voyage_entries" => (&mut written.voyages, "voyage", "voyage, id"),
-            "crew_message" => (&mut written.messages, "id", "id"),
-            "reports" => (&mut written.reports, "number", "number"),
-            "ship_decision" => (&mut written.decisions, "ship, decision", "ship, decision, revision"),
-            "ship_rule" => (&mut written.rules, "ship, rule", "ship, rule, revision"),
+        let (count, thing) = match table.as_str() {
+            "page_version" => (&mut written.pages, "ship, page"),
+            "voyage_entries" => (&mut written.voyages, "voyage"),
+            "crew_message" => (&mut written.messages, "id"),
+            "reports" => (&mut written.reports, "number"),
+            "ship_decision" => (&mut written.decisions, "ship, decision"),
+            "ship_rule" => (&mut written.rules, "ship, rule"),
             _ => {
                 if !written.more && !PASSING.contains(&table.as_str()) && !BOOKS.contains(&table.as_str()) {
                     written.more = if known { differs(&conn, table)? } else { exists(&conn, &format!("SELECT 1 FROM main.\"{table}\""))? };
@@ -235,19 +235,30 @@ fn compare(was: &Path, now: &Path) -> rusqlite::Result<Written> {
                 continue;
             }
         };
-        let earlier = if known { format!("EXCEPT SELECT {key} FROM was.{table}") } else { String::new() };
-        let sql = format!("SELECT count(*) FROM (SELECT DISTINCT {thing} FROM (SELECT {key} FROM main.{table} {earlier}))");
+        // Whole rows: two builds can each have written revision 2 of one Page, in other words.
+        let (row, earlier) = if known {
+            let shared = shared(&conn, table)?.join(", ");
+            (shared.clone(), format!("EXCEPT SELECT {shared} FROM was.{table}"))
+        } else {
+            (thing.to_string(), String::new())
+        };
+        let sql = format!("SELECT count(*) FROM (SELECT DISTINCT {thing} FROM (SELECT {row} FROM main.{table} {earlier}))");
         *count = conn.query_row(&sql, [], |row| row.get(0))?;
     }
     Ok(written)
 }
 
-/// Whether `table` has a row, in the columns both stores have, on one side only.
-fn differs(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
+/// The columns of `table` that both stores have.
+fn shared(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
     let columns = |of: &str| -> rusqlite::Result<BTreeSet<String>> {
         conn.prepare("SELECT name FROM pragma_table_info(?1, ?2)")?.query_map([table, of], |row| row.get(0))?.collect()
     };
-    let shared: Vec<String> = columns("main")?.intersection(&columns("was")?).map(|name| format!("\"{name}\"")).collect();
+    Ok(columns("main")?.intersection(&columns("was")?).map(|name| format!("\"{name}\"")).collect())
+}
+
+/// Whether `table` has a row, in the columns both stores have, on one side only.
+fn differs(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
+    let shared = shared(conn, table)?;
     if shared.is_empty() {
         return Ok(true);
     }
@@ -352,6 +363,30 @@ pub(crate) mod tests {
 
         engine.execute("INSERT INTO voyage_layout VALUES ('v1')", []).unwrap();
         assert!(written(&was, &live).unwrap().more, "a table the copy never had");
+    }
+
+    #[test]
+    fn the_same_revision_with_other_words_is_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (live, was) = (dir.path().join("fleet.sqlite"), dir.path().join("was.sqlite"));
+        let engine = engine_writing(&live);
+        engine
+            .execute_batch(
+                "CREATE TABLE crew_message (id, body); CREATE TABLE reports (number, note); CREATE TABLE ship_decision (ship, decision, revision, content);
+                 CREATE TABLE ship_rule (ship, rule, revision, content); ALTER TABLE voyage_entries ADD COLUMN body;
+                 INSERT INTO crew_message VALUES (1, 'one'), (2, 'two'); INSERT INTO reports VALUES (1, 'one');
+                 INSERT INTO ship_decision VALUES ('cafe', 'd', 1, 'one'); INSERT INTO ship_rule VALUES ('cafe', 'r', 1, 'one');",
+            )
+            .unwrap();
+        copy(&live, &was).unwrap();
+        assert!(written(&was, &live).unwrap().is_empty());
+        engine
+            .execute_batch(
+                "UPDATE page_version SET content = 'other' WHERE page = 'a'; UPDATE voyage_entries SET body = 'other'; UPDATE crew_message SET body = 'other' WHERE id = 1;
+                 UPDATE reports SET note = 'other'; UPDATE ship_decision SET content = 'other'; UPDATE ship_rule SET content = 'other';",
+            )
+            .unwrap();
+        assert_eq!(written(&was, &live).unwrap(), Written { pages: 1, voyages: 1, messages: 1, reports: 1, decisions: 1, rules: 1, more: false });
     }
 
     #[test]

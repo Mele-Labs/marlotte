@@ -318,7 +318,7 @@ impl SmallDisk {
     fn new() -> Self {
         let disk = Self(tempfile::tempdir().unwrap());
         let image = disk.0.path().join("small.dmg");
-        hdiutil(&["create", "-quiet", "-size", "20m", "-fs", "APFS", "-volname", "small", &image.to_string_lossy()]);
+        hdiutil(&["create", "-quiet", "-size", "48m", "-fs", "APFS", "-volname", "small", &image.to_string_lossy()]);
         hdiutil(&["attach", "-quiet", "-nobrowse", "-noverify", "-mountpoint", &disk.root().to_string_lossy(), &image.to_string_lossy()]);
         disk
     }
@@ -346,7 +346,7 @@ fn fill(path: &Path, room: usize) {
     file.write_all(&vec![1; room]).and_then(|()| file.sync_all()).unwrap();
     let mut file = fs::File::create(path).unwrap();
     for size in [1 << 20, 1 << 16, 1 << 12] {
-        for _ in 0..32 {
+        for _ in 0..64 {
             if file.write_all(&vec![1; size]).is_err() {
                 break;
             }
@@ -362,7 +362,7 @@ fn a_full_disk_stops_everything_with_nothing_lost() {
     let disk = SmallDisk::new();
     for doing in ALL {
         let (mut failed, mut done) = (0, 0);
-        for room in [0, 128, 256, 512, 768, 1024, 1280, 4096].map(|kilobytes| kilobytes * 1024) {
+        for room in [0, 128, 256, 512, 768, 1024, 1280, 16384].map(|kilobytes| kilobytes * 1024) {
             let root = disk.root().join("world");
             let world = before(doing, false, Dir::Given(root.clone()));
             // Pages enough that a copy of them does not fit in what is left on any small disk.
@@ -383,5 +383,253 @@ fn a_full_disk_stops_everything_with_nothing_lost() {
         eprintln!("{doing:?}: {failed} failed, {done} done");
         assert!(done > 0, "{doing:?} never had room");
         assert!(failed > 0 || doing == Doing::Confirm, "{doing:?} was never short of room");
+    }
+}
+
+/// A process of its own that does one thing to a world and may be killed at it. Nothing unless a test below starts it.
+#[test]
+fn one_of_many() {
+    let Ok(asked) = std::env::var("MARLOTTE_KILL_ONE") else { return };
+    let asked: Vec<&str> = asked.splitn(5, '|').collect();
+    let [what, whole, steps, build, dir] = asked[..] else { panic!("{asked:?}") };
+    let world = World::at(Dir::Given(dir.into()));
+    world.older.refuses.set(whole == "true");
+    let updater = world.updater(&if build == "-" { world.installed() } else { build.to_string() });
+    LEFT.set(steps.parse().ok().filter(|steps| *steps > 0));
+    let _ = match what {
+        "launch" => updater.on_launch().map(drop),
+        "watchdog" => updater.roll_back_unconfirmed().map(drop),
+        _ => panic!("{what}"),
+    };
+    LEFT.set(None);
+}
+
+/// Killed at one step, then up to three times over one to three programs at once start or watch, each of which may be
+/// killed too. MARLOTTE_ROUNDS and MARLOTTE_SEED choose how many and which.
+#[test]
+fn killed_again_and_again_with_several_at_once() {
+    let number = |name: &str, or: u64| std::env::var(name).ok().map_or(or, |value| value.parse().unwrap());
+    let mut seed = number("MARLOTTE_SEED", 20261224);
+    let mut next = |below: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % below
+    };
+    let start = |name: &str, test: &str, asked: String| {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", test]).env(name, asked).stdout(Stdio::null()).stderr(Stdio::null());
+        command.spawn().unwrap()
+    };
+    for round in 0..number("MARLOTTE_ROUNDS", 25) {
+        let (index, whole, first) = (next(7) as usize, next(2) == 1, 1 + next(30));
+        let doing = ALL[index];
+        let dir = tempfile::tempdir().unwrap();
+        let mut said = format!("round {round}: {doing:?}, whole {whole}, killed at {first}");
+        start("MARLOTTE_KILL", "kill::child", format!("{index} {whole} {first} {}", dir.path().display())).wait().unwrap();
+        for _ in 0..1 + next(3) {
+            let mut running = Vec::new();
+            for _ in 0..1 + next(3) {
+                let what = ["launch", "launch", "watchdog"][next(3) as usize];
+                let steps = if next(3) == 0 { 0 } else { 1 + next(9) };
+                // The watchdog is the build that the marker says was running.
+                let marker = dir.path().join("Application Support/Marlotte/Updates/launch-pending.json");
+                let build = match (what, fs::read(marker)) {
+                    ("launch", _) => "-".to_string(),
+                    (_, Ok(marker)) => serde_json::from_slice::<serde_json::Value>(&marker).unwrap()["previous"].as_str().unwrap().to_string(),
+                    _ => continue,
+                };
+                said += &format!(", {what} {steps}");
+                running.push(start("MARLOTTE_KILL_ONE", "kill::one_of_many", format!("{what}|{whole}|{steps}|{build}|{}", dir.path().display())));
+            }
+            for mut each in running {
+                each.wait().unwrap();
+            }
+            said += ";";
+        }
+        let world = World::at(Dir::Given(dir.path().to_path_buf()));
+        world.older.refuses.set(whole);
+        opened(doing, &world, false, &said);
+    }
+}
+
+/// The step that puts the store in is refused once, as another program has it open. 60 confirms before the data went back.
+#[test]
+fn the_engine_that_can_take_the_data_back_stays_until_it_has() {
+    let world = before(Doing::Back, false, Dir::Own(tempfile::tempdir().unwrap()));
+    let (live, record) = (world.data().join(STORE), world.data().join("Updates/exchange.json"));
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    let reader = std::thread::spawn(move || {
+        while !record.exists() {
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
+        let conn = Connection::open(&live).unwrap();
+        let _: i64 = conn.query_row("SELECT count(*) FROM page_version", [], |row| row.get(0)).unwrap();
+        let _ = stopped.recv();
+    });
+    let updater = world.updater(B61);
+    updater.revert_with_data(Vec::new(), &FakeEngine::default(), &state(&updater)).unwrap();
+    stop.send(()).unwrap();
+    reader.join().unwrap();
+    // The swap may still have won. Then there is nothing left to go back.
+    if schema(&world) == 9 {
+        eprintln!("the reader came too late");
+        return;
+    }
+    assert_eq!(world.installed(), B60);
+    let updater = world.updater(B60);
+    updater.on_launch().unwrap();
+    updater.confirm_healthy().unwrap();
+    if schema(&world) > 9 {
+        assert!(world.dir.path().join("Applications/.Marlotte-updates/previous/Marlotte.app").exists());
+        let since = updater.going_back().unwrap().since.unwrap();
+        assert_eq!(since.copied, None, "61's Engine still makes the copy, and nothing goes back whole");
+        updater.return_data(&FakeEngine::default(), &since.state).unwrap();
+    }
+    assert_eq!((schema(&world), pages_in(&world.data().join(STORE))), (9, vec!["a".into(), "b".into()]));
+}
+
+/// An Engine as another program sees it: its own process, from the installed app's place, with the lock.
+#[test]
+fn engine_child() {
+    let Ok(lock) = std::env::var("MARLOTTE_KILL_ENGINE") else { return };
+    let _lock = crate::store::lock(Path::new(&lock)).unwrap();
+    fs::write(Path::new(&lock).with_file_name("up"), "").unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(60));
+}
+
+struct Left(std::process::Child);
+
+impl Drop for Left {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn engine_left(world: &World, stubborn: bool) -> Left {
+    let program = world.app().join(crate::BUNDLED_ENGINED);
+    let _ = fs::remove_file(&program);
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+    let trap = if stubborn { "trap '' TERM; " } else { "" };
+    let child = Command::new("/bin/sh")
+        .args(["-c", &format!("{trap}exec \"$0\" --exact kill::engine_child"), &program.to_string_lossy()])
+        .env("MARLOTTE_KILL_ENGINE", world.data().join(STORE))
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let left = Left(child);
+    let up = world.data().join("Fleet/up");
+    for _ in 0..200 {
+        if up.exists() {
+            fs::remove_file(&up).unwrap();
+            return left;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("it never had the lock");
+}
+
+/// 60, gone back to, started its Engine and never a window. 61 is put back, and that Engine still runs.
+fn sixty_left_its_engine(stubborn: bool, recorded: bool) -> (World, Left) {
+    let world = before(Doing::BackAgain, false, Dir::Own(tempfile::tempdir().unwrap()));
+    let left = engine_left(&world, stubborn);
+    if recorded {
+        world.updater(B60).engine_started(left.0.id()).unwrap();
+    }
+    assert!(matches!(world.updater(B60).on_launch().unwrap(), Launch::RolledBack(_)));
+    assert_eq!((world.installed().as_str(), schema(&world)), (B61, 9));
+    (world, left)
+}
+
+#[test]
+fn the_engine_that_a_failed_way_back_left_is_stopped_and_the_data_comes_back() {
+    let (world, mut left) = sixty_left_its_engine(false, true);
+    assert_eq!(world.updater(B61).on_launch().unwrap(), Launch::Normal);
+    assert!(left.0.try_wait().unwrap().is_some(), "it has ended");
+    assert_eq!((schema(&world), pages_in(&world.data().join(STORE))), (11, vec!["a".into(), "b".into(), "d".into()]));
+}
+
+#[test]
+fn an_engine_that_stays_or_is_not_ours_is_named_and_nothing_opens_beside_it() {
+    for (stubborn, recorded, why) in [(true, true, "did not stop"), (false, false, "was not started by this Marlotte")] {
+        let (world, mut left) = sixty_left_its_engine(stubborn, recorded);
+        for _ in 0..2 {
+            let cause = world.updater(B61).on_launch().unwrap_err().cause();
+            assert!(cause.contains(why) && cause.contains(&format!("(process {})", left.0.id())), "{cause}");
+            assert!(left.0.try_wait().unwrap().is_none(), "it still runs");
+            assert_eq!((world.installed().as_str(), schema(&world)), (B61, 9));
+        }
+        drop(left);
+        assert_eq!(world.updater(B61).on_launch().unwrap(), Launch::Normal);
+        assert_eq!((schema(&world), pages_in(&world.data().join(STORE))), (11, vec!["a".into(), "b".into(), "d".into()]));
+    }
+}
+
+/// The number that the Engine had is another program's by now, or the same program started another time.
+#[test]
+fn a_process_that_only_has_the_number_is_left_alone() {
+    for change in ["started", "program"] {
+        let (world, mut left) = sixty_left_its_engine(false, true);
+        let record = world.data().join("Updates/engine.json");
+        let mut was: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+        was[change] = "/another".into();
+        fs::write(&record, was.to_string()).unwrap();
+        let cause = world.updater(B61).on_launch().unwrap_err().cause();
+        assert!(cause.contains("was not started by this Marlotte"), "{cause}");
+        assert!(left.0.try_wait().unwrap().is_none());
+    }
+    let world = before(Doing::Back, false, Dir::Own(tempfile::tempdir().unwrap()));
+    assert!(world.updater(B61).engine_started(std::process::id()).unwrap_err().cause().contains("is not"), "only the app's own Engine is written down");
+}
+
+#[test]
+fn a_folder_that_is_a_link_is_refused_before_anyone_is_asked() {
+    let world = before(Doing::Back, false, Dir::Own(tempfile::tempdir().unwrap()));
+    let (fleet, away) = (world.data().join("Fleet"), world.dir.path().join("away"));
+    fs::rename(&fleet, &away).unwrap();
+    std::os::unix::fs::symlink(&away, &fleet).unwrap();
+    let updater = world.updater(B61);
+    for error in [updater.going_back().map(drop), updater.begin().map(drop)] {
+        assert!(error.unwrap_err().cause().contains("is a link"));
+    }
+    assert!(fleet.symlink_metadata().unwrap().is_symlink());
+}
+
+#[test]
+fn a_store_on_another_disk_is_refused_the_first_time_too() {
+    let world = before(Doing::Back, false, Dir::Own(tempfile::tempdir().unwrap()));
+    let (fleet, away, disk) = (world.data().join("Fleet"), world.dir.path().join("away"), SmallDisk::new());
+    fs::rename(&fleet, &away).unwrap();
+    fs::create_dir(&fleet).unwrap();
+    let image = disk.0.path().join("small.dmg");
+    hdiutil(&["detach", "-quiet", "-force", &disk.root().to_string_lossy()]);
+    hdiutil(&["attach", "-quiet", "-nobrowse", "-noverify", "-mountpoint", &fleet.to_string_lossy(), &image.to_string_lossy()]);
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        for file in fs::read_dir(&away).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), fleet.join(file.file_name())).unwrap();
+        }
+        let updater = world.updater(B61);
+        assert!(updater.begin().err().unwrap().cause().contains("another disk"));
+        fs::remove_dir_all(world.data().join("Updates")).unwrap();
+        assert!(updater.begin().err().unwrap().cause().contains("another disk"), "before Updates is there");
+        assert!(!world.data().join("Updates").exists());
+    }));
+    hdiutil(&["detach", "-quiet", "-force", &fleet.to_string_lossy()]);
+    refused.unwrap();
+}
+
+#[test]
+fn with_no_build_to_put_back_the_new_one_stays_and_opens_next_time() {
+    let world = before(Doing::Switch, false, Dir::Own(tempfile::tempdir().unwrap()));
+    switch(&world).unwrap();
+    assert_eq!(world.updater(B61).on_launch().unwrap(), Launch::Pending);
+    fs::remove_dir_all(world.dir.path().join("Applications/.Marlotte-updates/previous")).unwrap();
+    assert_eq!(world.updater(B61).on_launch(), Err(crate::UpdateError::NoPreviousBuild));
+    for _ in 0..2 {
+        assert_eq!(world.updater(B61).on_launch().unwrap(), Launch::Normal);
+        assert_eq!(world.installed(), B61);
     }
 }
