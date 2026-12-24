@@ -1,10 +1,10 @@
-import { about as aboutOf, type About, type Message, type Change, type Join, type Known, type Saved, type Words } from '../components/about'
+import { about as aboutOf, takenOut, type About, type Message, type Change, type Join, type Known, type Saved, type Words } from '../components/about'
 import type { Entry } from '../components/deck'
 import { icon, type Icon } from '../components/module-menu'
 import { face as roleIcon, waitingRows, when, type JournalView } from '../components/journal'
 import { crewGlyph, type CrewView } from '../components/crew-conversation'
-import type { PagesPort } from '../application/page-editor'
-import { engineLog, pre, sessionLog, trouble, type DeckPort, type Trouble } from './deck-raw'
+import type { ListedPage, PagesPort } from '../application/page-editor'
+import { engineLog, pre, sessionLog, trouble, type DeckPort, type Health, type Trouble } from './deck-raw'
 import { boxOf } from './note-mode'
 import { node, press } from './reports'
 import { find, ready, screenOf, thingAt, type Thing } from './things'
@@ -15,16 +15,20 @@ export type { DeckPort } from './deck-raw'
 const WIDE = 760, OVER_PAGE = 680, HIGH = 720, LOW = 320, GAP = 30, EDGE = 8, NARROW = 768
 // A side of the map shows five. The changes show their latest three.
 const JOINS = 5, CHANGES = 3
-// The newest saved versions of a Page that are read. Each one read leaves a receipt in the Engine.
-const VERSIONS = 30
+// The newest saved versions of a Page that are read at first, and how many more each time earlier ones are asked for.
+// Each one read leaves a receipt in the Engine.
+const VERSIONS = 4, MORE = 10
+// How long until the Engine is asked again for what it didn't give.
+const RETRY = 10_000
 const ENGINE = 'engine'
-type Read = { state: 'ok'; about: About } | { state: 'none'; why: string; again?: true }
+type Read = { state: 'ok'; about: About; again?: true } | { state: 'none'; why: string; again?: true }
+type Held = { entries: readonly Entry[]; mark: string; at: string; cut?: true }
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !!document.querySelector('[data-reduce=on]')
 const narrow = () => innerWidth < NARROW
 
 // What the Engine keeps about one thing, in a panel tied to it. A ring marks the thing and a short neck joins
 // the two. It moves to whatever is pressed in it, and closes when he presses elsewhere unless he keeps it.
-export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalView | null; step(): string | undefined; crew(): CrewView | undefined; page?: PagesPort['read']; pages?: PagesPort['latest']; paragraph?(line: string): string | undefined; line?(paragraph: string): string | undefined; message?(role: string, id: string): Message | undefined; go(key: string): Promise<void>; turned?(open: boolean): void; naming?(page: string): Promise<Known['naming']> }) {
+export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalView | null; step(): string | undefined; crew(): CrewView | undefined; page?: PagesPort['read']; pages?: PagesPort['latest']; listed?(): readonly ListedPage[] | undefined; ship?(): string; paragraph?(line: string): string | undefined; line?(paragraph: string): string | undefined; message?(role: string, id: string): Message | undefined; go(key: string): Promise<void>; turned?(open: boolean): void; naming?(page: string): Promise<Known['naming']> }) {
   let shut: ((focus?: boolean) => void) | undefined, show: ((key: string) => void) | undefined
   // A saved version never changes, so one is read once.
   const versions = new Map<string, Map<number, Saved>>()
@@ -57,48 +61,78 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     return el?.matches('section, [data-page-editor], [data-page-of], [data-view], main *:has(h1)') ? [...el.querySelectorAll<HTMLElement>('h1,[aria-label="Page title"]')].find(x => x.checkVisibility()) ?? el : el
   }
 
-  async function pageKnown(id: string): Promise<Saved[] | Trouble | 'gone' | 'draft'> {
+  // `many` is how many of its versions are wanted. `fresh` asks for the newest again.
+  async function pageKnown(id: string, fresh: boolean, many: number): Promise<Saved[] | Trouble | 'gone' | 'draft'> {
     if (!id.startsWith('pg_')) return 'draft'
     if (!at.page) return 'none'
-    const head = await at.page(id)
-    if (head.state !== 'ok') return head.state === 'refused' ? 'gone' : head.state === 'unsupported' ? 'outdated' : 'unreachable'
-    const kept = versions.get(id) ?? new Map<number, Saved>(), last = head.version.revision
+    const kept = versions.get(id) ?? new Map<number, Saved>(), row = at.listed?.()?.find(p => p.page === id)
+    if (fresh || !kept.size || !row || !kept.has(row.revision)) {
+      const head = await at.page(id)
+      if (head.state !== 'ok') return head.state === 'refused' ? 'gone' : head.state === 'unsupported' ? 'outdated' : 'unreachable'
+      kept.set(head.version.revision, { version: head.version, by: head.by, at: head.at })
+    }
     versions.set(id, kept)
-    kept.set(last, { version: head.version, by: head.by, at: head.at })
-    const want = [...Array(Math.min(VERSIONS, last)).keys()].map(n => last - n).concat(1).filter((n, i, all) => !kept.has(n) && all.indexOf(n) === i)
+    const last = Math.max(...kept.keys()), want = [...Array(Math.min(many, last)).keys()].map(n => last - n).concat(1).filter((n, i, all) => !kept.has(n) && all.indexOf(n) === i)
     for (let n = 0; n < want.length; n += 6) for (const got of await Promise.all(want.slice(n, n + 6).map(r => at.page!(id, r)))) if (got.state === 'ok') kept.set(got.version.revision, { version: got.version, by: got.by, at: got.at })
     return [...kept.values()].sort((a, b) => a.version.revision - b.version.revision)
   }
-  const told = new Map<string, readonly Entry[]>()
-  async function read(key: string): Promise<Read> {
+  const told = new Map<string, Held>()
+  // Which writing of a Voyage the app has heard of.
+  const markOf = (slug: string) => { const view = at.view(), row = view?.voyages?.find(v => v.slug === slug), on = ready(view)?.voyage; return JSON.stringify([row?.recorded, row?.status, on?.slug === slug && on.recorded]) }
+  // What the app was last told of a thing, without asking the Engine.
+  function stampOf(key: string) {
+    const view = at.view(), [kind, a] = key.split(':'), on = ready(view), row = at.listed?.()?.find(p => p.page === a), r = kind === 'role' ? at.crew()?.roles.find(r => r.name === a) : undefined
+    return JSON.stringify([view?.state, on && [on.voyage.slug, on.voyage.recorded, waitingRows(on).length], view?.voyages?.map(v => [v.slug, v.title, v.recorded, v.status]),
+      kind === 'page' || kind === 'block' ? row && [row.revision, row.number, row.archived] : at.listed?.()?.map(p => [p.page, p.title, p.place]), r && [r.title, r.status, r.busy, r.since, r.assignment]])
+  }
+  // `fresh` asks the Engine again for what it gave before, as when he opens the panel anew.
+  async function read(key: string, fresh: boolean, many: number): Promise<Read> {
     const [kind, a, b] = key.split(':'), view = at.view(), here = ready(view)?.voyage.slug
     if (key === ENGINE) {
-      const got = await port.engine(), up = got.state === 'ok'
-      return { state: 'ok', about: { says: 'Engine', name: 'The Engine', icon: 'engine', label: 'The Engine', is: [up ? 'It keeps the records of everything in this Ship, and is connected.' : got.state === 'none' ? trouble.none : trouble[got.state]], from: [], parts: [],
+      const got = await port.engine() as Health, up = got.state === 'ok'
+      return { state: 'ok', ...(up ? {} : { again: true }), about: { says: 'Engine', name: 'The Engine', icon: 'engine', label: 'The Engine', is: [up ? 'It keeps the records of everything in this Ship, and is connected.' : got.state === 'none' ? trouble.none : trouble[got.state]], from: [], parts: [],
         ...(up ? {} : { state: { words: got.state === 'none' ? 'No Engine' : 'Not answering', icon: 'refused' as const, tone: 'failure' as const } }), facts: up ? [['Version', [got.status.version]], ['Storage format', [got.status.schema === undefined ? 'Not recorded' : String(got.status.schema)]]] : [], before: [], after: [], changes: [], raw: [] } }
     }
     const slugs = ['voyage', 'step', 'decision', 'handback'].includes(kind) ? [a] : kind === 'role' && here ? [here] : []
-    const listed = await at.pages?.().catch(() => undefined), pages = listed?.state === 'ok' ? listed.pages : []
-    const found = kind === 'page' || kind === 'block' ? await pageKnown(a) : []
+    const heard = at.listed?.(), listed = heard ? undefined : await at.pages?.().catch(() => undefined), pages = heard ?? (listed?.state === 'ok' ? listed.pages : undefined)
+    const found = kind === 'page' || kind === 'block' ? await pageKnown(a, fresh, many) : []
     if (found === 'draft') return { state: 'none', why: 'This Page is a draft on this Mac. The Engine has no saved version of it yet.', again: true }
     if (found === 'gone') return { state: 'none', why: 'The Engine has no saved version of this Page.', again: true }
     if (typeof found === 'string') return { state: 'none', why: trouble[found], again: true }
-    const records = new Map<string, readonly Entry[]>()
-    let short = ''
+    const records = new Map<string, readonly Entry[]>(), cut = new Set<string>()
+    let short = '', note = '', again = !pages && !!at.pages, missed = false
     for (const slug of slugs) {
-      const got = await port.records(slug)
-      if (got.state === 'ok') { const out = new Set(got.outside), all = out.size ? got.entries.map(e => out.has(e.id) ? { ...e, outside: true as const } : e) : got.entries; records.set(slug, all); told.set(slug, all); if (got.partial) short = `Only the first ${got.entries.length} records were read.` }
-      else if (told.has(slug)) records.set(slug, told.get(slug)!)
-      else if (kind !== 'role') return { state: 'none', why: trouble[got.state], again: true }
+      const mark = markOf(slug), had = told.get(slug)
+      if (!had || fresh || had.mark !== mark) {
+        const got = await port.records(slug)
+        if (got.state === 'ok') {
+          const out = new Set(got.outside)
+          told.set(slug, { mark, at: new Date().toISOString(), entries: got.entries.map(e => ({ ...e, ...(out.has(e.id) ? { outside: true as const } : {}), ...(got.covers?.[e.id] ? { covers: got.covers[e.id] } : {}) })), ...(got.partial ? { cut: true as const } : {}) })
+        } else {
+          again = true
+          if (had) {
+            // Asked for again until it is given, and until then it says from when it is.
+            had.mark = ''
+            const then = when(had.at)
+            note = `${got.state === 'unreachable' ? 'The Engine isn’t answering' : 'The Engine’s records couldn’t be read'}. This is as it was ${then.includes(',') ? 'on' : 'today at'} ${then}.`
+          } else if (kind !== 'role') return { state: 'none', why: trouble[got.state], again: true }
+          else missed = true
+        }
+      }
+      const now = told.get(slug)
+      if (!now) continue
+      records.set(slug, now.entries)
+      if (now.cut) { cut.add(slug); short = `Only the first ${now.entries.length.toLocaleString('en-US')} records were read.`; note = `${note} ${short} How anything stands now isn’t known.`.trim() }
     }
     // Every listed Voyage is looked at for a Page, by the look Search and the Page itself share.
     const naming = kind === 'page' ? await at.naming?.(a).catch(() => undefined) : undefined, onScreen = ready(view)
-    const known: Known = { records, versions: found, pages, ...(naming ? { naming } : {}), ...(onScreen ? { waiting: { slug: onScreen.voyage.slug, count: waitingRows(onScreen).length } } : {}), ...(kind === 'message' ? { message: at.message?.(a, b) } : {}), voyages: (view?.voyages ?? []).map(v => ({ slug: v.slug, title: v.title, scope: v.scope, missionTitle: v.missionTitle, missionGoal: v.missionGoal })) }
+    const known: Known = { records, cut, versions: found, pages: pages ?? [], ship: at.ship?.() || undefined, ...(pages ? {} : { unlisted: true as const }), ...(missed ? { missed: true as const } : {}), ...(found.length && found[0].version.revision !== 1 ? { unborn: true as const } : {}), ...(naming ? { naming } : {}), ...(onScreen ? { waiting: { slug: onScreen.voyage.slug, count: waitingRows(onScreen).length } } : {}), ...(kind === 'message' ? { message: at.message?.(a, b) } : {}), voyages: (view?.voyages ?? []).map(v => ({ slug: v.slug, title: v.title, scope: v.scope, missionTitle: v.missionTitle, missionGoal: v.missionGoal })) }
     const about = aboutOf(key, known)
-    if (!about) return { state: 'none', why: kind === 'block' ? 'This line isn’t in the saved Page yet.' : 'Nothing is recorded about this yet.', again: true }
+    if (!about) return { state: 'none', why: takenOut(key, found, known.ship) ?? 'Nothing is recorded about this.' }
     if (short) about.short = short
+    if (note) about.note = note
     if (kind === 'role') crewKnown(a, about, here && records.get(here)?.length ? { key: 'voyage:' + here, name: ready(view)!.voyage.title } : undefined)
-    return { state: 'ok', about }
+    return { state: 'ok', about, ...(again ? { again: true } : {}) }
   }
   // What the app itself knows of a crew member now, beside what the journal has.
   function crewKnown(id: string, about: About, voyage?: { key: string; name: string }) {
@@ -115,6 +149,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     // Opened from the sidebar, it stays by the sidebar's own row for a thing.
     let nav = !!(back ?? document.activeElement)?.closest('nav')
     let key = keyOf(first), name = first.name, trail: { key: string; name: string }[] = [], keep = false, picking = false, raw = false, every = false, rest = false, nowhere = false
+    let seenAt: string | undefined, many = VERSIONS, fresh = true
     let got: Read | undefined, drawn = '', turn = 0, busy = false, again = 0, tick: (() => Promise<void>) | undefined
     // What was scrolled to make room, and where it was.
     let moved: { el: Element; from: number; to: number } | undefined
@@ -126,11 +161,6 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     aim.append(aimed)
 
     const glyph = (which: Icon) => { const s = node('span', '', 'deckFace'); s.innerHTML = icon(which); return s }
-    const faceOf = (by: string | undefined) => {
-      const id = by?.slice(by.indexOf(':') + 1).replace(/@.*$/, '') ?? ''
-      if (!by?.startsWith('agent:')) return glyph('person')
-      return portrait(id)
-    }
     const portrait = (id: string) => { const s = node('span', '', 'deckFace'); s.innerHTML = roleIcon(id); return s }
     const act = (what: string, words: string, which: Icon | undefined, run: () => void) => {
       const b = press('', run)
@@ -169,7 +199,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     function changeLine(c: Change) {
       const li = node('li'), inside = node('div'), line = node('p'), said = node('span'), diff = node('div', '', 'deckDiff')
       // A crew member's name opens what is known of them.
-      const role = /^agent:([\w-]+)/.exec(c.by ?? '')?.[1], who = node('b')
+      const { role } = c, who = node('b')
       who.append(...words([role && key !== 'role:' + role ? { key: 'role:' + role, name: c.who } : c.who]))
       said.append(who, ' ' + c.what.replace(/^[A-Z](?![A-Z])/, x => x.toLowerCase()))
       line.append(said, node('small', when(c.at) + (c.until && when(c.until) !== when(c.at) ? ' to ' + when(c.until) : '') + (c.later ? ' · replaced later' : '')))
@@ -180,7 +210,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
         diff.append(p)
       }
       inside.append(line, ...(diff.childElementCount ? [diff] : []), ...(c.words ? [node('p', c.words, 'deckText')] : []), ...(c.more ? [node('small', c.more)] : []))
-      li.append(faceOf(c.by), inside)
+      li.append(c.role ? portrait(c.role) : glyph('person'), inside)
       return li
     }
     function side(title: string, all: Join[], unsure = '') {
@@ -207,11 +237,9 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     }
     function bodyOf(a: About) {
       const el = node('div', '', 'deckBody'), lead = node('div', '', 'deckLead'), left = node('section'), right = node('section')
+      if (a.note) el.append(node('p', a.note, 'deckNote'))
       left.append(Object.assign(node('h3', 'What it is'), { className: 'visually-hidden' }), para(a.is, 'deckIs'))
       if (a.from.length) left.append(node('h3', 'Where it came from'), para(a.from))
-      // Only what they wrote themselves says whether the name was checked.
-      const wrote = key.startsWith('role:') ? a.changes?.filter(c => c.by?.replace(/@.*$/, '') === 'agent:' + key.slice(5)) ?? [] : []
-      if (wrote.some(c => c.checked === false)) left.append(node('p', wrote.some(c => c.checked) ? 'Marlotte checked this name on some records, not on all of them.' : 'Marlotte records this name but doesn’t check it.', 'quiet'))
       for (const [title, text] of a.parts) left.append(node('h3', title), node('p', text, 'deckText'))
       if (a.facts.length) { const dl = node('dl'); for (const [k, v] of a.facts) { const row = node('div'), dd = node('dd'); dd.append(...words(v)); row.append(node('dt', k), dd); dl.append(row) } right.append(dl) }
       if (a.list) right.append(node('h3', a.list.name), rows(a.list.rows))
@@ -231,6 +259,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
         ol.append(...some.map(changeLine))
         if (a.changes.length > CHANGES) { const b = act('all', every ? `Show the latest ${CHANGES}` : 'Show all ' + a.changes.length, undefined, () => { every = !every; draw() }); b.setAttribute('aria-expanded', String(every)); s.append(b) }
         if (a.short) s.append(node('p', a.short, 'quiet'))
+        if (a.older) s.append(act('older', 'Read earlier versions', undefined, () => { many += MORE; every = true; void load() }))
         el.append(s)
       }
       return el
@@ -242,7 +271,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       s.dataset.deckRaw = ''
       if (kind === 'role' || key === ENGINE) {
         s.append(logs)
-        tick ??= key === ENGINE ? engineLog(logs, port) : sessionLog(logs, () => box.querySelector<HTMLElement>('[data-deck-body]')!, port, id, () => at.crew()?.roles ?? [])
+        tick ??= key === ENGINE ? engineLog(logs, port, () => stampOf(ENGINE)) : sessionLog(logs, () => box.querySelector<HTMLElement>('[data-deck-body]')!, port, id, () => at.crew()?.roles ?? [])
       }
       if (a.raw.length) {
         const ul = node('ul')
@@ -388,11 +417,13 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       then?.()
     }
     async function load() {
-      const mine = ++turn, of = key
+      const mine = ++turn, of = key, anew = fresh
+      seenAt = stampOf(of)
       let next: Read
-      try { next = await read(of) } catch { next = { state: 'none', why: 'This couldn’t be read. It’s tried again.', again: true } }
+      try { next = await read(of, anew, many) } catch { next = { state: 'none', why: 'This couldn’t be read. It’s tried again.', again: true } }
       if (mine !== turn || !box.isConnected) return
       again = Date.now()
+      fresh = false
       const text = JSON.stringify(next)
       if (text === drawn) return
       const first = !drawn
@@ -406,6 +437,7 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       key = to
       name = called
       got = undefined
+      many = VERSIONS
       drawn = ''
       tick = undefined
       logs.replaceChildren()
@@ -473,15 +505,14 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     async function beat() {
       if (busy || document.hidden) return
       busy = true
-      const row = ready(at.view()), stamp = row && JSON.stringify([row.voyage.slug, row.voyage.recorded, at.view()?.voyages?.map(v => v.recorded)])
       try {
         if (raw && tick) await tick()
-        if (stamp !== seenAt || Date.now() - again > 10_000) { seenAt = stamp; await load() }
+        // Each read leaves a receipt in the Engine, so it is asked again only when something changed or it didn't answer.
+        if (stampOf(key) !== seenAt || (got?.again && Date.now() - again > RETRY)) await load()
       } catch { /* asked again on the next beat */ }
       busy = false
       if (box.isConnected) lines()
     }
-    let seenAt: string | undefined
     const timer = setInterval(() => void beat(), 1000)
     show = to => { if (to === key) return box.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true }); trail.push({ key, name }); void move(to, '') }
     shut = (focus = true) => {
@@ -502,7 +533,6 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
     at.turned?.(true)
     draw(true)
     box.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true })
-    seenAt = JSON.stringify([])
     void load().then(() => {
       if (!box.isConnected || calm()) return
       box.animate([{ opacity: 0, transform: narrow() ? 'translateY(24px)' : 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,0,0,1)' })

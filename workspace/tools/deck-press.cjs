@@ -91,13 +91,15 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   const notes=reports({store,build:{version:'1',channel:'test',commit:'a'.repeat(40)},parts:JSON.parse(fs.readFileSync(path.join(process.env.MARLOTTE_DIALOGUE_STAGE,'parts.json'))),log:history(),engineHome:null,capture:()=>page.screenshot({type:'jpeg'})})
   const calls={list:host.list,latest:host.latest,read:host.page,draft:host.draft,keep:host.keep,discard:host.discard,'use-saved':host.useSaved,save:host.save}
   const plainly=a=>a.map(x=>x??undefined)
+  // What the panel asked the Engine for: each leaves a receipt there.
+  const asked=[]
 
   const browser=await pw.chromium.launch({executablePath:EXE,args:['--disable-background-networking']})
   t.after(()=>browser.close())
   let naming=page=>handlers['journal-naming']({},page)
   const said=[{kind:'you',text:'Keep it for two weeks.',about:{kind:'Page',id:first.page,name:'How tides are shown'}},{kind:'role',text:'Done. It is in [How tides are shown](marlotte:page/'+first.page+').'}]
   const {page}=await open(browser,{width:1440,height:900,journal:view,statusOnly:true,naming:page=>naming(page),own:said,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},
-    pages:(name,...a)=>calls[name]({},...plainly(a)),feedback:(name,...a)=>name.startsWith('deck-') ? under[name.slice(5)]({},...plainly(a)) : notes[name]({},...plainly(a))})
+    pages:(name,...a)=>{ if (name==='read') asked.push('page'); return calls[name]({},...plainly(a)) },feedback:(name,...a)=>name.startsWith('deck-') ? (name==='deck-records' && asked.push('records'), under[name.slice(5)]({},...plainly(a))) : notes[name]({},...plainly(a))})
   const side=page.locator('[data-deck]'), title=side.locator('h2'), side1=side.locator('[data-deck-map] > :nth-child(1)'), side2=side.locator('[data-deck-map] > :nth-child(3)')
   const shoot=name=>shots && page.waitForTimeout(400).then(()=>page.screenshot({path:path.join(shots,'real-'+name+'.png')}))
   const inspect=async el=>{ await el.click({button:'right'}); await page.getByRole('menuitem',{name:/Below Deck/}).click(); await side.locator('footer [data-deck-act=raw]').waitFor() }
@@ -128,7 +130,6 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   await part('what was handed back, and by whom',async()=>{
     await to(/Result of step 1/)
     await is('Work on Keep the tide table on this Mac',/Engineer handed it back today at/,/Tested on this Mac/)
-    assert.doesNotMatch(await side.innerText(),/doesn’t check/)
     await side.locator('[data-deck-act=raw]').click()
     await side.locator(`[data-record] > summary`).last().click()
     assert.ok((await side.locator('[data-record] pre').innerText()).includes(back))
@@ -139,10 +140,9 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     await side.locator('[data-deck-act=back]').click(); await is('Tide alerts')
     await to(/How long before/)
     await is('How long before high water?',/First mate recommends: An hour/,/First mate asked it today at/,/Your choices\s+Half an hour\s+An hour/,/Waits for you/)
-    // First mate wrote it with their own binding, which the store proves, so nothing is said of the name.
     assert.equal(await side.locator('[data-deck-changes]').count(),0,'being asked is all that happened, and it is said above')
     await side.getByRole('button',{name:'First mate',exact:true}).first().click()
-    await is('First mate'); assert.doesNotMatch(await side.innerText(),/this name/)
+    await is('First mate')
     await side.locator('[data-deck-act=back]').click(); await is('How long before high water?')
     assert.equal(await side.locator('[data-record]').count(),0)
     await shoot('question')
@@ -167,7 +167,7 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   await part('a crew member: its step and its records',async()=>{
     await inspect(page.locator('main h1:visible',{hasText:'Tide alerts'})); await is('Tide alerts')
     await side.locator('[data-deck-changes]').getByRole('button',{name:'Engineer',exact:true}).first().click()
-    await is('Engineer',/A member of your crew/,/Marlotte records this name but doesn’t check it/,/Keep the tide table on this Mac/)
+    await is('Engineer',/A member of your crew/,/Keep the tide table on this Mac/)
     assert.doesNotMatch(await side.innerText(),/Not recorded|Nothing recorded/)
     await shoot('crew')
     await shut()
@@ -217,6 +217,32 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     assert.match(await side1.innerText(),/Tide alerts\s+Linked in it/)
     await shut()
   })
+  await part('a Page of many versions is read a few at a time, and nothing is asked again while nothing changes',async()=>{
+    let v=await save(null,0,'Harbor log',[[null,'Line 1'],[null,'Kept']])
+    for (let n=2;n<=30;n++) v=await save(v.page,v.revision,'Harbor log',v.paragraphs.map((p,i)=>[p.id,i ? p.text : 'Line '+n]))
+    await page.evaluate(()=>window.__press.tell('pages-changed'))
+    await page.locator('nav').getByText('Harbor log').first().click()
+    const line=page.locator('main [data-page-block]:visible')
+    await line.first().waitFor(); await page.waitForTimeout(500)
+    asked.length=0
+    await onText(page.locator('main [aria-label="Page title"]:visible'))
+    await is('Harbor log',/Read from 5 of 30 saved versions/,/You wrote it today at/)
+    assert.equal(asked.length,5,asked.join())
+    await shoot('versions')
+    await side.getByRole('button',{name:'Read earlier versions'}).click()
+    await side.getByText('Read from 15 of 30 saved versions.').waitFor()
+    assert.equal(asked.length,15)
+    await page.waitForTimeout(11_500)
+    assert.equal(asked.length,15,'nothing changed, so nothing was asked')
+    await shut()
+    // The line goes while the panel is open on it.
+    await onText(line.nth(1)); await is('Kept'); 
+    await save(v.page,v.revision,'Harbor log',[[v.paragraphs[0].id,v.paragraphs[0].text]])
+    await page.evaluate(()=>window.__press.tell('pages-changed'))
+    await side.getByText(/You took this line out of the Page today at/).waitFor()
+    await shoot('taken-out')
+    await shut()
+  })
   await part('a message: what it was sent about, and what it links to',async()=>{
     await page.locator('nav').getByText('First mate').first().click()
     const line=page.locator('[data-own-item]:visible')
@@ -230,6 +256,26 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     await is('“Done. It is in How tides are shown.”',/Message from First mate/)
     assert.doesNotMatch(await side.innerText(),/Not recorded/)
     assert.match(await side2.innerText(),/How tides are shown\s+Linked in it/)
+    await shut()
+  })
+  await part('a result is accepted by itself, and one handed back after it waits again',async()=>{
+    const under1=async(...all)=>{ await page.locator('nav').getByText('Tide alerts').first().click(); await inspect(page.locator('main h1:visible',{hasText:'Tide alerts'})); await is('Tide alerts'); await to(/Keep the tide table/); await is('Keep the tide table on this Mac',...all) }
+    record('person:owner','acceptance',{assignment:given,accepted_by:'owner',judgment:'It opens'})
+    await under1(/Accepted/,/Someone, under your name, accepted it/)
+    await shut()
+    record('agent:engineer','handback',{assignment:given,outcome:'The table opens faster',commits:['5a2d3e1']})
+    await under1(/Handed back, not accepted/,/The table opens faster/)
+    await to(/Result of step 1/); await is('Work on Keep the tide table on this Mac',/Not accepted yet/)
+    assert.doesNotMatch(await side.innerText(),/npm test tides/,'that check was of the result before')
+    await shoot('again')
+    await shut()
+  })
+  await part('with the Engine away it says from when it is, and says so of what was never read',async()=>{
+    await inspect(page.locator('main h1:visible',{hasText:'Tide alerts'})); await is('Tide alerts')
+    engine.kill('SIGKILL'); await new Promise(r=>engine.once('exit',r))
+    await page.evaluate(()=>{ const p=window.__press; p.journal={...p.journal,voyage:{...p.journal.voyage,recorded:new Date().toISOString()}}; p.tell('voyage-changed') })
+    await side.getByText(/The Engine isn’t answering\. This is as it was today at/).waitFor()
+    await shoot('away')
     await shut()
   })
   assert.deepEqual(await page.evaluate(()=>window.__press.errors),[])

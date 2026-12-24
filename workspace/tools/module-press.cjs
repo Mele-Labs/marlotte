@@ -225,7 +225,6 @@ async function run(browser,width,theme){
     await joined(3).getByRole('button',{name:/Result of step 1/}).click()
     await side.getByText('Work on Resume after restart').waitFor()
     assert.match(await side.innerText(),/Result[\s\S]*Engineer handed it back[\s\S]*Work by\s+Engineer/)
-    assert.doesNotMatch(await side.innerText(),/checked? this name|check it/,'an Engine that doesn’t say leaves it unsaid')
     await act('raw').click()
     await side.locator('[data-record] > summary').last().click()
     assert.match(await side.locator('[data-record] pre').innerText(),/agent:engineer/)

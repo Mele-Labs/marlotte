@@ -624,29 +624,6 @@ fn r6_a_flood_of_unknown_tokens_leaves_room_for_a_replaced_holder_and_a_wrong_ow
     assert_eq!(receipts(dir.path(), "forbidden").len(), 62);
 }
 
-/// The store keeps which binding wrote an entry, and the read says so without a new column.
-#[test]
-fn an_entry_says_whether_the_store_proves_its_writer() {
-    let (dir, engine) = home();
-    assert!(post(&engine, &asserted(CallerKind::Agent, "engineer@marlotte"), "given").ok);
-    register(&engine, dir.path(), "first-mate");
-    bound(&engine, dir.path(), "token-a");
-    ok(post(&engine, &holder("token-a"), "bound"));
-    let kinds: Vec<String> = Connection::open(dir.path().join("fleet.sqlite"))
-        .unwrap()
-        .prepare("SELECT caller_kind FROM voyage_entries ORDER BY seq")
-        .unwrap()
-        .query_map([], |r| r.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    assert_eq!(kinds[0], "agent");
-    assert!(kinds[1].starts_with("binding/"), "{kinds:?}");
-    let page = ok(call(&engine, &holder("token-a"), "voyage.entries", json!({ "voyage": "crew-test" }), None));
-    let said: Vec<_> = page["entries"].as_array().unwrap().iter().map(|e| (e["caller"].clone(), e["caller_checked"].clone())).collect();
-    assert_eq!(said, [(json!("agent:engineer@marlotte"), json!(false)), (json!("agent:first-mate@marlotte"), json!(true))]);
-}
-
 /// The race left to the store: either may take the writer first. Whichever did, the outcome matches the order the
 /// two commits landed in. The order where the bind lands between this call's resolve and its write is forced in
 /// `engine::tests::r13_a_bind_that_lands_between_resolve_and_the_write_is_caught_in_the_transaction`.

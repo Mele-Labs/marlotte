@@ -2686,7 +2686,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
         sections: window.development.sections && { ship: () => shipId, ...window.development.sections },
-        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)), latest: port.pages && (() => port.pages!.latest()),
+        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)), latest: port.pages && (() => port.pages!.latest()), listed: () => pages?.listed(), ship: () => shipId,
         paragraph: key => pages?.paragraph(key), line: id => pages?.line(id), message: (role, id) => crew?.message(role, id),
         naming: port.naming && (async page => await port.naming!(page) ?? undefined),
         // Every Page and draft by id, or nothing when the Engine can't say.

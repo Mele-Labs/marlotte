@@ -4432,6 +4432,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-deck-map] > :first-child { grid-column:1; }
 .development [data-deck-map] h4 { position:absolute; inset:auto 0 100%; padding-bottom:var(--talk-space-4); font:400 max(.89em,var(--desk-min-type))/1.3 var(--font); color:var(--ink-2); }
 .development [data-deck-map] ul { display:grid; gap:var(--talk-space-6); }
+.development [data-deck-note] { padding-bottom:var(--talk-space-8); color:var(--ink-2); text-wrap:pretty; }
 .development [data-deck-none] { color:var(--ink-2); }
 .development [data-deck-map] li button { display:flex; align-items:flex-start; gap:var(--talk-space-8); width:100%; padding:var(--talk-space-6) var(--talk-space-10); border:var(--talk-rule) solid var(--divider); background:var(--elevated); color:var(--ink); text-align:left; white-space:normal; }
 .development [data-deck-map] li button:hover { border-color:var(--control-border); background:var(--selection); }

@@ -50,6 +50,67 @@ test('a view names a role or a Voyage, never a path, and a link is not followed'
   assert.equal(port.session({}, 'first-mate').state, 'missing')
 })
 
+// Made up, and put together here so nothing in this file reads as a key.
+const keys = [['sk', 'ant', 'api03', 'made0up0for0this0check'].join('-'), 'gh' + 'p_' + 'Made0Up0For0This0Check0Only0000000000', 'Zm9v' + 'YmFyMDEyMzQ1Njc4OWFiY2RlZg']
+
+test('a key is shown nowhere in a record or a session, and what names a thing is', async t => {
+  const commit = '4f1c2d9a'.repeat(5), step = 'step-12-make-the-engine-start-again', path = os.userInfo().homedir + '/notes.md'
+  const about = { id: fixture.id(8), voyage: 'goal-to-result-2026-second-try', kind: 'handback', caller: 'agent:engineer', key: 'k8',
+    body: { step, commits: [commit], outcome: 'Ran with ' + keys[0] + '\n' + keys[1], env: { API_TOKEN: 'hunter2' }, claims: [{ text: 'password: hunter2' }, { text: 'password:hunter2' }] }, refs: [{ kind: 'commit', id: commit, sha256: 'ab'.repeat(32) }] }
+  const { port, file } = open(t, { engine: { entries: async () => ({ state: 'ok', entries: [about], partial: false }) } })
+  const got = await port.records({}, 'build'), shown = JSON.stringify(got)
+  for (const secret of [...keys.slice(0, 2), 'hunter2']) assert.ok(!shown.includes(secret), shown)
+  const [one] = got.entries
+  assert.deepEqual([one.id, one.voyage, one.caller, one.body.step, one.body.commits, one.refs], [about.id, about.voyage, about.caller, step, [commit], about.refs])
+  assert.equal(one.body.outcome, 'Ran with [removed]\n[removed]')
+  assert.equal(about.body.env.API_TOKEN, 'hunter2', 'the record itself is left as it is')
+
+  const from = port.session({}, 'first-mate').to
+  // The second is cut in two by the length a row is shown at.
+  fs.appendFileSync(file, [fixture.uses(20, 't9', 'Bash', { command: 'TOKEN=' + keys[0] + ' curl example.test', env: { KEY: 'hunter2' } }), fixture.gives(21, 't9', 'x '.repeat(1990) + keys[1]),
+    fixture.uses(22, 't10', 'Read', { file_path: path }), fixture.says(23, '\n' + keys[2])].join(''))
+  const session = port.session({}, 'first-mate', { after: from })
+  assert.equal(session.rows.length, 4)
+  const all = JSON.stringify(session.rows) + session.rows.map(r => port.entry({}, 'first-mate', r.at).text).join('\n')
+  for (const secret of [...keys, 'hunter2', keys[1].slice(0, 12), os.userInfo().homedir]) assert.ok(!all.includes(secret), secret)
+  assert.equal(session.rows[2].file, '~/notes.md')
+  assert.match(all, /curl example\.test/)
+  // A line that isn't JSON is cleaned as text.
+  const broken = fs.statSync(file).size
+  fs.appendFileSync(file, 'half a line ' + keys[0] + '\n')
+  assert.equal(port.entry({}, 'first-mate', broken).text, 'half a line [removed]')
+})
+
+test('what is under a name that tells of a secret is shown nowhere', t => {
+  const { port, file } = open(t), from = port.session({}, 'first-mate').to, blocks = ['a1b2c3d4', 'e5f6g7h8', 'i9j0k1l2'].join('-')
+  const given = [{ token: 'hunter2' }, { note: 'x', credentials: { pass: 'hunter2' }, secret: { value: 'hunter2', list: ['hunter2', 7731] } },
+    { env: [{ name: 'API_TOKEN', value: 'hunter2' }, { name: 'PLACE', value: 'harbor' }] }, { note: blocks }, { [keys[0]]: 1, [keys[1]]: 2, input_tokens: 512 }]
+  fs.appendFileSync(file, given.map((input, i) => fixture.uses(20 + i, 'u' + i, 'Tool', input)).join(''))
+  const { rows } = port.session({}, 'first-mate', { after: from }), entries = rows.map(r => port.entry({}, 'first-mate', r.at).text), all = JSON.stringify(rows) + entries.join('\n')
+  for (const secret of ['hunter2', '7731', blocks, 'a1b2c3d4', ...keys]) assert.ok(!all.includes(secret), secret)
+  assert.equal(rows[0].text, '[removed]')
+  assert.match(entries[2], /harbor/)
+  // Two of them stay two, and a count is no secret.
+  assert.match(entries[4], /"\[removed\]": 1,\s+"\[removed\] 2": 2,\s+"input_tokens": 512/)
+})
+
+test('one long word still shows how it starts', t => {
+  const { port, file } = open(t), from = port.session({}, 'first-mate').to
+  fs.appendFileSync(file, fixture.gives(20, 't1', 'k'.repeat(9000)))
+  const { text } = port.session({}, 'first-mate', { after: from }).rows[0]
+  assert.match(text, /^k{4000}\n… 5000 more characters in the raw entry$/)
+})
+
+test('a long line without a space is cleaned at once', t => {
+  const { port, file } = open(t)
+  const at = fs.statSync(file).size
+  fs.appendFileSync(file, fixture.gives(20, 't1', '"a","b",'.repeat(120_000) + 'k'.repeat(400_000)))
+  const from = process.cpuUsage()
+  port.entry({}, 'first-mate', at); port.session({}, 'first-mate', { after: at })
+  const { user } = process.cpuUsage(from)
+  assert.ok(user < 3_000_000, `${user / 1000} ms`)
+})
+
 test('what isn’t there is said', async t => {
   const { port } = open(t, { engine: undefined, hostDir: undefined })
   assert.equal((await port.records({}, 'build')).state, 'none')
@@ -83,10 +144,88 @@ test('everyone is named, and an id is only in the raw entry', async () => {
 })
 
 test('a result accepted under the owner’s name counts as theirs only when this app was pressed', async t => {
-  const x = (id, kind, caller, more = {}) => ({ id, kind, caller, ...more })
+  const x = (id, kind, caller, more = {}) => ({ id, kind, caller, body: {}, ...more })
   const entries = [x('a', 'acceptance', 'person:owner'), x('b', 'acceptance', 'person:owner'), x('c', 'return', 'person:owner'), x('d', 'decision', 'person:owner', { supersedes: 'q' }),
     x('e', 'decision', 'person:owner'), x('f', 'acceptance', 'agent:first-mate')]
   const engine = { entries: async () => ({ state: 'ok', entries }) }
-  assert.deepEqual((await open(t, { engine, pressed: e => e.id === 'a' }).port.records({}, 'demo')).outside, ['b', 'c', 'd'])
-  assert.equal((await open(t, { engine }).port.records({}, 'demo')).outside, undefined)
+  assert.deepEqual((await open(t, { engine, presses: () => ({ pressed: e => e.id === 'a', saw: () => [] }) }).port.records({}, 'demo')).outside, ['b', 'c', 'd'])
+  // With no presses to ask, nothing is proved to be theirs.
+  assert.deepEqual((await open(t, { engine }).port.records({}, 'demo')).outside, ['a', 'b', 'c', 'd'])
+})
+
+test('an acceptance is of the one result it was about, and a crew member’s word that the owner did it is of none', async t => {
+  let seq = 0
+  const x = (id, kind, caller, body, more = {}) => ({ id, seq: ++seq, voyage: 'demo', kind, caller, body, occurred_at: '2026-12-24T09:00:00Z', recorded_at: '2026-12-24T09:00:00Z', ...more })
+  const entries = [x('p', 'plan', 'agent:first-mate', { revision: 1, steps: [{ id: 's', title: 'S', status: 'running' }] }), x('w', 'assignment', 'agent:first-mate', { step: 's', holder: { role: 'engineer' } }),
+    x('h1', 'handback', 'agent:engineer', { assignment: 'w', outcome: 'One' }), x('r', 'return', 'person:owner', { assignment: 'w', handback: 'h1', reason: 'Shorter' }),
+    x('h2', 'handback', 'agent:engineer', { assignment: 'w', outcome: 'Two' }), x('a', 'acceptance', 'agent:first-mate', { assignment: 'w', accepted_by: 'first-mate', judgment: 'Good' }),
+    x('h3', 'handback', 'agent:engineer', { assignment: 'w', outcome: 'Three' }), x('c', 'acceptance', 'agent:first-mate', { assignment: 'w', accepted_by: 'owner', judgment: 'They said so' })]
+  const got = await open(t, { engine: { entries: async () => ({ state: 'ok', entries }) } }).port.records({}, 'demo')
+  assert.deepEqual(got.covers, { a: 'h2' })
+})
+
+// What the panel says, from entries alone.
+const voyage = (entries, more = {}) => ({ records: new Map([['demo', entries]]), voyages: [{ slug: 'demo', title: 'Demo' }], pages: [], versions: [], ship: 'here', ...more })
+const row = (id, seq, kind, caller, body, more = {}) => ({ id, seq, voyage: 'demo', kind, caller, body, level: 'recorded', trust: 'asserted', occurred_at: '2026-12-24T09:00:00Z', recorded_at: '2026-12-24T09:00:00Z', ...more })
+const plan = (seq, steps = [{ id: 's', title: 'Wall', status: 'running' }]) => row('p' + seq, seq, 'plan', 'agent:first-mate@here', { revision: seq, steps })
+const given = row('w', 3, 'assignment', 'agent:first-mate@here', { step: 's', holder: { role: 'engineer' } }), back = (n, seq) => row('h' + n, seq, 'handback', 'agent:engineer@here', { assignment: 'w', outcome: 'Try ' + n, commits: ['c'.repeat(7) + n] })
+const check = (id, seq, candidate, exit_code) => row(id, seq, 'verification', 'agent:inspector@here', { assignment: 'w', candidate, command: 'npm test ' + id, exit_code, run_by: 'inspector' })
+
+test('a result says how it stands itself, whatever came of a later one', async () => {
+  const { about } = await import('../../workspace/components/about.ts')
+  const all = [plan(1), given, back(1, 4), check('one', 5, 'ccccccc1', 1), row('r', 6, 'return', 'person:owner', { assignment: 'w', handback: 'h1', reason: 'Shorter' }), back(2, 7), check('two', 8, 'ccccccc2', 0),
+    row('a', 9, 'acceptance', 'person:owner', { assignment: 'w', accepted_by: 'owner', judgment: 'Good' }, { covers: 'h2' })]
+  const words = (entries, key) => about(key, voyage(entries)).state.words, checks = key => about(key, voyage(all)).list
+  assert.deepEqual(['handback:demo:h1', 'handback:demo:h2', 'step:demo:s'].map(k => words(all, k)), ['Sent back', 'Accepted', 'Accepted'])
+  assert.deepEqual([checks('handback:demo:h1').rows, checks('handback:demo:h2').rows].map(r => r.map(x => x.words)), [['npm test one'], ['npm test two']])
+  assert.doesNotMatch(JSON.stringify(about('handback:demo:h1', voyage(all)).changes), /ccepted|npm test two/)
+  // Handed back again since.
+  const again = [...all, back(3, 10)]
+  assert.deepEqual(['handback:demo:h2', 'handback:demo:h3', 'step:demo:s'].map(k => words(again, k)), ['Accepted', 'Not accepted yet', 'Handed back, not accepted'])
+  assert.match(about('voyage:demo', voyage([row('v', 0, 'voyage', 'person:owner', { title: 'Demo', status: 'open' }), ...again])).facts[0][1][0], /^0 of 1/)
+  assert.match(JSON.stringify(about('handback:demo:h2', voyage(all.map(e => e.id === 'a' ? { ...e, outside: true } : e))).changes[0]), /Someone, under your name,/)
+})
+
+test('of a Voyage whose end wasn’t read, nothing is said of how it stands', async () => {
+  const { about } = await import('../../workspace/components/about.ts')
+  const ask = row('q', 11, 'decision', 'agent:first-mate@here', { question: 'Which?', options: ['A'], status: 'requested', waiting_on: 'owner' })
+  const all = [row('v', 0, 'voyage', 'person:owner', { title: 'Demo', status: 'open' }), plan(1), given, back(1, 4), ask], known = voyage(all, { cut: new Set(['demo']), waiting: { slug: 'demo', count: 2 } })
+  for (const key of ['voyage:demo', 'step:demo:s', 'decision:demo:q', 'handback:demo:h1', 'role:engineer']) {
+    const { state, before, after, facts, is } = about(key, known)
+    assert.equal(state, undefined, key)
+    assert.doesNotMatch(JSON.stringify([before, after, facts, is]), /Waits for you|no answer yet|ot accepted|ccepted|waits/, key)
+  }
+  assert.ok(about('decision:demo:q', voyage(all)).state)
+})
+
+test('what couldn’t be read is never said to be absent', async () => {
+  const { about } = await import('../../workspace/components/about.ts')
+  const none = { records: new Map(), voyages: [], pages: [], versions: [] }, said = a => JSON.stringify([a.is, a.from, a.facts, a.unsure, a.after])
+  assert.match(said(about('role:engineer', { ...none, missed: true })), /"Steps",\["Couldn’t be read"\]/)
+  assert.doesNotMatch(said(about('role:engineer', none)), /Steps/)
+  assert.equal(about('role:engineer', { ...none, missed: true }).changes, undefined)
+  const last = { version: { page: 'pg_1', title: 'Tides', revision: 9, paragraphs: [{ id: 'a', text: 'High' }] }, by: 'person:owner', at: '2026-12-24T09:00:00Z' }
+  const page = about('page:pg_1', { ...none, versions: [last], unborn: true, unlisted: true })
+  assert.match(said(page), /first version couldn’t be read/)
+  assert.match(said(page), /Where it is kept couldn’t be read/)
+  assert.doesNotMatch(said(page), /ot recorded/)
+  assert.match(said(about('block:pg_1:a', { ...none, versions: [last] })), /Before the versions that were read/)
+  assert.match(said(about('voyage:demo', voyage([plan(1)], { unlisted: true }))), /Pages couldn’t be read/)
+  assert.equal(about('page:pg_1', { ...none, versions: [last], pages: [{ page: 'pg_1', title: 'Tides', place: { kind: 'ship' }, archived: true }] }).state.words, 'Archived')
+})
+
+test('a line that was taken out says so, and by whom where the versions do', async () => {
+  const { takenOut } = await import('../../workspace/components/about.ts')
+  const saved = (revision, ids, by) => ({ version: { page: 'pg_1', title: 'Tides', revision, paragraphs: ids.map(id => ({ id, text: id })) }, by, at: '2026-12-20T09:00:00Z' })
+  const all = [saved(1, ['a', 'b'], 'person:owner'), saved(2, ['a'], 'agent:first-mate@here'), saved(3, ['a'], 'person:owner')]
+  assert.match(takenOut('block:pg_1:b', all, 'here'), /^First mate took this line out of the Page on /)
+  assert.equal(takenOut('block:pg_1:b', [all[0], all[2]], 'here'), 'This line was taken out of the Page.')
+  assert.equal(takenOut('block:pg_1:b', [all[2]], 'here'), 'This line was taken out of the Page.')
+  assert.equal(takenOut('block:pg_1:a', all, 'here'), undefined)
+})
+
+test('only the owner is You, another Ship’s crew keeps its Ship, and a step has a name', async () => {
+  const { about } = await import('../../workspace/components/about.ts')
+  const from = caller => { const a = about('step:demo:s', voyage([{ ...plan(1, [{ id: 's', status: 'waiting' }]), caller }])); assert.equal(a.name, 'Untitled step'); return a.from[0] }
+  assert.deepEqual(['person:owner', 'person:sam', 'agent:first-mate@here', 'agent:first-mate@other'].map(from), ['You', 'sam', { key: 'role:first-mate', name: 'First mate' }, 'first-mate@other'])
 })

@@ -103,9 +103,11 @@ export function deckFacts(v: JournalView | null, key: DeckKey): Row[] {
 }
 
 // The Engine's own entry, as it keeps it.
-export type Entry = { id: string; seq: number; kind: string; body: Record<string, unknown>; level: string; trust: string; caller: string; caller_checked?: boolean
+export type Entry = { id: string; seq: number; kind: string; body: Record<string, unknown>; level: string; trust: string; caller: string;
   // Under the owner's name, and not pressed in this app. Not the Engine's: main adds it.
   outside?: true
+  // The result an acceptance was about. Not the Engine's either.
+  covers?: string
   occurred_at: string; recorded_at: string; supersedes?: string; refs?: { kind: string; id: string; sha256?: string }[]; key?: string }
 export type SessionRow = { at: number; size: number; kind: 'you' | 'says' | 'thinks' | 'tool' | 'result' | 'system' | 'raw'; time?: string; side?: boolean
   text?: string; name?: string; use?: string; file?: string; command?: boolean; failed?: boolean; added?: number; removed?: number }

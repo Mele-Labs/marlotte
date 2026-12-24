@@ -1048,7 +1048,6 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<Result<Entry, EngineError>> {
             level: serde_json::from_value(Value::String(level)).internal()?,
             trust: serde_json::from_value::<Trust>(Value::String(trust)).internal()?,
             caller: caller_label(&caller_kind, &caller_id),
-            caller_checked: Some(caller_kind.starts_with("binding/") || caller_kind == "authenticated_owner"),
             occurred_at: rfc3339(occurred_at),
             recorded_at: rfc3339(recorded_at),
             supersedes,

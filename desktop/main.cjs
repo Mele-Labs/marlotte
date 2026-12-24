@@ -137,8 +137,8 @@ async function start(root) {
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
   const journal = pkg.buildPlan?.journal
-  let pressed
-  const below = deck({ pressed: x => pressed?.(x) ?? true, engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
+  let presses
+  const below = deck({ presses: () => presses, engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
     app: { build: pkg.pin, profile: pkg.profile, pid: process.pid, runtime: process.versions.electron, engineHome: journal?.home ?? null, folder: root } })
   for (const [name, fn] of Object.entries(below)) handle('deck-' + name, fn)
   let crewHost, dialogue, externalDialogue
@@ -213,7 +213,7 @@ async function start(root) {
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
-  if (voyage?.sitting) pressed = voyage.sitting.pressed
+  presses = voyage?.sitting
   crewHost?.join?.(voyage?.quiz, voyage?.rulings)
   if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).

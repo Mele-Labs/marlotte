@@ -351,9 +351,9 @@ Each recorded entry emits `voyage.recorded`: version 2 of the event for a `retur
 
 `voyage.entries { voyage, kind?, key?, after?, limit? }` returns `{ entries, next_after? }`, oldest first. Version 2 adds `return`; version 1 leaves those entries out, and a version 1 `kind` of `return` is `bad_input` with `field` `kind`. `after` is a `seq`; `limit` is 100 by default, 1 to 500. `next_after` is there when more entries may follow. An unknown Voyage is `not_found`. Each entry:
 
-`{ id, seq, voyage, kind, body, level, trust, caller, caller_checked?, occurred_at, recorded_at, supersedes?, refs?, key }`
+`{ id, seq, voyage, kind, body, level, trust, caller, occurred_at, recorded_at, supersedes?, refs?, key }`
 
-`caller` is `kind:id`. `caller_checked` is true when the store proves who wrote the entry: a role's own binding, or the owner's credential. It is false when the name was only given, and for an earlier entry whose writer was not kept. An older Engine leaves it out. `trust` stays `asserted` either way. `key` is the idempotency key it was recorded with, so a caller can find its own entry after an unknown outcome with `voyage.entries { voyage, key }` before it tries again. Keys are per caller, so `key` finds only an entry the calling caller wrote; another caller's key finds nothing.
+`caller` is `kind:id`. `key` is the idempotency key it was recorded with, so a caller can find its own entry after an unknown outcome with `voyage.entries { voyage, key }` before it tries again. Keys are per caller, so `key` finds only an entry the calling caller wrote; another caller's key finds nothing.
 
 In a crew build a Voyage writer is the particular binding, even when the displayed role stays the same. An authenticated owner and an ordinary socket caller displaying `person:owner` also have separate keys. Earlier entries without proof of the writer remain visible in normal history. A keyed read always omits entries with ambiguous old labels. A retry can return the original cached reply. Once that reply is unavailable the retry is refused with `writer_unverified`. Inspect the history before deciding whether new work is needed. A narrative uses the role-wide rule below.
 

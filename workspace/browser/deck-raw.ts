@@ -9,8 +9,9 @@ export type Health = { app: { build: string; profile: string; pid: number; runti
 type About = { model?: string; mode?: string; folder?: string; branch?: string; version?: string }
 type Span = { state: 'ok'; session: string; about: About; size: number; written: string; from: number; to: number; rows: SessionRow[] }
 export type DeckPort = {
-  records(voyage: string): Promise<{ state: 'ok'; entries: Entry[]; partial: boolean; outside?: string[] } | { state: Trouble }>
-  engine(): Promise<Health>
+  records(voyage: string): Promise<{ state: 'ok'; entries: Entry[]; partial: boolean; outside?: string[]; covers?: Record<string, string> } | { state: Trouble }>
+  // `here` asks the Engine nothing, and gives what this app has by itself.
+  engine(here?: boolean): Promise<Health | (Omit<Health, 'state' | 'status'> & { state?: undefined })>
   sessions(): Promise<string[]>
   session(role: string, span?: { after?: number; before?: number }): Promise<Span | { state: 'none' } | { state: 'missing' | 'replaced'; session: string }>
   entry(role: string, at: number): Promise<{ state: 'ok'; text: string; left: number } | { state: 'missing' }>
@@ -198,27 +199,28 @@ export function sessionLog(body: HTMLElement, scroll: () => HTMLElement, port: D
 }
 
 // How the Engine and this app are.
-export function engineLog(body: HTMLElement, port: DeckPort) {
+export function engineLog(body: HTMLElement, port: DeckPort, changed: () => string) {
   const state = node('div', '', 'deckState'), said = node('span'), took = node('small'), its = node('div'), app = node('div')
   const logs = (['Engine log', 'What the app just did'] as const).map(name => { const el = node('details'), text = pre('', name); el.append(node('summary', name), text); return { el, text } })
   state.append(said, took)
-  let last = 0
+  let last = 0, mark = '', up = false
   return async () => {
-    // Each question leaves a receipt in the Engine.
-    if (Date.now() - last < 10_000) return
-    const got = await port.engine()
+    // Each question leaves a receipt in the Engine, so it is asked again only when something changed or it didn't answer.
+    const now = changed(), here = now === mark && (up || Date.now() - last < 10_000), got = await port.engine(here)
     if (!body.isConnected) return
-    last = Date.now()
+    if (!here) { last = Date.now(); mark = now; up = got.state === 'ok' }
     if (!body.childElementCount) body.append(state, its, node('h3', 'This app'), app, ...logs.map(l => l.el))
-    said.textContent = got.state === 'ok' ? 'Connected' : got.state === 'none' ? 'No Engine' : got.state === 'unreachable' ? 'Not answering' : 'Can’t be read'
-    said.toggleAttribute('data-bad', got.state !== 'ok')
-    took.textContent = got.state === 'ok' ? `answered in ${got.ms} ms` : 'asked ' + precise(new Date().toISOString())
-    if (got.state === 'ok') {
-      const s = got.status
-      its.replaceChildren(facts([['Version', s.version], ['Running for', lasted(s.uptime_ms)], ['Process', String(s.pid)], ['Program', s.fleetd_sha256 && node('code', s.fleetd_sha256.slice(0, 12))],
-        ['Records', size(s.database_bytes)], ['Attachments', size(s.attachment_bytes)], ['Storage format', s.schema === undefined ? undefined : String(s.schema)],
-        ['Newest event', node('code', typeof s.cursor === 'object' ? JSON.stringify(s.cursor) : String(s.cursor))], ['Home', node('code', s.home)]]))
-    } else its.replaceChildren(node('p', trouble[got.state], 'quiet'))
+    if (got.state) {
+      said.textContent = got.state === 'ok' ? 'Connected' : got.state === 'none' ? 'No Engine' : got.state === 'unreachable' ? 'Not answering' : 'Can’t be read'
+      said.toggleAttribute('data-bad', got.state !== 'ok')
+      took.textContent = got.state === 'ok' ? `answered in ${got.ms} ms` : 'asked ' + precise(new Date().toISOString())
+      if (got.state === 'ok') {
+        const s = got.status
+        its.replaceChildren(facts([['Version', s.version], ['Running for', lasted(s.uptime_ms)], ['Process', String(s.pid)], ['Program', s.fleetd_sha256 && node('code', s.fleetd_sha256.slice(0, 12))],
+          ['Records', size(s.database_bytes)], ['Attachments', size(s.attachment_bytes)], ['Storage format', s.schema === undefined ? undefined : String(s.schema)],
+          ['Newest event', node('code', typeof s.cursor === 'object' ? JSON.stringify(s.cursor) : String(s.cursor))], ['Home', node('code', s.home)]]))
+      } else its.replaceChildren(node('p', trouble[got.state], 'quiet'))
+    }
     const a = got.app
     app.replaceChildren(facts([['Build', node('code', a.build.slice(0, 12))], ['Running for', lasted(a.uptime)], ['Process', String(a.pid)], ['Memory', size(a.memory)], ['Electron', a.runtime], ['Folder', node('code', a.folder)]]))
     ;[got.log, got.did].forEach((lines, i) => {

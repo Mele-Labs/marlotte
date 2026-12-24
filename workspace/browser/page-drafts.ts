@@ -1427,6 +1427,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         return { about: w.page ? about() : undefined, behind: dirty(w) && (w.saved === saved || trouble(w) || !!w.asks) }
       } }
     },
+    // The saved Pages as they were last heard of.
+    listed: () => (list?.state === 'ok' ? list.pages : undefined),
     turns: () => (steps && !covered() ? steps.turns() : []),
     turn: (kind: string) => { if (steps && !covered()) steps.turn(kind) },
     // Nothing typed after the last keep can be lost to a quit.

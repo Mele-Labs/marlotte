@@ -431,10 +431,6 @@ pub struct Entry {
     pub trust: Trust,
     /// `kind:id`, as dispatched.
     pub caller: String,
-    /// Whether the store proves who wrote it: a role's own binding, or the owner's credential. False when the name
-    /// was only given. Missing from an Engine too old to say.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub caller_checked: Option<bool>,
     pub occurred_at: String,
     pub recorded_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

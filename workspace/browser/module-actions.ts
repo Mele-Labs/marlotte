@@ -27,6 +27,8 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   crew?: () => CrewView | undefined
   page?: PagesPort['read']
   latest?: PagesPort['latest']
+  listed?: Parameters<typeof deck>[2]['listed']
+  ship?: () => string
   paragraph?(line: string): string | undefined
   line?(paragraph: string): string | undefined
   message?: Parameters<typeof deck>[2]['message']
@@ -59,7 +61,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     root.querySelector('[data-beside-toggle]')!.before(replies, leave)
   }
   const inspect = press('', () => below!.toggle(screenOf(root, read(), currentStep()), inspect))
-  const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: () => port.crew?.(), page: port.page, pages: port.latest, paragraph: port.paragraph, line: port.line, message: port.message, naming: port.naming, go: port.go, turned: on => inspect.setAttribute('aria-pressed', String(on)) })
+  const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: () => port.crew?.(), page: port.page, pages: port.latest, listed: port.listed, ship: port.ship, paragraph: port.paragraph, line: port.line, message: port.message, naming: port.naming, go: port.go, turned: on => inspect.setAttribute('aria-pressed', String(on)) })
   if (below) {
     inspect.dataset.deckStart = ''
     inspect.innerHTML = icon('layers')
