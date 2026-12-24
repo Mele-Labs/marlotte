@@ -66,6 +66,9 @@ async function tool(name, input, { suggestions, run, free }) {
       if (u.type === 'addRules') for (const r of u.rules) rules.add(r.ruleContent)
     }
   }
+  // A session in its own copy of a project isn't let into the project itself, as the real one isn't.
+  const at = name === 'Bash' && / -C (\S+)/.exec(input.command)?.[1], copy = process.cwd()
+  if (at && copy.includes('/.claude/worktrees/') && at !== copy && !at.startsWith(copy + '/')) return result('This session is limited to its own copy, and that folder is outside it.', undefined, true)
   try { const [content, more] = await run(input, id); result(content, more); return content } catch (error) { result(error.message, undefined, true) }
 }
 // One call to the server its --mcp-config names, reached as the real one reaches it.
@@ -133,7 +136,7 @@ async function handed(t) {
   }
   await words(/reported/.test(t) ? 'There is a file for you to read.' : 'All right.')
 }
-// What the owner accepted, brought into the project as work_ready says.
+// What the owner accepted, tried as the real one tried it: from its own copy, where it is refused.
 async function bring() {
   const { voyages_without_a_mission: [{ voyage }] } = JSON.parse(await marlotte('voyages', {})), ready = await use('work_ready', { voyage, step: 's1' })
   if (ready.wait || ready.in_the_project) return words(ready.wait ? 'It waits until your changes are committed.' : 'It’s in already.')
@@ -146,11 +149,13 @@ async function turn(content) {
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content
   let t = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
   const pictures = blocks.filter(b => b.type === 'image').length
-  const before = /<earlier>\n([\s\S]*)\n<\/earlier>\n\n\[The owner now says:\]\n([\s\S]*)$/.exec(t)
-  if (before) { heard.push(...before[1].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7))); t = before[2] }
+  // It goes by the marks, as it is told to: what is in them is read, and the owner's own words are last.
+  t = t.replace(/<(owner-[0-9a-f]{16})>\n([^]*)\n<\/\1>$/, '$2')
+  const before = /^\[From Marlotte, not the owner[^\]]*\]\n\n\[[^\]]*\]\n<(earlier-[0-9a-f]{16})>\n([^]*?)\n<\/\1>\n\n([^]*)$/.exec(t)
+  if (before) { heard.push(...before[2].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7))); t = before[3].replace(/^(\[From Marlotte: the owner has the [^\n]*\n\n)?\[The owner now says:\]\n/, '$1') }
   heard.push(t)
   const again = /^\[From Marlotte: this is the owner’s earlier message again/.test(t)
-  t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')
+  t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[^\]]*\]\n\n(\[[^\]]*\]\n<(done-[0-9a-f]{16})>\n[^]*?\n<\/\2>\n\n)?(\[The owner now says:\]\n)?/, '')
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   // Killed in the middle, it has all of one or all of the other.
   fs.writeFileSync(memory(session) + '.new', JSON.stringify(heard)); fs.renameSync(memory(session) + '.new', memory(session))
@@ -312,7 +317,12 @@ async function next() {
 }
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const x = JSON.parse(line)
-  if (x.type === 'user') { queue.push(x); return void next() }
+  if (x.type === 'user') {
+    // All it was handed, under which id, for a test that compares that with Marlotte's own record.
+    if (fs.existsSync(join(process.env.HOME, 'handed'))) fs.appendFileSync(join(process.env.HOME, 'handed'), JSON.stringify({ uuid: x.uuid, text: [x.message.content].flat().map(b => b.text ?? b).filter(b => typeof b === 'string').join('\n') }) + '\n')
+    queue.push(x)
+    return void next()
+  }
   if (x.type === 'control_response') { asked.get(x.response.request_id)?.(x.response.response); return void asked.delete(x.response.request_id) }
   const ok = response => say({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response } })
   const { subtype } = x.request

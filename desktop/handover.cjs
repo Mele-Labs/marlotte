@@ -14,6 +14,7 @@ const { createHash } = require('node:crypto')
 const { approvalOf, approves, named, paused, same } = require('./plan-approval.cjs')
 const acceptance = require('./acceptance.cjs')
 const hold = require('./plan-hold.cjs')
+const { cite } = require('./marks.cjs')
 const { workOf, git, holds, under } = require('./work.cjs')
 
 const MATE = 'first-mate'
@@ -24,6 +25,8 @@ const LATER = 5000
 // app again doesn't start it anew. What this app has only just begun to try gets the shorter time to answer.
 const WAIT = 30_000, TRY = 10_000
 const line = s => String(s ?? '').replace(/\s+/g, ' ').trim()
+// A name in one of Marlotte's own lines, which can't look like one of its notes.
+const name = s => line(s).replace(/\[/g, '(').replace(/\]/g, ')')
 const who = caller => String(caller).replace(/^agent:/, '').split('@')[0]
 const when = x => Date.parse(x?.recorded_at) || 0
 const keyOf = (kind, ...of) => kind + ':' + JSON.stringify(of)
@@ -164,7 +167,13 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   }
   function where(v, s) {
     const { role } = s, { status } = s.step, m = role && role !== MATE ? crew.member(role) : undefined, live = LIVE.includes(status)
-    if (s.accepted) { const sha = workOf(s.back.refs); return { has: 'over', ...(role && role !== MATE && placed.has(sha) ? { hand: { role, state: 'accepted', placed: placed.get(sha).in, ...(branch ? { branch } : {}), ...(!placed.get(sha).in && dirty ? { waits: true } : {}) } } : {}) } }
+    if (s.accepted) {
+      const at = role && role !== MATE && placed.get(workOf(s.back.refs)), more = at && { placed: at.in, ...(branch ? { branch } : {}), ...(!at.in && dirty ? { waits: true } : {}) }
+      if (!at) return { has: 'over' }
+      const hand = { role, state: 'accepted', ...more }
+      // Work Marlotte gave out is over only once it is in the project. What was accepted before that stays as it was.
+      return at.in || !lets(v).length ? { has: 'over', hand } : mates(v, s, 'apart', when(v.all.findLast(x => x.kind === 'acceptance' && x.body.assignment === s.back.body.assignment)), hand)
+    }
     if (!s.ok) return { has: 'owner' }
     if (s.lost) return mates(v, s, 'still', when(s.back))
     if (s.reported) return { has: 'owner' }
@@ -183,7 +192,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     // Until their conversation is read, nobody knows what they were given.
     if (!given && status === 'running') return nobody('unread' + k, at, 'unsure', { role })
     if (given?.[k]) {
-      const hand = { role, ...on(m, v, s, k), ...(m.told(k)?.includes(DIRTY) ? { behind: true } : {}) }, last = Date.parse(m.thread().at(-1)?.at) || 0
+      const hand = { role, ...on(m, v, s, k), ...(m.told(k)?.includes('\nThe project ' + DIRTY) ? { behind: true } : {}) }, last = Date.parse(m.thread().at(-1)?.at) || 0
       if (hand.state === 'back') return { has: 'owner', hand: { ...hand, ...(v.paused ? {} : { start: startOf(v, s) }) } }
       // Said to be going, with nobody on their turn to take it.
       if (hand.state === 'giving' || hand.state === 'queued' && !m.working()) return nobody('going' + k, at, 'not-sent', { ...hand, state: 'giving', ...trouble(m) })
@@ -222,7 +231,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       const asks = v.steps.map(s => ({ s, ...where(v, s) })).filter(x => x.ask)
       // Start on one lets those after it start too, so only the first is asked for.
       return asks.filter((x, i) => x.ask !== 'ready' || i === asks.findIndex(y => y.ask === 'ready')).map(({ s, ask, hand }) =>
-        ({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
+        ({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
           ...(s.step.status === 'failed' ? { failed: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] ? { press: PRESS[ask], on: hand.start ?? key(v, s) } : {}) }))
     })
   }
@@ -239,16 +248,17 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   // Uncommitted files in the project, leaving out the crew's own copies.
   const uncommitted = dir => git(dir, ['status', '--porcelain', '--untracked-files=normal', '--', ':/', ':(top,exclude).claude/worktrees'])
   async function message(v, s, m) {
-    const { step, returned, from } = s, { all, plan } = v, dir = crew.project(), out = [`To do: ${line(step.title)}`, '']
-    out.push(from === returned ? 'The owner sent this back to you.' : 'The owner approved this step, and it’s yours to do now.', '', `Voyage: ${line(v.title)}, id ${v.slug}`, `Step: ${s.n}, id ${step.id}`, `Done when: ${line(step.outcome ?? step.title)}`)
-    if (from === returned) out.push('', 'What the owner wants changed:', returned.body.reason)
+    const { step, returned, from } = s, { all, plan } = v, dir = crew.project(), out = [`To do: ${name(step.title)}`, '']
+    out.push(from === returned ? 'The owner sent this back to you.' : 'The owner approved this step, and it’s yours to do now.', '', `Voyage: ${name(v.title)}, id ${v.slug}`, `Step: ${s.n}, id ${step.id}`, '',
+      cite('The step, in the words the owner approved', `${line(step.title)}\nDone when: ${line(step.outcome ?? step.title)}`))
+    if (from === returned) out.push('', cite('What the owner wants changed, in the owner’s own words', returned.body.reason))
     const note = all.findLast(x => x.kind === 'handoff' && !all.some(y => y.supersedes === x.id) && who(x.caller) === MATE)
-    if (note) out.push('', 'First mate’s note on the Voyage:', note.body.next)
+    if (note) out.push('', cite('First mate’s note on the Voyage, which the owner didn’t write', note.body.next))
     let dirty = false
     if (dir && !m.direct()) try {
       const head = await git(dir, ['rev-parse', '--short', 'HEAD'])
       // Accepted, and perhaps not in the project yet.
-      const needs = (step.needs ?? []).flatMap(id => { const x = v.steps.find(x => x.step.id === id), sha = workOf(x?.back?.refs); return sha ? [`- ${sha.slice(0, 12)}, the accepted work on “${line(x.step.title)}”`] : [] })
+      const needs = (step.needs ?? []).flatMap(id => { const x = v.steps.find(x => x.step.id === id), sha = workOf(x?.back?.refs); return sha ? [`- ${sha.slice(0, 12)}, the accepted work on “${name(x.step.title)}”`] : [] })
       out.push('', BUILT, `- ${head}, the project as it is committed now`, ...needs, 'Merge what it lacks, in your copy only. If that conflicts, put the step on hold and say so.')
       dirty = !!await uncommitted(dir)
       if (dirty) out.push('', `The project ${DIRTY}, so your copy doesn’t have them. Don’t copy or commit them. If they matter for this step, say so.`)
@@ -276,7 +286,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
         if (!step || !mine(now_, step) || key(now_, step) !== k || halted(m, now_) || !ready(now_, step) || !may(now_, step)) return
         const { text, dirty } = await message(now_, step, m)
         if (!await write(m, k, v, text, true)) why = 'not-sent'
-        else if (dirty) await tell(v, keyOf('behind', v.slug, s.step.id), `${m.title} has started “${line(s.step.title)}”`,
+        else if (dirty) await tell(v, keyOf('behind', v.slug, s.step.id), `${m.title} has started “${name(s.step.title)}”`,
           `The project ${DIRTY}, and ${m.title}’s copy doesn’t have them. ${m.title} knows. If the step needs them, put it on hold and ask the owner to commit them. Never commit them yourself.`)
       }
     } catch (error) { console.error('Step not handed over:', error.message); why = 'giving' } finally { going.delete(k) }
@@ -292,12 +302,12 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     // One that couldn't go is sent once more by itself.
     if (given[k] === 'not-sent' && !tried.has(k)) { tried.add(k); return mate.again(k) }
     if (given[k] || going.has(k)) return true
-    return write(mate, k, v, `${title}\n\nVoyage: ${line(v.title)}, id ${v.slug}\n\n${text}`)
+    return write(mate, k, v, `${name(title)}\n\nVoyage: ${name(v.title)}, id ${v.slug}\n\n${text}`)
   }
 
   // Which of the commits a step was to be built on are missing from what was reported, as the lines that named them.
   async function missing(m, k, sha) {
-    const dir = crew.project(), lines = m.told(k)?.split(BUILT + '\n').at(-1).split('\n') ?? [], out = []
+    const dir = crew.project(), lines = m.told(k)?.split('\n' + BUILT + '\n').at(-1).split('\n') ?? [], out = []
     for (const l of dir && sha ? lines.slice(0, lines.findIndex(l => !l.startsWith('- '))) : [])
       if (await git(dir, ['merge-base', '--is-ancestor', l.split(/[ ,]/)[1], sha]).then(() => false, error => error.code === 1)) out.push(l)
     return out
@@ -306,8 +316,8 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     const { id, body, refs } = s.reported
     if (!without.has(id)) { without.set(id, undefined); without.set(id, await missing(m, k, workOf(refs)).catch(() => [])); changed() }
     const lacks = without.get(id), none = !workOf(refs) && !!crew.project() && !m.direct()
-    if (lacks) return tell(v, keyOf('report', id), `${m.title} reported “${line(s.step.title)}”`,
-      `${body.outcome}${lacks.length ? `\n\nIt was to be built on these, and they aren’t in it:\n${lacks.join('\n')}\nDon’t bring it into the project as it is. Find out what that means for the result, and say so.` : ''}${none ? `\n\nNo files were kept with it, so there is nothing of it to bring into the project. If it should have changed files, find out where they are.` : ''}\n\nThe owner has it to accept or send back. Check it against the goal, then tell them in one sentence what they can look at, and anything that’s wrong with it.`)
+    if (lacks) return tell(v, keyOf('report', id), `${m.title} reported “${name(s.step.title)}”`,
+      `${cite(`What ${m.title} reported, which the owner didn’t write`, body.outcome)}${lacks.length ? `\n\nIt was to be built on these, and they aren’t in it:\n${lacks.join('\n')}\nFind out what that means for the result, and say so.` : ''}${none ? `\n\nNo files were kept with it, so there is nothing of it to bring into the project. If it should have changed files, find out where they are.` : ''}\n\nThe owner has it to accept or send back. Check it against the goal, then tell them in one sentence what they can look at, and anything that’s wrong with it.`)
   }
 
   // What a result was made without, for the owner to read before they accept it: the accepted steps by title, and
@@ -320,14 +330,14 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   function news(v, s, m) {
     const k = s.from && key(v, s), how = k && m.delivered()?.[k]
     // What the owner did is said to First mate, or it would set the step going again.
-    if (s.wanted && (how === 'dropped' || how === 'sent' && halted(m, v))) void tell(v, keyOf('owner', k), how === 'dropped' ? `The owner took “${line(s.step.title)}” back from ${m.title}` : `The owner stopped ${m.title} on “${line(s.step.title)}”`,
+    if (s.wanted && (how === 'dropped' || how === 'sent' && halted(m, v))) void tell(v, keyOf('owner', k), how === 'dropped' ? `The owner took “${name(s.step.title)}” back from ${m.title}` : `The owner stopped ${m.title} on “${name(s.step.title)}”`,
       `Leave the step as it is. Don’t put it on hold, set it waiting or give it to someone else. The owner lets it go on in the app, or tells you what they want instead.`)
     if (!s.bare && (!k || !m.delivered()?.[k])) return
     if (s.reported && !s.accepted && !s.returned) return reported(v, s, m, k)
-    if (s.bare) return tell(v, keyOf('held', s.set.id, s.step.id), `“${line(s.step.title)}” was marked done with no result`,
+    if (s.bare) return tell(v, keyOf('held', s.set.id, s.step.id), `“${name(s.step.title)}” was marked done with no result`,
       `Nothing was reported for it, so the owner has nothing to accept, and the steps that need it wait. Set it waiting with voyage_step, and Marlotte gives it to ${m.title} again to report. If it isn’t needed any more, change the plan.`)
-    if (!s.reported && ['held', 'failed'].includes(s.step.status) && who(s.set?.caller) === s.role) return tell(v, keyOf('held', s.set.id, s.step.id), `${m.title} ${s.step.status === 'held' ? 'put' : 'couldn’t do'} “${line(s.step.title)}”${s.step.status === 'held' ? ' on hold' : ''}`,
-      `${hold.why(v.plan, s.step.id) ?? 'They gave no reason in the plan.'}\n\nIf you can settle it, leave the answer with voyage_handoff and set the step waiting with voyage_step. Marlotte then gives it to ${m.title} again, with your note. If the plan has to change, change it. Ask the owner only what is theirs to decide.`)
+    if (!s.reported && ['held', 'failed'].includes(s.step.status) && who(s.set?.caller) === s.role) return tell(v, keyOf('held', s.set.id, s.step.id), `${m.title} ${s.step.status === 'held' ? 'put' : 'couldn’t do'} “${name(s.step.title)}”${s.step.status === 'held' ? ' on hold' : ''}`,
+      `${hold.why(v.plan, s.step.id) ? cite(`Why, in ${m.title}’s words, which the owner didn’t write`, hold.why(v.plan, s.step.id)) : 'They gave no reason in the plan.'}\n\nIf you can settle it, leave the answer with voyage_handoff and set the step waiting with voyage_step. Marlotte then gives it to ${m.title} again, with your note. If the plan has to change, change it. Ask the owner only what is theirs to decide.`)
   }
   // Why what they are on is no longer wanted, and what made it so, or nothing. A step they stopped or finished themselves
   // is their own doing.
@@ -342,7 +352,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (!same(was, s.step)) return ['The plan now says something else for it.', since(x => x && same(x, s.step))]
     if (s.role !== role) return ['It’s someone else’s now.', since(x => x && named(x.role) === s.role)]
     if (!s.ok) return ['The owner’s approval no longer covers it.', since(x => x && JSON.stringify(x.needs) === JSON.stringify(s.step.needs))]
-    if (s.step.status === 'held' && who(s.set?.caller) !== role) return [`It’s on hold: ${hold.why(v.plan, id) ?? 'no reason was given'}`, s.set?.id]
+    if (s.step.status === 'held' && who(s.set?.caller) !== role) return [hold.why(v.plan, id) ? `It’s on hold.\n\n${cite('Why, in First mate’s words, which the owner didn’t write', hold.why(v.plan, id))}` : 'It’s on hold, and no reason was given.', s.set?.id]
   }
 
   // Everything that goes by itself. Called after each read of a Voyage and whenever a conversation moves.
@@ -358,7 +368,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
         if (!why) continue
         if (how === 'not-sent') { m.withdraw(k); continue }
         const stop = keyOf('stop', ...of, cause), v = all.find(v => v.slug === of[0]) ?? { slug: of[0], title: of[0] }
-        if (!given[stop] && !going.has(stop)) void write(m, stop, v, `Stop: step ${of[1]}\n\nVoyage: ${line(v.title)}, id ${v.slug}\n\n${why}\n\nStop work on this step and change nothing more for it. Say in one sentence where you left it, and end your turn.`)
+        if (!given[stop] && !going.has(stop)) void write(m, stop, v, `Stop: step ${of[1]}\n\nVoyage: ${name(v.title)}, id ${v.slug}\n\n${why}\n\nStop work on this step and change nothing more for it. Say in one sentence where you left it, and end your turn.`)
       }
       for (const v of all) for (const s of v.steps) if (s.role === role) void news(v, s, m)
       const list = load(role), first = has(m, list)
@@ -375,7 +385,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     }
     // One the plan gives to nobody is First mate's to do or to give out.
     for (const v of all) for (const s of v.steps) if (!s.role && s.ok && s.wanted && s.step.status !== 'running' && may(v, s) && ready(v, s))
-      void tell(v, keyOf('open', v.slug, s.step.id, s.from.id), `“${line(s.step.title)}” is approved, and nobody has it`, 'The plan names nobody for this step. Do it now, or name who does it with voyage_plan.')
+      void tell(v, keyOf('open', v.slug, s.step.id, s.from.id), `“${name(s.step.title)}” is approved, and nobody has it`, 'The plan names nobody for this step. Do it now, or name who does it with voyage_plan.')
     void place()
   }
   // Whether an accepted commit is in the project as it is now: it is in its history, or every file changed since the
@@ -411,11 +421,11 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     const kept = await under(dir, sha), all = voyages(), names = []
     const accepted = x => x.accepted && [sha, ...kept].includes(workOf(x.back.refs))
     for (const one of kept) {
-      let name = 'work that isn’t in any open Voyage'
-      const s = all.flatMap(v => v.steps.map(s => ({ s, title: `“${line(s.step.title)}”${s.accepted ? ' as it was before' : ''}`, had: v.all.some(x => x.kind === 'handback' && workOf(x.refs) === one && v.all.some(a => a.kind === 'assignment' && a.id === x.body.assignment && a.body.step === s.step.id)) }))).find(x => x.had)
+      let from = 'work that isn’t in any open Voyage'
+      const s = all.flatMap(v => v.steps.map(s => ({ s, title: `“${name(s.step.title)}”${s.accepted ? ' as it was before' : ''}`, had: v.all.some(x => x.kind === 'handback' && workOf(x.refs) === one && v.all.some(a => a.kind === 'assignment' && a.id === x.body.assignment && a.body.step === s.step.id)) }))).find(x => x.had)
       if (s && accepted(s.s)) continue
-      if (s) name = s.title
-      if (!names.includes(name)) names.push(name)
+      if (s) from = s.title
+      if (!names.includes(from)) names.push(from)
     }
     return names
   }
@@ -454,7 +464,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       return !v ? rows : rows.map(row => {
         const s = v.steps.find(s => s.step.id === row.id), hand = s && stands(v, s), without = s && lacks(s)
         if (!hand) return without ? { ...row, lacks: without } : row
-        const status = { working: 'running', queued: 'queued', giving: 'queued' }[hand.state] ?? (['accepted', 'bare', 'still', 'unheard'].includes(hand.state) || !hand.state ? row.status : 'waiting')
+        const status = { working: 'running', queued: 'queued', giving: 'queued' }[hand.state] ?? (['accepted', 'apart', 'bare', 'still', 'unheard'].includes(hand.state) || !hand.state ? row.status : 'waiting')
         return { ...row, status, ...(hand.state ? { hand } : {}) }
       })
     },
@@ -463,10 +473,10 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     async untold({ role, voyage, step, result }) {
       const v = voyages().find(v => v.slug === voyage), m = crew?.member(role), s = v?.steps.find(s => s.step.id === step)
       if (!m || !s) return { told: false }
-      return { told: await tell(v, keyOf('did', voyage, step, createHash('sha256').update(result).digest('hex').slice(0, 16)), `${m.title} did “${line(s.step.title)}” without being given it`,
-        `${result}\n\nIt isn’t on the Voyage as a result, because the step wasn’t given to them. Look at what they did. If it should count, make it part of the plan. Otherwise tell the owner what you suggest.`) }
+      return { told: await tell(v, keyOf('did', voyage, step, createHash('sha256').update(result).digest('hex').slice(0, 16)), `${m.title} did “${name(s.step.title)}” without being given it`,
+        `${cite(`What ${m.title} says it did, which the owner didn’t write`, result)}\n\nIt isn’t on the Voyage as a result, because the step wasn’t given to them. Look at what they did. If it should count, make it part of the plan. Otherwise tell the owner what you suggest.`) }
     },
-    // What First mate needs to know before it brings an accepted result into the project.
+    // Whether an accepted result is in the project, and whether anything would stand in its way there.
     async bring({ voyage, step }) {
       const v = voyages().find(v => v.slug === voyage), s = v?.steps.find(s => s.step.id === step), sha = workOf(s?.back?.refs), dir = crew?.project()
       if (!s) throw Error('The app hasn’t read that step of that Voyage. Check the ids, or try again in a moment.')
@@ -477,10 +487,10 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       const early = await unsettled(dir, sha)
       const uncommitted_ = (await uncommitted(dir)).split('\n').filter(Boolean).length
       return { in_the_project: false, project: dir, branch, commit: sha, uncommitted_files: uncommitted_,
-        ...(early.length ? { wait: `It would also bring in work the owner hasn’t accepted: ${early.join(', ')}. Leave it until they have, or until a result they accepted takes its place.` }
+        ...(early.length ? { wait: `It would also bring in work the owner hasn’t accepted: ${early.join(', ')}. It has to wait until they have, or until a result they accepted takes its place.` }
           : !branch ? { wait: 'The project isn’t on a branch. Ask the owner to switch to one.' }
           : uncommitted_ ? { wait: 'The project has changes that aren’t committed. Don’t touch them. Tell the owner the work waits until those are committed.' }
-          : { next: `git -C <project> merge --no-ff ${sha}. If it conflicts, run git -C <project> merge --abort, and tell the owner it didn’t fit and that you’re sorting it out. Never force it and never push. Then call this again to see that it’s in.` }) }
+          : { ready: true, next: 'Nothing stands in its way, and it isn’t in the project. You can’t put it there from your copy. Tell the owner in one sentence that it isn’t in yet.' }) }
     },
   }
 }
