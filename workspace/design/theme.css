@@ -1356,7 +1356,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   border: 0;
 }
 .development .private h2 { margin: var(--desk-top) 0 var(--talk-space-12); }
-.development :is([data-return], main [data-voyage-row]) {
+.development :is([data-return], main [data-voyage-row='']) {
   display: grid;
   grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto;
   gap: var(--talk-space-12);
@@ -1365,9 +1365,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   padding: var(--talk-space-16) var(--talk-space-8);
   font-size: calc(var(--talk-space-15) * var(--scale));
 }
-.development :is([data-return], main [data-voyage-row]) strong { font-weight: 600; }
-.development :is([data-return], main [data-voyage-row]) small { display: block; margin-top: var(--talk-space-4); }
-.development :is([data-return], main [data-voyage-row]) svg { color: var(--ink-2); justify-self: center; }
+.development :is([data-return], main [data-voyage-row='']) strong { font-weight: 600; }
+.development :is([data-return], main [data-voyage-row='']) small { display: block; margin-top: var(--talk-space-4); }
+.development :is([data-return], main [data-voyage-row='']) svg { color: var(--ink-2); justify-self: center; }
 .development :is(.private textarea, .composer, .prefs input, .prefs select) {
   border-color: var(--control-border);
 }
@@ -1447,7 +1447,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 
 .development .talk { max-height: 100%; }
 .development .response .identity { justify-self: center; }
-.development :is([data-return], main [data-voyage-row]) small { color: var(--ink-2); }
+.development :is([data-return], main [data-voyage-row='']) small { color: var(--ink-2); }
 .development .save-line { padding-bottom: var(--talk-space-8); }
 .development [data-link=settings] small { color: var(--ink-2); }
 /* Settings: the sections, and one of them beside it. Narrow, they take turns. */

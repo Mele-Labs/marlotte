@@ -3,7 +3,7 @@ import { when, type JournalView } from '../components/journal'
 import type { Unfinished } from './unfinished'
 import { node, press, REPORT, said, settle, unsent, type Report, type Reports, type ReportsPort } from './reports'
 import { boxOf, noteMode, outline } from './note-mode'
-import { find, insideOf, marksOf, partAt, ready, saying, sceneAt, screenOf, short, shown, standing, thingAt, type Area, type Box, type Kind, type Place, type Thing } from './things'
+import { find, insideOf, leadsTo, marksOf, partAt, ready, saying, sceneAt, screenOf, short, shown, standing, thingAt, voyageIn, type Area, type Box, type Kind, type Place, type Thing } from './things'
 
 type Note = Report & { kind: Kind }
 type Where = { view: () => JournalView | null; step: () => string | undefined; pages?: () => Promise<Map<string, string> | undefined>; go?: (key: string) => Promise<void>; replies?: (n: number) => void; leaving?: (on: boolean) => void }
@@ -318,9 +318,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     const n = { ...r, kind }, is = standing(n, root, at.view(), pages), go = press(r.draft ? 'Finish it' : 'Go to it', () => void reach(n, box, row)), line = node('div', '', 'does')
     if (r.draft && is.state === 'gone') return stray(n, box, row, is.said)
     go.dataset.noteGo = ''
-    // The app opens another Voyage only from a real press of a button that names it.
-    const slug = ['step', 'decision', 'handback', 'voyage'].includes(kind) ? n.key.split(':')[1] : undefined, v = at.view()
-    if (slug && v?.state === 'ready' && v.voyage.slug !== slug) { go.dataset.voyageRow = ''; go.dataset.slug = slug }
+    leadsTo(go, voyageIn(n.key))
     if (is.state === 'gone') go.disabled = true
     line.append(go, node('small', is.said, 'noteChanged'))
     return line

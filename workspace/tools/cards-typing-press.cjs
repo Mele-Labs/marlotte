@@ -1,4 +1,4 @@
-// Development only. Parts of cards-press.cjs, which runs them: words typed while something else moves or is being saved.
+// Development only. Parts of cards-press.cjs, which runs them: words typed while something else moves or is being saved, and a plan elsewhere.
 exports.typing = async ({ part, start, check, text, title, quiz, NEW }, browser) => {
   // What they type before they see the next question goes in its box, and answers nothing.
   for (const width of [1440, 390]) await part(`type on ${width}`, async () => {
@@ -68,6 +68,22 @@ exports.saving = async ({ part, start, check, text, steps, quiz, NEW, HERE }, br
       await box.locator('textarea').fill('Students and their parents'); await page.waitForTimeout(900); s.slow(0); await s.show()
       check('typed while saving: what was sent is recorded', s.j.entries().at(-1).body.resolution.trim() === 'Students', s.j.entries().at(-1).body)
       check('typed while saving: what was added is kept, and shown', Object.values(s.kept()).includes('Students and their parents') && /Students and their parents/.test(await text(box)), [s.kept(), await text(box)])
+    } finally { await s.close() }
+  })
+}
+// Its plan isn't in the conversation, so reading it opens the Voyage it is in.
+exports.apart = async ({ part, start, check, title, steps, quiz, NEW }, browser) => {
+  for (const [width, theme] of [[1440, 'fieldnotes'], [1440, 'midnight'], [390, 'midnight']]) await part(`plan apart ${width} ${theme}`, async () => {
+    const s = await start(browser, { width, theme }), { page } = s, name = `plan apart ${width} ${theme}`, box = page.locator('[data-own-quiz]'), go = box.locator('[data-to-plan]')
+    try {
+      await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show()
+      for (let i = 0; i < 3; i++) { await box.locator('[data-quiz-choice]').first().click(); await box.locator('[data-quiz-answer]').click(); if (i < 2) await title(page, quiz[i + 1].question) }
+      await title(page, 'That’s settled').catch(() => {}); s.t.working = true; s.app.host.look(); await s.show()
+      s.t.working = false; s.j.plan(NEW, steps); await s.show(); await go.waitFor(); await go.scrollIntoViewIfNeeded(); await s.shot(`plan-apart-${width}-${theme}`)
+      const at = await go.evaluate(b => ({ high: b.getBoundingClientRect().height, display: getComputedStyle(b).display }))
+      check(`${name}: Read the plan is a button, not a row`, at.display !== 'grid' && at.high < 60, at)
+      await go.click(); await page.waitForTimeout(200)
+      check(`${name}: and opens its Voyage`, s.calls.some(([c, x]) => c === 'journal-choose' && x === NEW), s.calls.map(c => c[0]))
     } finally { await s.close() }
   })
 }

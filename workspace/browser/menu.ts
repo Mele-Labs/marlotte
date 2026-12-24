@@ -1,9 +1,10 @@
 import { icon, type Icon } from '../components/module-menu'
+import { leadsTo } from './things'
 
 // Every menu in the app: a right click's, a “More” button's, and the ones that open beside their items.
 type Look = { icon?: Icon; svg?: string; name: string; end?: string; keys?: string; off?: boolean; on?: boolean; risk?: boolean; wrap?: boolean; waits?: boolean }
-// `stays` is for one that works over Search as well as over the window.
-export type Act = Look & { run(): void; stays?: boolean }
+// `stays` is for one that works over Search as well as over the window, and `voyage` names the one it opens.
+export type Act = Look & { run(): void; stays?: boolean; voyage?: string }
 export type More = Look & { more(): MenuItem[]; find?: string }
 export type MenuItem = Act | More | '-' | { head: string }
 type At = { x: number; y: number; top?: number }
@@ -49,7 +50,7 @@ export function openMenu(root: HTMLElement, label: string, items: MenuItem[], at
     if (x.end) { const m = mark('small', x.waits ? icon('diamond') : ''); m.append(x.end); if (x.waits) m.dataset.waits = '' }
     if (x.keys) mark('kbd', '').textContent = x.keys
     if (x.on) mark('i', icon('check'))
-    if (!('more' in x)) { b.onclick = () => { close(back); x.run() }; return b }
+    if (!('more' in x)) { b.onclick = () => { close(back); x.run() }; return leadsTo(b, x.voyage) }
     mark('i', icon('chev'))
     b.setAttribute('aria-haspopup', 'menu')
     b.setAttribute('aria-expanded', 'false')

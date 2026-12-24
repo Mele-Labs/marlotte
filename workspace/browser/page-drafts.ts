@@ -21,6 +21,7 @@ import {
 } from '../application/page-editor'
 import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
+import { leadsTo } from './things'
 import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Place, type Step } from './page-writer'
 import { archivedHTML, awayHTML, backHTML, conflictHTML, wroteIt, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
@@ -654,12 +655,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (page) void voyages.planOf(page).catch((): string[] => []).then((slugs) => {
       if (shown?.page !== page) return
       const found = voyages.list().filter((v) => slugs.includes(v.slug) && v.title !== back?.label)
-      if (found.map((v) => v.slug + v.title).join() === [...plans.children].map((b) => (b as HTMLElement).dataset.voyage).join()) return
-      plans.replaceChildren(...found.map((v) => {
-        const b = button('Plan for ' + v.title, () => voyages.open(v.slug))
-        b.dataset.voyage = v.slug + v.title
-        return b
-      }))
+      const ways = found.map((v) => leadsTo(button('Plan for ' + v.title, () => voyages.open(v.slug)), v.slug))
+      if (ways.map((b) => b.outerHTML).join() !== [...plans.children].map((b) => b.outerHTML).join()) plans.replaceChildren(...ways)
     })
   }
   function drawPage(w: Writing, focus: boolean) {

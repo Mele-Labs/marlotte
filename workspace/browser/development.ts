@@ -12,7 +12,7 @@ import { overview as voyagePlace } from '../blocks/kinds'
 import { latest } from '../blocks/latest'
 import { sidebar } from '../blocks/sidebar'
 import { menuUnder, type MenuItem } from './menu'
-import { short } from './things'
+import { short, voyageIn } from './things'
 import { openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
@@ -2462,7 +2462,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (kind === 'part') return goTo(key.slice(5, key.lastIndexOf(':')))
       if (key === 'screen:home') return void await homeNav.onclick!(new MouseEvent('click') as PointerEvent)
       if (key === 'screen:pages') return void root.querySelector<HTMLElement>('nav [data-ship-pages]')?.click()
-      if (kind === 'screen' && shownSlug() === b) {
+      const voyage = voyageIn(key)
+      if (voyage && shownSlug() !== voyage && (await openListed(voyage), shownSlug() !== voyage)) return
+      if (kind === 'screen' && voyage) {
         // Notes left before the tabs name the pages there were then.
         const view: string = { quiz: 'questions', review: 'results' }[a] ?? a
         return go({ view: view === 'sitting' || view in tabNames ? view as Tab | 'sitting' : 'overview' })
@@ -2470,12 +2472,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (kind === 'mission') return go({ view: 'mission', mission: a })
       if (kind === 'role') return void root.querySelector<HTMLElement>(`[data-crew-rail="${CSS.escape(a)}"]`)?.click()
       if (kind === 'page') return void (a.startsWith('pg_') ? pages?.openPage(a) : pages?.openDraft(a))
-      if (!['voyage', 'step', 'decision', 'handback'].includes(kind)) return
-      if (shownSlug() !== a) await openListed(a)
       if (kind === 'step') return go({ view: 'step', step: b })
       if (kind === 'decision') return go({ view: 'questions' }, 'q-' + b)
       if (kind === 'handback') return go({ view: 'step', step: handbackStep(lastView, b)?.id })
-      return go({ view: 'overview' })
+      if (voyage) return go({ view: 'overview' })
     }
     // Opens the record's Voyage, then the record: its place in a past Voyage's history,
     // or the record itself above an open one.
