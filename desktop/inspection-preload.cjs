@@ -128,12 +128,22 @@ if (process.argv.includes('--operator-view')) {
       changed: fn => subscribe('crew-changed', fn),
     }
     // The owner's own Claude Code sessions. A page can read them. Anything that acts needs a real press
-    // or keystroke in this window a moment before.
+    // or keystroke in this window a moment before. Giving a crew member its role needs the press of Send or
+    // Start itself, in that conversation, so main is told whether this was one.
+    let started
+    const starts = (event, of) => {
+      started = event.isTrusted && !event.repeat && !event.isComposing ? of(event.target) || undefined : undefined
+      setTimeout(() => { started = undefined }, 0)
+    }
+    const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, action === 'again' ? at.closest('[data-id]')?.dataset.id : undefined])
+    window.addEventListener('click', event => starts(event, at => { const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=retry]):enabled'); return b && startOf(b.dataset.ownAct, b) }), true)
+    window.addEventListener('keydown', event => { if (event.key === 'Enter') starts(event, at => !event.shiftKey && at.matches?.('[data-own] textarea[data-crew-composer]:enabled') && startOf('send', at)) }, true)
+    const start = ({ action, role, id }) => { const ok = started !== undefined && started === JSON.stringify([action, role, action === 'again' ? id : undefined]); if (ok) started = undefined; return ok }
     if (process.argv.includes('--own-sessions')) actions.crew.own = {
       page: (role, since) => ipc.invoke('own-page', role, since),
       files: (role, query) => ipc.invoke('own-files', role, query),
       draft: { read: role => ipc.invoke('own-draft-read', role), keep: (role, draft) => ipc.invoke('own-draft-keep', role, draft), picture: src => ipc.invoke('own-draft-picture', src) },
-      act: request => request?.action === 'open' || navigator.userActivation.isActive ? ipc.invoke('own-act', request) : Promise.resolve(false),
+      act: request => request?.action === 'open' || navigator.userActivation.isActive ? ipc.invoke('own-act', request, start(request)) : Promise.resolve(false),
       changed: fn => subscribe('own-changed', fn),
     }
     if (process.argv.includes('--crew-structure')) {

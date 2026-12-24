@@ -44,7 +44,7 @@ async function session(name, picks = project, tools) {
   const me = {
     s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
     // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
-    async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...more }); if (['send', 'again'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
+    async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...more }, {}, true); if (['send', 'again'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ': ' + JSON.stringify(me.page()).slice(-1500)) },
     idle: () => me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p),
     read: () => me.until('what was said', p => !p.reading && p),
@@ -59,7 +59,7 @@ test('it runs on the owner’s own setup, in its own copy of the project they pi
   const me = await session('start')
   assert.deepEqual(await me.say('Hello'), { refused: 'project' })
   assert.deepEqual(await me.act('project'), { ok: true })
-  assert.deepEqual(await me.act('open'), { ok: true })
+  assert.deepEqual(await me.act('retry'), { ok: true })
   assert.ok(me.page().commands.length && me.page().models.length)
   assert.deepEqual(await me.say('Hello'), { ok: true })
   await me.idle()
@@ -129,7 +129,7 @@ test('it starts in the mode their settings give, and the pickers change mode and
   fs.writeFileSync(settings, JSON.stringify({ permissions: { defaultMode: 'acceptEdits' } }))
   const me = await session('mode')
   await me.act('project')
-  await me.act('open')
+  await me.act('retry')
   assert.equal(me.page().mode, 'acceptEdits')
   fs.rmSync(settings)
   assert.deepEqual(await me.act('mode', { value: 'default' }), { ok: true })
@@ -194,7 +194,7 @@ test('a copy opened and never used is used the next time', { timeout: 60_000 }, 
   for (let n = 0; n < 2; n++) {
     const me = await session('unused')
     if (!n) await me.act('project')
-    assert.deepEqual(await me.act('open'), { ok: true })
+    assert.deepEqual(await me.act(n ? 'open' : 'retry'), { ok: true })
     await me.s.close()
     assert.equal(copies(), before + 1)
   }
@@ -214,7 +214,7 @@ test('another project, or a new session, starts afresh', { timeout: 60_000 }, as
   let picks = project
   const me = await session('afresh', () => picks)
   await me.act('project')
-  await me.act('open')
+  await me.act('retry')
   picks = other
   assert.deepEqual(await me.act('project'), { ok: true })
   await me.say('Hello')
@@ -227,6 +227,55 @@ test('another project, or a new session, starts afresh', { timeout: 60_000 }, as
   await back.idle()
   assert.doesNotMatch(back.last(), /Hello/)
   assert.ok(back.page().items.some(i => i.text === 'Hello')) // still there to read
+})
+
+test('only a press gives it a role it doesn’t hold', { timeout: 60_000 }, async () => {
+  const me = await session('pressed'), { act } = me.s
+  await me.act('project')
+  assert.deepEqual([me.page().state, me.crew.asked], ['off', 0]) // choosing the folder starts nobody
+  // Asked by a script, or by a page drawn again.
+  for (const action of ['new', 'project', 'open', 'retry', 'send']) await act({ role: 'first-mate', action, text: 'From a script' }, {})
+  await me.until('it to say so', p => p.trouble?.why === 'declined' && !p.items.some(i => i.sending))
+  assert.deepEqual([me.crew.asked, me.crew.seats, me.crew.messages.length, me.stuck()], [0, 0, 0, [['From a script', 'not-sent']]])
+  await me.s.close()
+  // Nor are words kept from before sent by opening it.
+  const back = await session('pressed')
+  await back.act('open'); await back.read(); await wait(200)
+  assert.deepEqual([back.crew.asked, back.page().state], [0, 'off'])
+  await back.act('again', { id: back.order().find(i => i.stuck).id })
+  await back.until('the answer', () => back.last() === 'You said **From a script**')
+  assert.equal(back.crew.asked, 1)
+})
+
+test('the folder is the Ship’s: one for the whole crew, there again next time', { timeout: 60_000 }, async () => {
+  const other = path.join(base, 'ship-folder')
+  fs.mkdirSync(other)
+  // Put there before the app first opens, as scripts/try-marlotte does.
+  const dir = path.join(base, 'host-ship')
+  fs.mkdirSync(dir, { mode: 0o700 })
+  fs.writeFileSync(path.join(dir, 'own-project.json'), JSON.stringify({ project }), { mode: 0o600 })
+  let picks = other
+  const me = await session('ship', () => picks)
+  assert.deepEqual([me.page().project, me.s.page('engineer').project], [project, project])
+  await me.say('Hello')
+  await me.idle()
+  // From another crew member's box it changes for everyone, and First mate is given what was said.
+  assert.deepEqual(await me.s.act({ role: 'engineer', action: 'project' }, {}), { ok: true })
+  assert.deepEqual([me.page().project, me.s.page('engineer').project], [other, other])
+  await me.say('what have I said')
+  await me.idle()
+  assert.equal(me.page().folder, other)
+  assert.match(me.last(), /Hello/)
+  await me.s.close()
+  const back = await session('ship')
+  await back.read()
+  assert.deepEqual([back.page().project, back.page().folder, back.s.page('engineer').project], [other, other, other])
+  // Not under somebody who is working.
+  picks = project
+  await back.say('change notes')
+  await back.asks()
+  assert.deepEqual(await back.s.act({ role: 'engineer', action: 'project' }, {}), { refused: 'busy', why: 'First mate is working. Change the folder when that’s done.' })
+  assert.equal(back.page().project, other)
 })
 
 test('what was said comes back from the Engine, with what was done from Claude Code’s record', { timeout: 60_000 }, async () => {
@@ -453,9 +502,9 @@ test('the pictures and the words are one record, until Claude Code has them', { 
 test('a press is out of the box and written down before Send answers, and nothing goes that isn’t', { timeout: 60_000 }, async () => {
   const me = await session('press')
   await me.act('project')
-  await me.act('open')
+  await me.act('retry')
   me.s.typed.keep('first-mate', { text: 'Hello' })
-  assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello' }), { ok: true })
+  assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello' }, {}, true), { ok: true })
   assert.deepEqual([box(me).text, box(me).sent.map(p => p.text)], ['', ['Hello']])
   await me.idle()
   me.s.typed.keep('first-mate', { text: 'Hello again' })
@@ -492,7 +541,7 @@ test('Send just after the app opens can ask, whatever began by itself', { timeou
   const back = await session('asks')
   void back.act('open')
   await back.until('it to start', p => p.state === 'starting')
-  const pressed = back.s.act({ role: 'first-mate', action: 'send', text: 'Hello, now' }, {})
+  const pressed = back.s.act({ role: 'first-mate', action: 'send', text: 'Hello, now' }, {}, true)
   await pressed
   go()
   await back.until('the answer', () => back.last() === 'You said **Hello, now**')
@@ -606,14 +655,14 @@ test('a message it never had still says what it was about, beside the one it goe
   assert.ok(order.every((n, i) => n > (order[i - 1] ?? -1)), had)
 })
 
-test('the role is asked for at a press, once, and nothing of Claude Code runs without it', { timeout: 60_000 }, async () => {
+test('the role is taken at a press, once, and nothing of Claude Code runs without it', { timeout: 60_000 }, async () => {
   const ran = path.join(base, 'ran'), good = fs.readFileSync(program)
   fs.writeFileSync(program, good.toString().replace('#!/bin/sh\n', `#!/bin/sh\ntouch "${ran}"\n`))
   try {
     const me = await session('role')
     me.crew.says = 'no'
     await me.act('project')
-    await me.until('the answer', p => p.trouble)
+    await me.act('retry')
     assert.equal(me.page().trouble.why, 'declined')
     await me.act('open') // looking asks nothing
     assert.equal(me.crew.asked, 1)
@@ -999,7 +1048,7 @@ test('only his subscription is used: a key in his shell is left out by name, and
 test('the permission mode is said only once it is known', { timeout: 60_000 }, async () => {
   const me = await session('mode-known')
   assert.equal(me.page().mode, undefined)
-  await me.act('project'); await me.act('open')
+  await me.act('project'); await me.act('retry')
   assert.equal(me.page().mode, 'default')
   const next = await session('mode-picked')
   await next.act('mode', { value: 'plan' })

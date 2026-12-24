@@ -85,12 +85,12 @@ function engine({ cli, home, native, submit }) {
   }
   return {
     token,
-    // Who the Engine says holds this claim's role now.
+    // Who the Engine says holds this claim's role now, and what its rules are.
     async holder(claim, ship, role) {
       const out = await run(claim, 'crew.roles', { scope: { ship } })
       if (out.state !== 'ok') return out
-      const { holder } = out.result.roles.find(r => r.ship === ship && r.name === role) ?? {}
-      return holder && holder.binding === out.binding ? { state: 'ok', holder } : { state: 'ended' }
+      const { holder, rules } = out.result.roles.find(r => r.ship === ship && r.name === role) ?? {}
+      return holder && holder.binding === out.binding ? { state: 'ok', holder, rules } : { state: 'ended' }
     },
     // Everything after a message the reader already has.
     async read(role, after) {

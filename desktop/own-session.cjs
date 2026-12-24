@@ -1,7 +1,7 @@
 'use strict'
 // The owner's own Claude Code sessions, one for each crew member they talk to. Each is what they get
 // from `claude` in a terminal: their program, login, settings, instructions, skills, plugins, servers,
-// hooks and permission rules, in a project they picked. Marlotte takes nothing away and adds no question
+// hooks and permission rules, in the Ship's folder. Marlotte takes nothing away and adds no question
 // of its own (docs/DECISIONS.md, "First mate can do everything a Claude Code session can").
 //
 // It holds its crew role in the Engine under a binding of its own (own-role.cjs), so what it says and
@@ -107,7 +107,8 @@ function always(suggestions) {
 }
 
 // cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
-// o.pick(win) resolves to a folder or undefined. o.engine is own-engine.cjs and o.roles own-role.cjs.
+// The Ship's work is in one folder, for the whole crew: `own-project.json`. scripts/try-marlotte writes the
+// first one for its own app. o.pick(win) resolves to a folder or undefined. o.engine is own-engine.cjs and o.roles own-role.cjs.
 // o.tools(claim) is Marlotte's own tools under that claim's binding, for that session alone (tools-main.cjs).
 function open(cfg, o) {
   need(isAbsolute(cfg.dir) && isAbsolute(cfg.key) && (cfg.program === 'claude' || isAbsolute(cfg.program)))
@@ -119,7 +120,8 @@ function open(cfg, o) {
   const roles = new Map()
   const file = name => join(cfg.dir, name + '.own.json')
   const shared = join(cfg.dir, 'own-project.json')
-  let env, closed = false, revision = 0, painting
+  let env, closed = false, revision = 0, painting, project
+  try { ({ project } = records.readJson(shared)) } catch { /* none yet */ }
 
   function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) o.changed() }, 50) }
   const touch = (r, i) => { i.rev = r.rev = ++revision; changed(); return i }
@@ -159,8 +161,9 @@ function open(cfg, o) {
         changing: (Array.isArray(kept.changing) ? kept.changing : []).filter(c => /^\w{1,60}$/.test(c?.tool) && !Number.isNaN(Date.parse(c.at))).map(c => ({ tool: c.tool, text: str(c.text), at: c.at, done: c.done === true })),
         renewed: Number.isSafeInteger(renewed?.after) && str(renewed.at) ? { at: renewed.at, after: renewed.after } : undefined })
     }
+    // The Ship's folder has changed since.
+    if (project && r.project !== project) { r.project = project; r.session = r.folder = r.tree = undefined }
     r.recall = !r.session
-    if (!r.project) try { r.project = records.readJson(shared).project } catch { /* none picked yet */ }
     void gather(r)
     return r
   }
@@ -369,7 +372,7 @@ function open(cfg, o) {
     if (!r.starting) { r.asks = !!win; r.starting = begin(r, win).finally(() => { r.starting = undefined }) }
     return r.starting
   }
-  // `win` is where the owner pressed, and the only place they can be asked anything.
+  // `win` is where the owner pressed. Without it nothing can be asked, and no role is taken that isn't held.
   async function begin(r, win) {
     if (r.child) return true
     need(!closed && r.project)
@@ -856,20 +859,29 @@ function open(cfg, o) {
     control(r, { subtype: 'interrupt' }).catch(() => {})
     return { ok: true }
   }
+  // The Ship's folder, for the whole crew. A session can't move, so each starts another.
   async function pick(r, win) {
-    if (working(r)) return { refused: 'busy' }
-    const project = await o.pick(win)
-    if (!project) return { refused: 'cancelled' }
-    need(isAbsolute(project) && fs.statSync(project).isDirectory())
-    if (r.project !== project && (r.session || r.child)) await renew(r)
-    r.project = project
-    records.writeJson(shared, { project })
-    // The others follow until they have a session of their own.
-    for (const x of roles.values()) if (!x.session && !x.child) { x.project = project; x.rev = ++revision }
-    save(r)
-    r.trouble = undefined
-    // There to talk to at once. Nothing is sent to anyone until the owner writes.
-    void start(r, win).catch(() => {})
+    const busy = () => { const x = [...roles.values()].find(x => working(x) || x.starting); return x && { refused: 'busy', why: `${x.title} is ${x.state === 'starting' ? 'starting' : 'working'}. Change the folder when that’s done.` } }
+    if (busy()) return busy()
+    const chosen = await o.pick(win)
+    if (!chosen) return { refused: 'cancelled' }
+    need(isAbsolute(chosen) && fs.statSync(chosen).isDirectory())
+    if (busy()) return busy()
+    records.writeJson(shared, { project: chosen })
+    const moved = project !== chosen
+    project = chosen
+    for (const x of roles.values()) {
+      if (moved && (x.session || x.child)) {
+        // Only the one he is talking to starts afresh. The others are given what was said.
+        if (x === r) await renew(x)
+        else { await leave(x); x.session = x.folder = x.tree = undefined; x.recall = true; x.tasks.clear() }
+      }
+      Object.assign(x, { project, trouble: undefined, rev: ++revision })
+      if (x === r || x.held) save(x)
+    }
+    changed()
+    // There to talk to at once, when it has its role already.
+    if (r.held) void start(r).catch(() => {})
     return { ok: true }
   }
   // In a copy of its own, or in the project itself. A session can't move, so another one starts.
@@ -956,9 +968,10 @@ function open(cfg, o) {
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
   }
-  async function act(request, win) {
+  // `pressed`: the owner pressed Send or Start for this one. Only that can give it a role it doesn't hold.
+  async function act(request, win, pressed) {
     need(request && typeof request === 'object' && typeof request.role === 'string' && NAME.test(request.role) && !closed)
-    const r = role(request.role)
+    const r = role(request.role), by = pressed ? win : undefined
     switch (request.action) {
       // Looking at a conversation never asks for anything: only a press can put a question up.
       case 'open': {
@@ -966,14 +979,15 @@ function open(cfg, o) {
         if (r.starting) return { ok: await r.starting }
         return r.project && r.held && !r.child && !r.trouble && read === true ? { ok: await start(r) } : { ok: !!r.child }
       }
-      case 'retry': r.trouble = undefined; env = undefined; return await start(r, win) ? { ok: true } : { refused: 'start' }
-      case 'send': return send(r, request, win)
-      case 'again': return again(r, request, win)
+      case 'retry': r.trouble = undefined; env = undefined; return await start(r, by) ? { ok: true } : { refused: 'start' }
+      case 'send': return send(r, request, by)
+      case 'again': return again(r, request, by)
       case 'drop': return drop(r, request)
       case 'stop': return stop(r)
       case 'answer': return answer(r, request)
       case 'project': return pick(r, win)
-      case 'new': { const out = await renew(r); if (out.ok) void start(r, win).catch(() => {}); return out }
+      case 'new': { const out = await renew(r); if (out.ok && r.held) void start(r).catch(() => {}); return out }
+      case 'may': return o.roles.may(r.name, r.held)
       case 'place': return place(r, request.value)
       case 'mode': case 'model': return choose(r, request.action, request.value)
     }
@@ -1021,7 +1035,7 @@ function serve(journal, handle, broadcast, { engine, roles, pagesChanged }) {
     engine, roles, pagesChanged, tools: claim => require('./tools-main.cjs').session(journal, engine.token(claim)),
     changed: () => { broadcast('crew-changed'); broadcast('own-changed') },
     pick: async win => {
-      const out = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], message: 'Choose the project your crew works in', buttonLabel: 'Choose' })
+      const out = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], message: 'Choose the folder this Ship’s work is in', buttonLabel: 'Choose' })
       return out.canceled ? undefined : out.filePaths[0]
     },
   })
@@ -1030,7 +1044,7 @@ function serve(journal, handle, broadcast, { engine, roles, pagesChanged }) {
   handle('own-draft-picture', (_, src) => own.typed.picture(src))
   handle('own-page', (_, name, since) => own.page(name, since))
   handle('own-files', (_, name, query) => own.files(name, query))
-  handle('own-act', (sender, request) => own.act(request, BrowserWindow.fromWebContents(sender)))
+  handle('own-act', (sender, request, pressed) => own.act(request, BrowserWindow.fromWebContents(sender), pressed === true))
   return { ...own,
     handle(key, fn) {
       if (key === 'crew-read') return handle(key, () => {
@@ -1039,7 +1053,7 @@ function serve(journal, handle, broadcast, { engine, roles, pagesChanged }) {
         return { ...view, state: view.state === 'none' ? 'ready' : view.state, roles: [...new Set([...own.names(), ...rows.keys()])].map(name => own.seat(name, rows.get(name))) }
       })
       if (key === 'crew-act') return handle(key, (sender, request) => ['send', 'stop'].includes(request?.action)
-        ? own.act({ action: request.action, role: request.role, text: request.text, apart: true }, BrowserWindow.fromWebContents(sender)) : fn(sender, request))
+        ? own.act({ action: request.action, role: request.role, text: request.text, apart: true }, BrowserWindow.fromWebContents(sender), true) : fn(sender, request))
       return handle(key, fn)
     } }
 }
