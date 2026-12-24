@@ -60,16 +60,34 @@ const home = path.join(base, 'fixture'), store = path.join(home, 'fleet.sqlite')
 const STOCK = '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3/electron-v45.7.0-darwin-arm64.zip'
 // What is copied beside the store: a folder of the live base, and which of its files.
 const WRITING = [
-  [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}\.json$/],
-  // Which session and project each crew member goes back to, what was said that the Engine hasn't confirmed yet, and
-  // conversations an earlier build kept here itself.
-  [`fixture.crew-hosts/${SHIP}`, /^(own-project\.json|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
+  // With where a new Page is to go, and which text his own typing let out.
+  [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}(?:\.place)?\.json$/],
+  [`fixture.crew-hosts/${SHIP}/page-permits-v1`, /^[0-9a-f-]{36}\.json$/],
+  // Which session and project each crew member goes back to, what was said that the Engine hasn't confirmed yet,
+  // which answers the owner pressed himself, and conversations an earlier build kept here itself.
+  [`fixture.crew-hosts/${SHIP}`, /^(own-project\.json|presses-v1\.jsonl|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
   [`fixture.crew-hosts/${SHIP}/report-outbox-v1`, /^[0-9a-f-]{36}\.json$/],
   [`fixture.crew-hosts/${SHIP}/report-drafts-v1`, /^drafts\.json$/],
   [`fixture.crew-hosts/${SHIP}/voyage-drafts-v1`, /^drafts\.json$/],
   [`fixture.crew-hosts/${SHIP}/own-drafts-v1`, /^drafts(?:-unread-\d+)?\.json$/],
   [`fixture.crew-hosts/${SHIP}/own-pictures-v1`, /^[0-9a-f]{64}\.json$/],
-  ['test/records', /^(?:conversation-id|sections|beside)$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
+  // What was sent or answered that the Engine hasn't confirmed yet.
+  [`fixture.crew-hosts/${SHIP}/thread-posts-v1-${SHIP}`, /^[0-9a-f]{64}-[0-9a-f]{64}\.json$/],
+  [`fixture.crew-hosts/${SHIP}/claim-attempts-v1-${SHIP}`, /^rq_[0-9A-Z]{26}$/],
+  ['test/records', /^(?:conversation-id|(?:sections|beside)(?:-unread-\d+)?)$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
+]
+// What else the app makes in those folders, and nobody misses. A file that is neither here nor above may
+// hold something of the owner's, so `prepare` stops for it.
+const LEFT = [
+  /(?:^|\/)(?:pending|\.writing-[0-9a-f]{64}|[^/]+\.[0-9a-f-]{36}\.tmp)$/, // half of a file, that a stopped app left
+  ...[
+    'desktop-roots-v2', // which folders these are, made again with each new live folder
+    'sitting-[A-Za-z0-9]{6}/.+', // one run's own, that no later run reads
+    'tools/.+', // questions from a running tool, emptied at each start
+    '[a-z0-9-]+\\.lock', // held by a running session
+    // Of a session the app hosts itself. The launcher here starts none, and the Engine has what was said.
+    'crew-events\\.jsonl', '[a-z0-9-]+\\.(?:session|hosted-session|claim|interrupted)\\.json',
+  ].map(name => new RegExp(`^fixture\\.crew-hosts/${SHIP}/${name}$`)),
 ]
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const wait = ms => new Promise(go => setTimeout(go, ms))
@@ -144,8 +162,15 @@ function lost(was, now, wanted = name => name !== 'crew_owner') {
   } finally { from.close(); to.close() }
 }
 // The files beside a store: those listed above, and what its reports attach.
-const words = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file))
-  .map(file => [path.join(dir, file), fs.readFileSync(path.join(from, dir, file))])))
+const words = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file)).flatMap(file => {
+  // One that the app removes meanwhile is gone.
+  try { return [[path.join(dir, file), fs.readFileSync(path.join(from, dir, file))]] } catch (error) { if (error.code === 'ENOENT') return []; throw error }
+})))
+// Files in those folders that nothing here knows.
+const unknown = from => [`fixture.crew-hosts/${SHIP}`, 'test/records'].flatMap(top => {
+  const at = path.join(from, top)
+  return fs.existsSync(at) ? fs.readdirSync(at, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => path.relative(from, path.join(entry.parentPath, entry.name))) : []
+}).filter(file => !WRITING.some(([dir, wanted]) => path.dirname(file) === dir && wanted.test(path.basename(file))) && !LEFT.some(name => name.test(file))).sort()
 // The Engine records what a report attaches, with its size, only once the whole file is on disk. So each
 // is looked for by the record of the store at `file`, in the first place that has it whole. One that is
 // still being written has no record yet, and is left for the next copy.
@@ -288,7 +313,7 @@ const aside = () => names(trials).filter(entry => /^-(?:old|kept)-\d+$/.test(ent
 function carried(from) {
   try {
     const was = path.join(from, 'fixture/fleet.sqlite')
-    if (!fs.existsSync(was) || lost(was, store, name => LASTING.includes(name))) return false
+    if (!fs.existsSync(was) || unknown(from).length || lost(was, store, name => LASTING.includes(name))) return false
     if (fs.existsSync(path.join(from, 'carried'))) return true
     const now = beside(base)
     return !lost(was, store, name => !['crew_owner', 'meta', ...OWN].includes(name)) && Object.entries(beside(from)).every(([file, bytes]) => now[file]?.equals(bytes))
@@ -344,11 +369,20 @@ function both(older, newer) {
   const at = bytes => { try { return JSON.parse(bytes).at ?? 0 } catch { return 0 } }
   return { ...older, ...Object.fromEntries(Object.entries(newer).filter(([file, bytes]) => !older[file] || at(bytes) >= at(older[file]))) }
 }
+// The live folder that a command had set aside, if it was killed before the new one was finished.
+function interrupted() {
+  const left = aside().filter(entry => entry.includes('-old-')).at(-1)
+  return left && !fs.existsSync(ready) && fs.existsSync(path.join(left, 'ready')) ? left : undefined
+}
+// Before anything is changed: a new live folder holds only what is known here.
+function known() {
+  const from = interrupted() ?? base, found = unknown(from)
+  if (found.length) fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed, and Marlotte still opens as before.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in scripts/try-marlotte, in WRITING if it is to be kept or in LEFT if it isn’t.`)
+}
 // Leaves the newest copy holding everything, and says whether the live base can be used as it is.
 function settle() {
-  // A command that was killed had set aside the live folder, and had not finished the new one.
-  const left = aside().filter(entry => entry.includes('-old-')).at(-1)
-  if (left && !fs.existsSync(ready) && fs.existsSync(path.join(left, 'ready'))) {
+  const left = interrupted()
+  if (left) {
     fs.rmSync(base, { recursive: true, force: true })
     fs.renameSync(left, base)
     sync(trials)
@@ -446,7 +480,7 @@ async function keep() {
     if (!hidden) spawn('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'activate', '-e', 'display alert (item 1 of argv) message (item 2 of argv) as critical', '-e', 'end run', title, message], { detached: true, stdio: 'ignore' })
       .on('error', error => say('No alert was shown: ' + error.message)).unref()
   }
-  let engine, app, ending = false, told = false, lost = false, closed = false
+  let engine, app, ending = false, told = false, lost = false, closed = false, strange = ''
   const begin = () => {
     // Beside its store, where an installed Engine keeps it, so a report can show its last lines.
     const said = fs.openSync(path.join(home, 'fleet.log'), engine ? 'a' : 'w', 0o600)
@@ -473,7 +507,12 @@ async function keep() {
   }
   const copy = () => {
     if (lost) return
-    try { copyNow(); told = false } catch (error) {
+    try {
+      const found = unknown(base).join(', ')
+      if (found && found !== strange) say('Not in any copy, because scripts/try-marlotte doesn’t know what it is: ' + found)
+      strange = found
+      copyNow(); told = false
+    } catch (error) {
       if (error.stop) return lose(`${error.message}. It was in ${base}.`)
       say('No copy was made: ' + error.message)
       const full = error.code === 'ENOSPC' || error.errcode === 13
@@ -506,6 +545,7 @@ const commands = {
   async prepare() {
     fs.mkdirSync(copies, { recursive: true, mode: 0o700 })
     await alone('prepare')
+    known()
     await build()
     const { last } = settle()
     await lay(last)
@@ -552,6 +592,7 @@ const commands = {
   async restore() {
     built()
     await alone('restore')
+    known()
     if (!all().includes(which) || !good(which)) fail('There is no good copy of that name. See: scripts/try-marlotte copies')
     await build()
     settle()

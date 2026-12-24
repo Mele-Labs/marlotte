@@ -345,6 +345,49 @@ it('0. pictures sent with notes are in every copy, take room once, and are there
   assert.deepEqual(seen(base), wanted)
   await does('stop'); eject()
 })
+it('0. what the app keeps beside the store comes through a new build, going back and the copies, byte for byte', async () => {
+  const crew = path.join(base, 'fixture.crew-hosts/marlotte'), hex = c => c.repeat(64), id = '0b0a7f0e-1111-4222-8333-444455556666'
+  const files = { 'presses-v1.jsonl': '["desktop-1","sha"]\n["desktop-cut', ['page-drafts-v1/' + id + '.place.json']: '{"ship":"marlotte"}', ['page-permits-v1/' + id + '.json']: '["x"]',
+    [`thread-posts-v1-marlotte/${hex('a')}-${hex('b')}.json`]: 'a post', ['claim-attempts-v1-marlotte/rq_' + '0'.repeat(26)]: '' }
+  await does('prepare')
+  const keep = more => { for (const [file, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(crew, file)), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(crew, file), text && text + more, { mode: 0o600 }) } }
+  const same = (at, more) => { for (const [file, text] of Object.entries(files)) assert.equal(fs.readFileSync(path.join(at, 'fixture.crew-hosts/marlotte', file), 'utf8'), text && text + more, file) }
+  // The store has to be there before anything is copied.
+  const me = await open(); await me.list(); assert.equal(await me.quit(), 0)
+  keep('one'); await does('stop')
+  const early = good().at(-1)
+  same(path.join(copies, early), 'one')
+  keep('two'); await does('prepare')
+  same(base, 'two'); same(path.join(copies, good().at(-1)), 'two')
+  await does('restore', early)
+  same(base, 'one')
+  assert.ok(aside().some(entry => fs.readFileSync(path.join(trials, entry, 'fixture.crew-hosts/marlotte/presses-v1.jsonl'), 'utf8').endsWith('two')))
+})
+it('0. a file that nothing here knows stops a new build before anything is changed, and copies go on without it', async () => {
+  const me = await open(); await me.write('A', 'One'); await me.save()
+  // What the app itself makes is all known.
+  assert.doesNotMatch(me.child.err, /doesn’t know/)
+  const strange = path.join(base, 'fixture.crew-hosts/marlotte/made-up-v1/words.json')
+  fs.mkdirSync(path.dirname(strange)); fs.writeFileSync(strange, 'Something of his')
+  await until('it is in the log', () => /Not in any copy.*made-up-v1\/words\.json/.test(me.child.err))
+  const had = good().length
+  await me.write('B', 'Two'); await me.save()
+  await until('a copy', () => good().length > had && revisions(path.join(copies, good().at(-1), 'fleet.sqlite')).length === 2)
+  assert.equal(await me.quit(), 0)
+  assert.equal(me.child.err.split('Not in any copy').length, 2)
+  const was = changes(base), all = good()
+  for (const command of [['prepare'], ['restore', all[0]]]) {
+    const { code, said } = await run(...command)
+    assert.notEqual(code, 0); assert.ok(said.includes(strange), said); assert.match(said, /Nothing was changed/)
+    assert.equal(changes(base), was); assert.deepEqual([good(), aside()], [all, []])
+  }
+  const again = await open(); assert.match(await again.rows(), /\bB\b/); assert.equal(await again.quit(), 0)
+  // An app that has to be made again is, and the folder with the file stays.
+  fs.rmSync(path.join(base, 'hidden'), { recursive: true })
+  const mended = await open(); assert.match(await mended.rows(), /\bB\b/); assert.equal(await mended.quit(), 0)
+  await does('prepare'); await does('prepare')
+  assert.ok(aside().some(entry => fs.existsSync(path.join(trials, entry, 'fixture.crew-hosts/marlotte/made-up-v1/words.json'))))
+})
 it('0. a damaged or older store is refused beside copies of the script before this one, and kept', async () => {
   let me = await open(); await me.write('Early', 'One'); await me.save(); assert.equal(await me.quit(), 0)
   const early = path.join(HOME, 'before.sqlite')
