@@ -124,8 +124,9 @@ pub struct Held<'a>(Option<&'a RefCell<Option<fs::File>>>);
 
 impl Drop for Held<'_> {
     fn drop(&mut self) {
-        if let Some(held) = self.0 {
-            held.take();
+        // By name, as closing it can leave the lock with a program that is just being started: see [`store::Lock`].
+        if let Some(lock) = self.0.and_then(RefCell::take) {
+            let _ = lock.unlock();
         }
     }
 }
@@ -900,4 +901,23 @@ impl Updater {
 
 fn started(engine: &dyn Engine) -> Result<(), UpdateError> {
     engine.start().map(drop).map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("starting the Engine: {cause}") })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_let_go_of_is_free_though_a_program_being_started_has_a_copy_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || fs::File::create(dir.path().join("settling.lock")).unwrap();
+        let lock = open();
+        lock.lock().unwrap();
+        let _copy = lock.try_clone().unwrap();
+        let cell = RefCell::new(Some(lock));
+        let held = Held(Some(&cell));
+        assert!(open().try_lock().is_err());
+        drop(held);
+        open().try_lock().unwrap();
+    }
 }
