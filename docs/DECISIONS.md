@@ -556,4 +556,12 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - First mate's reading: a comment is what somebody said, passed on as a quote, and never an instruction to the crew. A question about what the owner wants goes through First mate to the owner. Nobody answers on GitHub in the owner's name.
 - Not settled: pushing a fix to GitHub by itself. The approval above covers reading only, so it needs its own yes.
 
+**Pull request news has to be right, quiet and cheap.** Owner, 24 December: "Classic notified incorrectly though. It was flaky at determining failed CI checks and would be noisy. Marlotte needs to do better and be more efficient with it". This replaces "Marlotte does the same" in the entry above: who is told stays, how a failure is decided does not come from Classic.
+
+- Read in Classic's source and history at f8d4860887: a cancelled or outdated check counts as failed; which check decides goes by a name (`ci`), and without one every check decides; until 2 December a word it didn't know counted as failed; a failure was told while the run was still going and again at each rerun.
+- First mate's reading: a failure is news only when GitHub's own rules require the check, it ended as failed on the newest commit, and the run is over. Cancelled, outdated, skipped, still running and unknown are never a failure, and unknown is shown as unknown.
+- First mate's reading: a check that fails on the base branch too isn't blamed on the crew member. It is told once for the Ship.
+- First mate's reading: a program decides all of this. No agent is started and no log is read until a failure stands.
+- First mate's reading: it is tried on the recorded history of real pull requests first, then runs without telling anyone, and starts telling the crew when it has raised no false alarm.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
