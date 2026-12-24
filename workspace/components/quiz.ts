@@ -59,7 +59,9 @@ export function quizLine(q: Quiz | undefined, slug: string, asking?: Asking): st
   if (open) return line(given + skipped ? 'First mate’s quiz' : has(n), given + skipped ? `${given} of ${n} answered${skipped ? ` · ${skipped} skipped` : ''}` : e(z.questions[0].question),
     `<button type="button" id="open-quiz" data-open-quiz class="primary">${given + skipped ? 'Continue' : 'Answer'}</button>`)
   // Kept on this Mac, and never in the journal.
-  if (q!.unrecorded) return line(q!.unrecorded === 1 ? 'One answer wasn’t sent' : q!.unrecorded + ' answers weren’t sent', 'Marlotte kept what you said.', `<button type="button" id="open-quiz" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`)
+  const lost = z.answers.findIndex(a => answered(a) && a.state === 'refused')
+  if (q!.unrecorded) return line(q!.unrecorded === 1 ? 'One answer wasn’t sent' : q!.unrecorded + ' answers weren’t sent',
+    q!.unrecorded === 1 && lost >= 0 ? `${e(z.questions[lost].question)} ${e(saidOf(z.questions[lost], z.answers[lost] as { words: string; state: 'refused' }).replaceAll('\n', ' · '))}` : 'Marlotte kept what you said.', `<button type="button" id="open-quiz" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`)
   // What First mate lacks comes before a question that is only still open.
   if (q!.unsent) return line(z.told === 'unsure' ? 'First mate may not have your answers' : 'First mate doesn’t have ' + lacks(z.told), z.told === 'held' ? 'It gets them with your next message.' : z.told === 'unsure' ? 'Sending again won’t repeat them.' : (z.told === 'changed' || z.told === 'late' ? 'It’s' : 'They’re') + ' recorded in this Voyage.',
     z.told === 'held' ? '<button type="button" id="open-quiz" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button" id="open-quiz" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`)

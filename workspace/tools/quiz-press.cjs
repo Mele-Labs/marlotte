@@ -16,10 +16,16 @@ if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: q
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' — ' + JSON.stringify(seen))) }
 const at = '2026-12-23T15:00:00Z', V = 'reminders'
 
-async function start(browser, { width = 1440, theme = 'fieldnotes', offered = quiz } = {}) {
+async function start(browser, { width = 1440, theme = 'fieldnotes', offered = quiz, left } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiz-press-')), j = journal(dir)
   let page
   if (offered) j.ask(V, offered)
+  // Two recorded by a build that kept no proof, and the last held by it.
+  if (left) {
+    const [one, two, three] = j.entries(), said = ['Everyone with a class', 'On the lock screen']
+    j.put([...j.entries(), ...[one, two].map((x, i) => ({ id: 've_old' + i, seq: 4 + i, key: 'desktop-old' + i, voyage: V, kind: 'decision', caller: 'person:owner', supersedes: x.id, body: { question: x.body.question, status: 'resolved', resolution: said[i], source: 'owner in the desktop' } }))])
+    fs.writeFileSync(path.join(j.state, 'pending.json'), JSON.stringify({ version: 1, actions: [{ key: 'desktop-left', target: three.id, state: 'refused', reason: 'interrupted', tried: true, at, input: { voyage: V, kind: 'decision', level: 'recorded', supersedes: three.id, body: { question: three.body.question, status: 'resolved', resolution: left, source: 'owner in the desktop' } } }] }), { mode: 0o600 })
+  }
   const app = j.start({ slug: V, title: 'Remind students before class', goal: 'Students get a reminder the day before class.', recorded: at }, () => void page?.evaluate(() => window.__changed?.()).catch(() => {})), { host } = app
   // First mate's conversation, as the crew host keeps it.
   const thread = [], converse = () => { const t = conversation(host); t.thread = thread; return t }
@@ -173,6 +179,8 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: a refresh keeps the words out and the offer there`, await words.inputValue() === '' && await page.locator('[data-words-back]').isVisible())
         // The plan was made with that answer, and he approved it.
         const put = (kind, body, more) => { const all = s.j.entries(), n = all.length + 1; s.j.put([...all, { id: 've_' + n, seq: n, key: 'k' + n, voyage: V, kind, level: 'recorded', caller: 'agent:first-mate@marlotte', body, ...more }]); return 've_' + n }
+        // The plan says how its own approval stands, so Decided holds the three answers and one more.
+        put('decision', { question: 'Who writes the words?', status: 'resolved', resolution: 'First mate' }, { caller: 'person:owner' })
         const plan = put('plan', { revision: 1, steps: [{ id: 's1', title: 'Send it', status: 'waiting' }] }), q = put('decision', { question: 'Approve this plan?', options: ['Approve', 'Ask for changes'], status: 'requested', waiting_on: 'owner' }, { refs: [{ kind: 'url', id: plan }] })
         put('decision', { question: 'Approve this plan?', status: 'resolved', resolution: 'Approve' }, { supersedes: q, caller: 'person:owner' })
         await s.app.idle(); await page.evaluate(() => window.__changed()); await page.waitForTimeout(100)
@@ -253,6 +261,31 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await home()
         check(`${name}: and Home is quiet`, !await page.locator('[data-home-needs] li >> visible=true').count())
         check(`${name}: nothing runs past the edge`, await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth))
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 9)); await s.shot(file + '-failed') }
+      await s.close()
+    }
+    // An answer another build kept, and one with no proof of the press.
+    for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) {
+      const name = `${width} ${theme}: unsent`, file = `${width}-${theme}-unsent`, s = await start(browser, { width, theme, left: 'Weekly classes\nNot in August' }), { page } = s
+      try {
+        s.talk = s.converse(); await s.app.idle(); await page.evaluate(() => window.__changed()); await page.waitForTimeout(200)
+        const line = page.locator('[data-quiz-line]'), given = () => s.j.entries().filter(x => x.body.status === 'resolved').length
+        check(`${name}: it says which, with Send, and nothing went`, /One answer wasn’t sent\s*Which classes should send one first\? Weekly classes/.test(await line.textContent()) && given() === 2, await line.textContent())
+        await s.shot(file + '-1-voyage')
+        await page.evaluate(() => document.querySelector('[data-place=home]').click())
+        check(`${name}: Home has one row`, await page.locator('[data-home-needs] li').count() === 1); await s.shot(file + '-2-home')
+        await page.locator('[data-home-needs] [data-quiz-open]').click()
+        await page.locator('[data-quiz-tell]').waitFor(); await s.shot(file + '-3-quiz')
+        await page.locator('[data-quiz-tell]').click()
+        await page.waitForFunction(() => !/Not sent/.test(document.querySelector('[data-quiz]')?.textContent ?? 'Not sent') && /can’t tell/.test(document.querySelector('[data-quiz-note]')?.textContent))
+        check(`${name}: Send records it once`, given() === 3 && s.j.entries().at(-1).body.resolution === 'Weekly classes\nNot in August')
+        // Those from before the proof was kept: told so on the Voyage, and nowhere else.
+        await page.locator('[data-voyage-views] [data-view=overview]').click()
+        check(`${name}: what it can’t tell waits on nobody`, /Marlotte can’t tell if First mate got your answers/.test(await line.textContent()) && !await page.locator('[data-quiz-line] .primary').count(), await line.textContent())
+        await s.shot(file + '-4-cannot-tell')
+        await page.evaluate(() => document.querySelector('[data-place=home]').click())
+        check(`${name}: Home says nothing of it`, !await page.locator('[data-home-needs] li >> visible=true').count())
         check(`${name}: no errors`, !s.errors.length, s.errors)
       } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 9)); await s.shot(file + '-failed') }
       await s.close()
