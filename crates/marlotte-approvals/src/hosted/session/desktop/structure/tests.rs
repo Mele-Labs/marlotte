@@ -221,7 +221,12 @@ impl Drop for Daemon {
 /// The crew daemon on a home of its own, and the owner token it made there.
 pub async fn daemon(base: &Base, home: &Path) -> (Daemon, String) {
     let exe = std::env::current_exe().unwrap();
-    let path = exe.ancestors().nth(2).unwrap().join("marlotte-fleetd");
+    // Cargo versions keep test programs at different depths, so take the nearest folder that holds it.
+    let path = exe
+        .ancestors()
+        .map(|folder| folder.join("marlotte-fleetd"))
+        .find(|path| path.is_file())
+        .expect("build marlotte-engined first");
     let server = Daemon(
         Command::new(path)
             .env_clear()
