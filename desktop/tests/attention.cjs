@@ -223,6 +223,8 @@ test('a request this app has no words for is still told in none of the crew’s'
   assert.deepEqual(m.look(), ['show A step is ready to review / Maps / And 1 more.'])
   m.where = 'locked'
   assert.deepEqual(m.look(undefined, true), ['show 2 things need you / Maps'])
+  // One of each: only what is stuck is called that.
+  assert.equal(words([stuck('a'), need('r', { kind: 'review' })], false, 2).body, 'First mate asks to run a command. And 1 more.')
 })
 
 test('closing takes the notification down, and nothing the crew does as it stops puts up another', () => {

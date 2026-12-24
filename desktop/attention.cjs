@@ -132,7 +132,7 @@ function words(list, locked, all) {
   if (locked) return { title: list.some(x => !x.stuck.length) ? `${all} ${all === 1 ? 'thing needs' : 'things need'} you` : many ? `${list.length} things are stuck` : 'Something is stuck',
     body: [...new Set(list.map(x => x.name).filter(Boolean))].join(', ') }
   return { title: held ? `${names(n.stuck)} can’t go on` : said(n), subtitle: n.name,
-    body: [held ? said(n) + (many && !/[.?!…]$/.test(said(n)) ? '.' : '') : '', !many ? '' : n.stuck.length ? `${many} more ${many === 1 ? 'is' : 'are'} stuck.` : `And ${many} more.`].filter(Boolean).join(' ') }
+    body: [held ? said(n) + (many && !/[.?!…]$/.test(said(n)) ? '.' : '') : '', !many ? '' : list.every(x => x.stuck.length) ? `${many} more ${many === 1 ? 'is' : 'are'} stuck.` : `And ${many} more.`].filter(Boolean).join(' ') }
 }
 
 // `record` keeps the settings and what the Mac was already told, on this Mac (profile.cjs). `mac` is the Mac:

@@ -310,6 +310,22 @@ test('a message that never got through is listed: the Engine away, its answer lo
   assert.deepEqual(listed(later), [NOT_SENT])
 })
 
+// Waits for the change to how a lost message is recorded (desktop/lost-message).
+test('a message Claude Code began on and never saved stays listed, whatever it answers later', { timeout: 60_000, todo: 'a later answer still clears it', skip: real && 'counts the stand-in’s work' }, async () => {
+  const MAYBE = ['unsent', 'First mate may not have your message', '']
+  for (const reopened of [false, true]) {
+    let me = await session('listed-lost-' + reopened)
+    await me.act('project'); await me.say('Hello'); await me.idle()
+    await me.say('crash unsaved: ship the May tables'); await me.until('the end', p => p.trouble)
+    if (reopened) { await me.close(); me = await session('listed-lost-true'); await me.read() }
+    assert.equal(listed(me).length, 1)
+    await me.say('what have I said'); await me.idle()
+    // It never heard it, unless Marlotte sent it along.
+    if (!/May tables/.test(me.last())) assert.deepEqual(listed(me), [MAYBE], reopened ? 'reopened' : 'open')
+    await me.close()
+  }
+})
+
 test('killed at any of the first writes of a message, it is listed as long as the conversation offers to send it again', { timeout: 120_000, skip: real && 'counts the stand-in’s work' }, async () => {
   for (let n = 1; n <= 6; n++) {
     let me = await session('listed-killed-' + n)
