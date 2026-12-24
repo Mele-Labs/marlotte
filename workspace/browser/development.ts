@@ -78,6 +78,7 @@ declare global {
     unkept(): boolean | 'arrangement'
     turnsInto(): [string, string, boolean][]
     canDiscuss(): boolean
+    canComment(): boolean
   }
 }
 let journey: ReturnType<typeof attachJourney>
@@ -1140,6 +1141,7 @@ window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() 
 window.turnsInto = () => pages?.turns() ?? []
 // Whether what is selected in a Page can be taken to First mate.
 window.canDiscuss = () => pages?.asks() ?? false
+window.canComment = () => pages?.comments() ?? false
 window.prepareClose = async () => {
   // Nothing can be written before the page has what it opens with.
   if (!data) return true
@@ -1340,7 +1342,8 @@ async function start() {
     journey?.leave()
     crew?.leave()
     return true
-  }, (listed) => store?.hear(listed), whereName, { can: () => !!crew?.own(firstMate), discuss: (about) => crew?.discuss(about), more: (line) => actions?.on(line) ?? [] })
+  }, (listed) => store?.hear(listed), whereName, { can: () => !!crew?.own(firstMate), discuss: (about) => crew?.discuss(about), more: (line) => actions?.on(line, undefined, undefined, actions.comments()) ?? [],
+    comments: () => !!actions?.comments(), comment: (...on) => actions?.comment?.(...on) })
   host?.pages?.changed(() => pages?.changed())
   if (store && pages) {
     const own = pages
@@ -1520,6 +1523,7 @@ async function start() {
       return
     }
     if (id === 'discuss') return pages?.ask()
+    if (id === 'comment') return pages?.comment()
     if (id.startsWith('turn:')) return pages?.turn(id.slice(5))
     if (id === 'lost') return pages?.lost()
     if (id === 'resume') {

@@ -524,7 +524,7 @@ async function menus(browser,width,theme){
       await find('Harbor pilots'); await item('Open').click(); await settle()
       const line=page.locator('.pages [data-page-block]:visible').first(), grip=page.locator('.pages [data-block-grip]:visible').first(), names=()=>box().locator('[role=menuitem] > span:not([data-face])').allInnerTexts()
       await line.hover(); await grip.click(); await box().waitFor()
-      assert.deepEqual((await names()).slice(-4),['Delete','Add a note','Below Deck','Report an issue']); assert.equal((await names())[0],'Discuss with First mate')
+      assert.deepEqual((await names()).slice(-3),['Delete','Below Deck','Report an issue']); assert.deepEqual((await names()).slice(0,2),['Discuss with First mate','Comment'])
       await shoot('handle-menu')
       await item(/^Below Deck/).click()
       const side=page.locator('[data-deck]'); await side.getByText('Each one carries a lantern.').first().waitFor()

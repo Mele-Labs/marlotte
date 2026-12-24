@@ -58,6 +58,14 @@ test('a note carries what the crew needs, and says it is saved only once the Eng
   assert.deepEqual(await host.note({}, randomUUID(), 'Two', place()), { state: 'saved', number: 2, picture: false })
 })
 
+test('a comment on a Page goes with its paragraphs and the revision, and comes back with them', async t => {
+  const { host, engine } = make(t), on = place({ kind: 'page', key: 'page:pg_1', quote: 'Rope Lamp oil', path: '' })
+  assert.equal((await host.note({}, randomUUID(), 'Enough?', { ...on, blocks: ['pa_1', 'pa_2'], revision: '7' })).state, 'saved')
+  assert.deepEqual(engine.reports[0].attached.filter(r => ['paragraph', 'revision'].includes(r.kind)), [{ kind: 'paragraph', id: 'pa_1' }, { kind: 'paragraph', id: 'pa_2' }, { kind: 'revision', id: '7' }])
+  const [row] = (await host.list()).reports
+  assert.deepEqual([row.blocks, row.quote], [['pa_1', 'pa_2'], 'Rope Lamp oil'])
+  for (const bad of [{ blocks: 'pa_1' }, { blocks: Array(301).fill('pa_1') }, { blocks: ['a b'] }, { blocks: [{}] }, { revision: 'x' }]) assert.deepEqual(await host.note({}, randomUUID(), 'Bad', { ...on, ...bad }), { state: 'failed' }, JSON.stringify(bad).slice(0, 60))
+})
 test('a note on an area says where it was and what was in it, and comes back as it was left', async t => {
   const { engine, host } = make(t)
   const area = { box: { x: 12, y: 480, width: 366, height: 180 }, around: { x: 16, y: -20, width: 358, height: 900 }, inside: [{ name: 'Resume after restart', path: 'article[data-step="wake"]' }, { name: 'password: hunter2', path: 'article[data-step="review"]' }] }

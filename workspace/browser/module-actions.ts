@@ -127,12 +127,13 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   const does = thingMenus(root, { view: read, step: currentStep, crew: () => port.crew?.(), go: port.go, ask: (role, about) => port.ask?.(role, about), page: id => port.items?.(id) ?? [] })
   // What every menu ends with: a note on the thing, what is known of it, and a report. What is only the app's comes after,
   // where no thing was pressed.
-  function on(hit: Element, thing: Thing = thingAt(hit, root, read(), currentStep()), from?: HTMLElement): MenuItem[] {
+  // In a Page he comments instead, so there it only shows what is on the block.
+  function on(hit: Element, thing: Thing = thingAt(hit, root, read(), currentStep()), from?: HTMLElement, page = false): MenuItem[] {
     const mine = notes?.on(thing) ?? []
     return [
       ...(notes ? [
-        ...(mine.length ? [{ icon: 'note' as const, name: mine.length > 1 ? `Show ${mine.length} notes` : 'Show note', run: () => notes.show(thing) }] : []),
-        { icon: 'plus' as const, name: mine.length ? 'Add another note' : 'Add a note', stays: true, run: () => notes.add(hit, from) },
+        ...(mine.length ? [{ icon: 'note' as const, name: mine.length > 1 ? `Show ${mine.length} ${page ? 'comments' : 'notes'}` : page ? 'Show comment' : 'Show note', run: () => notes.show(thing) }] : []),
+        ...(page ? [] : [{ icon: 'plus' as const, name: mine.length ? 'Add another note' : 'Add a note', stays: true, run: () => notes.add(hit, from) }]),
       ] : []),
       ...(below ? [{ icon: 'layers' as const, name: 'Below Deck', keys: '⌥⌘I', run: () => below.open(thing, from?.checkVisibility() ? from : back()) }] : []),
       ...(report && notes ? [{ icon: 'flag' as const, name: 'Report an issue', keys: '⇧⌘R', stays: true, run: () => void report.open(notes.aim(hit).place, from) }] : []),
@@ -171,5 +172,5 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     if (id === 'note') notes?.add(pointed(), back())
     else below?.open(thingAt(pointed(), root, read(), currentStep()), back())
   }
-  return { commands, on, ask, here, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  return { commands, on, ask, here, comments: () => notes?.comments() ?? false, comment: notes?.comment, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

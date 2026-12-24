@@ -138,7 +138,8 @@ const boxText = b => `${b.width}x${b.height} at ${b.x},${b.y}`
 const textBox = s => { const [, width, height, x, y] = /^(\d+)x(\d+) at (-?\d+),(-?\d+)$/.exec(s ?? '') ?? []; return width && { x: +x, y: +y, width: +width, height: +height } }
 const placed = a => plain(a) && KINDS.includes(a.kind) && Object.entries(TEXTS).every(([f, most]) => text(a[f], most)) && !!a.key && size(a.width) && size(a.height) &&
   Array.isArray(a.marks) && a.marks.length <= 12 && a.marks.every(m => Array.isArray(m) && m.length <= 24 && m.every(s => text(s, 80))) &&
-  (a.voyage === null || (plain(a.voyage) && text(a.voyage.title, 1024) && text(a.voyage.slug, 64))) && (a.area === undefined || dragged(a.area))
+  (a.voyage === null || (plain(a.voyage) && text(a.voyage.title, 1024) && text(a.voyage.slug, 64))) && (a.area === undefined || dragged(a.area)) &&
+  (a.blocks === undefined || (Array.isArray(a.blocks) && a.blocks.length <= 300 && a.blocks.every(b => /^[\w-]{1,100}$/.test(b)))) && (a.revision === undefined || /^\d{1,15}$/.test(a.revision))
 const PARTS = ['picture', 'part', 'voyage', 'app', 'engine']
 
 function reports({ store, build, parts = {}, engineHome, capture, log }) {
@@ -161,6 +162,8 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
         ...(part ? [ref(place.kind, place.key, place.name)] : []),
         ref('ship', store.ship), ref('window', place.width + 'x' + place.height, place.theme),
         ...(part ? [...(place.part || place.path ? [ref('element', place.path || place.part, place.part)] : []), ...(place.quote ? [ref('quote', place.quote)] : []),
+          // The paragraphs of the Page it is on, by the Engine's ids, and the revision he was looking at.
+          ...(place.blocks ?? []).map(b => ref('paragraph', b)), ...(place.revision ? [ref('revision', place.revision)] : []),
           // Points from the top left of the window, whose size is the one above. The picture can be smaller.
           ...(place.area ? [ref('area', boxText(place.area.box), 'The area he dragged across, in the window'), ref('area-on', boxText(place.area.around), place.part || place.name),
             ...place.area.inside.map(i => ref('area-inside', i.path || i.name, i.name))] : []),
@@ -238,6 +241,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
     const box = textBox(at('area')?.id), around = textBox(at('area-on')?.id)
     return { type: ours ? first.kind : 'report', id: ours ? first.id : 'report-' + r.report, words: r.note ?? '', screen: ours ? attached[1].id : '',
       kind: thing?.kind ?? null, key: thing?.id ?? '', name: thing?.title ?? '', quote: at('quote')?.id ?? '', was: at('was')?.id ?? '', part: el?.title ?? '', path: el?.id ?? '',
+      blocks: ours ? attached.filter(x => x.kind === 'paragraph').map(x => x.id) : [],
       area: box && around ? { box, around, inside: attached.filter(x => x.kind === 'area-inside').map(x => ({ path: x.id, name: x.title ?? '' })) } : null, ...more }
   }
   async function list() {

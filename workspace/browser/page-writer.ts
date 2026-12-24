@@ -109,7 +109,7 @@ export type Passage = { text: string; keys: string[]; words?: true; at?: [number
 // Takes a passage to First mate, while they can be asked.
 export type Discuss = { can(): boolean; start(passage: Passage): void }
 // `more` is what the app offers on any part of the window.
-export type Asks = { discuss?: Discuss; more?(line: HTMLElement): MenuItem[] }
+export type Asks = { discuss?: Discuss; comment?: Discuss; more?(line: HTMLElement): MenuItem[] }
 export type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
 const STEPS = 500, PAUSE = 1000
 const caret = (key: string, at: number): Place => ({ anchor: { key, at }, focus: { key, at } })
@@ -1215,7 +1215,8 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     tint(all)
     grip.ariaExpanded = 'true'
     choices(picked.length > 1 ? picked.length + ' blocks' : 'Block', groups(
-      asks.discuss?.can() && says(all) ? [{ edits: true, name: DISCUSS, icon: 'conversation', keys: '⇧⌘J', run: its((all) => ask(all)) }] : [],
+      [...(asks.discuss?.can() && says(all) ? [{ edits: true, name: DISCUSS, icon: 'conversation' as const, keys: '⇧⌘J', run: its((all) => ask(all)) }] : []),
+        ...(asks.comment?.can() && says(all) ? [{ name: 'Comment', icon: 'note' as const, keys: '⇧⌘M', run: its((all) => ask(all, asks.comment)) }] : [])],
       [
         // Where there is no room for "+", it is here.
         ...(plus.getClientRects().length ? [] : [{ edits: true, name: 'Add below', icon: 'plus' as const, run: () => add(key) }]),
@@ -1238,9 +1239,9 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   const says = (range: [number, number]) => pageParts(now()).slice(range[0], range[1] + 1).some((x) => x.text.trim())
 
   // Whole blocks as they are saved, or the words selected, or the block the caret is in.
-  function ask(range = pickedRange()) {
+  function ask(range = pickedRange(), by = asks.discuss) {
     const at = place() ?? left, { blocks } = now()
-    if (!asks.discuss?.can() || composing || !(range || at)) return
+    if (!by?.can() || composing || !(range || at)) return
     const [from, to] = at ? ordered(at) : [], words = !range && !!at && !collapsed(at)
     const [i, j] = range ?? (words ? [index(now(), from!.key), index(now(), to!.key)] : family(now(), [index(now(), at!.focus.key), index(now(), at!.focus.key)]))
     const all = blocks.slice(i, j + 1), text = words ? all.map((b, n) => b.text.slice(n ? 0 : from!.at, i + n === j ? to!.at : undefined)).join('\n') : pageParts({ ...now(), blocks: all }).map((x) => x.text).join('\n')
@@ -1249,7 +1250,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     hideBar()
     // Where he comes back to.
     if (at) select(at, true)
-    asks.discuss.start({ text, keys: all.map((b) => b.key), ...(words ? { words, at: [from!.at, to!.at] as [number, number] } : {}) })
+    by.start({ text, keys: all.map((b) => b.key), ...(words ? { words, at: [from!.at, to!.at] as [number, number] } : {}) })
   }
 
   // What the next letter is written with, when that is not what is before it: `set` by a key.
@@ -1324,19 +1325,18 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     b.onclick = () => toggle(kind)
     return b
   })
-  const ofBlocks = [press(DISCUSS, () => ask()), press('Turn into', (e) => {
+  const ofBlocks = [press('Turn into', (e) => {
     const range = pickedRange()
     if (!range) return
-    choices('Turn into', turnsOf(range), ofBlocks[1].getBoundingClientRect(), !e.detail)
+    choices('Turn into', turnsOf(range), ofBlocks[0].getBoundingClientRect(), !e.detail)
   }), press('Duplicate', () => copyBelow(pickedRange()!)), press('Delete', () => drop(pickedRange()!))]
-  const ofWords = press(DISCUSS, () => ask())
-  for (const b of [ofBlocks[0], ofWords]) {
-    b.textContent = 'Discuss'
-    b.dataset.discuss = ''
-    b.ariaLabel = DISCUSS
-    b.title = DISCUSS + ' (⇧⌘J)'
-  }
-  ofBlocks[1].setAttribute('aria-haspopup', 'menu')
+  // For words and for whole blocks alike.
+  const said = [press('Discuss', () => ask()), press('Comment', () => ask(undefined, asks.comment))]
+  said[0].dataset.discuss = said[1].dataset.comment = ''
+  said[0].ariaLabel = DISCUSS
+  said[0].title = DISCUSS + ' (⇧⌘J)'
+  said[1].title = 'Comment (⇧⌘M)'
+  ofBlocks[0].setAttribute('aria-haspopup', 'menu')
   function hideBar() {
     clearTimeout(waits)
     bar.hidden = true
@@ -1366,7 +1366,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     if (link && bar.contains(document.activeElement)) return
     if (!at || pressing || composing || menu || drag || !(document.activeElement === body || (range && bar.contains(document.activeElement))) || (!range && (collapsed(at) || !parts(at).length))) return hideBar()
     link = rests = undefined
-    const can = !!asks.discuss?.can(), all = range ? ofBlocks.slice(Number(!can || !says(range))) : [...styles, ...(can ? [ofWords] : [])]
+    const talk = range && !says(range) ? [] : said.filter((_, i) => [asks.discuss, asks.comment][i]?.can()), all = range ? [...talk, ...ofBlocks] : [...styles, ...talk]
     bar.ariaLabel = range ? 'Selected blocks' : 'Style'
     if (all.length !== bar.childElementCount || all.some((b, i) => bar.children[i] !== b)) bar.replaceChildren(...all)
     STYLES.forEach(({ kind }, i) => { styles[i].ariaPressed = String(allHave(at, kind)) })
@@ -1828,10 +1828,11 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   body.addEventListener('keydown', (e) => {
     if (e.isComposing || composing || menu || drag) return
     const range = pickedRange(), { blocks } = now(), ends = range && [index(now(), picks!.from), index(now(), picks!.to)], only = !(e.metaKey || e.ctrlKey || e.altKey)
-    if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'j' && asks.discuss?.can()) {
+    const to = e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && { j: asks.discuss, m: asks.comment }[e.key.toLowerCase()]
+    if (to && to.can()) {
       e.preventDefault()
       e.stopImmediatePropagation()
-      if (!e.repeat) ask()
+      if (!e.repeat) ask(undefined, to)
       return
     }
     if (e.key === 'Escape' && only && !e.shiftKey) {
@@ -2096,5 +2097,5 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     })
     if (keys.length) fading = setTimeout(() => { if (body.isConnected) sign([], '') }, SIGNED)
   }
-  return { title, body, tools, busy, takeIn, sign, focus, end, reveal, undo, redo, where, select, name, turns, turn: turnTo, asks: () => !!asks.discuss?.can() && document.activeElement === body && !!turns().length, ask: () => ask(), composing: () => composing }
+  return { title, body, tools, busy, takeIn, sign, focus, end, reveal, undo, redo, where, select, name, turns, turn: turnTo, asks: () => !!asks.discuss?.can() && document.activeElement === body && !!turns().length, ask: () => ask(), comments: () => !!asks.comment?.can() && document.activeElement === body && !!turns().length, comment: () => ask(undefined, asks.comment), composing: () => composing }
 }

@@ -26,6 +26,7 @@ test('on a Page’s text it has a note and Below Deck, after the spelling and be
   assert.deepEqual(names(menu).slice(0, 6), ['harbor', 'separator', 'Add a Note', 'Below Deck', 'separator', 'cut'])
   menu[2].click(); menu[3].click(); assert.deepEqual(did, ['note', 'deck'])
   assert.ok(!names(editMenu(wrong, [], on)).includes('Below Deck'), 'not in a message box')
+  assert.ok(!names(editMenu(wrong, [['heading', 'Heading', false]], { ...on, comment: () => {} })).includes('Add a Note'), 'a comment is the note there')
   assert.ok(!names(editMenu(wrong, [['heading', 'Heading', false]], { deck: on.deck })).includes('Add a Note'))
 })
 test('with nothing selected there is nothing to look up, and outside a Page nothing to turn', () => {

@@ -3389,6 +3389,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
   .development header:has([data-note-replies]:not([hidden])) .ship { flex-shrink:1; overflow:hidden; white-space:nowrap; }
 }
 .development [data-reply] small strong { display:inline; color:var(--primary); font-size:inherit; }
+.development [data-note-pop]:focus { outline:none; }
 .development [data-note-pop] p { margin:0; }
 .development [data-note-pop] article { margin:0; padding:0; border:0; background:none; box-shadow:none; }
 .development [data-note-pop] :is([data-note-on],small), .development [data-note-changed] { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
@@ -3401,6 +3402,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-note-pop] button:hover { background:var(--selection); }
 .development [data-note-changed]:empty { display:none; }
 .development [data-panel] [data-does] { display:flex; align-items:center; gap:var(--talk-space-8); }
+.development [data-panel] [data-does] > button { flex:none; }
 .development [data-panel] [data-note-changed] + [data-does] { margin-top:var(--talk-space-6); }
 .development [data-note-words] { margin:0; }
 @media (max-width: 47.99em) {
@@ -3599,7 +3601,6 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
   .development .pages [data-block-gutter] { right:calc(100% - var(--page-in) - var(--level,0) * var(--page-indent)); }
   .development .pages [data-block-gutter] button { width:var(--desk-pad); }
   .development :is(.pages, [data-own]) :is([data-block-gutter],[data-block-menu],[data-format-bar]) button { min-height:var(--desk-target); }
-  .development .pages [data-format-bar] button { min-width:var(--desk-target); }
   .development .pages [data-format-bar] input { min-height:var(--desk-target); }
   .development .pages [data-format-bar]:has([data-href]) input { width:9em; }
   .development .pages [data-format-bar] button[data-href]:first-child { max-width:13em; }
@@ -3659,6 +3660,10 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-reply] small { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
 .development [data-note-words] { white-space:pre-wrap; overflow-wrap:anywhere; }
 .development [data-note-marks] button[data-answered]:not([data-changed]) { background:var(--elevated); color:var(--primary); box-shadow:inset 0 0 0 var(--talk-rule) var(--primary); }
+/* A comment beside its line in a Page: there to be found, and quiet while he writes. First mate's answer lights it. */
+.development [data-note-marks] button[data-beside-line] { padding:0; background:none; color:var(--ink-2); box-shadow:none; }
+.development [data-note-marks] button[data-beside-line][data-answered] { color:var(--primary); }
+.development [data-note-marks] button[data-beside-line]:is(:hover,:focus-visible) { background:var(--selection); filter:none; color:var(--ink); }
 
 /* First mate's quiz on a Voyage (goal-to-result, the quiz step), and its line on the overview. */
 .development .journey[data-view=quiz] { width: 100%; scroll-margin-top: var(--desk-top); }

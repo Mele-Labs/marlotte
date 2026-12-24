@@ -338,7 +338,7 @@ if (process.argv.includes('--operator-view')) {
       if (styles || (event.key === 'Enter' && event.target.closest?.('[data-page-editor] [data-format-bar] input'))) edit(event.target)
     }, true)
     window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href],[aria-haspopup])')
+      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href],[data-comment],[aria-haspopup])')
       if (button) edit(button)
     }, true)
     // His acts on whole blocks: a choice from their menu, "+", the keys that move, nest or delete them, and a

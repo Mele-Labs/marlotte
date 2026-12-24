@@ -295,7 +295,7 @@ const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
-export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean; planOf(page: string): Promise<string[]> }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string, mate?: { can(): boolean; discuss(about: OwnOpen): void; more?(line: HTMLElement): MenuItem[] }) {
+export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean; planOf(page: string): Promise<string[]> }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string, mate?: { can(): boolean; discuss(about: OwnOpen): void; more?(line: HTMLElement): MenuItem[]; comments?(): boolean; comment?(line: HTMLElement, passage: Passage, save: NonNullable<OwnOpen['save']>): void }) {
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const main = get('main'), home = get('.private'), path = get('.current')
   const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
@@ -875,7 +875,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       }, { list: linked, open: (href) => void followLink(w, href) }, () => {
         w.told = 'Nothing was pasted. This Page would be too long to save. Paste less, or split it into two Pages.'
         refreshStatus()
-      }, mate && { discuss: { can: mate.can, start: (passage) => mate.discuss(discussed(w, passage)) }, more: mate.more })
+      }, mate && { discuss: { can: mate.can, start: (passage) => mate.discuss(discussed(w, passage)) }, more: mate.more, comment: mate.comment && { can: () => !!mate.comments?.(), start(passage) {
+        const line = body.querySelector<HTMLElement>(`[data-page-block="${CSS.escape(passage.keys[0])}"]`)
+        if (line) mate.comment!(line, passage, selected(w, passage).save!)
+      } } })
       steps = own
       // After the text, where a notice stands at the foot of the view.
       const foot = element('div')
@@ -1424,7 +1427,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   }
   // A passage of it, read again each time it is asked for: the words as they are now, with the ids and the
   // revision they are in. Unsaved words are in none, so they go without one. The save gives new blocks their ids.
-  function discussed(from: Writing, { text, keys, words, at }: Passage): OwnOpen {
+  function selected(from: Writing, { text, keys, words, at }: Passage): OwnOpen {
     // It may have been put away and opened again since.
     const its = () => live.get(from.id) ?? [...live.values()].find((w) => from.page && w.page === from.page) ?? from
     const ids = new Map<string, string>()
@@ -1450,8 +1453,6 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       return now.trim() ? { text: now, blocks: all.flatMap((b) => b.id ?? []), ...(chosen.words ? { words: true as const } : {}), ...(dirty(w) ? { behind: true as const } : w.base ? { revision: w.base } : {}) } : undefined
     }
     look()
-    // First mate reads it from the Engine, so what is written there is saved now, and kept with its revision.
-    if (dirty(from)) void opened(from).save()
     return {
       kind: 'Page', key: from.id,
       get id() { return opened(its()).id },
@@ -1463,6 +1464,12 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         return { about: about && { ...about, ...(p ? { passage: p } : {}) }, behind }
       },
     }
+  }
+  function discussed(w: Writing, passage: Passage) {
+    const about = selected(w, passage)
+    // First mate reads it from the Engine, so what is written there is saved now, and kept with its revision.
+    if (dirty(w)) void about.save!()
+    return about
   }
   return {
     create, openPage, openDraft, undo, changed, refresh, planned,
@@ -1482,6 +1489,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     open: () => (pane.hidden || !shown ? undefined : opened(shown)),
     asks: () => !!steps && !covered() && steps.asks(),
     ask: () => { if (steps && !covered()) steps.ask() },
+    comments: () => !!steps && !covered() && steps.comments(),
+    comment: () => { if (steps && !covered()) steps.comment() },
     // The saved Pages as they were last heard of.
     listed: () => lastHeard,
     turns: () => (steps && !covered() ? steps.turns() : []),
