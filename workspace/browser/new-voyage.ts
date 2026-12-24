@@ -43,7 +43,7 @@ export interface Desk {
   say(text: string, how?: { failed?: boolean }): void
 }
 // What a plan that comes has to say here (plan-arrives.ts).
-type PlanArrives = { approveSeen(): boolean; beneathPlan(pointer: boolean): (() => void) | undefined }
+type PlanArrives = { beneathPlan(pointer: boolean): (() => void) | undefined }
 
 const GOAL = 'goal:'
 // The goals First mate has, as the conversation has them.
@@ -300,7 +300,6 @@ function startHost(d: Desk, goals: Goals, page: StartPage, now: Now, arrives: Pl
     waits: (slug: string, plan: boolean) => d.view?.state === 'ready' && d.view.voyage.slug === slug ? now.waitsFor(d.view, plan) : plan ? 'plan' as const : 'reply' as const,
     work() { const on = now.nowOn(); return on && atWork(on.w) ? { html: workHTML(on.w, on.waits, Date.now()), next: on.w.now === 'next' } : undefined },
     planRead: (slug: string) => d.planShown(slug),
-    approves: (slug: string) => arrives.approveSeen() || d.slug() !== slug,
     awaited: () => !!s.starting?.sent && d.place.view === 'new' && !pane.hidden,
   }
 }

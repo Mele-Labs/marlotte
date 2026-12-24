@@ -4428,6 +4428,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-item=you] details > div { padding: 0 0 var(--talk-space-10); }
 .development :is([data-own-quiz], [data-own-plan]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-12); padding: var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development :is([data-own-quiz], [data-own-plan]) p { margin: 0; }
+/* Gone to by the keyboard, a button stands clear of the head that stays above it. */
+.development :is(.crew, [data-view=beside]) [data-own-thread] :where(button, summary, a) { scroll-margin-top: calc(var(--crew-face-sheet) + 2 * var(--talk-space-16)); }
 .development [data-own-quiz] [data-quiz] { scroll-margin-block: calc(var(--crew-face-sheet) + 2 * var(--talk-space-16)) var(--talk-space-16); }
 .development [data-own-quiz] [data-quiz]:focus { outline: 0; }
 .development [data-own-quiz] [data-quiz-step] { padding-top: 0; }
@@ -4544,9 +4546,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-new-name] { display: none; margin: 0; color: var(--ink-2); }
 .development [data-new-title]:focus + [data-new-name]:not(:empty) { display: block; }
 /* Under the steps, but in view while the owner reads them: what they asked for is being done. */
-/* The owner's word on the plan, and what is being done about it. It stays at the foot of the Plan tab, where there is room
-   for steps above it. In a short window, and under other things on Overview, it comes after the steps. */
-@media (min-height: 52em) { .development .journey[data-view=plan] [data-plan-dock] { position: sticky; } .development .journey[data-view=plan] [data-plan-dock] :is(button, textarea) { scroll-margin-bottom: calc(-1 * var(--dock-room)); } }
+/* The owner's word on the plan comes after its steps, so all of them have been in sight. With no word asked for, what is
+   being done about the plan stays at the foot of the Plan tab, where there is room for steps above it. */
+@media (min-height: 52em) { .development .journey[data-view=plan] [data-plan-dock]:not(:has([data-approve])) { position: sticky; } .development .journey[data-view=plan] [data-plan-dock] :is(button, textarea) { scroll-margin-bottom: calc(-1 * var(--dock-room)); } }
 .development [data-journal] [data-plan-dock]:has([data-approve], [data-work]) { bottom: calc(-1 * var(--talk-space-12)); z-index: 2; margin-block: var(--talk-space-16); padding-block: var(--talk-space-12) var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); background: var(--canvas); }
 .development [data-plan-dock] [data-approve] { margin: 0; padding: 0; border: 0; background: none; }
 .development [data-plan-dock] [data-approve] + [data-work-at]:not(:empty) { margin-top: var(--talk-space-12); }

@@ -3,7 +3,7 @@
 import { escape as e, icon } from '../design/ui'
 import { cutOff, type OwnCard, type OwnItem, type OwnTool } from './own-session'
 import { person } from './person'
-import { approvalHTML, needsHTML, onNow, planAsks, planGist, planSettled, type ApprovalPlace } from './plan-approval'
+import { approvalHTML, needsHTML, onNow, planAsks, planSettled, type ApprovalPlace } from './plan-approval'
 import { keptHTML, quizHTML, type KeptWords, type QuizPlace } from './quiz'
 
 export type CardPart = 'voyage' | 'quiz' | 'plan' | 'page'
@@ -54,18 +54,17 @@ const gone = (c: OwnCard) => note(`${c.title ? `“${e(c.title)}”` : 'This Voy
 const named = (c: OwnCard, i: OwnTool) => c.title ?? (str(i.input.title) || undefined)
 
 // The steps, who does each and what it comes to, then the owner's word on them. Approved, they fold to a line.
-// With the Voyage open beside the conversation the plan is read and approved there, so here it is a line, with
-// Approve once the owner has answered it in words.
+// With the Voyage open beside the conversation the plan is read and approved there, so here it is a line. Once the
+// owner has answered it in words the whole card is here, for Approve stands only under the steps it approves.
 function plan(c: OwnCard, at: string, place?: ApprovalPlace, kept: KeptWords[] = [], on?: 'beside' | 'said'): string {
   const { steps, page, approval } = c.plan!, n = steps.length
   const list = `<ol>${steps.map(s => `<li><span>${e(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? '', needsHTML(s, steps)].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${e(s.outcome)}</small>` : ''}</li>`).join('')}</ol>`
   const link = page ? `<button type="button" data-own-link data-in-app="marlotte:page/${e(page)}">Read the plan’s Page</button>` : ''
   const head = `Plan for ${e(c.title!)}`, count = `${n} step${n === 1 ? '' : 's'}`
-  // Approve stands only where what it approves does: here the gist of it, or with a change to it the whole card.
-  const plain = on === 'said' && !place?.seen && !approval?.kept && !approval?.missed && !approval?.refused && !place?.said
-  if (on && planAsks(approval) && !place?.changing && !c.lost && !(plain && !place?.unsaid && (approval!.from ?? place?.from))) {
-    return `<section data-own-plan data-own-brief aria-label="${head}"><p><strong>${head}</strong>${place?.unsaid ? '' : `<small>${plain ? planGist(steps) : `${count}, for you to approve`}</small>`}</p>
-      ${place?.unsaid ? approvalHTML(approval, steps, c.voyage, place, at) : plain ? link + `<section data-approve data-open aria-label="Approval"><div data-approve-foot><button type="button" class="primary" data-quiz-press="approve" data-quiz-on="${e(approval!.open!)}" data-approve-yes>Approve</button></div></section>` : ''}</section>`
+  const whole = on === 'said' && !place?.seen && !approval?.kept && !approval?.missed && !approval?.refused && !place?.said
+  if (on && planAsks(approval) && !place?.changing && !c.lost && !(whole && !place?.unsaid)) {
+    return `<section data-own-plan data-own-brief aria-label="${head}"><p><strong>${head}</strong>${place?.unsaid ? '' : `<small>${count}, for you to approve</small>`}</p>
+      ${place?.unsaid ? approvalHTML(approval, steps, c.voyage, place, at) : ''}</section>`
   }
   const body = planSettled(approval) ? `<details data-own-fold><summary><strong>${head}</strong><small>${e(!c.lost && onNow(steps) || `Approved · ${count}`)}</small>${icon('chev')}</summary><div>${list}${link}</div></details>`
     : `<p><strong>${head}</strong></p>${list}${link}`

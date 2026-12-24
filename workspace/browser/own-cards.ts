@@ -24,7 +24,6 @@ export type CardHost = {
   // What is on its way for what stands beside the conversation, or being done about it, as the page there says it.
   work?(): { html: string; next: boolean } | undefined
   // Whether that Voyage's own Approve is in view.
-  approves?(slug: string): boolean
   // The plan as they last read it on that page.
   planRead?(slug: string): PlanStep[] | undefined
   // What the owner waits for of this Voyage, while First mate is on it. `plan` says it is writing one now.
@@ -48,7 +47,7 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     if (pressed) theirs?.words.capture(c.el)
     theirs?.words.became(k?.quiz)
     const place = c.quiz.place(k?.quiz), on = k?.quiz?.questions?.[place.at ?? -1]?.entry
-    const html = ownCardHTML(c.i, c.parts, { at, voyage: k && theirs?.voyage(k.voyage, k.goal), page: c.page, quiz: place, plan: c.parts.includes('plan') ? c.quiz.approving(talk.shown()) : undefined, kept: k && theirs?.words.kept(k.voyage, k.unsaid, k.state === 'closed', on), on: k && theirs?.beside?.(k.voyage) ? c.said || theirs.approves?.(k.voyage) === false ? 'said' : 'beside' : undefined })
+    const html = ownCardHTML(c.i, c.parts, { at, voyage: k && theirs?.voyage(k.voyage, k.goal), page: c.page, quiz: place, plan: c.parts.includes('plan') ? c.quiz.approving(talk.shown()) : undefined, kept: k && theirs?.words.kept(k.voyage, k.unsaid, k.state === 'closed', on), on: k && theirs?.beside?.(k.voyage) ? c.said ? 'said' : 'beside' : undefined })
     if (html === c.html) { if (!c.el.contains(document.activeElement)) theirs?.words.restore(c.el); return }
     c.html = html
     const active = c.el.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined

@@ -27,7 +27,7 @@ const pill = page => page.evaluate(() => { const at = document.querySelector('[d
 
 async function sized(browser, width, height, theme) {
   const at = `${width} by ${height}${theme ? ' ' + theme : ''}, `, one = width < 768
-  for (const n of [1, 7]) {
+  for (const n of [1, 12]) {
     const s = await start(browser, { width, theme }), { page } = s, j = s.j, of = at + `${n} step${n > 1 ? 's' : ''}: `, name = `${width}-${height}-${n}${theme ? '-' + theme : ''}`
     const side = async x => { if (one) { await page.locator(`[data-side=${x}]`).click(); await page.waitForTimeout(200) } }
     const open = async () => { await page.locator('[data-home-needs] [data-quiz-open]').click(); await page.waitForTimeout(500); if (!await page.locator('[data-beside]:not([hidden])').count()) { await page.locator('[data-beside-toggle] >> visible=true').first().click(); await page.waitForTimeout(400) } }
@@ -41,7 +41,7 @@ async function sized(browser, width, height, theme) {
     await s.go('home'); await page.waitForTimeout(300)
     check(of + 'Home has the way to the plan, and no Approve', !(await presses(page)).length && /plan to approve/i.test(await text(page.locator('main'))), await text(page.locator('main')))
     await open(); await side('page'); await tab('overview')
-    check(of + 'Overview has two other things waiting, and the way to the plan', /Needs you 2 .*The plan 1 step, “.*” Open .*Which harbour|Needs you 2 .*The plan 7 steps, starting with “.*” Open .*Which harbour is first/.test(await text(page.locator('.journey').first())), await text(page.locator('.journey').first()))
+    check(of + 'Overview has two other things waiting, and the way to the plan', /Needs you 2 .*The plan 1 step, “.*” Open .*Which harbour|Needs you 2 .*The plan 12 steps, starting with “.*” Open .*Which harbour is first/.test(await text(page.locator('.journey').first())), await text(page.locator('.journey').first()))
     const lies = async () => { const [all, r] = [(await presses(page)).filter(x => !/^Plan for/.test(x.says)), await row(page)]; return [all, r, !all.length || whole(all) && !!r && (n > 1 || r[0] >= 0 && r[1] <= r[2])] }
     const over = await lies(); check(of + 'an Approve on screen there has its step on screen', over[2] && (!over[0].length || over[1][0] >= 0 && over[1][1] <= over[1][2]), over)
     await s.shot(name + '-overview')
@@ -51,16 +51,30 @@ async function sized(browser, width, height, theme) {
     await tab('plan'); const left = await empty(page); check(of + 'opening Plan from there leaves no empty space in the box', left === 0, left)
     await s.shot(name + '-plan-after-overview'); await page.locator('main').evaluate(x => { x.scrollTop = 0 }); await page.waitForTimeout(200)
     const top = (await presses(page)).filter(x => !/^Plan for/.test(x.says)), first = await row(page)
-    check(of + 'on the Plan tab the first step is on screen, and any Approve there says what it is of', !!first && first[0] >= 0 && first[1] <= Math.min(first[2], first[3]) && (height < 832 || top.length === 1) && (!top.length || whole(top)), [top, first])
+    check(of + 'on the Plan tab the first step is on screen, and any Approve there says what it is of', !!first && first[0] >= 0 && first[1] <= Math.min(first[2], first[3]) && (!top.length || whole(top)), [top, first])
     const link = await page.locator('.journey [data-plan-page] button').boundingBox(), foot = await page.locator('.journey [data-approve-yes]').boundingBox()
     check(of + 'and “Read the plan’s Page” above it, in sight', !!link && link.y > 0 && link.y + link.height <= Math.min(foot.y, height) && /Read the plan’s Page/.test(await text(page.locator('.journey [data-plan-page]'))), [link, foot])
     await s.shot(name + '-plan')
+    // Read down from the top, and what is in sight of the last step before the first moment Approve can be pressed.
+    const read = await page.evaluate(async () => {
+      const main = document.querySelector('main'), inside = (r, all) => r.height > 0 && r.top >= main.getBoundingClientRect().top && (all ? r.bottom : r.top) <= Math.min(main.getBoundingClientRect().bottom, innerHeight)
+      const last = [...document.querySelectorAll('.journey [data-plan] > [data-step]')].at(-1), yes = document.querySelector('.journey [data-approve-yes]')
+      for (let seen = false, y = 0, was = -1; main.scrollTop !== was; y += 40) {
+        was = y ? main.scrollTop : -1; main.scrollTop = y; await new Promise(go => requestAnimationFrame(go))
+        seen ||= inside(last.getBoundingClientRect(), true)
+        if (inside(yes.getBoundingClientRect())) return [seen, Math.round(last.getBoundingClientRect().bottom), Math.round(yes.getBoundingClientRect().top)]
+      }
+      return 'never'
+    })
+    check(of + 'the last step has been in sight before Approve is', read[0] === true && read[1] <= read[2], read)
     await page.locator('.journey [data-plan] > [data-step]').last().scrollIntoViewIfNeeded(); await page.locator('.journey [data-approve-yes]').scrollIntoViewIfNeeded(); await page.waitForTimeout(200)
     const end = await presses(page); check(of + 'and so it does at the last step', whole(end), end)
     // In the conversation, beside another tab of the Voyage, and by itself.
     await tab('overview'); await side('talk'); s.add({ kind: 'you', text: 'Thanks, looks good' }); await s.mate('working'); s.add({ kind: 'role', text: 'Press Approve and step 1 starts.' }); await s.mate('idle'); await s.show()
     const to = async () => { await page.locator('[data-beside] [data-approve-yes]').last().scrollIntoViewIfNeeded(); await page.waitForTimeout(200); return (await presses(page)).filter(x => /^Plan for/.test(x.says)) }
     const said = await to(); check(of + 'so does the one under First mate’s answer', whole(said), said.length ? said : await text(page.locator('[data-beside]')))
+    const under = await page.locator('[data-beside] [data-approve-yes]').last().evaluate(x => { const its = [...x.closest('[data-own-plan]').querySelectorAll('ol > li')]; return [its.length, Math.round(x.getBoundingClientRect().top - (its.at(-1)?.getBoundingClientRect().bottom ?? Infinity))] })
+    check(of + 'and it comes after every step', under[0] === n && under[1] >= 0, under)
     await s.shot(name + '-answer')
     // What he hasn't sent is asked about first, and it is still said what is approved.
     await page.locator('[data-beside] textarea[data-crew-composer]').fill('And add a sound'); await side('page'); await tab('plan'); await page.locator('.journey [data-approve-yes]').click(); await page.waitForTimeout(250)

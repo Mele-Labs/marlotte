@@ -6,20 +6,6 @@ import type { Desk } from './new-voyage'
 
 export function planArrives(d: Desk) {
   const { main, pane } = d
-  // Out of view here, a plan's Approve is offered in the conversation.
-  let approveSeen = true
-  const approveWatch = new IntersectionObserver(all => {
-    const seen = all.at(-1)!.isIntersecting
-    if (seen !== approveSeen) { approveSeen = seen; d.crew?.voyages() }
-  }, { root: main, threshold: .6 })
-  let approveAt: Element | null = null
-  const watchApprove = () => {
-    const at = pane.querySelector('[data-plan-dock] [data-approve-foot]')
-    if (at === approveAt) return
-    approveWatch.disconnect()
-    approveAt = at
-    if (at) approveWatch.observe(at); else approveSeen = true
-  }
   // A plan that arrives, or changes, leaves what he is on where it is: the line he writes, or what the pointer is over.
   const planHere = document.createElement('div')
   planHere.dataset.planHere = ''
@@ -59,10 +45,10 @@ export function planArrives(d: Desk) {
     const v = on && !pane.hidden && d.view?.state === 'ready' ? d.view : undefined
     d.under(v?.voyage.status === 'open' && v.past === undefined ? { voyage: v.voyage.slug, title: v.voyage.title, page: v.page } : undefined)
   }
-  return { approveSeen: () => approveSeen, beneathPlan, beneath, ...comes(d, { planHere, planSeen, watchApprove }) }
+  return { beneathPlan, beneath, ...comes(d, { planHere, planSeen }) }
 }
 
-function comes(d: Desk, { planHere, planSeen, watchApprove }: { planHere: HTMLElement; planSeen(): boolean; watchApprove(): void }) {
+function comes(d: Desk, { planHere, planSeen }: { planHere: HTMLElement; planSeen(): boolean }) {
   const { main, pane } = d
   // The plan last put to the owner here, and the Voyage that had none yet.
   let planKey = '', planless = ''
@@ -94,7 +80,6 @@ function comes(d: Desk, { planHere, planSeen, watchApprove }: { planHere: HTMLEl
         if (came) planHere.hidden = planSeen()
         // Answered, or somewhere else, there is nothing left to be shown the way to.
         else if (!planKey || planKey.endsWith(' ') || planKey.split(' ', 1)[0] !== plans.split(' ', 1)[0] || planSeen() || !['overview', 'questions', 'plan'].includes(d.place.view)) planHere.hidden = true
-        watchApprove()
       } }
     },
   }
