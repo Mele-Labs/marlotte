@@ -332,6 +332,7 @@ async function turn(content) {
   else if (/^what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))
   else await words(`You said **${t}**${pictures ? ` with ${pictures} picture` : ''}`)
   if (stopped) keep({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
+  else keep({ type: 'system', subtype: 'turn_duration', durationMs: 1000 })
   say(row(stopped ? { type: 'result', subtype: 'error_during_execution', is_error: true, usage: {} } : { type: 'result', subtype: 'success', is_error: false, result: '', usage: {} }))
 }
 const queue = []

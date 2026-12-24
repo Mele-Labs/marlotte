@@ -52,6 +52,8 @@ export function failures(all: readonly OwnTool[]): OwnTool[] {
 }
 
 // ---- Where one stretch of work ends ----
+// What it did itself. A look at its own lists is only told when it failed.
+export const counted = (i: OwnItem): i is OwnTool => i.kind === 'tool' && !i.parent && (!chores.has(i.name) || broke(i))
 export type Spell = { id: string; tools: OwnTool[]; folded: Set<string>; host: string; on: boolean; from: string; to: string; cut: boolean }
 const FEW = 3
 // `cards` are the lines drawn as something of their own. They stay, with what asks, and are counted like the rest.
@@ -60,7 +62,7 @@ export function spells(all: readonly OwnItem[], page: Pick<OwnPage, 'state' | 'e
   let its: OwnItem[] = [], over = false
   const todos = all.filter(i => i.kind === 'tool' && i.name === 'TodoWrite').at(-1)?.id
   const close = (last: boolean) => {
-    const tools = its.filter((i): i is OwnTool => i.kind === 'tool' && !i.parent && (!chores.has(i.name) || broke(i)))
+    const tools = its.filter(counted)
     const fold = tools.filter(i => !cards.has(i.id) && i.ask?.state !== 'waiting' && !['AskUserQuestion', 'ExitPlanMode'].includes(i.name) && i.id !== todos && !(own(i) === 'voyage_report' && !i.running && !i.error))
     if (fold.length >= FEW) {
       const you = its[0].kind === 'you' ? its[0] : undefined, ended = page.ended && you && page.ended.on.includes(you.id) ? page.ended.at : undefined

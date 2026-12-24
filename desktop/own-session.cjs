@@ -439,7 +439,8 @@ function open(cfg, o) {
   function weave(r, items, { rows, helper }) {
     const yours = new Map(items.flatMap(i => i.kind === 'you' ? r.book.own(i.id).map(uuid => [uuid, i]) : [])), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values(), ...owing(r).filter(p => !r.going.has(p.id)).map(p => ({ ...stuck(p), ...shotsOf(p) }))], tools = new Map()
     // Rows can share a time. Their order in the record decides then.
-    const turn = new Map(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1) }
+    let latest
+    const turn = new Map(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1); latest = i }
     const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
     const next = (list, test) => { const n = list.findIndex(test); return n < 0 ? undefined : list.splice(0, n + 1).at(-1) }
     const whole = new Set(rows.flatMap(x => x.type === 'assistant' ? x.message.content.map(b => b.text?.trim()) : []))
@@ -463,7 +464,7 @@ function open(cfg, o) {
         if (i && i.output === undefined && holds && made && typeof made === 'object' && !Array.isArray(made)) i.input = bounded(made)
         return
       }
-      if (row.type === 'system' && row.subtype === 'turn_duration') { const end = out.at(-1); if (end && end.kind !== 'you') end.ends = true; return }
+      if (row.type === 'system' && row.subtype === 'turn_duration') { if (latest && latest.kind !== 'you') latest.ends = true; return }
       if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
       const { content } = row.message ?? row, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
       const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -472,6 +473,8 @@ function open(cfg, o) {
         const text = printed(words), i = text && next(theirs, i => i.text === text)
         if (i) stand(row, i)
         else if (text) add(row, { kind: 'note', text: cut(text) })
+        // A command of its own is a turn of its own.
+        if (i) i.ends = true
       } else if (row.type === 'assistant') {
         for (const b of blocks) {
           if (b.type === 'tool_use') tools.set(b.id, add(row, { kind: 'tool', use: b.id, name: b.name, input: bounded(b.input), ...(parent ? { parent } : {}) }))
@@ -971,7 +974,7 @@ function open(cfg, o) {
     }
     // What it does next by itself is another stretch of work.
     const end = r.thread.findLast(i => !i.queued && !i.sending && !i.later)
-    if (end && end.kind !== 'you') touch(r, Object.assign(end, { ends: true }))
+    if (end && !['you', 'note'].includes(end.kind)) touch(r, Object.assign(end, { ends: true }))
     state(r, 'idle')
     void gather(r)
     // The first that waited for this goes, unless Claude Code has another to read already. After Stop, or a turn

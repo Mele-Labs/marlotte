@@ -3,8 +3,8 @@
 // reported it says only how long that has been.
 import { escape as e, roleFace } from '../design/ui'
 import { activitySignal } from './crew-conversation'
-import { didHTML, saidOf, wordsOf, type Said } from './turn-work'
-import { chores, failureWords, refused, type OwnItem, type OwnPage, type OwnTool } from './own-session'
+import { counted, didHTML, saidOf, wordsOf, type Said } from './turn-work'
+import { failureWords, refused, type OwnItem, type OwnPage, type OwnTool } from './own-session'
 
 type You = Extract<OwnItem, { kind: 'you' }>
 export type Work =
@@ -54,7 +54,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
     const at = items.findIndex(i => on.includes(i.id)), all = at < 0 ? [] : items.slice(at)
     // One it hasn't begun on ends nothing.
     const end = all.findIndex(i => i.kind === 'you' && !on.includes(i.id) && !unread(i)), mine = end < 0 ? all : all.slice(0, end)
-    return { said: mine.filter((i): i is You => i.kind === 'you' && (on.includes(i.id) || !unread(i))), done: mine.filter((i): i is OwnTool => i.kind === 'tool' && !i.parent && !chores.has(i.name)), all: mine }
+    return { said: mine.filter((i): i is You => i.kind === 'you' && (on.includes(i.id) || !unread(i))), done: mine.filter(counted), all: mine }
   }
   // When the owner asked for it. With nothing of theirs waited for, a turn counts from its own start.
   const pressed = (said: readonly You[], done: readonly OwnTool[]) => what === 'any' ? undefined : said.find(you => its(you, done))?.at

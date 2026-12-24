@@ -730,9 +730,11 @@ test('what was said comes back from the Engine, with what was done from Claude C
   await me.idle()
   await wait(100)
   // The real program sends a helper's patch only to its record.
-  const shown = p => p.map(i => [i.kind, i.text ?? i.name, !!i.parent, !i.parent && !!i.patch, i.unsent, i.unrecorded])
+  const shown = p => p.map(i => [i.kind, i.text ?? i.name, !!i.parent, !i.parent && !!i.patch, i.unsent, i.unrecorded, !!i.ends])
   const before = shown(me.order()), said = me.crew.messages.length
   assert.ok(before.some(([, name, , patch]) => name === 'Edit' && patch) && before.some(([, name, helper]) => name === 'Edit' && helper))
+  // The last line of each turn ends a stretch of work, and no other.
+  assert.deepEqual(before.flatMap((x, n) => x.at(-1) && x[0] === 'role' ? [n] : []).map(n => before[n + 1]?.[0]), ['you', 'you', undefined])
   await me.s.close()
   assert.equal(said, before.filter(([kind]) => kind !== 'tool').length)
   assert.deepEqual(fs.readdirSync(me.dir).sort(), ['first-mate-messages.own.json', 'first-mate.own.json', 'own-drafts-v1', 'own-project.json', 'own-settings'])
