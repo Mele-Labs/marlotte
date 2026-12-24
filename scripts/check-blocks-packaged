@@ -12,7 +12,8 @@
 # second window's host arranging at the same time, with both answers; an Engine stopped while arranging;
 # a quit with something unsaved; a Page block whose Page changes and is archived; one unsent
 # message shown in a block and in Home; and that message still there after a quit, then sent, answered
-# and kept, once, with the app and the Engine both closed in between. First mate is
+# and kept, once, with the app and the Engine both closed in between. Before every launch macOS checks
+# that the app is still the one that was sealed here, by its hash. First mate is
 # desktop/tests/fakes/own-claude.cjs.
 #
 # What a pass does not show: two windows of one app, which this build does not open (the other is
@@ -49,6 +50,6 @@ cp "$out/addon/debug/libmarlotte_crew_addon.dylib" "$bridge"
 chmod 700 "$bridge"
 CREW_CLAUDE="$base/launch/claude" CREW_OWN="$base/own-claude" CREW_SHIP=fixture CREW_BRIDGE="$bridge" CREW_BRIDGE_SHA256=$(shasum -a 256 "$bridge" | cut -d' ' -f1) \
     node desktop/package.mjs "$base" real test journal "$out/debug/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
-node desktop/tests/fixtures/hidden-bundle.mjs "$base"
+sealed=$(node desktop/tests/fixtures/hidden-bundle.mjs "$base")
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$base" $shots
+env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$base" "$sealed" $shots

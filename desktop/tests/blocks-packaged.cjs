@@ -1,5 +1,5 @@
 'use strict'
-// Run by scripts/check-blocks-packaged: APP BRIDGE CLI FLEETD BASE [SHOTS].
+// Run by scripts/check-blocks-packaged: APP BRIDGE CLI FLEETD BASE SEALED [SHOTS].
 const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), http = require('node:http'), path = require('node:path')
 const { spawn, spawnSync, execFileSync } = require('node:child_process')
@@ -13,7 +13,7 @@ if (process.argv[2] === 'other') {
   void host.set({}, JSON.parse(change)).then(said => process.stdout.write(JSON.stringify(said)))
   return
 }
-const [bundle, bridge, cli, fleetd, base, shots] = process.argv.slice(2)
+const [bundle, bridge, cli, fleetd, base, sealed, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture'), env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const program = path.join(bundle, 'Contents/MacOS', fs.readdirSync(path.join(bundle, 'Contents/MacOS'))[0])
 const wait = ms => new Promise(go => setTimeout(go, ms))
@@ -53,7 +53,13 @@ const record = (voyage, kind, body) => {
 }
 const other = change => JSON.parse(execFileSync(process.execPath, [__filename, 'other', bridge, JSON.stringify(change)], { env: { HOME: base, PATH: '/usr/bin:/bin' }, encoding: 'utf8' }))
 
+// The very app that was sealed, by its hash, each time it starts.
+const unchanged = hash => spawnSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', `-R=cdhash H"${hash}"`, bundle]).status === 0
+
 async function open() {
+  assert.match(sealed, /^[a-f0-9]{40}$/)
+  assert.ok(unchanged(sealed), 'the app is not the one that was sealed')
+  assert.ok(!unchanged('0'.repeat(40)), 'any hash passes')
   const child = app = spawn(program, [], { env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] })
   const asked = new Map()
   let up, last = 0, said = ''
