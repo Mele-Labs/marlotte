@@ -114,6 +114,10 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.keyboard.press('Meta+Enter')
         await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent === 'How should it arrive?')
         check(`${name}: ⌘↵ goes to the next question and focuses it`, await focusId(page) === 'quiz-title', await focusId(page))
+        // Typed before they look, it goes in this question's box and answers nothing.
+        await page.keyboard.press('Space'); await page.keyboard.type('Quietly, please')
+        check(`${name}: typed on the question, words go in its box`, await page.locator('[data-quiz-form] textarea').inputValue() === 'Quietly, please' && await page.evaluate(() => document.activeElement.tagName) === 'TEXTAREA' && await page.locator('[data-quiz-form] input:checked').count() === 0 && await heading(page) === 'How should it arrive?')
+        await page.locator('[data-quiz-form] textarea').fill('')
         // A choice and words with it, by pointer and typing.
         await page.locator('[data-quiz-choice]').nth(2).click()
         await page.locator('[data-quiz-form] textarea').click()

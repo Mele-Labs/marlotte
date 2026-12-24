@@ -4282,10 +4282,10 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-quiz] [data-quiz-foot] { position: static; padding-bottom: 0; }
 .development [data-own-quiz]:has([data-kept-words]) [data-quiz-foot] { margin-top: var(--talk-space-8); }
 .development [data-own-plan] ol { display: grid; gap: var(--talk-space-10); counter-reset: step; }
-.development [data-own-plan] li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); counter-increment: step; overflow-wrap: anywhere; }
-.development [data-own-plan] li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.development [data-own-plan] li > * { grid-column: 2; }
-.development [data-own-plan] li > span { font-weight: 500; }
+.development [data-own-plan] ol > li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); counter-increment: step; overflow-wrap: anywhere; }
+.development [data-own-plan] ol > li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.development [data-own-plan] ol > li > * { grid-column: 2; }
+.development [data-own-plan] ol > li > span { font-weight: 500; }
 .development [data-own-plan] [data-own-link] { justify-self: start; }
 .development [data-own-plan] [data-approve] { margin: 0; padding: var(--talk-space-12) 0 0; border-width: var(--talk-rule) 0 0; border-radius: 0; }
 .development [data-own-card] > button[data-own-page][data-in-app] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--talk-space-12); justify-self: start; width: 24em; max-width: 100%; padding: var(--talk-space-10) var(--talk-space-14); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); background: none; color: var(--ink); text-align: start; text-decoration: none; }
@@ -4297,6 +4297,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 /* Words of theirs on a question that is gone. */
 .development [data-kept-words] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-items: start; gap: var(--talk-space-8); margin-block: var(--talk-space-12); overflow-wrap: anywhere; }
 .development [data-own-card] [data-kept-words] { margin: 0; }
+.development [data-approve] [data-kept-words] { margin-top: var(--talk-space-8); }
 .development [data-kept-words] :is(p, blockquote) { margin: 0; color: var(--ink-2); }
 .development [data-kept-words] p { grid-column: 1 / -1; }
 .development [data-kept-words] blockquote { padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); color: var(--ink); white-space: pre-line; }
