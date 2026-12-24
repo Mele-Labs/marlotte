@@ -228,8 +228,9 @@ test('killed at any of the first writes of a message, it is listed as long as th
     me = await session('listed-killed-' + n); await me.read(); await wait(100)
     const mine = me.order().find(i => i.text === 'Do it'), offers = !!mine && !!(mine.stuck || mine.unsent || mine.unsure || mine.unanswered === 'no')
     assert.equal(listed(me).length, offers ? 1 : 0, `write ${n}, ${me.died}: ${waits(me)}`)
-    // By the sixth Claude Code may have saved its answer, and then nothing waits.
-    if (n < 6) assert.ok(offers, `write ${n}: ${waits(me)}`)
+    // Writes are joined, so by a later one Claude Code may have answered. Then the answer is there, and nothing waits.
+    if (!offers) assert.match(me.last(), /You said \*\*Do it\*\*/, `write ${n}: ${waits(me)}`)
+    if (n < 4) assert.ok(offers, `write ${n}: ${waits(me)}`)
     await me.close()
   }
 })
