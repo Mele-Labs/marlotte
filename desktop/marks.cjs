@@ -65,13 +65,13 @@ function shown(text) {
 }
 
 // Such a message as its page is given it: in `parts`, or `unsplit` when it quotes and can't be told apart safely.
-// Only for one whose keys say the app put it together: any other could be all the owner's.
-function toldApart(text) {
-  if (!/^>/m.test(text)) return {}
+// Only for one whose `keys` say the app put it together: any other could be all the owner's.
+function toldApart({ kind, text }, keys) {
+  if (kind !== 'you' || !keys.length || !/^>/m.test(text)) return {}
   const parts = shown(text)
   return parts ? { parts } : { unsplit: true }
 }
-const mineIn = parts => parts?.filter(p => !p.by && !p.quote).map(p => p.text).join('\n\n')
+const mineIn = ({ parts }) => parts?.filter(p => !p.by && !p.quote).map(p => p.text).join('\n\n')
 
 // A whole message, as it is handed over. `beside` is what Marlotte has to say first. `along` and `item` are messages, in
 // the order they were said, each { text, lead, about, from, made, record, unseen }:

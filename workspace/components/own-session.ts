@@ -6,7 +6,8 @@ import { face, type CrewRole } from './crew-conversation'
 import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { messageBody } from './presentation'
 import { codeHTML, type OwnRun } from './command'
-import { aboutHTML, said, type OwnPart } from './own-said'
+import { aboutHTML, said, type OwnAbout, type OwnPart } from './own-said'
+export type { OwnAbout, OwnOpen, OwnPassage } from './own-said'
 import { ownWords, plainWords } from './markdown'
 import type { Approval, PlanStep } from './plan-approval'
 import type { Quiz, Unsaid } from './quiz'
@@ -44,15 +45,6 @@ export type OwnPage = {
   mode?: string; modes: string[]; model: string; models: OwnModel[]; effort?: string; real?: string; version?: string; commands: Array<{ name: string; about?: string; hint?: string }>
   order: string[]; items: OwnItem[]
 }
-// What the owner has open beside the conversation. First mate is told its name and id.
-export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string; passage?: OwnPassage }
-// What he picked in a Page, as he saw it: whole blocks, or only some `words` in them. `blocks` are the Engine's ids for
-// them at `revision`, and `count` is how many there are before new ones have theirs. `behind` says the Page has changes that aren't saved.
-export type OwnPassage = { text: string; blocks: string[]; count?: number; words?: true; revision?: number; behind?: true }
-// What stands beside the conversation. `save` puts what the owner has written there in the Engine first, and says
-// what it is called there, if it is there, and whether the Engine's is `behind`. `key` is the same before and after.
-// `gone` is what he picked, taken out of the Page since.
-export type OwnOpen = OwnAbout & { key?: string; gone?: boolean; save?(): Promise<{ about?: OwnAbout; behind: boolean }> }
 // What stands apart from the words in the box until it is sent: a file, something in Marlotte, or long pasted text.
 export type OwnPiece = { kind: 'file' | 'link' | 'text'; text: string; name: string }
 export type OwnDraft = { text: string; about?: OwnAbout; pieces?: OwnPiece[]; pictures?: Omit<OwnPicture, 'src'>[] }

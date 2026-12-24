@@ -2,8 +2,16 @@
 import { escape as e, icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
 import { ownWords, plainWords } from './markdown'
-import type { OwnAbout, OwnItem, OwnOpen, OwnPassage } from './own-session'
 
+// What the owner has open beside the conversation. First mate is told its name and id.
+export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string; passage?: OwnPassage }
+// What he picked in a Page, as he saw it: whole blocks, or only some `words` in them. `blocks` are the Engine's ids for
+// them at `revision`, and `count` is how many there are before new ones have theirs. `behind` says the Page has changes that aren't saved.
+export type OwnPassage = { text: string; blocks: string[]; count?: number; words?: true; revision?: number; behind?: true }
+// What stands beside the conversation. `save` puts what the owner has written there in the Engine first, and says
+// what it is called there, if it is there, and whether the Engine's is `behind`. `key` is the same before and after.
+// `gone` is what he picked, taken out of the Page since.
+export type OwnOpen = OwnAbout & { key?: string; gone?: boolean; save?(): Promise<{ about?: OwnAbout; behind: boolean }> }
 // `by` is the crew member who said it, and `quote` what it is. `unpressed` is recorded in the owner's name with no press here.
 export type OwnPart = { text: string; by?: string; quote?: string; unpressed?: true }
 // A passage as it reads, without the marks it is saved with.
@@ -26,7 +34,7 @@ const crew = (by: string) => face({ name: by.toLowerCase().replaceAll(' ', '-'),
 
 // What is recorded in the owner's name without their press always stands open. A message that can't be told apart says
 // who made it. What they selected in a Page comes after their words.
-export function said(i: OwnItem & { kind: 'you' }, isOpen: (id: string) => boolean): string {
+export function said(i: { id: string; text: string; parts?: OwnPart[]; unsplit?: boolean; about?: OwnAbout }, isOpen: (id: string) => boolean): string {
   const picked = i.about?.passage, n = picked && !picked.words ? picked.count ?? picked.blocks.length : 0
   if (!i.parts && !i.unsplit && !picked) return ownWords(i.text)
   const parts: OwnPart[] = i.parts ?? [{ text: i.text }]
