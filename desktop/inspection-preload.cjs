@@ -305,8 +305,7 @@ if (process.argv.includes('--operator-view')) {
       left.delete(id)
       if (text) left.set(id, text)
     }
-    function edit(field) {
-      const editor = editorShown()
+    function edit(field, editor = editorShown()) {
       if (!editor || (field && !editor.contains(field))) return
       edited = editor
       const id = editor.dataset.pageEditor
@@ -344,8 +343,10 @@ if (process.argv.includes('--operator-view')) {
     // handle let go somewhere else than it was taken. A press that only opens the menu is no edit.
     let taken
     window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('[data-block-menu] button:enabled:not([aria-haspopup],[data-discuss]), button[data-block-add]:enabled')
-      if (button) edit(button)
+      const button = event.isTrusted && event.target.closest?.('[data-block-menu] button:enabled, button[data-block-add]:enabled, dialog[data-module-menu] button[data-edits]:enabled')
+      // The app's menu stands over the Page, outside its editor.
+      if (button?.closest('dialog')) edit(undefined, document.querySelectorAll('dialog[open]').length === 1 ? editorOnScreen() : undefined)
+      else if (button) edit(button)
     }, true)
     window.addEventListener('pointerdown', event => {
       taken = event.isTrusted && event.target.closest?.('button[data-block-grip]') ? [event.clientX, event.clientY] : undefined
@@ -359,7 +360,7 @@ if (process.argv.includes('--operator-view')) {
       const moves = /^Arrow(Up|Down)$/.test(event.key) && event.shiftKey && (event.metaKey || event.ctrlKey) && event.target.closest?.(FIELDS)
       const nests = event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target.closest?.('[data-page-text]')
       const deletes = ['Backspace', 'Delete'].includes(event.key) && event.target.closest?.('[data-page-text][data-picked]')
-      if (moves || nests || deletes || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]') && !document.querySelector('[data-block-menu] [data-at][aria-expanded=false]'))) edit(event.target)
+      if (moves || nests || deletes || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
     }, true)
     ipc.on('menu', (_, id) => { if (/^(undo|redo|turn:.*)$/.test(id)) edit() })
 

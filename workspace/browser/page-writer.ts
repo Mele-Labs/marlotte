@@ -1188,7 +1188,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     slashMenu({ key: to, from: 0, mark: 0, added })
   }
 
-  const turnsOf = (range: [number, number]): MenuItem[] => TURNS.map(({ kind, name, icon }) => ({ name, svg: icon, on: now().blocks.slice(range[0], range[1] + 1).every((b) => b.kind === kind), run() { turn(range, kind); focus(0, true) } }))
+  const turnsOf = (range: [number, number]): MenuItem[] => TURNS.map(({ kind, name, icon }) => ({ edits: true, name, svg: icon, on: now().blocks.slice(range[0], range[1] + 1).every((b) => b.kind === kind), run() { turn(range, kind); focus(0, true) } }))
   // The app's menu, with the text ready again before an item does its work.
   function choices(label: string, items: MenuItem[], at: DOMRect, keys: boolean, done?: () => void) {
     const stood = place() ?? left
@@ -1207,12 +1207,12 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
       asks.discuss?.can() && says(all) ? [{ name: DISCUSS, icon: 'conversation', keys: '⇧⌘J', run: () => ask(all) }] : [],
       [
         // Where there is no room for "+", it is here.
-        ...(plus.getClientRects().length ? [] : [{ name: 'Add below', icon: 'plus' as const, run: () => add(key) }]),
+        ...(plus.getClientRects().length ? [] : [{ edits: true, name: 'Add below', icon: 'plus' as const, run: () => add(key) }]),
         ...(picked.every((b) => b.kind === 'divider') ? [] : [{ name: 'Turn into', svg: TURNS[0].icon, more: () => turnsOf(range) }]),
-        { name: 'Duplicate', icon: 'copy', run: () => copyBelow(all) },
-        { name: 'Move up', icon: 'up', keys: '⇧⌘↑', off: !i, run: () => shift(all, -1) },
-        { name: 'Move down', icon: 'down', keys: '⇧⌘↓', off: j === blocks.length - 1, run: () => shift(all, 1) },
-        { name: 'Delete', icon: 'trash', risk: true, run: () => drop(all) },
+        { edits: true, name: 'Duplicate', icon: 'copy', run: () => copyBelow(all) },
+        { edits: true, name: 'Move up', icon: 'up', keys: '⇧⌘↑', off: !i, run: () => shift(all, -1) },
+        { edits: true, name: 'Move down', icon: 'down', keys: '⇧⌘↓', off: j === blocks.length - 1, run: () => shift(all, 1) },
+        { edits: true, name: 'Delete', icon: 'trash', risk: true, run: () => drop(all) },
       ],
       asks.more?.(shown.get(key)!.line) ?? [],
     ), at, keys, () => {
