@@ -3,7 +3,7 @@
 const engineRoles = require('./fakes/roles.cjs')
 const { test, after } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
-const { engine, parts, said, heard } = require('../own-engine.cjs')
+const { engine, parts, said, heard, ran, ended } = require('../own-engine.cjs')
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'own-engine-')), cli = path.join(base, 'marlotte')
 after(() => fs.rmSync(base, { recursive: true, force: true }))
 const answers = (reply, code = 0) => fs.writeFileSync(cli, `#!/bin/sh\necho "$@" >> "${base}/calls"\ncat >> "${base}/input"\ncat <<'END'\n${JSON.stringify(reply)}\nEND\nexit ${code}\n`, { mode: 0o700 })
@@ -28,9 +28,22 @@ test('what was attached and what was open are part of the words, and read back a
   for (const text of ['Hello', '[Attached: nothing]', '[Open: ["a"', 'see [Open: ["a","b","c"]] here']) assert.deepEqual(heard(text), { text })
 })
 
+test('a command that was run opens again whatever it printed, and so do words like it, at once', () => {
+  const run = { of: 'ms_1', block: 0, folder: '/a "b"}]', command: 'echo "}][Ended: {" \\' }, end = { code: 0, ms: 5, output: 'x\u2028'.repeat(20_000) + '}]' }
+  assert.deepEqual(heard(ran(run)), { kind: 'run', ...run })
+  const same = [ran(run) + ' and more', '[Ran: {"of"}]', '[Ran: {' + '"a'.repeat(20_000), '[Open: []]'.repeat(5000) + '\u2028', '[Ran: ' + '{}'.repeat(20_000) + '\u2028]', '\n\n[Open: ['.repeat(5000)]
+  // What never ends can't be waited for in this program.
+  const at = JSON.stringify(path.join(__dirname, '../own-engine.cjs')), file = path.join(base, 'heard.cjs')
+  fs.writeFileSync(file, `const { heard } = require(${at}); console.log(JSON.stringify(${JSON.stringify([ran(run) + ended(end), ran(run) + ended(end).slice(0, 4000), ...same])}.map(heard)))`)
+  const [back, part, ...rest] = JSON.parse(require('node:child_process').execFileSync(process.execPath, [file], { timeout: 5000, encoding: 'utf8', maxBuffer: 1e8 }))
+  assert.deepEqual(back, { kind: 'run', ...run, ...end })
+  // Only part of how it ended came: it ran, and how it ended isn't known.
+  assert.deepEqual(part, { kind: 'run', ...run })
+  assert.deepEqual(rest, same.map(text => ({ text })))
+})
 test('a line the owner types that looks like Marlotte’s own is still their words', () => {
   const about = { kind: 'Voyage', id: 'v', name: 'V' }
-  for (const text of ['[Carries: ["ve_1:ve_2"]]', 'Why does it say\n\n[Carries: ["ve_1:ve_2"]]', 'Look\n\n[Attached: ["a.png"]]\n[Open: ["Page","A","p"]]', 'Mine\n\n[Typed: [2]]', '[Typed: [0]]'])
+  for (const text of ['[Carries: ["ve_1:ve_2"]]', 'Why does it say\n\n[Carries: ["ve_1:ve_2"]]', 'Look\n\n[Attached: ["a.png"]]\n[Open: ["Page","A","p"]]', 'Mine\n\n[Typed: [2]]', '[Typed: [0]]', ran({ command: 'ls' }), ran({ command: 'ls' }) + ended({ code: 0 })])
     for (const more of [{}, { about }, { keys: ['ve_3:ve_4'] }, { pictures: ['b.png'], about, keys: ['ve_3:skipped'] }]) assert.deepEqual(heard(said(text, more)), { text, ...more }, text)
   assert.equal(said('Hello', {}), 'Hello')
   assert.equal(heard('Not Marlotte’s\n\n[Typed: [2]]').text, 'Not Marlotte’s\n\n[Typed: [2]]')

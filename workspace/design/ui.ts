@@ -66,6 +66,7 @@ const P = {
   diamond: '<path fill-rule="evenodd" d="M8 2 14 8 8 14 2 8zM7.25 4.9h1.5v3.7h-1.5zM7.25 9.7h1.5v1.45h-1.5z" fill="currentColor" stroke="none"/>',
   sidebar: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.5 3v10"/>',
   pause: '<path d="M6 5v6M10 5v6"/>',
+  play: '<path d="M5.5 3.6v8.8l7-4.4z"/>',
   stop: '<rect x="4.5" y="4.5" width="7" height="7" rx="1"/>',
   archive: '<path d="M2.5 3.5h11v3h-11zM3.5 6.5v6h9v-6M6.5 9h3"/>',
   sitting: '<circle cx="8" cy="8" r="5.5"/><path d="M6.3 6.4a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1M8 11.2h.01"/>',

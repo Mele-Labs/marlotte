@@ -16,7 +16,7 @@
 // (own-transcript.cjs). What became of each message is in <role>-messages.own.json (own-messages.cjs).
 // <role>.own.json, in the host folder, holds only what to go back to: the session,
 // its project, folder and mode, which claim holds the role, and until the Engine is known to have them, a
-// reply or the owner's words.
+// reply, the owner's words, or how a command the owner ran from a message ended (command-run.cjs).
 const fs = require('node:fs')
 const os = require('node:os')
 const { join, resolve, isAbsolute, basename, dirname, relative } = require('node:path')
@@ -27,10 +27,12 @@ const records = require('./private-files.cjs')
 const drafts = require('./voyage-drafts.cjs')
 const { instructions } = require('./goal.cjs')
 const { said, heard, passage } = require('./own-engine.cjs')
+const { commands } = require('./command-run.cjs')
+const { commandsOf, afterMessages, runIds, recordOf, terminalEnv } = require('./own-runs.cjs')
 const { transcript } = require('./own-transcript.cjs')
 const messages = require('./own-messages.cjs')
 const { quoted, outside, packed } = require('./marks.cjs')
-const { selected, recall } = require('./recall.cjs')
+const { selected, recall, runWords, RAN } = require('./recall.cjs')
 const { TOOL } = require('./quiz.cjs')
 const kept = require('./work.cjs')
 
@@ -62,22 +64,6 @@ const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
 const ASKED = 200_000 // of what a permission request would do, which the owner has to be able to read
 const cut = (s, most = SHOWN) => s.length > most ? s.slice(0, most) + `\n… ${s.length - most} more characters` : s
 
-// The environment a terminal would give: an app opened from the Dock has almost none of it. Kept in
-// memory and passed on, never shown or written down. The name and the shell are the account's own: macOS
-// gives them to a terminal, but not to an app that a script starts. Claude Code finds its sign-in by the name.
-function terminalEnv(base) {
-  const { username, shell } = os.userInfo()
-  const start = Object.fromEntries(Object.entries(base).filter(([k]) => !/^(ELECTRON_|MARLOTTE_|NODE_OPTIONS$|CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|SSE_PORT)$)/.test(k)))
-  Object.assign(start, { USER: username, LOGNAME: username, SHELL: start.SHELL || shell || '/bin/zsh' })
-  return new Promise(resolve => {
-    execFile(start.SHELL, ['-ilc', 'printf "\\0marlotte\\0"; /usr/bin/env -0'],
-      { env: { TERM: 'dumb', ...start }, timeout: 10_000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (_, out) => {
-        const found = String(out ?? '').split('\0marlotte\0')[1]
-        const env = found && Object.fromEntries(found.split('\0').filter(x => x.includes('=')).map(x => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))
-        resolve(env?.PATH ? env : start)
-      }).stdin?.end()
-  })
-}
 // The owner's rule is their Claude subscription and nothing billed apart from it. Claude Code would take
 // any of these before it, so they are left out of what a session is given. A project's settings can name them
 // too, and are read again while it runs, so its own settings, which come first, have each of them empty.
@@ -189,8 +175,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, changing, commands } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, started, changing, commands } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, started, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -204,7 +190,7 @@ function open(cfg, o) {
   function role(name) {
     let r = roles.get(name)
     if (r) return r
-    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], changing: [], going: new Set(), late: {}, book: book(name), old: { open: [], unanswered: {}, when: {} }, ran: [], begun: new Set(), line: Promise.resolve() }
+    r = { name, title: TITLES[name] ?? name, thread: [], rev: 0, state: 'off', since: now().toISOString(), asked: {}, waiting: new Map(), calls: new Map(), tasks: new Map(), known: new Set(), heads: new Map(), owed: [], changing: [], started: { from: now().toISOString(), ids: [] }, going: new Set(), late: {}, book: book(name), old: { open: [], unanswered: {}, when: {} }, ran: [], begun: new Set(), line: Promise.resolve() }
     roles.set(name, r)
     let kept
     try { kept = records.readJson(file(name)) } catch { /* nothing to go back to */ }
@@ -214,7 +200,8 @@ function open(cfg, o) {
       Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
         readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
-        owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => o?.who === 'role' && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
+        owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => (o?.who === 'role' || (o?.who === 'run' && /^ms_\w[\w-]*$/.test(o.first))) && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
+        ...(!Number.isNaN(Date.parse(kept.started?.from)) && Array.isArray(kept.started.ids) ? { started: { from: kept.started.from, ids: kept.started.ids.filter(id => /^ms_\w[\w-]*$/.test(id)) } } : {}),
         // Known before Claude Code starts again, so the window can say what goes without what he attached.
         commands: Array.isArray(kept.commands) ? kept.commands.filter(c => str(c?.name)).map(c => ({ name: c.name, about: str(c.about), hint: str(c.hint) })) : undefined,
         conversation: true, counted: Number.isSafeInteger(kept.messages) ? kept.messages : undefined,
@@ -320,8 +307,10 @@ function open(cfg, o) {
     }
     return {}
   }
+  const runWaits = (r, i) => ['waits', 'unsure'].includes(r.book.where(recordOf(i)))
   function restate(r) {
     for (const i of r.thread) {
+      if (i.kind === 'run' && !!i.unsent !== runWaits(r, i)) { if (i.unsent) delete i.unsent; else i.unsent = true; touch(r, i) }
       if (i.kind !== 'you' || !i.last) continue
       const next = stands(r, i), as = JSON.stringify(next)
       if (i.stands === as) continue
@@ -367,7 +356,7 @@ function open(cfg, o) {
   function companions(r, asked) {
     const chain = [], { book } = r
     for (let id = asked; id; id = book.get(id)?.repeats) chain.push(id)
-    return r.thread.filter(x => x.kind === 'you' && !chain.includes(x.id) && book.where(x.id) === 'unanswered' && chain.includes(book.owner(book.last(x.id)[0]))).sort((a, b) => a.seq - b.seq)
+    return r.thread.filter(x => ['you', 'run'].includes(x.kind) && !chain.includes(x.id) && book.where(recordOf(x)) === 'unanswered' && chain.includes(book.owner(book.last(recordOf(x))[0]))).sort((a, b) => a.seq - b.seq)
   }
   function unstick(r, press) { r.thread = r.thread.filter(i => i.id !== press.id); r.rev = ++revision; changed() }
   // Asks the Engine to keep one press, or whether it did. Only in the line.
@@ -388,6 +377,7 @@ function open(cfg, o) {
   }
   // One thing at a time for each role, so messages are kept in the order they were said.
   const inLine = (r, fn) => r.line = r.line.then(fn).catch(error => { console.error('Conversation not read or kept:', error.message); return { state: 'unknown' } })
+  const runs = commandsOf({ engine: o.engine, home, again: o.again ?? AGAIN, now, closed: () => closed, inLine, changed, keep, save, push, touch, restate, owe, paid })
   // What was said since the last look, by anyone. The first look also finds what was done.
   const gather = r => inLine(r, async () => {
     // A press whose answer nobody saw is there, or goes there now, under its own key.
@@ -401,10 +391,11 @@ function open(cfg, o) {
     r.words ??= out.thread ?? undefined
     const items = none ? [] : hear(r, out.messages)
     r.through = out.messages?.at(-1)?.seq ?? r.through
+    runs.began(r, items)
     if (r.whole) { for (const i of items) push(r, i); restate(r) } else {
       if (r.session) env ??= await terminalEnv({ ...process.env, HOME: home })
       const did = r.session ? transcript(env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), r.session) : { rows: [] }
-      const unread = r.book.place(items.filter(i => i.kind === 'you'), did.rows, { counted: r.counted, conversation: r.conversation, old: { ...r.old, began: r.ran.map(t => t.of) }, after: r.renewed?.after })
+      const unread = r.book.place(items.flatMap(i => i.kind === 'you' ? [i] : i.kind === 'run' ? runIds(i).map(id => ({ ...i, id, text: '' })) : []), did.rows, { counted: r.counted, conversation: r.conversation, old: { ...r.old, began: r.ran.map(t => t.of) }, after: r.renewed?.after })
       r.whole = true
       r.thread.unshift(...weave(r, items, did).map(i => touch(r, i)))
       r.thread.sort((a, b) => !!a.later - !!b.later) // one that waits is last, however old
@@ -416,6 +407,7 @@ function open(cfg, o) {
       // Before anything new is said.
       for (const i of r.thread) if (i.unrecorded) void record(r, i)
     }
+    await runs.pay(r)
     return true
   })
   // Messages as lines of the conversation. A later part of long words joins the first.
@@ -427,18 +419,18 @@ function open(cfg, o) {
       const yours = m.from === 'owner', unread = yours && m.states.some(s => s.party !== 'owner' && !s.read_at)
       let head = r.heads.get(m.reply_to)
       if (head?.from === m.from) { head.body += m.body; head.item.last = m.message; if (unread) head.item.read = false } else {
-        head = { from: m.from, body: m.body, item: { id: yours ? uuidOf(m.message) : m.message, last: m.message, seq: m.seq, at: r.late[m.message] ?? m.posted_at, kind: yours ? 'you' : 'role', ...(yours ? { read: !unread } : {}) } }
+        head = { from: m.from, body: m.body, first: m.message, item: { id: yours ? uuidOf(m.message) : m.message, last: m.message, seq: m.seq, at: r.late[m.message] ?? m.posted_at, kind: yours ? 'you' : 'role', ...(yours ? { read: !unread } : {}) } }
         r.heads.set(m.message, head)
         items.push(head.item)
       }
       met.add(head)
     }
-    for (const { from, body, item } of met) { Object.assign(item, from === 'owner' ? heard(body) : { text: body }); if (r.thread.includes(item)) touch(r, item) }
+    for (const { from, body, item, first } of met) { Object.assign(item, from === 'owner' ? heard(body) : { text: body }); if (item.kind === 'run') item.id = first; if (r.thread.includes(item)) touch(r, item) }
     return items
   }
   // What was said, with what this session did between, in the order Claude Code has it.
   function weave(r, items, { rows, helper }) {
-    const yours = new Map(items.flatMap(i => i.kind === 'you' ? r.book.own(i.id).map(uuid => [uuid, i]) : [])), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values(), ...owing(r).filter(p => !r.going.has(p.id)).map(p => ({ ...stuck(p), ...shotsOf(p) }))], tools = new Map()
+    const yours = new Map(items.flatMap(i => i.kind === 'you' ? r.book.own(i.id).map(uuid => [uuid, i]) : [])), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.filter(o => o.who === 'role').map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values(), ...owing(r).filter(p => !r.going.has(p.id)).map(p => ({ ...stuck(p), ...shotsOf(p) }))], tools = new Map()
     // Rows can share a time. Their order in the record decides then.
     const turn = new Map(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1) }
     const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
@@ -522,7 +514,6 @@ function open(cfg, o) {
       if (done && i.output === undefined) i[done === 'ok' ? 'finished' : 'error'] = true
     }
     if (r.renewed) {
-      // The Engine's times are whole seconds.
       for (const i of items) if (i.seq > r.renewed.after && !r.late[i.id] && Date.parse(i.at) < Date.parse(r.renewed.at)) i.at = r.renewed.at
       out.unshift({ id: randomUUID(), at: r.renewed.at, kind: 'event', event: 'new' })
     }
@@ -531,6 +522,7 @@ function open(cfg, o) {
       if (['unanswered', 'unsure'].includes(r.book.where(i.id))) i.at = r.book.get(i.id).at ?? r.old.when[i.id] ?? i.at
       if (n && Date.parse(i.at) < Date.parse(items[n - 1].at)) i.at = items[n - 1].at
     }
+    afterMessages(items, turn)
     const last = turn.size + 1
     return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (turn.get(a) ?? last) - (turn.get(b) ?? last))
   }
@@ -547,6 +539,7 @@ function open(cfg, o) {
       const read = r.thread.findIndex(x => x !== i && x.kind === 'role' && out.messages.includes(x.last))
       if (read >= 0) { r.thread.splice(read, 1); r.rev = ++revision } // it was there after all
       keep(r, out)
+      touch(r, Object.assign(i, { kept: out.messages[0] })) // a command played from it names it so
       if (i.unrecorded) { r.late[out.messages[0]] = i.at; delete i.unrecorded; touch(r, i) }
       paid(r, owed)
       return
@@ -724,7 +717,7 @@ function open(cfg, o) {
     r.cutting = undefined
     r.waiting.clear()
     for (const i of r.thread) {
-      if (!i.running && !i.writing && i.ask?.state !== 'waiting') continue
+      if (i.kind === 'run' || (!i.running && !i.writing && i.ask?.state !== 'waiting')) continue // the owner's command goes on
       delete i.running
       // Cut short, it is still what was said. Claude Code keeps no record of it.
       if (i.writing) { delete i.writing; i.text = i.text.trim(); void record(r, i) }
@@ -903,14 +896,15 @@ function open(cfg, o) {
   // wasn't, or that nobody can tell of, and nothing here goes by it.
   function seen(r) {
     let through
-    for (const i of r.thread.filter(i => i.kind === 'you' && i.last).sort((a, b) => a.seq - b.seq)) {
+    for (const i of r.thread.filter(i => ['you', 'run'].includes(i.kind) && i.last).sort((a, b) => a.seq - b.seq)) {
+      if (i.kind === 'run') { if (runWaits(r, i)) break; continue }
       const at = r.book.where(i.id)
       if (['waits', 'given', 'unsure'].includes(at) || at === 'removed' && !r.book.reached(i.id)) break
       through = i.last
     }
     if (through && through !== r.seen) void inLine(r, async () => { const { claim } = r.held, out = await o.engine.seen(claim, r.words, through); if (out.state === 'ok') r.seen = through; lose(r, claim, out) })
   }
-  const printed = text => /<local-command-std(?:out|err)>([\s\S]*?)<\/local-command-std/.exec(text)?.[1].trim()
+  const printed = text => { const from = /<local-command-std(?:out|err)>/.exec(text), at = from ? from.index + from[0].length : 0, to = from ? text.indexOf('</local-command-std', at) : -1; return to < 0 ? undefined : text.slice(at, to).trim() }
   function returned(r, row) {
     const { content } = row.message ?? {}
     if (row.isReplay) {
@@ -1265,14 +1259,14 @@ function open(cfg, o) {
       return `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.` + (p ? ` They selected ${p.words ? 'these words' : 'these blocks'} in it${where && ` (${where})`} and this is about them. They stand between the marks below.` +
         (p.behind ? ' Their latest changes to the Page aren’t saved, so page_read may give older words than these.' : '') + ' If they ask for a change, read the Page and save it with only those paragraphs changed.' : '') + ']\n\n'
     }
-    const all = [...along, item].map(i => pictured(r, i))
+    const all = [...along.filter(i => i.kind === 'you'), item].map(i => pictured(r, i))
     const shots = all.flatMap(i => i.images ?? []), lost = all.flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
     const without = lost && !bare ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
     // Claude Code's own record has one it couldn't sign in for, though the owner has taken it back.
     const removed = back.length ? quoted('removed', 'what the owner took back, so don’t act on it', back.map(i => i.text).join('\n\n')) : ''
     const beside = head + (bare ? '' : all.map(i => repeated(r, i)).join('')) + removed + without
     // One the app put together carries a key.
-    const as = i => ({ text: i.text, lead: has(i), about: selected(i), made: !!carriedBy(r, i).length, unseen: !r.book.had(i.id) })
+    const as = i => i.kind === 'run' ? { text: runWords(runs.lived(i)), record: RAN } : ({ text: i.text, lead: has(i), about: selected(i), made: !!carriedBy(r, i).length, unseen: !r.book.had(i.id) })
     const given = bare ? text : packed({ beside, along: along.map(as), item: as(item) })
     return shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
   }
@@ -1288,12 +1282,12 @@ function open(cfg, o) {
   function hand(r, item, missed = unseen(r).filter(i => i.seq < item.seq)) {
     const bare = command(r, item), uuid = r.book.next(item.id)
     // A slash command is Claude Code's own, so nothing goes with it, before it or in front of it.
-    const along = bare ? [] : [...new Set([...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item).sort((a, b) => a.seq - b.seq)
-    const back = bare ? [] : r.thread.filter(i => i.undo), earlier = !bare && r.recall && !r.recalling ? recall(r.thread, r.title, i => carriedBy(r, i).length) : undefined
+    const along = bare ? [] : [...new Set([...r.thread.filter(i => i.kind === 'run' && i.unsent), ...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item).sort((a, b) => a.seq - b.seq)
+    const back = bare ? [] : r.thread.filter(i => i.undo), earlier = !bare && r.recall && !r.recalling ? recall(r.thread.map(runs.lived), r.title, i => carriedBy(r, i).length) : undefined
     const cut = bare ? [] : left(r).filter(c => !c.by)
     const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
     const content = pack(r, item, along, back.filter(i => r.book.had(i.id)), (earlier?.text ?? '') + undone)
-    if (!r.book.give(uuid, item.id, along.map(i => i.id), back.map(i => i.id), item.at)) { restate(r); save(r); return }
+    if (!r.book.give(uuid, item.id, along.map(recordOf), back.map(i => i.id), item.at)) { restate(r); save(r); return }
     // Until it has begun on this, a program that ends takes neither with it.
     if (!bare) r.recalling ??= r.recall ? uuid : undefined
     for (const c of cut) c.by = uuid
@@ -1488,8 +1482,11 @@ function open(cfg, o) {
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
-    const lines = i => { const { last, seq, keys, read, stands, ended, ...shown } = i, card = quiz?.card(i), answers = quiz?.given(i); return { ...shown, ...(card ? { card } : {}), ...(answers ? { answers } : {}) } }
-    return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
+    const lines = i => {
+      const { last, seq, keys, read, stands, ended, ...shown } = i, card = quiz?.card(i), answers = quiz?.given(i)
+      return { ...shown, ...runs.now(i), ...(card ? { card } : {}), ...(answers ? { answers } : {}), ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
+    }
+    return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, works: runs.where(r), name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], effort: r.effort, real: r.real, version: r.version, commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
   }
@@ -1517,6 +1514,7 @@ function open(cfg, o) {
       case 'drop': return drop(r, request)
       case 'undo': return undo(r, request)
       case 'stop': return stop(r)
+      case 'run': case 'halt': case 'type': return runs.act(r, request)
       // What it may do is the owner's own press, on that very request.
       case 'answer': return pressed ? answer(r, request) : { refused: 'state' }
       case 'project': return pick(r, win)
@@ -1530,6 +1528,7 @@ function open(cfg, o) {
     closed = true
     clearTimeout(painting)
     o.roles.stop()
+    await runs.close()
     await Promise.all([...roles.values()].map(async r => {
       clearTimeout(r.again)
       if (r.project) save(r)
