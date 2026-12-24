@@ -10,6 +10,12 @@ export function standOn(root: HTMLElement, height: number) {
   for (const el of root.querySelectorAll<HTMLElement>('[data-board-toast]')) el.style.setProperty('--board-foot', foot)
 }
 
+// How much of the page's foot the line takes while it's there, so what was just added can stand clear of it.
+export function toastOver(root: HTMLElement): number {
+  const el = root.querySelector<HTMLElement>('[data-board-toast]')
+  return el ? el.offsetHeight + 2 * parseFloat(getComputedStyle(el).getPropertyValue('--talk-space-24')) : 0
+}
+
 type Act = [name: string, run: () => void, key?: string]
 // `back` takes the keyboard when the button it was on goes.
 export function toaster(root: HTMLElement, back: () => void) {

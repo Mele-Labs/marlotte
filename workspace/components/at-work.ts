@@ -42,8 +42,8 @@ export function doing(h: Holder, split = false, here: (on: On) => boolean | unde
 }
 
 // With nothing under way and nothing next there is no Now. Where he put the block himself, it says this.
-export function nobodyNow(known: boolean, working: boolean, waits: boolean, accepted: boolean): string {
+export function nobodyNow(known: boolean, working: boolean, waits: number, accepted: boolean): string {
   const words = !known ? 'What is under way isn’t known now.' : working ? 'First mate is working on this Voyage now.'
-    : 'Nobody is working.' + (waits ? ' Everything waits for you.' : accepted ? ' Every step is accepted.' : '')
+    : 'Nobody is working.' + (waits ? ` ${waits === 1 ? '1 thing needs' : `${waits} things need`} you.` : accepted ? ' Every step is accepted.' : '')
   return `<section data-now data-idle="${words}" hidden></section>`
 }
