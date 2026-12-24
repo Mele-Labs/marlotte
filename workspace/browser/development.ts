@@ -141,13 +141,15 @@ function searchable(plan: HTMLElement, view: Extract<JournalView, { state: 'read
   const reason = plan.querySelector<HTMLElement>('[data-plan-pause]')
   const rows = Array.from(plan.querySelectorAll<HTMLElement>('article[data-step]'), (el, i) => {
     const s = view.steps[i]
-    const status = el.querySelector('.phase')!.textContent!.trim()
+    const status = el.querySelector('.phase')?.textContent?.trim() ?? ''
     const words = [s.title, s.outcome, s.role, s.assignment?.holder.role, el.querySelector('[data-assignment]')?.textContent, status]
     return { el, status, number: String(i + 1), text: words.join(' ').toLowerCase() }
   })
-  const states = new Set(rows.map(x => x.status))
+  // Before a plan is approved its steps have no status, so there is none to choose.
+  const states = new Set(rows.map(x => x.status).filter(Boolean))
   if (had.filter) states.add(had.filter)
   for (const name of states) if (![...select.options].some(o => o.value === name)) select.add(new Option(name, name))
+  plan.querySelector<HTMLElement>('[data-pick]')!.hidden = !states.size
   input.value = had.query
   select.value = had.filter
   const apply = () => {
