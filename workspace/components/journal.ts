@@ -1770,7 +1770,8 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   const steps = v.steps.length
   const active = v.steps.filter(s => s.status === 'running' && !inReview(s))
   const complete = !v.lost && !v.partial && !v.omitted && v.voyage.status === 'open'
-  const progress = complete && steps > 1 ? v.steps.map(s => inReview(s) ? 'review'
+  // Until work begins on a plan put to the owner there is nothing to count, so approving it moves nothing.
+  const progress = complete && steps > 1 && !(v.quiz?.approval && v.steps.every(s => s.status === 'waiting')) ? v.steps.map(s => inReview(s) ? 'review'
     : status(s).text === 'Done' ? 'verified' : s.status === 'done' ? 'reported' : s.status) : []
   // One thing in words, what failed before what is verified. The bar has the rest.
   const said = [['verified', ' of ' + steps + ' verified'], ['reported', ' reported done'], ['review', ' in review'], ['running', ' active'], ['failed', ' failed']]
@@ -1928,6 +1929,7 @@ export function railWork(v: JournalView | null): string {
   if (v?.state !== 'ready') return ''
   if (v.lost) return '<small data-rail-work>Last known state</small>'
   if (!v.steps.length) return ''
+  if (planAsks(v.quiz?.approval)) return `<small data-rail-work>${v.steps.length === 1 ? '1 step' : v.steps.length + ' steps'} to approve</small>`
   const active = v.steps.filter(s => s.status === 'running' && !inReview(s))
   const complete = v.steps.filter(s => status(s).text === 'Done').length
   const assigned = active.length === 1 ? active[0].assignment?.holder : undefined

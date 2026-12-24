@@ -155,6 +155,11 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       await side('talk')
       const asked = page.locator('[data-own-quiz]').last()
       if (shots) await s.shot(width + '-asked')
+      await page.setViewportSize({ width, height: 667 }); await page.waitForTimeout(150)
+      const seen = await page.evaluate(() => { const q = [...document.querySelectorAll('[data-own-quiz]')].at(-1), top = q.closest('[data-own-scroll]').getBoundingClientRect(), r = x => q.querySelector(x).getBoundingClientRect(); return [r('h2, h3').top - top.top, top.bottom - r('[data-quiz-answer]').bottom] })
+      check(at + 'in a short window the question and its buttons are both in view', seen.every(n => n >= 0), seen)
+      await page.setViewportSize({ width, height: one ? 844 : 900 })
+      check(at + 'one row of the sidebar says where he is', await page.locator('nav [role=treeitem][aria-current=page]').count() === 1, await page.locator('nav [role=treeitem][aria-current=page]').allInnerTexts())
       for (let i = 0; i < 3; i++) { await asked.locator('[data-quiz-choice]').first().click(); await asked.locator('[data-quiz-answer]').click(); await page.waitForTimeout(350) }
 
       // The wait after the last answer

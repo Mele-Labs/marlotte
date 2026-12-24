@@ -38,7 +38,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   // The page follows its newest line until the owner scrolls away from it.
   scroller.addEventListener('scroll', () => {
     if (!shown()) return
-    pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24
+    pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24 || Math.abs(scroller.scrollTop - last) < 2
   }, { passive: true })
   const follow = () => {
     if (!pinned || !shown()) return
@@ -47,6 +47,9 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     // Scrolled up since, though its event hasn't come yet.
     if (scroller.scrollTop < Math.min(last, scroller.scrollHeight - scroller.clientHeight) - 1) { pinned = false; return }
     scroller.scrollTop = scroller.scrollHeight
+    // A question taller than the room is read from its top. Its buttons stay at the foot of the room.
+    const asked = thread.lastElementChild?.querySelector('[data-own-quiz] [data-question]')?.closest('[data-quiz]')
+    if (asked && asked.getBoundingClientRect().top < scroller.getBoundingClientRect().top + parseFloat(getComputedStyle(asked).scrollMarginTop)) asked.scrollIntoView({ block: 'start' })
     last = scroller.scrollTop
   }
 

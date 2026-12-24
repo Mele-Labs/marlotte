@@ -4295,7 +4295,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-quiz] h2 { margin-bottom: var(--talk-space-4); font-size: 1.22em; line-height: 1.3; text-wrap: balance; }
 .development [data-own-quiz] h3 { color: var(--ink-2); font: var(--desk-label); }
 .development [data-own-quiz] :is([data-quiz-form], [data-quiz-foot]) { margin-top: var(--talk-space-16); }
+.development [data-own-quiz] { isolation: isolate; }
 .development [data-own-quiz] [data-quiz-foot] { position: static; padding-bottom: 0; }
+.development [data-own-quiz] [data-question] [data-quiz-foot] { position: sticky; margin-bottom: calc(-1 * var(--talk-space-16)); padding-bottom: var(--talk-space-16); }
 .development [data-own-plan] ol { display: grid; gap: var(--talk-space-10); counter-reset: step; }
 .development [data-own-plan] li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); counter-increment: step; overflow-wrap: anywhere; }
 .development [data-own-plan] li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -4367,9 +4369,12 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-now] :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .development [data-own-now] strong { font-weight: 600; }
 .development [data-own-now] small { color: var(--ink-2); }
+.development [data-own-now] :is(strong, [data-work-quiet]) { white-space: normal; }
 .development [data-work-time] { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 /* First mate at work on what is waited for, where it will appear (components/at-work.ts). */
 .development [data-work-at]:not(:empty) + [data-work-else] { display: none; }
+/* Under the steps, but in view while the owner reads them: what they asked for is being done. */
+.development [data-work-at=changes] { position: sticky; bottom: var(--talk-space-16); z-index: 1; }
 .development [data-work] { display: flex; align-items: flex-start; gap: var(--talk-space-14); margin-block: var(--talk-space-8) var(--talk-space-16); padding: var(--talk-space-16); border-radius: var(--r-lg); background: var(--selection); }
 .development [data-work] > [data-signal] { flex: none; height: 1.5em; }
 .development [data-work] > div { flex: 1; min-width: 0; }
