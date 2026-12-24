@@ -334,4 +334,6 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **A Ship knows its project.** "Why do I need to select a project when i start first mate? Im already in a ship .... which is the "project"". The folder belongs to the Ship and is set once, with the Ship. Starting or messaging a crew member never asks for it.
 
+**The message composer gets redesigned.** Using the app, the owner said: "the model selection sucks in the message composer. Honestly the entire message composer sucks." The composer as built, with its folder, permission and model menus, is turned down. The owner sees new directions before one is built.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
