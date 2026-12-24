@@ -46,7 +46,7 @@ const ownSession = () => {
     const engine = pagesEngine('demo', 9), hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'palette-press-'))
     fs.chmodSync(hostDir, 0o700); dirs.push(hostDir)
     const host = pagesHost({ native: engine.native, ship: 'demo', hostDir, submit: w => w(), check() {}, stopped: () => false })
-    if (work) { engine.clock = Date.now() - 30 * 3600e3; engine.write('Pricing', 'Free for one lantern.'); engine.write('Reading list', 'Celestial navigation') }
+    if (work) { engine.clock = new Date().setHours(-12, 0, 0, 0); engine.write('Pricing', 'Free for one lantern.'); engine.write('Reading list', 'Celestial navigation') }
     write?.(host)
     const names = { list: host.list, read: host.page, draft: host.draft, keep: host.keep, discard: host.discard, 'use-saved': host.useSaved, save: host.save }
     const { page, context } = await open(own ? { newContext: async o => { const c = await browser.newContext(o), add = c.addInitScript.bind(c); c.addInitScript = async (...a) => { await add(...a); await add(ownSession) }; return c } } : browser, { width, height: width < 700 ? 844 : 900, theme, journal: work ? showing(list, 'flags') : { state: 'empty' }, crew, records,

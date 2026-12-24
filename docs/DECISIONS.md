@@ -330,4 +330,40 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 - "The settled state doesnt feel settled, or its hard to tell its settled".
 - "The guide is closer but the "next" button with the text of the item is confusing. maybe it should say next with the next items title as subtext or something".
 
+**Starting a crew member asks nothing.** Trying the app, the owner said of the sheet "Start First mate in marlotte?": "This confirmation is so dumb. I should not have to do this. it feels like overkill". Their own press to message a role is the agreement that it holds the role with its usual permissions. The app still asks when something is out of the ordinary: a permission that isn't the usual one, or a role someone else holds.
+
+**A Ship knows its project.** "Why do I need to select a project when i start first mate? Im already in a ship .... which is the "project"". The folder belongs to the Ship and is set once, with the Ship. Starting or messaging a crew member never asks for it.
+
+**The message composer gets redesigned.** Using the app, the owner said: "the model selection sucks in the message composer. Honestly the entire message composer sucks." The composer as built, with its folder, permission and model menus, is turned down. The owner sees new directions before one is built.
+
+**Marlotte has to be a real app that updates itself.** Using the trial build, the owner asked: "Why does it feel like the app is a hack still. When do we get the full preview update functionality?" The commands that build and open the trial are a stopgap. The desktop app still has to join the update design the owner already settled (design ledger, Update channel findings 8 to 10). Today the Nightly publishes `marlotte-app`, the earlier window, and not the desktop app the owner uses. Installing the app over what is on their Mac, moving their data and changing what a release channel publishes each still need their go-ahead.
+
+**Starting a Voyage has to be an experience of its own.** After starting a first Voyage in the app: "the building of a voyage is awful. It started a voyage and didn't even show me a rich card. So far the conversation experience and building a voyage is really bad". A note in the app says the same of the New Voyage button, which only types into the message box. New Voyage opens a real place to start one. In a conversation, a Voyage, a plan and a quiz are cards to look at and answer there, and what a tool sent or returned is never shown as raw fields or JSON. First mate decided that the planning and quizzes update waits for this. The owner sees directions for the start of a Voyage before it is built out.
+
+**The first session in the app: 4 out of 10.** "Its definitely making good progress but I would still give it a 4/10". The notes left in the app's Engine ask for these, in First mate's words:
+
+- Below Deck is a large floating panel tied to the thing being inspected, not a sidebar.
+- Menus on a right click get better submenus.
+- "All Pages" in the sidebar must not look like something that unfolds.
+- The composer's toolbar uses icons in place of most of its words.
+- A name that is cut off shows in full when pointed at.
+- A Voyage's tabs get a better design.
+- A Voyage's conversation is on its page, without a press to reach it.
+- A Voyage without a plan offers to start planning, and says so while First mate is asking questions first.
+- "New Page" lines up with the text in the rows under it.
+- The owner can start chatting from First mate's line on Home.
+- Settings are more complete, and saying where a setting applies is no longer confusing. "Profile · Personal" goes.
+- The org chart shows the whole crew, including anyone who hasn't started yet.
+- The way to the org chart is subtler than a row among the crew.
+
+**Leaving notes.** "I think it can be a more intuitive experience." Right clicking "is really nice" and stays. The shortcut, Command-Option-N, "doesn't feel as good. I should be able to drag across an area to leave a note". "I dont like the little stickies that take over the screen": a note already left must not cover the app.
+
+**Customize.** "customize sucks so far". It is redesigned, and the owner sees it before it is built.
+
+**Comments on Pages, and discussing them with First mate.** "On pages, I seem to have no way to select one or multiple blocks and leave a comment or have the option to discuss with first mate". In a Page, one or several blocks, or some words, can be selected, and then commented on or taken into a conversation with First mate.
+
+**One version to try, when it is ready.** "This is a lot. the app is looking better but ill be ready to try it out once all this is ready". The owner listed feedback, updates, combining the Engines' data, notifications, graphs and diagrams, ambient animations, the feature work, and planning with quizzes. Smaller updates are not sent to the owner before that. Work still lands in main as it is finished.
+
+Asked whether to wait for the prototypes too, the owner answered "Send the first group". That version has planning and quizzes with their conversation cards, the feedback from the first session, the owner's Voyages, the updater, notifications, the lanterns, the finished-work screen, the play button and Voyage blocks. Graphs and diagrams, databases, tasks, the pull request view, decisions and areas follow as later updates.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
