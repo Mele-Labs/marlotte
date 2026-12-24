@@ -394,3 +394,53 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-stale-decisions-7 | Minor | Decisions: "2 Voyages still follow it" counts finished ones | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
 | UXR-20261223-stale-decisions-8 | Major | Voyage, Sitting: "Keep the approved plan" silently cancels a recorded answer about another Voyage | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
 | UXR-20261223-stale-decisions-9 | Minor | Voyage at 390: the heading breaks as "Pla / n" | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-role-setup-1 | Blocking | Voyage: it says "Nothing needs you" while a review that can't start holds the work | resolved | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-2 | Major | Review with findings: there is no way on, and nothing says who has it | resolved | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-3 | Major | Role page at 390: the look pushes the name and brief off the first screen | resolved | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-4 | Major | Keyboard: focus is lost at the presses that matter | resolved | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-5 | Major | Role page: pointing at the brief draws the block handles across the character's face | resolved | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-6 | Major | Plan: repeated links and sentences make several reviews hard to scan | resolved | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-7 | Major | Role page: it reports reviews that never ran | resolved | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-8 | Major | What it may do at 390: the last choice is cut off | resolved | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-role-setup-9 | Minor | Last week's dots: too small to mean something at a glance | resolved | design/role-setup | [Proposal](2026-12-23-role-setup-proposal.md) |
+| UXR-20261223-pull-requests-1 | Major | Plan: a blocked pull request doesn't say who can move it | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-2 | Major | Database: "You, by merging #216" when he can't merge it | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-3 | Major | Approval for an older commit: only the view says it | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-4 | Major | A failed check that isn't required: nothing explains it | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-5 | Minor | The word Next on a pull request that can't go | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-6 | Minor | View: a few lines too many at the top | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-pull-requests-7 | Minor | Keyboard: keeping a note loses the place | open | design/pull-requests | [Proposal](2026-12-23-pull-requests-proposal.md) |
+| UXR-20261223-page-blocks-1 | Major | Change notice: the two answers don't say what they do | declined | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-2 | Major | Decision block: "Keep the old one" sounds like taking back the decision | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-3 | Major | Choosing lines by keyboard: starts at the last line and can't reach back simply | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-4 | Major | Choosing lines by pointer: easy, but nothing tells him he can | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-5 | Minor | A suggestion disappears while the code has changed | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-6 | Minor | Notices that need no answer | declined | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-7 | Minor | Keyboard: answering a notice loses the place | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-8 | Minor | The other seven blocks: right ones, with one order change | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-page-blocks-9 | Minor | Formatted and Raw: near the end of a Page the block slides when switching | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-databases-1 | Blocking | Live fields: the proposal promises reading that nothing does today | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-2 | Major | Recipe: he can't tell what Rebuild will do before he presses it | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-3 | Major | Recipe: "Use the rebuilt one" throws his words away with no way back | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-4 | Major | Recipe: the two versions can be about different things | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-5 | Major | Table at 390 and beside Below Deck: fields vanish without a sign | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-6 | Major | What he may type in: the first column gives no sign, and one of them shouldn't be typed over | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-7 | Minor | Words and small gaps | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-adapting-voyages-1 | Blocking | Release: "First mate turns it off without asking" is a promise the README takes back | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-2 | Major | Answers: every "no" gets the same reply, and it's wrong | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-3 | Major | Home and sidebar: a Voyage held by a rescue says Running | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-4 | Major | Voyage at 1024 and 390: Lookout's chart comes before everything | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-5 | Major | Rescue: a crew conversation that isn't in the list of what exists | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-6 | Minor | The end keeps the whole apparatus, and a few words are off | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-7 | Minor | Voyage, Home: "Nothing needs you" while nobody is watching | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-8 | Minor | Home, sidebar: a finished rescue without a rule says Running | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-database-tasks-1 | Major | Hand over: from the Mission or Ship view it doesn't say whose plan gets the steps | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-database-tasks-2 | Major | Ticking a task the crew already has says nothing about the step | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-database-tasks-3 | Major | Ticking a line that was removed: a sort menu opens and nothing is said | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-database-tasks-4 | Major | The controls are too much for a list of to-dos | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-database-tasks-5 | Minor | That a task is his own note is only in the README | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-decisions-1 | Major | Voyage plan: a crew member's report is shown as "Kept" | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-2 | Major | Kept: the word covers more than its check does | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-3 | Major | Two that disagree: "This one holds" ends the other decision and doesn't say so | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-4 | Minor | After a change: the same difference is repeated on everything that uses it | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-5 | Minor | Keyboard: saving a rule loses the place | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |

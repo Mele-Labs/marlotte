@@ -1,0 +1,9 @@
+#strip { position: fixed; inset: 0 0 auto; z-index: 40; height: 28px; display: flex; align-items: center; gap: 4px; padding: 0 12px; font: 12px/1 var(--font); color: var(--ink-2); background: var(--below); border-bottom: 1px solid var(--below-rule); overflow-x: auto; scrollbar-width: none; }
+#strip b { flex: none; color: var(--ink); margin-right: 8px; }
+#strip span { flex: 1; overflow: hidden; white-space: nowrap; }
+#strip button { flex: none; height: 20px; min-height: 0; padding: 0 8px; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; }
+#strip button:hover { background: var(--selection); }
+#strip button:disabled { opacity: .45; background: none; }
+main-host.development { position: absolute; inset: 28px 0 0; height: auto; }
+main-host.development [data-deck] { top: 28px; }
+@media (max-width: 700px) { #strip span { display: none; } main-host.development [data-deck] { top: auto; } }

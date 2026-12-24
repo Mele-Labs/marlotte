@@ -311,4 +311,22 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **The sidebar can be customized.** "I should be able to customize the side rail a bit more": "Pin certain pages, voyages", "Snooze/Pause voyages", "Customize the number of things that show", "Hide sections".
 
+**The file block is approved as designed.** On the `design/page-blocks` prototype: "The files in the page is perfect." One addition: "What about files that render markdown though and I want to toggle between formatted and the raw" Markdown.
+
+**Marlotte gets a library for graphs and diagrams.** "I think we should work on a Marlotte Graph/Diagram library that will allow agents to build static/live graphs and diagrams in pages and plans. This is part of the Marlotte UI." To be explored in a session of its own.
+
+**The pull request design needs more work.** After trying the prototype on `design/pull-requests`: "In voyages it was hard to tell those were Pull requests in the plan". "I dont like the 'things are met' part of the top card". "There is no where for me to ask for a review of the PR or to guide me through the PR. I like the chat with first mate but thats not easy to find". "The file diffs need the syntax color highlighting".
+
+**The decisions design needs more work.** After trying the prototype on `design/decisions`: "Decisions needs more work, specifically the what follows it section."
+
+**Pausing a Voyage** was answered in an Armada Classic quiz: "Yes, its crew stops at the next turn and pace skips it". Carried over here for the sidebar's Pause. It isn't offered in the app until the crew's work really stops.
+
+**The pull request guide has to guide him.** After trying the reworked prototype: "The guide needs a lot of work. I dont feel guided at all". Also: "I need to see what happens when the reviewers find something".
+
+**Tasks show on Home and in a Mission.** After trying the tasks prototype: "Surprised to see nothing on the Home for tasks or in the missions view".
+
+**The decisions design is approved.** After its rework: "Looks good." His one larger thought: "by area makes me think that we should have a view of areas of a ship." A view of a Ship's areas is to be designed. What an area is, and who names it, is open until he has seen that design.
+
+**The lantern animations merge after planning and quizzes.** "yes, merge the lantern animations after planning and quizzes lands". This covers `claude/ambient-worlds-0391b3` going into local `main`, once planning and quizzes has landed. The owner was told three things come first: an independent check of the fixes made since its last review, a lantern that stops when the crew member stops, and every check plus a look at the packaged app with a real crew member.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
