@@ -222,7 +222,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
 
       // With more steps, or First mate still finishing its reply, nothing covers the plan and Approve stays in view
       for (const n of [3, 6, 12]) {
-        if (n > 3) { s.j.plan(NEW, Array.from({ length: n }, (_, i) => ({ ...steps[i % 3], title: `${steps[i % 3].title} ${i + 1}` })), { page: pg }); await s.show(); await page.waitForTimeout(700) }
+        if (n > 3) { s.j.plan(NEW, Array.from({ length: n }, (_, i) => ({ ...steps[i % 3], title: `${steps[i % 3].title} ${i + 1}` })), { page: pg }); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 2, steps }); await s.show(); await page.waitForTimeout(700) }
         await s.mate('working'); await page.locator('main').evaluate(x => { x.scrollTop = 0 }); await page.waitForTimeout(200)
         const again = page.locator('.journey [data-approve] button').first(), rows = await page.evaluate(() => { const dock = document.querySelector('[data-plan-dock]').getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect(); return [Math.round(main.bottom - dock.bottom), document.querySelectorAll('.journey [data-work]').length] })
         check(at + `${n} steps: Approve is in view at the top of the page, and no strip lies over them`, await inView(again) && rows[0] >= 0 && rows[1] === 0, rows)
@@ -294,9 +294,9 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       check(at + 'the second goal opens its own', s.on() === 'light-the-harbour' && !await goal.count(), [s.on(), await goal.count()])
       // It fails, and he is elsewhere
       await s.mate('idle', 'failed', { text: 'API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}' })
-      const page_ = await page.locator('.journey').first().innerText()
+      await side('page'); const page_ = await page.locator('.journey').first().innerText()
       check(at + 'the page says in plain words why it failed', /Claude is busy\./.test(page_) && !/[{}]/.test(page_), page_)
-      check(at + 'so does the conversation', await page.locator('[data-own-item=event]').last().evaluate(x => /Claude is busy/.test(x.textContent) && !x.querySelector('details').open), await page.locator('[data-own-item=event]').last().innerText().catch(e => String(e)))
+      await side('talk'); check(at + 'so does the conversation', await page.locator('[data-own-item=event]').last().evaluate(x => /Claude is busy/.test(x.textContent) && !x.querySelector('details').open), await page.locator('[data-own-item=event]').last().innerText().catch(e => String(e)))
       await page.evaluate(() => document.querySelector('[data-place=home], [data-link=home]').click()); await page.waitForTimeout(400)
       const needs = page.locator('[data-home-needs]')
       check(at + 'Home has it under Needs you, with a way in', /First mate couldn’t finish the plan/.test(await needs.innerText().catch(() => '')) && await needs.locator('button', { hasText: 'Open' }).count() >= 1, await main.innerText())
@@ -315,7 +315,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       // One press of Ask First mate on a Voyage
       const v = await start(browser, { width }); await v.show()
       await v.page.locator('nav [data-journey-row]').evaluate(x => x.click()); await v.page.waitForTimeout(400)
-      const ask = v.page.locator('[data-voyage-ask] button >> visible=true').first(), had = await ask.count(); if (had) await ask.click(); await v.page.waitForTimeout(300)
+      const ask = v.page.locator(':is([data-voyage-ask] button, [data-beside-toggle]) >> visible=true').first(), had = await ask.count(); if (had) await ask.click(); await v.page.waitForTimeout(300)
       check(at + 'Ask First mate on a Voyage opens the conversation about it, ready to write in', had && await v.page.evaluate(() => document.activeElement.matches('textarea[data-crew-composer]') && /Remind students/.test(document.activeElement.closest('form').innerText)), [had, await v.page.locator('main').innerText()])
       await v.close()
 

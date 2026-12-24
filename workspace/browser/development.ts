@@ -2179,8 +2179,16 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // Only words sent from here, and only once: the same words again are for another plan.
       if (after === undefined || said <= Number(after)) return
       drafts.delete(sent)
-      if (String(drafts.get(key) ?? '').trim() === words.trim()) forget([key])
-      else void keep()
+      // Only what was sent goes. What they wrote on after it stays, and the caret where it was in it.
+      const had = String(drafts.get(key) ?? ''), from = had.trimStart().startsWith(words.trim()) ? had.length - had.trimStart().length + words.trim().length : 0, rest = had.slice(from)
+      if (!rest.trim()) return forget([key])
+      drafts.set(key, rest)
+      if (from) for (const field of root.querySelectorAll<HTMLTextAreaElement>(`textarea[data-draft="${CSS.escape(key)}"]`)) {
+        const { selectionStart: a, selectionEnd: b, selectionDirection: way } = field
+        field.value = rest
+        field.setSelectionRange(Math.max(0, a - from), Math.max(0, b - from), way)
+      }
+      void keep()
     },
     became(quiz) {
       let moved = false
@@ -3070,6 +3078,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const settle = (view: JournalView | null) => {
       const quiz = view?.state === 'ready' ? view.quiz : undefined
       words.became(quiz)
+      if (view?.state === 'ready' && quiz?.approval?.said && quiz.approval.words) words.recorded(view.voyage.slug, quiz.approval.said, quiz.approval.words)
       for (const [entry, p] of view?.state === 'ready' ? Object.entries(view.sitting ?? {}) : []) {
         const once = entry + ' ' + (p.handback ?? '')
         // An answer in the quiz goes on as `became` says, once the journal here has it.
@@ -3177,9 +3186,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (host) {
         const key = html.replace(/>\d+(:\d\d)+</, '><').replace(/Nothing new for [^<]+/, '')
         if (host.dataset.key !== key) {
-          const on = host.contains(document.activeElement) ? document.activeElement as HTMLElement : null
+          const on = host.contains(document.activeElement) ? document.activeElement as HTMLElement : null, stays = beneathPlan()
           host.dataset.key = key
           host.innerHTML = html
+          stays?.()
           if (on) (host.querySelector<HTMLElement>('button') ?? pane).focus({ preventScroll: true })
         }
       }
@@ -3234,6 +3244,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       starting = goal
       if (place.view === 'new') pane.replaceChildren()
       await go({ view: 'new' })
+      paintWork()
     }
     // How First mate stands with each Voyage, as its session has it, for everywhere a Voyage is named.
     const standNow = (view: JournalView | null) => {
@@ -3489,6 +3500,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       planKey = place.view === 'overview' && view?.state === 'ready' ? view.voyage.slug + ' ' + (view.quiz?.approval?.open ?? '') : ''
       const slugWas = plans.split(' ', 1)[0], cameNow = planKey !== plans && !planKey.endsWith(' ') && planKey.startsWith(slugWas + ' ')
       if (!pane.hidden) stays?.()
+      // What gets shorter as he presses it, at the end of the page, keeps its room, so nothing under his pointer moves.
+      const short = pane.hidden || stays ? 0 : top - main.scrollTop, dock = pane.querySelector<HTMLElement>('[data-plan-dock]')
+      if (short > 0 && dock) { dock.style.minHeight = dock.offsetHeight + short + 'px'; main.scrollTop = top }
       // Where its start is out of sight, the way to it is said.
       if (cameNow && !pane.hidden) planHere.hidden = !above(planTop())
       else if (!planKey) planHere.hidden = true
