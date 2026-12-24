@@ -150,7 +150,7 @@ test('the same in a conversation of their own', async s => {
   await s.page.keyboard.press('Meta+Enter'); await s.page.waitForTimeout(120); assert.equal(await acts(), 1)
 }, { own: [{ kind: 'role', text: 'Ready when you are.' }], view: { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true } : r) }, before: [['send', 'command']] })
 test('and in a Voyage’s own conversation', async s => {
-  await s.page.locator(mission('development')).click(); await s.page.locator('#group-voyage-crew-talk').click()
+  await s.page.locator(mission('development')).click(); await s.page.locator('#group-voyage-crew-talk').click(); await s.page.locator('[data-voyage-views] [data-view=results]').click()
   const field = s.page.locator('[data-voyage-contact] textarea'), acts = () => s.page.evaluate(() => window.__press.acts.length)
   await field.click(); await s.page.keyboard.type('One'); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(120); assert.equal(await field.inputValue(), 'One\n'); assert.equal(await acts(), 0)
   await s.page.keyboard.press('Meta+Enter'); await s.page.waitForTimeout(120); assert.equal(await acts(), 1)

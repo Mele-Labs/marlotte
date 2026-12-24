@@ -452,7 +452,7 @@ async function menus(browser,width,theme){
   const held=()=>page.evaluate(()=>{ const a=document.activeElement; return a.closest('[data-own-box]') ? 'message' : a.closest('[data-deck]') ? 'deck' : a.closest('main') ? 'main' : a.matches('[data-rail-toggle]') ? 'sidebar button' : a===document.body ? 'nowhere' : a.closest('nav') ? 'sidebar' : a.outerHTML.slice(0,80) })
   const settle=()=>page.waitForTimeout(400), shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
   const failed=[], part=async(name,does)=>{ await visit(); try { await does(); log(width,name) } catch (e) { failed.push(name); console.log('FAIL',width,name,e.message.split('\n').slice(0,6).join(' ')) } }
-  const voyage=async()=>{ await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click()); await page.locator('#journal-plan').waitFor() }
+  const voyage=async()=>{ await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click()); await page.locator('#journal-title').waitFor() }
   const find=async words=>{ await page.evaluate(()=>window.__press.menu('search')); await page.locator('#palette-field').fill(words); const row=page.locator('#palette-list [role=option]').first(); await page.waitForTimeout(250); await row.click({button:'right'}); await box().waitFor() }
   try {
     for (const [name,where,words] of [['Open','main','Chart the harbor'],['Discuss with First mate','message','Chart the harbor'],[/^Below Deck/,'deck','Chart the harbor']])
@@ -507,7 +507,7 @@ async function menus(browser,width,theme){
       } else { await item('Needs you').click(); await sub.getByRole('menuitem',{name:'Back from Needs you'}).waitFor(); assert.equal(await item('Add a note').count(),0,'it takes the place of the first list') }
       await shoot('menu-within')
       await sub.getByRole('menuitem',{name:'Which harbor first?'}).click()
-      await page.locator('[data-voyage-views] [data-view=sitting][aria-current]').waitFor({state:'attached'})
+      await page.locator('[data-voyage-views] [data-view=questions][aria-current]').waitFor()
       assert.equal(await box().count(),0)
     })
     await part('A More button chooses the first item from the keyboard, and none from the pointer',async()=>{
@@ -618,7 +618,7 @@ async function placing(browser,width,theme){
     { const title=page.locator('main h1:visible').first(), box=page.locator('dialog[data-module-menu]')
       // The press that closes a menu does nothing else.
       await title.click({button:'right'}); await box.waitFor()
-      const tab=await page.locator('[data-voyage-views] [data-view=review]').boundingBox()
+      const tab=await page.locator('[data-voyage-views] [data-view=plan]').boundingBox()
       await page.mouse.click(tab.x+8,tab.y+8)
       assert.equal(await box.count(),0); assert.equal(await page.locator('[data-voyage-views] [data-view=overview][aria-current]').count(),1) }
     // On its title, Below Deck shows the Voyage: how it stands, then its records.
