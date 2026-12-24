@@ -6,13 +6,13 @@ const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
 const { quiz } = require('./fixtures/quiz-journal.cjs')
-if (!process.argv[2]) return // Nothing is left to say in the plan, and the overview has it among what he decided.
+if (!process.argv[2]) return test('planning', { skip: 'not run: needs the desktop and Engine that WALK=planning scripts/check-conversation builds' })
+// Nothing is left to say in the plan, and the overview has it among what he decided.
 const decided = async (me, voyage) => {
   await voyage()
   await me.says('You approved this plan.')
   await me.until(`!document.querySelector('[data-approve]')`, 'one line for it')
 }
-test('planning', { skip: 'not run: needs the desktop and Engine that WALK=planning scripts/check-conversation builds' })
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
