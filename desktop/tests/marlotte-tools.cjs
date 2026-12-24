@@ -139,16 +139,22 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual((await fm.use('voyage_read', { voyage })).open_questions.map(q => q.question), questions.map(q => q.question))
   await me.says('Who should get a reminder?', 2000)
   await me.shot('2-asked')
-  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=sitting]').click()`)
-  for (const [i, { question, choices }] of questions.slice(0, 2).entries()) {
+  // By the owner's own presses, in the quiz: two answered and the third skipped, which records nothing.
+  assert.ok(!await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=sitting]')?.getClientRects().length`), 'the Sitting has none of them')
+  await me.click('[data-voyage-views] [data-view=quiz]')
+  const heading = words => me.until(`document.querySelector('#quiz-title')?.textContent === ${JSON.stringify(words)}`, words)
+  for (const [i, { question }] of questions.slice(0, 2).entries()) {
     const id = (await entries(voyage)).find(x => x.body.question?.split('\n')[0] === question).id
-    await me.evaluate(`document.querySelector('[data-sitting-list] button[data-entry="${id}"], [data-sitting-list] button[data-open-sitting="${id}"], [data-sitting-list] [data-choose="${id}"]')?.click()`)
-    await me.until(`document.querySelector('form[data-answer="${id}"]')`, 'the form for ' + question)
-    await me.evaluate(`[...document.querySelectorAll('form[data-answer="${id}"] label')].find(l => l.textContent.includes(${JSON.stringify(choices[0].choice)})).click()`)
+    await heading(question)
+    await me.click('[data-quiz-choice]')
     if (!i) await me.shot('3-quiz')
-    await me.click(`button[data-sitting="${id}"][data-sitting-action=answer]`)
+    await me.click('[data-quiz-answer]')
     for (const end = Date.now() + 10_000; !(await entries(voyage)).some(x => x.supersedes === id);) { assert.ok(Date.now() < end, 'answer recorded: ' + question); await wait(100) }
   }
+  await heading(questions[2].question)
+  await me.click('[data-quiz-skip]')
+  await heading('Your answers')
+  assert.ok(!(await entries(voyage)).some(x => x.supersedes === when.id))
   // The third with the owner's own words beside the choice.
   await owner('voyage.record', { voyage, kind: 'decision', level: 'recorded', supersedes: when.id, body: { ...when.body, waiting_on: undefined, status: 'resolved',
     resolution: require('../decision-text.cjs').answer(when.body.options, 'An hour before', 'Not at night') } }, 2)

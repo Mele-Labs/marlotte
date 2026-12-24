@@ -69,7 +69,7 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
 // First mate's conversation, as own-session.cjs keeps it: which press carries each answer, by its key.
 function conversation(host, { takes = true, asks = true, kept = {} } = {}) {
   const t = { thread: [], takes, asks, waits: false, known: true, kept, tries: 0 }
-  host.connect({ asks: () => t.asks, changed() {}, load() {}, delivered: () => t.known ? { ...t.kept } : undefined,
+  host.connect({ asks: () => t.asks, changed() {}, load() {}, lost: () => !!t.lost, withdraw: key => { const how = t.kept[key]; for (const k in t.kept) if (t.kept[k] === how) delete t.kept[k]; return true }, delivered: () => t.known ? { ...t.kept } : undefined,
     again: key => { const how = t.kept[key]; for (const k in t.kept) if (t.kept[k] === how) t.kept[k] = 'sent'; return true },
     write: async (text, about, keys = []) => { t.tries++; if (t.takes) { t.thread.push({ kind: 'you', text, about }); for (const k of keys) t.kept[k] = t.waits ? 'waiting' : 'sent' } return t.takes } })
   return t

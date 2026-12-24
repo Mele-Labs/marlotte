@@ -68,7 +68,7 @@ function summary(z: Asked, { slug, title }: Of, notice: string): string {
       const rec = z.questions[i].choices.filter(c => c.recommended).map(c => c.choice).join('; ')
       return row(z, i).replace('Skipped', () => rec ? 'First mate recommended: ' + e(rec) : 'No answer')
     }).join('')}</ul></section>` : ''}
-    <div data-quiz-foot>${send ? '<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>' : talk ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : ''}<button type="button"${send || talk ? '' : ' class="primary"'} data-quiz-done>Open Voyage</button></div>`)
+    <div data-quiz-foot>${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : talk ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : ''}<button type="button"${send || talk ? '' : ' class="primary"'} data-quiz-done>Open Voyage</button></div>`)
 }
 
 // Where First mate asked, in the conversation.
@@ -109,6 +109,6 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
     <div data-quiz-foot>
       <p id="quiz-said" role="status" tabindex="-1"${place.problem ? ' data-problem' : ''}>${e(place.said ?? '')}</p>
       <button type="button" class="primary" data-quiz-press="answer" data-quiz-on="${e(x.entry)}" data-quiz-answer aria-keyshortcuts="Meta+Enter">${changing ? 'Save' : last ? 'Finish' : 'Next'}${keycap}</button>
-      ${changing ? '<button type="button" data-quiz-cancel>Cancel</button>' : `${i ? `<button type="button" data-quiz-back>${icon('back')}Back</button>` : ''}${mine ? '' : '<button type="button" data-quiz-press="skip" data-quiz-on="${e(x.entry)}" data-quiz-skip>Skip</button>'}`}
+      ${changing ? '<button type="button" data-quiz-cancel>Cancel</button>' : `${i ? `<button type="button" data-quiz-back>${icon('back')}Back</button>` : ''}${mine ? '' : `<button type="button" data-quiz-press="skip" data-quiz-on="${e(x.entry)}" data-quiz-skip>Skip</button>`}`}
     </div>`, earlier.length ? `<section data-quiz-earlier aria-labelledby="quiz-earlier"><h2 id="quiz-earlier">So far</h2><ul data-quiz-heard>${earlier.map(k => row(z, k)).join('')}</ul></section>` : ''), ` data-question="${i}"`)
 }
