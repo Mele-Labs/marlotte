@@ -179,12 +179,11 @@ const parts = {
       const boxes = await u.page.locator('[data-board] [data-voyage-contact] textarea').count(), note = await u.block('crew').last().locator('[data-contact-elsewhere]').isVisible()
       check(there ? 'two Crews have one message box, and the second says where it is' : 'and says nothing when there is none', boxes === (there ? 1 : 0) && note === there, [boxes, note]); await u.close()
     }
-    // Without First mate to ask, a question is written where it was opened.
-    const t = await visit({ height: 1600, own: false, crew: { state: 'none', roles: [] }, engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12), B('m', 'needs-you', 0, 1, 12)]) }]) }), [m1, m2] = [t.block('needs-you').first(), t.block('needs-you').last()], field = b => b.locator('textarea[data-talk-field]')
-    await m2.locator('[data-talk=discuss]').click(); await t.rest(); check('Discuss in the second opens there, and in the first', await field(m2).evaluate(el => el === document.activeElement) && await field(m1).count() === 1)
-    await t.page.keyboard.type('Which buoy?'); check('with the same words', (await field(m1).inputValue()).includes('Which buoy?') && await field(m1).inputValue() === await field(m2).inputValue(), await field(m1).inputValue())
-    await t.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: 90 }) }); await t.page.waitForTimeout(400); check('and the caret stays through a read', await field(m2).evaluate(el => el === document.activeElement && el.value.includes('Which buoy?')))
-    await t.page.keyboard.press('Escape'); await t.rest(); check('Escape closes it, back to its button', !await t.page.locator('[data-board] textarea[data-talk-field]').count() && await m2.locator('[data-talk=discuss]').evaluate(el => el === document.activeElement)); await t.close()
+    // With nobody to ask, neither view offers to. With First mate there, the second does what the first does.
+    const pair = [{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12), B('m', 'needs-you', 0, 1, 12)]) }], asks = x => x.page.locator('[data-board] [data-talk=discuss] >> visible=true')
+    const t = await visit({ height: 1600, own: false, crew: { state: 'none', roles: [] }, engine: keeping(structuredClone(pair)) }); check('with nobody to ask, neither Needs you offers Discuss', await asks(t).count() === 0); await t.close()
+    const f = await visit({ height: 1600, engine: keeping(structuredClone(pair)) }); check('with First mate there, both do', await asks(f).count() === 2, await asks(f).count())
+    await asks(f).last().click(); await f.page.waitForFunction(() => document.activeElement?.closest('[data-own-box]')); check('Discuss in the second asks First mate about it', (await f.page.locator('[data-own-box] [data-about] >> visible=true').innerText()).replace(/\s+/g, ' ').startsWith('Decision Download on its own?')); await f.close()
   },
   async 'folds'({ visit, check }) {
     const s = await visit({ journal: { ...journal, decided: Array.from({ length: 6 }, (_, i) => ({ ...journal.decided[0], entry: 'e' + i, id: 'e' + i })) } }), folds = s.page.locator('[data-board] summary')
