@@ -1515,8 +1515,9 @@ function open(cfg, o) {
       case 'drop': return drop(r, request)
       case 'undo': return undo(r, request)
       case 'stop': return stop(r)
-      case 'run': case 'halt': case 'type': return runs.act(r, request)
-      // What it may do is the owner's own press, on that very request.
+      // Running a command, and what it may do, is the owner's own press, on that very one.
+      case 'run': return pressed ? runs.act(r, request) : { refused: 'state' }
+      case 'halt': case 'type': return runs.act(r, request)
       case 'answer': return pressed ? answer(r, request) : { refused: 'state' }
       case 'project': return pick(r, win)
       case 'new': { const out = await renew(r); if (out.ok && r.held) void start(r).catch(() => {}); return out }
