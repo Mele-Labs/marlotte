@@ -1422,7 +1422,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   async function under(at?: { voyage: string; title: string; page?: string }) {
     if (!at) return void (beneath && lift())
     if (beneath?.voyage === at.voyage && (beneath.page === at.page || pane.contains(document.activeElement) || (shown && shown === blankOne && (shown.page || dirty(shown))))) return
-    if (beneath) lift()
+    // The Page they came from goes at once, not when this one has been read.
+    if (beneath || !pane.hidden) lift()
     const mine = ++laid, opened = turn, here: PagePlace = { kind: 'voyage', id: at.voyage }, belongs = (p: { place?: PagePlace; archived?: boolean }) => inVoyage(p, at.voyage)
     beneath = at
     await keeping
