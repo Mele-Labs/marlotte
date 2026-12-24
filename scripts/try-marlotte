@@ -46,9 +46,11 @@ if (extra.length || !/^[a-z][a-z0-9]{0,20}$/.test(name) || (which !== undefined)
 
 const SHIP = 'marlotte', EVERY = hidden ? 2000 : 60_000
 const root = path.join(__dirname, '..')
-// A hidden one is a test's, and is never beside the owner's.
-const trials = hidden ? '/private/tmp' : path.join(os.userInfo().homedir, '.marlotte-trial')
-const base = path.join(trials, 'd21-crew-' + name + (hidden ? '-live' : ''))
+// With HOME set to another folder, as the tests set it, copies are there and the live one is never beside
+// the owner's.
+const apart = os.homedir() !== os.userInfo().homedir
+const trials = apart ? '/private/tmp' : path.join(os.userInfo().homedir, '.marlotte-trial')
+const base = path.join(trials, 'd21-crew-' + name + (apart ? '-live' : ''))
 // Where the first version of this script kept it. That one is never opened, moved or changed.
 const before = '/private/tmp/d21-crew-' + name
 const kept = path.join(os.homedir(), 'Marlotte Trial', name)
@@ -380,7 +382,7 @@ function earlier() {
 }
 async function alone(what) {
   if (!held && !take(what)) fail(doing[(await holder()).what] ?? 'Another scripts/try-marlotte command is running. Wait for it to finish, then run this again.')
-  for (const dir of hidden ? [base] : [trials, base]) {
+  for (const dir of apart ? [base] : [trials, base]) {
     const st = fs.lstatSync(dir, { throwIfNoEntry: false })
     if (st && !(st.isDirectory() && st.uid === process.getuid() && !(st.mode & 0o022))) fail(`Others can write to ${dir}, or it is not a folder of yours, so Marlotte won’t use it. Nothing was changed.`)
   }

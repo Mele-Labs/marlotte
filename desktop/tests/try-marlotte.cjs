@@ -20,8 +20,8 @@ if (!TRY_PACKAGING && !D3_INPUTS) {
 
 const name = 'trytest' + process.pid, root = path.join(__dirname, '../..')
 let script = path.join(root, 'scripts/try-marlotte')
-// Everything is under /private/tmp. The script puts a hidden one there itself, so nothing here is ever
-// beside the owner's, in ~/.marlotte-trial.
+// Everything is under /private/tmp. The script puts it there itself when HOME is not the owner's, so
+// nothing here is ever beside theirs, in ~/.marlotte-trial.
 const user = os.userInfo().homedir, trials = '/private/tmp'
 const before = path.join(trials, 'd21-crew-' + name), base = before + '-live'
 const HOME = fs.mkdtempSync('/private/tmp/try-test-'), kept = path.join(HOME, 'Marlotte Trial', name), copies = path.join(kept, 'copies')
@@ -303,7 +303,7 @@ it('0. a store put back to an earlier time is noticed when only what is said, or
 it('0. pictures sent with notes are in every copy, take room once, and are there after a new build', async () => {
   const file = path.join(HOME, 'pictures.dmg')
   await does('prepare')
-  execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '400m', '-fs', 'APFS', '-volname', name, file])
+  execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '400m', '-fs', 'APFS', '-volname', name, file], { timeout: 60_000 })
   execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-owners', 'on', '-mountpoint', copies, file])
   image = file
   let me = await open(); await me.list()
