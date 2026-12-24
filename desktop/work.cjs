@@ -23,11 +23,13 @@ const refTo = sha => ({ kind: 'url', id: 'marlotte:work/' + sha })
 const workOf = refs => (refs ?? []).map(r => r.kind === 'url' ? REF.exec(r.id)?.[1] : undefined).find(Boolean)
 
 // For every Git that reads a crew member's copy or the project: a commit is what its id says, whatever stand-in or other
-// parents a copy has given it.
-const AS_NAMED = { GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null' }
+// parents a copy has given it, and no program a copy names is run: not a hook, and not one that watches its files. A `-c`
+// still goes before these, as where the project's own hooks are meant to run (merge.cjs).
+const AS_NAMED = { GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null',
+  GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '/dev/null', GIT_CONFIG_KEY_1: 'core.fsmonitor', GIT_CONFIG_VALUE_1: 'false' }
 
 function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024 } = {}) {
-  return new Promise((resolve, reject) => execFile('/usr/bin/git', ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'advice.graftFileDeprecated=false', '-C', dir, ...args], {
+  return new Promise((resolve, reject) => execFile('/usr/bin/git', ['-c', 'advice.graftFileDeprecated=false', '-C', dir, ...args], {
     encoding, timeout: 60_000, maxBuffer: limit,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.userInfo().homedir, LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1',
       ...AS_NAMED,

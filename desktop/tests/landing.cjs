@@ -244,9 +244,9 @@ test('work that was stopped before it got there was never in, with or without Gi
   fs.rmSync(lock); assert.equal(w.h.again(row().on), true); await w.until(() => put('b.txt')); await w.rest(); assert.equal(w.hand().hand.placed, true)
 })
 test('once taken out it stays out, whatever he does to its files next, until its work is back', async () => {
-  const { w, project } = await ready_('stays-out', [ONE], copy => { fs.writeFileSync(join(copy, 'a.txt'), 'two\n') }), state = () => w.hand().hand?.state, his = (text, m) => { fs.writeFileSync(join(project, 'a.txt'), text); git(project, 'commit', '-qam', m) }
+  const { w, project } = await ready_('stays-out', [ONE], copy => { fs.writeFileSync(join(copy, 'a.txt'), 'one\nwork\n') }), state = () => w.hand().hand?.state, his = (text, m) => { fs.writeFileSync(join(project, 'a.txt'), text); git(project, 'commit', '-qam', m) }
   w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD')
-  his('two\n\n\n\n\n\n\nhis\n', 'More'); await w.rest(); assert.equal(w.hand().hand.placed, true)
+  his('his\none\nwork\n', 'More'); await w.rest(); assert.equal(w.hand().hand.placed, true)
   // Undone with his own change beside it, so the files aren’t as they were before.
   git(project, 'revert', '--no-edit', '-m', '1', merge); await w.until(() => state() === 'taken')
   his('his next\n', 'Next'); await w.rest(); assert.equal(state(), 'taken')
@@ -254,6 +254,12 @@ test('once taken out it stays out, whatever he does to its files next, until its
   w.start(); await w.rest(); assert.equal(state(), 'taken')
   git(project, 'reset', '-q', '--hard', 'HEAD^1'); git(project, 'revert', '--no-edit', 'HEAD'); await w.until(() => w.hand().hand?.placed)
   his('again\n', 'Again'); w.start(); await w.until(() => w.hand().hand); await w.rest(); assert.equal(w.hand().hand.placed, true)
+})
+test('a picture he changes after it went in is still in, and taken back it is out', async () => {
+  const picture = n => Buffer.from([0, n, 0, 255]), { w, project } = await ready_('picture', [ONE], copy => { fs.writeFileSync(join(copy, 'p.png'), picture(1)); git(copy, 'add', '.'); git(copy, 'commit', '-qm', 'Picture'); fs.rmSync(join(copy, 'p.png')); fs.writeFileSync(join(copy, 'p.png'), picture(1)) })
+  git(project, 'commit', '-q', '--allow-empty', '-m', 'His'); w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD')
+  fs.writeFileSync(join(project, 'p.png'), picture(2)); git(project, 'commit', '-qam', 'His'); await w.rest(); assert.equal(w.hand().hand.placed, true)
+  git(project, 'revert', '--no-edit', 'HEAD'); git(project, 'revert', '--no-edit', '-m', '1', merge); await w.until(() => w.hand().hand?.state === 'taken')
 })
 test('taken out on a branch that was merged since, it is out, and put into one commit it is still in', async () => {
   const { w, project } = await ready_('out-aside'); w.accept(); await w.until(() => w.hand().hand?.placed)
@@ -327,7 +333,7 @@ test('with two waiting, the one that is partly in is named, and the other waits 
 test('a project moved while a merge was halfway in is put right where it is now, and in a copy the row says what to take away', async () => {
   const { w, project, put, row } = await ready_('half-moved'), well = halve('b.txt'), moved = project + '-now'
   try { w.accept(); await w.until(row) } finally { well() }
-  fs.renameSync(project, moved); fs.symlinkSync(moved, project); await w.until(() => put('b.txt')); await w.rest()
+  fs.renameSync(project, moved); fs.symlinkSync(moved, project); await w.rest(); if (row()) { assert.equal(row().apart.why, 'half'); w.h.again(row().on) } await w.until(() => put('b.txt')); await w.rest()
   assert.deepEqual([w.hand().hand.placed, row(), fs.existsSync(join(moved, '.git/index.lock'))], [true, undefined, false])
   const b = await ready_('half-copied'), end = halve('b.txt'), copy = b.project + '-copy', stage = join(b.project, '.git/marlotte-merge')
   try { b.w.accept(); await b.w.until(b.row) } finally { end() }

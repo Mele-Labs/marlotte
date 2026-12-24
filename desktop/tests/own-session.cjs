@@ -2484,7 +2484,10 @@ test('the permission mode is said only once it is known', { timeout: 60_000 }, a
 test('@ offers the project’s files', { timeout: 60_000 }, async () => {
   const me = await session('files')
   await me.act('project')
-  assert.deepEqual(await me.s.files('first-mate', 'not'), ['notes.txt'])
+  // A program the project names to watch its files isn't run for this.
+  const watch = path.join(home, 'watch'), ran = path.join(home, 'watch-ran')
+  fs.writeFileSync(watch, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o700 }); git('config', 'core.fsmonitor', watch)
+  try { assert.deepEqual(await me.s.files('first-mate', 'not'), ['notes.txt']); assert.equal(fs.existsSync(ran), false) } finally { git('config', '--unset', 'core.fsmonitor') }
   const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
   await me.say('Hello', { pictures: [{ name: 'a.png', src: picture }] })
   await me.idle()

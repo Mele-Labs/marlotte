@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const { keep, reader, refTo, workOf } = require('../work.cjs')
+const { AS_NAMED, keep, reader, refTo, workOf } = require('../work.cjs')
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 function setup(t) {
@@ -65,4 +65,16 @@ test('work that can’t be read is called missing, and a long change is cut and 
   write(copy, 'long.txt', 'line\n'.repeat(1000))
   const { got } = await shown(await keep(copy, project))
   assert.deepEqual([got.files[0].lines.length, got.files[0].added, got.cut], [400, 1000, true])
+})
+
+test('no program that a copy names is run by a Git with these settings, unless it is asked for by name', t => {
+  const { copy, git, write } = setup(t), ran = path.join(copy, '..', 'ran'), hooks = path.join(copy, '..', 'hooks')
+  fs.mkdirSync(hooks); for (const name of ['watch', 'post-checkout']) fs.writeFileSync(path.join(hooks, name), `#!/bin/sh\necho ${name} >> '${ran}'\n`, { mode: 0o700 })
+  git(copy, 'config', 'core.hooksPath', hooks); git(copy, 'config', 'core.fsmonitor', path.join(hooks, 'watch')); write(copy, 'a.txt', 'more\n')
+  const read = (env, ...args) => { fs.rmSync(ran, { force: true }); execFileSync('/usr/bin/git', ['-C', copy, ...args], { env: { ...process.env, ...env }, stdio: 'ignore' }); return fs.existsSync(ran) ? fs.readFileSync(ran, 'utf8') : '' }
+  // They do run without.
+  for (const args of [['status'], ['ls-files', '-co', '--exclude-standard']]) assert.match(read({}, ...args), /watch/)
+  assert.match(read({}, 'checkout', '-q', '--detach'), /post-checkout/)
+  for (const args of [['status'], ['ls-files', '-co', '--exclude-standard'], ['checkout', '-q', '--detach']]) assert.equal(read(AS_NAMED, ...args), '')
+  assert.match(read(AS_NAMED, '-c', 'core.hooksPath=' + hooks, 'checkout', '-q', '--detach'), /post-checkout/)
 })

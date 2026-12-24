@@ -16,11 +16,12 @@ const PLAIN = ['attributes', 'submodule', 'capitals', 'filter']
 
 const tipOf = (dir, branch) => git(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).catch(() => undefined)
 const changedIn = async (dir, ...range) => (await git(dir, ['diff', '--name-only', '--no-renames', '-z', ...range])).split('\0').filter(Boolean)
-// What a stretch of history changed, by file: what each became, and the change itself without where it stood.
+// What a stretch of history changed, by file: what each became, and the lines that came and went, whatever stands around
+// them. Of a file with no lines, what it was and became.
 const DIFF = ['-U3', '--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv']
 const changes = text => new Map(text.split(/^(?=diff --git )/m).filter(x => x.startsWith('diff --git ')).map(x => {
   const [file, ...rest] = x.split('\n')
-  return [file, { id: /^(?:index \w+\.\.|new mode )(\w+)/m.exec(x)?.[1], words: rest.filter(l => l && !/^(index|@@) /.test(l)).join('\n') }]
+  return [file, { id: /^(?:index \w+\.\.|new mode )(\w+)/m.exec(x)?.[1], words: rest.filter(l => /^([+-]|old mode|new mode|deleted file|new file)/.test(l) || /^index /.test(l) && /^Binary files /m.test(x)).join('\n') }]
 }))
 // Whether what the change from `from` to `to` brought is in the project at `tip`, going by all that happened there after
 // `since`: `there` is whether it was at that point. It comes and goes only with a commit that brings all of it or takes
