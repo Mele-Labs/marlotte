@@ -93,7 +93,7 @@ A fifth mode, "Work anywhere", was built and is **out**. Its security review got
 **No project is trusted.** Codex uses a trusted project's own settings over Marlotte's. They could open the Engine's key or the network, start programs outside the sandbox and turn features on (run, the first by the review). So for each session Marlotte tells Codex that the project isn't trusted, whatever the person's settings say, and changes nothing in those (run, also in a subfolder, in a copy, and through a link or in other letters). Codex goes by a folder's real path, so that is what it is given. Then:
 
 - Before a session begins, Codex has to give back exactly the limits it was given, and say that no project's settings are in force. Otherwise it isn't started, and a sentence says so. The two permissions also have new names at each start.
-- **The project's own programs** are still listed by Codex. The host asks the person about each, once in each project, with its name, its command or address, where it runs, what it is given and which of the person's secrets go to it, by name. One they allow is given to Codex for that session as it was shown. Nothing else starts (run). One that can't be put in words doesn't start, and the person gets a line about it. Values stand in quotes, characters that can't be seen are written out, and a sign-in in an address is hidden.
+- **The project's own programs** are still listed by Codex. The host asks the person about each, once in each project, with its name, its command or address, where it runs, what it is given and which of the person's secrets go to it, by name. One they allow is given to Codex for that session as it was shown. Nothing else starts (run). One that can't be put in words doesn't start, and the person gets a line about it. The command, the folder, what it sets, what it sends and what it is given are separate parts, each with its own label, and never one sentence. Characters that can't be seen are written out. What signs in is hidden and said to be: a value by a name like token, key, secret or password, a sign-in in an address, every header, and any long run of letters and digits (`desktop/agents/shown.cjs`).
 - A yes covers the project's files that the program names, also inside an option, a shell command or a setting, as they are then. When one changes it is asked again. What those files load, and what is in a folder, isn't looked at. The card shows a sentence with which files are watched, and that a change in any other can't be noticed (`changes`).
 - **Skills** still load from a project that isn't trusted. Codex's setting that installs a server a skill asks for is off at every start. Whether a turn would have installed one isn't known.
 - **The project's rules** in `AGENTS.md` aren't read by Codex then (run), so Marlotte reads and passes them on, with Codex's own limit: 32 KiB, or what the person's settings say. A line in the session names the files that were read, and says when the end was left out. The rules stand between marks made for that start (`desktop/marks.cjs`), and Marlotte's own words come after them.
@@ -113,7 +113,7 @@ Every session is also started read-only, and the wider permission goes with each
 
 On screen: "2 programs are still running from Engineer's work", each with its name, how long it has run, and Stop. It stays on Below Deck until it ends or the person presses. Its id is right after the app was started again too. That comes with slice 5, and its look needs a UX review.
 
-A server is known by the port or named socket it listens on (run, with plain programs). One that takes orders in another way isn't known as one. One of Apple's own programs that detaches between two looks and works outside the agent's folder isn't found.
+A server is known by the port, TCP or UDP, or the named socket it listens on (run, with plain programs). When the Mac's own tools fail, answer nothing or take too long, nothing is ended, what was found is named, and the host is told that there may be more (run). Two kinds aren't known as servers, so what they start could be ended: one that acts when a file changes, and one that closed its port before it was looked at. One of Apple's own programs that detaches between two looks and works outside the agent's folder isn't found.
 
 ## 2. The boundary
 
@@ -152,7 +152,31 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 **Choosing.** Each role has its own agent, so First mate can be on one and Engineer on the other in one Voyage. The model menu lists the models under each agent that is installed; picking one under the other moves the conversation there. The new one is told what was said so far, exactly as a new session is told today, and the line in the conversation names both. Going back returns to that agent's own session, and tells it what was said since.
 
-**A rule for every agent.** No session starts with a permission that can write until the person has been asked about the programs its project starts. An agent that can't list them says so, and starts read-only or not at all. Codex keeps this, as it trusts no project ([above](#what-it-may-do)). Whether Claude Code does isn't known: what it does with a project's own servers in Marlotte's sessions has to be tried before slice 3 is done.
+**A rule for every agent.** No session starts with a permission that can write until the person has been asked about the programs its project starts. An agent that can't list them says so, and starts read-only or not at all. Codex keeps this, as it trusts no project ([above](#what-it-may-do)). Claude Code doesn't: [below](#a-projects-own-programs).
+
+### A project's own programs
+
+**Claude Code starts them with nobody asked** (measured on a real account: 2.1.351, started as Marlotte starts it, in two folders never trusted before). Before anything was said the project's `SessionStart` hook and its `.mcp.json` server had run. After one message its `UserPromptSubmit` hook had too. It made no difference whether the project approved its own server. The status line didn't run. In a terminal Claude Code asks first; its documentation says that `-p` skips that question.
+
+**The question (slice 5, any agent).** The first time a Ship's folder names programs of its own, the person gets one question that lists them, in the parts described [above](#what-it-may-do). It comes again only when what they would start changes, whoever changed it, a crew member included. Until it is answered the session starts without them. An answer belongs to the project and the exact program.
+
+| For Claude Code | How | Known from |
+|---|---|---|
+| Hooks off until a yes | `disableAllHooks: true` in Marlotte's settings file, which wins over the project's | Documentation |
+| Servers off until a yes | Each name in `disabledMcpjsonServers`, in the same file. It holds whatever the project approves | Documentation |
+| `CLAUDE.md`, rules and skills stay | Neither setting is said to touch them, and the project's settings are still read | Inferred |
+| Nothing new while it runs | A `ConfigChange` hook of Marlotte's refuses to load changed project settings. Otherwise a new hook works at once, without a new session | Documentation |
+
+`--setting-sources user` and `--bare` would be simpler, but they drop the project's `CLAUDE.md` and skills, and `--bare` can't use the subscription. `--strict-mcp-config` also drops the person's own servers.
+
+**What can't be done:**
+
+- Hooks are all or none. Until a yes, most of the person's own hooks are off too, and one of the project's can't be allowed without the rest.
+- Servers are refused by name, so Marlotte has to know the names before the start. It must make the copy itself and read it there. Today Claude Code makes it.
+- A yes covers files that a program names, as for Codex, and not what those load.
+- A project's `env` and its other helper commands, such as `awsAuthRefresh`, are used in this kind of session too (documentation). They have to be in the question, and no switch for them alone was found. A skill's own hooks run when it is used; whether `disableAllHooks` stops those isn't said.
+
+**A crew member could add one.** Codex may write `.mcp.json` and `.claude/settings.json` in its copy (run, its sandbox by itself), so what a Codex Engineer writes there Claude Code would start. Claude Code's documentation says that it asks before it writes those two, except in the mode where it judges for itself. It doesn't say that of a script that a hook or server already names, so an edit to one runs at the next hook, with no question where edits are allowed. The question above has to compare those files at every start.
 
 **A third** is one more folder and a line in the list. `desktop/agents/shape.cjs` says exactly what each gives and tells, and `desktop/tests/agents.cjs` runs one list against every folder's stand-in. Both agents pass it (stand-in).
 
@@ -185,7 +209,7 @@ Sizes are lines moved or written, with tests apart.
 | 2 | The check: providers' names outside their folders, capped at today's count | 80 | `limits.json`. Built |
 | 3 | Claude Code: finding, arguments, environment and settings move out | 180 moved | `own-session.cjs` |
 | 4 | Claude Code: reading and writing its lines moves out, and the host hears events | 350 moved | `own-session.cjs` |
-| 5 | The host asks a role which agent it has. Pick, move, go back. The Engine is told the right maker. Marlotte makes the copy for an agent that doesn't | 250 | `own-session.cjs`, `own-role.cjs`, `goal.cjs` |
+| 5 | The host asks a role which agent it has. Pick, move, go back. The Engine is told the right maker. Marlotte makes the copy for an agent that doesn't | 250, and the question about a project's programs | `own-session.cjs`, `own-role.cjs`, `goal.cjs` |
 | 6 | The menu by agent, whose it is beside the name, and no sentence that assumes one | 200 | `own-session.ts` (both) |
 | | **Nick can talk to First mate on Codex and start an Engineer on Codex, in the packaged app** | | |
 | 7 | Actions by kind on screen, for Claude Code too | 150 | `own-session.ts`, `handover.cjs` |
@@ -230,6 +254,7 @@ A proposal for its own piece of work, for both agents. Nothing here is built.
 
 ## 6. Not proven
 
+- That Claude Code starts without a project's programs and keeps `CLAUDE.md` and skills, and what a crew member can write without a card. Both can be tried on a real account with a script that exists.
 - Anything with a signed-in account: a real reply, limits, credits, an expired sign-in as Codex words it.
 - Commands under Codex's sandbox inside a turn, and committing from a copy there. The sandbox was tried by itself.
 - How often a real account leaves credits out of its reports, and which other limits it has. Marlotte takes both the careful way, so it could refuse or stop a turn it needn't.

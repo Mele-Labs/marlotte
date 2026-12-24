@@ -8,7 +8,8 @@
 // that is `began`. It runs one sent twice twice, so nothing here sends a message again by itself.
 const { wire } = require('./wire.cjs')
 const { guidance } = require('./guidance.cjs')
-const { programs, clean } = require('./programs.cjs')
+const { programs } = require('./programs.cjs')
+const { clean } = require('../shown.cjs')
 const { wrong, ours, limits } = require('./account.cjs')
 const { action, idOf } = require('./actions.cjs')
 const { ask, real } = require('./asks.cjs')

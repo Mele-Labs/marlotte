@@ -6,7 +6,7 @@
 // Paths can be given through a link or in other letters.
 // `connect(options)` is given the same, with write(text), on(event) and `launched`, which is what `launch` gave. It says nothing to the program before `open`.
 //   open()                      { session?, folder?, can } or { refused, said, programs }. For `asks-first` the person is asked about
-//                               each program ({ id, name, words, changes }: what it does, and what of it Marlotte would notice), and it is started again with `programs`: true or false by its id
+//                               each program ({ id, name, does, changes }: what it does in parts, as in codex/programs.cjs, and what of it Marlotte would notice), and it is started again with `programs`: true or false by its id
 //   send({ id, text, pictures }) { ok }, { unsure } when nobody can tell whether it has it, or { refused, said, resets }: nothing was given.
 //                               `stopping`: it can be given once the turn has ended. `waiting`: nobody can tell yet whether one is under way
 //   stop()                      { ok }, or { refused: 'state' } when nothing is under way

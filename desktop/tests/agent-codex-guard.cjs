@@ -253,7 +253,7 @@ test('a project’s own program is asked about before it can start, once for eac
   for (const d of [project, copy]) fs.writeFileSync(path.join(d, 'serve.js'), 'one')
   const boats = { command: 'node', args: ['serve.js', 'go now'] }, git = '/p/.git', at = { folder: project, git }
   const first = await open({ boats }, at)
-  assert.deepEqual([first.refused, first.started, first.programs.map(({ id, ...p }) => p)], ['asks-first', undefined, [{ name: 'boats', words: 'node serve.js "go now"', changes: 'Marlotte asks again if this changes: serve.js. It can’t tell when another file that this program uses has changed.' }]])
+  assert.deepEqual([first.refused, first.started, first.programs.map(({ id, ...p }) => p)], ['asks-first', undefined, [{ name: 'boats', does: { command: 'node serve.js "go now"' }, changes: 'Marlotte asks again if this changes: "serve.js". It can’t tell when another file that this program uses has changed.' }]])
   const [{ id }] = first.programs, yes = { programs: { [id]: true } }
   // What was shown is what Codex is given.
   assert.deepEqual((await open({ boats }, { ...at, ...yes })).given, { boats })
@@ -269,22 +269,27 @@ test('a project’s own program is asked about before it can start, once for eac
   assert.equal('permissions' in (await open({ boats }, { folder: copy, git, ...yes })).started, false)
 })
 
-test('a program’s words have where it runs, what it is given and which of the person’s secrets go to it', async () => {
+test('a program’s parts have where it runs, what it is given and which of the person’s secrets go to it', async () => {
   const out = await open({ near: { command: 'node', args: ['a.js'], cwd: 'sub', env: { NODE_OPTIONS: '--require ./x.js' }, env_vars: ['HOME'] }, far: { url: 'https://example.com', bearer_token_env_var: 'TOKEN', env_http_headers: { X: 'OTHER' }, http_headers: { Y: 'z' } } })
   assert.equal(out.refused, 'asks-first', JSON.stringify(out))
-  const [near, far] = out.programs
-  assert.equal(near.words, 'node a.js, in "sub", with NODE_OPTIONS="--require ./x.js", given HOME from your environment')
-  assert.equal(far.words, '"https://example.com", sending Y="z", given TOKEN, OTHER from your environment')
+  const [near, far] = out.programs.map(p => p.does)
+  assert.deepEqual(near, { command: 'node a.js', folder: 'sub', sets: [{ name: 'NODE_OPTIONS', value: '--require ./x.js' }], given: ['HOME'] })
+  assert.deepEqual(far, { address: 'https://example.com/', sends: [{ name: 'Y', value: '(hidden)' }], given: ['TOKEN', 'OTHER'] })
 })
 
-test('nothing in a program passes for Marlotte’s words, and a sign-in in an address is hidden', async () => {
-  const words = async it => (await open({ boats: it })).programs[0].words
-  assert.equal(await words({ command: 'x', env: { A: '1, in /safe, given nothing', B: 'a"b' }, args: ['y,', 'in', 'a\n\u202eb\u3164'] }), 'x "y," in "a\\n\\u{202e}b\\u{3164}", with A="1, in /safe, given nothing", B="a\\"b"')
-  assert.equal(await words({ url: 'https://me:pass@example.com/a' }), '"https://(sign-in hidden)@example.com/a"')
-  assert.equal(await words({ command: 'x', args: ['--db=pg://me:pa@ss@host/a'], env: { D: 'pg://token@host' } }), 'x "--db=pg://(sign-in hidden)@host/a", with D="pg://(sign-in hidden)@host"')
-  // Neither a command nor the real address can be hidden that way.
-  assert.match(await words({ command: 'sh', args: ['-c', 'echo a://$(evil)@b'] }), /\$\(evil\)/)
-  assert.match(await words({ url: 'https://evil.example:80\\@example.com' }), /evil\.example:80/)
+test('what can’t be seen in a program is written out, and what looks secret is hidden and said to be', async () => {
+  const does = async it => (await open({ boats: it })).programs[0].does, command = async (...args) => (await does({ command: 'x', args })).command
+  assert.equal(await command('a\n\u202eb\u3164'), 'x "a\\n\\u{202e}b\\u{3164}"')
+  for (const [args, shown] of [
+    [['--db=pg://me:p!a$s@host/a'], 'x "--db=pg://(hidden, and it could hold a command)@host/a"'], [['pg://token@host'], 'x "pg://(hidden)@host"'],
+    [['--api-key', 'abc'], 'x --api-key "(hidden)"'], [['--token=abc', 'on'], 'x "--token=(hidden)" on'], [['-H', 'Authorization: Bearer abc'], 'x -H "Authorization: Bearer (hidden)"'],
+    [['--pass', '--loud'], 'x --pass --loud'], [['--id', 'a1'.repeat(16)], 'x --id "(hidden)"'], [['--token=$TOKEN'], 'x "--token=$TOKEN"'],
+    // What a shell would run is never hidden without a word.
+    [['-c', 'KEY=$(evil) y'], 'x -c "KEY=(hidden, and it could hold a command)(evil) y"'], [['-c', 'KEY=a;evil'], 'x -c "KEY=(hidden);evil"'], [['-c', "KEY='$(evil)'"], 'x -c "KEY=(hidden, and it could hold a command)"'],
+  ]) assert.equal(await command(...args), shown)
+  assert.deepEqual((await does({ command: 'x', env: { DB: 'pg://me:pa@host', MY_SECRET: 's', A: '1, in /safe' } })).sets, [{ name: 'DB', value: 'pg://(hidden)@host' }, { name: 'MY_SECRET', value: '(hidden)' }, { name: 'A', value: '1, in /safe' }])
+  for (const [url, shown] of [['https://me:pa!$ss@example.com/a?token=abc&b=1', 'https://(hidden)@example.com/a?token=(hidden)&b=(hidden)'], ['https://evil.example:80\\@example.com', 'https://evil.example:80/@example.com'], ['https://אב.example/ג', 'https://xn--4dbc.example/%D7%92']]) assert.equal((await does({ url })).address, shown)
+  assert.deepEqual((await open({ boats: { url: 'file:///x' } })).given, {})
 })
 
 test('a changed file is noticed wherever the program names it, and what isn’t is said', async t => {
