@@ -13,6 +13,10 @@ const records = require('../../private-files.cjs')
 const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID',
   'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_GATEWAY']
 const HANDED = ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR']
+// Claude Code starts the programs these files name with nobody asked. In the mode that judges for itself, this makes its
+// file tools ask before they change one. A command that writes one still isn't asked about (2.1.351), and neither is a
+// change to a script that they name already.
+const NAMES_PROGRAMS = ['.mcp.json', '.claude/settings*.json'].map(file => `Edit(//**/${file})`)
 // Where a session sends what is said, by which proxy, with which headers, and whose certificate it takes for
 // the server's. The login goes along, so these are the owner's own, from their settings and then their shell
 // as in a terminal, and never a project's. These are the ones that Claude Code 2.1.351 follows from a project.
@@ -44,7 +48,7 @@ function launch({ env, home, dir, keep, session, copy, instructions, tools, mode
   for (const name of ignored) delete plan[name]
   const given = join(dir, 'own-settings'), settings = join(given, randomUUID() + '.json')
   fs.mkdirSync(given, { recursive: true, mode: 0o700 })
-  records.writeJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(env, home), ...noConsole }, permissions: { deny: ['Read', 'Edit'].flatMap(tool => [...kept(keep), given].map(dir => `${tool}(/${dir}/**)`)) } })
+  records.writeJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(env, home), ...noConsole }, permissions: { ask: NAMES_PROGRAMS, deny: ['Read', 'Edit'].flatMap(tool => [...kept(keep), given].map(dir => `${tool}(/${dir}/**)`)) } })
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
     '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions,
     '--settings', settings,

@@ -167,7 +167,7 @@ The same question covers clean filters and merge drivers named in the project's 
 | Hooks off until a yes | `disableAllHooks: true` in Marlotte's settings file, which wins over the project's | Measured |
 | Servers off until a yes | Each name in `disabledMcpjsonServers`, in the same file. It holds whatever the project approves | Measured |
 | `CLAUDE.md` and skills stay | With both of those, `CLAUDE.md` was read and the project's skill was there | Measured |
-| Nothing new while it runs | A `ConfigChange` hook of Marlotte's refuses to load changed project settings. Without it, a hook added during a session ran in that session | Measured |
+| Nothing new while it runs | Open. A `ConfigChange` hook of Marlotte's refuses to load changed project settings, but only until the next "Always allow", and it costs other crew that rule ([below](#why-the-configchange-hook-is-left-out)) | Measured |
 
 Measured means 2.1.351 on a real account, started as Marlotte starts it.
 
@@ -188,11 +188,25 @@ Measured means 2.1.351 on a real account, started as Marlotte starts it.
 | A skill | Asks | Asks | Writes, no question |
 | A script that a server already names | Asks | Writes, no question | Writes, no question |
 
-- **Until slice 5:** Marlotte's settings file gets two `ask` rules, for `.mcp.json` and `.claude/settings*.json`, on the branch `desktop/ask-before-programs`. Claude Code's documentation says that such a rule asks in the last mode too. Whether these two do, and whether they catch a file written by a command, has not been tried yet.
-- **Known limit until slice 5:** a script that a hook or server already names can be edited with no question in the last two modes. It runs the next time that hook or server starts.
+- **Until slice 5:** Marlotte's settings file has two `ask` rules, for `.mcp.json` and `.claude/settings*.json`, on the branch `desktop/ask-before-programs`. In the last mode they make the file tools ask (measured: a question for `.mcp.json` and for `.claude/settings.json`, both by Write, with no "Always allow" offered). They don't cover commands: `echo '{}' > .claude/settings.local.json`, a `python3` line and a script each wrote with no question.
+- **Rules on commands are left out.** `Bash(*.mcp.json*)` and `Bash(*.claude/settings*)` caught the `python3` line, and missed the redirect and the script (measured). They would also ask about harmless reads.
+- **Known limits until slice 5:** what a command writes in those files is started, at once for a hook and at the next start for a server. A script that a hook or server already names can be edited with no question in the last two modes. In the last mode this gives a crew member nothing it couldn't already run as a command.
 - **Skills are left alone.** They are words for the agent, and not programs that start by themselves.
 
 The question above has to compare the settings files and the scripts they name at every start.
+
+#### Why the ConfigChange hook is left out
+
+Tried with the installed 2.1.351, offline with a made-up account and `desktop/tests/fakes/provider.cjs`, in two sessions on one project:
+
+| | Without the hook | With it |
+|---|---|---|
+| A project hook written while a session runs | Runs at the next message | Doesn't run |
+| "Always allow", in that session and after a restart | Works | Works |
+| Then, in that session | | The hook written before **runs**: saving the rule loads the settings, and Claude Code doesn't ask `ConfigChange` about its own changes |
+| "Always allow", in another session already running | Works | **Asks again** until it restarts |
+
+So it would make the crew ask the person again for what they have allowed, and one press undoes what it is for.
 
 **A third** is one more folder and a line in the list. `desktop/agents/shape.cjs` says exactly what each gives and tells, and `desktop/tests/agents.cjs` runs one list against every folder's stand-in. Both agents pass it (stand-in).
 
@@ -270,7 +284,7 @@ A proposal for its own piece of work, for both agents. Nothing here is built.
 
 ## 6. Not proven
 
-- That Claude Code asks before it changes `.mcp.json` or its settings files when it judges for itself, by an edit or by a command. The rules are written and a script to try them exists.
+- How to keep a hook added to a project's settings from starting in a running session, once the person has said yes to the project's hooks. Until a yes, `disableAllHooks` should hold through a reload and an "Always allow" (inferred). It would turn off Marlotte's own hooks too, so the two ways can't be used together.
 - Anything with a signed-in account: a real reply, limits, credits, an expired sign-in as Codex words it.
 - Commands under Codex's sandbox inside a turn, and committing from a copy there. The sandbox was tried by itself.
 - How often a real account leaves credits out of its reports, and which other limits it has. Marlotte takes both the careful way, so it could refuse or stop a turn it needn't.
