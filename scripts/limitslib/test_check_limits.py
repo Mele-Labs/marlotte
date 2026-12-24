@@ -210,6 +210,28 @@ class Limits(unittest.TestCase):
         self.assertEqual(self.run_check("--record")[0], 0)
         self.assertEqual(self.caps()["function-lines"], {"c.py": {"same": [12]}, "d.py": {"same": [17]}})
 
+    def test_a_function_can_move_beside_a_smaller_one_of_the_same_name(self):
+        self.write("a.py", function("run", 11))
+        self.write("b.py", function("run", 12))
+        self.limits(None, {"a.py": {"run": [11]}, "b.py": {"run": [12]}})
+        self.land()
+        self.write("a.py", function("run", 11) + function("run", 12))
+        (self.root / "b.py").unlink()
+        self.limits({"a.py": {"": [23]}}, {"a.py": {"run": [12, 11]}})
+        self.assertNotIn("The cap of 12", self.run_check()[1])
+        self.write("a.py", function("run", 12) + "y = 1\n")
+        self.limits(None, {"a.py": {"run": [11]}, "b.py": {"run": [12]}})
+        self.assertEqual(self.run_check("--record", "a.py", "b.py")[0], 0)
+        self.assertEqual(self.caps()["function-lines"], {"a.py": {"run": [12]}})
+
+    def test_record_keeps_a_place_s_cap_for_the_one_that_grew(self):
+        self.write("a.py", function("same", 15))
+        self.limits(None, {"a.py": {"same": [15]}})
+        self.land()
+        self.write("a.py", function("same", 16) + function("same", 11))
+        self.run_check("--record", "a.py")
+        self.assertEqual(self.caps()["function-lines"], {"a.py": {"same": [15]}})
+
     def test_record_of_some_files_leaves_the_others_alone(self):
         for name in ("a.txt", "b.txt"):
             self.write(name, "x\n" * 30)
@@ -364,6 +386,36 @@ class Limits(unittest.TestCase):
         next_landing("--raise", "three", "a.txt")
         self.git("mv", "a.txt", "b.txt")
         self.assertIn("RAISED  b.txt, file-lines: 30 to 35", next_landing("--record", "b.txt"))
+
+    def test_what_was_raised_can_move_and_be_renamed_before_the_next_publish(self):
+        self.write("a.py", function("f", 15))
+        self.write("a.txt", "".join(f"line {i}\n" for i in range(30)))
+        self.limits({"a.txt": {"": [30]}}, {"a.py": {"f": [15]}})
+        self.land()
+        self.git("branch", "published", "main")
+
+        def next_landing(*args):
+            self.assertEqual(self.run_check(*args)[0], 0, self.run_check()[1])
+            self.commit()
+            self.assert_holds("--at", "HEAD", "--base", "main")
+            self.git("push", "-q", ".", "HEAD:main")
+            return self.assert_holds("--at", "HEAD", "--base", "published")
+
+        self.write("a.py", function("f", 16))
+        self.write("n.txt", "".join(f"other {i}\n" for i in range(19)))
+        self.git("mv", "a.txt", "b.txt")
+        self.write("limits.json", (self.root / "limits.json").read_text().replace("a.txt", "b.txt"))
+        next_landing("--raise", "one", "a.py")
+        self.write("n.txt", "".join(f"other {i}\n" for i in range(22)))
+        self.write("b.txt", "".join(f"line {i}\n" for i in range(32)))
+        next_landing("--raise", "two", "n.txt", "b.txt")
+        (self.root / "a.py").unlink()
+        self.write("b.py", "y = 1\n" + function("f", 16))
+        self.git("mv", "n.txt", "m.txt")
+        self.git("mv", "b.txt", "c.txt")
+        out = next_landing("--record", "a.py", "b.py", "m.txt", "c.txt")
+        for line in ("b.py f, function-lines: 15 to 16. one", "m.txt, file-lines: 20 to 22. two", "c.txt, file-lines: 30 to 32. two"):
+            self.assertIn(line, out)
 
     def test_a_raise_stays_on_record(self):
         self.write("a.txt", "x\n" * 30)
