@@ -2,6 +2,7 @@
 import { menuUnder } from './menu'
 import { restOn, ANSWER } from './command'
 import { ownPlays } from './own-plays'
+import { released } from './released'
 import { sends } from '../application/preferences'
 import { quietHints } from './hints'
 import { MOMENT, renew, settled } from './settles'
@@ -240,7 +241,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   async function read() {
       do {
         again = false
-        const next = await port.page(name, page?.rev ?? 0)
+        const next = await port.page(name, page?.rev ?? 0).finally(released)
         const before = page?.state, worked = page?.works
         page = next
         const dirty = new Set<string>(), played = new Set<string>(), known = new Set(items.keys())

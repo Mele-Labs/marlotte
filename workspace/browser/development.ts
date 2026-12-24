@@ -1983,7 +1983,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   }
   // What a part of a Page needs to show itself among blocks.
   const pageBlocks = (from: PageStore) => ({
-    rows: from.rows, read: (page: string) => from.port.read(page), changed: from.listen,
+    rows: from.rows, read: (page: string) => from.port.read(page).finally(released), changed: from.listen,
     open: (page: string, paragraph?: string) => void pages?.openPage(page).then(() => { if (paragraph) pages?.goTo(paragraph) }),
   })
   let paintBrief = () => {}
