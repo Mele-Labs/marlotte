@@ -3207,7 +3207,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // Which crew snapshot the pane was last drawn with, exactly (crewReviewKey); kept here, never in the page.
     let reviewShown = ''
     // The page last drawn: its view and Voyage.
-    let pageDrawn = ''
     // In a snapshot: its disclosures by position, which summary had focus, and the first line
     // still in view with how far it sat from the top. Taken only while the snapshot is in view.
     const readingMarks = ':is(h2, h3, summary, [data-review-line] p)'
@@ -3413,7 +3412,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         button.disabled = true
         void Promise.all(unsentOf(crew?.work?.items() ?? [], starting).map(i => crew!.work!.send(i.id))).then(all => { if (all.some(x => !x || !x.ok)) button.disabled = false })
       } else if (button.hasAttribute('data-goal-off') && starting) {
-        for (const id of starting.ids) drafts.set(GOAL + id, 'off')
+        for (const id of starting.ids) drafts.set(GOAL + id, id === starting.ids[0] ? 'off' : 'of ' + starting.ids[0])
         begun.splice(begun.indexOf(starting), 1)
         starting = undefined
         void keep()
@@ -3680,10 +3679,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
       const wasInside = pane.contains(document.activeElement)
       const top = main.scrollTop
-      // At the end of the page there was nothing more to see.
-      const page = place.view + ' ' + (view?.state === 'ready' ? view.voyage.slug : '')
-      const atEnd = page === pageDrawn && !pane.hidden && top + main.clientHeight >= main.scrollHeight - 1
-      pageDrawn = page
       capture()
       settle(view)
       const active = document.activeElement as HTMLElement | null

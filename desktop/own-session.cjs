@@ -1283,20 +1283,23 @@ function open(cfg, o) {
     hold(r)
   }
   // What Claude Code is given for a message: with it goes what `hand` writes down for it and nothing
-  // else, in the order the owner said it.
+  // else, in the order the owner said it. One asked again stands where it was first said, so what the
+  // owner said last is what they say now.
   function pack(r, item, along, back, head) {
     const { text } = item, command = text.startsWith('/')
     // Names are the owner's own data, so they go as quoted text on one line.
     const has = ({ about }) => !about || command ? '' : about.kind === 'New Voyage' ? starting(about) : `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n`
-    const all = [...along, item].map(i => pictured(r, i))
+    const first = i => { for (let at; (at = r.thread.find(x => x.id === r.book.get(i.id)?.repeats));) i = at; return i.seq }
+    const all = (r.book.get(item.id)?.repeats ? [...along, item].sort((a, b) => first(a) - first(b)) : [...along, item]).map(i => pictured(r, i)), last = all.at(-1)
     const shots = all.flatMap(i => i.images ?? []), lost = all.flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
     const without = lost && !command ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
     // Claude Code's own record has one it couldn't sign in for, though the owner has taken it back.
     const removed = back.length ? quoted('removed', 'what the owner took back, so don’t act on it', back.map(i => i.text).join('\n\n')) : ''
     const beside = head + all.map(i => repeated(r, i)).join('') + removed + without
     // One the app put together carries a key.
-    const as = i => ({ text: i.text, lead: has(i), made: !!i.keys?.length || carried(r).some(a => a.message === i.id || a.press === i.id), unseen: !r.book.had(i.id) })
-    const given = command ? text : packed({ beside, along: along.map(as), item: as(item) })
+    const again = i => i.id === item.id && last.id !== item.id, was = i => r.book.had(r.book.get(i.id)?.repeats ?? i.id)
+    const as = i => ({ text: i.text, lead: (again(i) ? '[From Marlotte: this is the one the owner asks again.]\n' : '') + has(i), made: !!i.keys?.length || carried(r).some(a => a.message === i.id || a.press === i.id), unseen: !(again(i) ? was(i) : r.book.had(i.id)) })
+    const given = command ? text : packed({ beside, along: all.slice(0, -1).map(as), item: as(last) })
     return shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
   }
   // What is said of a message Claude Code may have had before.

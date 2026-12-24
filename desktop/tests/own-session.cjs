@@ -2260,6 +2260,27 @@ test('what goes to Claude Code is what the record says, after a kill and when a 
   } finally { for (const f of ['signed-out', 'handed']) fs.rmSync(path.join(home, f), { force: true }) }
 })
 
+test('asked again, a message stands where it was first said: a newer one that never arrived is what the owner says now', { timeout: 90_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out')
+  try {
+    const me = await session('older-again')
+    await me.act('project')
+    await me.say('Make it blue, stay busy')
+    await me.until('it to begin', p => p.state === 'working')
+    await killed(me)
+    fs.writeFileSync(out, '')
+    await me.say('No, red'); await me.idle()
+    fs.rmSync(out)
+    assert.deepEqual(went(await me.act('repeat', { id: one(me, 'Make it blue, stay busy') })), { ok: true })
+    await me.until('it to be given', () => /No, red/.test(me.last()))
+    const given = me.last()
+    assert.match(part(given, 'before'), /asks again\.\]\n(\[.*\]\n)*Make it blue, stay busy$/)
+    assert.doesNotMatch(part(given, 'before'), /red/)
+    assert.match(given, /No, red\**$/)
+    await me.act('stop'); await me.idle(); await me.s.close()
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
 test('Ask again sends what went along with it too, also after Marlotte opens again', { timeout: 120_000, skip: real && 'the real one needs a login that expires' }, async () => {
   const out = path.join(home, 'signed-out')
   try {

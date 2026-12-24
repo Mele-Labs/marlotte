@@ -167,6 +167,20 @@ test('opened again, one goal after another each has its own, and what was settle
   assert.deepEqual(goals(said, { kept: { a: { is: 'one' }, b: { is: '' } } }).map(x => x.needs), ['', ''])
 })
 
+test('a goal taken off the list can still be the one a Voyage is for: it asks, and never gives it to another', () => {
+  const said = [goal('a', 1), goal('b', 2)], off = { kept: { a: { off: true } } }
+  // Opened again, nothing says which turn it was made in.
+  const [b, more] = goals([...said, made('t', 3, 'cool')], off)
+  assert.deepEqual([b.v.ids, b.v.slug, more], [['b'], undefined, undefined])
+  assert.match(b.says, /can’t tell whether that’s for this goal/)
+  // Made in its turn, it is the removed one's, and the other goes on waiting for its own.
+  const [own] = goals([...said, made('t', 3, 'cool', { turn: ['a'] })], off)
+  assert.deepEqual([own.v.slug, own.v.maybe], [undefined, undefined])
+  assert.equal(goals([...said, made('t', 3, 'cool', { turn: ['b'] })], off)[0].v.slug, 'cool')
+  // What was said more for the removed one goes with it.
+  assert.deepEqual(goals([...said, goal('c', 3)], { kept: { a: { off: true }, c: { of: 'a' } } }).map(x => x.v.ids), [['b']])
+})
+
 test('a goal is worked on by the press that said it, asked again or not', () => {
   const all = [you('a', 1, { about: undefined, press: 'p', unanswered: 'asked' }), you('b', 9, { about: undefined, press: 'q', repeats: 'a' })]
   assert.equal(pressOf(all, all[1]), 'p')
