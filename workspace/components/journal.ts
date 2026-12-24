@@ -1991,7 +1991,7 @@ function nowHTML(v: Ready, asking?: Asking): string {
     !open ? say(`This Voyage is ${(voyageText.get(v.voyage.status) ?? 'closed').toLowerCase()}.`, cameBack(v) ? to('results', 'See what came of it') : '') : '',
     waits ? say(a!.revised ? 'A change to the plan waits for you.' : 'First mate wrote a plan. It waits for you.', to('plan', 'Read the plan'))
       : open && a?.answer?.choice !== 'Approve' && a?.answer ? say(a.told === 'sent' ? 'First mate is changing the plan.' : 'You asked for changes to the plan.')
-      : open && v.quiz?.working === 'plan' ? say(steps ? 'First mate is changing the plan.' : 'First mate is writing the plan.')
+      : open && steps && !v.lost && v.quiz?.working === 'plan' ? say('First mate is changing the plan.')
       : !steps && !v.partial ? noPlan(v, ' data-now-line', asking) : '',
     open && !a ? quizLine(v.quiz, v.voyage.slug, asking) : '',
   ].join('')

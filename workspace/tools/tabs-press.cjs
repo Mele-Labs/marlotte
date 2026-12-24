@@ -412,7 +412,7 @@ part('Read only and empty', async browser => {
   check('and nothing offers to Accept', !await page.locator('[data-sitting-action]').count() && /Read only/.test(await s.text('[data-journal]')))
   await s.close()
   s = await voyage(browser, { journal: { ...base, steps: [], decisions: [], decided: [], revision: undefined } }); page = s.page
-  check('A new Voyage has one tab, and says there is no plan yet', (await s.tabs()).join() === 'Overview' && /No plan yet\./.test(await s.text('[data-now]')) && !await page.locator('#voyage-waiting').count(), await s.tabs())
+  check('A new Voyage has one tab, and says there is no plan yet', (await s.tabs()).join() === 'Overview' && /There’s no plan yet\./.test(await s.text('[data-now]')) && !await page.locator('#voyage-waiting').count(), await s.tabs())
   await s.close()
 })
 

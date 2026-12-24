@@ -86,6 +86,8 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     shot: name => shots && page.mouse.move(0, 0).then(() => page.waitForTimeout(200)).then(() => page.screenshot({ path: path.join(shots, name + '.png') })),
     close: async () => { await context.close(); await app.idle(); fs.rmSync(dir, { recursive: true, force: true }) } }
 }
+// The Voyage's own tabs.
+const tab = (page, name) => page.locator(`[data-voyage-views] [data-view=${name}] >> visible=true`).click()
 const text = l => l.evaluate(x => x.innerText.replace(/\s+/g, ' ').trim())
 const title = (page, words) => page.waitForFunction(w => [...document.querySelectorAll('[data-own-quiz] [id$=quiz-title]')].at(-1)?.textContent === w, words)
 const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth && [...document.querySelectorAll('[data-own-thread] *')].filter(x => !x.closest('svg, [data-life], .sr-only') && x.checkVisibility()).every(x => x.getBoundingClientRect().right <= innerWidth + 1))
@@ -245,11 +247,14 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders], [data-place=voyage]').first().click()
         await page.waitForSelector('[data-journal] #journal-title')
         await seen('the Voyage', 'voyage')
-        check(`apart ${width}: with no plan, it says First mate has questions first, one press away`, /First mate has questions for you before it plans\. Answer 3 questions/.test(await text(page.locator('[data-plan]'))), await text(page.locator('[data-plan]')))
-        await page.locator('[data-open-sitting=ve_free] >> visible=true').first().click()
-        await seen('the Sitting', 'sitting')
-        await page.locator('[data-voyage-views] [data-view=overview] >> visible=true').click()
-        await page.locator('[data-plan] [data-open-quiz]').click()
+        check(`apart ${width}: with no plan, it says First mate has questions first, one press away`, /First mate has questions for you before it plans\. Answer 3 questions/.test(await text(page.locator('[data-now]'))), await text(page.locator('[data-now]')))
+        await tab(page, 'questions')
+        await seen('its Questions', 'questions')
+        await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: 'Go through them' }).click()
+        for (const n of [1, 2]) { await seen(`the Sitting, ${n} of 2`, 'sitting-' + n); if (n < 2) await page.locator('[data-sit=later]').click() }
+        await page.locator('[data-sit=close]').click()
+        await tab(page, 'overview')
+        await page.locator('[data-now] [data-open-quiz]').click()
         await page.waitForSelector('#quiz-title')
         await seen('the quiz', 'quiz')
         check(`apart ${width}: no errors`, !s.errors.length, s.errors)
@@ -258,11 +263,11 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
 
     // A Voyage with no plan says what is happening about one, from what First mate is really doing.
     for (const width of [1440, 390]) await part(`no plan ${width}`, async () => {
-      const s = await start(browser, { width }), { page } = s, plan = page.locator('[data-plan]')
+      const s = await start(browser, { width }), { page } = s, plan = page.locator('[data-now]')
       try {
         await s.show()
         await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders], [data-place=voyage]').first().click()
-        await page.waitForSelector('[data-plan]')
+        await page.waitForSelector('[data-now]')
         check(`no plan ${width}: it offers to plan with First mate`, /There’s no plan yet\. Plan it with First mate/.test(await text(plan)) && await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
         await s.shot(`no-plan-${width}-1-none`)
         const said = s.add({ kind: 'you', text: 'Please propose a plan for this Voyage.', about: { kind: 'Voyage', id: HERE, name: 'Remind students before class' } })
@@ -278,7 +283,8 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         call.running = false; call.error = true; s.t.working = false; await s.show()
         check(`no plan ${width}: stopped with none, it is offered again`, await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
         s.j.plan(HERE, steps); await s.show()
-        check(`no plan ${width}: with one, none of it is left`, /Draw three versions/.test(await text(plan)) && !/no plan yet/.test(await text(plan)), await text(plan))
+        check(`no plan ${width}: with one, none of it is left`, /First mate wrote a plan\. It waits for you\. Read the plan/.test(await text(plan)) && !/no plan yet/.test(await text(plan)), await text(plan))
+        await plan.locator('[data-voyage-tab=plan]').click(); check(`no plan ${width}: and it is one press away`, /Draw three versions/.test(await text(page.locator('[data-plan]'))))
         check(`no plan ${width}: no errors`, !s.errors.length && !!said, s.errors)
       } finally { await s.close() }
     })
@@ -461,8 +467,8 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
     })
     // One press asks for a plan. While one is written nothing else is offered.
     for (const width of [1440, 390]) await part(`ask for a plan ${width}`, async () => {
-      const s = await start(browser, { width }), { page } = s, plan = page.locator('[data-plan]')
-      const open = async () => { await s.go('home'); await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click(); await page.waitForSelector('[data-plan]') }
+      const s = await start(browser, { width }), { page } = s, plan = page.locator('[data-now]')
+      const open = async () => { await s.go('home'); await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click(); await page.waitForSelector('[data-now]') }
       try {
         await s.show(); await open()
         await plan.locator('[data-ask-plan]').click(); s.t.working = true; await s.show(); await page.waitForSelector('[data-own-item=you] >> visible=true')
@@ -474,17 +480,17 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       } finally { await s.close() }
     })
 
-    // Four views, whole words, in a narrow window.
+    // Three tabs, whole words, in a narrow window.
     for (const theme of ['fieldnotes', 'midnight']) await part(`views 390 ${theme}`, async () => {
       const s = await start(browser, { width: 390, theme }), { page } = s
       try {
         s.j.ask(HERE)
         const [first] = s.j.entries()
-        s.j.put([...s.j.entries(), { ...first, id: 've_free', seq: 91, key: 'free', body: { question: 'What would make it cool?', status: 'requested', waiting_on: 'owner' } }]); await s.show()
+        s.j.put([...s.j.entries(), { ...first, id: 've_free', seq: 91, key: 'free', body: { question: 'What would make it cool?', status: 'requested', waiting_on: 'owner' } }]); s.j.plan(HERE, steps); await s.show()
         await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click()
         const views = page.locator('[data-voyage-views] button:not([hidden])'); await views.first().waitFor()
         const seen = await views.evaluateAll(a => a.map(b => [b.innerText.trim(), b.querySelector('span').getClientRects().length, b.scrollWidth <= b.clientWidth, b.getBoundingClientRect().right]))
-        check(`views 390 ${theme}: all four are whole and in the window`, seen.length === 4 && seen.every(([, lines, fits, right]) => lines === 1 && fits && right <= 390), seen)
+        check(`views 390 ${theme}: all three are whole and in the window`, seen.length === 3 && seen.every(([, lines, fits, right]) => lines === 1 && fits && right <= 390), seen)
         await s.shot(`views-390-${theme}`)
       } finally { await s.close() }
     })
