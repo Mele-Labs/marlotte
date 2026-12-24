@@ -123,7 +123,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       ...(view ? { crew: { read: async () => { if (p.failRead) throw Error('crew read failed'); return structuredClone(p.crew) }, act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.refused) return {refused:p.refused}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
     // First mate as the owner's own session, which keeps what it was asked to do.
     if (own) { p.own = []
-      window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
+      window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); await p.wait; return { ok: true } },
         page: async (name, since) => ({ rev: 1, name, title: 'First mate', state: 'idle', since: '', stopping: false, sample: false, copy: false, session: true, folder: '/work', project: '/work', name_of_project: 'work', modes: ['default'], mode: 'default', model: '', models: [], commands: [], order: [], items: [] }) } }
     if (records) { p.records = records; window.offlineVoyage.records = async () => { p.reads = (p.reads || 0) + 1; if (p.hold) await p.hold; return structuredClone(p.records) } }
     if (window.namingHost) window.offlineVoyage.naming = page => window.namingHost(page)
@@ -135,7 +135,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (own) {
       p.own = []
       const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
-      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, draft) => { p.drafted = draft; return window.unsentHost?.('keep', draft) ?? true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
+      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, draft) => { p.drafted = draft; return window.unsentHost?.('keep', draft) ?? true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); await p.wait; return { ok: true } },
         page: async () => ({ ...structuredClone(p.mate), ...(p.commands ? { commands: p.commands } : {}) }) }
       p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor', works: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }

@@ -1,6 +1,6 @@
 'use strict'
 // Closing windows and quitting. Quitting, or closing the last window, with the
-// crew busy asks first in the window's quit sheet; its "Stop crew and quit"
+// crew busy, or a command the owner played still running, asks first in the window's quit sheet; its "Stop crew and quit"
 // confirms the roles that sheet was opened for. Every window being closed gets
 // ready first, and the crew stops only once all of them are, and only when the
 // app goes: closing one window of several leaves the crew running. A window
@@ -9,19 +9,22 @@
 // confirmation, and a sheet that shows what a quit would stop now asks again.
 // Pending journal work drains before that last look, and the crew starts to
 // stop in the same turn as it.
+// `leave` asks the owner about words that can't be kept, and says whether they leave them behind. A quit from outside
+// (`quiet`) doesn't ask.
 // `attention` takes down what the Mac was told, before the crew stops, as app.exit gives nothing a chance to later.
 // `reveal` brings a window forward to ask in: one closed to the Dock can't be seen (attention.cjs).
-function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, reveal }) {
+function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, reveal, leave }) {
   let closing = false
   let asked = []
   let confirmed = false
   const busy = () => (crew ? crew.busy() : [])
   // What the sheet would say now that it didn't when it was confirmed: a role
-  // it didn't name, or an allow of a named role now sending or sent.
+  // it didn't name, an allow of a named role now sending or sent, or a command
+  // the owner has played since.
   const unseen = () =>
     busy().filter((x) => {
       const a = confirmed && asked.find((y) => y.name === x.name)
-      return !a || (x.sending && !a.sending) || (x.granted && !a.granted)
+      return !a || (x.sending && !a.sending) || (x.granted && !a.granted) || x.runs?.some((id) => !a.runs?.includes(id))
     })
   function ask() {
     asked = busy()
@@ -33,7 +36,7 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
     }
     return false
   }
-  async function close(list, quit) {
+  async function close(list, quit, quiet) {
     if (closing) return false
     const last = quit || list.length === views.size
     if (last && !confirmed && busy().length) return ask()
@@ -43,7 +46,7 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
       const ready = await Promise.all(
         list.map((v) => v.executeJavaScript('window.prepareClose()').catch(() => false)),
       )
-      if (!ready.every(Boolean)) return false
+      if (!ready.every(Boolean) && (quiet || !(await leave?.(list)))) return false
       // Journal work under way finishes first, the journal left open, so a
       // quit that asks again or is cancelled leaves it working.
       await voyage?.idle?.()

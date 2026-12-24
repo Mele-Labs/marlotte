@@ -7,6 +7,7 @@ import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { escape as e, icon, roleFace, seatCrew, type Icon } from '../design/ui'
 export { roleArt } from '../design/ui'
 import { when } from './journal'
+import { quitting, runRows } from './command'
 import { doingText, working, type On } from './at-work'
 import { plainWords } from './markdown'
 import { emptyPlace } from './life'
@@ -63,6 +64,7 @@ export type CrewReviews = {
 export type CrewRole = {
   // The owner's own session (own-session.ts draws it).
   own?: boolean
+  runs?: string[] // the commands the owner ran in it that still go on
   offline?: boolean
   messagingOnly?: boolean
   enrolledInbox?: boolean
@@ -761,15 +763,13 @@ export function crewEmptyHTML(view: CrewView): string {
   return '<article data-crew-page>' + emptyPlace('conversations') + '<h1 tabindex="-1">No crew yet</h1><p data-crew-empty>To add First mate, open the Crew menu.</p></article>'
 }
 
-// The quit sheet's rows: each role a quit would stop now, with what quitting does to it.
+// The quit sheet's rows: each role a quit would stop now, with what quitting does to it, and each command he ran.
 export function crewQuitHTML(roles: CrewRole[], now = new Date()): string {
   // A messaging-only inbox runs nothing a quit could stop.
-  const busy = roles.filter(r => r.busy && !r.messagingOnly)
-  const actions = '<div data-crew-quit-actions><button type="button" data-crew-quit-cancel>Cancel</button>'
-    + '<button type="button" data-crew-action="quit" data-crew-quit-confirm>Stop crew and quit</button></div>'
-  if (!busy.length) return '<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">The crew has finished what it was doing.</p>' + actions
-  const count = busy.length === 1 ? '1 of the crew is busy' : `${busy.length} of the crew are busy`
-  const them = busy.length === 1 ? 'it' : 'them'
+  const busy = roles.filter(r => r.busy && !r.messagingOnly), runs = roles.flatMap(r => r.runs ?? [])
+  const { count, stop } = quitting(busy.length, runs), actions = '<div data-crew-quit-actions><button type="button" data-crew-quit-cancel>Cancel</button>'
+    + `<button type="button" data-crew-action="quit" data-crew-quit-confirm>${stop}</button></div>`
+  if (!count) return '<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">Nothing is running now.</p>' + actions
   const rows = busy.map(r => {
     const cardIn = (state: CrewCard['state']) => r.thread.find((i): i is CrewCard => i.kind === 'card' && i.state === state)
     const sending = cardIn('allowing'), granted = cardIn('sent')
@@ -782,6 +782,6 @@ export function crewQuitHTML(roles: CrewRole[], now = new Date()): string {
       : `${e(crewGlyph(r.status).words)}${since ? ' · since ' + e(since) : ''}`
     return `<li>${face(r, 'sheet')}<span><strong>${e(r.title)}</strong><small>${words}</small></span></li>`
   }).join('')
-  return `<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">${count}. Quitting stops ${them} now; you can resume ${them} when Marlotte opens again.</p>`
-    + `<ul data-crew-quit-roles>${rows}</ul>` + actions
+  return `<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">${count}</p>`
+    + `<ul data-crew-quit-roles>${rows}${runRows(runs)}</ul>` + actions
 }

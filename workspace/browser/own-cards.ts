@@ -5,7 +5,8 @@ import type { OwnTool } from '../components/own-session'
 import type { Waits } from '../components/waits'
 import { planAsks, type PlanStep, type Unsent } from '../components/plan-approval'
 import type { KeptWords, Quiz, Unsaid } from '../components/quiz'
-import { attachQuiz } from './quiz'
+import { attachQuiz, sameWords } from './quiz'
+import { midway } from './released'
 
 // What the Voyage pane has, once there is one.
 export type CardHost = {
@@ -36,10 +37,11 @@ export type CardHost = {
 }
 type Card = { el: HTMLElement; i: OwnTool; parts: readonly CardPart[]; page?: string; html: string; quiz: ReturnType<typeof attachQuiz>; said?: boolean }
 
-export function ownCards(host: () => CardHost | undefined, talk: { read(): Promise<void>; write(text?: string): void; shown(): boolean; steady(draw: () => void): void; near(el: Element): void; toPlan(slug: string): boolean; onward(): void; unsaid(slug: string): { what: Unsent; go(): unknown } | undefined }) {
+export function ownCards(host: () => CardHost | undefined, talk: { read(): Promise<void>; write(): void; shown(): boolean; steady(draw: () => void): void; near(el: Element): void; toPlan(slug: string): boolean; onward(): void; unsaid(slug: string): { what: Unsent; go(): unknown } | undefined }) {
   const cards = new Map<string, Card>(), plans: NonNullable<Parameters<typeof attachQuiz>[2]['plans']> = new Map()
   // `pressed` is by a press in it, which may have changed what is written there.
   function draw(c: Card, pressed = false) {
+    if (midway(c.el, () => talk.steady(() => draw(c, pressed)))) return
     const at = `own-${c.i.id}-`, k = c.i.card, theirs = host()
     if (pressed) theirs?.words.capture(c.el)
     theirs?.words.became(k?.quiz)
@@ -55,7 +57,7 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     theirs?.words.restore(c.el)
     if (!active) return
     // Where the keyboard was, or else what this card says now.
-    const next = active.id ? c.el.querySelector<HTMLElement>('#' + CSS.escape(active.id)) : [...c.el.querySelectorAll<HTMLElement>('button')].filter(b => b.outerHTML === mark)[same as number]
+    const next = active.id ? c.el.querySelector<HTMLElement>('#' + CSS.escape(active.id)) ?? sameWords(c.el, active) : [...c.el.querySelectorAll<HTMLElement>('button')].filter(b => b.outerHTML === mark)[same as number]
     ;(next ?? c.el.querySelector<HTMLElement>('[tabindex="-1"]') ?? c.el).focus({ preventScroll: true })
     if (next instanceof HTMLTextAreaElement && field) next.setSelectionRange(field[0], field[1])
   }
@@ -75,7 +77,7 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     })
     c.quiz = attachQuiz(el, { quiz: r => host()?.quiz?.(r) ?? Promise.resolve(false) }, {
       now: () => c.i.card && { slug: c.i.card.voyage, quiz: c.i.card.quiz ?? { approval: c.i.card.plan?.approval }, steps: c.i.card.plan?.steps ?? [] },
-      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: () => talk.write(), write: talk.write, near: talk.near, onward: talk.onward, unsaid: talk.unsaid, plans, readThere: slug => host()?.planRead?.(slug), sending: (slug, after) => host()?.words.sending(slug, after), recorded: (slug, said, words) => host()?.words.recorded(slug, said, words), written: slug => host()?.words.written(slug) ?? '',
+      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: talk.write, near: talk.near, onward: talk.onward, unsaid: talk.unsaid, plans, readThere: slug => host()?.planRead?.(slug), sending: (slug, after) => host()?.words.sending(slug, after), recorded: (slug, said, words) => host()?.words.recorded(slug, said, words), written: slug => host()?.words.written(slug) ?? '',
     })
     return c
   }

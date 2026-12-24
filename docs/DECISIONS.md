@@ -458,7 +458,7 @@ The owner also wants to see it: "I should also have a place in Marlotte to see t
 
 Measured that day on `main`: no limit for file size, function length, build size or build time had been written down, and nothing checks one. `workspace/browser/development.ts` went from 900 lines on 16 December to 5,168. 24 code files are over 1,000 lines, and 139 functions over 100.
 
-First mate's engineering limits from this, for this Ship: a new file stays under 500 lines and a new function under 100; a file already over does not grow. They start once this version has landed, because every open branch changes the largest files, and the first work after it is splitting those. They are meant to be Ship rules that Marlotte's Engine keeps and the Bosun measures, with the trend shown in the app. Limits for build size and time follow once the Engine records runs.
+First mate's engineering limits from this, for this Ship: a new file stays under 500 lines and a new function under 100; a file already over does not grow. They were to start once this version had landed; the check, `scripts/check-limits`, has in fact held them in `main` since the morning of 24 December. Splitting the largest files is still the first work after this version, because every open branch changes them. They are meant to be Ship rules that Marlotte's Engine keeps and the Bosun measures, with the trend shown in the app. Limits for build size and time follow once the Engine records runs.
 
 **Use existing tools where they fit, and make it work for any codebase.** On 24 December 2026, while the check on file and function sizes was being built, the owner wrote: "Feel free to use tools that are already out there - linters, static analysis, etc. Im open to building our own but there might be things we can leverage that already do this". And: "Well remember that this needs to be adaptable for any ship which means any language/codebase". So a Ship's rule names a command and Marlotte reads its result. For this Ship, Lizard measures functions. Marlotte's own part is holding the limits.
 
@@ -480,7 +480,7 @@ Measured that day: the button and app tests of one landing take about 24 minutes
 
 **The work under way leads a long Voyage.** Owner, 24 December, after a clip of the long phased Voyage in `design/long-voyage`: "The long voyage looks pretty good, but it looks like there is an opportunity to somehow show the active work more prominently and then the full plan that has been worked on if I want to see it." So what is being worked on now comes first, and the whole plan is there when asked for. To be drawn, then built after the first version.
 
-**Tabs and Pages, open.** Owner, 24 December: "I like the new tabs, does first agent have the ability to create any tabs and pages they want? What's the difference between a tab and a page? Can I rearrange the content of a tab? Should we align the two?" First mate recommends aligning them and has asked. Nothing is decided until the owner answers.
+**Tabs and Pages, settled later the same day (one thing, see below).** Owner, 24 December: "I like the new tabs, does first agent have the ability to create any tabs and pages they want? What's the difference between a tab and a page? Can I rearrange the content of a tab? Should we align the two?" First mate recommended aligning them and asked.
 
 **A Voyage that is really a Mission.** Owner, 24 December: "How does a really long voyage turn into a mission? Like when we're planning and first mate is like oh this is more of a mission with 3 voyages." So First mate should see this while planning and propose it. How the split is shown and agreed is to be drawn. Nothing is split without the owner's word.
 
@@ -506,5 +506,37 @@ Measured that day: the button and app tests of one landing take about 24 minutes
 **Helpers show in the org chart as temporary crew.** The owner: "I can see subagents showing up under the org chart as kind of like contractors or whatever the themed equivalent of that would be. And they're only temporary and we don't need to manage them, but they're visible." So a helper shows under the crew member who called it, while it works, with no set-up and nothing to manage. Working name: deckhands.
 
 **Work on the other gaps starts now.** 24 December. After agreeing with the analysis and its order, the owner said: "The other gaps need closed as well. Let's get to work on those". First mate reads this as: design all of them now, side by side, and build each once it is reviewed. The version being finished keeps its place at the front of the Mac's queue and takes none of them in. Opening Marlotte to the phone, and any change to how data is stored, still each need the owner's own yes.
+
+### Looking back over what was shown (24 Dec 2026)
+
+Nick: "There needs to be a more efficient way in Marlotte to playback. [...] you continue working while I'm away and I need to scroll through walls of text to find anything relevant for me to look at. The options are to ask you if I need to see anything or a better option is a way to scroll through assets that have been presented (links, images, videos, pages). Needs you is a good way for the first mate to mark something I need to look at but not for me just looking back at work that has been done recently".
+
+- Marlotte needs one place to scroll through what the crew has shown: pictures, clips, links and Pages. It is for looking back, and is apart from Needs you, which stays for what waits on Nick.
+- Known before this, and not enough: "While you were away" in the approved notifications design, news in words that isn't built yet, and "Since you looked" on Home, which waits for A-011.
+- First mate's reading: it is designed on top of crew showing their work, so what was shown is gathered from the same record, for any agent. It comes after the version being finished.
+
+**The next step after looking back: what was shown, tied to what it is about.** Nick, the same day: "I really can't emphasize enough the next evolution of that is being able to organize those assets to decisions, [requirements] and the areas. Being able to organize all of that data and sift through what is stale, what is relevant and related to something's not only huge for me but for agents. We talked about blocks and how if we can build the UI around blocks that contain everything you might need, you can even have it link to assets and external sources."
+
+- Direction: what is shown, decisions, requirements, areas, Pages, steps, pull requests and outside sources are tied to each other. Nick and any agent can ask of one thing what relates to it, what still holds and what is stale.
+- Blocks are how a person and an agent meet it: a block carries what it needs, with links to what was shown and to outside sources. This joins the idea of a UI system of whole blocks, and recipes, which are recorded above.
+- First mate's reading: areas, decisions, databases, recipes and Page blocks each have links and a word for stale of their own today. One design for all of them comes before any of their storage is built, so links are stored once. A storage change still needs Nick's yes.
+- Nick, on this: "these independent pieces are great, but bringing it all together is what is going to make Marlotte stand out". So it is judged by one piece of work followed from the question to the result and back again later, in the screens there are, and not by a new screen of its own.
+- Found on 24 December, read in the source: the ruling that finished quiz answers become Ship decisions is not met yet. The app keeps an answer as a decision of its Voyage only. The Engine has `decisions.save`, which takes such an entry as its source, and no app code on `main` calls it. The branch `desktop/slice-decisions` has most of both halves, unfinished and untested: saving a quiz answer as a decision, and First mate reading what is decided and being refused a question already answered. First mate's order: it is the first work after the version being finished, together with First mate reading a Ship's decisions before a quiz. Answers given before then stay in their Voyages, and most can be saved from there. One without a record on this Mac of the owner’s own press needs a press from them first, and whether a finished Voyage still offers that is not checked yet.
+
+### Tabs and Pages are one thing, and a plan the owner changes is recorded in their name (24 Dec 2026)
+
+First mate asked both in one prompt, and Nick answered each with a press.
+
+**Tabs and Pages.** "Should I make them the same thing, so you can rearrange any tab and turn any Page into a tab?" Nick: "Yes, same thing". This settles the question about tabs and Pages above.
+
+- A tab is arranged the way a Page is, and any Page can become a tab.
+- It comes after the version being finished. The concept and its words go into [product terminology](design/product-terminology.md) with the design. Any stored-data change it needs is asked separately.
+
+**A plan's steps.** "When you change a plan's steps yourself, may Marlotte record the new plan in your name?" Nick: "Yes, in my name".
+
+- It covers only steps Nick changes themself. A change by First mate or another crew member is recorded as theirs.
+- `docs/fleet/api.md` lists the owner's writes from the desktop, and a plan is not among them. That text changes with the build. If the build changes a contract's guarantee, it gets an amendment first, for which this is the owner's authorization.
+
+**Codex.** Asked whether their ChatGPT account has credits and whether automatic top-up is on, Nick answered "I have a subscription". Whether there are credits, or a top-up, is still unknown. A live Codex try still needs Nick's yes by name.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
