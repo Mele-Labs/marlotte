@@ -450,6 +450,12 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const busy = async () => { await back(); await say('wait for me'); await me.until(`document.querySelector('[data-own=first-mate] [data-waiting] [data-own-act=allow]')`, 'First mate waiting') }
   const free = async () => { await back(); await me.click('[data-own-act=allow]') }
   await busy()
+  // What First mate asks waits on Home too, and its button goes to the conversation.
+  await me.evaluate(`[...document.querySelectorAll('[role=treeitem], nav button')].find(x => x.innerText.trim() === 'Home').click()`)
+  await me.says('First mate needs your permission')
+  await me.shot('17b-home-asks')
+  await me.click('[data-home-needs] [data-open-asker=first-mate]')
+  await me.until(`document.querySelector('[data-own=first-mate] [data-own-act=allow]')?.getClientRects().length`, 'the conversation')
   await result(`count.txt now says “${plain}”.`)
   // What it changed is there to see, as it was when it was reported, and opens on the lines. Nothing asks for words yet.
   const files = () => me.evaluate(`[...document.querySelectorAll('section[data-evidence] > [data-work] [data-change-file] summary')].map(s => s.innerText.replace(/\\s+/g, ' ').trim())`)
@@ -494,6 +500,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await idle()
   await heard('I accepted a result.\n\nVoyage: Count the notes\nStep: Count them')
   await overview()
+  await me.until(`/^Accepted\\s+count.txt now says[^]*Accepted by you/.test(document.querySelector('[data-accepted-work]')?.innerText ?? '')`, 'the accepted result on the Voyage')
+  assert.equal(await me.evaluate(`/Running|In progress|Not started/.test(document.querySelector('.journey').innerText)`), false)
+  await both('21a-voyage')
   await me.click('[data-open-step=s1]')
   await me.says('First mate has it.')
   await both('21-accepted')

@@ -638,7 +638,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   if (sitting) check.pressed = entry => sitting.pressed(entry)
   const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { view, all: journals.get(view.steps) } : undefined })
-  const rulings = Sitting && require('./rulings.cjs').open({ pressed: entry => sitting.pressed(entry), changed: () => { if (!closed) broadcast('voyage-changed') },
+  const rulings = Sitting && require('./rulings.cjs').open({ pressed: entry => sitting.pressed(entry), told: entry => sitting.told(entry), changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
     read: async voyage => { const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
 
@@ -1025,7 +1025,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     revalidate()
     if (!view) return view
     let journal = sitting && view.state === 'ready'
-      ? { ...view, ...rulings.beside(sitting.view(view)), quiz: quiz.view(view.voyage.slug) } : view
+      ? { ...view, voyages: rulings.listed(view.voyages), ...rulings.beside(sitting.view(view)), quiz: quiz.view(view.voyage.slug) } : view
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1098,6 +1098,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (request.action === 'ask') return quiz.startQuiz(request.voyage)
     if (request.action === 'tell') return quiz.send(request.voyage)
     if (request.action === 'ruling') return rulings.send(request.question)
+    if (request.action === 'ruling-back') return rulings.leave(request.question)
     try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'

@@ -17,7 +17,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
-import { evidenceView, PLAIN, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
+import { asksIn, evidenceView, PLAIN, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { quizHTML, quizName, quizOpen, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -2232,7 +2232,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       }
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
-      const { mission, openSitting, openHandback } = button.dataset
+      const { mission, openSitting, openHandback, openAsker } = button.dataset
+      if (openAsker) return void crew?.visit(openAsker)
       if (button.dataset.slug) return void choose(button.dataset.slug, !!button.closest('[data-home-needs]'))
       if (mission) return void go({ view: 'mission', mission })
       if (button.dataset.routeStep) return void go({ view: 'step', step: button.dataset.routeStep })
@@ -2412,6 +2413,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         return void crew?.start(firstMate, { about: { kind: 'Voyage', id: lastView.voyage.slug, name: lastView.voyage.title }, text: 'Please propose a plan for this Voyage.' })
       const talking = (event.target as Element).closest<HTMLButtonElement>('button[data-talk]')
       if (talking && port.journal && (place.view === 'overview' || place.view === 'sitting')) return void discuss(talking)
+      const asker = (event.target as Element).closest<HTMLButtonElement>('button[data-open-asker]')
+      if (asker) return void crew?.visit(asker.dataset.openAsker!)
       // A handback's Open, in Needs you or the Sitting, opens its step, where it is judged.
       const named = (event.target as Element).closest<HTMLButtonElement>('button[data-open-handback]')
       if (named && port.journal) {
@@ -2424,10 +2427,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         void go({ view: 'step', step: step.id }).then(() => focusHandback(entry))
         return
       }
-      const tell = (event.target as Element).closest<HTMLButtonElement>('button[data-tell-ruling]')
+      const tell = (event.target as Element).closest<HTMLButtonElement>('button[data-ruling]')
       if (tell && lastView?.state === 'ready') {
-        void port.quiz?.({ action: 'ruling', voyage: lastView.voyage.slug, question: tell.dataset.quizOn }).catch(() => false).then(ok => {
-          if (ok !== true) say('Not sent. Try again.', { failed: true })
+        const back = tell.dataset.quizPress === 'ruling-back'
+        void port.quiz?.({ action: back ? 'ruling-back' : 'ruling', voyage: lastView.voyage.slug, question: tell.dataset.quizOn }).catch(() => false).then(ok => {
+          if (ok !== true) say(back ? 'Not taken back. Try again.' : 'Not sent. Try again.', { failed: true })
           return observe()
         })
         return
@@ -2570,7 +2574,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const paintRail = (view: JournalView | null, shown: string) => {
       const listed = view?.voyages ?? [], groups = grouped(listed)
       const focused = tree.contains(document.activeElement) ? document.activeElement as HTMLElement : null
-      const status = view?.state === 'ready' ? view.voyage.status : '', waits = !!journalWaiting(view)
+      const status = view?.state === 'ready' ? view.voyage.status : '', waits = !!journalWaiting(view) || asksIn(view, shown).length > 0
       if (shown && view?.state === 'ready') {
         if (pendingHandback(view)) lastReview.add(shown)
         else if (!view.lost && !view.partial && !view.omitted) lastReview.delete(shown)
@@ -2583,7 +2587,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         lastReview.has(v.slug) || ((view?.lost || v.waiting === undefined) && lastWaiting.has(v.slug))
       const own = listed.find(v => v.slug === shown), mission = shownMission(view)
       // Until the journal is read, the Voyage's status is unknown, and the row says so.
-      rail.querySelector('[data-row]')!.innerHTML = railVoyage({ title: voyageTitle, status, started: own?.started }, waits) + (view?.state==='ready' && view.sitting ? railWork(view) : '')
+      rail.querySelector('[data-row]')!.innerHTML = railVoyage({ title: voyageTitle, status, started: own?.started, accepted: own?.accepted }, waits && 'asked') + (!waits && !own?.accepted && view?.state==='ready' && view.sitting ? railWork(view) : '')
       const draw = (li: HTMLElement, html: string) => {
         if (drawn.get(li) !== html) { drawn.set(li, html); li.innerHTML = html }
       }
@@ -2606,7 +2610,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
             railItems.set(v.slug, li)
           }
           const button = li.querySelector('button')!
-          draw(button, railVoyage(v, v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
+          draw(button, railVoyage(v, asksIn(view, v.slug).length ? 'asked' : v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
           if (described) button.setAttribute('aria-describedby', described)
           else button.removeAttribute('aria-describedby')
           return li
@@ -2818,10 +2822,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       pane.querySelector<HTMLElement>(`button[data-choose="${CSS.escape(entry)}"]`)?.focus()
     }
     paintBrief = () => redraw(brief, homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot())))
-    const observe = async () => {
+    // A look overtaken by a newer one ends with it, so whoever waited for either finds the page up to date.
+    let newest: Promise<void> = Promise.resolve()
+    const observe = () => newest = look()
+    const look = async (): Promise<void> => {
       const current = ++generation
       const data = await port.observe().catch(() => null)
-      if (generation !== current) return
+      if (generation !== current) return newest
       if (port.journal) {
         const view = data && 'journal' in data ? data.journal : null
         const prior = lastView?.state === 'ready' ? lastView.localChange : undefined

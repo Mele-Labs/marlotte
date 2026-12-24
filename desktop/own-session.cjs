@@ -982,6 +982,20 @@ function open(cfg, o) {
       await Promise.race([r.line, wait(3000)])
     }))
   }
+  // What a crew member has asked the owner and hasn't been answered. Its Voyage and step are those its turn last named
+  // before it asked, to one of Marlotte's own tools or in the message it is working on. It may have named neither.
+  function asking() {
+    return [...roles.values()].flatMap(r => [...r.waiting.values()].map(i => {
+      const row = { role: r.name, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission' }
+      for (let n = r.thread.indexOf(i) - 1; n >= 0; n--) {
+        const { kind, name, input, about } = r.thread[n]
+        if (kind === 'tool' && /^mcp__marlotte__/.test(name) && typeof input?.voyage === 'string')
+          return { ...row, voyage: input.voyage, ...(typeof input.step === 'string' ? { step: input.step } : {}) }
+        if (kind === 'you') return about?.kind === 'Voyage' ? { ...row, voyage: about.id } : row
+      }
+      return row
+    }))
+  }
   function joinQuiz(given, decided) {
     quiz = given
     rulings = decided
@@ -992,6 +1006,7 @@ function open(cfg, o) {
     if (!mate.began) { mate.began = box(mate).since; save(mate) }
     const conversation = {
       thread: () => mate.thread,
+      asking,
       asks: () => !!mate.tools?.includes(TOOL),
       delivered: () => delivered(mate),
       since: () => box(mate).since,
@@ -1003,6 +1018,11 @@ function open(cfg, o) {
       again: key => { const a = carried(mate).find(a => a.key === key); return !!a && again(mate, { id: a.press }).ok === true },
       // The press that carries this answer never went, and something else goes in its place.
       withdraw: key => { const a = carried(mate).find(a => a.key === key); return !!a && drop(mate, { id: a.press }, true).ok === true },
+      // The owner took this back before it went. One in no press yet is kept under a press that was never made.
+      leave: key => {
+        const a = carried(mate).find(a => a.key === key)
+        return a ? drop(mate, { id: a.press }).ok === true : put(mate, { ...box(mate), carried: [...carried(mate), { key, press: randomUUID(), dropped: true }] })
+      },
       // This Mac's record couldn't be read, so what was waiting to go is lost.
       lost: () => unread,
       // One that couldn't be read yet, tried again.

@@ -787,6 +787,14 @@ test('what First mate hasn’t been given is said on the overview, with Send onl
   const v = await revised([planned(1, ['s'])]), lines = how => journalHTML({ ...v, told: [told(how)] }).match(/<section data-quiz-line data-untold>[\s\S]*?<\/section>/)?.[0]
   for (const how of ['no', 'not-sent', 'unsure']) assert.match(lines(how), /You sent back “Say &lt;when&gt;”[\s\S]*data-quiz-press="ruling" data-quiz-on="ve_a:ve_b"/, how)
   for (const how of ['unknown', 'sending', 'waiting', 'held', 'sent', 'dropped']) assert.equal(lines(how), undefined, how)
+  const row = more => journalHTML({ ...v, told: [{ ...told('no'), ...more }] })
+  // No press of theirs is known, so it doesn't say who did it, or that First mate hasn't got it.
+  assert.match(text(row({ outside: 'Delete <it>' })), /“Say &lt;when&gt;” was sent back.*“Delete &lt;it&gt;”.*Marlotte can’t tell if First mate got this\./s)
+  assert.doesNotMatch(row({ outside: 'x' }), /You sent back|ruling-back/)
+  // A crew member's words in its place stand under the owner's own, with both ways on.
+  const over = row({ words: 'Bigger <type>', over: { by: 'first-mate', words: 'Moved on' } })
+  assert.match(text(over), /You sent back “Say &lt;when&gt;”.*“Bigger &lt;type&gt;”.*First mate has replaced it since: “Moved on”.*It wasn’t sent to First mate\./s)
+  assert.match(over, /data-quiz-press="ruling" data-quiz-on="ve_a:ve_b".*data-quiz-press="ruling-back" data-quiz-on="ve_a:ve_b"/s)
 })
 // A Voyage whose plan was revised. Assignments name only a step ID, so which outcome a check
 // was for is read from the plan in force when its assignment was recorded.

@@ -166,17 +166,20 @@ function open(binding, { read, changed }) {
   // build of the app reads, as a press made in one can go to First mate from the next. Lines are only added, so two
   // builds open at once lose none. One that couldn't be written costs only their press on Send.
   const proofs = join(binding.crew?.hostDir ?? binding.state, 'presses-v1.jsonl'), pressed = new Set()
+  // Those made since the app began giving First mate what was decided. This line in the file says from where.
+  const TOLD = '["told"]', told = new Set()
   const proof = (key, body) => JSON.stringify([key, wordsOf(body)])
   const prove = a => {
     const line = proof(a.key, a.input.body)
-    if (!pressed.has(line)) try { pressed.add(line); records.append(proofs, JSON.parse(line)) } catch { /* known until the app stops */ }
+    if (!pressed.has(line)) try { pressed.add(line); told.add(line); records.append(proofs, JSON.parse(line)) } catch { /* known until the app stops */ }
   }
   try {
     const kept = records.readText(proofs)
-    for (const line of kept.split('\n')) if (line) pressed.add(line)
+    for (const line of kept.split('\n')) if (line) { pressed.add(line); if (pressed.has(TOLD)) told.add(line) }
     // Cut off by a stop, the last line would spoil the next.
     if (kept && !kept.endsWith('\n')) records.append(proofs, '')
   } catch { /* none yet, or none that can be read */ }
+  if (!pressed.has(TOLD)) try { records.append(proofs, JSON.parse(TOLD)) } catch { /* the next start tries again */ }
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
@@ -422,6 +425,8 @@ function open(binding, { read, changed }) {
     idle: () => Promise.all([busy, looking]),
     // Whether this entry is a press made in this app, word for word. Any program on this Mac can record as the owner.
     pressed: entry => pressed.has(proof(entry.key, entry.body)),
+    // Whether it was made in a build that would have told First mate.
+    told: entry => told.has(proof(entry.key, entry.body)),
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
     view(view) {

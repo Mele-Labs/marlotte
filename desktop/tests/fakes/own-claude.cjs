@@ -128,7 +128,7 @@ async function turn(content) {
     await tool('Bash', { command, description: 'Make a file' }, { suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'touch made *' }], behavior: 'allow', destination: 'localSettings' }, ...EDITS],
       free: () => rules.has('touch made *'), run: () => { const out = execFileSync('/bin/sh', ['-c', command], { encoding: 'utf8' }).trim(); return [out, { stdout: out }] } })
     if (!stopped) await words('That is all.')
-  } else if (/^wait for me/.test(t)) {
+  } else if (/(^|\n)wait for me$/.test(t)) {
     // Asks every time, so it stays in this turn until the owner answers.
     await tool('Bash', { command: 'echo waited', description: 'Wait for you' }, { suggestions: [], free: () => false, run: () => ['waited', { stdout: 'waited' }] })
     if (!stopped) await words('You are back.')

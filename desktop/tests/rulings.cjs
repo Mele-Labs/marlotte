@@ -30,8 +30,8 @@ function world({ since = PAST } = {}) {
       steps: [{ assignment: { entry: 've_work', handback: { entry: all().findLast(x => x.kind === 'handback').id } } }],
       decisions: [{ entry: 've_ask', question: 'Go ahead?', options: ['Yes\nToday', 'Not yet'], waiting: 'owner' }] })
     w.sitting = require('../sitting.cjs').open(binding, { read: async () => ({ all: all(), partial: false }), changed: () => {} })
-    w.rulings = require('../rulings.cjs').open({ pressed: x => w.mine.has(x.id) || w.sitting.pressed(x), now: () => shown === V ? { slug: V, title: 'Reminders', all: all() } : { slug: shown, title: 'Other', all: [] }, read: async () => all(), changed() {} })
-    w.rulings.connect({ since: () => w.since, began: () => w.began, load() {}, delivered: () => w.known ? { ...w.kept } : undefined,
+    w.rulings = require('../rulings.cjs').open({ pressed: x => w.mine.has(x.id) || w.sitting.pressed(x), told: x => w.sitting.told(x), now: () => shown === V ? { slug: V, title: 'Reminders', all: all() } : { slug: shown, title: 'Other', all: [] }, read: async () => all(), changed() {} })
+    w.rulings.connect({ asking: () => [], leave: key => { w.kept[key] = 'dropped'; return true }, since: () => w.since, began: () => w.began, load() {}, delivered: () => w.known ? { ...w.kept } : undefined,
       again: key => { w.again = key; w.kept[key] = 'sent'; return true },
       write: async (text, about, keys) => { if (w.takes) { w.thread.push(text); w.about = about; for (const k of keys) w.kept[k] = w.how } return w.takes } })
     // A poll that reached the Engine.
@@ -234,6 +234,54 @@ test('a press made in one build is known to the next, and so is one an older bui
   fs.appendFileSync(join(w.slot.hostDir, 'presses-v1.jsonl'), '["desktop-cut')
   w.start(); await w.press('accept', 'Good'); w.start()
   assert.deepEqual([w.sitting.pressed(mine), w.sitting.pressed(w.entries().at(-1))], [true, true])
+})
+test('what a crew member replaced before it was sent stays in view with both, and goes only when they press Send', async () => {
+  const instead = { return: { assignment: 've_work', handback: 've_back', reason: 'Moved on' }, acceptance: { assignment: 've_work', accepted_by: 'first-mate', judgment: 'Moved on' },
+    decision: { question: 'Moved on', status: 'requested', waiting_on: 'owner' } }
+  for (const [action, words, kind, text] of CASES) for (const press of ['send', 'leave']) {
+    const w = world()
+    w.known = false; await w.press(action, words)
+    const mine = w.entries().at(-1)
+    w.record('ve_n', kind, instead[kind], { supersedes: mine.id })
+    w.known = true; w.start(); await w.poll(); await w.poll()
+    const [told] = w.rulings.beside({}).told
+    assert.deepEqual([w.thread, told.how, told.words, told.over], [[], 'no', words, { by: MATE.replace(/^agent:/, '').split('@')[0], words: 'Moved on' }], kind)
+    assert.equal(await w.rulings[press](told.key), true)
+    await w.poll()
+    assert.deepEqual([w.thread, w.told()[0][1]], press === 'send' ? [[text], 'sent'] : [[], 'dropped'])
+    assert.equal(await w.rulings.leave(told.key), false)
+  }
+  // Their own newer answer stands in for it.
+  const w = world()
+  w.known = false; await w.press('return', 'Again')
+  w.record('ve_n', 'return', instead.return, { supersedes: w.entries().at(-1).id })
+  w.record('ve_m', 'return', { ...instead.return, reason: 'Bigger' }, { supersedes: 've_n', caller: 'person:owner' })
+  w.mine.add('ve_m'); w.known = true; w.start(); await w.poll()
+  assert.equal(w.thread.length, 1)
+  assert.match(w.thread[0], /Bigger$/)
+})
+test('a Voyage is accepted once the owner accepted the result of every step, for the outcome it has now', () => {
+  const { accepted } = require('../rulings.cjs')
+  let seq = 0
+  const e = (kind, body, more) => ({ id: 've_' + ++seq, seq, kind, caller: MATE, body, ...more })
+  const plan = (revision, ...steps) => e('plan', { revision, steps: steps.map(([id, outcome]) => ({ id, title: id, outcome })) })
+  const work = step => e('assignment', { step, holder: { role: 'engineer' } }), yes = (a, caller = 'person:owner') => e('acceptance', { assignment: a.id, accepted_by: 'owner', judgment: 'Good' }, { caller })
+  const p = plan(1, ['a', 'A list'], ['b', 'A page']), a = work('a'), b = work('b'), both = [p, a, b, yes(a), yes(b)]
+  assert.deepEqual([[], [p], [p, a, b, yes(a)], [p, a, b, yes(a), yes(b, MATE)], both].map(accepted), [false, false, false, false, true])
+  assert.equal(accepted([...both, plan(2, ['a', 'A list'], ['b', 'Another page'])]), false, 'the outcome changed')
+  assert.equal(accepted([...both, work('b')]), false, 'it is being done again')
+  assert.equal(accepted([...both, plan(2, ['a', 'A list'])]), true)
+})
+test('after the first update to a build that tells First mate, what was pressed before it isn’t listed', async () => {
+  const w = world({ since: new Date(Date.now() + 5000).toISOString() })
+  w.build(); await w.press('return', 'Again')
+  const file = join(w.slot.hostDir, 'presses-v1.jsonl'), lines = fs.readFileSync(file, 'utf8').split('\n')
+  // The same press, as the build before wrote it.
+  fs.writeFileSync(file, lines.filter(l => l !== '["told"]').join('\n'))
+  w.build(); await w.poll()
+  assert.deepEqual([w.sitting.pressed(w.entries().at(-1)), w.told(), w.thread], [true, [], []])
+  w.build(); await w.poll()
+  assert.deepEqual(w.told(), [], 'nor at a later start')
 })
 test('with the record lost, each kind is shown as one that may not have arrived, and goes only when they press Send', async () => {
   for (const [action, words, kind] of CASES) {

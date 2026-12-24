@@ -1070,7 +1070,7 @@ test('a result sent back goes once through the conversation, and never by itself
   const start = async (before = () => {}) => {
     if (me) { await me.s.close(); before(boxFile(me)) }
     me = await session('rulings')
-    rulings = require('../rulings.cjs').open({ now: () => V, read: async () => [], changed() {}, pressed: () => true })
+    rulings = require('../rulings.cjs').open({ now: () => V, read: async () => [], changed() {}, pressed: () => true, told: () => false })
     me.s.join(undefined, rulings)
     await me.act('project')
   }
@@ -1108,6 +1108,21 @@ test('a result sent back goes once through the conversation, and never by itself
   assert.equal(await rulings.send('ve_1:ve_4'), true)
   await until('sent,sent')
   assert.deepEqual([heard(), accepted()], [1, 1])
+})
+test('what waits on the owner names the Voyage and step it was on when it asked', { timeout: 60_000 }, async () => {
+  const me = await session('asking')
+  let host
+  me.s.join(undefined, { connect: talk => { host = talk }, look() {}, follow() {} })
+  await me.act('project')
+  assert.deepEqual(host.asking(), [])
+  const answer = async () => { const i = await me.asks(); await me.act('answer', { id: i.id, behavior: 'allow' }); await me.idle() }
+  await me.say('wait for me'); await me.asks()
+  assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission' }])
+  await answer()
+  assert.deepEqual(host.asking(), [])
+  await me.say('wait for me', { about: { kind: 'Voyage', id: 'reminders', name: 'Reminders' } }); await me.asks()
+  assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission', voyage: 'reminders' }])
+  await answer()
 })
 test('a page can’t say which answers its message carries', { timeout: 60_000 }, async () => {
   const w = await quizzed('quiz-page')
