@@ -314,4 +314,6 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **The decisions design is approved.** After its rework: "Looks good." His one larger thought: "by area makes me think that we should have a view of areas of a ship." A view of a Ship's areas is to be designed. What an area is, and who names it, is open until he has seen that design.
 
+**The lantern animations merge after planning and quizzes.** "yes, merge the lantern animations after planning and quizzes lands". This covers `claude/ambient-worlds-0391b3` going into local `main`, once planning and quizzes has landed. The owner was told three things come first: an independent check of the fixes made since its last review, a lantern that stops when the crew member stops, and every check plus a look at the packaged app with a real crew member.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
