@@ -38,7 +38,7 @@ test('it waits for the crew and for unsaved words, says for whom, and never clos
 })
 
 test('cancelled while it waits, nothing changes and the app goes on', async () => {
-  const { own, did, now, children } = make({ crew: ['First mate'] })
+  const { own, phase, did, now, children } = make({ crew: ['First mate'] })
   void own.act('update', BUILDS[0].tag)
   await tick()
   await ready(children[0])
@@ -47,18 +47,18 @@ test('cancelled while it waits, nothing changes and the app goes on', async () =
   await tick(1100)
   assert.ok(!did.includes('quit'))
   assert.equal(children[0].wrote, '')
-  await own.go()
+  await phase.end()
   assert.equal(children[0].wrote, '')
 })
 
 test('a close that was stopped is tried again, and a plain quit takes a waiting update along', async () => {
-  const { own, did, children } = make({ quits: false })
+  const { own, phase, did, children } = make({ quits: false })
   void own.act('update', BUILDS[0].tag)
   await tick()
   await ready(children[0])
   assert.deepEqual(did.filter(did => did === 'quit').length, 1)
   assert.equal(children[0].wrote, '')
-  await own.go()
+  await phase.end()
   assert.equal(children[0].wrote, 'go\n')
   await own.act('cancel')
 })
@@ -404,14 +404,14 @@ test('no window, and the updater fails while a quit is tried: the Engine runs in
 })
 
 test('closing for an update hides the window, and that lets go of nothing', async () => {
-  const { own, did, now, children } = make({ status: older, quits: false })
+  const { own, phase, did, now, children } = make({ status: older, quits: false })
   await own.act('countKept', 'one')
   void own.act('bringBack', { name: 'one', state: 'seen' })
   await tick()
   await ready(children[0])
-  now.quits = async () => { now.away = true; await own.window(); return true }
+  now.quits = async () => { phase.closes('update'); now.away = true; await own.window(); return true }
   await tick(1100)
-  await own.go()
+  await phase.end()
   assert.equal(children[0].wrote, 'go\n')
   assert.ok(!did.includes('resume'))
 })

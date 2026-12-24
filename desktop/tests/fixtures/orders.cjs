@@ -1,0 +1,166 @@
+'use strict'
+// The real updates.cjs and closing.cjs, joined as main.cjs joins them, with everything outside them stood in for. Nothing
+// here goes on by itself: each wait on something outside is a gate, opened one at a time, and time is a thing to press. So
+// an event can come at any wait, in any order, and the same order gives the same run.
+const { EventEmitter } = require('node:events')
+const { updates } = require('../../updates.cjs')
+const { closer, Phase } = require('../../closing.cjs')
+
+const settle = () => new Promise(setImmediate)
+const BUILD = { tag: 'local-8-abcdef0', label: 'Build 8' }
+
+/** Timers that go off only when `timers` is asked to. Gives what puts the real ones back. */
+function pressed(timers) {
+  const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout }
+  globalThis.setTimeout = go => { const id = Symbol('timer'); timers.set(id, go); return id }
+  globalThis.clearTimeout = id => timers.delete(id)
+  return () => Object.assign(globalThis, real)
+}
+
+/** The updater, that waits to be told to go. */
+function program({ it, bad, gate, closing }) {
+  const mine = Object.assign(new EventEmitter(), {
+    up: true, ready: false, unref() {},
+    stdout: { setEncoding() { return this }, on(_, hears) { mine.hears = hears } },
+    stdin: { on() {}, end() {}, write(line, done) { if (!mine.up) bad('an updater that is gone is told to go'); mine.told = line; it.log.push('go'); done() } },
+    kill() {
+      if (!mine.up) return
+      mine.up = false
+      if (closing() && !it.cancelling) bad('a yes is dropped while Marlotte closes')
+      // What it had already said still arrives, and only then its end.
+      if (!mine.ready) void gate('its last word', () => mine.hears('{"ready":true}\n'))
+      void gate('its end', () => mine.emit('close'))
+    },
+  })
+  return mine
+}
+
+/** `refuses`: how often the page isn't ready to close. `slow`: how many other steps the Engine's last stop takes. */
+function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, join } = {}) {
+  const wrong = [], log = [], gates = [], timers = new Map(), views = new Set()
+  let engine = true, ended = false, child, crew = [], away = false, startable = true, closing = () => false
+  // `unanswered`: a quit was asked for, and neither happened nor asked anything back.
+  const it = { wrong, log, quit: false, unanswered: false }
+  const asked = async () => { it.quit = it.unanswered = false; return false }
+  const bad = what => wrong.push(what)
+  const gate = (name, value, steps = 0) => new Promise((go, no) => gates.push({ name, steps, open: () => { try { go(value?.()) } catch (error) { no(error) } } }))
+  const end = () => gate('the Engine stops for good', () => { engine = false; if (fails) throw Error('it would not stop') }, slow)
+  const app = {
+    exit(code) {
+      if (ended) return
+      ended = true
+      log.push('exit ' + code)
+      if (code && !fails) bad('closed with an error')
+      if (child?.up && child.ready && !child.told && !fails) bad('closed without the update that was ready')
+      if (!it.quit && !child?.told && !it.relaunched) bad('closed though nobody asked, and doesn’t open again')
+      if (it.relaunched && it.quit) bad('opens again though a person quit')
+    },
+  }
+  const status = { build: 'local-7-1234567', label: 'Build 7', offer: BUILD, builds: [BUILD], previous: null, kept: [{ name: 'one' }], history: [] }
+  const relaunch = () => { it.relaunched = true; log.push('relaunch') }
+  const page = { send(_, what) { if (what === 'crew-quit') void asked() }, async executeJavaScript() { return gate('the page gets ready', () => { if (refuses > 0) { refuses--; return false } return true }) } }
+  views.add(page)
+  const role = { busy: () => crew.map(name => ({ name })), close: () => gate('the crew stops'), quit: () => gate('the crew stops') }
+  const spec = {
+    held: () => gate('who is at work', () => ({ crew: [...crew], words: false })), relaunch, away: () => away || !views.size, changed() {}, say() {},
+    installed: {
+      data: ['--data', '/nowhere'], program: '/updater', launch: { launch: 'normal' },
+      halt: () => gate('the Engine stops', () => { engine = false }),
+      resume() {
+        if (ended || closing()) bad('the Engine is started while Marlotte closes')
+        return gate('the Engine starts', () => { if (!ended) engine = true })
+      },
+      updater: ([verb]) => gate(verb, () => verb === 'status' ? structuredClone(status) : { written: {}, state: 'seen' }),
+    },
+    spawn() {
+      if (!startable) { startable = true; throw Error('spawn EPERM') }
+      return child = program({ it, bad, gate, closing: () => closing() })
+    },
+  }
+  const closers = { app, views, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look') } } : null, crew: role, why() {}, note: asked, leave: asked }
+  it.restore = pressed(timers)
+  it.gates = gates
+  const { own, c } = (join ?? joined)({ spec, closers, end, views, relaunch })
+  closing = () => c.closing
+  const tick = () => { for (const [id, go] of [...timers]) { timers.delete(id); go() } }
+  const events = {
+    cancel() { if (views.size && !ended) { it.cancelling = true; void own.act('cancel').catch(() => {}); it.cancelling = false } },
+    quit() { if (!ended) { it.quit = it.unanswered = true; void c.close([...views], true) } },
+    sigterm() { if (!ended) { it.quit = it.unanswered = true; void c.outside() } },
+    hide() { away = true; void own.window() },
+    show() { away = false; void own.window() },
+    dies() { if (child?.up && !child.told) { child.up = false; child.emit('close') } },
+    unstartable() { startable = false },
+    crew() { crew = crew.length ? [] : ['engineer'] },
+    time() { tick(); void own.window() },
+    look() { void own.window() },
+  }
+  const event = name => events[name]()
+  it.event = event
+  /** One wait ends. When nothing waits, the updater gets ready, or time passes. */
+  it.step = async () => {
+    const next = gates.findIndex(gate => gate.steps-- <= 0)
+    if (next >= 0) gates.splice(next, 1)[0].open()
+    else if (child?.up && !child.ready) { child.ready = true; child.hears('{"ready":true}\n') }
+    else tick()
+    await settle()
+  }
+  it.begin = async () => {
+    void own.read()
+    await settle()
+    await it.step()
+    void own.act(...(press === 'bringBack' ? ['countKept', 'one'] : ['update', BUILD.tag])).catch(() => {})
+    await settle()
+    if (press === 'bringBack') it.asks = () => own.read().then(view => { if (view.leaving && view.state === 'idle' && !it.said) { it.said = true; void own.act('bringBack', { name: 'one', state: 'seen' }).catch(() => {}) } })
+  }
+  /** The crew finishes, the page can close, and what is under way comes to its end. */
+  it.finish = async () => {
+    crew = []
+    refuses = 0
+    const still = () => gates.length || (!ended && (timers.size || (child?.up && !child.ready)))
+    for (let n = 0; n < 40 && still(); n++) await it.step()
+    void own.window()
+    await settle()
+    for (let n = 0; n < 6 && still(); n++) await it.step()
+    const view = await own.read()
+    if (it.unanswered && !ended) bad('a quit was forgotten')
+    if (!ended) {
+      if (closing()) bad('it never comes to an end of closing')
+      if (view.state !== 'idle') bad('it stays on ' + view.state)
+      const asks = view.leaving && !away
+      if (!engine && !asks) bad('the Engine stays stopped')
+      if (engine && asks) bad('it asks with the Engine running')
+    }
+    it.restore()
+    return wrong
+  }
+  return it
+}
+
+function joined({ spec, closers, end, views, relaunch }) {
+  const phase = new Phase({ relaunch })
+  let c
+  const own = updates({ ...spec, phase, quit: () => c.close([...views], true, 'update') })
+  c = closer({ ...closers, phase, end: async () => { await end(); await phase.end() } })
+  return { own, c }
+}
+
+/** Runs one order: `plan` is `[at, event]`, where `at` is how many waits have ended before it comes. */
+async function order(plan, how) {
+  const it = world(how)
+  try {
+    await it.begin()
+    let at = 0
+    for (const [when, name] of plan) {
+      for (; at < when; at++) { await it.asks?.(); await it.step() }
+      await it.asks?.()
+      it.event(name)
+      await settle()
+    }
+    for (let n = 0; n < 3; n++) { await it.asks?.(); await it.step() }
+    return await it.finish()
+  } finally { it.restore() }
+}
+const EVENTS = ['cancel', 'quit', 'sigterm', 'hide', 'show', 'dies', 'unstartable', 'crew', 'time']
+
+module.exports = { order, world, EVENTS }

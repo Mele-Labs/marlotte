@@ -5,9 +5,9 @@
 // is spawned and no window opens.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { closer } = require('../closing.cjs')
+const { closer, Phase } = require('../closing.cjs')
 
-function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, reveal, notes } = {}) {
+function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, reveal, notes, leave } = {}) {
   const log = []
   const views = new Set()
   const crew = {
@@ -32,8 +32,10 @@ function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, rev
     return v
   })
   const a = { exit: (code) => log.push(`exit ${code}`) }
-  const c = closer({ app: a, views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') }, reveal: reveal && (() => log.push('reveal')), note: (line) => notes?.push(line) })
-  return { c, log, views, crew, made }
+  const phase = new Phase()
+  phase.takes = () => {}
+  const c = closer({ app: a, phase, leave: leave && (() => { log.push('leave?'); return leave(crew) }), views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') }, reveal: reveal && (() => log.push('reveal')), note: (line) => notes?.push(line) })
+  return { c, log, views, crew, made, phase }
 }
 
 test('a page that says it is ready after its window closed is ignored', async () => {
@@ -78,19 +80,19 @@ test('quitting with the crew busy asks in the focused window and stops nothing',
 
 test('an update closing by itself asks nothing and brings nothing forward when a role has started, and stops nothing', async () => {
   const early = app({ busy: ['engineer'], reveal: true })
-  assert.equal(await early.c.close([...early.made], true, true), false)
+  assert.equal(await early.c.close([...early.made], true, 'update'), false)
   assert.deepEqual([early.log, early.made[0].menu], [[], []])
   // One that starts while the window gets ready.
   let starts = true
   const late = app({ reveal: true, ready: (_, crew) => { if (starts) crew.roles = ['engineer']; return true } })
-  assert.equal(await late.c.close([...late.made], true, true), false)
+  assert.equal(await late.c.close([...late.made], true, 'update'), false)
   assert.deepEqual([late.log, late.made[0].menu], [['prepare a'], ['resume']])
   // A quit still asks, with the window in front.
   assert.equal(await late.c.close([...late.made], true), false)
   assert.deepEqual([late.log.at(-1), late.made[0].menu.at(-1)], ['reveal', 'crew-quit'])
   starts = false
   late.crew.roles = []
-  assert.equal(await late.c.close([...late.made], true, true), true)
+  assert.equal(await late.c.close([...late.made], true, 'update'), true)
 })
 
 test('asked to stop from outside with the crew at work, it stays open without asking and the log says why', async () => {
@@ -105,6 +107,40 @@ test('asked to stop from outside with the crew at work, it stays open without as
   const words = app({ ready: () => false, notes })
   await words.c.outside()
   assert.match(notes[1], /could not save/)
+})
+
+test('a quit asked for while it closes for an update is remembered: it asks about words, and goes on without the update', async () => {
+  for (const yes of [false, true]) {
+    const { c, log, made, phase } = app({ ready: () => false, leave: async () => yes })
+    const update = c.close([...made], true, 'update')
+    phase.takes = null
+    assert.equal(await c.close([...made], true), yes)
+    assert.equal(await update, yes)
+    assert.deepEqual(log, yes ? ['prepare a', 'leave?', 'crew.close', 'destroy a', 'chat.close', 'exit 0'] : ['prepare a', 'leave?'])
+    assert.equal(c.closing, yes)
+  }
+  // The update alone, or a quit from outside, never asks.
+  for (const wish of ['update', 'outside']) {
+    const { c, log, made } = app({ ready: () => false, leave: async () => true })
+    assert.equal(await c.close([...made], true, wish), false)
+    assert.deepEqual(log, ['prepare a'])
+  }
+})
+
+test('a second request from outside says nothing of its own', async () => {
+  const notes = [], { c, log } = app({ notes })
+  await Promise.all([c.outside(), c.outside()])
+  assert.deepEqual([log.at(-1), notes], ['exit 0', []])
+})
+
+test('closing that goes wrong opens Marlotte again only when it was for an update', async () => {
+  for (const [wish, again] of [['update', ['relaunch']], ['asked', []]]) {
+    const { c, log, made, crew, phase } = app(), opens = []
+    phase.relaunch = () => opens.push('relaunch')
+    crew.close = async () => { throw Error('stuck') }
+    await c.close([...made], true, wish)
+    assert.deepEqual([log.at(-1), opens], ['exit 1', again])
+  }
 })
 
 test('closing the last window with the crew busy asks too', async () => {

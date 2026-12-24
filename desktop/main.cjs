@@ -446,29 +446,25 @@ async function start(root) {
   function reveal(win) { if (win && !silent) { win.show(); app.focus({ steal: true }) } }
   let up
   const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).filter(Boolean)
+  const phase = new (require('./closing.cjs').Phase)({ say: note, relaunch: () => app.relaunch() })
   const update = mine && require('./updates.cjs').serve({ installed: mine, say: note, handle, broadcast, front: () => app.isActive(), away: () => ![...views].some((v) => BrowserWindow.fromWebContents(v)?.isVisible()),
-    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: (await unkept([...views])).length > 0 }), quit: (still) => closing.close([...views], true, true, still), relaunch: () => app.relaunch() })
-  // Nothing writes any more: the Engine stops, the last copy is made, and an update that waits goes on.
-  const end = mine && (async () => { await mine.stop(); await update.go() })
-  const closing = require('./closing.cjs').closer({
-    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, attention, voyage, work, chat, why, note, reveal, end,
-  })
+    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: (await unkept([...views])).length > 0 }), quit: () => closing.close([...views], true, 'update'), relaunch: () => app.relaunch(), phase })
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
-  async function close(list, quit) {
-    if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
+  async function leave(list) {
     const left = await unkept(list)
-    if (!left.length) return
+    if (!left.length) return false
     // Only how something is arranged, when no words are at stake.
     const words = left.some(u => !Array.isArray(u)), arranged = [...new Set(left.flatMap(u => Array.isArray(u) ? u : []))]
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
       message: words ? 'Quit without your latest words?' : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
       detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'What isn’t saved opens as it was saved last.' })
-    if (response !== 1) return
-    attention?.close()
-    await Promise.allSettled([crewHost?.close(), voyage?.close()])
-    await end?.()
-    app.exit(0)
+    return response === 1
   }
+  // Nothing writes any more: the Engine stops, the last copy is made, and an update that waits goes on.
+  const end = mine && (async () => { await mine.stop(); await phase.end() })
+  const closing = require('./closing.cjs').closer({
+    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, attention, voyage, work, chat, why, note, reveal, leave, end, phase,
+  })
   // Asked to stop from outside: the same quit, but it never asks and never forces.
   process.on('SIGTERM', () => small?.over === false ? app.quit() : void closing.outside())
   // scripts/try-marlotte says that the folder a disposable build saves in is gone.
@@ -521,7 +517,7 @@ async function start(root) {
     win.on('close', (e) => {
       e.preventDefault()
       if (views.size === 1 && attention?.hide(win)) return void update?.window()
-      void close([v], false)
+      void closing.close([v], false)
     })
     v.on('destroyed', () => views.delete(v))
     if (update) for (const moved of ['show', 'hide']) win.on(moved, () => void update.window())
@@ -585,10 +581,10 @@ async function start(root) {
   if (stopTools) app.on('quit', stopTools)
   app.on('before-quit', (e) => {
     e.preventDefault()
-    if (small?.over !== false) void close([...views], true)
+    if (small?.over !== false) void closing.close([...views], true)
   })
   app.on('window-all-closed', () => {
-    if (!closing.closing) void Promise.all([attention?.close(), crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => end?.()).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
+    if (phase.closes('asked') === 'starts') void Promise.all([attention?.close(), crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => end?.()).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
   })
   if (!silent)
     app.on('activate', () => {

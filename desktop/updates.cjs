@@ -16,14 +16,16 @@
 // seen, the Engine is stopped only as long as a program is replacing files. A count, its question, a yes that waits and one
 // that failed are none of that. They are let go, the Engine starts again, and the window says so when it is back. A count
 // that still waits for the crew has stopped nothing: it goes on, and is let go when it is the Engine's turn (`due`).
+// While Marlotte closes, for whatever reason, nothing is let go and nothing starts the Engine. closing.cjs knows (`Phase`).
 //
 // What went wrong is `{ kind, details }`. The window has a sentence of its own for each kind that the updater names
 // (UpdateError::kind), and `details` is never one of them.
 const fs = require('node:fs'), path = require('node:path')
 const { spawn } = require('node:child_process')
+const { once } = require('node:events')
 
 const NEXT = 1000 // between looks at whether the crew has finished
-const REPLACES = ['downloading', 'preparing', 'closing'] // while a program is replacing files, or about to
+const REPLACES = ['downloading', 'preparing'] // while a program gets the files ready to be replaced
 const OFFERED = 60_000 // between looks at whether the folder of offers has changed
 
 const trouble = ({ kind, error, needed, free }) => ({ kind: kind ?? 'unknown', details: error, ...(kind === 'noRoom' ? { needed, free } : {}) })
@@ -83,9 +85,9 @@ async function finished({ held, gone, says, pause }) {
   }
 }
 
-function updates({ installed, held, quit, relaunch, changed, say, front = () => true, away = () => false, spawn: start = spawn }) {
+function updates({ installed, held, quit, relaunch, phase, changed, say, front = () => true, away = () => false, spawn: start = spawn }) {
   const { data, program, launch } = installed
-  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, after, timer, counting, dropped, wake, looks = 0, handed, about, letting, due, trying
+  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, timer, counting, dropped, wake, looks = 0, handed, about, letting, due
 
   const view = () => shows(status, { state, problem, progress, waits, leaving, counts: !!counting, finished: launch.launch === 'pending' })
   const tell = () => { if (status) changed(view()) }
@@ -104,7 +106,7 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     if (JSON.stringify(status) !== was) tell()
   }
   function hold() {
-    if (!letting && (halted || due) && !trying && !REPLACES.includes(state) && away()) void drop('No window is open to ask in, so it was cancelled')
+    if (!letting && (halted || due) && !phase.closing && !REPLACES.includes(state) && away()) void drop('No window is open to ask in, so it was cancelled')
     return letting
   }
   const drop = why => letting ??= letGo(why).finally(() => { letting = undefined })
@@ -131,12 +133,14 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
   }
   async function resume() {
     if (!halted) return
+    // Nothing starts the Engine while Marlotte closes. If it stays open after all, it starts then.
+    while (phase.closing) await once(phase, 'open')
     // Nothing was changed, and Marlotte has no Engine. Another press, or opening Marlotte again, starts it.
     await installed.resume().catch(as('engineStopped'))
     halted = false
   }
 
-  const free = () => { const mine = child; child = after = undefined; ready = false; clearTimeout(timer); return mine }
+  const free = () => { const mine = child; child = undefined; phase.takes = null; clearTimeout(timer); return mine }
 
   /** Gets a replacement ready, then waits for a moment to close. Resolves once it is ready or has failed. */
   function replace(args) {
@@ -155,35 +159,40 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
       hear(child, said => {
         if (child !== mine) return // it was cancelled, and has nothing more to say
         if (said.bytes !== undefined) set(said.bytes < said.total ? 'downloading' : 'preparing', { progress: said.bytes < said.total ? { bytes: said.bytes, total: said.total } : null })
-        if (said.ready) { ready = true; done(); void leave() }
+        if (!said.ready) return
+        phase.takes = () => new Promise(resolve => { mine.stdin.write(front() ? 'go\n' : 'go behind\n', () => { mine.unref(); resolve() }) })
+        done(); void leave()
       }, failed => child === mine ? fail(failed) : done())
     })
   }
 
   // Ready. Closes at the first moment nothing is running and no word is unsaved.
   const leave = () => tryLeave().catch(error => {
+    if (phase.closing) return again()
     about = trouble({ error: error.message })
-    if (ready) return drop('Marlotte could not close for the update: ' + error.message)
+    if (phase.takes) return drop('Marlotte could not close for the update: ' + error.message)
   })
   async function tryLeave() {
+    const update = phase.takes, gone = () => phase.takes !== update
     clearTimeout(timer)
-    if (!ready) return
+    if (!update) return
     const now = await held()
-    if (!ready || trying) return
+    if (gone()) return
+    // Closing already, it takes the update along. If it stays open after all, this looks again.
+    if (phase.closing) return again()
     if (now.crew.length || now.words) return wait(now)
     // Refused before with nothing to say why, it is tried again quietly.
-    if (state !== 'waiting' || waits.crew.length || waits.words) set('closing')
-    trying = true
-    if (await quit(() => ready).finally(() => { trying = false })) return
-    if (!ready) return void hold()
-    // It did not close, so something came up at the last moment. The updater still waits for `go`.
+    const said = state === 'waiting' && !waits.crew.length && !waits.words, closes = quit()
+    if (!said && phase.closing) set('closing')
+    if (await closes || gone()) return
+    // It did not close, so something came up at the last moment. The updater still waits.
     const then = await held()
-    if (ready) wait(then)
+    if (!gone()) wait(then)
   }
+  function again() { clearTimeout(timer); timer = setTimeout(() => void leave(), NEXT) }
   function wait(now) {
-    timer = setTimeout(() => void leave(), NEXT)
+    again()
     if (state !== 'waiting' || JSON.stringify(now) !== JSON.stringify(waits)) set('waiting', { held: now })
-    else hold()
   }
 
   function count(name) {
@@ -234,8 +243,7 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
         set('preparing')
         return replace(['back', ...(agreed ? ['--agreed', agreed] : [])])
       }
-      after = putBack(installed, agreed, say, relaunch)
-      ready = true
+      phase.takes = putBack(installed, agreed, say, relaunch)
       await leave()
     },
     countKept: name => count(name),
@@ -261,14 +269,8 @@ function updates({ installed, held, quit, relaunch, changed, say, front = () => 
     },
     /** A window came up or went out of sight, or a while has passed. */
     async window() { await hold(); await glance() },
-    /** The app's last act. The updater takes over once this process is gone. */
-    go() {
-      // The updater went when this quit couldn't be undone any more. Marlotte closes, so it opens again.
-      if (!ready) return Promise.resolve(trying && relaunch())
-      if (after) return after()
-      return new Promise(resolve => { child.stdin.write(front() ? 'go\n' : 'go behind\n', () => { child.unref(); resolve() }) })
-    },
   }
+  phase.on('open', () => void own.window())
   return own
 }
 

@@ -51,7 +51,7 @@ async function behind(browser, program, data) {
   let page
   const own = require('../../desktop/updates.cjs').updates({
     installed: { data: ['--data', data], program, launch: { launch: 'normal' }, updater, halt: async () => {}, resume: async () => {} },
-    held: async () => ({ crew: [], words: false }), quit: async () => false, relaunch() {}, say() {},
+    held: async () => ({ crew: [], words: false }), quit: async () => false, relaunch() {}, say() {}, phase: new (require('../../desktop/closing.cjs').Phase)(),
     changed: view => void page?.evaluate(v => window.updaterSaid?.(v), view).catch(() => {}),
   })
   const opened = await open(browser, { prepare: async context => {

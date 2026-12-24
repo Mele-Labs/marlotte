@@ -11,10 +11,42 @@
 // stop in the same turn as it.
 // `attention` takes down what the Mac was told, before the crew stops, as app.exit gives nothing a chance to later.
 // `reveal` brings a window forward to ask in: one closed to the Dock can't be seen (attention.cjs).
-// An update that waited closes by itself (`quiet`), so it asks nothing and brings nothing forward: it waits again.
-// `still` says at the last look whether that update is still wanted. After that, closing can't be undone.
-function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, note, reveal, end }) {
-  let closing = false
+// `leave` asks the owner about words that can't be kept, and says whether they leave them behind.
+// Only a quit that a person asked for asks anything. An update, or a quit from outside, waits or stays open instead.
+const { EventEmitter } = require('node:events')
+
+// Why Marlotte is closing, if it is, and the update that is ready to take over: the one place that knows. Everything that
+// closes, waits, or starts or stops the Engine for an update asks here. A stronger wish joins a weaker one under way.
+const WISHES = ['open', 'update', 'outside', 'asked']
+class Phase extends EventEmitter {
+  at = 'open'
+  /** What the waiting update does last, once nothing here writes any more. */
+  takes = null
+  constructor({ say, relaunch } = {}) { super(); Object.assign(this, { say, relaunch }) }
+  get closing() { return this.at !== 'open' }
+  /** 'starts' when it closes from here on, 'joins' when it was closing for less, and false when there is nothing to do. */
+  closes(wish) {
+    if (WISHES.indexOf(wish) <= WISHES.indexOf(this.at) || (wish === 'update' && !this.takes)) return false
+    const was = this.at
+    this.at = wish
+    return was === 'open' ? 'starts' : 'joins'
+  }
+  /** The last look. After it, closing can't be undone. */
+  goes() { return this.at !== 'update' || !!this.takes }
+  stays() { this.at = 'open'; this.emit('open') }
+  /** The app's last act. */
+  async end() {
+    if (this.takes) return this.takes()
+    if (this.at !== 'update') return
+    this.say?.('Marlotte closed for an update that didn’t go on, so it opens again')
+    this.relaunch?.()
+  }
+  /** Closing went wrong, so no update goes on. */
+  fails() { this.takes = null; return this.end() }
+}
+
+function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, note, reveal, leave, end, phase = new Phase() }) {
+  let running
   let asked = []
   let confirmed = false
   const busy = () => (crew ? crew.busy() : [])
@@ -35,22 +67,26 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
     }
     return false
   }
-  async function close(list, quit, quiet, still = () => true) {
-    if (closing) return false
-    const last = quit || list.length === views.size
-    if (last && !confirmed && busy().length) return !quiet && ask()
-    closing = true
-    let exiting = false
+  async function close(list, quit, wish = 'asked') {
+    const how = phase.closes(wish)
+    if (how === 'starts') running = run(list, quit)
+    return how && running
+  }
+  async function run(list, quit) {
+    const last = quit || list.length === views.size, quiet = () => phase.at !== 'asked'
+    let exiting = false, began = false
     try {
+      if (last && !confirmed && busy().length) return !quiet() && ask()
+      began = true
       const ready = await Promise.all(
         list.map((v) => v.executeJavaScript('window.prepareClose()').catch(() => false)),
       )
-      if (!ready.every(Boolean)) return false
+      if (!ready.every(Boolean) && (quiet() || !(await leave?.(list)))) return false
       // Journal work under way finishes first, the journal left open, so a
       // quit that asks again or is cancelled leaves it working.
       await voyage?.idle?.()
-      if (last && unseen().length) return !quiet && ask()
-      if (!still()) return false
+      if (last && unseen().length) return !quiet() && ask()
+      if (!phase.goes()) return false
       if (last) attention?.close()
       // Nothing awaits between the check and the stop: an allow can't be
       // sent unseen while the journal closes.
@@ -68,23 +104,25 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
     } catch (error) {
       why?.('Marlotte did not close cleanly', error)
       exiting = true
+      await phase.fails()
       app.exit(1)
       return false
     } finally {
-      closing = false
-      if (!exiting) confirmed = false
-      for (const v of views) v.send('menu', 'resume')
+      if (began && !exiting) confirmed = false
+      if (began) for (const v of views) v.send('menu', 'resume')
+      if (!exiting) phase.stays()
     }
   }
   // Asked to stop from outside: the same quit, but it never asks and never forces. The log says why Marlotte stayed open.
   async function outside() {
-    if (closing || await close([...views], true, true)) return
+    // A quit is under way already, and has its own say.
+    if (phase.at === 'outside' || phase.at === 'asked' || await close([...views], true, 'outside')) return
     const names = busy().map((x) => x.name)
     note?.(names.length ? `Asked to quit from outside, and stayed open while the crew is at work: ${names.join(', ')}` : 'Asked to quit from outside, and stayed open: a window has something it could not save')
   }
   // "Stop crew and quit", pressed in the sheet: false when it didn't quit.
   function confirm() {
-    if (closing) return false
+    if (phase.at === 'asked') return false
     confirmed = true
     return close([...views], true)
   }
@@ -99,9 +137,9 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
     confirm,
     outside,
     get closing() {
-      return closing
+      return phase.closing
     },
   }
 }
 
-module.exports = { closer }
+module.exports = { closer, Phase }

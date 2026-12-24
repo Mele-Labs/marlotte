@@ -7,13 +7,13 @@ const { tick, BUILDS, make, ready, older } = require('./fixtures/updates-app.cjs
 
 // The real closing.cjs, joined to it as main.cjs does.
 function closes({ status, slow = 20 } = {}) {
-  const it = make({ status }), { own, now, did } = it, views = new Set(), page = { answer: true, slow }
+  const it = make({ status }), { own, phase, now, did } = it, views = new Set(), page = { answer: true, slow }
   const view = { send() {}, async executeJavaScript() { await tick(page.slow); return page.answer } }
   views.add(view)
   const c = closer({ app: { exit: code => did.push('exit ' + code) }, views, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); now.away = true } } : null,
-    end: async () => { await page.ending?.(); await own.go() }, why() {} })
-  now.quits = still => c.close([...views], true, true, still)
-  return { ...it, page, c }
+    end: async () => { await page.ending?.(); await phase.end() }, why() {}, phase })
+  now.quits = () => c.close([...views], true, 'update')
+  return { ...it, page, c, views }
 }
 
 test('an updater that ends while Marlotte gets ready to close keeps it open, and that is said', async () => {
@@ -38,9 +38,9 @@ test('one that ends when closing can’t be undone any more opens Marlotte again
 })
 
 test('an ordinary quit never opens Marlotte again', async () => {
-  const { own, did, c } = closes()
+  const { own, did, c, views } = closes()
   await own.read()
-  await c.close([...[]], true)
+  await c.close([...views], true)
   assert.deepEqual(did, ['status', 'exit 0'])
 })
 
