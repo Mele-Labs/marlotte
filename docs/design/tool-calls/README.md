@@ -6,7 +6,7 @@ Open [index.html](index.html). It uses the app's own theme, lantern, icons and f
 
 ## Where it stands
 
-There are two looks, under Drawn as: the ship, proposed, and the log, the first one, which the owner found too plain. An independent review of the ship (`docs/design/reviews/2026-12-24-working-card-proposal.md` at `d1f82d00`) asked for eight changes. All eight are made here, and the same reviewer has not looked again. The review further down is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md).
+There are two looks, under Drawn as: the ship, proposed, and the log, the first one, which the owner found too plain. An independent review of the ship (`docs/design/reviews/2026-12-24-working-card-proposal.md` at `d1f82d00`) asked for eight changes. All eight are made here. The same reviewer looked at `3ab6ea96` and asked for four more, 9 to 12 (`3460de5e`): the whole turn's total, failures that stay on the card, failures that settle, and the work named beside each remark. Those are made here too, and have not been looked at again. The review further down is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md).
 
 ## The ship
 
@@ -21,7 +21,7 @@ A card 92 points tall while First mate works, and 144 while crew are out. At the
 | Ten seconds and nothing has begun | "Finished. Thinking, 3 min" |
 | Five minutes on one command | "Still running, 21 min. Nothing new since 08:40", in the attention color |
 | Five minutes with nothing at all | "Finished. Thinking, 5 min. Nothing new since 08:42", in the attention color |
-| Something of First mate's failed and hasn't been put right | "1 failed", beside the count, and on that work's line once it folds |
+| Something of First mate's failed and hasn't been put right | "1 failed", beside the count for as long as it stands, and on that work's line |
 
 It never says stuck. An agent sends a command's output only when it ends, so "nothing new" is all that is known.
 
@@ -62,12 +62,15 @@ A text is known to come with a call only when the call arrives. Until then it is
 Sixty characters fit whole in the heading at every width. There is a cost: an agent that remarks on every action leaves a line for each. That is "A remark before every action".
 
 - **Work under a message folds to one line** named by what is in it, "Changed 12 files, ran 2 commands, 1:09". One or two actions are shown as themselves.
-- **A failure stays red on the line for its own work** until it is put right, and then the line says "1 failed, then worked". The live card counts only the work since the last text.
+- **The live card is the whole turn's.** "118 actions" stands beside the whole turn's clock, and opens every part in the order it was said, with the newest open.
+- **A failure stays on the live card** until it is put right, however long ago it was: "1 failed". Pressing it goes to the action itself, newest first, and pressing again goes to the one before. The line for its own work says it too.
+- **It is put right when the same command works later in the turn**, in any part. Then it is gray, "1 failed, then worked". A page or a file that wouldn't open is always gray, "1 didn't open".
+- **Beside a remark is what was done under it**, in gray: "Fixed. Changed 1 file". Remarks in a row stand 28 points apart.
 - **The card goes on below**, with the same ship, clock and crew. Until the next action it says "Thinking".
-- **Done,** the card becomes a line too, with the answer after it.
+- **Done,** the last work folds like the rest, and the card becomes one line above the answer: "132 actions, 9:43. Changed 24 files. 1 not allowed". It opens every part and the files. It counts First mate's own actions. What the crew did is inside the action that sent them.
 - Nothing moves under someone reading higher up. A list left open goes with the work it lists.
 
-Under Go to: "Messages between work", "The same, done", "Six words that matter" and "A remark before every action". The log look keeps the older grouping.
+Under Go to: "Messages between work", "The same, done", "Six words that matter", "A remark before every action" and "A failure ten remarks ago". The log look keeps the older grouping.
 
 ## The log
 

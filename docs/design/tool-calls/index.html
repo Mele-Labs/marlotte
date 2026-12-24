@@ -276,22 +276,28 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
 [data-sum][data-none] { visibility: hidden; }
 /* Work between two messages is one quiet line, level with the words around it. */
 [data-part][data-done] > [data-sum] [data-words] { color: var(--ink); white-space: normal; } [data-part][data-done] > [data-list] > [data-group]:only-child > [data-row]:first-child { display: none; }
-[data-card][data-part][data-done] { margin-inline: 0; padding: 0; } [data-part] [data-trail] { display: none; } [data-part][data-done] > [data-sum] { gap: 8px; } [data-part][data-done] > [data-sum] > span { display: flex; gap: 10px; align-items: baseline; } [data-part][data-done] > [data-sum] > span > span { text-overflow: ellipsis; } [data-part][data-done] > [data-sum] small { flex: none; }
+[data-does] { color: var(--ink-2); } [data-part][data-done] > [data-sum] [data-words] { flex: none; max-width: 100%; }
+/* Remarks one after another are a list. */
+[data-part][data-done] + [data-part][data-done] { margin-top: -20px; }
+[data-card]:is([data-part], [data-look])[data-done] { margin-inline: 0; padding: 0; } [data-look] [data-trail] { display: none; } [data-part] [data-trail] { display: none; } [data-part][data-done] > [data-sum] { gap: 8px; } [data-part][data-done] > [data-sum] > span { display: flex; gap: 10px; align-items: baseline; } [data-part][data-done] > [data-sum] > span > span { text-overflow: ellipsis; } [data-part][data-done] > [data-sum] small { flex: none; }
 [data-tip] { position: fixed; z-index: 9; max-width: min(640px, calc(100vw - 16px)); padding: 8px 10px; border: 1px solid var(--control-border); border-radius: var(--r-md); background: var(--elevated); color: var(--ink); font: var(--small)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 4px 16px #0004; }
-[data-look]:not([data-done]) > [data-sum] { position: relative; width: fit-content; margin: calc(var(--text) * -1.5 - 12px) 14px 12px calc(var(--pic) + 14px); min-height: calc(var(--text) * 1.5); } [data-look] > [data-list] { padding: 0 14px 8px; } [data-look][data-done] > [data-list] { padding-inline: 0; }
+[data-foot] { display: flex; align-items: center; gap: 12px; } [data-foot] > [data-sum] { width: auto; min-width: 0; min-height: inherit; } [data-foot] > [data-sum] > span { white-space: normal; } [data-look][data-done] > [data-foot] > [data-sum] { color: var(--ink); } [data-bad] { flex: none; color: var(--failure); min-height: inherit; } [data-bad]:hover { text-decoration: underline; text-underline-offset: 3px; }
+[data-look]:not([data-done]) > [data-foot] { position: relative; width: fit-content; margin: calc(var(--text) * -1.5 - 12px) 14px 12px calc(var(--pic) + 14px); min-height: calc(var(--text) * 1.5); } [data-look] > [data-list] { padding: 0 14px 8px; } [data-look][data-done] > [data-list] { padding-inline: 0; }
 [data-crew] { display: flex; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--divider); font-size: var(--small); } [data-look][data-done] [data-crew] { display: none; }
 [data-hand] { flex: 1 1 0; max-width: 22em; min-width: 0; display: flex; align-items: center; gap: 8px; line-height: 1.35; } [data-hand] img { width: 28px; height: 28px; object-fit: contain; flex: none; } [data-hand] > svg { width: 28px; padding: 6px; height: 28px; color: var(--ink-2); } [data-hand] > span { min-width: 0; flex: 1; } [data-hand] b, [data-told] b { font-weight: 600; } [data-hand] > span > span:first-child { display: flex; gap: 6px; align-items: baseline; } [data-hand] b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } [data-hand] small { flex: none; } [data-hand] [data-cmd] { display: inline; } [data-hand] > span > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-hand] > span > span:last-child:not([data-say]) { color: var(--ink-2); } [data-hand]:hover b { text-decoration: underline; text-underline-offset: 3px; }
 [data-more] { flex: none; align-self: center; color: var(--ink-2); min-height: 28px; } [data-more]:hover { color: var(--ink); } [data-more][data-trouble] { color: var(--attention); }
 [data-tight] { gap: 6px; align-items: center; } [data-tight] [data-hand] { flex: none; } [data-tight] [data-hand] > span { display: none; } [data-told] { flex: 1; min-width: 0; margin-inline-start: 4px; min-height: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); } [data-told] b { color: var(--ink); }
 @container (max-width: 44em) { [data-text] [data-say]:is(button):has([data-late]) { flex-wrap: wrap; row-gap: 0; } [data-text] button [data-state][data-late] { flex: 0 1 auto; } }
 @container (max-width: 480px) {
-  [data-part][data-done] > [data-sum] > span:has([data-say]) { flex-wrap: wrap; row-gap: 0; } [data-part][data-done] > [data-sum] > span:has([data-say]) > span:first-child { flex: 1 0 100%; }
-  [data-scene], [data-look] > [data-sum] { --pic: 72px; } [data-picture] { width: 78px; mask-image: linear-gradient(90deg, #000 78%, transparent); } [data-picture] svg { width: 100%; }
+  [data-part][data-done] > [data-sum] > span { flex-wrap: wrap; gap: 0 8px; } [data-part][data-done] > [data-sum] > span > span { max-width: 100%; }
+  /* With a failure beside the count, how it stands takes a line of its own. */
+  [data-look]:has([data-bad]:not([hidden])) [data-say]:is(button) { flex-wrap: wrap; row-gap: 0; }
+  [data-scene], [data-look] > [data-foot] { --pic: 72px; } [data-picture] { width: 78px; mask-image: linear-gradient(90deg, #000 78%, transparent); } [data-picture] svg { width: 100%; }
   [data-lantern] { left: 8px; bottom: 8px; width: 22px; height: 22px; } [data-lantern] > * { transform: scale(1.1); }
   [data-text] header { align-items: flex-start; } 
   /* How it stands goes beside the count, and has a line of its own where it has more to say. */
-  [data-text] button [data-state] { position: absolute; right: 14px; bottom: 12px; line-height: calc(var(--text) * 1.5); } [data-text] button [data-state][data-late] { position: static; font-weight: 500; }
-  [data-text] { padding-left: calc(var(--pic) + 12px); padding-right: 10px; } [data-look]:not([data-done]) > [data-sum] { margin-left: calc(var(--pic) + 12px); }
+  [data-text] button [data-state] { position: absolute; right: 14px; bottom: 12px; line-height: calc(var(--text) * 1.5); } [data-text] button [data-state][data-late] { position: static; font-weight: 500; } [data-look]:has([data-bad]:not([hidden])) [data-text] button [data-state] { position: static; }
+  [data-text] { padding-left: calc(var(--pic) + 12px); padding-right: 10px; } [data-look]:not([data-done]) > [data-foot] { margin-left: calc(var(--pic) + 12px); }
 }
 @container (max-width: 20em) { [data-text] header strong { flex: 1; max-height: none; } }
 </style>
@@ -299,7 +305,7 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
 <aside aria-label="Prototype">
   <h1>Tool calls</h1><p>A prototype with invented work. This side isn’t part of the app.</p>
   <div data-pick="show"><button data-v="long">A long turn</button><button data-v="one">One short call</button><button data-v="kinds">Every kind and state</button></div>
-  <section data-for="long"><h2>Go to</h2><div data-pick="go"><button data-v="4">The start</button><button data-v="96">Crew at work</button><button data-v="lookout">Crew inside crew</button><button data-v="five">Five crew at once</button><button data-v="nine">Nine crew at once</button><button data-v="test">A long test run</button><button data-v="chain">Messages between work</button><button data-v="chainend">The same, done</button><button data-v="weighty">Six words that matter</button><button data-v="chatty">A remark before every action</button><button data-v="hang">A command for 21 minutes</button><button data-v="silence">Nothing for 3 minutes</button><button data-v="trouble">Trouble among nine crew</button><button data-v="many">150 long commands</button><button data-v="ask">Waiting on you</button><button data-v="quiet">No words between actions</button><button data-v="end">Done</button><button data-v="stopped">Stopped</button><button data-v="lost">After a restart</button></div>
+  <section data-for="long"><h2>Go to</h2><div data-pick="go"><button data-v="4">The start</button><button data-v="96">Crew at work</button><button data-v="lookout">Crew inside crew</button><button data-v="five">Five crew at once</button><button data-v="nine">Nine crew at once</button><button data-v="test">A long test run</button><button data-v="chain">Messages between work</button><button data-v="chainend">The same, done</button><button data-v="weighty">Six words that matter</button><button data-v="chatty">A remark before every action</button><button data-v="old">A failure ten remarks ago</button><button data-v="hang">A command for 21 minutes</button><button data-v="silence">Nothing for 3 minutes</button><button data-v="trouble">Trouble among nine crew</button><button data-v="many">150 long commands</button><button data-v="ask">Waiting on you</button><button data-v="quiet">No words between actions</button><button data-v="end">Done</button><button data-v="stopped">Stopped</button><button data-v="lost">After a restart</button></div>
   <h2>Speed</h2><div class="seg" data-pick="speed"><button data-v="0">Pause</button><button data-v="1">1×</button><button data-v="4">4×</button><button data-v="20">20×</button></div>
   <h2>Whose ship</h2><div data-pick="whose"><button data-v="offline">A Voyage</button><button data-v="tides">Another Voyage</button><button data-v="space">A Voyage in Space</button><button data-v="forest">A Voyage in the Forest</button><button data-v="ship">The Ship, outside a Voyage</button></div>
   <h2>The agent</h2><div class="seg" data-pick="says"><button data-v="more">Describes its work</button><button data-v="less">Says less</button></div>
@@ -2425,11 +2431,12 @@ function weighty() {
   ])
   t.answer = ['39 of 40 charts are back.']; return t
 }
-// A remark before nearly every action.
-function chatty() {
+// A remark before nearly every action. Or one where something failed early and nobody went back to it.
+function chatty(old) {
   const said = ['I’ll look at how charts load.', 'Now the tile store.', 'That’s the one.', 'Checking who else uses it.', 'Only the menu does.', 'Changing the store.', 'And its types.', 'Checking the types.', 'One error.', 'Fixed.', 'Running the tests.', 'All of them pass.', 'Last, the notes.']
   const work = [() => Read('src/charts/index.ts', 88), () => Read('src/charts/store.ts', 140), () => Read('src/charts/tiles.ts', 61), () => Run('Find every use of the store', 'rg -n "tileStore" src', { n: 4, line: n => 'src/pins/menu.tsx:' + (n * 9 + 12), end: ['4 matches'] }, 1), () => Read('src/pins/menu.tsx', 120), () => Edit('src/charts/store.ts', D.store), () => Edit('src/charts/types.ts', D.view), () => Run('Check the types', 'npx tsc --noEmit -p tsconfig.json', { n: 0, end: ['1 error'] }, 6, { fails: 1 }), () => Read('src/charts/types.ts', 40), () => Edit('src/charts/types.ts', D.view), () => Run('Check the types', 'npx tsc --noEmit -p tsconfig.json', { n: 0, end: ['Done'] }, 6), () => Read('package.json', 40), () => Edit('docs/charts.md', D.view)]
   const t = plan(said.map((s, i) => ({ said: s, beats: [[work[i]()], ...i % 4 === 3 ? [[Read('src/shared/disk.ts', 50)], [Read('src/shared/time.ts', 30)]] : []] })))
+  if (old) { t.calls[3].fails = 1; t.calls[3].out = { n: 0, end: ['rg: src/pins: Permission denied'] } }
   t.answer = ['Charts are kept on disk now.']; return t
 }
 
@@ -2488,7 +2495,7 @@ const SAID = { fail: 'Didn’t work', refused: 'Not allowed', cut: 'Cut off', un
 const sum = (d, sign) => d.filter(l => l[0] === sign).length
 const delta = c => c.diff ? `<small data-delta>+${sum(c.diff, '+')} −${sum(c.diff, '-')}</small>` : ''
 const mark = (c, s) => s === 'fail' ? icon('refused') : s === 'refused' ? icon('blocked') : s === 'unknown' ? icon('unknown') : s === 'cut' ? icon('stop') : c.kind === 'crew' ? face(c.who) : icon(ICON[c.kind] ?? 'more')
-const line = (c, s, secs) => `<i data-mark>${mark(c, s)}</i><span data-words${c.kind === 'run' ? '' : ` title="${esc(plain(c, s))}"`}>${words(c, s)}</span>${s === 'ok' ? delta(c) : ''}${SAID[s] && !(s === 'fail' && NOT[c.kind]) ? `<small data-say="${s}">${SAID[s]}</small>` : ''}<time>${took(secs)}</time>`
+const line = (c, s, secs, as = s) => `<i data-mark>${mark(c, s)}</i><span data-words${c.kind === 'run' ? '' : ` title="${esc(plain(c, s))}"`}>${words(c, s)}</span>${s === 'ok' ? delta(c) : ''}${as === 'mended' ? '<small>Failed, then worked</small>' : SAID[s] && !(s === 'fail' && NOT[c.kind]) ? `<small data-say="${s}">${SAID[s]}</small>` : ''}<time>${took(secs)}</time>`
 
 // ---- One run of a turn, at a moment
 class Turn {
@@ -2529,12 +2536,17 @@ function partsOf(turn) {
   })
   turn.cards = []
 }
-const same = c => c.kind + ' ' + (c.of || c.cmd)
+const same = c => c.kind + ' ' + (c.cmd || c.of)
 // What failed and was never done after. A page that wouldn't open changed nothing, so it is told in its group only, as
 // components/turn-work.ts on desktop/long-work has it.
 const unmended = (turn, calls) => calls.filter(c => ['run', 'edit', 'marlotte', 'crew'].includes(c.kind) && turn.state(c) === 'fail' && !mended(turn, c))
 
 const mended = (turn, c) => turn.state(c) === 'fail' && (turn.whole ?? turn).begun().some(x => x.at > c.at && same(x) === same(c) && turn.state(x) === 'ok')
+
+// Red marks only what was never put right. Work done again later in the turn, in any part of it, is settled, and a page or
+// a file that wouldn't open is gray.
+const shut = c => c.kind === 'web' || c.kind === 'read'
+const seems = (turn, c) => { const s = turn.state(c); return s !== 'fail' ? s : mended(turn, c) ? 'mended' : shut(c) ? 'shut' : s }
 
 // ---- What is behind a call
 const pre = (label, text, more = '') => `<p>${label}</p><pre tabindex="0"${more}>${text}</pre>`
@@ -2584,8 +2596,8 @@ function contents(turn, calls, most = 3) {
   return said.map((s, i) => i ? s[0].toLowerCase() + s.slice(1) : s).join(', ') || 'Wanted to do something'
 }
 function troubles(turn, calls) {
-  const n = k => calls.filter(c => turn.state(c) === k).length, m = calls.filter(c => mended(turn, c)).length, f = n('fail') - m, r = n('refused'), u = n('unknown'), x = n('cut')
-  return (f ? `<small data-say="fail">${f} failed</small>` : '') + (m ? `<small>${m} failed, then worked</small>` : '') + (r ? `<small data-say="refused">${r} not allowed</small>` : '') + (u ? `<small data-say="unknown">${u} unknown</small>` : '') + (x ? `<small>${x} cut off</small>` : '')
+  const n = k => calls.filter(c => seems(turn, c) === k).length, m = n('mended'), f = n('fail'), o = n('shut'), r = n('refused'), u = n('unknown'), x = n('cut')
+  return (f ? `<small data-say="fail">${f} failed</small>` : '') + (m ? `<small>${m} failed, then worked</small>` : '') + (o ? `<small>${o} didn’t open</small>` : '') + (r ? `<small data-say="refused">${r} not allowed</small>` : '') + (u ? `<small data-say="unknown">${u} unknown</small>` : '') + (x ? `<small>${x} cut off</small>` : '')
 }
 
 // ---- The trail: one mark for each call, in the order they began. Longer calls are wider. Nothing stands for what is to come.
@@ -2652,7 +2664,10 @@ class Card {
     const q = s => this.el.querySelector(s)
     Object.assign(this, { now: q('[data-now]'), light: q('[data-light]'), head: q('strong'), time: q('header time'), stage: q('[data-stage]'), log: q('[data-log]'), beside: q('[data-beside]'), sum: q('[data-sum]'), list: q('[data-list]'), after: q('[data-after]'), status: q('[role=status]') })
     this.trail = new Trail(turn, this); this.sum.after(this.trail.el)
-    if (look !== 'log') { this.el.dataset.look = look; this.scene = new Sail(turn, this); this.now.replaceChildren(this.scene.el) }
+    if (look !== 'log') {
+      // The whole turn's count, and what failed in it and was never put right. That is a button of its own.
+      this.foot = $('<div data-foot></div>'); this.sum.before(this.foot); this.bad = $('<button type="button" data-bad data-do="bad" hidden></button>'); this.foot.append(this.sum, this.bad); this.foot.after(this.trail.el)
+      this.el.dataset.look = look; this.scene = new Sail(turn, this); this.now.replaceChildren(this.scene.el) }
     this.el.addEventListener('click', e => { this.tip(); this.press(e) })
     // The command itself, on pointing and on keyboard focus.
     const what = e => e.target.closest('[data-say]:is(button), [data-hand], [data-row]')
@@ -2678,8 +2693,14 @@ class Card {
     const say = at ? this.told(at) : turn.live || !this.done ? some(n, 'action') : `${turn.over === 'stopped' ? 'Stopped after' : turn.over === 'lost' ? 'Cut off after' : 'Worked for'} ${clock(turn.t)} · ${some(n, 'action')}`
     const span = this.sum.firstElementChild
     this.sum.toggleAttribute('data-none', !n)
+    if (this.bad) {
+      const calls = turn.begun(), bad = unmended(turn, calls).length, files = new Set(calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok').flatMap(c => c.paths ?? c.of)).size, is = k => calls.filter(c => turn.state(c) === k).length
+      this.bad.hidden = !bad; if (this.bad.n !== bad) { this.bad.n = bad; this.bad.textContent = `${bad} failed`; this.bad.setAttribute('aria-label', `${bad} failed. Go to ${bad > 1 ? 'the next one' : 'it'}`) }
+      const all = turn.live || !this.done ? some(n, 'action') : [turn.over === 'stopped' ? 'Stopped' : turn.over === 'lost' ? 'Cut off' : '', `${some(n, 'action')}, ${clock(turn.t)}`, files ? `Changed ${some(files, 'file')}` : '', is('refused') ? `${is('refused')} not allowed` : '', is('unknown') ? `${is('unknown')} unknown` : ''].filter(Boolean).join('. ')
+      if (span.html !== all) { span.html = all; span.textContent = all } return
+    }
     if (turn.whole && this.done && !at) {
-      const calls = turn.begun(), html = `<span${turn.said ? ' data-words' : ''}>${esc(turn.said || contents(turn, calls, troubles(turn, calls) ? 2 : 3))}</span>${troubles(turn, calls)}<small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small>`
+      const calls = turn.begun(), does = contents(turn, calls, turn.said || troubles(turn, calls) ? 2 : 3), html = `${turn.said ? `<span data-words>${esc(turn.said)}</span>` : ''}<span data-does>${esc(does)}</span>${troubles(turn, calls)}<small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small>`
       if (span.html !== html) { span.html = html; span.innerHTML = html } return
     }
     const bad = !at && turn.live ? unmended(turn, turn.begun()).length : 0, html = esc(say) + (bad ? ` <small data-say="fail">${bad} failed</small>` : '')
@@ -2773,12 +2794,13 @@ class Card {
   }
   // Beside the count: what failed and was never put right, what isn't known, and which files aren't as they were.
   said() {
-    if (this.turn.whole && !this.turn.last && !this.turn.over) return
-    const turn = this.turn.whole ?? this.turn, calls = turn.begun(), bad = [...calls.filter(c => turn.state(c) === 'cut' || turn.state(c) === 'unknown'), ...unmended(turn, calls), ...calls.filter(c => turn.state(c) === 'refused')]
+    if (this.turn.whole) return
+    const { turn } = this, calls = turn.begun(), bad = [...calls.filter(c => turn.state(c) === 'cut' || turn.state(c) === 'unknown'), ...unmended(turn, calls), ...calls.filter(c => turn.state(c) === 'refused')]
     const changed = calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok'), files = new Set(changed.flatMap(c => c.paths ?? c.of)).size
     this.after.replaceChildren()
-    if (this.open.has('card')) return
-    this.after.append(...bad.map(c => this.call(c, 'after')))
+    // Beside the ship one line says all of this. Opened, it has the files as well.
+    if (this.open.has('card') !== !!this.bad) return
+    if (!this.bad) this.after.append(...bad.map(c => this.call(c, 'after')))
     if (files) {
       const g = $(`<div data-item><button type="button" data-row data-do="fold" data-key="files" aria-expanded="false"><i data-mark>${icon('pen')}</i><span data-words>Changed ${some(files, 'file')}</span><small data-delta>+${changed.reduce((n, c) => n + sum(c.diff, '+'), 0)} −${changed.reduce((n, c) => n + sum(c.diff, '-'), 0)}</small>${icon('chev')}</button></div>`)
       g.fill = () => changed.map(c => this.call(c, 'files')); this.after.append(g)
@@ -2787,6 +2809,8 @@ class Card {
   // ---- Everything, in groups
   parts() {
     const { turn } = this, calls = turn.begun()
+    // Every part of the turn, in the order it was said.
+    if (this.by !== 'kind' && turn.views && !turn.whole) return turn.views.map((v, i) => ({ v, key: 'v' + i, calls: v.begun() })).filter(p => p.calls.length).map(({ v, key, calls }) => { const does = contents(v, calls, 2); return { key, calls, words: v.said || does, does: v.said ? does : '', when: oclock(calls[0].at) } })
     if (this.by !== 'kind' && !turn.chapters.some(c => c.said)) return stretches(calls).map(its => ({ key: 'at' + its[0].id, words: contents(turn, its), calls: its, when: oclock(its[0].at) }))
     if (this.by === 'kind') return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k), did = its.filter(c => turn.state(c) !== 'refused' && !(turn.state(c) === 'fail' && NOT[c.kind])); return { key: k, words: did.length ? say(did.length, new Set(did.flatMap(c => c.paths ?? c.of)).size, did) : '', calls: its, kind: true } }).filter(p => p.calls.length)
     return turn.chapters.filter(c => c.at <= turn.t).map(c => ({ key: 'ch' + c.n, calls: calls.filter(x => x.ch === c.n), said: c.said })).map(p => ({ ...p, words: p.said || contents(turn, p.calls) })).filter(p => p.calls.length)
@@ -2798,7 +2822,7 @@ class Card {
       const s = this.turn, t0 = Math.min(...p.calls.map(c => c.at)), t1 = Math.max(...p.calls.filter(c => c.kind !== 'crew').map(c => Math.min(c.to, s.t)), t0), working = s.live && p.calls.some(c => on(s.state(c)))
       if (!g) { g = $(`<div data-item data-group><button type="button" data-row data-do="fold" data-key="${p.key}" aria-expanded="false"></button></div>`); this.shown.set(p.key, g); this.list.append(g) }
       g.calls = p.calls
-      const html = `<span data-words>${esc(p.words)}</span>${troubles(s, p.calls)}${p.kind || p.when ? '' : `<small>${some(p.calls.length, 'action')}</small>`}<time>${p.when ?? (p.kind ? '' : took(t1 - t0))}</time>${icon('chev')}`
+      const html = `<span data-words>${esc(p.words)}${p.does ? ` <span data-does>${esc(p.does)}</span>` : ''}</span>${troubles(s, p.calls)}${p.kind || p.when ? '' : `<small>${some(p.calls.length, 'action')}</small>`}<time>${p.when ?? (p.kind ? '' : took(t1 - t0))}</time>${icon('chev')}`
       if (g.html !== html) { g.html = html; g.firstElementChild.innerHTML = html }
       // Looking around is gathered into one line only once that part is over, so nothing being read is taken away.
       g.fill = () => { g.whole = !working && !(s.live && (p.when ? p === this.parts_.at(-1) : p.key === 'ch' + this.ch?.n)); return (g.whole ? runs(s, g.calls) : g.calls.map(c => ({ calls: [c] }))).map(r => r.calls.length > 1 ? this.run(r.calls) : this.call(r.calls[0], p.key)) }
@@ -2809,14 +2833,14 @@ class Card {
   grow(g, key) {
     const body = g.children[1]
     g.calls.forEach(c => {
-      const was = body.querySelector(`[data-item="${c.id}"]`), s = this.turn.state(c), sign = s + took(this.turn.secs(c))
+      const was = body.querySelector(`[data-item="${c.id}"]`), s = seems(this.turn, c), sign = s + took(this.turn.secs(c))
       if (!was) body.append(this.call(c, key)); else if (was.sign !== sign) { was.sign = sign; was.firstElementChild.innerHTML = this.row(c); was.dataset.is = s }
       if (was?.children[1]?.sync) was.children[1].sync()
     })
   }
-  row(c) { const s = this.turn.state(c); return line(c, s, this.turn.secs(c)) + (c.kind === 'marlotte' || c.kind === 'other' ? '' : icon('chev')) }
+  row(c) { const s = this.turn.state(c); return line(c, s, this.turn.secs(c), seems(this.turn, c)) + (c.kind === 'marlotte' || c.kind === 'other' ? '' : icon('chev')) }
   call(c, key) {
-    const s = this.turn.state(c), has = c.kind !== 'marlotte' && c.kind !== 'other'
+    const s = seems(this.turn, c), has = c.kind !== 'marlotte' && c.kind !== 'other'
     const el = $(`<div data-item="${c.id}" data-is="${s}"><${has ? `button type="button" data-do="fold" data-key="${key}/${c.id}" aria-expanded="false"` : 'div'} data-row>${this.row(c)}</${has ? 'button' : 'div'}></div>`)
     el.sign = s + took(this.turn.secs(c))
     if (c.kind === 'crew') el.live = body => this.crew(c, key, body)
@@ -2871,6 +2895,10 @@ class Card {
     this.reading?.()
     if (b.dataset.do === 'card') this.whole(!this.open.has('card'))
     if (b.dataset.do === 'go') this.go(b.call)
+    if (b.dataset.do === 'bad') {
+      // The newest first, then the one before it.
+      const all = unmended(this.turn, this.turn.begun()).reverse(), c = all[(all.indexOf(this.last) + 1) % all.length], at = this.turn.cards?.find(k => k.turn.calls.includes(c)); this.last = c; (at ?? this).go(c)
+    }
     if (b.dataset.do === 'fold') this.fold(b.parentElement, b.getAttribute('aria-expanded') !== 'true')
     if (b.dataset.do === 'whole') showAll(this.turn, b)
   }
@@ -2914,9 +2942,11 @@ class Lines {
     this.turn = turn; this.el = $('<div data-card data-few></div>'); this.items = new Map(); this.card = new Card(turn)
     this.el.addEventListener('click', e => this.card.press(e))
   }
+  go(c) { const i = this.items.get(c.id); i.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); this.card.fold(i, true, true); i.firstElementChild.focus({ preventScroll: true }); i.setAttribute('data-found', '') }
+  count() { this.update() }
   update() {
     for (const c of this.turn.begun()) {
-      const s = this.turn.state(c), sign = s + took(this.turn.secs(c)); let i = this.items.get(c.id)
+      const s = seems(this.turn, c), sign = s + took(this.turn.secs(c)); let i = this.items.get(c.id)
       if (!i) { i = this.card.call(c, 'one'); i.sign = ''; this.items.set(c.id, i); this.el.append(i) }
       if (i.sign === sign) continue
       const was = i.dataset.is; i.sign = sign; i.dataset.is = s; i.firstElementChild.innerHTML = this.card.row(c)
@@ -2969,7 +2999,7 @@ class Sail {
   constructor(turn, card) {
     this.turn = turn; this.card = card
     this.el = $('<div data-scene><div data-picture></div><i data-lantern></i><div data-text><header><strong></strong><time></time></header><button type="button" data-do="go" data-say></button></div></div>')
-    this.crew = $('<div data-crew hidden></div>'); card.sum.after(this.crew)
+    this.crew = $('<div data-crew hidden></div>'); card.foot.after(this.crew)
     const q = s => this.el.querySelector(s); Object.assign(this, { pic: q('[data-picture]'), lantern: q('[data-lantern]'), say: q('[data-say]') }); Object.assign(card, { head: q('strong'), time: q('time') })
     this.paint(); this.members = new Map(); this.order = []; new ResizeObserver(() => this.fit()).observe(this.crew); new ResizeObserver(() => this.view()).observe(this.el)
   }
@@ -2980,8 +3010,8 @@ class Sail {
     for (const g of this.pic.querySelectorAll('[data-goes]')) { const by = { far: 9, mid: 26, near: 34 }[g.dataset.goes], x = this.home ? this.n % 2 * 9 : -(this.n * by % 4800); g.style.transition = still || x > (g.x ?? 0) && !this.home ? 'none' : ''; g.x = x; g.style.transform = `translateX(${x}px)` }
   }
   update(calls, first) {
-    // Beside messages the card is one part's, and the ship and the crew are the whole turn's.
-    const part = this.card.turn.whole && this.card.turn, fresh = part && !calls.length; if (part) calls = this.turn.begun()
+    // The part of the turn that is going on now. Until it has an action, there is only that it thinks.
+    const part = this.card.part, fresh = part && !part.begun().length
     const { turn } = this, ask = turn.asking, own = calls.filter(c => c.kind !== 'crew'), now = ask ?? own.findLast(c => turn.state(c) === 'run') ?? own.at(-1), s = turn.state(now)
     if (this.seen !== own.length) { const was = this.seen; this.seen = own.length; if (was === undefined) { this.n = 0; this.goes(true) } const ship = this.pic.querySelector('[data-ship]'); if (!first && was !== undefined && !calm() && rested(this)) { this.n++; this.goes(); ship?.animate([{ rotate: '0deg' }, { rotate: '-1.6deg', offset: .35 }, { rotate: '0deg' }], { duration: 900, easing: 'ease-in-out' }) } }
     const lamp = ask ? 'wait' : s === 'run' ? (LAMP[now.kind] ?? 'think') : 'think'; if (this.lamp !== lamp) { this.lamp = lamp; this.lantern.innerHTML = `<span data-lamp="${lamp}" aria-hidden="true">${lampArt(lamp, worldOf())}</span>`; lampsIn(this.lantern) }
@@ -3066,30 +3096,27 @@ box.addEventListener('click', e => {
   draw()
 })
 
-// One card stays at the foot for as long as the turn goes on. When First mate writes a message, the work before it folds to
-// one line above it, and the card goes on below.
+// One card stays at the foot for as long as the turn goes on, and it is the whole turn's. When First mate says something, the
+// work before it folds to one line above, and the card goes on below. When the turn is done, the card is the line that sums it up.
 function chained(first) {
   const v = turn.views, now = v.findLastIndex(x => x.from <= turn.t)
   if (!card) {
     if (!turn.begun().length) return
     if (v[0].tell) thread.append(role(v[0].tell))
-    card = new Card(v[0], { by: set.by, look: 'sail' }); card.scene.turn = turn; card.part = 0; card.reading = () => { stick = false }; card.following = () => stick; thread.append(card.el)
+    card = new Card(turn, { by: set.by, look: 'sail' }); card.at = 0; card.reading = () => { stick = false }; card.following = () => stick; thread.append(card.el)
   }
-  while (card.part < now) {
-    const was = v[card.part], next = v[++card.part], y = card.el.offsetTop, n = was.begun().length, open = card.open.has('card'), put = []
-    // Work under a remark keeps the remark as its name. One or two actions under a message are shown as themselves.
-    if (n) {
-      const few = n < FEW && !was.said, old = few ? new Lines(was) : new Card(was, { by: set.by, look: 'log' }); put.push(old.el); card.el.before(old.el); old.update(true)
-      if (!few) { turn.cards.push(old); old.reading = card.reading; old.el.dataset.part = '' }
-      if (open) { card.whole(false, true); if (!few) old.whole(true, true) }
-    }
-    if (next.tell) { const el = role(next.tell); put.push(el); card.el.before(el) }
-    card.turn = card.trail.turn = next; card.ch = undefined; card.trail.marks.clear(); card.trail.el.replaceChildren()
-    if (!first && !calm()) { for (const el of put) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }); card.el.animate([{ transform: `translateY(${y - card.el.offsetTop}px)` }, { transform: 'none' }], { duration: 280, easing: EASE }) }
+  const y = card.el.offsetTop, put = [], add = el => { put.push(el); card.el.before(el) }
+  // Work under a remark keeps the remark as its name. One or two actions under a message are shown as themselves.
+  const fold = was => {
+    const n = was.begun().length; if (!n) return
+    const few = n < FEW && !was.said, old = few ? new Lines(was) : new Card(was, { by: set.by }); add(old.el); old.update(true); turn.cards.push(old)
+    if (few) old.card.reading = card.reading; else { old.reading = card.reading; old.el.dataset.part = '' }
   }
-  if (!turn.live) card.el.dataset.part = ''
+  while (card.at < now) { fold(v[card.at]); const next = v[++card.at]; if (next.tell) add(role(next.tell)) }
+  if (!turn.live && card.at < v.length) { fold(v[card.at]); card.at = v.length }
+  if (put.length && !first && !calm()) { for (const el of put) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }); card.el.animate([{ transform: `translateY(${y - card.el.offsetTop}px)` }, { transform: 'none' }], { duration: 280, easing: EASE }) }
   for (const c of turn.cards) c.count()
-  card.update(first); if (!turn.cards.includes(card)) turn.cards.push(card)
+  card.part = v[now]; card.update(first)
 }
 function draw(first) {
   if (!turn) return
@@ -3116,13 +3143,13 @@ function load(at) {
   draft = ''; delete box.dataset.state; turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
-  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : at === 'weighty' ? weighty() : at === 'chatty' ? chatty() : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
+  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : at === 'weighty' ? weighty() : at === 'chatty' || at === 'old' ? chatty(at === 'old') : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
   if (set.says === 'less') terse(turn)
   if (at === 'quiet') { turn.chapters = [{ n: 0, said: '', at: 0 }]; for (const c of turn.calls) c.ch = 0 }
   const crew = turn.calls.find(c => c.who === 'engineer') ?? {}, asks = turn.calls.find(c => c.asks)
   const hard = { hang, silence, trouble }[at]?.(turn)
   if (set.look === 'sail' && set.show !== 'one' && turn.chapters.some(c => c.said || c.tell)) partsOf(turn)
-  if (at === 'weighty' || at === 'chatty') turn.t = turn.to - 6; else if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
+  if (at === 'weighty' || at === 'chatty' || at === 'old') turn.t = turn.to - 6; else if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
     const inner = crew.calls.find(c => c.calls), test = turn.calls.find(c => c.cmd === TESTS)
     turn.allowed = ['end', 'trouble', 'chain', 'chainend'].includes(at)
     turn.t = { chain0: 0, chain: turn.chapters.findLast(c => c.tell)?.at - 42, chainend: turn.to, hang: hard?.at + 1290, silence: hard?.to + 190, trouble: hard, five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)

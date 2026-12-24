@@ -32,30 +32,27 @@ box.addEventListener('click', e => {
   draw()
 })
 
-// One card stays at the foot for as long as the turn goes on. When First mate writes a message, the work before it folds to
-// one line above it, and the card goes on below.
+// One card stays at the foot for as long as the turn goes on, and it is the whole turn's. When First mate says something, the
+// work before it folds to one line above, and the card goes on below. When the turn is done, the card is the line that sums it up.
 function chained(first) {
   const v = turn.views, now = v.findLastIndex(x => x.from <= turn.t)
   if (!card) {
     if (!turn.begun().length) return
     if (v[0].tell) thread.append(role(v[0].tell))
-    card = new Card(v[0], { by: set.by, look: 'sail' }); card.scene.turn = turn; card.part = 0; card.reading = () => { stick = false }; card.following = () => stick; thread.append(card.el)
+    card = new Card(turn, { by: set.by, look: 'sail' }); card.at = 0; card.reading = () => { stick = false }; card.following = () => stick; thread.append(card.el)
   }
-  while (card.part < now) {
-    const was = v[card.part], next = v[++card.part], y = card.el.offsetTop, n = was.begun().length, open = card.open.has('card'), put = []
-    // Work under a remark keeps the remark as its name. One or two actions under a message are shown as themselves.
-    if (n) {
-      const few = n < FEW && !was.said, old = few ? new Lines(was) : new Card(was, { by: set.by, look: 'log' }); put.push(old.el); card.el.before(old.el); old.update(true)
-      if (!few) { turn.cards.push(old); old.reading = card.reading; old.el.dataset.part = '' }
-      if (open) { card.whole(false, true); if (!few) old.whole(true, true) }
-    }
-    if (next.tell) { const el = role(next.tell); put.push(el); card.el.before(el) }
-    card.turn = card.trail.turn = next; card.ch = undefined; card.trail.marks.clear(); card.trail.el.replaceChildren()
-    if (!first && !calm()) { for (const el of put) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }); card.el.animate([{ transform: `translateY(${y - card.el.offsetTop}px)` }, { transform: 'none' }], { duration: 280, easing: EASE }) }
+  const y = card.el.offsetTop, put = [], add = el => { put.push(el); card.el.before(el) }
+  // Work under a remark keeps the remark as its name. One or two actions under a message are shown as themselves.
+  const fold = was => {
+    const n = was.begun().length; if (!n) return
+    const few = n < FEW && !was.said, old = few ? new Lines(was) : new Card(was, { by: set.by }); add(old.el); old.update(true); turn.cards.push(old)
+    if (few) old.card.reading = card.reading; else { old.reading = card.reading; old.el.dataset.part = '' }
   }
-  if (!turn.live) card.el.dataset.part = ''
+  while (card.at < now) { fold(v[card.at]); const next = v[++card.at]; if (next.tell) add(role(next.tell)) }
+  if (!turn.live && card.at < v.length) { fold(v[card.at]); card.at = v.length }
+  if (put.length && !first && !calm()) { for (const el of put) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }); card.el.animate([{ transform: `translateY(${y - card.el.offsetTop}px)` }, { transform: 'none' }], { duration: 280, easing: EASE }) }
   for (const c of turn.cards) c.count()
-  card.update(first); if (!turn.cards.includes(card)) turn.cards.push(card)
+  card.part = v[now]; card.update(first)
 }
 function draw(first) {
   if (!turn) return
@@ -82,13 +79,13 @@ function load(at) {
   draft = ''; delete box.dataset.state; turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
-  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : at === 'weighty' ? weighty() : at === 'chatty' ? chatty() : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
+  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : at === 'weighty' ? weighty() : at === 'chatty' || at === 'old' ? chatty(at === 'old') : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
   if (set.says === 'less') terse(turn)
   if (at === 'quiet') { turn.chapters = [{ n: 0, said: '', at: 0 }]; for (const c of turn.calls) c.ch = 0 }
   const crew = turn.calls.find(c => c.who === 'engineer') ?? {}, asks = turn.calls.find(c => c.asks)
   const hard = { hang, silence, trouble }[at]?.(turn)
   if (set.look === 'sail' && set.show !== 'one' && turn.chapters.some(c => c.said || c.tell)) partsOf(turn)
-  if (at === 'weighty' || at === 'chatty') turn.t = turn.to - 6; else if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
+  if (at === 'weighty' || at === 'chatty' || at === 'old') turn.t = turn.to - 6; else if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
     const inner = crew.calls.find(c => c.calls), test = turn.calls.find(c => c.cmd === TESTS)
     turn.allowed = ['end', 'trouble', 'chain', 'chainend'].includes(at)
     turn.t = { chain0: 0, chain: turn.chapters.findLast(c => c.tell)?.at - 42, chainend: turn.to, hang: hard?.at + 1290, silence: hard?.to + 190, trouble: hard, five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)

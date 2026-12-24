@@ -177,10 +177,11 @@ function weighty() {
   ])
   t.answer = ['39 of 40 charts are back.']; return t
 }
-// A remark before nearly every action.
-function chatty() {
+// A remark before nearly every action. Or one where something failed early and nobody went back to it.
+function chatty(old) {
   const said = ['I’ll look at how charts load.', 'Now the tile store.', 'That’s the one.', 'Checking who else uses it.', 'Only the menu does.', 'Changing the store.', 'And its types.', 'Checking the types.', 'One error.', 'Fixed.', 'Running the tests.', 'All of them pass.', 'Last, the notes.']
   const work = [() => Read('src/charts/index.ts', 88), () => Read('src/charts/store.ts', 140), () => Read('src/charts/tiles.ts', 61), () => Run('Find every use of the store', 'rg -n "tileStore" src', { n: 4, line: n => 'src/pins/menu.tsx:' + (n * 9 + 12), end: ['4 matches'] }, 1), () => Read('src/pins/menu.tsx', 120), () => Edit('src/charts/store.ts', D.store), () => Edit('src/charts/types.ts', D.view), () => Run('Check the types', 'npx tsc --noEmit -p tsconfig.json', { n: 0, end: ['1 error'] }, 6, { fails: 1 }), () => Read('src/charts/types.ts', 40), () => Edit('src/charts/types.ts', D.view), () => Run('Check the types', 'npx tsc --noEmit -p tsconfig.json', { n: 0, end: ['Done'] }, 6), () => Read('package.json', 40), () => Edit('docs/charts.md', D.view)]
   const t = plan(said.map((s, i) => ({ said: s, beats: [[work[i]()], ...i % 4 === 3 ? [[Read('src/shared/disk.ts', 50)], [Read('src/shared/time.ts', 30)]] : []] })))
+  if (old) { t.calls[3].fails = 1; t.calls[3].out = { n: 0, end: ['rg: src/pins: Permission denied'] } }
   t.answer = ['Charts are kept on disk now.']; return t
 }

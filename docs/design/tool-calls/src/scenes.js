@@ -29,7 +29,7 @@ class Sail {
   constructor(turn, card) {
     this.turn = turn; this.card = card
     this.el = $('<div data-scene><div data-picture></div><i data-lantern></i><div data-text><header><strong></strong><time></time></header><button type="button" data-do="go" data-say></button></div></div>')
-    this.crew = $('<div data-crew hidden></div>'); card.sum.after(this.crew)
+    this.crew = $('<div data-crew hidden></div>'); card.foot.after(this.crew)
     const q = s => this.el.querySelector(s); Object.assign(this, { pic: q('[data-picture]'), lantern: q('[data-lantern]'), say: q('[data-say]') }); Object.assign(card, { head: q('strong'), time: q('time') })
     this.paint(); this.members = new Map(); this.order = []; new ResizeObserver(() => this.fit()).observe(this.crew); new ResizeObserver(() => this.view()).observe(this.el)
   }
@@ -40,8 +40,8 @@ class Sail {
     for (const g of this.pic.querySelectorAll('[data-goes]')) { const by = { far: 9, mid: 26, near: 34 }[g.dataset.goes], x = this.home ? this.n % 2 * 9 : -(this.n * by % 4800); g.style.transition = still || x > (g.x ?? 0) && !this.home ? 'none' : ''; g.x = x; g.style.transform = `translateX(${x}px)` }
   }
   update(calls, first) {
-    // Beside messages the card is one part's, and the ship and the crew are the whole turn's.
-    const part = this.card.turn.whole && this.card.turn, fresh = part && !calls.length; if (part) calls = this.turn.begun()
+    // The part of the turn that is going on now. Until it has an action, there is only that it thinks.
+    const part = this.card.part, fresh = part && !part.begun().length
     const { turn } = this, ask = turn.asking, own = calls.filter(c => c.kind !== 'crew'), now = ask ?? own.findLast(c => turn.state(c) === 'run') ?? own.at(-1), s = turn.state(now)
     if (this.seen !== own.length) { const was = this.seen; this.seen = own.length; if (was === undefined) { this.n = 0; this.goes(true) } const ship = this.pic.querySelector('[data-ship]'); if (!first && was !== undefined && !calm() && rested(this)) { this.n++; this.goes(); ship?.animate([{ rotate: '0deg' }, { rotate: '-1.6deg', offset: .35 }, { rotate: '0deg' }], { duration: 900, easing: 'ease-in-out' }) } }
     const lamp = ask ? 'wait' : s === 'run' ? (LAMP[now.kind] ?? 'think') : 'think'; if (this.lamp !== lamp) { this.lamp = lamp; this.lantern.innerHTML = `<span data-lamp="${lamp}" aria-hidden="true">${lampArt(lamp, worldOf())}</span>`; lampsIn(this.lantern) }
