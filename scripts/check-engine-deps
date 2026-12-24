@@ -42,7 +42,7 @@ UNCHECKED = {"marlotte-delivery"}
 
 # File: (how many writing calls it has, why they stay on this Mac). "Earlier" was there before this
 # check and has not been judged against the rule; the check only stops it growing.
-WRITES = re.compile(r"\b(?:writeJson|writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|writeSync)\(|\bDatabaseSync\b|\blocalStorage\b|\bindexedDB\b")
+WRITES = re.compile(r"\b(?:keep\.write|writeJson|writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|writeSync)\(|\bDatabaseSync\b|\blocalStorage\b|\bindexedDB\b")
 APP_WRITES = {
     "desktop/pages-main.cjs": (5, "a Page draft the Engine has not accepted yet, whether his typing lets it out, and where that new Page goes once it is saved"),
     "desktop/report-store.cjs": (3, "a note or report the Engine has not confirmed yet"),
@@ -54,9 +54,10 @@ APP_WRITES = {
     "desktop/development-bundle.mjs": (1, "builds the app"),
     "desktop/package.mjs": (2, "builds the app"),
     "desktop/package-app.mjs": (6, "builds the installed app"),
-    "desktop/keeper.cjs": (12, "copies of the Engine's store, and of the drafts and answers beside it that the Engine doesn't have yet, to put back when the store is lost or damaged. It reads the store, and nothing goes by a copy while the store is whole"),
-    "desktop/bring-work.cjs": (1, "which process holds the trial closed, in the trial's lock. The work it brings goes in through keeper.cjs, as a whole store that the Engine wrote"),
-    "desktop/setup.cjs": (1, "how far the first open got in making this app's folder, before there is an Engine to ask"),
+    "desktop/keeper.cjs": (12, "copies of the Engine's store, and of what the app keeps beside it: drafts and answers the Engine doesn't have yet, the crew's session ids, the proofs of the owner's presses, and app settings. By itself it puts a store back only when the one there is lost or damaged"),
+    "desktop/keeper-main.cjs": (1, "the store from such a copy, put back before the Engine starts because the one there is lost or damaged"),
+    "desktop/bring-work.cjs": (8, "how far a move of the owner's work from the trial has got (`bringing`), the mark in the trial's folder that its work has moved (`moved`), the records beside the copies that --back goes by, and which process holds the trial closed. They have to be there while no Engine runs. The work itself is a whole store that an Engine wrote, and the files beside it"),
+    "desktop/setup.cjs": (1, "before there is an Engine to ask: how far the first open got in making this app's folder (`setup.json`), which folder holds the answers not sent yet (`crew.json`), and which project the crew works in until the owner chooses another (`own-project.json`)"),
     **{f"desktop/{name}.cjs": (count, "Earlier") for name, count in {
         "agent-custody": 2, "assignment": 1, "attended": 2, "build": 2, "crew-host": 4, "crew-review": 1,
         "crew-supervisor": 2, "dialogue-outbox": 1, "inspection": 2, "opening-store": 3, "operator": 1,

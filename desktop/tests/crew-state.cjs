@@ -386,7 +386,7 @@ test('a native handoff verifies the private plan and exact files before use, and
   const integrity = take(root,journal)
   assert.equal(integrity.native,native)
   await integrity.checkEngine()
-  for (const value of [false, 1, 'true', undefined]) {
+  for (const value of [1, 'true', undefined]) {
     native.checkDesktop = async () => value
     await assert.rejects(integrity.checkEngine())
   }

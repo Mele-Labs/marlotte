@@ -34,15 +34,19 @@ const steps = {
 }
 app.on('browser-window-created', (_, made) => {
   made.show = made.focus = () => {}
+  // The one that says that Marlotte is opening. A window has its title only after this event.
+  const small = () => made.getTitle() === 'Opening Marlotte'
   // The one that says an update is put back. What it says is kept, and what can be pressed then, and Quit is tried.
   made.webContents.once('did-finish-load', () => {
-    if (!made.webContents.getURL().startsWith('data:')) return
+    if (small() || !made.webContents.getURL().startsWith('data:')) return
     fs.appendFileSync(path.join(folderOf, 'said-while-back'), made.getTitle() + '\n' + Menu.getApplicationMenu().items.flatMap(item => item.submenu.items).map(item => item.label + '\n').join(''))
     app.quit()
   })
-  if (win) return
-  win = made
-  win.webContents.once('did-finish-load', () => { loaded = !win.webContents.getURL().startsWith('data:') })
+  setImmediate(() => {
+    if (win || made.isDestroyed() || small()) return
+    win = made
+    win.webContents.once('did-finish-load', () => { loaded = !win.webContents.getURL().startsWith('data:') })
+  })
 })
 const at = folderOf + '/driver'
 listen()

@@ -203,8 +203,7 @@ impl NativeCrew {
         self.host
             .check_desktop()
             .await
-            .map_err(told("The Engine did not pass its check"))?;
-        Ok(true)
+            .map_err(told("The Engine did not pass its check"))
     }
 
     /// One registry per enrolled Ship. Main retains this service through
@@ -317,7 +316,8 @@ impl NativeCrew {
         {
             return Err(fault(()));
         }
-        self.host.check_desktop().await.map_err(fault)?;
+        let answered = self.host.check_desktop().await.map_err(fault)?;
+        answered.then_some(()).ok_or_else(|| fault(()))?;
         let (start, holder) = match saved {
             Some(s) => {
                 if s.role != role

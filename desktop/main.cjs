@@ -13,6 +13,8 @@ const { deck } = require('./deck.cjs')
 const { silent, codex } = pkg
 // Opened from the Dock, with a folder, an Engine and updates of its own. `mine` is what that gave once it is open.
 let installed, mine, logFile
+// The small window until the first one is up. AGAIN is how Try again opens the app.
+let small; const AGAIN = '--again'
 if (pkg.installed) installed = require('./installed.cjs')
 const build = !!installed || Object.hasOwn(pkg,'buildPlan')
 const rehearsal = pkg.main === 'journey-test.cjs'
@@ -65,20 +67,30 @@ if (plan.action === 'exit') {
 } else if (plan.action === 'back') {
   require('./putting-back.cjs').show({ ahead: plan.ahead, silent, settle: plan.settle, failed }).then(code => { plan.cleanup(); app.exit(code) })
 } else if (plan.action === 'problem') {
-  app.whenReady().then(() => failed(plan.error)).finally(() => { plan.cleanup(); app.exit(1) })
+  app.whenReady().then(() => failed(plan.error, true)).catch(() => {}).then(again => { plan.cleanup(); shut(again) })
 } else if (plan.action === 'open') {
   plan.cleanup()
   if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
-  app.whenReady().then(() => start(plan.root)).catch(async (error) => {
-    await failed(error)
+  app.whenReady().then(() => { if (installed) opens(plan.root); return start(plan.root) }).catch(async (error) => {
+    const again = await failed(error)
     await mine?.stop()
-    app.exit(1)
+    shut(again)
   })
 } else refuse(plan.outcome)
-async function failed(error) {
+async function failed(error, asks) {
   const reason = why('Marlotte did not open', error)
-  const said = error?.detail ? { message: error.message, detail: error.detail } : { message: 'Marlotte couldn’t open', detail: reason }
-  if (!silent) await dialog.showMessageBox({ type: 'error', buttons: ['Quit'], ...said }).catch(() => {})
+  if (small) return small.failed(error, logFile !== undefined && join(pkg.installed.base, 'log'))
+  const { again, ...said } = installed ? require('./opening.cjs').box(error, reason, asks && installed.goes()) : { message: 'Marlotte couldn’t open', detail: reason }
+  const { response } = silent ? {} : await dialog.showMessageBox({ type: 'error', buttons: asks ? ['Quit', again] : ['Quit'], defaultId: asks ? 1 : 0, cancelId: 0, ...said }).catch(() => ({}))
+  return response === 1
+}
+function opens(root) {
+  small = require('./opening.cjs').opening({ silent, now: process.argv.includes(AGAIN), root, leave: installed.leave, goes: installed.goes() })
+}
+// A new start waits until this one has ended, so the folder is free.
+function shut(again) {
+  if (again) app.relaunch({ args: [...process.argv.slice(1).filter(arg => arg !== AGAIN), AGAIN] })
+  app.exit(1)
 }
 // Before the app closes itself on an error, the whole reason goes to stderr, which
 // scripts/try-marlotte keeps as its log. Written at once: exit waits for nothing.
@@ -127,13 +139,11 @@ function refuse(outcome) {
 }
 async function start(root) {
   const views = new Set()
-  if (installed) {
-    mine = await installed.open(pkg, {
-      fork: file => utilityProcess.fork(file, [], { serviceName: 'Marlotte Keeper', env: { PATH: '/usr/bin:/bin' }, stdio: 'ignore' }), say: note,
-      tell: ({ title, message }) => { note(title + ' ' + message); if (!silent) void dialog.showMessageBox({ type: 'error', buttons: ['OK'], message: title, detail: message }).catch(() => {}) },
-      gone: () => { for (const v of views) v.send('menu', 'lost') },
-    })
-  }
+  if (installed) mine = await installed.open(pkg, {
+    fork: file => utilityProcess.fork(file, [], { serviceName: 'Marlotte Keeper', env: { PATH: '/usr/bin:/bin' }, stdio: 'ignore' }), say: note,
+    tell: ({ title, message }) => { note(title + ' ' + message); if (!silent && small.over) void dialog.showMessageBox({ type: 'error', buttons: ['OK'], message: title, detail: message }).catch(() => {}) },
+    gone: () => { for (const v of views) v.send('menu', 'lost') }, doing: small.waits,
+  })
   const port = desktop(root, model)
   const url = 'development://local/index.html'
   const isolated = session.fromPartition('local')
@@ -221,13 +231,14 @@ async function start(root) {
       } else if (journal.crew) {
         require('./crew-state.cjs').verify({ ...journal.crew, home: journal.home, repo: journal.repo, state: journal.state })
         crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm(), key => voyage?.pinMessage(key))
+        small?.waits('crew', () => crewHost.close())
       }
     } catch (error) {
+      if (small) throw error
       why('Marlotte did not open', error)
       if (!silent) await dialog.showMessageBox(pkg.statusBundle === 1
         ? {type:'error',buttons:['Quit'],message:'Marlotte couldn’t verify this read-only development build.'}
         : require('./crew-startup.cjs').refusal(error))
-      await mine?.stop()
       app.exit(1)
       return
     }
@@ -390,10 +401,11 @@ async function start(root) {
     return r
   })
   ipcMain.on('ready', (e) => {
-    if (!trusted(e)) return
+    if (!trusted(e) || small?.left) return
     closing.shown(e.sender, (win) => {
       if (!silent) win.show()
       else win.rendered = true
+      small?.up()
       up ??= mine?.up().catch((error) => why('The new build was not confirmed', error))
     })
   })
@@ -426,13 +438,13 @@ async function start(root) {
     app.exit(0)
   }
   // Asked to stop from outside: the same quit, but it never asks and never forces.
-  process.on('SIGTERM', () => void closing.close([...views], true))
+  process.on('SIGTERM', () => small?.over === false ? app.quit() : void closing.close([...views], true))
   // scripts/try-marlotte says that the folder a disposable build saves in is gone.
   if (pkg.base) process.on('SIGUSR2', () => { for (const v of views) v.send('menu', 'lost') })
   // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
   const windows = codex || work || journey ? 1 : 2
   function windowForDraft() {
-    if (views.size >= windows || closing.closing) return
+    if (views.size >= windows || closing.closing || small?.left) return
     const win = new BrowserWindow({
       show: false,
       focusable: !silent,
@@ -550,7 +562,7 @@ async function start(root) {
   if (stopTools) app.on('quit', stopTools)
   app.on('before-quit', (e) => {
     e.preventDefault()
-    void close([...views], true)
+    if (small?.over !== false) void close([...views], true)
   })
   app.on('window-all-closed', () => {
     if (!closing.closing) void Promise.all([crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => end?.()).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
@@ -560,5 +572,6 @@ async function start(root) {
       if (!views.size) windowForDraft()
     })
   menu()
+  small?.waits('window', () => Promise.allSettled([crewHost?.close(), voyage?.close()]))
   windowForDraft()
 }

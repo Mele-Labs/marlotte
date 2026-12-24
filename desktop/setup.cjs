@@ -141,10 +141,13 @@ function undo(spec, begun, step) {
  * Sets the folder up, or checks it. The caller holds `lock`, and each program it runs here holds it too, so the folder is
  * not free until that has ended, even when the app was killed. `step` is for the tests, which stop at each one.
  */
-function prepare(spec, enrolment, lock, step = () => {}) {
+function prepare(spec, enrolment, lock, step = () => {}, patience = 180_000) {
   const { base, ship, repo } = spec, at = parts(spec), file = path.join(base, 'setup.json')
-  const enrol = action => {
-    const ran = spawnSync(enrolment, [action], { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'ignore', 'ignore', lock], timeout: 60_000 })
+  const until = Date.now() + patience
+  // One limit for all of them. A check that ran out of time found nothing wrong, and that is what is said.
+  const enrol = (action, after = () => {}) => {
+    const ran = spawnSync(enrolment, [action], { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'ignore', 'ignore', lock], timeout: Math.max(1, until - Date.now()), killSignal: 'SIGKILL' })
+    if (ran.error?.code === 'ETIMEDOUT') { after(); refuse('Marlotte took too long to open', 'It couldn’t finish checking its folder in time. What you wrote is still on this Mac.') }
     return ran.status === 0
   }
   const said = known(base)
@@ -170,8 +173,9 @@ function prepare(spec, enrolment, lock, step = () => {}) {
     git('-c', 'user.name=Marlotte', '-c', 'user.email=marlotte@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '--message', 'Start')
   }
   step('enrol')
-  if (!enrol('--check') || !enrol('--enroll') || !enrol('--verify')) {
-    undo(spec, begun, step)
+  const clear = () => undo(spec, begun, step)
+  if (!enrol('--check', clear) || !enrol('--enroll', clear) || !enrol('--verify', clear)) {
+    clear()
     refuse('Marlotte couldn’t set itself up', `It checked ${base} and the project ${repo}, and one of them isn’t as it has to be. The folders it made there were taken away again.`)
   }
   step('finish')

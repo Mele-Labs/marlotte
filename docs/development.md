@@ -173,6 +173,8 @@ Going back on the same schema leaves the data alone. When a later build upgraded
 
 Two stores, or two builds, change places in one step (`renameat` with an exchange, so both sit on one APFS volume). No Engine that starts meanwhile finds an empty home. The builds go first: the older one refuses newer data, where the newer one would upgrade the older. What the person agreed to is written before either step. `on_launch` reads it, ends what a kill cut short, and otherwise leaves nothing that acts later. A caller opens no data before it returns, or after it fails. `crates/marlotte-delivery/src/kill.rs` kills the updater after every step. Before changing any of this, also run it on a full disk, which takes about 100 seconds: `cargo test -p marlotte-delivery --lib a_full_disk -- --ignored`. Neither simulates losing power.
 
+An update has one start to open its window in. The next start puts the earlier build back and the updater then skips the new one, whether the first start failed or was only slow, and when the person quit it halfway. So a good update can be lost to a busy Mac. The app says what its button will do (`desktop/opening.cjs`). Counting a slow start apart from a failed one is not built.
+
 The app and the CLI reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
 
 Each part builds and tests on its own. The Engine and CLI crates also hold crew code that these commands leave out: run their tests again with `RUSTFLAGS="--cfg crew_messaging"`, [as below](#speeds).
