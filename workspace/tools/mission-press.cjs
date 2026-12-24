@@ -5,8 +5,8 @@
 //   node workspace/tools/mission-press.cjs <staged src> [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path')
-const { longList } = require('./long-list-press.cjs')
+const fs = require('node:fs'), path = require('node:path'), { ended } = require('./ending.cjs')
+const { longList, opening } = require('./long-list-press.cjs')
 const home = require('node:os').homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
@@ -3063,12 +3063,13 @@ if (require.main === module) (async () => {
       check('it opens the step it names, keeps focus and what a script added', JSON.stringify(seen) === JSON.stringify([true, true, 's2', '', 'Second', 'Two', 'by a script']), seen)
       await context.close()
     })
-    part('Pressing while a long list loads', () => longList({ openFull: more => openFull(browser, { crew: engineer('working'), ...more }), journal: more => showing([mixed[0], ...more], 'alpha-one', { decisions: [], steps: plan }), v, check, until, goHome, pressed }))
+    const long = { openFull: (more, b = browser) => openFull(b, { crew: engineer('working'), ...more }), journal: more => showing([mixed[0], ...more], 'alpha-one', { decisions: [], steps: plan }), v, check, until, goHome, pressed }
+    part('Opening with a long list', () => opening({ ...long, launch: () => pw.chromium.launch({ executablePath: EXE, headless: true }) }))
+    part('Pressing while a long list loads', () => longList(long))
     async function worker() {
       while (scenarios.length) await scenarios.shift()()
     }
     await Promise.all(shots ? [worker()] : [worker(), worker()])
   } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  process.exit(results.every(Boolean) ? 0 : 1)
+  ended(results.length, results.filter(ok => !ok).length)
 })()

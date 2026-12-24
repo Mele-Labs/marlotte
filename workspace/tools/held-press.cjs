@@ -5,14 +5,14 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/held-press.cjs [part]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { chosen, ended } = require('./ending.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const { reportsEngine } = require('../../desktop/tests/fakes/reports-engine.cjs'), { reports, history } = require('../../desktop/reports.cjs'), { reportStore } = require('../../desktop/report-store.cjs')
 const { deck } = require('../../desktop/deck.cjs'), below = require('../../desktop/tests/fixtures/deck.cjs'), { joinDraft } = require('../model/page-join.ts')
-let failed = 0
-const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+let failed = 0, ran = 0
+const check = (name, ok, seen) => { ran++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const by = { level: 'recorded', by: 'first-mate', agent: true, at: '2026-12-23T17:20:00Z' }
 const asks = n => ({ ...by, entry: 've_1' + n, seq: 10 + n, question: 'Which chart comes ' + n + '?', options: ['The harbor', 'The coast'], recommendation: 'The harbor', waiting: 'owner' })
 const answered = n => ({ ...by, by: 'owner', agent: false, entry: 've_2' + n, seq: 20 + n, question: 'How long is tile ' + n + ' kept?', resolution: 'Thirty days.' })
@@ -119,7 +119,7 @@ const parts = {
       },
       close: async () => { const { errors } = await page.evaluate(() => window.__press); check('no errors', !errors.length, errors); await seen.context.close() } }
   }
-  for (const [name, part] of Object.entries(parts)) if (name.includes(process.argv[2] ?? '')) try { await part({ visit }) } catch (error) { check(name + ' could not go on', false, error.message.split('\n').slice(0, 4).join(' ')) }
+  for (const [name, part] of chosen(Object.entries(parts), process.argv[2])) try { await part({ visit }) } catch (error) { check(name + ' could not go on', false, error.message.split('\n').slice(0, 4).join(' ')) }
   await browser.close(); dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true }))
-  process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })()

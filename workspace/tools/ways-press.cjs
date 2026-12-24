@@ -4,7 +4,7 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/ways-press.cjs [new folder for pictures]
 //
 // Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { ended } = require('./ending.cjs')
 const { open, showing, crewRole, v, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const { deck } = require('../../desktop/deck.cjs'), below = require('../../desktop/tests/fixtures/deck.cjs')
@@ -86,6 +86,5 @@ const right = (s, selector) => s.page.locator(selector + ' >> visible=true').fir
       await s.press(`[data-deck-act=${way}]`); await s.opened(way === 'back' ? 'Back in Below Deck opens the Voyage it goes back to' : 'Show it in Below Deck opens the Voyage it is about', 'leaflets')
     })
   } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  if (results.some(r => !r)) process.exitCode = 1
+  ended(results.length, results.filter(ok => !ok).length)
 })()
