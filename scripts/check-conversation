@@ -7,7 +7,7 @@
 # First mate is desktop/tests/fakes/own-claude.cjs, started as the owner's own Claude Code would be: the
 # same launch, arguments and protocol. No provider is called. `OWN_REAL=1 node --test
 # desktop/tests/own-session.cjs` runs the installed Claude Code offline through the same host.
-# It takes the heavy turn for the build alone, and then one of the two places for walks (scripts/lane).
+# It takes the heavy turn for the build alone, and then a turn for the walk (scripts/lane).
 # It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network.
 #
 # Before it, desktop/tests/acceptance.cjs reads what the owner accepted back from a real Engine, on every screen.
