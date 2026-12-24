@@ -288,6 +288,8 @@ First mate's working rules from these, which the owner has not ruled on separate
 
 **Small animations show what is happening.** The owner asked for "beautiful ambient animations for the app that fit it's customizable worlds", and then said what they meant: "loading and working animations and little animations that voyages are in progress when you're looking at lists, or that things are in flight, or if a lookout is reviewing things, animations for the characters and crews." This adds to [Crew art](#crew-art). Moving scenery is not what was asked for.
 
+**Those animations are lantern light.** *23 Dec 2026.* Shown three directions as clips, and then two of them side by side, the owner chose "Lamplight". A small lantern says how a Voyage stands, a pool of light covers what is loading or being read, and a working crew member is lit by their lantern. Each world has a lantern of its own.
+
 **Pull requests have their own view.** After using the databases prototype: "The databases look amazing. I am impressed." Then: "Marlotte needs its own view for PRs. we had prototyped this a while ago but it needs more work. I think a database of PRs, the PR should open to that view." The plan has to show pull requests "that have conditions for merging [...] like deployments of other PRs and other checks".
 
 **Crew review by themselves when set conditions are met.** "just like our rules that we discussed earlier, certain crew members should be triggered to review things when certain conditions are met in a plan": "Step complete with certain files changed", "PR opened with certain files changed". "Classic had a concept similar to this but we definitely need it."
