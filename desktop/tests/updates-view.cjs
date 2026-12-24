@@ -38,12 +38,12 @@ test('who is still working is named', () => {
 })
 test('every failure has a plain sentence, and the updater’s own text is never in it', () => {
   const details = 'sha256 mismatch at /Users/x/updates: 512000000 bytes (https://example.invalid)', on = { build: calm.build, offer: { label: 'Build 2' } }
-  const kinds = ['offline', 'interrupted', 'noRoom', 'damaged', 'notMarlotte', 'noEarlier', 'writtenSince', 'underWay', 'engineBusy', 'unknown', 'new to this window']
+  const kinds = ['offline', 'interrupted', 'noRoom', 'damaged', 'notMarlotte', 'noEarlier', 'writtenSince', 'underWay', 'engineBusy', 'engineStopped', 'unknown', 'new to this window']
   const said = kinds.map(kind => problemSays({ kind, details, needed: 512e6, free: 120e6 }, on))
   for (const [i, s] of said.entries()) assert.match(s, /^[A-Z][^/:_]*[.]$/, kinds[i])
   assert.equal(new Set(said).size, kinds.length - 1, 'one general sentence, for what isn’t known')
   assert.match(said[2], /Free up about 400 MB/); assert.match(said.at(-1), /^That didn’t work[.] You’re still on Build 1[.]$/)
   // Said only where the updater holds to it.
-  assert.deepEqual(kinds.filter((_, i) => /nothing was changed/i.test(said[i])), ['engineBusy'])
+  assert.deepEqual(kinds.filter((_, i) => /nothing was changed/i.test(said[i])), ['engineBusy', 'engineStopped'])
   assert.doesNotMatch(problemSays({ kind: 'noRoom' }, on), /NaN|undefined/)
 })

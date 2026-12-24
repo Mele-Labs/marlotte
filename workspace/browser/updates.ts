@@ -65,6 +65,7 @@ export function problemSays(p: Problem, v: Pick<UpdateView, 'build' | 'offer'>):
     case 'noEarlier': return 'There’s no earlier build to go back to.'
     case 'writtenSince': return 'Something was written since you looked, so look again.'
     case 'underWay': return 'Another update is under way. Try again once it’s finished.'
+    case 'engineStopped': return 'Marlotte’s Engine didn’t start again. Nothing was changed. Restart Marlotte to go on.'
     case 'engineBusy': return 'Your data is still in use, so nothing was changed. Try again in a moment.'
   }
   // What happened isn't known, so nothing more is said of it.
@@ -110,7 +111,7 @@ export function waitingFor(held: UpdateView['held'], title: (name: string) => st
 export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, title }: { enter(): Promise<boolean>; title(name: string): string }) {
   const nav = root.querySelector('nav')!, main = root.querySelector('main')!
   const foot = node('button', '', 'updates'), box = node('div', '', 'updatesPop'), told = node('p', '', 'updatesTold'), pane = node('section')
-  let view: UpdateView | undefined, drawn = '', busy = false, refused = false, said = false
+  let view: UpdateView | undefined, drawn = '', busy = false, refused = false, said = false, asked = false
   foot.type = 'button'
   foot.setAttribute('aria-haspopup', 'dialog')
   box.popover = 'auto'
@@ -280,7 +281,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
   box.addEventListener('toggle', e => {
     if ((e as ToggleEvent).newState === 'open') { place(); return draw() }
     refused = false
-    // The counting stopped the Engine. Closed without a yes, it starts again. Waiting goes on, and the row says when there is a question.
+    // The counting stopped the Engine. Closed without a yes, it starts again. Waiting goes on, and this opens when there is a question.
     if (view && (view.leaving || view.state === 'counting') && view.state !== 'closing' && view.state !== 'waiting') void act('cancel')
   })
   // Escape closes this, and not the sidebar under it.
@@ -310,15 +311,17 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     pane.replaceChildren()
   }).observe(main, { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['hidden'] })
 
-  // A build that didn't start is said once, unasked, wherever the sidebar is. Nothing else opens by itself.
+  // Two things open this by themselves, once each and wherever the sidebar is: a build that didn't start, and the
+  // question he went on waiting for, since the Engine is stopped until he answers it.
   function unasked() {
-    if (said || !view?.recovery?.unseen || view.state !== 'idle' || view.leaving) return
-    said = true
+    const question = !!view?.leaving && !asked, failure = !said && !!view?.recovery?.unseen && view.state === 'idle' && !view.leaving
+    asked = !!view?.leaving
+    if (!question && !failure || box.matches(':popover-open')) return
     // Whoever is typing keeps the keyboard.
     box.autofocus = !document.activeElement?.matches('input, textarea, [contenteditable]')
     show()
     box.autofocus = true
-    void port.act('seen').catch(() => {})
+    if (failure) { said = true; void port.act('seen').catch(() => {}) }
   }
   port.watch(v => { view = v; draw(); unasked() })
   void port.read().then(v => { view ??= v; draw(); unasked() }, () => {})
