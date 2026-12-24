@@ -943,19 +943,28 @@ setTimeout(() => console.log(JSON.stringify({ ok: true, receipt: { op: a[a.index
   await Promise.all([change, end])
 })
 
-// An Engine that takes `slow` ms over each call, and writes down what it kept.
+// An Engine that takes `slow` ms over each call, and writes down what it kept. `hold(n)` keeps the nth change and
+// those after it from being written until `go()`, or for good with `lose()`. `begun()` says how many have come.
 function slowEngine(name, slow) {
   const cli = path.join(base, name), log = cli + '.log'
-  fs.writeFileSync(log, '')
+  const held = cli + '.held', came = cli + '.came'
+  fs.writeFileSync(log, ''); fs.writeFileSync(came, '')
   fs.writeFileSync(cli, `#!${process.execPath}
 const a = process.argv, op = a[a.indexOf('call') + 1], input = JSON.parse(a[a.indexOf('--input') + 1])
 setTimeout(() => {
   const fs = require('node:fs'), log = ${JSON.stringify(log)}, read = () => fs.readFileSync(log, 'utf8').split('\\n').filter(Boolean).map((x, n) => ({ id: 'en_' + (n + 1), ...JSON.parse(x) }))
-  if (op === 'voyage.record') fs.appendFileSync(log, JSON.stringify(input) + '\\n')
+  if (op === 'voyage.record') {
+    fs.appendFileSync(${JSON.stringify(came)}, 'x')
+    const n = fs.statSync(${JSON.stringify(came)}).size, at = () => { try { return fs.readFileSync(${JSON.stringify(held)}, 'utf8') } catch { return '' } }
+    for (let to; (to = at()) && (to === 'lose' || n >= +to);) { if (to === 'lose') process.exit(1); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10) }
+    fs.appendFileSync(log, JSON.stringify(input) + '\\n')
+  }
   console.log(JSON.stringify({ ok: true, receipt: { op, caller: { kind: 'agent', id: 'first-mate@marlotte', binding: 'b' } }, result: op === 'catalogue.list' ? { operations: [] } : op === 'voyage.list' ? { voyages: [] } : op === 'voyage.entries' ? { entries: read() } : { id: read().at(-1)?.id } }))
 }, op === 'catalogue.list' ? 0 : ${slow})
 `, { mode: 0o700 })
-  return { cli, kept: () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(x => JSON.parse(x).kind) }
+  // Written beside it and moved there, so it is never read half written.
+  const set = to => { fs.writeFileSync(held + '.new', to); fs.renameSync(held + '.new', held) }
+  return { cli, hold: n => set(String(n)), go: () => fs.rmSync(held), lose: () => set('lose'), begun: () => fs.statSync(came).size, kept: () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(x => JSON.parse(x).kind) }
 }
 const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known' }] }
 const asking = (name, args) => ({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })
@@ -989,16 +998,28 @@ test('what is too deep to read is refused with an answer', { timeout: 60_000 }, 
 })
 
 test('closing finishes a change already begun, and what became of it is told', { timeout: 60_000, skip: real && 'needs a call the stand-in makes' }, async () => {
-  for (const [name, limit, kept, said, events] of [['whole', undefined, ['voyage', 'plan', 'decision'], /It was finished/, []], ['half', 1500, ['voyage'], /only partly done/, [['unfinished', 'Reminders']]]]) {
-    const e = slowEngine('engine-' + name, name === 'half' ? 1000 : 2000), tools = () => require('../tools-main.cjs').session({ cli: e.cli, home: base }, path.join(base, 'b'), { limit })
+  // `whole` is closed while its first change is being written, and may finish. `half` has written one and is cut short
+  // in the second. The Engine is held at that point, so nothing here depends on how fast this Mac is.
+  for (const [name, limit, at, kept, said, events] of [['whole', undefined, 1, ['voyage', 'plan', 'decision'], /It was finished/, []], ['half', 200, 2, ['voyage'], /only partly done/, [['unfinished', 'Reminders']]]]) {
+    const e = slowEngine('engine-' + name, 0)
+    let told
+    const ending = new Promise(go => { told = go }), tools = () => { const t = require('../tools-main.cjs').session({ cli: e.cli, home: base }, path.join(base, 'b'), { limit }); return { ...t, close: () => { const out = t.close(); told(); return out } } }
     const me = await session('closing-' + name, project, tools)
     await me.act('project')
+    e.hold(at)
     await me.say('use voyage_create ' + JSON.stringify(CREATE))
     await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
-    if (name === 'half') await wait(800)
-    else await wait(300)
-    await me.s.close()
-    assert.deepEqual(e.kept(), kept)
+    await me.until('the change to begin', () => e.begun() === at)
+    const closing = me.s.close().then(() => e.kept())
+    if (name === 'whole') {
+      // It is told to end, and waits for the change.
+      await ending
+      assert.equal(await Promise.race([closing, wait(500).then(() => 'waiting')]), 'waiting')
+      e.go()
+    }
+    // What was kept by the time it had closed.
+    assert.deepEqual(await closing, kept)
+    if (name === 'half') e.lose()
     const back = await session('closing-' + name, project, tools)
     await back.act('open'); await back.read()
     const shown = () => back.order().filter(i => i.event).map(i => [i.event, i.text])
