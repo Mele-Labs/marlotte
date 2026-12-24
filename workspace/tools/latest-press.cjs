@@ -83,7 +83,7 @@ async function between(call) {
   await part('an answer between', async () => {
     const s = await held(call)
     await s.press('nav [data-journey-row]'); await s.letGo()
-    await s.press('[role=tablist] [data-view=sitting], [data-voyage-views] [data-view=sitting]')
+    await s.press('[data-voyage-views] [data-view=questions]')
     await s.press('#answer-ve_7-0')
     await s.press(row('posters'))
     await s.press('[data-sitting-action=answer][data-sitting=ve_7]')
