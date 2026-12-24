@@ -3,7 +3,7 @@
 // a copy never holds up the window. It is told its folders and answers by the number of each request.
 const fs = require('node:fs')
 const path = require('node:path')
-const { spawnSync } = require('node:child_process')
+const { execFile, spawnSync } = require('node:child_process')
 const { keeper } = require('./keeper.cjs')
 
 process.umask(0o077)
@@ -26,6 +26,10 @@ async function leftover(engine) {
     for (let i = 0; i < 100 && pids().length; i++) await keep.wait(100)
   }
 }
+
+// Written down for the updater. If this app never opens a window and is put back, the build that takes its place stops
+// this Engine, and no other, before it touches the data.
+const started = pid => execFile(at.update, ['engine', '--data', at.base, '--pid', String(pid)], { env: { PATH: '/usr/bin:/bin' }, timeout: 30_000 }, error => { if (error) say('The Engine was not written down: ' + error.message) })
 
 const does = {
   async open(spec) {
@@ -66,7 +70,7 @@ const does = {
       const gone = keep.lost(keep.inCopy(before), store)
       if (gone) throw Error(`Bringing Marlotte’s data up to date lost something (${gone}). The copy from before is in ${path.join(spec.copies, before)}.`)
     }
-    keeping = await keep.supervise({ engine: spec.engine, env, every: spec.every, say, by: 'desktop/keeper.cjs',
+    keeping = await keep.supervise({ engine: spec.engine, env, every: spec.every, say, by: 'desktop/keeper.cjs', started,
       tell: (title, message) => port.postMessage({ tell: { title, message } }), gone: () => port.postMessage({ gone: true }) })
     return { note }
   },

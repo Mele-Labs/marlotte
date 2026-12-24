@@ -275,14 +275,16 @@ function writing() {
 //     tell(title, text)   for the owner, over whatever is on screen
 //     gone()          the folder it saves in is not there any more, for the window to say
 //     by              what knows the files in WRITING, for the log
+//     started(pid)    told of each Engine as it starts
 //     patience        milliseconds an Engine that runs and says nothing is waited for. A busy Mac takes time
-async function supervise({ engine: file, env, every = 60_000, say, tell, gone, by, patience = 180_000 }) {
+async function supervise({ engine: file, env, every = 60_000, say, tell, gone, by, started = () => {}, patience = 180_000 }) {
   let engine, answered = false, ends = 0, ending = false, told = false, lost = false, closed = false, strange = '', often, watch
   const begin = () => {
     // Beside its store, where an installed Engine keeps it, so a report can show its last lines.
     const said = fs.openSync(path.join(home, 'fleet.log'), engine ? 'a' : 'w', 0o600)
     engine = spawn(file, { env, stdio: ['ignore', 'ignore', said] })
     fs.closeSync(said)
+    if (engine.pid) started(engine.pid)
     engine.once('error', error => { say('The Engine did not run: ' + error.message); ends = Infinity })
     // One that refuses its store ends with 0, and would again.
     engine.once('exit', code => { ends += code === 0 ? Infinity : 1; if (!ending && (answered || ends < 3)) { say('The Engine stopped, ' + code + '. Starting it again.'); setTimeout(() => { if (!ending) begin() }, 1000) } })
