@@ -648,6 +648,15 @@ function open(cfg, o) {
     } else if (row.subtype === 'compact_boundary') event(r, 'compacted')
   }
   const toolItem = (r, id) => id && r.thread.findLast(i => i.kind === 'tool' && i.use === id)
+  // A part of a call in the owner's words. What the card doesn't show says its value too.
+  const PARTS = { command: 'the command', description: 'the description', file_path: 'the file', notebook_path: 'the file', path: 'the folder', content: 'what it writes', new_source: 'what it writes', old_string: 'the edit', new_string: 'the edit', edits: 'the edit', url: 'the address', prompt: 'the instructions', questions: 'the questions', plan: 'the plan', pattern: 'what it looks for', query: 'what it looks for' }
+  const DOES = { run_in_background: ['runs in the background', 'doesn’t run in the background'], replace_all: ['changes every match', 'changes only one match'], dangerouslyDisableSandbox: ['runs outside the sandbox', 'runs in the sandbox'] }
+  function partOf(k, v) {
+    if (Object.hasOwn(DOES, k)) return DOES[k][v === true ? 0 : 1]
+    if (k === 'timeout') return v === undefined ? 'no time limit of its own' : `a time limit of ${Math.round(v / 100) / 10} seconds`
+    const words = Object.hasOwn(PARTS, k) ? PARTS[k] : `“${k.replaceAll('_', ' ').slice(0, 60)}”`
+    return v === undefined ? `${words} was taken out` : Object.hasOwn(PARTS, k) || !['number', 'boolean'].includes(typeof v) ? words : `${words} is ${v}`
+  }
   // What each call was before its request, until it is settled.
   const called = new WeakMap()
   // What of it isn't as it was called: a hook of the owner's can rewrite it. Claude Code writes a path out in full, which
@@ -657,7 +666,7 @@ function open(cfg, o) {
     try { from = fs.realpathSync(from) } catch { /* as it is */ }
     const full = (k, v) => ['file_path', 'notebook_path', 'path'].includes(k) && typeof v === 'string' ? resolve(from, v.replace(/^~(?=\/|$)/, home)) : v
     return [...new Set([...Object.keys(call ?? {}), ...Object.keys(input ?? {})])].filter(k => !isDeepStrictEqual(full(k, call?.[k]), full(k, input?.[k])) && !(name === 'ExitPlanMode' && call?.[k] === undefined))
-      .slice(0, 20).map(k => { const v = input?.[k]; return k.replaceAll('_', ' ').slice(0, 60) + (v === undefined ? ' taken out' : ['number', 'boolean'].includes(typeof v) ? `: ${v}` : '') })
+      .slice(0, 20).map(k => partOf(k, input?.[k])).filter((words, n, all) => all.indexOf(words) === n)
   }
   function tool(r, { id, name, input }, parent) {
     const have = toolItem(r, id)
@@ -806,7 +815,7 @@ function open(cfg, o) {
       return write(r, { type: 'control_response', response: { subtype: 'error', request_id, error: 'Not supported by this app' } })
     const i = tool(r, { id: request.tool_use_id ?? request_id, name: request.tool_name, input: request.input })
     // What Allow allows is what the request says, whatever the call said before it. So that is what is shown.
-    const call = called.get(i), changed = call ? [...(call.name === request.tool_name ? [] : ['tool']), ...altered(r, request.tool_name, call.input, request.input)] : []
+    const call = called.get(i), changed = call ? [...(call.name === request.tool_name ? [] : ['the tool']), ...altered(r, request.tool_name, call.input, request.input)] : []
     i.name = request.tool_name
     i.input = bounded(request.input, ASKED)
     if (changed.length) {
