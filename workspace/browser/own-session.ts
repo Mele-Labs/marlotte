@@ -4,7 +4,7 @@ import { sends } from '../application/preferences'
 import { byHand } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
-import { owedTo, pressOf, type Waits, workLineHTML, workOn, working as atWork } from '../components/at-work'
+import { owedTo, type Waits, workLineHTML, workOn, working as atWork } from '../components/at-work'
 import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
@@ -241,7 +241,6 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         pages = pageNames(all)
         for (const i of all) if (i.kind === 'tool' && (String(was.get(i.id)) !== String(parts.get(i.id)) || pageNamed(i, named) !== pageNamed(i, pages))) dirty.add(above(i)?.id ?? i.id)
         for (const id of dirty) draw(id)
-        for (const i of next.items) if (i.kind === 'tool' && i.name === 'mcp__marlotte__voyage_create' && !i.running && !i.error && i.card?.state === 'open' && i.turn) host()?.made?.(i.card.voyage, i.turn.flatMap(id => { const you = items.get(id); return you?.kind === 'you' ? pressOf(all, you) ?? [] : [] }))
         const open = [...all].reverse().find(i => i.kind === 'tool' && parts.get(i.id)?.includes('plan') && cards.waits(i.id) === 'plan'), end = all.at(-1)
         if (!open) planned = undefined
         else if (planned?.id !== open.id) planned = { id: open.id }

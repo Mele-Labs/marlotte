@@ -31,17 +31,25 @@ export const planAsks = (a?: Approval) => !!a?.open
 export const planSettled = (a?: Approval) => a?.answer?.choice === 'Approve' && a.answer.state === 'recorded' && a.told === 'sent' && !a.unsent && !a.open
 export const planWaits = (a?: Approval) => planAsks(a) || !!a?.unsent
 
-const work = (s: PlanStep) => JSON.stringify([s.title, s.outcome ?? '', s.role ?? ''])
+const work = (s: PlanStep) => JSON.stringify([s.title, s.outcome ?? '', s.role ?? '', [...s.needs ?? []].sort()])
 export const samePlan = (a: PlanStep[], b: PlanStep[]) => a.length === b.length && a.every((s, i) => s.id === b[i].id && work(s) === work(b[i]))
+// What a step waits for that isn't done, by number.
+export function needsHTML(s: PlanStep & { status?: string }, all: readonly (PlanStep & { status?: string })[]): string {
+  if (!['waiting', undefined].includes(s.status)) return ''
+  const on = all.flatMap((x, n) => s.needs?.includes(x.id) && x.status !== 'done' ? [n + 1] : [])
+  return on.length ? `After step${on.length > 1 ? 's' : ''} ${new Intl.ListFormat('en').format(on.map(String))}` : ''
+}
 const does = (role?: string) => role ? `${e(person(role))} does it.` : 'First mate decides who does it.'
 function changes(from: PlanStep[], to: PlanStep[]): string[] {
   const was = new Map(from.map(s => [s.id, s])), row = (what: string, s: PlanStep, more = '') => `<li><strong>${what}</strong> ${e(s.title)}${more}</li>`
+  // What the one waits for and the other doesn't. One that waits for less starts sooner than they approved.
+  const waits = (what: string, s: PlanStep, than: PlanStep, all: PlanStep[]) => (s.needs ?? []).filter(id => !than.needs?.includes(id)).flatMap(id => all.find(x => x.id === id) ?? []).map(x => `<small>${what} “${e(x.title)}”</small>`).join('')
   const out = to.flatMap(s => {
     const old = was.get(s.id)
     return !old ? [row('New', s)] : work(old) === work(s) ? []
       : [row('Changed', s, (old.title !== s.title ? `<small>Was: ${e(old.title)}</small>` : '') +
         ((old.role ?? '') !== (s.role ?? '') ? `<small>${does(s.role)}</small>` : '') +
-        ((old.outcome ?? '') !== (s.outcome ?? '') ? `<small>Done when: ${e(s.outcome ?? 'not said')}</small><small>Was: ${e(old.outcome ?? 'not said')}</small>` : ''))]
+        ((old.outcome ?? '') !== (s.outcome ?? '') ? `<small>Done when: ${e(s.outcome ?? 'not said')}</small><small>Was: ${e(old.outcome ?? 'not said')}</small>` : '') + waits('Now waits for', s, old, to) + waits('No longer waits for', old, s, [...to, ...from]))]
   }).concat(from.filter(s => !to.some(t => t.id === s.id)).map(s => row('Dropped', s)))
   return out.length ? out : ['<li>The order of the steps</li>']
 }

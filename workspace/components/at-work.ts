@@ -37,15 +37,16 @@ export function owedTo(page: OwnPage | undefined, items: readonly OwnItem[], slu
 // Whether a message, or what was done about it, is for this Voyage.
 const forVoyage = (slug: string) => (you: You, done: readonly OwnTool[]) => you.about?.kind === 'Voyage' && you.about.id === slug
   || done.some(i => (i.card?.voyage ?? i.input.voyage ?? (i.input.place as { id?: string } | undefined)?.id) === slug)
-// The press a message came from: asked again, that is still the first one's.
-export const pressOf = (items: readonly OwnItem[], you: You): string | undefined => {
+// The press a message came from: asked again, that is still the first one's. After the app was closed only the
+// message's own id is left.
+export const pressOf = (items: readonly OwnItem[], you: You): string => {
   const first = you.repeats && items.find((i): i is You => i.kind === 'you' && i.id === you.repeats)
-  return first ? pressOf(items, first) : you.press
+  return first ? pressOf(items, first) : you.press ?? you.id
 }
 
 export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], what: { voyage: string } | { goal: readonly string[] } | 'any'): Work | undefined => {
   if (!page) return
-  const its = what === 'any' ? () => true : 'voyage' in what ? forVoyage(what.voyage) : (you: You) => what.goal.includes(pressOf(items, you) ?? '')
+  const its = what === 'any' ? () => true : 'voyage' in what ? forVoyage(what.voyage) : (you: You) => what.goal.includes(pressOf(items, you))
   // The messages of one turn, and what it did about them.
   const turn = (on: readonly string[]) => {
     const at = items.findIndex(i => on.includes(i.id)), all = at < 0 ? [] : items.slice(at)

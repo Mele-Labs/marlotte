@@ -11,7 +11,7 @@ after(() => fs.rmSync(out, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out,
   'workspace/components/at-work.ts', 'workspace/components/new-voyage.ts'], { cwd: path.resolve(__dirname, '../..'), stdio: 'inherit' })
 const { owedTo, pressOf, shortOf, workOn, workTitle, workHTML, workLineHTML, clock, quietWords } = require(path.join(out, 'components/at-work.js'))
-const { goalTitle } = require(path.join(out, 'components/new-voyage.js'))
+const { goalNeeds, goalsStand, goalTitle, newVoyageSays } = require(path.join(out, 'components/new-voyage.js'))
 
 const T = Date.parse('2026-12-20T10:00:00Z'), at = s => new Date(T + s * 1000).toISOString()
 const page = more => ({ state: 'working', since: at(0), began: at(5), heard: at(8), on: ['a'], ...more })
@@ -84,6 +84,66 @@ test('a goal makes a short name', () => {
   assert.equal(goalTitle('# Goal\nmore'), 'Goal')
   const long = goalTitle('word '.repeat(40))
   assert(long.length <= 80 && !/\s$/.test(long) && long.endsWith('word'))
+})
+
+// The goals of a conversation, found from nothing but what it has, as after the app was closed.
+const goal = (id, s, more) => you(id, s, { text: 'Goal ' + id, about: { kind: 'New Voyage', id: 'ship', name: 'Untitled' }, ...more })
+const made = (id, s, slug, more) => tool(id, s, 'mcp__marlotte__voyage_create', { card: { voyage: slug, title: slug, state: 'open' }, ...more })
+const goals = (all, { had = [], kept = {}, now = { state: 'idle', on: undefined } } = {}) => {
+  const on = v => workOn(page(now), all, { goal: v.presses })
+  goalsStand(had, all, id => kept[id], on)
+  return had.map(v => ({ v, says: newVoyageSays(v, on(v)), needs: goalNeeds(v, on(v)) }))
+}
+test('a goal says how its own message stands', () => {
+  const says = more => goals([goal('a', 1, more)])[0]
+  assert.match(says({ stuck: 'not-sent' }).says, /wasn’t sent/)
+  assert.match(says({ stuck: 'not-sent' }).needs, /wasn’t sent/)
+  assert.match(says({ unsent: true }).says, /wasn’t sent/)
+  assert.match(says({ unsure: true }).says, /can’t tell/)
+  assert.match(says({ unanswered: 'no' }).needs, /stopped before/)
+  assert.match(says({ unanswered: 'stopped' }).needs, /You stopped/)
+  assert.equal(says({ queued: true }).needs, '')
+  for (const more of [{ stuck: 'not-sent' }, { unsent: true }, { unsure: true }, { sending: true }, { queued: true }]) assert.doesNotMatch((goals([goal('a', 1, more)])[0] ?? { says: '' }).says, /^First mate has your goal/)
+  assert.match(goals([goal('a', 1, { last: 'a' })], { now: { on: ['a'] } })[0].says, /First mate has your goal/)
+})
+test('one taken back is gone, and is there again when it is brought back', () => {
+  const had = []
+  goals([goal('a', 1, { stuck: 'not-sent' })], { had })
+  goals([], { had }); assert.equal(had[0].gone, true)
+  goals([goal('a', 1)], { had }); assert.equal(had[0].gone, undefined)
+  goals([goal('a', 1, { unanswered: 'removed' })], { had }); assert.equal(had[0].gone, true)
+  assert.equal(goalNeeds(had[0]), '')
+})
+test('two goals in one turn: the Voyage goes to neither until something says whose it is', () => {
+  const two = [goal('a', 1), goal('b', 2)], one = made('t', 3, 'cool', { turn: ['a', 'b'] })
+  let [a, b] = goals([...two, one])
+  assert.deepEqual([a.v.slug, b.v.slug], [undefined, undefined])
+  for (const x of [a, b]) { assert.match(x.says, /First mate started “cool”/); assert.notEqual(x.needs, '') }
+  // By the name he gave it, and then the other is the other's
+  ;[a, b] = goals([goal('a', 1), goal('b', 2, { about: { kind: 'New Voyage', id: 'ship', name: 'Cool' } }), one])
+  assert.deepEqual([a.v.slug, b.v.slug, a.v.maybe], [undefined, 'cool', undefined])
+  // One each: neither is left waiting, and neither is guessed
+  ;[a, b] = goals([...two, one, made('u', 4, 'other', { turn: ['a', 'b'] })])
+  assert.deepEqual([a.v.slug, b.v.slug, a.needs, b.needs], [undefined, undefined, '', ''])
+  // Told apart by the turn it was made in
+  ;[a, b] = goals([...two, made('t', 3, 'cool', { turn: ['b'] })])
+  assert.deepEqual([a.v.slug, b.v.slug], [undefined, 'cool'])
+})
+test('told more in the conversation, an answered goal has the Voyage. One that was cut off isn’t given it', () => {
+  const more = you('m', 5, { about: undefined }), t = made('t', 6, 'cool', { turn: ['m'] })
+  assert.equal(goals([goal('a', 1), more, t])[0].v.slug, 'cool')
+  const [cut] = goals([goal('a', 1, { unanswered: 'no' }), more, t])
+  assert.equal(cut.v.slug, undefined)
+  assert.match(cut.needs, /Is that for this goal/)
+  assert.equal(goals([goal('a', 1), you('m', 5), t])[0].v.slug, undefined, 'said on another Voyage’s page')
+})
+test('opened again, one goal after another each has its own, and what was settled stays so', () => {
+  const all = [goal('a', 1), made('t', 2, 'one'), goal('b', 3), made('u', 4, 'two')]
+  assert.deepEqual(goals(all).map(x => x.v.slug), ['one', 'two'])
+  const said = [goal('a', 1), goal('b', 2)]
+  assert.equal(goals(said, { kept: { b: { of: 'a' } } }).length, 1)
+  assert.equal(goals(said, { kept: { a: { off: true } } }).length, 1)
+  assert.deepEqual(goals(said, { kept: { a: { is: 'one' }, b: { is: '' } } }).map(x => x.needs), ['', ''])
 })
 
 test('a goal is worked on by the press that said it, asked again or not', () => {

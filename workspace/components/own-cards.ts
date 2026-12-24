@@ -3,7 +3,7 @@
 import { escape as e, icon } from '../design/ui'
 import { cutOff, type OwnCard, type OwnItem, type OwnTool } from './own-session'
 import { person } from './person'
-import { approvalHTML, planAsks, planSettled, type ApprovalPlace } from './plan-approval'
+import { approvalHTML, needsHTML, planAsks, planSettled, type ApprovalPlace } from './plan-approval'
 import { keptHTML, quizHTML, type KeptWords, type QuizPlace } from './quiz'
 
 export type CardPart = 'voyage' | 'quiz' | 'plan' | 'page'
@@ -54,7 +54,7 @@ const named = (c: OwnCard, i: OwnTool) => c.title ?? (str(i.input.title) || unde
 // Approve once the owner has answered it in words.
 function plan(c: OwnCard, at: string, place?: ApprovalPlace, kept: KeptWords[] = [], on?: 'beside' | 'said'): string {
   const { steps, page, approval } = c.plan!, n = steps.length
-  const list = `<ol>${steps.map(s => `<li><span>${e(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? ''].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${e(s.outcome)}</small>` : ''}</li>`).join('')}</ol>`
+  const list = `<ol>${steps.map(s => `<li><span>${e(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? '', needsHTML(s, steps)].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${e(s.outcome)}</small>` : ''}</li>`).join('')}</ol>`
   const link = page ? `<button type="button" data-own-link data-in-app="marlotte:page/${e(page)}">Read the plan’s Page</button>` : ''
   const head = `Plan for ${e(c.title!)}`, count = `${n} step${n === 1 ? '' : 's'}`
   if (on && planAsks(approval) && !place?.changing && !c.lost) {

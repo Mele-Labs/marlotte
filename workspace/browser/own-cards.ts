@@ -19,8 +19,6 @@ export type CardHost = {
   writing?(words: string): void
   began?(press?: string, named?: string): void
   awaited?(): boolean
-  // `presses` are those First mate was on as it recorded it.
-  made?(slug: string, presses: string[]): void
   // What is on its way for what stands beside the conversation, or being done about it, as the page there says it.
   work?(): { html: string; next: boolean } | undefined
   // Whether that Voyage's own Approve is in view.

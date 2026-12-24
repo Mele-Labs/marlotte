@@ -17,6 +17,8 @@ if (shots) fs.mkdirSync(shots, { recursive: true })
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-really-cool', COOL = 'Build something really cool'
 
+// What goes wrong on purpose: `stuck` is a message that isn't sent, `shut` a new Voyage that can't be opened.
+const X = {}
 async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voyage-press-')), j = journal(dir)
   let page, lost = false, rev = 1, n = 0
@@ -43,12 +45,12 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
     if (channel === 'operator-read') return { journal: { ...app.view(), read: at, omitted: 0, partial: false, ...(lost ? { lost: 'unreachable' } : {}), voyages: listed.map(v => { const { has, waiting, ...quiz } = v === on ? {} : host.brief(v.slug) ?? {}; return { status: 'open', started: false, ...v, ...(waiting === undefined ? {} : { waiting: 1, quiz }) } }) } }
     if (channel === 'journal-choose' || channel === 'journal-follow-new') {
       const to = listed.find(v => v.slug === r)
-      if (!to || channel === 'journal-follow-new' && !host.made(r)) return false
+      if (!to || channel === 'journal-follow-new' && (X.shut || !host.made(r))) return false
       await turn(to)
       return true
     }
-    if (channel === 'voyage-drafts-read') return { fields: {} }
-    if (channel === 'voyage-drafts-keep') return true
+    if (channel === 'voyage-drafts-read') return X.kept ?? { fields: {} }
+    if (channel === 'voyage-drafts-keep') { X.kept = r; return true }
     if (channel !== 'quiz-act') return null
     // As journal.cjs takes it.
     if (!host.answers(r.voyage)) return false
@@ -57,16 +59,17 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.waiting ? 'waiting' : t.working ? 'working' : 'idle', since: at, stopping: false, ...run, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
-    items: lines.map(i => { const card = host.card(i), answers = host.given?.(i); return { ...i, rev, ...(answers ? { answers } : {}), ...(i.kind === 'you' && !i.heard && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
+    items: lines.map(i => { const card = host.card(i), answers = host.given?.(i); return { ...i, rev, ...(answers ? { answers } : {}), ...(i.kind === 'you' && !i.heard && !i.stuck && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   // Send, as own-session.cjs answers it: the message is in the conversation at once.
   await context.exposeFunction('__act', r => {
     calls.push(['own', r])
     if (r.action === 'stop') setTimeout(() => mate('idle', 'cut'), 0)
     const again = r.action === 'repeat' && lines.find(i => i.id === r.id)
     if (again) again.unanswered = 'asked'
+    if (r.action === 'again') { const i = lines.find(i => i.id === r.id); delete i.stuck; delete i.why; rev++; setTimeout(told, 0) }
     if (r.action !== 'send' && !again) return { ok: true }
     const id = 'i' + ++n
-    lines.push({ id, press: id, at: new Date().toISOString(), kind: 'you', text: again ? again.text : r.text, ...(again ? { repeats: again.id, about: again.about } : r.about ? { about: r.about } : {}) }); rev++
+    lines.push({ id, press: id, at: new Date().toISOString(), kind: 'you', ...(X.stuck ? { stuck: X.stuck, why: 'start' } : {}), text: again ? again.text : r.text, ...(again ? { repeats: again.id, about: again.about } : r.about ? { about: r.about } : {}) }); rev++
     setTimeout(told, 0)
     return { ok: true, id }
   })
@@ -344,6 +347,74 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       } else check(at + 'a plan that arrives leaves the line he writes where it was', false, await w.page.locator('main').innerText())
       check(at + 'nothing failed there', !w.errors.length, w.errors)
       await w.close()
+    }
+    // A goal that wasn't sent, was taken back, was cut off, or can't be told from another
+    for (const width of [1440, 390]) {
+      const at = `${width}: `, one = width < 950
+      const scene = async (name, run) => {
+        for (const k in X) delete X[k]
+        const s = await start(browser, { width }), { page } = s, box = page.locator('[data-beside] textarea[data-crew-composer]')
+        const side = async n => { if (one) { await page.locator(`[data-side=${n}]`).click(); await page.waitForTimeout(200) } }
+        const fresh = async words => { await page.evaluate(() => document.querySelector('[data-new-voyage]').click()); await page.waitForTimeout(400); await side('talk'); await box.fill(words); await box.press('Enter'); await page.waitForTimeout(250); await side('page') }
+        const here = () => text(page.locator('.journey').first()), home = async () => { await s.go('home'); await page.waitForTimeout(300); return text(page.locator('main')) }
+        const rows = () => page.locator('[data-rail-goal]').evaluateAll(all => all.map(x => x.textContent)), again = async () => { await page.reload(); await page.waitForTimeout(700); await s.show() }
+        const create = async more => { await s.list([s.here, s.there]); s.did('voyage_create', { title: COOL, brief: 'x' }, { voyage: NEW, title: COOL }, more); await s.show(); await page.waitForTimeout(300) }
+        await s.show(); await run({ s, page, fresh, here, home, rows, again, create, side })
+        check(`${at}${name}: nothing failed, and nothing is wider than the window`, !s.errors.length && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), s.errors)
+        await s.close()
+      }
+      await scene('not sent', async ({ s, page, fresh, here, home, rows, again }) => {
+        X.stuck = 'not-sent'; await fresh('Build something really cool. Now.')
+        check(at + 'a goal that wasn’t sent says so, and never that First mate has it', /wasn’t sent/.test(await here()) && !/has your goal/.test(await here()) && await page.locator('[data-goal-send]').count() === 1, await here())
+        await s.shot(at.slice(0, -2) + '-goal-not-sent')
+        check(at + 'Home has it under Needs you', /Needs you.*Your goal wasn’t sent/.test(await home()), await home())
+        await again(); const seen = await home()
+        check(at + 'and still after the app was closed, with its row', /Your goal wasn’t sent/.test(seen) && /Not sent/.test((await rows()).join()), [seen, await rows()])
+        await s.shot(at.slice(0, -2) + '-goal-home')
+        await page.locator('[data-open-goal]').click(); await page.waitForTimeout(300)
+        X.stuck = ''; await page.locator('[data-goal-send]').click(); await page.waitForTimeout(300)
+        check(at + 'Send again sends it', s.calls.some(c => c[1]?.action === 'again') && !/wasn’t sent/.test(await here()) && await page.locator('.journey [data-work]').count() === 1, await here())
+      })
+      await scene('taken back', async ({ s, page, fresh, here, rows }) => {
+        X.stuck = 'not-sent'; await fresh('Build something really cool. Now.'); const line = s.lines.pop(); await s.show()
+        check(at + 'taken back, the page is at its start', /Say what you want/.test(await here()) && !(await rows()).length && !await page.locator('[data-new-title]').evaluate(x => x.readOnly), [await here(), await rows()])
+        s.lines.push(line); await s.show(); check(at + 'and it is there again when it is brought back', /wasn’t sent/.test(await here()) && (await rows()).length === 1, [await here(), await rows()])
+      })
+      await scene('can’t be opened', async ({ s, page, fresh, here, create }) => {
+        await fresh('Build something really cool. Now.'); await s.mate('working'); X.shut = true; await create()
+        check(at + 'a Voyage that can’t be opened yet is named, and nothing says there is none', /First mate started “Build something really cool”/.test(await here()) && !/no Voyage yet/.test(await here()), await here())
+        X.shut = false; await s.show(); await page.waitForTimeout(300)
+        check(at + 'and opens by itself at the next read', s.on() === NEW && await page.locator('#journal-title').isVisible(), s.on())
+      })
+      await scene('two in one turn', async ({ s, page, fresh, here, rows, create, again, home }) => {
+        await fresh('What is the weather like?'); await fresh('Build something really cool. Now.'); await s.mate('working'); await create(); await s.mate('idle'); await s.show()
+        check(at + 'a Voyage that may be for either of two goals is named and opened only by a press', /First mate started “Build something really cool”.*can’t tell/.test(await here()) && s.on() === HERE, [await here(), s.on()])
+        await s.shot(at.slice(0, -2) + '-goal-either')
+        const last = page.locator('[data-rail-goal]').first(); await last.evaluate(x => x.click()); await page.waitForTimeout(300)
+        check(at + 'on both pages', (await rows()).length === 2 && await page.locator('[data-goal-open]').count() === 1, [await rows(), await here()])
+        await page.locator('[data-goal-off]').click(); await page.waitForTimeout(300)
+        check(at + 'one can be taken off the list', (await rows()).length === 1, await rows())
+        await again(); check(at + 'and stays off after the app was closed', (await rows()).length <= 1 && !/weather/.test((await rows()).join() + await home()), [await rows(), await home()])
+      })
+      await scene('cut off', async ({ s, page, fresh, rows, again, home, create }) => {
+        await fresh('Build something really cool. Now.'); await s.mate('working'); await s.go('home'); await s.mate('idle', 'failed', { text: 'API Error: 529 overloaded' })
+        check(at + 'one that failed is on Home', /First mate couldn’t finish your goal/.test(await home()), await home())
+        s.lines.find(i => i.kind === 'you').unanswered = ''; delete s.run.ended; await again()
+        check(at + 'one it answered without a Voyage too', /First mate finished without starting a Voyage/.test(await home()), await home())
+        s.add({ kind: 'you', text: 'A tide clock', press: 'later' }); await s.mate('working'); await create(); await s.mate('idle'); await s.show()
+        check(at + 'told more in the conversation, no “No Voyage yet” is left once it has one', !(await rows()).length && !/without starting a Voyage/.test(await home()), [await rows(), await home()])
+      })
+      await scene('what a step waits for', async ({ s, page, fresh, create, side, here }) => {
+        await fresh('Build something really cool. Now.'); await s.mate('working'); await create()
+        s.j.plan(NEW, steps.map((x, n) => n === 2 ? { ...x, needs: ['s1', 's2'] } : x)); await s.mate('idle'); await s.show(); await side('page')
+        check(at + 'a step says what it waits for', /After steps 1 and 2/.test(await here()), await here())
+        await s.shot(at.slice(0, -2) + '-step-waits')
+        s.j.plan(NEW, steps, { over: true }); await s.show(); const foot = page.locator('.journey [data-approve]')
+        check(at + 'a plan where only that changed can’t be approved unseen', await page.locator('.journey [data-approve-yes]').count() === 0 && /This plan changed/.test(await text(foot)), await text(foot))
+        await foot.locator('[data-approve-see]').click(); await page.waitForTimeout(200)
+        check(at + 'and what changed is named', /No longer waits for “Draw three versions”/.test(await text(foot)) && !/The order of the steps/.test(await text(foot)), await text(foot))
+        await s.shot(at.slice(0, -2) + '-step-freed')
+      })
     }
   } finally { await browser.close() }
   const failed = results.filter(ok => !ok).length
