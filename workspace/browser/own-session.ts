@@ -1,5 +1,6 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { menuUnder } from './page-list'
+import { menuUnder } from './menu'
+import { sends } from '../application/preferences'
 import { byHand } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
@@ -20,7 +21,7 @@ export function sentFrom(field: HTMLTextAreaElement, sent: number) {
 // is sent; then `then` tells the host, which gives it room. In the `here` view it is
 // opened in place, under a line that already says who this is, and in the `beside` view it stands next to what the owner has
 // open. `then` closes both. In the `block` view it is part of a Voyage's page. `things` are what @ can name besides files.
-export function ownConversation(port: OwnPort, name: string, host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => [],
+export function ownConversation(port: OwnPort, name: string, how: () => Parameters<typeof sends>[1], host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => [],
   // What the session holds now, also while this is put away and isn't read.
   known: () => { page?: OwnPage; items: readonly OwnItem[] } | undefined = () => undefined) {
   const el = document.createElement('article')
@@ -836,7 +837,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
       if (ev.key === 'Escape') { ev.preventDefault(); found = []; return paintOffers() }
     }
     if (ev.key === 'Escape' && busy()) { ev.preventDefault(); return void act({ action: 'stop' }) }
-    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
+    if (!sends(ev, how())) return
     ev.preventDefault()
     if (!ev.repeat && !left()) void send(now(ev.altKey && working()))
   })

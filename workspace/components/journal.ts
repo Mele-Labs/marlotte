@@ -227,12 +227,13 @@ function prior(v: Extract<JournalView, { state: 'ready' }>, step?: string): Earl
   return (v.earlier ?? []).filter(x => x.step && (step === undefined || x.step === step) && x.assignment.handback)
 }
 
-// The step whose page offers this assignment's handback, and whether it is an earlier one.
+// The step whose page offers a handback, by its own entry or its assignment's, and whether it is an earlier one.
 export function handbackStep(v: JournalView | null, entry: string): { id: string; earlier: boolean } | undefined {
   if (v?.state !== 'ready') return undefined
-  const s = v.steps.find(s => s.assignment?.entry === entry)
+  const is = (a: Assignment | undefined) => a?.entry === entry || a?.handback?.entry === entry
+  const s = v.steps.find(s => is(s.assignment))
   if (s) return { id: s.id, earlier: false }
-  const x = prior(v).find(x => x.assignment.entry === entry)
+  const x = prior(v).find(x => is(x.assignment))
   return x && { id: x.step!, earlier: true }
 }
 
@@ -264,7 +265,7 @@ function holder(h: Holder): string {
     (h.provider && !named ? ' · ' + e(providers.get(h.provider) ?? h.provider) : '')
 }
 
-function face(role: string, atWork = false): string {
+export function face(role: string, atWork = false): string {
   const initials = person(role).split(' ').filter(w => /^\p{L}/u.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('')
   return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${e(initials)}</span>`, '', atWork)
 }
@@ -1210,6 +1211,10 @@ function subject(x: Need, voyage: string): Subject {
 export function discussed(v: JournalView | null): Subject[] {
   return v?.state === 'ready' ? needs(v).open.map(x => subject(x, v.voyage.slug)) : []
 }
+
+// The same asks, each by its own entry and in the words the page has for it.
+export const waitingRows = (v: Ready): { entry: string; result: boolean; name: string }[] => needs(v).open.map(x => 'decision' in x
+  ? { entry: x.decision.entry, result: false, name: firstLine(x.decision.question) } : { entry: x.a.handback!.entry, result: true, name: handbackName(x) })
 
 // The one order for the owner's decisions, wherever they are listed. The owner's ruling:
 // oldest first for now (Engine seq 366). Once the Engine records what each decision blocks,

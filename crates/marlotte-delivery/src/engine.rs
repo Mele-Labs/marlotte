@@ -18,7 +18,17 @@ pub trait Engine {
     fn stop(&self, pid: u32) -> Result<(), String>;
     /// Starts the Engine again after [`Engine::stop`], supervised the way the stopped one was: through launchd when launchd
     /// ran it, else the way any client does, from beside this program.
-    fn start(&self) -> Result<(), String>;
+    fn start(&self) -> Result<EngineStart, String>;
+}
+
+/// How a start that did not fail ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EngineStart {
+    /// The new Engine answers.
+    Running,
+    /// The new Engine is alive and has not answered yet, as when it brings its store to a newer schema. It was left to
+    /// finish; the text says so.
+    Starting(String),
 }
 
 /// What [`Updater::restart_engine`](crate::Updater::restart_engine) did.
@@ -30,6 +40,8 @@ pub enum EngineRestart {
     Unreachable(String),
     /// The old Engine was stopped and the new one started.
     Restarted,
+    /// The old Engine was stopped and the new one is still starting: [`EngineStart::Starting`].
+    Starting(String),
 }
 
 /// Whether switching from `old` to `new` changes the bundled `marlotte-fleetd`. A new bundle that ships none changes
@@ -50,8 +62,10 @@ pub(crate) fn restart(engine: &dyn Engine) -> Result<EngineRestart, UpdateError>
         Err(cause) => return Ok(EngineRestart::Unreachable(cause)),
     };
     engine.stop(pid).map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("stopping Engine {pid}: {cause}") })?;
-    engine.start().map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("starting the Engine: {cause}") })?;
-    Ok(EngineRestart::Restarted)
+    match engine.start().map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("starting the Engine: {cause}") })? {
+        EngineStart::Running => Ok(EngineRestart::Restarted),
+        EngineStart::Starting(message) => Ok(EngineRestart::Starting(message)),
+    }
 }
 
 #[cfg(test)]

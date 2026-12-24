@@ -583,6 +583,35 @@ test('a note or a report is sent only by his own press, once, with the words its
   assert.deepEqual(sent.slice(4).map(x => x[0]), ['report-keep', 'report-drafts'])
 })
 
+test('how long notes are kept changes only to the number he chose, soon after, and only Delete makes it less', async () => {
+  const heard = { click: [], keydown: [], change: [], focusout: [] }, sent = [], exposed = {}, engine = { state: 'ok', age: 90, room: 200 }
+  let now = 0
+  vm.runInNewContext(source, {
+    require: () => ({ contextBridge: { exposeInMainWorld: (name, api) => { exposed[name] = api } }, ipcRenderer: { invoke: async (...args) => { if (args[0] === 'report-keeping') return { ...engine }; sent.push(args.slice(1)); return { state: 'ok' } }, on() {}, removeListener() {} } }),
+    process: { argv: ['electron', '.', '--reports'] }, window: { addEventListener: (type, fn) => heard[type]?.push(fn) },
+    document: { querySelector: () => null, querySelectorAll: () => [] }, CSS: { escape: s => s }, setTimeout() {}, performance: { now: () => now }, Error, Promise, Number,
+  })
+  const api = exposed.development.reports, fire = (type, target, more) => heard[type].forEach(fn => fn({ type, isTrusted: true, target, ...more })), hold = (what, value) => api.hold(what, value).then(said => said.state === 'ok')
+  const on = (row, el) => ({ ...el, closest(sel) { return sel.startsWith('.prefs') ? { dataset: { row } } : sel === el.is ? this : null } })
+  const select = (row, value) => on(row, { is: 'select', selectedOptions: [{ dataset: { holds: String(value) } }] }), button = (row, cfg, value) => on(row, { is: 'button[data-cfg]:enabled', dataset: { cfg, holds: String(value) } })
+  assert.equal(await hold('age', 365), false, 'no press')
+  fire('change', select('notesAge', 365)); assert.equal(await hold('age', 365), false, 'before the Engine has said what it keeps')
+  await api.keeping()
+  fire('change', select('notesAge', 365)); assert.deepEqual([await hold('age', 365), await hold('age', 365)], [true, false], 'once')
+  for (const [what, value] of [['room', 365], ['age', 400], ['else', 365]]) { fire('change', select('notesAge', 365)); assert.equal(await hold(what, value), false, what + value) }
+  fire('change', select('notesAge', 365), { isTrusted: false }); assert.equal(await hold('age', 365), false, 'a script’s')
+  fire('change', select('notesAge', 365)); now = 2001; assert.equal(await hold('age', 365), false, 'too late')
+  // Typed: it goes when he presses Return on it or leaves it, however long after.
+  for (const [type, more] of [['keydown', { key: 'Enter' }], ['focusout', {}]]) { fire('change', select('notesAge', 365)); now += 9000; fire(type, select('notesAge', 365), more); assert.equal(await hold('age', 365), true, type); fire(type, select('notesAge', 365), more); assert.equal(await hold('age', 365), false, type + ' again') }
+  // Less than now.
+  for (const press of [() => fire('change', select('notesRoom', 100)), () => fire('click', button('notesRoom', 'back', 100)), () => fire('click', button('notesRoom', 'undo', 100)), () => fire('click', button('notesRoom', 'keep', 100))]) { press(); assert.equal(await hold('room', 100), false) }
+  fire('change', select('notesRoom', 300)); fire('click', button('notesRoom', 'keep', 300)); assert.equal(await hold('room', 300), false, 'Keep lets nothing through')
+  fire('click', button('notesRoom', 'sure', 100)); assert.equal(await hold('room', 50), false); assert.equal(await hold('room', 100), false, 'spent')
+  fire('click', button('notesRoom', 'sure', 100)); assert.equal(await hold('room', 100), true)
+  fire('click', button('notesRoom', 'undo', 300)); assert.equal(await hold('room', 300), true)
+  assert.deepEqual(sent, [['age', 365], ['age', 365], ['age', 365], ['room', 100], ['room', 300]])
+})
+
 test('main is told that Send or Start was pressed only for the press of that one, once', async () => {
   const p = load(false, false, false, true), last = () => p.sent.at(-1).slice(1)
   const el = (tag, data, inside = {}) => ({ dataset: data, matches: s => tag === 'textarea' && s.startsWith('[data-own] textarea'), closest(s) { return s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s === '[data-id]' ? { dataset: { id: inside.id } } : s.startsWith('[data-own] button') && tag === 'button' && ['send', 'again', 'retry'].includes(data.ownAct) ? this : null } })

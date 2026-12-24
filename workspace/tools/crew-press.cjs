@@ -413,7 +413,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
 
     // Allow once: the press names the card and the answer; focus follows the card to what became of it.
     await part('Allow once', async () => {
-      const { page, context } = await open(browser, { crew: crewOf(states.ask), next: { 'answer:allow': [crewOf(states.allowing), crewOf(states.sent)] } })
+      const { page, context } = await open(browser, { crew: crewOf(states.ask), next: { 'answer:allow': [crewOf(states.allowing)] } })
       await visit(page)
       await page.locator('button[data-crew-behavior=allow]').focus()
       await page.keyboard.press('Space')
@@ -422,6 +422,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await page.waitForSelector('[data-crew-card=allowing]')
       check('both answers are disabled while it goes', await page.locator('[data-card-actions] button:enabled').count() === 0, null)
       check('focus is on the card\'s outcome', (await focused(page)) === 'p[data-card-outcome]', await focused(page))
+      await page.evaluate(v => window.__crew.set(v), crewOf(states.sent))
       await page.waitForSelector('[data-crew-card=sent]')
       check('after the host settles it, focus is still on the outcome', (await focused(page)) === 'p[data-card-outcome]', await focused(page))
       check('the outcome says it was allowed once and sent', /Allowed once at .* · sent, waiting for Architecture/.test(await page.locator('[data-card-outcome]').innerText()),
