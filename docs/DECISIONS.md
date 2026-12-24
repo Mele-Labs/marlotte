@@ -341,4 +341,18 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **An idea to think through: routines.** Raised by the owner after a video, as "something i saw and wanted to put out there": "Marlotte should support scheduling common routines in a ship", for "tedious tasks we often forget about", with clean-up, "digging through the app for issues" and optimizations as examples. No design is chosen. The proposal on `design/role-setup` lets a crew member start a review when a step finishes or a pull request opens. It has no moment set by the clock.
 
+**The crew's Voyages come over to the trial app.** Its first update showed no Missions or Voyages, because that app never had any. Asked whether First mate may copy the crew Engine's data and read the Missions and Voyages in that copy to bring them over, the owner answered: "Yes, copy the data and bring my voyages over." This covers one copy, read only, and adding its Voyages to the trial app beside whatever is there. The crew Engine and its data stay as they are, and the last step on the trial app is the owner's to run. The crew's own Engine isn't upgraded by this.
+
+**The pull request design, third round.** After trying the prototype at f5be7dbf on `design/pull-requests`, the owner asked for five changes:
+
+- "When a reviewer finds something, I should have an option to discuss it with the reviewer or get a second opinion".
+- "I need a quicker way to copy the PR link or open it on github".
+- "The hold the merge for this feels weird when I click on it. Like im not sure what it does".
+- "The settled state doesnt feel settled, or its hard to tell its settled".
+- "The guide is closer but the "next" button with the text of the item is confusing. maybe it should say next with the next items title as subtext or something".
+
+**Starting a crew member asks nothing.** Trying the app, the owner said of the sheet "Start First mate in marlotte?": "This confirmation is so dumb. I should not have to do this. it feels like overkill". Their own press to message a role is the agreement that it holds the role with its usual permissions. The app still asks when something is out of the ordinary: a permission that isn't the usual one, or a role someone else holds.
+
+**A Ship knows its project.** "Why do I need to select a project when i start first mate? Im already in a ship .... which is the "project"". The folder belongs to the Ship and is set once, with the Ship. Starting or messaging a crew member never asks for it.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
