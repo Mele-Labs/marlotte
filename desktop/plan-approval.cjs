@@ -17,7 +17,7 @@ const work = plan => plan.body.steps.map(s => JSON.stringify([s.id, s.title, s.o
 const asks = x => x.kind === 'decision' && x.body.status === 'requested' && mate(x.caller) && x.body.question === QUESTION.question && x.body.options?.join() === [APPROVE, CHANGES].join() && !!x.refs?.length
 
 // The last such question, from where it was first asked (`asked`) to how it stands (`now`), and `current`, the plan in
-// force. `answers` is everything the owner said to any of them, oldest first, each with the `plan` it is about, and
+// force. `covers` is every entry of all of them, and `answers` is everything the owner said to any of them, oldest first, each with the `plan` it is about, and
 // `answer` the last when the question stands on it. `approved` is the last approval. `pressed(entry)` says whether an
 // entry is the owner's own press: an approval that isn't counts as none.
 function approvalOf(all, pressed) {
@@ -34,7 +34,7 @@ function approvalOf(all, pressed) {
   const answers = rows.flatMap(({ asked, chain }) => chain.flatMap((x, i) => x.body.status === 'resolved' && x.caller === OWNER
     ? [{ ...decision.readAnswer(options, x.body.resolution), entry: x, asked, plan: planOf(x) ?? planOf(chain.slice(0, i).findLast(asks)) }] : []))
     .filter(a => a.choice !== APPROVE || pressed(a.entry)).sort((a, b) => a.entry.seq - b.entry.seq)
-  return { asked: last.asked, now, chain: last.chain.map(x => x.id), plan: planOf(last.chain.findLast(asks)), options, answers,
+  return { asked: last.asked, now, chain: last.chain.map(x => x.id), covers: rows.flatMap(r => r.chain.map(x => x.id)), plan: planOf(last.chain.findLast(asks)), options, answers,
     answer: answers.find(a => a.entry === now), approved: answers.findLast(a => a.choice === APPROVE),
     current: all.filter(x => x.kind === 'plan' && !next.has(x.id)).reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined) }
 }

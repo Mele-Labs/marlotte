@@ -196,7 +196,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.locator('[data-quiz-choice]').first().click(); await page.locator('[data-quiz-answer]').click()
         await page.waitForFunction(() => /doesn’t have your new answer yet/.test(document.querySelector('[data-quiz-note]')?.textContent))
         check(`${name}: an answer that didn’t go isn’t called settled`, await heading(page) === 'Your answers')
-        await page.locator('[data-quiz-done]').click()
+        await page.locator('[data-quiz-foot] [data-quiz-plan-first]').click()
         check(`${name}: the Voyage says so, with Send`, /First mate doesn’t have your new answer yet/.test(await page.locator('#quiz-line').textContent()) && await page.locator('[data-quiz-line] [data-quiz-tell]').isVisible())
         await s.shot(file + '-9-unsent')
         await page.evaluate(() => document.querySelector('[data-place=home]').click())
@@ -205,7 +205,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         s.talk.takes = true
         await page.locator('[data-quiz-tell]').click()
         await page.waitForFunction(() => /First mate has them/.test(document.querySelector('[data-quiz-note]')?.textContent))
-        await page.locator('[data-quiz-done]').click()
+        await page.locator('[data-quiz-foot] [data-quiz-plan-first]').click()
         check(`${name}: finished, its answers are only under Decided, each with Change`, await page.locator('[data-quiz-line]').count() === 0 && await page.locator('[data-ruling] [data-open-quiz]').count() === 3)
         check(`${name}: older decisions are under Marlotte’s own fold`, await page.locator('[data-decided] details[data-fold]').count() === 1 && await page.locator('[data-decided] summary').evaluate(x => getComputedStyle(x).listStyleType) === 'none')
         await page.locator('[data-decided] summary').click(); await page.waitForTimeout(300)
@@ -223,7 +223,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
       const home = () => page.evaluate(() => document.querySelector('[data-place=home]').click())
       try {
         s.talk = s.converse()
-        s.j.plan(V, ['Send it to the lock screen', 'Write the message']); await redraw()
+        s.j.plan(V, [{ title: 'Send it to the lock screen', outcome: 'It shows on a phone.', role: 'engineer' }, 'Write the message']); await redraw()
         await home()
         const need = page.locator('[data-home-needs]')
         check(`${name}: Home has one row for it`, await need.locator('li').count() === 1 && /A plan to approve/.test(await need.textContent()), await need.textContent())
@@ -234,6 +234,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: it opens on the question, with focus there`, await focusId(page) === 'approve-title', await focusId(page))
         check(`${name}: and all of it is in view`, await box.evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }), await box.evaluate(x => x.getBoundingClientRect().toJSON()))
         check(`${name}: with one main button, and no second card for it`, await page.locator('[data-journal=ready] button.primary >> visible=true').count() === 1 && (await page.locator('main').innerText()).split('Approve this plan?').length === 2)
+        check(`${name}: it says what starts and who does it`, /Nothing has started\. Approve starts step 1, Send it to the lock screen\. Engineer does it\./.test(await box.textContent()), await box.textContent())
         await s.shot(file + '-1-approve')
         // It changes while they read.
         s.j.plan(V, ['Send it by email', 'Write the message'], { over: true }); await redraw()
@@ -255,18 +256,57 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await s.shot(file + '-5-asked')
         s.j.plan(V, ['Send it by email', 'Write the message in both languages']); await redraw()
         await page.locator('[data-approve-yes]').click()
-        await page.waitForFunction(() => /You approved this plan[^]*First mate has it/.test(document.querySelector('[data-approve]')?.textContent))
-        check(`${name}: approved, once, and First mate has it`, given().length === 2 && s.talk.thread.length === 2 && /First mate has it/.test(await box.textContent()), await box.textContent())
+        await page.waitForFunction(() => /You approved this plan/.test(document.querySelector('[data-decided]')?.textContent))
+        const page_ = async () => (await page.locator('main').innerText())
+        check(`${name}: approved, once, First mate has it, and only Decided says so`, given().length === 2 && s.talk.thread.length === 2 && await box.count() === 0 && (await page_()).split(/approved this plan/i).length === 2 && !/Approve this plan\?|Recorded/.test(await page_()), await page_())
         await s.shot(file + '-6-approved')
         // The engineer rewrites a step he approved, and asks nothing.
         s.j.plan(V, ['Delete everything', 'Write the message in both languages'], { ask: false }); await redraw()
         check(`${name}: a rewrite after that isn’t called approved, shows both wordings, and says that it hasn’t started`, /Approve these changes\?\s*You approved an earlier version\. This is what’s different:\s*Changed Delete everything\s*Was: Send it by email\s*None of this has started\. The other steps carry on\./.test(await box.textContent()) && !/You approved this plan/.test(await box.textContent()) && await page.locator('[data-approve-yes]').isVisible() && await page.locator('[data-approve-change]').isVisible(), await box.textContent())
+        check(`${name}: and nothing beside it says that nothing is needed`, !/Nothing needs you|· Recorded|approved this plan/.test(await page_()), await page_())
         await s.shot(file + '-7-rewritten')
         await page.locator('[data-approve-yes]').click()
-        await page.waitForFunction(() => /You approved this plan/.test(document.querySelector('[data-approve]')?.textContent))
+        await box.waitFor({ state: 'detached' })
         await home()
         check(`${name}: and Home is quiet`, !await page.locator('[data-home-needs] li >> visible=true').count())
         check(`${name}: nothing runs past the edge`, await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth))
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 9)); await s.shot(file + '-failed') }
+      await s.close()
+    }
+    // What comes after the quiz: the plan being made, then there to read, with what he skipped still said to be open.
+    for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) {
+      const name = `${width} ${theme}: after`, file = `${width}-${theme}-after`, s = await start(browser, { width, theme }), { page } = s
+      const redraw = async () => { await s.app.idle(); await page.evaluate(() => window.__changed()); await page.waitForTimeout(200) }
+      const next = page.locator('[data-quiz-next]'), foot = page.locator('[data-quiz-foot] .primary')
+      try {
+        s.talk = s.converse()
+        await page.locator('[data-open-quiz]').first().click()
+        for (const at of ['1 of 3', '2 of 3']) {
+          await page.locator('[data-quiz-count]', { hasText: at }).waitFor()
+          await page.locator('[data-quiz-choice]').first().click(); await page.locator('[data-quiz-answer]').click()
+        }
+        await page.locator('[data-quiz-count]', { hasText: '3 of 3' }).waitFor()
+        s.talk.working = true
+        await page.locator('[data-quiz-skip]').click(); await redraw()
+        check(`${name}: it says a plan is coming while First mate is on it`, await next.textContent() === 'First mate is working on your plan now.', await next.textContent())
+        await s.shot(file + '-1-coming')
+        s.talk.working = false; await redraw()
+        check(`${name}: and only then`, await next.textContent() === 'There’s no plan yet.', await next.textContent())
+        s.j.plan(V, [{ title: 'Show it on the lock screen', outcome: 'It shows on a phone.', role: 'engineer' }, { title: 'Write the message', outcome: 'You can read it.', role: 'first-mate' }]); await redraw()
+        check(`${name}: the plan arrives while he looks, one press away`, await next.textContent() === 'Your plan is ready.' && await foot.textContent() === 'Read the plan' && await foot.count() === 1, await next.textContent())
+        await s.shot(file + '-2-ready')
+        await foot.click(); await page.locator('[data-approve]').waitFor(); await page.waitForTimeout(300)
+        const box = await page.locator('[data-approve]').textContent()
+        check(`${name}: it opens on the question, which names what he skipped`, /Still open: “Which classes should send one first\?” The plan was made without your answer\./.test(box) && await focusId(page) === 'approve-title', box)
+        const rows = () => page.locator('[data-plan] article[data-step]').allTextContents()
+        check(`${name}: each step says what he gets and who does it`, /It shows on a phone\.\s*Engineer/.test((await rows())[0]) && /You can read it\.\s*First mate/.test((await rows())[1]), await rows())
+        await s.shot(file + '-3-plan')
+        await page.locator('[data-approve-yes]').click(); await page.locator('[data-approve]').waitFor({ state: 'detached' })
+        check(`${name}: and still says what he gets once approved`, /It shows on a phone\./.test((await rows())[0]) && /You can read it\./.test((await rows())[1]), await rows())
+        await page.locator('[data-decided]').scrollIntoViewIfNeeded()
+        check(`${name}: Decided has his approval and both answers, with none folded`, await page.locator('[data-decided] [data-ruling]').count() === 3 && !await page.locator('[data-decided] details').count())
+        await s.shot(file + '-4-approved')
         check(`${name}: no errors`, !s.errors.length, s.errors)
       } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 9)); await s.shot(file + '-failed') }
       await s.close()

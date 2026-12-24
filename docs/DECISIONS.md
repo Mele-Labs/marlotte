@@ -153,6 +153,9 @@ These are product direction. They do not change a contract, or approve installin
   - No step starts unless its exact words, and what must be true when it is done, are in the plan the owner approved by their own press. It is checked at the one place a plan is recorded (`desktop/plan-approval.cjs`), for every crew member. Nobody can say it for the owner: First mate can't record that they said to go ahead, and a started step whose words change goes back to waiting. A plan anyone rewrites is shown with both wordings, whether or not it was asked about.
   - Work too small for a plan has no plan, so it has no step to start or approve. No setting or flag lets a plan's step start for that reason.
   - This binds Marlotte's own tools. The Engine doesn't check it, so a crew member that records through the Engine's command line could still mark a step started. The plan then says that it started without approval.
+  - Every step says what the owner will have when it is done. Marlotte's tools refuse a new or changed step that doesn't.
+  - Beside Approve, the plan says which step starts, who does it and which quiz questions are still open. Once First mate has the approval, it is one line under Decided.
+  - The finished quiz says that a plan is being written only while First mate is really working on that Voyage. Once there is a plan, it links to it.
   - The approval is a decision that names the plan's entry, in the references the format already has, so there is no format change.
 - An answer that never reached the journal comes along to the next build, shown as not sent, and goes only when the owner sends it. An answer this app has no proof was pressed here is never called someone else's: it stays recorded, asks for nothing, and can be sent. Accepting work and sending it back are not carried yet. That is left to the result screen.
 

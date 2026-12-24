@@ -510,6 +510,10 @@ test('Sitting list: oldest first, one tab stop, the chosen row current, each sta
   // The fold row names the count, not the question the card's heading already asks.
   assert.match(html, /<div data-sitting-columns="2"><div data-sitting-side><button type="button" id="sitting-fold" data-sitting-fold aria-expanded="false" aria-controls="sitting-list"><svg[^>]*>.*?<\/svg><span>2 open decisions<\/span><\/button>/s)
   assert.match(sittingHTML(view({ sitting: {}, decisions: [d1] })), /<span>1 open decision<\/span><\/button>/)
+  assert.match(sittingHTML(view({ sitting: {}, decisions: [] })), /Nothing needs you/)
+  // While a plan waits it never says so, whoever changed the plan and whether or not it was asked about.
+  const plan = sittingHTML(view({ sitting: {}, decisions: [], quiz: { approval: { covers: [], open: 'p2' } } }))
+  assert.match(plan, /data-quiz-plan-first>A plan to approve<\/button>/); assert.doesNotMatch(plan, /Nothing needs you/)
   assert.match(sittingHTML(view({ sitting: { d1: pressed('sending') }, decisions: [d1] })), /<span>Recording your answer<\/span><\/button>/)
   assert.match(html, /<div data-sitting-main><article data-decision="d3" data-sitting-card aria-labelledby="q-d3">\s*<h2 id="q-d3" tabindex="-1">C\?<\/h2>/)
   assert.match(sittingHTML(v, 'd3', true), /<ol id="sitting-list" data-sitting-list aria-label="Open decisions" data-unfolded>/)

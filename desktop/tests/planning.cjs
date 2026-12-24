@@ -123,6 +123,8 @@ test('planning', { timeout: 240_000 }, async t => {
   await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]')
   await heading('That’s settled')
   await both('5-settled')
+  // Staying there, he sees the plan arrive.
+  await me.says('Your plan is ready.'); await me.shot('5b-plan-ready')
   await said('The plan has two steps.'); await idle()
   assert.equal(journal().filter(x => x.kind === 'decision' && x.body.status === 'resolved' && x.caller === 'person:owner').length, 3)
 
@@ -177,7 +179,7 @@ test('planning', { timeout: 240_000 }, async t => {
   await me.click('[data-approve-yes]')
   await said('Started: '); await idle()
   await me.says('You approved this plan.')
-  await see('[data-approve]')
+  await me.until(`!document.querySelector('[data-approve]')`, 'one line for it')
   await both('15-approved')
   assert.deepEqual(statuses(), ['held', 'running'], 'the step it doesn’t affect carries on')
   assert.equal(journal().filter(x => x.body.resolution === 'Approve').length, 1)

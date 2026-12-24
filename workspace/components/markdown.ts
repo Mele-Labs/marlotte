@@ -20,6 +20,9 @@ function inline(text: string) {
   return result + e(text.slice(start))
 }
 
+// One line of it as words, for a row that opens the whole: a link keeps its name, and marks go.
+export const plainWords = (source: string) => source.replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, '$1').replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim()
+
 // Split only structural pipes. Leave an incomplete or oversized row for the
 // ordinary block reader rather than padding it or clipping unexpected cells.
 function cells(line: string) {

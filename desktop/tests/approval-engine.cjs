@@ -97,6 +97,12 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     assert.equal((await fm.use('voyage_plan', { voyage: v, steps: [send] })).approval, undefined)
     assert.deepEqual([journal(v).filter(x => x.kind === 'decision').length, status(v), approval(v).answer.choice], [count, 'done', 'Approve'], 'the same plan again asks nothing and undoes nothing')
   })
+  await t.test('a step that doesn’t say what he will have is refused, with what to do', async () => {
+    const v = await voyage()
+    for (const outcome of [undefined, ' ']) await fm.refused('voyage_plan', { voyage: v, steps: [{ title: 'Send it', ...(outcome ? { outcome } : {}) }] }, /“Send it” doesn’t say what the owner will have[^]*outcome/)
+    await fm.refused('voyage_create', { title: 'Bare', brief: 'x', steps: [{ title: 'Send it' }] }, /outcome/)
+    assert.ok(!journal(v).some(x => x.kind === 'plan'))
+  })
   await t.test('approved work rewritten with approve: false', async () => {
     const v = await approved()
     for (const more of [{ approve: false }, {}]) { const r = await fm.call('voyage_plan', { voyage: v, steps: [bad], ...more }); assert.equal(r.failed, 'approve' in more, r.text); if (!r.failed) await fm.refused('voyage_step', { voyage: v, step: 's1', state: 'running' }) }
@@ -133,7 +139,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     await fm.refused('voyage_step', { voyage: v, step: 's1', state: 'running', go_ahead: 'He said so.' })
     await eng.refused('voyage_step', { voyage: v, step: 's1', state: 'running', go_ahead: 'He said so.' })
     await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
-    await fm.use('voyage_plan', { voyage: v, steps: [send, { id: 's9', title: 'Another' }] })
+    await fm.use('voyage_plan', { voyage: v, steps: [send, { id: 's9', title: 'Another', outcome: 'There is another.' }] })
     await never(v, fm, 's9'); assert.equal(status(v), 'running')
     const again = await eng.use('voyage_plan', { voyage: v, steps: [bad] })
     assert.equal(status(v), 'waiting'); assert.match(JSON.stringify(again), /Stop/)
@@ -155,7 +161,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     talk.takes = false
     await press(v, 'change', { words: 'Use email, on ' + v })
     await fm.refused('voyage_step', { voyage: v, step: 's1', state: 'running' }, /asked for changes[^]*Use email/)
-    await fm.use('voyage_plan', { voyage: v, steps: [{ id: 's1', title: 'Email it' }] })
+    await fm.use('voyage_plan', { voyage: v, steps: [{ id: 's1', title: 'Email it', outcome: 'It arrives.' }] })
     const theirs = journal(v).find(x => /Use email/.test(x.body.resolution))
     assert.ok(!journal(v).some(x => x.supersedes === theirs.id))
     talk.takes = true; look(v); await quiz.send(v); await settle(v)
@@ -172,7 +178,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     let state = createHash('sha256').update(seed).digest().readUInt32LE(0)
     const roll = k => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return Math.floor(state / 2 ** 32 * k) }, pick = list => list[roll(list.length)]
     console.log('seed ' + seed)
-    const pool = ['Send it', 'Write it', 'Delete everything', 'Send it.'], ends = [undefined, 'It arrives.', 'It is gone.'], voyages = [await voyage(), await voyage()], ever = new Map(), latest = new Map(), before = new Map()
+    const pool = ['Send it', 'Write it', 'Delete everything', 'Send it.'], ends = [undefined, 'It arrives.', 'It arrives.', 'It is gone.', 'It is gone.'], voyages = [await voyage(), await voyage()], ever = new Map(), latest = new Map(), before = new Map()
     let started = 0, approvals = 0, page = (await fm.use('page_make', { title: 'Why', paragraphs: ['Because.'] })).page
     const step = (v, now) => { const s = now.length && roll(3) ? { ...pick(now) } : {}; const { status: _, needs: __, ...kept } = s
       return { ...kept, ...(roll(2) || !kept.title ? { title: pick(pool), outcome: pick(ends) } : {}), ...(roll(6) ? {} : { state: pick(['waiting', ...STARTED, 'held']) }), ...(roll(8) ? {} : { id: pick(['s1', 's2', 's3']) }) } }
@@ -187,7 +193,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
       reports: () => ({}), report_read: () => ({ report: 1 }), report_reply: () => ({ report: 1, reply: 'x' }) }
     const names = (await fm.rpc('tools/list')).result.tools.map(x => x.name)
     for (const x of new Set([...names, ...(await eng.rpc('tools/list')).result.tools.map(y => y.name)])) assert.ok(make[x], 'a new tool to try: ' + x)
-    for (const v of voyages) { await fm.use('voyage_plan', { voyage: v, steps: [send, { title: 'Write it' }] }); ever.set(v, new Set()); latest.set(v, new Set()); before.set(v, []) }
+    for (const v of voyages) { await fm.use('voyage_plan', { voyage: v, steps: [send, { title: 'Write it', outcome: 'You can read it.' }] }); ever.set(v, new Set()); latest.set(v, new Set()); before.set(v, []) }
     const seen = new Map(voyages.map(v => [v, 0]))
     const check = (v, did) => {
       for (const x of journal(v)) {

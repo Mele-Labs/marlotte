@@ -113,8 +113,8 @@ async function unapproved(v, step) {
   if (!now || !approval.same(now, step)) return new Said(what + 'Record it with voyage_plan first, as a step that waits.')
   if (v.me !== 'first-mate') return new Said(what + 'Only First mate can ask them to. Tell First mate.')
   if (said?.choice === approval.CHANGES && approval.work(said.plan) === approval.work(v.plan)) return new Said(what + `They asked for changes to this plan: ${said.words} Change it with voyage_plan, and they are asked again.`)
-  try { await ask(v, v.plan.id, v.plan.body.steps) } catch { return new Said(what + 'They couldn’t be asked just now. Tell them in your reply, and try again.') }
-  return new Said(what + 'They are asked in the app, and only Approve there counts. Their answer comes to you as a message. End your turn if nothing else can go on.')
+  try { await ask(v, v.plan.id, v.plan.body.steps) } catch { return new Said(what + 'They couldn’t be asked just now. Try again. If it still fails, say in one sentence what you want to do and that it waits for them, with no tool names and none of this message.') }
+  return new Said(what + 'They are asked in the app, and only Approve there counts. Their answer comes to you as a message. Say in one sentence what you want to do and that it waits for them, in plain words with no tool names and none of this message. End your turn if nothing else can go on.')
 }
 async function plan(v, steps, { page, reasons } = {}) {
   const old = v.plan, was = hold.carry(old?.refs, steps, reasons), before = new Map(old?.body.steps.map(s => [s.id, s])), ok = approval.approves(v.all ?? [], pressed)
@@ -152,6 +152,9 @@ function outline(steps, was = []) {
     ...(needs?.length ? { needs } : {}), status: state ?? (reworded(kept.get(id), { id, title, outcome }) ? 'waiting' : kept.get(id)?.status) ?? 'waiting' }))
   const all = new Set(made.map(s => s.id))
   if (all.size !== made.length) throw new Said('Two steps have the same id. Nothing was recorded.')
+  // They approve what each step gives them. One recorded without that before this can stay as it is.
+  const bare = made.find(s => !s.outcome?.trim() && !(kept.has(s.id) && approval.same(kept.get(s.id), s)))
+  if (bare) throw new Said(`“${bare.title}” doesn’t say what the owner will have when it is done. Give it an outcome they can see or try, in a sentence. Nothing was recorded.`)
   const lost = made.flatMap(s => s.needs ?? []).find(id => !all.has(id))
   if (lost) throw new Said(`No step has the id ${lost}, which another step needs. Nothing was recorded.`)
   return made
@@ -181,8 +184,8 @@ const S = (description, more) => ({ type: 'string', description, ...more })
 const L = (items, description) => ({ type: 'array', items, description })
 const O = (properties, required = [], description) => ({ type: 'object', ...(description ? { description } : {}), properties, required, additionalProperties: false })
 const VOYAGE = S('The Voyage’s id, from voyages.')
-const STEP = O({ id: S('Keep the id of a step that is already in the plan. Leave it out for a new one.'), title: S('Short and plain.'), outcome: S('What will be true when it is done.'),
-  role: S('Who does it, such as first-mate or engineer.'), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }) }, ['title'])
+const STEP = O({ id: S('Keep the id of a step that is already in the plan. Leave it out for a new one.'), title: S('Short and plain.'), outcome: S('What the owner will be able to see or try when it is done, in a sentence. Every step needs one.'),
+  role: S('Who does it, such as first-mate or engineer. They see this before they approve.'), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }) }, ['title'])
 
 const PAGE = S('The Page’s id, from pages.')
 const BLOCK = 'One paragraph. Start it with ## for a heading, - for a bullet, 1. for a number, - [ ] for a to-do or > for a quote. **bold**, *italic*, ~~struck~~, `code` and [links](https://…) work in it.'
