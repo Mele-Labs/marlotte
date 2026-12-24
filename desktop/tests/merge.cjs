@@ -183,6 +183,29 @@ test('what a commit is can’t be swapped for something else', async () => {
   assert.deepEqual([has(dir, 'good.txt'), has(dir, 'bad.txt')], [true, false])
   assert.equal(execFileSync('/usr/bin/git', ['-C', dir, '--no-replace-objects', 'ls-tree', '-r', '--name-only', to], { encoding: 'utf8' }).includes('bad.txt'), false)
 })
+test('the project’s own hook reads what is really there', async () => {
+  const { dir, copy, sha } = repo({ 'good.txt': 'bad\n' }), blob = text => execFileSync('/usr/bin/git', ['-C', copy, 'hash-object', '-w', '--stdin'], { input: text, encoding: 'utf8', env }).trim()
+  git(copy, 'replace', blob('bad\n'), blob('good\n'))
+  fs.writeFileSync(join(dir, '.git/hooks/pre-merge-commit'), '#!/bin/sh\nif git show :good.txt | grep -q bad; then echo Not that; exit 1; fi\n', { mode: 0o755 })
+  await held(go(dir, sha), 'refused', 'Not that'); assert.equal(has(dir, 'good.txt'), false)
+})
+test('rules that arrive with the work run none of his programs', async () => {
+  for (const name of ['.gitattributes', 'deep/.gitattributes']) {
+    const { dir, sha } = repo({ [name]: '*.txt filter=his\n', 'deep/a.txt': 'a\n', 'z.txt': 'z\n' }), ran = join(dir, '.git/ran')
+    git(dir, 'config', 'filter.his.smudge', `touch '${ran}'; cat`); git(dir, 'config', 'filter.his.clean', 'cat')
+    await held(go(dir, sha), 'attributes', name); assert.deepEqual([fs.existsSync(ran), has(dir, 'z.txt')], [false, false]); clean(dir)
+  }
+  // Rules the project already has are his own.
+  const { dir, sha } = repo({ '.gitattributes': '*.md text\n', 'b.md': 'b\n' }); write(dir, { '.gitattributes': '*.md text\n' }); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'Rules')
+  await go(dir, sha); assert.equal(has(dir, 'b.md'), true)
+})
+test('another Marlotte that starts right after it is in keeps its folder', async () => {
+  const { dir, sha } = repo(WORK), stage = join(dir, '.git/marlotte-merge'), real = fs.rmSync
+  let theirs = false
+  fs.rmSync = (path, how) => { real(path, how); if (path === stage && !theirs) { theirs = true; fs.mkdirSync(stage); fs.writeFileSync(join(stage, 'by.json'), '{}') } }
+  try { await go(dir, sha) } finally { fs.rmSync = real }
+  assert.deepEqual([theirs, has(dir, '.git/marlotte-merge/by.json')], [true, true])
+})
 test('another Marlotte that comes in between keeps its folder', async () => {
   const { dir, sha } = repo(WORK), stage = join(dir, '.git/marlotte-merge')
   const { stdout } = spawnSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.ppid)], { encoding: 'utf8', env: { LC_ALL: 'C' } }), real = fs.rmSync

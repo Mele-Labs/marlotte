@@ -40,4 +40,13 @@ role === 'first-mate' ? planning : doing,
 
 // Who Marlotte can start here, before anyone has added them to the Ship, and so who a plan's step can name.
 const CREW = { 'first-mate': 'First mate', engineer: 'Engineer' }
-module.exports = { instructions, CREW }
+// Why a plan can't go to the owner as it is, by who does its steps: `made` as written now, and `kept` its steps before, by id.
+function unmanned(made, kept, same, slug) {
+  // They approve who does each step too. One recorded without that before this can stay as it is.
+  const open = made.find(s => !s.role && !(kept.has(s.id) && !kept.get(s.id).role && same(kept.get(s.id), s)))
+  if (open) return `“${open.title}” doesn’t say who does it. Name ${Object.keys(CREW).join(' or ')}. Nothing was recorded.`
+  // One that can't be started would stand still after they approve it. A step that is over keeps whoever did it.
+  const idle = made.find(s => s.role && s.status !== 'done' && !Object.hasOwn(CREW, slug(s.role, 64)))
+  if (idle) return `Marlotte can’t start ${idle.role}, so “${idle.title}” would never begin. Those who can do a step here are ${Object.keys(CREW).join(' and ')}. Name one of them. Nothing was recorded.`
+}
+module.exports = { instructions, unmanned, CREW }

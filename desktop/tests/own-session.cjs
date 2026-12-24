@@ -1490,29 +1490,7 @@ console.log(JSON.stringify({ ok: true, receipt: { op: a[a.indexOf('call') + 1], 
   await Promise.all([change, end])
 })
 
-// An Engine that takes `slow` ms over each call, and writes down what it kept. `hold(n)` keeps the nth change and
-// those after it from being written until `go()`, or for good with `lose()`. `begun()` says how many have come.
-function slowEngine(name, slow) {
-  const cli = path.join(base, name), log = cli + '.log'
-  const held = cli + '.held', came = cli + '.came'
-  fs.writeFileSync(log, ''); fs.writeFileSync(came, '')
-  fs.writeFileSync(cli, `#!${process.execPath}
-const a = process.argv, op = a[a.indexOf('call') + 1], input = JSON.parse(a[a.indexOf('--input') + 1])
-setTimeout(() => {
-  const fs = require('node:fs'), log = ${JSON.stringify(log)}, read = () => fs.readFileSync(log, 'utf8').split('\\n').filter(Boolean).map((x, n) => ({ id: 'en_' + (n + 1), ...JSON.parse(x) }))
-  if (op === 'voyage.record') {
-    fs.appendFileSync(${JSON.stringify(came)}, 'x')
-    const n = fs.statSync(${JSON.stringify(came)}).size, at = () => { try { return fs.readFileSync(${JSON.stringify(held)}, 'utf8') } catch { return '' } }
-    for (let to; (to = at()) && (to === 'lose' || n >= +to);) { if (to === 'lose') process.exit(1); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10) }
-    fs.appendFileSync(log, JSON.stringify(input) + '\\n')
-  }
-  console.log(JSON.stringify({ ok: true, receipt: { op, caller: { kind: 'agent', id: 'first-mate@marlotte', binding: 'b' } }, result: op === 'catalogue.list' ? { operations: [] } : op === 'voyage.list' ? { voyages: [] } : op === 'voyage.entries' ? { entries: read() } : { id: read().at(-1)?.id } }))
-}, op === 'catalogue.list' ? 0 : ${slow})
-`, { mode: 0o700 })
-  // Written beside it and moved there, so it is never read half written.
-  const set = to => { fs.writeFileSync(held + '.new', to); fs.renameSync(held + '.new', held) }
-  return { cli, hold: n => set(String(n)), go: () => fs.rmSync(held), lose: () => set('lose'), begun: () => fs.statSync(came).size, kept: () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(x => JSON.parse(x).kind) }
-}
+const slowEngine = (name, slow) => require('./fixtures/slow-engine.cjs')(path.join(base, name), slow)
 const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known', role: 'first-mate' }] }
 const asking = (name, args) => ({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })
 
@@ -2986,17 +2964,7 @@ test('a page can’t say which answers its message carries', { timeout: 60_000 }
   assert.equal(w.key(), undefined)
 })
 test('a step Marlotte hands over is no message of the owner’s, starts its crew member once, and both sides know it after a restart', { timeout: 60_000 }, async () => {
-  const { QUESTION } = require('../plan-approval.cjs'), row = (seq, kind, caller, body, more) => ({ id: 've_' + seq, seq, voyage: 'tides', kind, caller, body, ...more })
-  const step = { id: 's1', title: 'Say hello', outcome: 'It is said.', role: 'engineer', status: 'waiting' }
-  let journal = [row(1, 'plan', 'agent:first-mate@marlotte', { revision: 1, steps: [step] })]
-  const approve = () => { journal = [...journal, row(2, 'decision', 'agent:first-mate@marlotte', { question: QUESTION.question, options: QUESTION.choices.map(c => c.choice), status: 'requested' }, { refs: [{ kind: 'url', id: 've_1' }] }),
-    row(3, 'decision', 'person:owner', { question: QUESTION.question, status: 'resolved', resolution: 'Approve' }, { key: 'press', supersedes: 've_2', refs: [{ kind: 'url', id: 've_1' }] })] }
-  const connect = me => {
-    const h = require('../handover.cjs').open({ every: () => [{ slug: 'tides', title: 'Tides', all: journal }], closed: () => false, pressed: x => x.id === 've_3', saw: () => [], goes: x => x.key === 'press' ? [{ step: null, at: new Date().toISOString() }] : [], go() {}, changed() {}, later: 0 })
-    me.crew.onAssign = ({ step, role }) => { journal = [...journal, row(journal.length + 1, 'assignment', 'agent:first-mate@marlotte', { step, holder: { role } })] }
-    me.s.join({ connect() {}, look() {}, follow() {}, card() {} }, undefined, h)
-    return h
-  }
+  const { step, approve, connect } = require('./fixtures/one-step.cjs')()
   let me = await session('handover')
   let h = connect(me)
   await me.act('project')

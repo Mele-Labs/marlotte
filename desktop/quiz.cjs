@@ -68,6 +68,9 @@ const readBy = (thread, voyage, at, by = ['voyage_read']) => thread.some(i => i.
 // `now` gives one Voyage, or with no name the one on screen: its `view` as the page has it, and `all`, its
 // journal, once that has been read. `voyages` names every open one. `gone` says whether one isn't listed any more, by
 // a list read after `since`. `changed` is told when what is shown changed.
+// Approve, pressed here, is the go-ahead for whoever the plan names. If the app stops before that is written, the step waits for Start.
+const answerPlan = (sitting, approves, ...answer) => { const key = sitting.act(...answer); if (approves) sitting.lets.go(key) }
+
 function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () => false, changed: tell }) {
   // First mate's conversation, once there is one: thread(), write(text, about, keys, sender), delivered(), again(key, sender),
   // withdraw(key), lost(), load(), asks(), waiting() and changed().
@@ -372,10 +375,8 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
         if (seen && !(p && same(all, seen, a.current))) throw new Moved()
         need(p && seen && (p.open || (r.action === 'approve' && p.anyway)) && (r.action === 'approve' || (said && said.isWellFormed())))
         if (Buffer.byteLength(said) > WORDS) throw new TooLong()
-        const key = sitting.act({ action: 'answer', target: a.now.id, plan: seen.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
+        answerPlan(sitting, r.action === 'approve', { action: 'answer', target: a.now.id, plan: seen.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
           { entry: a.now.id, question: QUESTION.question, options: a.options, waiting: 'owner' }] })
-        // Pressed here, it is the go-ahead for whoever the plan names. If the app stops before this, the step waits for Start.
-        if (r.action === 'approve') sitting.go(key)
         return void changed()
       }
       const z = current(voyage), row = z?.rows.find(x => x.now.id === r.question)
@@ -407,8 +408,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
       let sent = false
       const { view } = now(voyage) ?? {}
       for (const [x, said, a] of unrecorded(voyage)) {
-        const key = sitting.act({ action: 'answer', target: x.id, answer: said, ...(a ? { plan: a.current.id } : {}) }, { ...view, decisions: [{ entry: x.id, question: x.body.question, options: x.body.options ?? [], waiting: 'owner' }] })
-        if (a && said === APPROVE) sitting.go(key)
+        answerPlan(sitting, a && said === APPROVE, { action: 'answer', target: x.id, answer: said, ...(a ? { plan: a.current.id } : {}) }, { ...view, decisions: [{ entry: x.id, question: x.body.question, options: x.body.options ?? [], waiting: 'owner' }] })
         sent = true
       }
       for (const z of owed(voyage)) if (await send(z, sender)) sent = true

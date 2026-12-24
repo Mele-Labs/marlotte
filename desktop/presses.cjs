@@ -43,8 +43,16 @@ function parse(text) {
     pressed: entry => entry.caller === OWNER && lines.has(proof(entry)) && (!meant.has(entry.key) || meant.get(entry.key) === targetOf(entry)),
     saw: entry => shown.get(entry.key) ?? [], goes: entry => goes.get(entry.key) ?? [], ins: entry => ins.get(entry.key), outs: entry => outs.has(entry.key), within: () => [...within] }
 }
+// What the owner's presses let start and let into the project, as the lines above say. `keep` writes one more.
+function lets(book, keep) {
+  const now = () => new Date().toISOString()
+  return { goes: book.goes, ins: book.ins, outs: book.outs, within: book.within,
+    go: (key, step = null, again = false) => keep(['go', key, step, now(), ...(again ? [true] : [])]),
+    letIn: (key, voyage) => keep(['in', key, now(), voyage]),
+    keepOut: key => keep(['out', key, now()]) }
+}
 // Whether an entry is one of them. With no file, or none that can be read, none is.
 function read(folder) {
   try { return parse(readText(fileIn(folder))).pressed } catch { return () => false }
 }
-module.exports = { TOLD, fileIn, parse, proof, read, targetOf }
+module.exports = { TOLD, fileIn, lets, parse, proof, read, targetOf }

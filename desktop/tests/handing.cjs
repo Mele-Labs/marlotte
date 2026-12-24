@@ -37,7 +37,12 @@ test('handing', { timeout: 300_000 }, async t => {
   const talk = async role => { await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`); await me.click(`[data-own-open=${role}]`) }
   const say = async (role, words) => { const box = `[data-own=${role}] textarea[data-crew-composer]`; await me.write(box, words); await me.run('key', ['Return']); await me.until(`!document.querySelector('${box}').value`, 'it to go') }
   const goHome = async () => { await me.evaluate(`document.querySelector('nav [data-place=home]').click()`); await me.until(`document.querySelector('[data-home-ask]')?.getClientRects().length`, 'Home') }
-  const voyage = async () => { await goHome(); const row = `[...document.querySelectorAll('[role=treeitem][data-slug="${V}"], [data-journey-row]')].find(x => x.getClientRects().length)`; await me.until(row, 'the Voyage'); await me.evaluate(row + '.click()'); await me.click('[data-voyage-views] [data-view=overview]') }
+  // A Voyage's tab, from Home.
+  const tab = async (view, slug = V, title = 'Tide reminders') => {
+    await goHome(); const at = `[...document.querySelectorAll('[role=treeitem][data-slug="${slug}"], [data-journey-row]')].find(x => x.getClientRects().length && x.innerText.includes('${title}'))`
+    await me.until(at, title); await me.evaluate(at + '.click()'); await me.click(`[data-voyage-views] [data-view=${view}]`)
+  }
+  const voyage = () => tab('overview'), plan = () => tab('plan')
   const row = (id, words) => me.until(`${JSON.stringify(words)}.every(w => document.querySelector('article[data-step=${id}]')?.innerText.includes(w))`, id + ': ' + words.join(' + '))
   await me.run('size', [1280, 900])
   await me.run('folder', work)
@@ -51,15 +56,16 @@ test('handing', { timeout: 300_000 }, async t => {
   // Something of the owner's that isn't committed.
   fs.writeFileSync(path.join(work, 'notes.txt'), 'one\n8:30\nthree\n')
 
-  await voyage()
+  await plan()
   await me.says('Engineer does it.')
   assert.deepEqual(all('assignment'), [])
   await me.click('[data-approve-yes]')
-  await me.until(`/Engineer is (starting|working on) “Send the reminder”/.test(document.querySelector('[data-on-now]')?.innerText)`, 'the Voyage to say who is on it')
+  await voyage()
+  await me.until(`document.querySelector('[data-now] article[data-step=s1]')?.innerText.includes('Engineer')`, 'the Voyage to say who is on it')
   // Engineer starts by itself, asks First mate, and is given the step again with the answer. Then it asks the owner before it writes a file.
   await said('first-mate', 'I answered Engineer.')
   await me.until(`document.querySelector('[data-needs] [data-open-asker=engineer]')`, 'Engineer to need the owner')
-  await row('s1', ['Needs you', 'without your uncommitted changes'])
+  await row('s1', ['Waiting on you', 'without your uncommitted changes'])
   assert.deepEqual(await me.run('questions'), [], 'the press was the agreement')
   assert.deepEqual(await got('engineer'), ['To do: Send the reminder', 'To do: Send the reminder'])
   assert.deepEqual(all('assignment').map(x => [x.caller, x.body.holder.role]), [['agent:first-mate@marlotte', 'engineer'], ['agent:first-mate@marlotte', 'engineer']])
@@ -73,14 +79,14 @@ test('handing', { timeout: 300_000 }, async t => {
   await said('first-mate', 'There is a file for you to read.')
   assert.deepEqual(await got('first-mate'), ['Engineer has started “Send the reminder”', 'Engineer put “Send the reminder” on hold', 'Engineer reported “Send the reminder”'])
   // The next step waits for his word on this one.
-  await voyage()
-  await row('s1', ['Needs you']); await row('s2', ['Not started'])
+  await plan()
+  await row('s1', ['Waiting on you']); await row('s2', ['Not started'])
   assert.doesNotMatch(await me.evaluate(`document.querySelector('nav').innerText`), /Not started/)
-  await both('3-reported')
+  await both('3-reported'); await voyage()
   await me.click('[data-needs] [data-open-handback]')
   await me.click('button[data-sitting-action=accept]')
   await said('first-mate', 'Marlotte puts it in.')
-  await voyage()
+  await plan()
   await row('s1', ['Accepted', 'The project has changes that aren’t committed. Commit them first.', 'Try again']); await row('s2', ['In progress'])
   assert.deepEqual((await got('engineer')).at(-1), 'To do: Add snooze')
   assert.match(await me.evaluate(`window.offlineVoyage.crew.own.page('engineer').then(p => p.items.findLast(i => i.from).text)`), /- [0-9a-f]{12}, the accepted work on “Send the reminder”/)
@@ -99,14 +105,14 @@ test('handing', { timeout: 300_000 }, async t => {
   for (let i = 0; i < 100 && !fs.existsSync(path.join(work, 's1.txt')); i++) await wait(100)
   assert.equal(fs.readFileSync(path.join(work, 's1.txt'), 'utf8'), 'Done: s1')
   assert.deepEqual([git('log', '-1', '--format=%s|%an').trim(), git('rev-parse', 'HEAD^2').trim(), fs.readFileSync(path.join(work, 'notes.txt'), 'utf8')], ['Merge “Send the reminder” from the Voyage “Tide reminders”|Marlotte', kept, 'one\n8:30\nthree\n'])
-  await voyage(); await row('s1', ['The work is in the project, on '])
+  await plan(); await row('s1', ['The work is in the project, on '])
 
   // The app gone while Engineer is on it. It isn't said to be running, nor given it again, and the owner is told.
   await me.crash(); me = await open('own'); await me.run('size', [1280, 900])
   await goHome()
   await me.until(`document.querySelector('[data-home-needs]')?.innerText.includes('Engineer stopped before finishing “Add snooze”')`, 'Home says it')
   await both('6-home-stopped')
-  await voyage(); await row('s2', ['Needs you', 'Engineer stopped before it finished.'])
+  await voyage(); await row('s2', ['Waiting on you', 'Engineer stopped before it finished.'])
   await both('7-stopped')
   await wait(3000)
   assert.equal((await got('engineer')).length, 3)
@@ -115,27 +121,30 @@ test('handing', { timeout: 300_000 }, async t => {
   await me.until(`document.querySelector('[data-own=engineer] [data-own-act=repeat]')?.getClientRects().length`, 'Ask again')
   await both('8-ask-again')
 
-  // A plan approved in a build from before this: its press is on record, and nothing says the crew may start.
+  await oldPlan({ now: () => me, talk, say, said, tab, row, both, close: () => me.crash(), reopen: async () => { me = await open('own'); await me.run('size', [1280, 900]) } })
+})
+// A plan approved in a build from before this: its press is on record, and nothing says the crew may start.
+async function oldPlan({ now, talk, say, said, tab, row, both, close, reopen }) {
   await talk('first-mate')
   await say('first-mate', 'use voyage_create ' + JSON.stringify({ title: 'Old charts', brief: 'You can find them.', steps: [{ title: 'Sort the charts', outcome: 'They are in order.', role: 'engineer' }] }))
-  await me.click('[data-own=first-mate] [data-own-act=allow]')
+  await now().click('[data-own=first-mate] [data-own-act=allow]')
   await said('first-mate', 'old-charts')
-  const old = async () => { await goHome(); const row = `[...document.querySelectorAll('[role=treeitem][data-slug="old-charts"], [data-journey-row]')].find(x => x.getClientRects().length && x.innerText.includes('Old charts'))`; await me.until(row, 'the old Voyage'); await me.evaluate(row + '.click()'); await me.click('[data-voyage-views] [data-view=overview]'); await me.says('Sort the charts') }
-  await old(); await me.click('[data-approve-yes]')
+  const old = async () => { await tab('plan', 'old-charts', 'Old charts'); await now().says('Sort the charts') }
+  await old(); await now().click('[data-approve-yes]')
   await row('s1', ['Queued', 'Waiting for “Add snooze” in Tide reminders, which needs you.'])
-  await me.crash()
+  await close()
   const file = fs.readdirSync(base, { recursive: true }).find(f => f.endsWith('presses-v1.jsonl')), at = path.join(base, file), lines = fs.readFileSync(at, 'utf8').split('\n')
   const last = lines.findLastIndex(l => l.startsWith('["go"'))
   assert.ok(last > 0)
   fs.writeFileSync(at, lines.toSpliced(last, 1).join('\n'))
-  me = await open('own'); await me.run('size', [1280, 900])
+  await reopen()
   await old(); await row('s1', ['Ready to start'])
   await both('9-old-plan')
   // A script's press on it starts nothing.
-  await me.evaluate(`document.querySelector('article[data-step=s1] [data-quiz-press=start]').click()`); await wait(500)
+  await now().evaluate(`document.querySelector('article[data-step=s1] [data-quiz-press=start]').click()`); await wait(500)
   assert.ok(!fs.readFileSync(at, 'utf8').includes(',"s1",'))
-  await old(); await me.click('article[data-step=s1] [data-quiz-press=start]')
+  await old(); await now().click('article[data-step=s1] [data-quiz-press=start]')
   await row('s1', ['Queued'])
   assert.match(fs.readFileSync(at, 'utf8').trimEnd().split('\n').at(-1), /^\["go",.*,"s1","[^"]+"\]$/)
   await both('10-started')
-})
+}

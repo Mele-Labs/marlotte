@@ -1,0 +1,49 @@
+// What the host says of one entry of a Voyage's journal and of the work it names (desktop/journal.cjs), for journal.ts.
+export type ChangedLines = { path: string; added: number; deleted: number; lines: string[] }
+
+export type Level = 'external' | 'recorded' | 'supervised'
+// `by` is who recorded the entry; a body's own claim of who did the work has its own field.
+// `outside` is one recorded under the owner's name with no press of this app's, so it is never said to be theirs.
+export type Source = { level: Level | null; by?: string; agent?: boolean; outside?: true; at?: string }
+export type Ref = { kind: string; id: string; label?: string; sha256?: string; hash?: 'matches' | 'changed' | 'missing' | 'unchecked' }
+export type Holder = { role: string; alias?: string; provider?: string; harness?: string }
+export type Check = Source & { ranBy: string; candidate: string; command: string; exit: number; independent: boolean; refs: Ref[] }
+export type SuiteResult = { outcomes?: string; name: string; passed: number; failed: number }
+export type ChangeFile = { path:string; suite:number; lines:string[]; added:number; deleted:number }
+export type ReplayInputs = { candidate:string; archiveHash:string; binary:string; runner:string; runtime:string; timezone:string; locale:string; commands:string[] }
+export type Replay = { outcomes?:string[][]; inputs?:ReplayInputs; labels?:string[][]; changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
+// One result as it was reported. `returned` is the owner's send-back of it: no work is redone by it. `work` is
+// the files changed for it, as they were then (desktop/work.cjs): `first` when they are all the copy holds.
+export type Reported = Source & { entry: string; seq?: number; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string }
+  work?: { missing?: true; files?: ChangedLines[]; pictures?: { name: string; ticket: string }[]; cut?: true; first?: true }
+  media?: { ticket: string; name: string; kind: 'image' | 'video'; state: string; reason?: string }[] }
+export type Assignment = Source & {
+  files?: { ticket: string; run?: number; suites?: Replay }
+  entry: string
+  // What it names that this Mac can open, by kind and id, as the ticket that opens it.
+  opens?: Record<string, string>
+  step: string
+  holder: Holder
+  branch?: string
+  // Recorded before the plan changed what its step must deliver, so its checks prove nothing about the step now.
+  changed?: boolean
+  // The record can't say whether it was for what its step must deliver now, so its checks prove nothing either.
+  unknown?: boolean
+  // A newer failed check that outweighs its independent pass. `other` when it checked another assignment of the step.
+  failed?: Source & { ranBy: string; other: boolean }
+  handback?: Reported
+  // What was reported before it for the same work, oldest first.
+  before?: Reported[]
+  checks: Check[]
+  accepted?: Accepted
+  // What was accepted before it was reported again, or before its step was reworded, and which result that was.
+  // `asked` is what the step said when it was accepted, when only that has changed.
+  acceptedBefore?: Accepted & { handback?: string; asked?: { title?: string; outcome?: string } }
+  // A crew member's word that the owner accepted it. It still waits for them.
+  claimed?: Source
+  final?: true
+  // Its step has newer work, so this is history: read, and never accepted or sent back. `at` is when that was given out.
+  replaced?: { at?: string }
+}
+// `own` is the owner's own press in this app, the only thing said to be theirs (desktop/acceptance.cjs).
+export type Accepted = Source & { acceptedBy: string; judgment: string; own?: true }

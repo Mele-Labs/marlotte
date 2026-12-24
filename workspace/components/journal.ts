@@ -6,6 +6,7 @@ import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, type Subject, type Talk } from './discussion'
 import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, quizWaits, type Asking, type Quiz, type QuizNeed } from './quiz'
+import type { ChangedLines, Source, Ref, Holder, Check, SuiteResult, ChangeFile, ReplayInputs, Replay, Reported, Assignment, Accepted } from './journal-record'
 import { person, providers } from './person'
 import { approvalHTML, planAsks, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
@@ -13,52 +14,6 @@ import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
 // answers: a decision resolved and a handback accepted. The host validates every
 // field and builds every record; this only presents them and passes on the owner's words.
-type Level = 'external' | 'recorded' | 'supervised'
-// `by` is who recorded the entry; a body's own claim of who did the work has its own field.
-// `outside` is one recorded under the owner's name with no press of this app's, so it is never said to be theirs.
-type Source = { level: Level | null; by?: string; agent?: boolean; outside?: true; at?: string }
-type Ref = { kind: string; id: string; label?: string; sha256?: string; hash?: 'matches' | 'changed' | 'missing' | 'unchecked' }
-type Holder = { role: string; alias?: string; provider?: string; harness?: string }
-type Check = Source & { ranBy: string; candidate: string; command: string; exit: number; independent: boolean; refs: Ref[] }
-type SuiteResult = { outcomes?: string; name: string; passed: number; failed: number }
-type ChangeFile = { path:string; suite:number; lines:string[]; added:number; deleted:number }
-type ReplayInputs = { candidate:string; archiveHash:string; binary:string; runner:string; runtime:string; timezone:string; locale:string; commands:string[] }
-type Replay = { outcomes?:string[][]; inputs?:ReplayInputs; labels?:string[][]; changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
-// One result as it was reported. `returned` is the owner's send-back of it: no work is redone by it. `work` is
-// the files changed for it, as they were then (desktop/work.cjs): `first` when they are all the copy holds.
-type Reported = Source & { entry: string; seq?: number; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string }
-  work?: { missing?: true; files?: ChangedLines[]; pictures?: { name: string; ticket: string }[]; cut?: true; first?: true }
-  media?: { ticket: string; name: string; kind: 'image' | 'video'; state: string; reason?: string }[] }
-type Assignment = Source & {
-  files?: { ticket: string; run?: number; suites?: Replay }
-  entry: string
-  // What it names that this Mac can open, by kind and id, as the ticket that opens it.
-  opens?: Record<string, string>
-  step: string
-  holder: Holder
-  branch?: string
-  // Recorded before the plan changed what its step must deliver, so its checks prove nothing about the step now.
-  changed?: boolean
-  // The record can't say whether it was for what its step must deliver now, so its checks prove nothing either.
-  unknown?: boolean
-  // A newer failed check that outweighs its independent pass. `other` when it checked another assignment of the step.
-  failed?: Source & { ranBy: string; other: boolean }
-  handback?: Reported
-  // What was reported before it for the same work, oldest first.
-  before?: Reported[]
-  checks: Check[]
-  accepted?: Accepted
-  // What was accepted before it was reported again, or before its step was reworded, and which result that was.
-  // `asked` is what the step said when it was accepted, when only that has changed.
-  acceptedBefore?: Accepted & { handback?: string; asked?: { title?: string; outcome?: string } }
-  // A crew member's word that the owner accepted it. It still waits for them.
-  claimed?: Source
-  final?: true
-  // Its step has newer work, so this is history: read, and never accepted or sent back. `at` is when that was given out.
-  replaced?: { at?: string }
-}
-// `own` is the owner's own press in this app, the only thing said to be theirs (desktop/acceptance.cjs).
-type Accepted = Source & { acceptedBy: string; judgment: string; own?: true }
 // An assignment that decides no step: its step was retired, changed or assigned again, or isn't
 // listed. `step` is the plan's step whose page has its handback as history.
 type Earlier = { title: string; step?: string; retired: boolean; assignment: Assignment }
@@ -326,7 +281,6 @@ function ref(r: Ref, a?: Assignment): string {
 // A file, commit or branch from a record, as main read it.
 export type Evidence = { opened: true } | { title: string; text: string; cut?: boolean } |
   { title: string; note?: string; sha?: string; at?: string; message?: string; files: ChangedLines[]; cut?: boolean }
-type ChangedLines = { path: string; added: number; deleted: number; lines: string[] }
 const lineTotals = (rows: ChangedLines[]) => '<span data-lines>+' + rows.reduce((n,f)=>n+f.added,0) +
   ' −' + rows.reduce((n,f)=>n+f.deleted,0) + '</span>'
 // Git's own line before each part says nothing to the owner. Between two parts it is a gap.

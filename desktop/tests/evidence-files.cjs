@@ -19,6 +19,16 @@ function repo(t) {
   return { base, root, git, commit }
 }
 
+test('what is shown of a commit is that commit, whatever stand-in or parents its copy gives it', async t => {
+  const { root, git, commit } = repo(t), show = async sha => { const files = open(root); await files.find([{ kind: 'commit', id: sha }]); return (await files.load(files.ticket('commit', sha))).files.map(f => [f.path, f.lines.at(-1)]) }
+  commit('chart.txt', 'a\n', 'Draw'); const first = commit('chart.txt', 'bad\n', 'Move'), good = commit('chart.txt', 'good\n', 'Move again')
+  git('replace', '--force', first, good)
+  assert.deepEqual(await show(first), [['chart.txt', '+bad']])
+  git('replace', '-d', first)
+  // As if it had come right after itself, so that nothing in it would be a change.
+  fs.writeFileSync(join(root, '.git/info/grafts'), `${good} ${git('commit-tree', good + '^{tree}', '-m', 'The same')}\n`)
+  assert.deepEqual(await show(good), [['chart.txt', '+good']])
+})
 test('a commit and a branch open as what they change', async t => {
   const { root, git, commit } = repo(t)
   const first = commit('chart one.txt', 'a\nb\n', 'Draw the chart\n\nBy the tide.')

@@ -16,7 +16,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const { dirname, join, relative, resolve } = require('node:path')
 const { execFile } = require('node:child_process')
-const { git } = require('./work.cjs')
+const { git, AS_NAMED } = require('./work.cjs')
 const records = require('./private-files.cjs')
 
 const NAME = 'marlotte-merge'
@@ -58,8 +58,8 @@ const saidBy = error => String(error.message).split('\n').slice(1).join('\n').tr
 async function make(dir, from, sha, words, path) {
   const folder = join(fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), NAME + '-'))), 'copy'), hooks = await hooksOf(dir)
   // As Git runs them, but for post-merge.
-  const hook = (name, ...args) => new Promise((go, no) => execFile('/usr/bin/git', ['-C', folder, '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + hooks, 'hook', 'run', '--ignore-missing', name, '--', ...args], { timeout: 600_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8',
-    env: { ...COMMITTER, PATH: path ?? process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.userInfo().homedir, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true' } },
+  const hook = (name, ...args) => new Promise((go, no) => execFile('/usr/bin/git', ['-C', folder, '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + hooks, '-c', 'advice.graftFileDeprecated=false', 'hook', 'run', '--ignore-missing', name, '--', ...args], { timeout: 600_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8',
+    env: { ...COMMITTER, ...AS_NAMED, PATH: path ?? process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.userInfo().homedir, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true' } },
   (error, out, err) => error ? no(new Held('refused', `${err}\n${out}`.trim().slice(-600))) : go()))
   try {
     await git(dir, ['worktree', 'add', '--quiet', '--detach', folder, from])
@@ -79,10 +79,17 @@ async function make(dir, from, sha, words, path) {
     fs.rmSync(dirname(folder), { recursive: true, force: true })
   }
 }
+const attributes = f => f.path.split('/').at(-1).toLowerCase() === '.gitattributes'
+// Asked before anything is made: a merge writes its files by the rules that come with it, with the owner's own programs.
+async function rules(dir, from, sha) {
+  const base = await git(dir, ['merge-base', from, sha]), here = new Set((await rows(dir, from, sha)).map(f => f.path))
+  const one = (await rows(dir, base, sha)).find(f => attributes(f) && here.has(f.path))
+  if (one) throw new Held('attributes', one.path)
+}
 // What Git writes in a way of its own, by the owner's settings or this Mac's, is for the owner to merge.
 async function plain(dir, from, files) {
   const low = s => s.toLowerCase()
-  const rules = files.find(f => f.path.split('/').at(-1) === '.gitattributes'), inner = files.find(f => f.module)
+  const rules = files.find(attributes), inner = files.find(f => f.module)
   if (rules) throw new Held('attributes', rules.path)
   if (inner) throw new Held('submodule', inner.path)
   const fresh = files.filter(f => f.id && !f.old), known = new Set(fresh.length ? parts(await git(dir, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', from])).map(low) : [])
@@ -259,13 +266,15 @@ async function merge(dir, sha, { branch, words, path, making = () => {}, moment 
     }
     await clear(dir, branch)
     for (let n = 0; ; n++) {
-      // Given up in between, so until it is claimed again it may be another's.
-      if (n) { stage = undefined; stage = await claim(dir) }
+      if (n) stage = await claim(dir)
       const from = await tip(dir)
       if (await git(dir, ['merge-base', '--is-ancestor', sha, from]).then(() => true, () => false)) return from
+      await rules(dir, from, sha)
       const to = await make(dir, from, sha, words, path)
       await plain(dir, from, await rows(dir, from, to))
       making(to)
+      // It takes its folder away itself. From then on one there may be another's.
+      stage = undefined
       try { await put(dir, branch, from, to, moment); return to } catch (error) {
         // The owner committed in between, so it is made again on what is there now.
         if (error.why !== 'moved' || n > 2) throw error.why === 'moved' ? new Held('busy') : error

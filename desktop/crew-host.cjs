@@ -449,7 +449,7 @@ function open(cfg, options = {}) {
   function worktree(name) {
     const dir = join(cfg.worktrees, name)
     if (!fs.existsSync(dir)) {
-      const env = { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1' }
+      const env = { ...require('./work.cjs').AS_NAMED, PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1' }
       require('node:child_process').execFileSync(o.git, ['-C', cfg.repo, 'worktree', 'add', '-q', '--detach', dir], { env, stdio: 'ignore' })
       const crew = join(cfg.repo, '.marlotte', 'crew')
       if (fs.existsSync(crew) && !fs.existsSync(join(dir, '.marlotte', 'crew'))) {

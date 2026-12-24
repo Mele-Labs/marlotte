@@ -7,10 +7,29 @@ import { askedQuiz, firstOpen, firstWaiting, type Asking, type Quiz, type QuizPl
 type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
 // `after` is how often they had answered when they opened Ask for changes, so an answer given in the other place closes it.
 type PlanAt = ApprovalPlace & { shown?: PlanStep[]; after?: number; sent?: string; more?: boolean }
+function copyFrom(b: HTMLButtonElement, words: string) {
+  const text = document.createElement('textarea')
+  text.value = words
+  document.body.append(text)
+  text.select()
+  b.textContent = document.execCommand('copy') ? 'Copied' : 'Not copied'
+  text.remove()
+  b.focus()
+}
+
+const moves = (b: HTMLElement) => ['start', 'retry', 'bring', 'leave'].includes(b.dataset.quizPress ?? '')
+const fromHome = (go: (b: HTMLButtonElement) => Promise<void>) => (event: Event) => {
+  const b = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
+  if (b?.dataset.copyCommand !== undefined) void copyFrom(b, b.dataset.copyCommand)
+  else if (b && moves(b)) void go(b)
+}
+
 export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   now: () => { slug: string; quiz?: Quiz; steps: PlanStep[] } | undefined
   draw: () => void
   failed: (text: string) => void
+  // Where Home lists what needs the owner, with the same presses.
+  home?: HTMLElement
   read: () => Promise<void>
   open?: () => Promise<void>
   // First mate's conversation.
@@ -134,6 +153,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     host.draw()
   }
 
+  host.home?.addEventListener('click', fromHome(go))
   async function go(b: HTMLButtonElement) {
     b.disabled = true
     const ok = await port.quiz?.({ action: b.dataset.quizPress, voyage: host.now()?.slug, question: b.dataset.quizOn }).catch(() => false)
@@ -176,16 +196,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     // On the Voyage's own line too.
     if (d.quizTell !== undefined) return void port.quiz?.({ action: 'tell', voyage: host.now()?.slug }).catch(() => false).then(() => host.read())
     // On a step that waits for the owner to let it start, or to try again. It names the step, whichever Voyage is shown.
-    if (d.copyCommand !== undefined) {
-      const text = document.createElement('textarea')
-      text.value = d.copyCommand
-      document.body.append(text)
-      text.select()
-      b.textContent = document.execCommand('copy') ? 'Copied' : 'Not copied'
-      text.remove()
-      return b.focus()
-    }
-    if (['start', 'retry', 'bring', 'leave'].includes(d.quizPress ?? '')) return void go(b)
+    if (d.copyCommand !== undefined) return copyFrom(b, d.copyCommand)
+    if (moves(b)) return void go(b)
     if (d.quizTalk !== undefined) return host.converse()
     if (b.closest('[data-approve]')) {
       const at = planPlace()
@@ -281,7 +293,6 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       if (visible) at.shown = now.steps
       return rest
     },
-    go,
     asking: (slug: string) => asked?.slug === slug ? asked.now : undefined,
   }
 }

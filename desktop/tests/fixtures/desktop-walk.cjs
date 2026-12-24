@@ -3,7 +3,7 @@
 const { spawn } = require('node:child_process'), path = require('node:path'), assert = require('node:assert/strict')
 
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
+const ANSWERS = /data-(quiz-(answer|skip|press)|sitting-action|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
 
 module.exports = ({ electron, fleetd, base, shots, env, home }) => {
   const wait = ms => new Promise(go => setTimeout(go, ms))

@@ -22,15 +22,19 @@ const FIRST = 'Everything changed in this copy so far.'
 const refTo = sha => ({ kind: 'url', id: 'marlotte:work/' + sha })
 const workOf = refs => (refs ?? []).map(r => r.kind === 'url' ? REF.exec(r.id)?.[1] : undefined).find(Boolean)
 
+// For every Git that reads a crew member's copy or the project: a commit is what its id says, whatever stand-in or other
+// parents a copy has given it.
+const AS_NAMED = { GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null' }
+
 function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => execFile('/usr/bin/git', ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'advice.graftFileDeprecated=false', '-C', dir, ...args], {
     encoding, timeout: 60_000, maxBuffer: limit,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.userInfo().homedir, LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1',
-      // A commit is what its id says, whatever stand-in or other parents a copy has given it.
-      GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null',
+      ...AS_NAMED,
       GIT_AUTHOR_NAME: 'Marlotte', GIT_AUTHOR_EMAIL: 'marlotte@localhost', GIT_COMMITTER_NAME: 'Marlotte', GIT_COMMITTER_EMAIL: 'marlotte@localhost',
       ...(index ? { GIT_INDEX_FILE: index } : { GIT_OPTIONAL_LOCKS: '0' }) },
-  }, (error, out) => error ? reject(Object.assign(error, { stdout: out })) : resolve(encoding === 'utf8' ? out.trim() : out)))
+    // A list between NULs is left as it is: a file's name may begin with a space.
+  }, (error, out) => error ? reject(Object.assign(error, { stdout: out })) : resolve(encoding !== 'utf8' || out.includes('\0') ? out : out.trim())))
 }
 
 // Whether `commit` is in the history of `tip`. Neither when one of them isn't there.
@@ -127,4 +131,4 @@ function reader(projects) {
 // The commits kept under `tip` that `tip` would bring into a project it isn't in yet, itself left out.
 const under = async (dir, tip) => (await git(dir, ['log', '--format=%H%x00%s', tip, '--not', 'HEAD'])).split('\n').map(l => l.split('\0')).filter(([sha, name]) => name === KEPT && sha !== tip).map(([sha]) => sha)
 
-module.exports = { git, holds, keep, reader, under, refTo, workOf }
+module.exports = { AS_NAMED, git, holds, keep, reader, under, refTo, workOf }

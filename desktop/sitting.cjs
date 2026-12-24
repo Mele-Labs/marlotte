@@ -186,8 +186,7 @@ function open(binding, { read, changed }) {
   // Cut off by a stop, the last line would spoil the next.
   if (kept && !kept.endsWith('\n')) try { records.append(proofs, '') } catch { /* known until the app stops */ }
   const book = presses.parse(kept)
-  // Nothing pressed here was on record when the app opened.
-  const blank = !kept
+  const blank = !kept // nothing pressed here was on record when the app opened
   const keep = line => { book.add(line); try { records.append(proofs, line) } catch { /* known until the app stops */ } }
   if (!book.telling()) keep(presses.TOLD)
   const prove = a => {
@@ -197,10 +196,7 @@ function open(binding, { read, changed }) {
     // One an older build held goes from this one, so it counts from here, even when that build kept its proof.
     if (!book.told(entry)) keep(JSON.parse(presses.proof(entry)))
   }
-  // The owner's press to put accepted work into the project.
-  const bring = (key, voyage) => keep(['in', key, new Date().toISOString(), voyage])
-  // And to leave it out.
-  const leaveOut = key => keep(['out', key, new Date().toISOString()])
+  const lets = presses.lets(book, keep)
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
@@ -463,8 +459,7 @@ function open(binding, { read, changed }) {
       try { save([...next, action]) } catch { try { save(actions) } catch { unsaved = true } throw new Unsaved() }
       actions = [...next, action]
       prove(action)
-      // Only one pressed here and now lets the work into the project, not one an older build kept.
-      if (input.kind === 'acceptance') bring(action.key, input.voyage)
+      if (input.kind === 'acceptance') lets.letIn(action.key, input.voyage) // never for one an older build kept
       changed()
       void serial(() => deliver(action))
       return action.key
@@ -482,19 +477,9 @@ function open(binding, { read, changed }) {
     idle: () => Promise.all([busy, looking]),
     // Whether this entry is a press made in this app, word for word, and what was on show at it. Any program on this
     // Mac can record as the owner.
-    pressed: book.pressed,
-    saw: book.saw,
-    // Which steps of an approved plan the crew may start on, and that they may: from the step pressed on, or all of them.
-    goes: book.goes,
-    ins: book.ins,
-    outs: book.outs,
-    within: book.within,
-    bring,
-    leaveOut,
-    go(key, step = null, again = false) { keep(['go', key, step, new Date().toISOString(), ...(again ? [true] : [])]) },
-    blank,
-    // Whether it was made in a build that would have told First mate.
-    told: book.told,
+    pressed: book.pressed, saw: book.saw,
+    lets, blank,
+    told: book.told, // whether it was made in a build that would have told First mate
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
     view(view) {

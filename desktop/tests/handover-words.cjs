@@ -9,6 +9,7 @@ const { journalHTML, homeHTML } = require(join(out, 'components/journal.js')), {
 const plain = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 const view = (step, asking = []) => ({ state: 'ready', voyage: { slug: 'v', title: 'Tides', status: 'open', through: 3 }, steps: [{ id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'engineer', status: 'waiting', entry: 'p', caller: 'agent:first-mate', ...step }, { id: 's2', title: 'Other', outcome: 'Y', status: 'waiting', entry: 'p', caller: 'agent:first-mate' }],
   revision: 1, earlier: [], decided: [], decisions: [], resolved: [], records: [], conflicts: [], voyages: [{ slug: 'v', title: 'Tides', status: 'open', started: true }], asking })
+const NOW = /<section data-now [\s\S]*?<\/section>/
 const row = hand => plain(journalHTML(view({ status: hand.status ?? 'waiting', hand: { role: 'engineer', ...hand } })).match(/<article[^>]*data-step="s1"[\s\S]*?<\/article>/)[0])
 
 test('a step that stands still says why and needs the owner, and one that goes on doesn’t', () => {
@@ -51,7 +52,7 @@ test('a step that stands still says why and needs the owner, and one that goes o
     [{ state: 'under', status: 'done', placed: false, of: ['“Old”'] }, /once you’ve accepted “Old” too\./, false],
   ]) {
     const said = row(hand)
-    assert.match(said, words); assert.equal(/Needs you/.test(said), needs, said)
+    assert.match(said, words); assert.equal(/Waiting on you/.test(said), needs, said)
     if (needs) assert.doesNotMatch(said, /Queued|In progress|Not started/)
   }
 })
@@ -61,8 +62,9 @@ test('Home and the Voyage name the step and open whoever has it, with nothing of
     assert.match(html, /Engineer stopped before finishing “Send &lt;b&gt;it&lt;\/b&gt;”/)
     assert.match(html, /data-open-asker="engineer"/)
   }
-  // One button, bound to the approval it is of.
-  assert.equal(journalHTML(view({ hand: { role: 'engineer', state: 'ready', start: 've_1 s1' } })).match(/data-quiz-press="start" data-quiz-on="ve_1 s1"/g).length, 1)
+  // One button in the plan and one under Now, which are never on screen together, bound to the approval it is of.
+  const ready = journalHTML(view({ hand: { role: 'engineer', state: 'ready', start: 've_1 s1' } })), now = NOW.exec(ready)[0]
+  for (const part of [now, ready.replace(now, '')]) assert.equal(part.match(/data-quiz-press="start" data-quiz-on="ve_1 s1"/g).length, 1)
   // First mate is who the owner asks when a role can't be started.
   assert.match(journalHTML(view({ hand: { role: 'reviewer', state: 'cannot' } }, [{ role: 'first-mate', of: 'reviewer', kind: 'cannot', voyage: 'v', step: 's1', title: 'Send it' }])), /data-open-asker="first-mate"/)
 })
@@ -94,20 +96,20 @@ test('a result leads with its first paragraph, and the rest stands as separate p
   v.steps[0].assignment = { entry: 'a', step: 's1', holder: { role: 'engineer' }, checks: [], caller: 'agent:first-mate', handback: { entry: 'h', outcome: 'It arrives.\n\nNo sound <yet>.\n\nTry it on a phone.', claims: [], commits: [], refs: [] } }
   assert.match(stepHTML(v, 's1'), /<p data-outcome>It arrives\.<\/p><ul data-outcome-more><li>No sound &lt;yet&gt;\.<\/li><li>Try it on a phone\.<\/li><\/ul>/)
 })
-test('the top of the Voyage and the folded plan say who is on a step, only while their session says so', () => {
+test('Now and the folded plan say who is on a step, only while their session says so', () => {
   const step = { id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'engineer', status: 'queued' }
   const folded = (hand, lost) => plain(ownCardHTML({ kind: 'tool', id: 't', name: 'mcp__marlotte__voyage_plan', input: {}, card: { voyage: 'v', title: 'Tides', state: 'open', ...(lost ? { lost } : {}),
     plan: { steps: [{ ...step, hand }], approval: { covers: [], told: 'sent', answer: { choice: 'Approve', state: 'recorded' } } } } }, ['plan'], { at: 'x' }))
-  const top = (hand, lost) => /<p data-on-now[^>]*>([^<]*)/.exec(journalHTML({ ...view({ hand }), ...(lost ? { lost: true } : {}) }))?.[1]
-  for (const [state, words] of [['giving', 'Engineer is starting “Send it”'], ['working', 'Engineer is working on “Send it”']]) {
+  const top = (hand, lost) => plain(NOW.exec(journalHTML({ ...view({ hand, status: hand?.state === 'working' ? 'running' : 'queued' }), ...(lost ? { lost: true } : {}) }))[0])
+  for (const [state, words, now] of [['giving', 'Engineer is starting “Send it”', /Send it It arrives\. Engineer Starting $/], ['working', 'Engineer is working on “Send it”', /Send it It arrives\. Engineer In progress $/]]) {
     const hand = { role: 'engineer', state }
-    assert.equal(top(hand), words)
+    assert.match(top(hand), now)
     assert.ok(folded(hand).includes(words), folded(hand))
-    assert.equal(top(hand, true), undefined)
+    assert.doesNotMatch(top(hand, true), /Send it|Engineer/)
     assert.match(folded(hand, true), /Approved · 1 step/)
   }
   for (const hand of [undefined, ...['queued', 'stopped', 'not-sent', 'unsure', 'halted', 'accepted'].map(state => ({ role: 'engineer', state }))]) {
-    assert.equal(top(hand), undefined)
+    assert.doesNotMatch(top(hand), /Engineer (Starting|In progress)/)
     assert.match(folded(hand), /Approved · 1 step/)
   }
 })

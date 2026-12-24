@@ -15,7 +15,7 @@ const presses = require('./presses.cjs')
 const acceptance = require('./acceptance.cjs')
 const { refTo } = require('./work.cjs')
 const { planPage } = require('./ship-search.cjs')
-const { CREW } = require('./goal.cjs')
+const { CREW, unmanned } = require('./goal.cjs')
 
 const { cli: CLI, home: HOME, binding: BINDING, presses: PRESSES } = workerData ?? {}
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
@@ -174,12 +174,8 @@ function outline(steps, was = [], past = []) {
   if (unsaid && gone.length) throw new Said(`Is “${unsaid.title}” one of the steps already in the plan? These would be dropped: ${gone.map(s => `${s.id} “${s.title}”`).join(', ')}. If it is one of them, give it that id. If it is new, give it an id that no step has had, such as ${next()}. Nothing was recorded.`)
   const lost = made.flatMap(s => s.needs ?? []).find(id => !all.has(id))
   if (lost) throw new Said(`No step has the id ${lost}, which another step needs. Nothing was recorded.`)
-  // They approve who does each step too. One recorded without that before this can stay as it is.
-  const open = made.find(s => !s.role && !(kept.has(s.id) && !kept.get(s.id).role && approval.same(kept.get(s.id), s)))
-  if (open) throw new Said(`“${open.title}” doesn’t say who does it. Name ${Object.keys(CREW).join(' or ')}. Nothing was recorded.`)
-  // One that can't be started would stand still after they approve it. A step that is over keeps whoever did it.
-  const idle = made.find(s => s.role && s.status !== 'done' && !Object.hasOwn(CREW, slug(s.role, 64)))
-  if (idle) throw new Said(`Marlotte can’t start ${idle.role}, so “${idle.title}” would never begin. Those who can do a step here are ${Object.keys(CREW).join(' and ')}. Name one of them. Nothing was recorded.`)
+  const nobody = unmanned(made, kept, approval.same, slug)
+  if (nobody) throw new Said(nobody)
   return made
 }
 

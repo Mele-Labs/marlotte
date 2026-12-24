@@ -9,27 +9,7 @@ const { join } = require('node:path')
 const { TOOL } = require('../quiz.cjs')
 const { TooLong, Moved } = require('../sitting.cjs')
 const { quiz, journal, conversation: talk } = require('./fixtures/quiz-journal.cjs')
-
-const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'quiz-')))
-after(() => fs.rmSync(base, { recursive: true, force: true }))
-const V = 'reminders', TITLED = { slug: V, title: 'Reminders', goal: 'Nobody forgets a class.' }
-let n = 0
-async function world({ asked = true } = {}) {
-  const dir = join(base, String(n++))
-  fs.mkdirSync(dir)
-  const j = journal(dir)
-  if (asked) j.ask(V)
-  const w = { ...j, app: j.start(TITLED) }
-  // The app closed and opened again: what it held in memory is gone.
-  w.restart = async () => { w.app = j.start(TITLED); await w.app.idle() }
-  w.quiz = () => w.app.host.view(V)
-  w.press = (i, r) => w.app.host.act({ question: w.quiz().questions[i].entry, ...r }, V)
-  w.answer = async (i, pick, words = '') => { w.press(i, { action: 'answer', ...(pick === undefined ? {} : { pick }), words }); await w.app.idle() }
-  w.skip = i => w.press(i, { action: 'skip' })
-  w.states = () => w.quiz().answers.map(a => a && (a.skipped ? 'skipped' : a.state))
-  w.given = () => w.entries().filter(x => x.body.status === 'resolved')
-  return w
-}
+const { world, base, V, TITLED } = require('./fixtures/quiz-world.cjs')
 
 test('the quiz is First mate’s requested decisions, in the order it asked', async () => {
   const w = await world()
@@ -632,24 +612,6 @@ test('what to change goes in his own words, and an approval that is no press of 
   assert.deepEqual([t.thread.length, a().answer, !!a().open, w.app.host.brief(V).plan], [1, undefined, true, 'approve'])
   w.app.host.act({ action: 'approve', question: a().open }, V); await w.app.idle(); await w.app.idle()
   assert.deepEqual([t.thread.length, a().answer.choice], [2, 'Approve'])
-})
-test('Approve pressed here lets the crew start; one an earlier build took doesn’t, though it is recorded by this one', async () => {
-  const presses = require('../presses.cjs')
-  for (const early of [false, true]) {
-    const w = await world({ asked: false }), file = join(w.state, 'presses-v1.jsonl'); talk(w.app.host)
-    const may = () => presses.parse(fs.readFileSync(file, 'utf8')).goes(w.given().at(-1))
-    w.plan(V, ['Send it']); await w.app.idle()
-    w.app.host.act({ action: 'change', question: w.quiz().approval.open, words: 'Use email.' }, V); await w.app.idle()
-    assert.deepEqual(may(), [])
-    w.plan(V, ['Email it']); await w.app.idle()
-    if (early) w.mode('down')
-    w.app.host.act({ action: 'approve', question: w.quiz().approval.open }, V); await w.app.idle()
-    // As the earlier build left it: the press and its proof, and nothing of the crew.
-    if (early) { fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('\n').filter(l => !l.startsWith('["go"')).join('\n')); w.mode('') }
-    await w.restart(); talk(w.app.host); await w.app.resume(); await w.app.idle()
-    assert.deepEqual([w.given().at(-1).body.resolution, may().map(g => [g.step, Date.now() - Date.parse(g.at) < 60_000])], ['Approve', early ? [] : [[null, true]]])
-    assert.equal(presses.read(w.state)(w.given().at(-1)), true)
-  }
 })
 test('answers First mate read for itself since they were recorded are not sent, nor said to be missing', async () => {
   const w = await world()

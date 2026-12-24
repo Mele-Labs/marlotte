@@ -2282,7 +2282,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (field instanceof HTMLInputElement && form.hasAttribute('data-own-words') && !form.hasAttribute('data-picked') && text.value === text.defaultValue) text.value = ''
     both(text)
   }
-  let quizzes: ReturnType<typeof attachQuiz> | undefined
   if (port.journal) pane.oninput = event => typed(event.target as HTMLElement)
   type Field = HTMLInputElement | HTMLTextAreaElement
   // A quiz can be open here and in the conversation. What is written in one is in the other too.
@@ -2382,7 +2381,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
       const { mission, openSitting, openHandback, openAsker, recordsSeen } = button.dataset
-      if (button.dataset.quizPress) return void quizzes?.go(button)
       if (recordsSeen !== undefined && lastView?.state === 'ready') return void port.quiz?.({ action: 'records-seen', voyage: lastView.voyage.slug }).catch(() => false).then(ok => {
         if (ok !== true) say('Not dismissed. Try again.', { failed: true })
         return observe()
@@ -3287,9 +3285,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }, port.layouts, window.development.away && { ...voyagePlace, ...placesHere(window.development.away, () => shipId) })
     crewSeen = overview.refresh
     blocks = overview
-    const quiz = quizzes = attachQuiz(pane, port, {
+    const quiz = attachQuiz(pane, port, {
       now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz, steps: lastView.steps } : undefined,
-      draw: () => render(lastView), read: () => observe(), failed: text => say(text, { failed: true }),
+      draw: () => render(lastView), read: () => observe(), failed: text => say(text, { failed: true }), home: brief,
       open: () => go(place.view === 'sitting' ? { view: 'sitting' } : { view: 'questions', quiz: true }, 'quiz-title'),
       converse: () => void crew?.start(),
       sending: words.sending, recorded: words.recorded, written: words.written,

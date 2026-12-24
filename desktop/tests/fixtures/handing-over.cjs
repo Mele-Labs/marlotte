@@ -1,0 +1,89 @@
+'use strict'
+// A Voyage's journal as the Engine keeps it, and the crew's conversations as stand-ins that keep only what the real ones
+// do (tests/own-session.cjs has those), for the tests of handing steps over and of putting accepted work into the project.
+const { after } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs'), { tmpdir } = require('node:os'), { join } = require('node:path'), { execFileSync } = require('node:child_process')
+const { open } = require('../../handover.cjs')
+const { QUESTION } = require('../../plan-approval.cjs')
+const { log } = require('../../merge.cjs')
+const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'handover-')))
+after(() => fs.rmSync(base, { recursive: true, force: true }))
+const git = (dir, ...args) => execFileSync('/usr/bin/git', ['-C', dir, '-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+const MATE = 'agent:first-mate@marlotte', ENGINEER = 'agent:engineer@marlotte', OWNER = 'person:owner'
+const ONE = { id: 's1', title: 'Send the reminder', outcome: 'It arrives.', role: 'engineer' }, TWO = { id: 's2', title: 'Add snooze', outcome: 'It snoozes.', role: 'engineer' }
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(go => setImmediate(go)) }
+let n = 0
+
+// One Voyage with its journal, and the crew. `mark` changes one step as `caller` would.
+function world({ steps = [ONE], project } = {}) {
+  const w = { skip: 0, now: () => Date.now() + w.skip, unread: new Set(), assigned: [], answers: 'ok', assigns: 0, all: { tides: [] }, crew: {}, gone: new Set(), going: {}, ins: {}, outs: new Set(), slugs: new Map(), reads: 0, folder: fs.mkdtempSync(join(base, 'kept-')) }
+  const put = (slug, caller, kind, body, more) => {
+    const all = w.all[slug], x = { id: 've_' + ++n, seq: all.length + 1, voyage: slug, kind, caller, body, recorded_at: new Date(w.now()).toISOString(), ...more }
+    w.all[slug] = [...all, x]
+    return x
+  }
+  const planOf = slug => w.all[slug].findLast(x => x.kind === 'plan')
+  Object.assign(w, { put, planOf,
+    plan(steps, caller = MATE, slug = 'tides', refs) { const was = planOf(slug); return put(slug, caller, 'plan', { revision: (was?.body.revision ?? 0) + 1, steps: steps.map(s => ({ status: 'waiting', ...s })) }, { ...(was ? { supersedes: was.id } : {}), ...(refs ? { refs } : {}) }) },
+    // `old` is one pressed before the app started anyone by itself.
+    approve(slug = 'tides', old) {
+      const asked = put(slug, MATE, 'decision', { question: QUESTION.question, options: QUESTION.choices.map(c => c.choice), status: 'requested', waiting_on: 'owner' }, { refs: [{ kind: 'url', id: planOf(slug).id }] })
+      const said = put(slug, OWNER, 'decision', { question: QUESTION.question, status: 'resolved', resolution: 'Approve' }, { supersedes: asked.id, refs: asked.refs, mine: true, key: 'press-' + ++n })
+      if (!old) w.going[said.key] = [{ step: null, at: new Date(w.now()).toISOString() }]
+    },
+    mark(id, status, caller = ENGINEER, slug = 'tides', why) {
+      return w.plan(planOf(slug).body.steps.map(s => s.id === id ? { ...s, status } : s), caller, slug, why ? [{ kind: 'url', id: `marlotte:hold/${id}/${encodeURIComponent(why)}` }] : undefined)
+    },
+    report(id = 's1', slug = 'tides', refs) { const work = w.all[slug].findLast(x => x.kind === 'assignment' && x.body.step === id); return put(slug, ENGINEER, 'handback', { assignment: work.id, outcome: 'It arrived.' }, refs ? { refs } : {}) },
+    // `old` is one accepted before the app put work into the project.
+    accept(id = 's1', slug = 'tides', old) {
+      const work = w.all[slug].findLast(x => x.kind === 'assignment' && x.body.step === id), said = put(slug, OWNER, 'acceptance', { assignment: work.id, accepted_by: OWNER, judgment: 'Accepted.' }, { mine: true, key: 'press-' + ++n })
+      if (!old) { w.ins[said.key] = [new Date(w.now() + ++n).toISOString()]; w.slugs.set(said.key, slug) }
+      return said
+    },
+    back(reason, slug = 'tides') { return put(slug, OWNER, 'return', { handback: w.all[slug].findLast(x => x.kind === 'handback').id, assignment: w.all[slug].findLast(x => x.kind === 'assignment').id, reason }, { mine: true }) } })
+  // A conversation: `how` is where a message stands, by key, and it outlives a restart.
+  const member = (name, title) => {
+    const c = w.crew[name] = { title, name, how: {}, thread: [], state: 'idle', held: true, takes: 'sent', known: true, again: [], withdrawn: [], by: [] }
+    c.api = { title, role: name, thread: () => c.thread, trouble: () => c.trouble, carries: i => i.keys ?? [], waiting: () => c.state === 'waiting', working: () => ['working', 'waiting'].includes(c.state), holds: () => c.held, direct: () => !!c.direct,
+      delivered: () => c.known ? { ...c.how } : undefined, load() { c.loads = (c.loads ?? 0) + 1 }, told: key => c.thread.find(i => i.keys?.includes(key))?.text,
+      current: () => ['working', 'waiting'].includes(c.state) ? c.thread.findLast(i => i.kind === 'you')?.keys ?? [] : [],
+      again(key, sender) { assert.equal(sender, name === 'engineer' ? true : undefined); c.again.push(key); return true }, withdraw(key) { c.withdrawn.push(key); delete c.how[key]; return true },
+      async write(text, about, [key], sender, from) {
+        assert.equal(from, 'Marlotte'); assert.ok(!(key in c.how), 'written twice: ' + key)
+        c.by.push(sender); c.thread.push({ kind: 'you', id: 'm' + ++n, text, keys: [key], from, at: new Date(w.now()).toISOString() }); c.how[key] = c.takes
+        if (c.takes === 'sent' && c.busy !== false) c.state = 'working'
+        return c.takes !== 'refused'
+      } }
+  }
+  member('first-mate', 'First mate'); member('engineer', 'Engineer')
+  w.crew['first-mate'].busy = false
+  w.start = () => {
+    w.h = open({ every: () => Object.entries(w.all).filter(([slug]) => !w.gone.has(slug) && !w.unread.has(slug)).map(([slug, all]) => ({ slug, title: slug === 'tides' ? 'Tide reminders' : slug, all })), closed: slug => w.gone.has(slug) && w.all[slug].length, now: w.now, pressed: x => !!x.mine, saw: () => [], goes: x => w.going[x.key] ?? [], ins: x => w.ins[x.key]?.at(-1), letIn: (key, slug) => { (w.ins[key] ??= []).push(new Date(w.now() + ++n).toISOString()); w.outs.delete(key); w.slugs.set(key, slug) },
+      outs: x => w.outs.has(x.key), keepOut: key => w.outs.add(key), within: () => [...w.slugs], row: slug => w.all[slug] && { slug, title: slug === 'tides' ? 'Tide reminders' : slug, status: w.gone.has(slug) ? 'done' : 'open', through: w.all[slug].length }, read: async slug => { w.reads++; return w.all[slug] }, log: log(w.folder), go: (key, step, again) => { (w.going[key] ??= []).push({ step, at: new Date(w.now()).toISOString(), ...(again ? { again } : {}) }) }, changed() {}, later: 0 })
+    w.h.connect({ names: ['engineer'], member: name => w.crew[name]?.api, project: () => project,
+      async assign({ voyage, step, role, key }) { w.assigns++; if (w.answers !== 'ok') return w.answers; if (!w.assigned.includes(key)) { w.assigned.push(key); put(voyage, MATE, 'assignment', { step, holder: { role } }) } return 'ok' } })
+  }
+  w.go = async () => { w.h.look(); await settle(); w.h.look(); await settle() }
+  w.hand = (id = 's1', slug = 'tides') => w.h.steps(slug, w.planOf(slug).body.steps.map(s => ({ ...s })))?.find(s => s.id === id)
+  w.state = (id, slug) => { const s = w.hand(id, slug); return [s.status, s.hand?.state] }
+  // Time goes by with nothing else happening, which is what this is about: nobody moves unless someone has it.
+  w.wait = async ms => { w.skip += ms; await w.go() }
+  w.asks = () => w.h.asking().map(a => [a.kind, a.role, a.title, a.press])
+  w.told = name => w.crew[name].thread.filter(i => i.kind === 'you').map(i => i.text.split('\n')[0])
+  // The project is looked at beside all this.
+  w.until = async t => { for (let i = 0; i < 1500 && !t(); i++) { w.h.look(); await new Promise(go => setTimeout(go, 20)) } assert.ok(t(), 'it never came') }
+  w.rest = async (ms = 400) => { const end = Date.now() + ms; while (Date.now() < end) { w.h.look(); await new Promise(go => setTimeout(go, 25)) } }
+  w.plan(steps); w.start()
+  return w
+}
+const repo = name => {
+  const project = join(base, name), copy = join(project, '.claude/worktrees/engineer-1')
+  fs.mkdirSync(project); fs.writeFileSync(join(project, 'a.txt'), 'one\n')
+  git(project, 'init', '-q', '-b', 'main'); git(project, 'add', '.'); git(project, 'commit', '-qm', 'Start'); git(project, 'worktree', 'add', '-q', '-b', 'engineer-1', copy)
+  return { project, copy, make: file => { fs.writeFileSync(join(copy, file), file + '\n'); git(copy, 'add', '.'); git(copy, 'commit', '-qm', file) } }
+}
+const until = async test => { for (let i = 0; i < 1500 && !test(); i++) await new Promise(go => setTimeout(go, 20)); assert.ok(test()) }
+
+module.exports = { world, repo, until, settle, git, base, MATE, ENGINEER, OWNER, ONE, TWO }
