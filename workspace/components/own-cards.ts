@@ -3,7 +3,7 @@
 import { escape as e, icon } from '../design/ui'
 import { cutOff, type OwnCard, type OwnItem, type OwnTool } from './own-session'
 import { person } from './person'
-import { approvalHTML, needsHTML, planAsks, planGist, planSettled, type ApprovalPlace } from './plan-approval'
+import { approvalHTML, needsHTML, onNow, planAsks, planGist, planSettled, type ApprovalPlace } from './plan-approval'
 import { keptHTML, quizHTML, type KeptWords, type QuizPlace } from './quiz'
 
 export type CardPart = 'voyage' | 'quiz' | 'plan' | 'page'
@@ -67,7 +67,7 @@ function plan(c: OwnCard, at: string, place?: ApprovalPlace, kept: KeptWords[] =
     return `<section data-own-plan data-own-brief aria-label="${head}"><p><strong>${head}</strong>${place?.unsaid ? '' : `<small>${plain ? planGist(steps) : `${count}, for you to approve`}</small>`}</p>
       ${place?.unsaid ? approvalHTML(approval, steps, c.voyage, place, at) : plain ? link + `<section data-approve data-open aria-label="Approval"><div data-approve-foot><button type="button" class="primary" data-quiz-press="approve" data-quiz-on="${e(approval!.open!)}" data-approve-yes>Approve</button></div></section>` : ''}</section>`
   }
-  const body = planSettled(approval) ? `<details data-own-fold><summary><strong>${head}</strong><small>Approved · ${count}</small>${icon('chev')}</summary><div>${list}${link}</div></details>`
+  const body = planSettled(approval) ? `<details data-own-fold><summary><strong>${head}</strong><small>${e(!c.lost && onNow(steps) || `Approved · ${count}`)}</small>${icon('chev')}</summary><div>${list}${link}</div></details>`
     : `<p><strong>${head}</strong></p>${list}${link}`
   return `<section data-own-plan aria-label="${head}">${body}${c.lost ? away(c) : approvalHTML(approval, steps, c.voyage, place, at)}${keptHTML(kept.filter(k => !k.question))}</section>`
 }

@@ -1,11 +1,13 @@
 import { crewLamp, loading, voyageLamp, type Lamp } from './lamp'
 import { asRead, doing, doingText, nobodyNow, ours, type Doing, type Holder as Hand } from './at-work'
 import { fold } from './fold'
+import { apartWords, askedFor, askers, askPress, askRow, askWord, handHTML, lacksWords, moveHTML, restHTML, stillOwners, type Ask, type Hand as StepHand } from './hand'
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, type Subject, type Talk } from './discussion'
 import { folds, quoted } from './quoted'
 import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, quizWaits, type Asking, type Quiz, type QuizNeed } from './quiz'
+import type { ChangedLines, Source, Ref, Holder, Check, SuiteResult, ChangeFile, ReplayInputs, Replay, Reported, Assignment, Accepted } from './journal-record'
 import { person, providers } from './person'
 import { approvalHTML, needsHTML, planAsks, planGist, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
 import { attention, type Need as ListedNeed } from '../application/attention'
@@ -17,52 +19,6 @@ import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
 // answers: a decision resolved and a handback accepted. The host validates every
 // field and builds every record; this only presents them and passes on the owner's words.
-type Level = 'external' | 'recorded' | 'supervised'
-// `by` is who recorded the entry; a body's own claim of who did the work has its own field.
-// `outside` is one recorded under the owner's name with no press of this app's, so it is never said to be theirs.
-type Source = { level: Level | null; by?: string; agent?: boolean; outside?: true; at?: string }
-type Ref = { kind: string; id: string; label?: string; sha256?: string; hash?: 'matches' | 'changed' | 'missing' | 'unchecked' }
-type Holder = { role: string; alias?: string; provider?: string; harness?: string }
-type Check = Source & { ranBy: string; candidate: string; command: string; exit: number; independent: boolean; refs: Ref[] }
-type SuiteResult = { outcomes?: string; name: string; passed: number; failed: number }
-type ChangeFile = { path:string; suite:number; lines:string[]; added:number; deleted:number }
-type ReplayInputs = { candidate:string; archiveHash:string; binary:string; runner:string; runtime:string; timezone:string; locale:string; commands:string[] }
-type Replay = { outcomes?:string[][]; inputs?:ReplayInputs; labels?:string[][]; changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
-// One result as it was reported. `returned` is the owner's send-back of it: no work is redone by it. `work` is
-// the files changed for it, as they were then (desktop/work.cjs): `first` when they are all the copy holds.
-type Reported = Source & { entry: string; seq?: number; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string }
-  work?: { missing?: true; files?: ChangedLines[]; pictures?: { name: string; ticket: string }[]; cut?: true; first?: true }
-  media?: { ticket: string; name: string; kind: 'image' | 'video'; state: string; reason?: string }[] }
-type Assignment = Source & {
-  files?: { ticket: string; run?: number; suites?: Replay }
-  entry: string
-  // What it names that this Mac can open, by kind and id, as the ticket that opens it.
-  opens?: Record<string, string>
-  step: string
-  holder: Holder
-  branch?: string
-  // Recorded before the plan changed what its step must deliver, so its checks prove nothing about the step now.
-  changed?: boolean
-  // The record can't say whether it was for what its step must deliver now, so its checks prove nothing either.
-  unknown?: boolean
-  // A newer failed check that outweighs its independent pass. `other` when it checked another assignment of the step.
-  failed?: Source & { ranBy: string; other: boolean }
-  handback?: Reported
-  // What was reported before it for the same work, oldest first.
-  before?: Reported[]
-  checks: Check[]
-  accepted?: Accepted
-  // What was accepted before it was reported again, or before its step was reworded, and which result that was.
-  // `asked` is what the step said when it was accepted, when only that has changed.
-  acceptedBefore?: Accepted & { handback?: string; asked?: { title?: string; outcome?: string } }
-  // A crew member's word that the owner accepted it. It still waits for them.
-  claimed?: Source
-  final?: true
-  // Its step has newer work, so this is history: read, and never accepted or sent back. `at` is when that was given out.
-  replaced?: { at?: string }
-}
-// `own` is the owner's own press in this app, the only thing said to be theirs (desktop/acceptance.cjs).
-type Accepted = Source & { acceptedBy: string; judgment: string; own?: true }
 // An assignment that decides no step: its step was retired, changed or assigned again, or isn't
 // listed. `step` is the plan's step whose page has its handback as history.
 type Earlier = { title: string; step?: string; retired: boolean; assignment: Assignment }
@@ -70,7 +26,8 @@ type Earlier = { title: string; step?: string; retired: boolean; assignment: Ass
 // projects it only from a complete, trustworthy read.
 // `accepted` is the host's word, the only one, that the owner accepted what this step ends in (desktop/acceptance.cjs).
 // `hold` is why it is on hold, as whoever held it said.
-type Step = Source & { accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; needs?: string[]; requires?: string[]; hold?: string; again?: true }
+// `lacks` is what a result was made without: the accepted steps by title, or what was committed in the project when there are none.
+type Step = Source & { lacks?: { of: string[]; told: boolean }; hand?: StepHand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; needs?: string[]; requires?: string[]; hold?: string; again?: true }
 // `seq` is the decision entry's place in the journal, when the host read the entry.
 type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[]; plan?: AskedPlan }
 // The plan a decision names, when it names one: whether it is still in force, or isn't in the journal at all.
@@ -78,7 +35,6 @@ type Decision = Source & { entry: string; seq?: number; question: string; recomm
 type AskedPlan = { entry: string; revision?: number; missing?: boolean; current: boolean; changed?: string }
 // One of the owner's answers, as the host holds it. `said` is the owner's own words.
 // What a crew member has asked the owner in its conversation, with the Voyage and step it was on when it asked.
-export type Ask = { role: string; kind: 'question' | 'permission'; voyage?: string; step?: string }
 // What the owner decided outside the quiz, and where it stands with First mate (desktop/rulings.cjs).
 // `outside` is the words of one recorded under the owner's name that this app has no press for: another program's, or
 // theirs from a build that kept no proof. It never says which.
@@ -157,6 +113,8 @@ export type JournalView =
       // The Page its plan names.
       page?: string
       steps: Step[]
+      // Accepted work of steps the plan no longer has.
+      dropped?: Pick<Step, 'id' | 'title' | 'hand'>[]
       observation?: { waiting?:number; latest?:number; history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
         result?: { replay?:{previous:boolean[];current:boolean[]}; prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
       localChange?: PilotReview & { reopenSample?: 'policy' | 'visibility'; files?: PilotReview[]; behavior?: ExampleRun | null; experiments?: ExampleRun[]; recordedRuns?:number; fileRuns?: PilotReview['check'][][]; changed?: boolean; ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
@@ -311,7 +269,6 @@ function ref(r: Ref, a?: Assignment): string {
 // A file, commit or branch from a record, as main read it.
 export type Evidence = { opened: true } | { title: string; text: string; cut?: boolean } |
   { title: string; note?: string; sha?: string; at?: string; message?: string; files: ChangedLines[]; cut?: boolean }
-type ChangedLines = { path: string; added: number; deleted: number; lines: string[] }
 const lineTotals = (rows: ChangedLines[]) => '<span data-lines>+' + rows.reduce((n,f)=>n+f.added,0) +
   ' −' + rows.reduce((n,f)=>n+f.deleted,0) + '</span>'
 // Git's own line before each part says nothing to the owner. Between two parts it is a gap.
@@ -397,12 +354,14 @@ const stepGlyph = new Map<string, Icon>([['waiting', 'ring'], ['queued', 'ring']
 // A finished step whose handback waits on the owner's acceptance takes the diamond and
 // "Waiting on you", the only plan words in --attention.
 function phase(s: Step, fresh: boolean, asked = false): string {
-  if (asked || inReview(s)) {
+  if (s.hand?.state === 'ready') return `<span class="phase" data-tone="attention">${diamond}<span>Ready to start</span></span>`
+  if (asked || inReview(s) || stillOwners(s)) {
     const issue = s.status === 'failed' || s.status === 'held' ? status(s).text + ' · ' : ''
     // One still under way that stopped to ask has the same light as its Voyage.
     return `<span class="phase" data-tone="attention">${s.status === 'running' && !inReview(s) ? voyageLamp('wait') : diamond}<span>${issue}${doingText.wait}</span></span>`
   }
   if (passed(s)) return `<span class="phase" data-tone="quiet">${icon('done')}<span>Accepted</span></span>`
+  if (s.hand?.state === 'giving') return `<span class="phase" data-tone="quiet">${icon('ring')}<span>Starting</span></span>`
   if (stepDoing(s, fresh) === 'wait') return `<span class="phase" data-tone="attention">${voyageLamp('wait')}<span>${doingText.wait}</span></span>`
   const shown = status(s), mark = shown.text === 'Reported done' ? 'reported' : stepGlyph.get(s.status), lamp = stepLamp(s, fresh)
   return `<span class="phase"${shown.text === 'Reported done' ? ' data-reported' : ''}${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? s.status === 'running' ? voyageLamp(lamp) : icon(mark) : ''}<span>${s.status === 'running' && lamp === 'review' ? 'In review' : shown.text}</span></span>`
@@ -660,7 +619,7 @@ function changedFiles(h: Reported): string {
   if (!w.files) return '<p class="journey-note" data-work-missing>Its changed files can’t be read on this Mac now.</p>'
   if (!w.files.length) return '<p class="journey-note">No files changed.</p>'
   return `<section data-work><h3>${w.files.length === 1 ? '1 file changed' : w.files.length + ' files changed'} ${lineTotals(w.files)}</h3>
-    ${w.first && w.files.length > 1 ? '<p class="journey-note">Everything changed in this copy of the project so far.</p>' : ''}
+    ${w.first && w.files.length > 1 ? '<p class="journey-note">Everything changed in this copy of the project so far.</p>' : ''}${(w.as ?? []).map(x => `<p class="journey-note" data-work-as>${x.files.map(e).join(', ')} ${x.files.length === 1 ? 'is' : 'are'} the same in “${e(x.title)}”, which you haven’t accepted.</p>`).join('')}
     ${w.files.map(f => changedFile(h.entry, f)).join('')}
     ${w.cut ? '<p class="journey-note">Only the first part of the changes is shown.</p>' : ''}</section>`
 }
@@ -669,7 +628,9 @@ const pictures = (h: Reported) => {
   return all.length ? `<div data-result-pictures>${all.map(p => `<figure>${p.state === 'ready' ? `<div data-result-picture="${e(p.ticket)}" data-kind="${p.kind}" data-name="${e(p.name)}"></div>` : ''}<figcaption>${e(p.name)}${p.reason ? '. ' + e(p.reason) : ''}</figcaption></figure>`).join('')}</div>` : ''
 }
 // What was said of one result, and what is there to see of it.
-const said = (a: Assignment, h: Reported) => `<p data-outcome>${e(h.outcome)}</p>${changedFiles(h)}${pictures(h)}${h.claims.length
+// The first paragraph is the result, and what follows is one thing each.
+const told = (text: string) => { const [first, ...more] = text.trim().split(/\n\s*\n/); return `<p data-outcome>${e(first)}</p>${more.length ? `<ul data-outcome-more>${more.map(m => `<li>${e(m)}</li>`).join('')}</ul>` : ''}` }
+const said = (a: Assignment, h: Reported) => `${told(h.outcome)}${changedFiles(h)}${pictures(h)}${h.claims.length
   ? `<h3>What ${e(doer(a))} checked</h3><ul>${h.claims.map(c => '<li>' + e(c) + '</li>').join('')}</ul>` : ''}`
 
 // What an assignment's record holds: the handback, the checks, and the owner's accept or send-back.
@@ -809,12 +770,12 @@ function holdHTML(v: Ready, s: Step, outcome = true): string {
 
 // A plan row opens its step, where the step's evidence, its handback and Accept are.
 // `hold` is the held step's own lines, given only where no list above already names it.
-function row(s: Step, index: number, shared: string, hold = '', actionable = true, now?: string, fresh = true, asked = false, unasked = false, after = ''): string {
+function row(s: Step, index: number, shared: string, hold = '', actionable = true, now?: string, fresh = true, asked = false, unasked = false, after = '', move = ''): string {
   const a = s.assignment
   const from = source(a ?? s)
   const issue = a ? problem(a) : ''
-  // Who has it, always. Then where the row came from, unless First mate or whoever has the step said so.
-  const plain = shared || from === 'Reported by ' + e(person('first-mate')) || !!a && from === 'Reported by ' + e(person(a.holder.role))
+  // Who has it, always. Then where the row came from, unless First mate or whoever does the step said so, or Marlotte gave it out.
+  const plain = shared || !!s.hand || from === 'Reported by ' + e(person('first-mate')) || [s.role, a?.holder.role].some(r => r && from === 'Reported by ' + e(person(r)))
   const said = [plain ? '' : a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from].filter(Boolean)
   const under = said.length > 1 ? meta(said) : said[0]
   // What went wrong with it, or who checked and accepted it, and what
@@ -828,7 +789,10 @@ function row(s: Step, index: number, shared: string, hold = '', actionable = tru
       ${a ? `<div data-holder>${face(a.holder.role, actionable && stepDoing(s, fresh) === 'work')}<p data-assignment>${holder(a.holder)}${stepDoing(s, fresh) === 'wait' ? '' : stillText(s, fresh)}</p></div>` : s.role ? `<div data-holder>${face(s.role)}<p data-assignment>${e(person(s.role))}</p></div>` : ''}
       ${s.outcome && !hold ? `<p data-step-outcome>${e(s.outcome)}</p>` : ''}
       ${after}
+      ${handHTML(s)}
       ${under ? `<p data-source>${under}</p>` : ''}
+      ${move}
+      ${s.lacks ? `<p data-lacks>${e(lacksWords(s))}</p>` : ''}
       ${state ? `<p data-verification${issue ? ` data-problem="${issue}"` : ''}>${state}</p>` : ''}
       ${now ?? ''}
     </div>
@@ -1152,7 +1116,8 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
 // with how it stands, until the Engine confirms it. Waiting since, the "No recommendation"
 // line and acceptances wait on Engine data, so they are left out.
 export { diamond }
-type Card = { entry: string; question: string; note: string; open: string; subject?: Subject; told?: Told }
+// `ask` is one about a step that stands still, whose button may move it on.
+type Card = { entry: string; question: string; note: string; open: string; subject?: Subject; told?: Told; ask?: Ask }
 
 // A settled row opens its card only when its question has left the Sitting's list, the one other way to it.
 // Each open row also offers Discuss and Dismiss. A dismissed row stays listed
@@ -1179,8 +1144,8 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
       const { collapsed, returned } = states[i], said = 'need-' + c.entry
       const note = collapsed ? (viewOnly ? 'Dismissed for now.' : 'Dismissed for now. Still needs you.') : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
       return `<li data-need="${e(c.entry)}"${collapsed ? ' data-dismissed' : ''}>${diamond}
-      <div><p id="${e(said)}">${e(firstLine(c.question))}</p>${aside(c.question)}${note ? `<p class="journey-note">${note}</p>` : ''}</div>
-      <button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}"${!viewOnly && i === lead && !collapsed ? ' class="primary"' : ''}${i || viewOnly ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">Open</button>
+      <div><p id="${e(said)}">${e(firstLine(c.question))}</p>${aside(c.question)}${note ? `<p class="journey-note">${note}</p>` : ''}${c.ask?.apart ? restHTML(c.ask.apart) : ''}</div>
+      <button type="button" id="open-${e(c.entry)}" ${c.ask ? askPress(c.ask) : `${c.open}="${e(c.entry)}"`}${!viewOnly && i === lead && !collapsed ? ' class="primary"' : ''}${i || viewOnly ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">${c.ask ? e(askWord(c.ask)) : 'Open'}</button>
       ${!c.subject ? '' : collapsed ? talkCollapsed(c.subject, said) : talkActions(c.subject, said)}
     </li>`
     }).join('')}</ul>
@@ -1297,8 +1262,8 @@ export const tabNames: Record<Tab, string> = { overview: 'Overview', plan: 'Plan
 // Everything that waits on him in this Voyage: what the crew asked in its conversations, then, in the order a Sitting takes
 // them, the plan, First mate's quiz, and each question and each result, oldest first, then what First mate hasn't been given.
 // `sent` has his answer already, and still waits until that is recorded. A Sitting has neither of the other two: `asker` is
-// whose conversation it is seen to in, and `focus` where on the Overview.
-export type Waiting = { key: string; tab: Tab; name: string; entry?: string; sent?: true; focus?: string; asker?: string; need?: ListedNeed }
+// whose conversation it is seen to in, and `focus` where on the Overview. `ask` is one about a step that stands still.
+export type Waiting = { key: string; tab: Tab; name: string; entry?: string; sent?: true; focus?: string; asker?: string; ask?: Ask; need?: ListedNeed }
 export function waitingIn(v: JournalView | null): Waiting[] {
   const here = waitingHere(v)
   return v?.state === 'ready' ? inListOrder(v.voyage.slug, here) : here
@@ -1308,7 +1273,7 @@ function waitingHere(v: JournalView | null): Waiting[] {
   const a = v.voyage.status === 'open' ? v.quiz?.approval : undefined, z = v.voyage.status === 'open' ? askedQuiz(v.quiz) : undefined
   const { open, settled } = needs(v), rows = new Map(sittingRows(v).map(r => [r.d.entry, r]))
   return [
-    ...askers(asksIn(v, v.voyage.slug)).map((x): Waiting => ({ key: 'ask:' + x.role + ':' + x.kind, tab: 'overview', name: askedFor(x), asker: x.role })),
+    ...askers(asksIn(v, v.voyage.slug)).map((x): Waiting => x.entry ? askRow(x) : { key: 'ask:' + x.role + ':' + x.kind, tab: 'overview', name: askedFor(x), asker: x.role }),
     ...(planWaits(a) && v.steps.length ? [{ key: 'plan', tab: 'plan' as const, name: !a!.open ? 'First mate doesn’t have your answer about the plan' : a!.revised ? 'A change to the plan' : 'The plan' }] : []),
     ...(z && quizWaits(v.quiz) ? [{ key: 'quiz', tab: 'questions' as const, name: quizNeedName({ ...quizNeed(v.quiz)!, plan: undefined }) }] : []),
     ...oldestFirst([...open, ...settled]).flatMap((x): Waiting[] => {
@@ -1349,7 +1314,7 @@ export function needsYouShortcut(v: JournalView | null): { open: 'overview' | 's
   if (v?.state !== 'ready') return { open: 'overview' }
   const waits = waitingIn(v)
   // What a Sitting can't take: the crew's work stands still until it is answered, so that is first, and the rest is last.
-  if (waits.some(w => w.asker) || waits.some(w => w.focus) && waits.every(w => w.focus || w.sent)) return { open: 'overview' }
+  if (waits.some(w => w.asker || w.ask) || waits.some(w => w.focus) && waits.every(w => w.focus || w.sent)) return { open: 'overview' }
   if (waits.some(w => !w.sent)) return { open: v.sitting ? 'sitting' : 'overview' }
   if (waits.length) return { say: 'Your last answers aren’t recorded yet' }
   return freshRead(v) ? { say: `Nothing needs you in ${v.voyage.title}` } : { open: 'overview' }
@@ -1875,6 +1840,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false, 
     ${s.checkHistoryUnavailable ? '<p role="status" data-history-unavailable><strong>Check history unavailable.</strong> Marlotte couldn’t verify the saved evidence. The private comparison and rerun controls are hidden until the evidence matches the Engine record.</p>' : ''}
     ${reassigned && !local && !s.checkHistoryUnavailable ? '<p data-review-withdrawn><strong>Assignment changed.</strong> The previous private comparison and its checks are hidden.</p>' : ''}
     ${past}
+    ${s.lacks ? `<p data-lacks>${e(lacksWords(s))}</p>` : ''}
     ${proof || (past ? '<p class="journey-note" data-no-evidence>The next result will show here.</p>' : local || reassigned || s.checkHistoryUnavailable ? '' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>')}
     ${line ? talk : ''}
 `)
@@ -1950,13 +1916,15 @@ function planStanding(v: Ready) {
   const work = complete && active.length > 0
   const track = progress.length ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track role="img" aria-label="${e(progressWhole)}">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''
   // One whose crew member stopped to ask him.
-  const asks = asksIn(v, v.voyage.slug), asked = (s: Step) => s.status === 'running' && !passed(s) && asks.some(a => a.step === s.id)
-  return { steps, active, complete, pending, checks, now, work, track, asked }
+  const asks = asksIn(v, v.voyage.slug), asked = (s: Step) => s.status === 'running' && !passed(s) && asks.some(a => a.step === s.id && !a.entry)
+  // What moves it on from its own row.
+  const move = (s: Step) => moveHTML(s, s === v.steps.at(-1), asks.find(a => a.step === s.id && a.press === 'retry')?.on)
+  return { steps, active, complete, pending, checks, now, work, track, asked, move }
 }
 
 // The plan: its steps, then what waits for his word on it, at its foot.
 function planColumn(v: Ready, approving?: ApprovalPlace): string {
-  const { steps, active, complete, now, work, track, asked } = planStanding(v), shared = sharedSource(records(v)), note = briefing(v)
+  const { steps, active, complete, now, work, track, asked, move } = planStanding(v), shared = sharedSource(records(v)), note = briefing(v)
   const paused = steps > 6 && !active.length && v.holdNote && !v.lost && !v.partial && !v.omitted
     ? v.steps.find(s => s.status === 'held') : undefined
   return `<div data-plan-column>
@@ -1974,7 +1942,8 @@ function planColumn(v: Ready, approving?: ApprovalPlace): string {
           ${complete && v.quiz?.told === 'sent' && v.quiz.behind ? '<p class="journey-note" data-plan-behind>First mate has the answer you changed, and hasn’t changed the plan since.</p>' : ''}
           ${steps ? v.steps.map((s, i) =>
             (s === paused ? '<p data-plan-pause>' + e(v.holdNote!) + '</p>' : '') +
-            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!v.sitting && freshRead(v) && (!s.assignment || standing(s.assignment, v.sitting).open), now(s), freshRead(v), asked(s), !!v.quiz?.approval?.open && !v.quiz.approval.revised, (after => after && `<p data-step-needs>${after}</p>`)(needsHTML(s, v.steps)))).join('') : noPlan(v)}
+            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!v.sitting && freshRead(v) && (!s.assignment || standing(s.assignment, v.sitting).open), now(s), freshRead(v), asked(s), !!v.quiz?.approval?.open && !v.quiz.approval.revised, (after => after && `<p data-step-needs>${after}</p>`)(needsHTML(s, v.steps)), move(s))).join('') : noPlan(v)}
+          ${v.dropped?.length ? `<section data-dropped aria-labelledby="journal-dropped"><h3 id="journal-dropped">No longer in the plan</h3>${v.dropped.map(d => `<div><p>${e(d.title)}</p>${handHTML(d)}${moveHTML(d, true)}</div>`).join('')}</section>` : ''}
           ${v.voyage.status === 'open' && steps ? `<div data-plan-dock>${complete ? approvalHTML(v.quiz?.approval, v.steps, v.voyage.slug, approving) : ''}<div data-work-at="changes"></div></div>` : ''}
         </section>
       </div>`
@@ -1982,7 +1951,7 @@ function planColumn(v: Ready, approving?: ApprovalPlace): string {
 
 // Now: what is being worked on or on hold, else what comes next. Counts are of steps, never of time or effort.
 function nowHTML(v: Ready, asking?: Asking): string {
-  const { active, complete, now, track, steps, asked } = planStanding(v), shared = sharedSource(records(v)), a = v.quiz?.approval, act = !!v.sitting && freshRead(v)
+  const { active, complete, now, track, steps, asked, move } = planStanding(v), shared = sharedSource(records(v)), a = v.quiz?.approval, act = !!v.sitting && freshRead(v)
   const open = v.voyage.status === 'open', waits = open && planAsks(a), say = (words: string, button = '') => `<p data-now-line>${words}${button ? ' ' + button : ''}</p>`
   // What First mate is doing about it takes the line's place while there is anything (browser/development.ts).
   const at = (line = '') => `<div data-work-at="changes"></div>${line && `<div data-work-else>${line}</div>`}`
@@ -1996,7 +1965,7 @@ function nowHTML(v: Ready, asking?: Asking): string {
       : !steps && !v.partial ? noPlan(v, ' data-now-line', asking) : '',
     open && !a ? quizLine(v.quiz, v.voyage.slug, asking) : '',
   ].join('')
-  const rows = (all: Step[]) => all.map(s => row(s, v.steps.indexOf(s), shared, holdHTML(v, s), act, now(s), freshRead(v), asked(s))).join('')
+  const rows = (all: Step[]) => all.map(s => row(s, v.steps.indexOf(s), shared, holdHTML(v, s), act, now(s), freshRead(v), asked(s), false, '', move(s))).join('')
   const going = [...active, ...v.steps.filter(s => s.status === 'held')], shown = going.slice(0, 5), next = v.steps.find(s => s.status === 'queued' || s.status === 'waiting')
   const list = !steps || !open ? '' : !complete ? underwayHTML(v, true) : shown.length ? rows(shown) + (going.length > shown.length ? say(to('plan', `${going.length - shown.length} more in the plan`)) : '')
     : waits ? '' : next ? '<h3>Next</h3>' + rows([next]) : ''
@@ -2035,7 +2004,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
         note: settled.includes(x) ? stood(x.decision.entry, sitting![x.decision.entry])
           : [viewOnly ? 'Decision requested' : '', x.decision.recommendation ? 'Recommended: ' + e(firstLine(x.decision.recommendation)) : ''].filter(Boolean).join(' · ') }
     : { entry: x.a.entry, question: handbackName(x), open: 'data-open-handback', note: x.mine && settled.includes(x) ? pressed(x.mine)
-        : [redone(x.a), v.steps.length > 1 ? reportPreview(x,shared) : ''].filter(Boolean).join(' · ') }
+        : [x.earlier ? '' : e(lacksWords(x.step)), redone(x.a), v.steps.length > 1 ? reportPreview(x,shared) : ''].filter(Boolean).join(' · ') }
   const asked = (x: Need): Card => ({ ...card(x), subject: subject(x, v.voyage.slug) })
   // What the crew has asked in its conversations comes first: that work stands still until it is answered.
   const asks = asksIn(v, v.voyage.slug)
@@ -2043,6 +2012,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   // What First mate left with no plan stands on its own card, under Now.
   const counted = needsHim(v), waits = counted.filter(w => w.focus !== 'work-over'), next = quizNeed(v.quiz)?.next
   const owed = waits.map((w): Card => {
+    if (w.ask) return { entry: w.ask.entry!, question: w.name, note: w.ask.apart ? e(apartWords(w.ask.apart)) : '', open: '', ask: w.ask }
     if (w.asker) return { entry: w.asker, question: w.name, note: w.need ? needNote(w.need) : '', open: 'data-open-asker' }
     const told = w.focus && v.told?.find(t => 'told:' + t.key === w.key)
     if (told) return { entry: w.key, question: w.name, note: '', open: '', told }
@@ -2190,9 +2160,6 @@ export const resultsIn = (r: Listed) => [...(r.changed ?? []).map(c => ({ ...c, 
   ...(r.finished ?? []).map(f => ({ ...f, why: person(f.by) + ' handed it back' }))].sort((a, b) => a.n - b.n)
 export const unsentIn = (v: JournalView | null, slug: string) => v?.state === 'ready' ? (v.unsent ?? []).filter(t => t.voyage === slug) : []
 export const shortIn = (v: JournalView | null, slug: string) => v?.state === 'ready' ? v.short?.find(x => x.voyage === slug) : undefined
-const askedFor = (a: Ask) => person(a.role) + (a.kind === 'question' ? ' has a question for you' : ' needs your permission')
-// Each once, however many times it asked.
-const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role === a.role && b.kind === a.kind && b.voyage === a.voyage) === i)
 // How a listed Voyage stands, the same everywhere it is named: the rail, its card, its page and Search. The Voyage read whole says what waits
 // from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
 // A plan the owner can approve now is called that everywhere, whatever else First mate is still doing.
@@ -2325,7 +2292,7 @@ const waitsTitle = (v: Ready) => freshRead(v) ? 'Pending work' : 'Previous updat
 // act on reads as a wait, never as Needs you. A held step keeps its own recorded lines, and a
 // step whose handback waits is named once, with the owner's waits.
 function waitsHTML(v: Ready, owed: Need[], others: Listed[], home = true, compact = false): string {
-  const go = (hook: string, title: string, why: string) => `<button type="button" ${hook}><span><strong>${title}</strong><small>${why}</small></span></button>`
+  const go = (hook: string, title: string, why: string, more = '') => `<button type="button" ${hook}><span><strong>${title}</strong><small>${why}</small>${more ? `<small>${more}</small>` : ''}</span></button>`
   const items = owed.map(x => 'decision' in x
     ? `<li data-wait="owner">${go(`data-open-sitting="${e(x.decision.entry)}"`, e(firstLine(x.decision.question)), 'Decision requested · View only')}</li>`
     : `<li data-wait="owner">${go(`${home ? "data-route-step" : "data-open-step"}="${e(x.step.id)}"`, compact ? `${e(person(x.a.holder.role))} submitted work for review` : e(x.step.title), compact ? `Step ${x.n + 1} · View submission` : `${holder(x.a.holder)} submitted ${x.earlier ? 'earlier ' : ''}work for review · View only`)}</li>`)
@@ -2333,7 +2300,7 @@ function waitsHTML(v: Ready, owed: Need[], others: Listed[], home = true, compac
     `Waiting on your ${r.waiting === 1 ? 'decision' : decisionCount(r.waiting!)} in ${e(named(r))}`)}</li>`)
   if (home) for (const d of v.decisions) if (d.waiting && !owner(d.waiting)) items.push(`<li data-wait="crew"><p><strong>${e(firstLine(d.question))}</strong><small>Waiting on ${e(person(d.waiting))}</small></p></li>`)
   const held = home && !compact ? v.steps.filter(s => s.status === 'held' && !inReview(s)) : []
-  for (const s of held.slice(0, 3)) items.push(`<li data-wait="held">${go(`data-route-step="${e(s.id)}"`, e(s.title), [heldBy(s), 'On hold'].filter(Boolean).join(' · '))}${holdHTML(v, s)}</li>`)
+  for (const s of held.slice(0, 3)) items.push(`<li data-wait="held">${go(`data-route-step="${e(s.id)}"`, e(s.title), [heldBy(s), 'On hold'].filter(Boolean).join(' · '), e(firstLine(s.hold ?? '') || prerequisites(v, s).slice(0, 1).map(x => `Waits for “${x.title}”.`).join('') || s.outcome || ''))}</li>`)
   if (!items.length) return ''
   const more = held.length - 3
   return `<section data-home-waits aria-labelledby="home-waits"><h2 id="home-waits">${compact && freshRead(v) ? 'From the crew' : waitsTitle(v)}</h2>
@@ -2400,7 +2367,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
     const [id, name, act] = 'decision' in x
       ? [x.decision.entry, e(firstLine(x.decision.question)), 'data-open-sitting']
       : [x.a.entry, e(handbackName(x)), 'data-open-handback']
-    const from = 'decision' in x ? askedBy(x.decision.by, x.decision.at) : redone(x.a) || (x.a.handback?.by ? person(x.a.handback.by) + ' handed it back' : '')
+    const from = 'decision' in x ? askedBy(x.decision.by, x.decision.at) : !x.earlier && lacksWords(x.step) || redone(x.a) || (x.a.handback?.by ? person(x.a.handback.by) + ' handed it back' : '')
     return `<li>${diamond}<div><p id="home-need-${e(id)}">${name}</p><p data-home-note>${meta([e(here), e(from)])}</p></div>
       <button type="button" id="home-open-${e(id)}" ${act}="${e(id)}"${i || quiz || crew.length ? '' : ' class="primary"'} aria-describedby="home-need-${e(id)}">Open</button></li>`
   }).join('')

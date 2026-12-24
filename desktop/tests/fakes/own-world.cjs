@@ -59,7 +59,7 @@ async function session(name, picks = project, tools) {
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()
   crews.set(name, crew)
-  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() { me.changes++ }, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, goes(async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args))])), roles: crew.roles, again: 50, tools, comments: async () => comments.get(name)?.(), pick: async () => typeof picks === 'function' ? picks() : picks })
+  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { window: () => crew.window, changed() { me.changes++ }, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, goes(async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args))])), roles: crew.roles, again: 50, tools, comments: async () => comments.get(name)?.(), pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
     s, dir, crew, saved, changes: 0, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),

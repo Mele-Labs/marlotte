@@ -37,3 +37,8 @@ export function messageBody(source: string, code?: Code): string {
   flush(lines.length)
   return content.join('')
 }
+// What was being changed when it was cut off, by title where it has one.
+export const halfMade = (titles: readonly string[]) => {
+  const named = [...new Set(titles.filter(Boolean))].map(t => `“${e(t)}”`)
+  return `${titles.length > 1 ? 'Changes' : 'A change'}${named.length ? ` to ${named.join(' and ')}` : ''} may be half made`
+}

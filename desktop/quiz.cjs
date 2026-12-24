@@ -76,7 +76,10 @@ const after = (label, said) => label + (/\n>/.test(said) ? '\n' : ' ') + said
 // `now` gives one Voyage, or with no name the one on screen: its `view` as the page has it, and `all`, its
 // journal, once that has been read. `voyages` names every open one. `gone` says whether one isn't listed any more, by
 // a list read after `since`. `changed` is told when what is shown changed.
-function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
+// Approve, pressed here, is the go-ahead for whoever the plan names. If the app stops before that is written, the step waits for Start.
+const answerPlan = (sitting, approves, ...answer) => { const key = sitting.act(...answer); if (approves) sitting.lets.go(key) }
+
+function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () => false, changed: tell }) {
   // First mate's conversation, once there is one: thread(), write(text, about, keys, sender), delivered(), again(key, sender),
   // withdraw(key), lost(), load(), asks(), waiting() and changed().
   let talk
@@ -351,7 +354,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
     if (i.running || i.error || !all) return shown
     if ((i.name === PLAN || i.name === MADE) && plan) {
       const page = planPage(plan), approval = open && plans(voyage)
-      return { ...shown, plan: { steps: plan.body.steps, ...(page ? { page } : {}), ...(approval ? { approval } : {}) } }
+      return { ...shown, plan: { steps: stands(voyage, plan.body.steps), ...(page ? { page } : {}), ...(approval ? { approval } : {}) } }
     }
     if (i.name !== TOOL || !Array.isArray(i.input.questions)) return shown
     const z = current(voyage), rows = put(i, all, z), said = r => decision.read(r.asked.body).question
@@ -377,7 +380,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
         if (seen && !(p && same(all, seen, a.current))) throw new Moved()
         need(p && seen && (p.open || (r.action === 'approve' && p.anyway)) && (r.action === 'approve' || (said && said.isWellFormed())))
         if (Buffer.byteLength(said) > WORDS) throw new TooLong()
-        sitting.act({ action: 'answer', target: a.now.id, plan: seen.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
+        answerPlan(sitting, r.action === 'approve', { action: 'answer', target: a.now.id, plan: seen.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
           { entry: a.now.id, question: QUESTION.question, options: a.options, waiting: 'owner' }] })
         return void changed()
       }
@@ -410,7 +413,7 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
       let sent = false
       const { view } = now(voyage) ?? {}
       for (const [x, said, a] of unrecorded(voyage)) {
-        sitting.act({ action: 'answer', target: x.id, answer: said, ...(a ? { plan: a.current.id } : {}) }, { ...view, decisions: [{ entry: x.id, question: x.body.question, options: x.body.options ?? [], waiting: 'owner' }] })
+        answerPlan(sitting, a && said === APPROVE, { action: 'answer', target: x.id, answer: said, ...(a ? { plan: a.current.id } : {}) }, { ...view, decisions: [{ entry: x.id, question: x.body.question, options: x.body.options ?? [], waiting: 'owner' }] })
         sent = true
       }
       for (const z of owed(voyage)) if (await send(z, sender)) sent = true

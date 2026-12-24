@@ -16,6 +16,7 @@
 //              A result has one id whichever Voyage is open.
 //   unchecked  Voyages that couldn't be read to look for finished work, by name. `checking` while that takes long
 // and settled(id), how one that is gone ended, when that is known.
+const { stepNeeds } = require('./step-needs.cjs')
 const owner = id => id === 'owner' || String(id).startsWith('person:')
 const line = s => String(s ?? '').split('\n', 1)[0].trim()
 const named = v => v.displayTitle?.trim() || v.title
@@ -97,7 +98,7 @@ function today({ journal, own }) {
     const ready = v?.state === 'ready', on = (ready || v?.state === 'empty') && !v.lost
     if (ready) {
       const rows = v.voyages?.length ? v.voyages : [v.voyage]
-      seen = { ...v, needs: [...rows.flatMap(r => [...quiz(r), ...inside(v, r)]), ...untold(v), ...gone(v)],
+      seen = { ...v, asking: v.asking ?? [], needs: [...rows.flatMap(r => [...quiz(r), ...inside(v, r)]), ...untold(v), ...gone(v)],
         late: rows.filter(r => r.quiz?.unsent || r.quiz?.plan === 'unsent').map(r => r.slug),
         voyages: rows.map(r => ({ slug: r.slug, name: named(r) })), unchecked: rows.filter(r => r.unread === 'failed').map(named), checking: rows.some(r => r.unread === 'slow') }
       whole ||= !rows.some(r => r.unread === 'reading')
@@ -106,12 +107,12 @@ function today({ journal, own }) {
         const has = r.slug === v.voyage.slug ? v.partial || v.steps.length > 0 : r.planned
         if (has !== undefined) planned.set(r.slug, has)
       }
-    } else if (v?.state === 'empty') { seen = { read: v.read, needs: [], late: [], voyages: [], unchecked: [] }; whole = true }
-    // A message that carries a decision or a quiz's answers is on the list as that, where that says it didn't go.
-    const listed = (keys, voyage) => keys.length > 0 && (keys.every(k => seen?.needs.some(n => n.id === 'unsent:' + k)) || !!seen?.late.includes(voyage))
+    } else if (v?.state === 'empty') { seen = { read: v.read, asking: [], needs: [], late: [], voyages: [], unchecked: [] }; whole = true }
+    // A message that carries a decision, a quiz's answers or a step is on the list as that, where that says it didn't go.
+    const listed = (keys, voyage) => keys.length > 0 && (keys.every(k => seen?.needs.some(n => n.id === 'unsent:' + k) || seen?.asking.some(a => a.message === k)) || !!seen?.late.includes(voyage))
     const talks = own?.stopped(listed) ?? { reading: false, all: [] }
     const name = slug => seen?.voyages.find(r => r.slug === slug)?.name
-    const needs = [...talks.all.map(n => ({ ...n, name: name(n.voyage) })), ...seen?.needs ?? []]
+    const needs = [...stepNeeds(seen?.asking ?? [], talks.all.map(n => ({ ...n, name: name(n.voyage) })), name), ...seen?.needs ?? []]
     // An open one with no plan, that First mate has left and nothing else here would bring the owner to.
     const left = [...planned].flatMap(([voyage, has]) => {
       const how = !has && !needs.some(n => n.voyage === voyage) && own?.planless(voyage)
@@ -138,10 +139,10 @@ const total = all => all.reduce((n, x) => n + (x.count ?? 1), 0)
 // What a notification says of one, by the README. Only a question First mate asks is said in its own words. Anything
 // else has a title that may hold the crew's words, which can be a password too, so it has Marlotte's own here.
 const ASKS = new Map([['command', 'asks to run a command'], ['change', 'asks to change a file'], ['plan', 'has a plan for you to approve']])
-const said = n => n.kind === 'permission' ? `${n.stuck[0] ?? 'Your crew'} ${ASKS.get(n.asks) ?? 'asks to use a tool'}` : n.kind === 'review' ? 'A step is ready to review' : n.kind === 'unsent' ? 'Something wasn’t sent' : n.title
+const said = n => n.kind === 'permission' ? `${n.stuck[0] ?? 'Your crew'} ${ASKS.get(n.asks) ?? 'asks to use a tool'}` : n.kind === 'review' ? 'A step is ready to review' : n.kind === 'unsent' ? 'Something wasn’t sent' : n.kind === 'step' ? n.said : n.title
 // What a notification says. On a locked Mac it names the Voyages and never the question.
 function words(list, locked, all) {
-  const [n, ...rest] = list, many = rest.length, held = n.stuck.length && n.kind !== 'stopped'
+  const [n, ...rest] = list, many = rest.length, held = n.stuck.length && !['stopped', 'step'].includes(n.kind)
   if (locked) return { title: list.some(x => !x.stuck.length) ? `${all} ${all === 1 ? 'thing needs' : 'things need'} you` : many ? `${list.length} things are stuck` : 'Something is stuck',
     body: [...new Set(list.map(x => x.name).filter(Boolean))].join(', ') }
   return { title: held ? `${names(n.stuck)} can’t go on` : said(n), subtitle: n.name,

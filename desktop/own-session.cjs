@@ -24,8 +24,8 @@ const { randomUUID } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
 const records = require('./private-files.cjs')
 const drafts = require('./voyage-drafts.cjs')
-const { instructions } = require('./goal.cjs')
-const { said, heard } = require('./own-engine.cjs')
+const { instructions, CREW: TITLES } = require('./goal.cjs')
+const { said, heard, passage } = require('./own-engine.cjs')
 const { commands } = require('./command-run.cjs')
 const { commentsOf } = require('./comments.cjs')
 const { commandsOf, afterMessages, runIds, recordOf, terminalEnv, played } = require('./own-runs.cjs')
@@ -37,8 +37,6 @@ const { TOOL, voyageOf } = require('./quiz.cjs')
 const kept = require('./work.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
-// Who can be written to before anyone has added them to the Ship.
-const TITLES = { 'first-mate': 'First mate', engineer: 'Engineer' }
 // Said to a message or a start for someone still in the old folder. His words stay in the box.
 const CHANGING = { refused: 'busy', why: 'The Ship’s folder is still changing. Try again in a moment.' }
 const MODES = ['default', 'acceptEdits', 'plan', 'auto']
@@ -164,7 +162,7 @@ function open(cfg, o) {
   const home = sample ? process.env.HOME : os.userInfo().homedir, { altered, reaches, turned, connector } = callsOf(home)
   const now = o.now ?? (() => new Date())
   const git = (dir, ...args) => new Promise(resolve => execFile('/usr/bin/git', ['-C', dir, ...args],
-    { timeout: 10_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' }, (error, out) => resolve(error ? undefined : out)))
+    { timeout: 10_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8', env: { ...process.env, ...kept.AS_NAMED } }, (error, out) => resolve(error ? undefined : out)))
   const roles = new Map()
   const file = name => join(cfg.dir, name + '.own.json')
   // A crew member can't be named so that these two meet: neither would read as the other, and it says it can't tell.
@@ -172,8 +170,8 @@ function open(cfg, o) {
   const shared = join(cfg.dir, 'own-project.json')
   // First mate's quiz (quiz.cjs), once the journal has joined.
   let quiz
-  // What the owner decided elsewhere in the Voyage (rulings.cjs), joined with it.
-  let rulings
+  // What the owner decided elsewhere in the Voyage (rulings.cjs), and who does each step (handover.cjs), joined with it.
+  let rulings, handover
   // What each session is started with, while it runs. The owner's headers can hold a secret, and what is on
   // a command line can be read by any program. One that is here now was left by an app that was killed.
   const given = join(cfg.dir, 'own-settings')
@@ -181,7 +179,7 @@ function open(cfg, o) {
   let env, closed = false, revision = 0, painting, project
   try { ({ project } = records.readJson(shared)) } catch { /* none yet */ }
 
-  function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look(); rulings?.look() } }, 50) }
+  function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look(); rulings?.look(); handover?.look() } }, 50) }
   const touch = (r, i) => { i.rev = r.rev = ++revision; changed(); return i }
   const hooks = hooksOf({ config: () => env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), touch, save, bounded })
 
@@ -322,7 +320,7 @@ function open(cfg, o) {
   function paid(r, o) { r.owed = r.owed.filter(x => x !== o); void save(r) }
   // A press as a line of the conversation: on its way, or not gone and there to send again or remove.
   // `press` stays its name once the Engine has given it an id of its own.
-  const line = ({ id, at, text, pictures, about, later, repeats }) => ({ id, press: id, ...(repeats ? { repeats } : {}), at, kind: 'you', text: text.trim(), ...(later ? { later } : {}), ...(pictures ? { pictures: pictures.map(p => p.name) } : {}), ...(about ? { about } : {}) })
+  const line = ({ id, at, text, pictures, about, from, later, repeats }) => ({ id, press: id, ...(repeats ? { repeats } : {}), at, kind: 'you', text: text.trim(), ...(from ? { from } : {}), ...(later ? { later } : {}), ...(pictures ? { pictures: pictures.map(p => p.name) } : {}), ...(about ? { about } : {}) })
   // One that waited for a turn that is over in any other way than well is `held`: only the owner sends it then. The
   // record says so too, and one read back from it that still waited is held, as its turn is gone.
   const stuck = press => ({ ...line(press), ...(press.later ? { later: 'held' } : { stuck: press.asked ? 'unsure' : 'not-sent' }) })
@@ -341,7 +339,7 @@ function open(cfg, o) {
     const before = one.asked
     // Written down first, or a restart would take one the Engine has for one it was never given.
     if (!before && !await onDisk(r, press(one.id, p => ({ ...p, asked: true })))) return { state: 'unkept' }
-    const out = await o.engine.tell(r.name, one.id, said(one.text, { about: one.about, pictures: one.pictures?.map(p => p.name), keys: carried(r).filter(a => a.press === one.id).map(a => a.key) }))
+    const out = await o.engine.tell(r.name, one.id, said(one.text, { from: one.from, about: one.about, pictures: one.pictures?.map(p => p.name), keys: carried(r).filter(a => a.press === one.id).map(a => a.key) }))
     if (out.state === 'posted') {
       const message = uuidOf(out.messages[0])
       // Its own record says whose message it is again before the press that said so goes.
@@ -1121,18 +1119,18 @@ function open(cfg, o) {
   }
   // A command is Claude Code's own, so nothing goes in front of it. A path or any other words that start with "/" are the owner's.
   // The window takes what is attached off a command before it sends one, so words that come with something are never one.
-  const command = (r, { text, about }) => { const name = !about && /^\/(\S+)/.exec(text)?.[1]; return !!name && (r.commands?.length ? r.commands.some(c => c.name === name) : /^[\w:-]+$/.test(name)) }
+  const command = (r, { text, about, from }) => { const name = !about && !from && /^\/(\S+)/.exec(text)?.[1]; return !!name && (r.commands?.length ? r.commands.some(c => c.name === name) : /^[\w:-]+$/.test(name)) }
   // The press. One write takes it out of the box, and from there it goes, or says that it didn't. `apart` is
   // words that were never in the box.
-  // `keys` are of what it carries. `later` is one the owner wants to wait until this turn is done.
-  async function send(r, { text = '', pictures = [], about, apart, repeats, keys = [], later, comment }, win) {
+  // `from` is who wrote it, when that isn't the owner. `keys` are of what it carries. `later` is one the owner wants to wait until this turn is done.
+  async function send(r, { text = '', pictures = [], about, apart, repeats, from, keys = [], later, comment }, win) {
     pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: shots.keep(p.src) || undefined }) : p)
     const words = written(text, pictures, about)
     // Something newer is said with no turn going on: nothing older follows it by itself.
     if (!apart && !working(r)) hold(r)
     need(text.trim() || pictures.length)
     if (!r.project) return { refused: 'project' }
-    const one = { id: randomUUID(), at: now().toISOString(), ...words, ...(repeats ? { repeats } : {}), ...(later === true && working(r) ? { later: true } : {}), ...(UUID.test(comment) ? { comment } : {}) }
+    const one = { id: randomUUID(), at: now().toISOString(), ...words, ...(from ? { from } : {}), ...(repeats ? { repeats } : {}), ...(later === true && working(r) ? { later: true } : {}), ...(UUID.test(comment) ? { comment } : {}) }
     r.going.add(one.id)
     const carry = b => { const all = [...(b.carried ?? []).filter(a => !keys.includes(a.key)), ...keys.map(key => ({ key, press: one.id }))]; return all.length ? { carried: all } : {} }
     if (!await onDisk(r, b => ({ ...(apart ? b : { text: '', ...beyond(b) }), sent: [...b.sent ?? [], one], ...carry(b) }))) { r.going.delete(one.id); return { refused: 'unsaved' } }
@@ -1210,7 +1208,7 @@ function open(cfg, o) {
     const pictures = sent(r).find(p => p.kept === id)?.pictures ?? (i.pictures ?? []).map(name => ({ name }))
     r.repeating.add(id)
     try {
-      const out = await send(r, { text: i.text, pictures, about: i.about, apart: true, repeats: id, keys: carriedBy(r, i) }, win)
+      const out = await send(r, { text: i.text, pictures, about: i.about, from: i.from, apart: true, repeats: id, keys: carriedBy(r, i) }, win)
       if (out.ok) over(r, {})
       return out
     } finally { r.repeating.delete(id) }
@@ -1277,8 +1275,8 @@ function open(cfg, o) {
   function pack(r, item, along, back, head) {
     const { text } = item, bare = command(r, item)
     // Names are the owner's own data, so they go as quoted text on one line.
-    const has = ({ about }) => {
-      if (!about) return ''
+    const has = ({ about, from }) => {
+      if (!about || from) return ''
       if (about.kind === 'New Voyage') return starting(about)
       const p = about.passage, where = p && [p.revision && `revision ${p.revision}`, p.blocks.length && `paragraphs ${JSON.stringify(p.blocks)}`].filter(Boolean).join(', ')
       return `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.` + (p ? ` They selected ${p.words ? 'these words' : 'these blocks'} in it${where && ` (${where})`} and this is about them. They stand between the marks below.` +
@@ -1296,14 +1294,14 @@ function open(cfg, o) {
     const beside = head + (bare ? '' : all.map(i => repeated(r, i)).join('')) + removed + without
     // One the app put together carries a key.
     const again = i => i.id === item.id && last.id !== item.id, was = i => r.book.had(r.book.get(i.id)?.repeats ?? i.id)
-    const as = i => i.kind === 'comment' ? i : i.kind === 'run' ? { text: runWords(runs.lived(i)), record: RAN } : ({ text: i.text, lead: (again(i) ? '[From Marlotte: this is the one the owner asks again.]\n' : '') + has(i), about: selected(i), made: !!carriedBy(r, i).length, unseen: !(again(i) ? was(i) : r.book.had(i.id)) })
+    const as = i => i.kind === 'comment' ? i : i.kind === 'run' ? { text: runWords(runs.lived(i)), record: RAN } : ({ text: i.text, from: i.from, lead: (again(i) ? '[From Marlotte: this is the one the owner asks again.]\n' : '') + has(i), about: selected(i), made: !!carriedBy(r, i).length, unseen: !(again(i) ? was(i) : r.book.had(i.id)) })
     const given = bare ? text : packed({ beside, along: order.filter(i => i !== last).map(as), item: as(last) })
     return shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
   }
   // What is said of a message Claude Code may have had before.
-  function repeated(r, { id }) {
+  function repeated(r, { id, from }) {
     const { ids = {}, repeats } = r.book.get(id) ?? {}, ran = repeats ? done(r, repeats) : [], told = repeats ? r.ran.filter(t => t.of === repeats && !t.done && (t.said || t.answers)) : []
-    return (repeats ? '[From Marlotte: this is the owner’s earlier message again. ' + (r.book.where(repeats) === 'stopped' ? 'They stopped you before it was done.' : 'Its turn ended before an answer.') + ' It may have begun something that isn’t listed here, so check what is done already before you do it.]\n\n' +
+    return (repeats ? `[From Marlotte: this is ${from ? 'an' : 'the owner’s'} earlier message again. ` + (r.book.where(repeats) === 'stopped' ? 'They stopped you before it was done.' : 'Its turn ended before an answer.') + ' It may have begun something that isn’t listed here, so check what is done already before you do it.]\n\n' +
       (ran.length ? quoted('done', 'what may already have run for it, so check what that did before you repeat any', (ran.length > 40 ? `(${ran.length - 40} before these)\n` : '') + ran.slice(-40).map(i => `- ${i.name} ${JSON.stringify(i.input).slice(0, 300)}`).join('\n')) : '') : '')
       + (told.length ? quoted('answered', 'what the owner answered when you had asked them, before it ended', told.map(t => t.answers ? Object.entries(t.answers).map(([q, a]) => `- ${JSON.stringify(q)}: ${JSON.stringify(a)}`).join('\n') : `- ${t.name} ${JSON.stringify(t.input).slice(0, 300)}: no. ${JSON.stringify(t.said)}`).join('\n')) : '')
       + (Object.values(ids).includes('unsure') ? '[From Marlotte: the owner sends this again, because nobody can tell whether you had it before. Check what is done already before you do it.]\n\n' : '')
@@ -1520,7 +1518,7 @@ function open(cfg, o) {
     const signedOut = r.trouble?.why === 'signed-out' || out >= 0 && !r.thread.slice(out + 1).some(i => ['role', 'tool'].includes(i.kind) || arrived(i) && !i.text.startsWith('/'))
     const status = { off: r.trouble && !['ended', 'declined'].includes(r.trouble.why) ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
     return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, halted: why(r), ...(played(r).length ? { runs: played(r).map(i => i.command) } : {}), ...(['working', 'waiting'].includes(r.state) ? { on: workingOn(r) } : {}), ...(sample ? { offline: true } : {}),
-      thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.later).slice(-3).map(i => ({ kind: i.kind, text: (mineIn(toldApart(i, carriedBy(r, i))) ?? i.text).slice(0, 600), at: i.at })),
+      thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.later && !i.from).slice(-3).map(i => ({ kind: i.kind, text: (mineIn(toldApart(i, carriedBy(r, i))) ?? i.text).slice(0, 600), at: i.at })),
         ...(signedOut ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread[out]?.at ?? r.since }] : [])] }
   }
   function page(name, since = 0) {
@@ -1613,32 +1611,31 @@ function open(cfg, o) {
   // What a crew member has asked the owner and hasn't been answered.
   const asking = () => [...roles.values()].flatMap(r => [...r.waiting.values()].map(i =>
     ({ role: r.name, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission', ...workingOn(r, i) })))
-  function joinQuiz(given, decided) {
+  // The window the owner pressed in, the only place starting a session can ask them anything. `true` is for a press on
+  // record (handover.cjs), which may be from before the app was opened again: any window of the app.
+  const from = sender => sender === true ? o.window?.() : sender && !sender.isDestroyed?.() ? require('electron').BrowserWindow.fromWebContents(sender) : undefined
+  const { conversations, crew } = require('./crew-line.cjs').lines({ role, carried, carriedBy, delivered, working, settling: () => settling, moving, from, send, again, withdraw, gather,
+    assign: (claim, step) => o.engine.assign(claim, step), project: () => project,
+    // Where the owner's own programs are, as in a terminal.
+    path: async () => (env ??= await terminalEnv({ ...process.env, HOME: home })).PATH })
+  function joinQuiz(given, decided, steps) {
     quiz = given
     rulings = decided
+    handover = steps
     const mate = role('first-mate')
     // When this record began. Lost, or written by a build without it, it begins again.
     if (!box(mate).since) { const since = now().toISOString(); void put(mate, b => ({ ...b, since })) }
     // When the first one did, kept apart from it, so what a lost record may have sent can still be shown.
     if (!mate.began) { mate.began = box(mate).since; save(mate) }
-    // The window the owner pressed in, the only place starting it can ask them anything.
-    const pressed = sender => sender && require('electron').BrowserWindow.fromWebContents(sender)
     const conversation = {
-      thread: () => mate.thread,
-      asking,
-      // Why nothing reaches it now, when that is known.
-      trouble: () => mate.trouble?.why ?? (mate.project ? undefined : 'declined'),
-      // The keys of what one message in it carries.
-      carries: i => carriedBy(mate, i),
+      ...conversations(mate),
+      asking: () => [...asking(), ...(handover?.asking() ?? [])],
       // It can be asked for a quiz whenever it can be written to, as writing starts it. Only a session that
       // came up without the tool says otherwise.
       asks: () => !!(mate.project && o.tools) && (!mate.offered || mate.offered.includes(TOOL)),
-      // It waits for the owner's answer before it goes on.
-      waiting: () => mate.state === 'waiting',
       working: () => mate.state === 'working',
       // The messages it is on now.
       turn: () => on(mate),
-      delivered: () => delivered(mate),
       since: () => box(mate).since,
       began: () => mate.began,
       // Neither of this Mac's records of it was there when the app opened. `forgot` keeps that until the owner has seen it.
@@ -1646,13 +1643,6 @@ function open(cfg, o) {
       forgot: async gone => { mate.gone = gone ? box(mate).since : undefined; mate.blank = false; changed(); await save(mate); return !mate.unsaved },
       // When what was kept before went missing. Known only by what the Engine has from the owner before then.
       gone: () => mate.gone && mate.whole && mate.thread.some(i => i.kind === 'you' && Date.parse(i.at) < Date.parse(mate.gone)) ? mate.gone : undefined,
-      // Apart from the message box, whose words are the owner's own.
-      // What it is about can have a longer name than a message carries.
-      write: async (text, about, keys, sender) => { await settling?.catch(() => {}); const out = await send(mate, { text, about: about && { ...about, name: about.name.slice(0, 500).toWellFormed() }, keys, apart: true }, pressed(sender)); return out.ok === true },
-      // The press that carries this answer, once more under its own key.
-      again: (key, sender) => { const a = carried(mate).find(a => a.key === key); return !!a && !moving.has(mate) && again(mate, { id: a.message ?? a.press }, pressed(sender)).ok === true },
-      // The press that carries this answer never went, and something else goes in its place.
-      withdraw: key => { const a = carried(mate).find(a => a.key === key); return !!a && withdraw(mate, a.press) },
       // The owner took this back before it went. One in no press yet is kept under a press that was never made.
       leave: async key => {
         const a = carried(mate).find(a => a.key === key)
@@ -1660,12 +1650,11 @@ function open(cfg, o) {
       },
       // This Mac's record couldn't be read, so what was waiting to go is lost.
       lost: () => unread,
-      // One that couldn't be read yet, tried again.
-      load: () => { if (!mate.whole && !mate.loading) mate.loading = gather(mate).finally(() => { mate.loading = undefined }) },
       changed: () => { for (const i of mate.thread) if (quiz.card(i) || quiz.given(i)) touch(mate, i) },
     }
     quiz?.connect(conversation)
     rulings?.connect(conversation)
+    handover?.connect(crew)
   }
   // The message box as it was left, and as it is now. True once it is on disk.
   const typed = {
@@ -1683,7 +1672,12 @@ function open(cfg, o) {
     picture: src => shots.keep(src),
   }
   // Keeps what a role has changed in its copy, for the result it is about to report (work.cjs).
-  const work = async name => { const r = role(name); return { work: await kept.keep(r.folder, r.project) } }
+  // Commits it names that aren't in what it works in come back as `missing`, and then nothing is kept.
+  const work = async (name, commits = []) => {
+    const r = role(name), missing = []
+    for (const c of r.folder ? commits : []) if (!/^[0-9a-f]{4,64}$/i.test(c) || !await kept.holds(r.folder, c, 'HEAD')) missing.push(c)
+    return missing.length ? { missing } : { work: await kept.keep(r.folder, r.project) }
+  }
   const projects = () => [...new Set([...roles.values()].map(r => r.project).filter(Boolean))]
   return { join: joinQuiz, work, projects, typed, stopped, planless, settled, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(r => working(r) || played(r).length).map(r => ({ name: r.name, runs: played(r).map(i => i.id) })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
@@ -1694,6 +1688,7 @@ function open(cfg, o) {
 function serve(journal, handle, broadcast, { engine, roles, pagesChanged, comments }) {
   const { BrowserWindow, dialog } = require('electron')
   const own = open({ dir: journal.crew.hostDir, program: journal.crew.own, key: join(journal.home, 'private') }, {
+    window: () => BrowserWindow.getAllWindows()[0],
     engine, roles, pagesChanged, comments, tools: claim => require('./tools-main.cjs').session(journal, engine.token(claim)),
     changed: () => { broadcast('crew-changed'); broadcast('own-changed') },
     pick: async win => {

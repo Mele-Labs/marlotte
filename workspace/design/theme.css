@@ -3765,9 +3765,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-approve-form] textarea { width: 100%; }
 .development [data-approve-said]:empty { display: none; }
 .development [data-approve-foot] { display: flex; gap: var(--talk-space-8); }
-.development [data-approve] button:not(.primary) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
-.development [data-approve] button:not(.primary):hover { background: var(--selection); }
-@media (max-width: 47.99em) { .development [data-approve] button:not(.primary) { min-height: var(--desk-target); } }
+:is(.development [data-approve] button:not(.primary), .development [data-journal] article[data-step] button[data-quiz-press=start]) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
+:is(.development [data-approve] button:not(.primary), .development [data-journal] article[data-step] button[data-quiz-press=start]):hover { text-decoration: none; background: var(--selection); }
+@media (max-width: 47.99em) { :is(.development [data-approve] button:not(.primary), .development [data-journal] article[data-step] button[data-quiz-press=start]) { min-height: var(--desk-target); } }
 @media (max-width: 47.99em) {
   .development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned], [data-kept-words]) button:not(.primary) { min-height: var(--desk-target); }
   .development :is([data-journal], [data-own-card]) [data-quiz-heard] li { grid-template-columns: minmax(0, 1fr) auto; }

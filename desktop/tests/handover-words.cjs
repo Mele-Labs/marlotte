@@ -1,0 +1,155 @@
+'use strict'
+// node --test desktop/tests/handover-words.cjs. What a plan row and Home say of whoever does a step (handover.cjs).
+const { test, after } = require('node:test'), assert = require('node:assert/strict')
+const fs = require('node:fs'), { tmpdir } = require('node:os'), { join } = require('node:path'), { execFileSync } = require('node:child_process')
+const out = fs.mkdtempSync(join(tmpdir(), 'handover-words-'))
+after(() => fs.rmSync(out, { recursive: true, force: true }))
+execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts', 'workspace/components/own-cards.ts', 'workspace/application/attention.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+const { named, KINDS } = require('../step-needs.cjs'), { today } = require('../attention.cjs'), { attention } = require(join(out, 'application/attention.js'))
+const page = require(join(out, 'components/journal.js')), { ownCardHTML } = require(join(out, 'components/own-cards.js'))
+// As the app draws them: what waits is read from the one list, which is made of the same journal.
+const drawn = draw => (v, ...more) => { attention.take({ gone: {}, unchecked: [], settings: {}, ...today({ journal: () => v })() }); try { return draw(v, ...more) } finally { attention.take(undefined) } }
+const journalHTML = drawn(page.journalHTML), homeHTML = drawn(page.homeHTML)
+const plain = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+const view = (step, asking = []) => ({ state: 'ready', voyage: { slug: 'v', title: 'Tides', status: 'open', through: 3 }, steps: [{ id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'engineer', status: 'waiting', entry: 'p', caller: 'agent:first-mate', ...step }, { id: 's2', title: 'Other', outcome: 'Y', status: 'waiting', entry: 'p', caller: 'agent:first-mate' }],
+  revision: 1, earlier: [], decided: [], decisions: [], resolved: [], records: [], conflicts: [], voyages: [{ slug: 'v', title: 'Tides', status: 'open', started: true }], asking })
+const NOW = /<section data-now [\s\S]*?<\/section>/
+const row = hand => plain(journalHTML(view({ status: hand.status ?? 'waiting', hand: { role: 'engineer', ...hand } })).match(/<article[^>]*data-step="s1"[\s\S]*?<\/article>/)[0])
+
+test('a result says which files an earlier one has just the same, by the step he knows it by', () => {
+  const by = { entry: 'p', caller: 'agent:first-mate', at: '2026-12-16T21:30:00Z' }, file = { path: 'b.txt', kind: 'added', added: 1, deleted: 0, lines: ['+b'] }
+  const shown = as => page.stepHTML(view({ assignment: { ...by, step: 's1', holder: { role: 'engineer' }, checks: [], handback: { ...by, entry: 'h', seq: 2, outcome: 'Done.', claims: [], commits: [], refs: [], work: { files: [file], ...(as ? { as } : {}) } } } }), 's1')
+  assert.match(plain(shown([{ title: 'Pick a <sound>', files: ['b.txt'] }])), /b\.txt is the same in “Pick a &lt;sound&gt;”, which you haven’t accepted\./)
+  assert.match(plain(shown([{ title: 'Pick a sound', files: ['b.txt', 'c.txt'] }])), /b\.txt, c\.txt are the same in/)
+  assert.doesNotMatch(shown(), /data-work-as/)
+})
+test('a step that stands still says why and needs the owner, and one that goes on doesn’t', () => {
+  for (const [hand, words, needs] of [
+    [{ state: 'giving' }, /Starting/, false],
+    [{ state: 'ready', start: 'v ve_1 s1' }, /Engineer Start The steps after it start when it’s their turn\. .*Ready to start/, false],
+    [{ state: 'working', status: 'running' }, /In progress/, false],
+    [{ state: 'queued', status: 'queued' }, /Engineer gets this when it finishes what it’s doing\. .*Queued/, false],
+    [{ state: 'queued', status: 'queued', after: 'Pick a sound' }, /Engineer does “Pick a sound” first\. .*Queued/, false],
+    [{ state: 'queued', status: 'queued', after: 'Add snooze', in: 'Tide reminders', at: 'tides', stuck: true }, /Waiting for “Add snooze” in Tide reminders, which needs you\. .*Open/, false],
+    [{ state: 'stopped', said: 'You’ve hit your limit.' }, /Engineer stopped before it finished\. You’ve hit your limit\./, true],
+    [{ state: 'stopped', cut: true }, /You stopped Engineer before it finished\./, true],
+    [{ state: 'halted', start: 'v ve_1 s1' }, /You stopped Engineer\. .*Carry on/, true],
+    [{ state: 'back', start: 'v ve_1 s1' }, /You took this back from Engineer\. .*Start/, false],
+    [{ state: 'not-sent', why: 'no-claude' }, /Engineer hasn’t started\. Claude Code isn’t installed on this Mac\./, true],
+    [{ state: 'no-start', why: 'engine' }, /Engineer couldn’t be started\. Marlotte’s Engine didn’t take it\./, true],
+    [{ state: 'nobody' }, /Nobody has started this\./, true],
+    [{ state: 'unheard' }, /First mate hasn’t heard about this\./, true],
+    [{ state: 'bare', bare: true, status: 'done' }, /Engineer marked this done without reporting a result\./, false],
+    [{ state: 'unsure' }, /can’t tell whether Engineer has this/, true],
+    [{ state: 'cannot' }, /can’t start Engineer/, true],
+    [{ state: 'no-mate' }, /once First mate has started/, true],
+    [{ state: 'working', status: 'running', behind: true }, /Engineer started without your uncommitted changes\./, false],
+    [{ state: 'accepted', status: 'done', placed: true, branch: 'main' }, /The work is in the project, on main\./, false],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1' }, /The work isn’t in the project yet\. Engineer Put it in/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'dirty' }, /changes that aren’t committed\. Commit them first\. Engineer Try again/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'way', on: 'a.txt' }, /Your own a\.txt is in its way/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'branch', on: 'spike', to: 'main' }, /The project is on spike, and this goes into main\. Switch back first\./, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'refused', on: 'Lint failed\nmore' }, /own checks stopped it: Lint failed/, true],
+    [{ state: 'apart', status: 'done', placed: false, why: 'under', of: ['“Old”'] }, /also bring in “Old”, which you haven’t accepted\. Ask First mate/, true],
+    [{ state: 'apart', status: 'done', placed: false, why: 'kept', of: ['“Old”'], leave: 've_1' }, /also bring in “Old”, which you’ve kept out of the project\..*Leave it out/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'lost', to: 'main', on: 'spike' }, /main, the branch it was meant for, is gone\. The project is on spike now\. Engineer Put it in spike/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'half', on: 'ENOSPC: no space left' }, /The disk is full, so some of its files are there and some aren’t\. Once there’s room, Marlotte takes out the ones that went in, then tries again\. Engineer Try again/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', leave: 've_1', why: 'unsure' }, /The work isn’t in the project\. Marlotte was stopped while putting it there, and Git no longer has the history that says whether it got in\. Engineer Put it in ?Leave it out/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'busy', on: '.git/index.lock' }, /If nothing is, delete \.git\/index\.lock\. Engineer Try again/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'copied' }, /then delete \.git\/marlotte-merge, and \.git\/index\.lock if it’s there\./, true],
+    [{ state: 'under', status: 'done', placed: false, why: 'half', of: ['“Old”'] }, /This waits for “Old”, which is only partly in the project\./, false],
+    [{ state: 'apart', status: 'done', placed: false, why: 'attributes', on: '.gitattributes', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' }, /changes \.gitattributes, .* yours to merge\. On main, run this in the project: Engineer git merge --no-ff 0123456789ab Copy Leave it out/, true],
+    [{ state: 'apart', status: 'done', placed: false, why: 'gone', leave: 've_1' }, /can’t find the accepted work any more/, true],
+    [{ state: 'apart', status: 'done', placed: false, there: 've_1', bring: 've_1', leave: 've_1', why: 'rewritten', branch: 'main' }, /Marlotte can’t tell whether the work is still there\. Engineer It’s there ?Put it in ?Leave it out/, true],
+    [{ state: 'there', status: 'done', placed: false, bring: 've_1' }, /You said the work is in the project\. Engineer Put it in/, false],
+    [{ state: 'left', status: 'done', placed: false, bring: 've_1' }, /You said to leave this out\. Engineer Put it in/, false],
+    [{ state: 'taken', status: 'done', placed: false, branch: 'main' }, /The work was in main, and has been taken out since\./, false],
+    [{ state: 'accepted', status: 'done', placed: true, branch: 'main', skipped: '.husky/post-merge' }, /on main\. Git’s post-merge hook wasn’t run: \.husky\/post-merge/, false],
+    [{ state: 'coming', status: 'done', placed: false }, /Marlotte is putting the work into the project\./, false],
+    [{ state: 'under', status: 'done', placed: false, of: ['“Old”'] }, /once you’ve accepted “Old” too\./, false],
+  ]) {
+    const said = row(hand)
+    assert.match(said, words); assert.equal(/Waiting on you/.test(said), needs, said)
+    if (needs) assert.doesNotMatch(said, /Queued|In progress|Not started/)
+  }
+})
+test('Home and the Voyage name the step and open whoever has it, with nothing of theirs drawn as markup', () => {
+  const v = view({ hand: { role: 'engineer', state: 'stopped' } }, [{ role: 'engineer', of: 'engineer', kind: 'stopped', voyage: 'v', step: 's1', title: 'Send <b>it</b>' }].map(named))
+  for (const html of [journalHTML(v), homeHTML(v)]) {
+    assert.match(html, /Engineer stopped before finishing “Send &lt;b&gt;it&lt;\/b&gt;”/)
+    assert.match(html, /data-open-asker="engineer"|data-notice="still:v:s1-stopped"/)
+  }
+  // One button in the plan and one under Now, which are never on screen together, bound to the approval it is of.
+  const ready = journalHTML(view({ hand: { role: 'engineer', state: 'ready', start: 've_1 s1' } })), now = NOW.exec(ready)[0]
+  for (const part of [now, ready.replace(now, '')]) assert.equal(part.match(/data-quiz-press="start" data-quiz-on="ve_1 s1"/g).length, 1)
+  // First mate is who the owner asks when a role can't be started.
+  assert.match(journalHTML(view({ hand: { role: 'reviewer', state: 'cannot' } }, [{ role: 'first-mate', of: 'reviewer', kind: 'cannot', voyage: 'v', step: 's1', title: 'Send it' }].map(named))), /data-open-asker="first-mate"/)
+})
+test('each thing that stands still is named under Needs you with the one press that moves it', () => {
+  const ask = (kind, more) => ({ role: 'first-mate', of: 'engineer', kind, voyage: 'v', step: 's1', title: 'Send it', ...more }), seen = new Set()
+  for (const [a, words, button] of [
+    [ask('no-start', { role: 'engineer', press: 'retry', on: 'k' }), /Engineer couldn’t be started on “Send it”/, /data-quiz-press="retry" data-quiz-on="k"[^>]*>Try again</],
+    [ask('ready', { role: 'engineer', press: 'start', on: 'v e s1' }), /Start “Send it”/, /data-quiz-press="start" data-quiz-on="v e s1"[^>]*>Start</],
+    [ask('halted', { role: 'engineer', press: 'start', on: 'v e s1' }), /You stopped Engineer before “Send it”/, /data-quiz-press="start"[^>]*>Carry on</],
+    [ask('stopped', { role: 'engineer' }), /Engineer stopped before finishing “Send it”/, /data-open-asker="engineer"[^>]*>Open</],
+    [ask('not-sent', { role: 'engineer' }), /Engineer hasn’t started “Send it”/, /data-open-asker="engineer"/],
+    [ask('unsure', { role: 'engineer' }), /Marlotte can’t tell whether Engineer has “Send it”/, /data-open-asker="engineer"/],
+    [ask('no-mate'), /Start First mate, so Engineer can begin “Send it”/, /data-open-asker="first-mate"/],
+    [ask('still'), /Nobody is working on “Send it”/, /data-open-asker="first-mate"/],
+    [ask('nobody'), /Nobody has started “Send it”/, /data-open-asker="first-mate"[^>]*>Open</],
+    [ask('unheard'), /First mate hasn’t heard that “Send it” is on hold/, /data-open-asker="first-mate"/],
+    [ask('unheard', { bare: true }), /First mate hasn’t heard that “Send it” has no result/, /data-open-asker="first-mate"/],
+    [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'dirty' } }), /“Send it” isn’t in the project yet ?The project has changes that aren’t committed/, /data-quiz-press="bring" data-quiz-on="ve_1"[^>]*>Try again</],
+    [ask('apart', { press: 'bring', on: 've_1', apart: {} }), /“Send it” isn’t in the project yet/, /data-quiz-press="bring"[^>]*>Put it in</],
+    [ask('apart', { apart: { why: 'filter', on: 'a.bin', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' } }), /Merging a\.bin would run a program from your project, so Marlotte leaves it to you\. On main, run this in the project: ?git merge --no-ff 0123456789ab/, /data-copy-command="git merge --no-ff 0123456789ab"[^>]*>Copy</],
+    [ask('apart', { press: 'there', on: 've_1', apart: { why: 'rewritten', there: 've_1', bring: 've_1', leave: 've_1', branch: 'main' } }), /as after a rebase or a squash\. ?Put it in ?Leave it out/, /data-quiz-press="there" data-quiz-on="ve_1"[^>]*>It’s there</],
+    [ask('apart', { press: 'bring', on: 'half', apart: { why: 'half', bring: 'half' } }), /Once it can, Marlotte takes out the ones that went in\. ?/, /data-quiz-press="bring" data-quiz-on="half"[^>]*>Try again</],
+    [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'dropped', bring: 've_1', leave: 've_1' } }), /the plan has dropped its step since\. ?Leave it out/, /data-quiz-press="leave" data-quiz-on="ve_1"[^>]*>Leave it out</],
+    [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'half', bring: 've_1' } }), /“Send it” is only partly in the project/, /data-quiz-press="bring"[^>]*>Try again</],
+    [ask('clash'), /“Send it” clashes with the project, and First mate hasn’t settled it/, /data-open-asker="first-mate"/],
+    [ask('cannot'), /Marlotte can’t start Engineer for “Send it”/, /data-open-asker="first-mate"/],
+  ]) for (const html of [homeHTML(view({}, [named(a)])), journalHTML(view({}, [named(a)]))]) {
+    seen.add(a.kind)
+    assert.match(plain(html), words)
+    // One with no press of its own opens whose conversation it is, by the list's own way on Home.
+    assert.match(html.replace(`data-notice="still:v:s1-${a.kind}"`, `data-open-asker="${a.role}"`), button)
+    assert.match(html, /<span data-count>1<\/span>/)
+  }
+  assert.deepEqual([...seen].sort(), [...KINDS].sort(), 'every kind there is')
+})
+test('a merge left halfway in that no step can be found for is said on Home, with one press to try again', () => {
+  const html = homeHTML(view({}, [{ role: 'first-mate', of: 'first-mate', kind: 'apart', press: 'bring', on: 'half', apart: { why: 'half', bring: 'half' } }].map(named)))
+  assert.match(plain(html), /A merge is only partly in the project/); assert.match(html, /data-quiz-press="bring" data-quiz-on="half"[^>]*>Try again</)
+})
+test('what a result was made without is said where it is accepted, and First mate only once it was told', () => {
+  const said = lacks => plain(journalHTML(view({ lacks, status: 'done' })))
+  assert.match(said({ of: ['Pick a sound'], told: true }), /made without your accepted work on “Pick a sound”\. First mate has been told\./)
+  assert.doesNotMatch(said({ of: ['Pick a sound'], told: false }), /has been told/)
+})
+test('a result leads with its first paragraph, and the rest stands as separate parts', () => {
+  const { stepHTML } = require(join(out, 'components/journal.js')), v = view({ status: 'done' })
+  v.steps[0].assignment = { entry: 'a', step: 's1', holder: { role: 'engineer' }, checks: [], caller: 'agent:first-mate', handback: { entry: 'h', outcome: 'It arrives.\n\nNo sound <yet>.\n\nTry it on a phone.', claims: [], commits: [], refs: [] } }
+  assert.match(stepHTML(v, 's1'), /<p data-outcome>It arrives\.<\/p><ul data-outcome-more><li>No sound &lt;yet&gt;\.<\/li><li>Try it on a phone\.<\/li><\/ul>/)
+})
+test('Now and the folded plan say who is on a step, only while their session says so', () => {
+  const step = { id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'engineer', status: 'queued' }
+  const folded = (hand, lost) => plain(ownCardHTML({ kind: 'tool', id: 't', name: 'mcp__marlotte__voyage_plan', input: {}, card: { voyage: 'v', title: 'Tides', state: 'open', ...(lost ? { lost } : {}),
+    plan: { steps: [{ ...step, hand }], approval: { covers: [], told: 'sent', answer: { choice: 'Approve', state: 'recorded' } } } } }, ['plan'], { at: 'x' }))
+  const top = (hand, lost) => plain(NOW.exec(journalHTML({ ...view({ hand, status: hand?.state === 'working' ? 'running' : 'queued' }), ...(lost ? { lost: true } : {}) }))[0])
+  for (const [state, words, now] of [['giving', 'Engineer is starting “Send it”', /Send it It arrives\. Engineer Starting $/], ['working', 'Engineer is working on “Send it”', /Send it It arrives\. Engineer In progress $/]]) {
+    const hand = { role: 'engineer', state }
+    assert.match(top(hand), now)
+    assert.ok(folded(hand).includes(words), folded(hand))
+    assert.doesNotMatch(top(hand, true), /Send it|Engineer/)
+    assert.match(folded(hand, true), /Approved · 1 step/)
+  }
+  for (const hand of [undefined, ...['queued', 'stopped', 'not-sent', 'unsure', 'halted', 'accepted'].map(state => ({ role: 'engineer', state }))]) {
+    assert.doesNotMatch(top(hand), /Engineer (Starting|In progress)/)
+    assert.match(folded(hand), /Approved · 1 step/)
+  }
+})
+test('accepted work of a step the plan dropped has a place on the Voyage, with its press', () => {
+  const html = journalHTML({ ...view({}), dropped: [{ id: 's9', title: 'Pick <b>sounds</b>', hand: { role: 'engineer', state: 'left', bring: 've_9' } }] })
+  assert.match(plain(html), /No longer in the plan Pick &lt;b&gt;sounds&lt;\/b&gt; You said to leave this out\. Put it in/)
+  assert.match(html, /data-quiz-press="bring" data-quiz-on="ve_9"/)
+})

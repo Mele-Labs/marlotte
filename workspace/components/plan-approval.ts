@@ -3,7 +3,7 @@
 import { escape as e, icon } from '../design/ui'
 import { person } from './person'
 
-export type PlanStep = { id: string; title: string; outcome?: string; role?: string; requires?: string[]; needs?: string[]; status?: string }
+export type PlanStep = { id: string; title: string; outcome?: string; role?: string; requires?: string[]; needs?: string[]; status?: string; hand?: { role: string; state: string } }
 type Told = 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'
 // `said` is how many answers they gave to this Voyage's plans, and `words` what the last one said. `asked` while the journal has the question open. `open` names the plan they can answer, always the one in force.
 // `anyway` names it too, after they asked for changes, as they can still approve it as it is.
@@ -29,6 +29,11 @@ export const planAsks = (a?: Approval) => !!a?.open
 // Whether it waits on the owner at all: for an answer, or to reach First mate.
 // Approved, and First mate has it: nothing is left to say in the plan, and Decided has it.
 export const planSettled = (a?: Approval) => a?.answer?.choice === 'Approve' && a.answer.state === 'recorded' && a.told === 'sent' && !a.unsent && !a.open
+// What the crew is on right now, only as their own sessions say it: being handed a step, or working on it.
+export function onNow(steps: Array<Pick<PlanStep, 'title' | 'hand'>>): string {
+  const on = (state: string) => steps.find(s => s.hand?.state === state), s = on('working') ?? on('giving')
+  return s ? `${person(s.hand!.role)} is ${s.hand!.state === 'working' ? 'working on' : 'starting'} “${s.title}”` : ''
+}
 export const planWaits = (a?: Approval) => planAsks(a) || !!a?.unsent
 
 const work = (s: PlanStep) => JSON.stringify([s.title, s.outcome ?? '', s.role ?? '', [...s.needs ?? []].sort()])
@@ -45,8 +50,10 @@ function changes(from: PlanStep[], to: PlanStep[]): string[] {
   // What the one waits for and the other doesn't. One that waits for less starts sooner than they approved.
   const waits = (what: string, s: PlanStep, than: PlanStep, all: PlanStep[]) => (s.needs ?? []).filter(id => !than.needs?.includes(id)).flatMap(id => all.find(x => x.id === id) ?? []).map(x => `<small>${what} “${e(x.title)}”</small>`).join('')
   const out = to.flatMap(s => {
-    const old = was.get(s.id)
-    return !old ? [row('New', s)] : work(old) === work(s) ? []
+    const old = was.get(s.id), needs = s.requires ?? s.needs ?? []
+    // One that no longer waits for another starts sooner than they approved.
+    const freed = (old?.needs ?? []).filter(id => !needs.includes(id)).map(id => to.find(t => t.id === id) ?? was.get(id)).filter(t => !!t)
+    return !old ? [row('New', s)] : work(old) === work(s) && !freed.length ? []
       : [row('Changed', s, (old.title !== s.title ? `<small>Was: ${e(old.title)}</small>` : '') +
         ((old.role ?? '') !== (s.role ?? '') ? `<small>${does(s.role)}</small>` : '') +
         ((old.outcome ?? '') !== (s.outcome ?? '') ? `<small>Done when: ${e(s.outcome ?? 'not said')}</small><small>Was: ${e(old.outcome ?? 'not said')}</small>` : '') + waits('Now waits for', s, old, to) + waits('No longer waits for', old, s, [...to, ...from]))]
@@ -83,7 +90,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
     const yes = said.choice === 'Approve'
     const what = yes ? 'You approved this plan.' : 'You asked for changes.'
     return box(`${a.anyway ? gist : ''}<div><p>${said.state === 'waiting' ? yes ? 'You approved this plan. Not recorded yet.' : 'You asked for changes. Not recorded yet.' : what}</p>
-      ${!yes && said.words ? `<p data-approve-words>${e(said.words)}</p>` : ''}${a.told ? note(reached[a.told]) : ''}</div>
+      ${!yes && said.words ? `<p data-approve-words>${e(said.words)}</p>` : ''}${yes ? '' : '<p class="journey-note">Work that’s under way carries on. Nothing new starts until you approve.</p>'}${a.told ? note(reached[a.told]) : ''}</div>
       ${!a.unsent && a.told !== 'unproved' ? '' : a.told === 'held' ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button"${a.unsent ? ' class="primary"' : ''} data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`}${a.anyway ? `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.anyway)}" data-approve-yes>Approve as it is</button>` : ''}
       ${place.changing ? `${form('What else should change?')}<p class="journey-note">You can send this when First mate shows you the next plan.</p>` : ''}
       ${place.said ? `<p data-approve-said role="status">${e(place.said)}</p>` : ''}`)

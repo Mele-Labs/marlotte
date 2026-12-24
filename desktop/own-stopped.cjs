@@ -65,7 +65,7 @@ module.exports = ({ known, working, carried, workingOn, on, command, changed }) 
       if (asks.length || !end) return [...asks, ...unread]
       // Only time helps at the limit, so until it ends this is listed and not counted. Then the owner can ask again.
       const limit = ['limit', 'again'].includes(end.why)
-      return [{ ...its, id: 'stopped:' + last.id, kind: limit ? 'limit' : 'stopped', title: `${r.title} ${FOR_WHAT[end.why][0]}`, at: Date.parse(last.at),
+      return [{ ...its, keys: last.keys ?? carried(r).filter(a => a.press === last.id).map(a => a.key), why: FOR_WHAT[end.why][1], id: 'stopped:' + last.id, kind: limit ? 'limit' : 'stopped', title: `${r.title} ${FOR_WHAT[end.why][0]}`, at: Date.parse(last.at),
         ...(limit ? { stuck: [] } : {}), ...(end.why === 'limit' ? { count: 0, ...(end.until ? { until: end.until } : {}) } : {}) }, ...unread]
     })
     return { reading: rows.some(r => !r.whole && !r.unheard), all }

@@ -1,12 +1,13 @@
 // What needs the owner, as the one list in main has it (desktop/attention.cjs). Home, the sidebar, a Voyage,
 // the corner mark and Settings all read it here, so they can't disagree. A build without that list, such as a
 // reader, has none, and each place then goes by the journal it was given.
+import type { Ask } from './ask'
 export type Need = {
   id: string
   // Where it is answered: `decision:voyage:entry`, `handback:voyage:entry`, `quiz:voyage`, `voyage:voyage`, `role:name`.
   key: string
   title: string
-  kind: 'question' | 'permission' | 'review' | 'stopped' | 'limit' | 'unsent'
+  kind: 'step' | 'question' | 'permission' | 'review' | 'stopped' | 'limit' | 'unsent'
   voyage?: string
   name?: string
   at?: number
@@ -20,6 +21,8 @@ export type Need = {
   // Every record of what First mate was sent before then is missing.
   before?: string
   until?: number
+  // One about a step that stands still, with the press that moves it on (desktop/step-needs.cjs).
+  ask?: Ask
 }
 export type AttentionSettings = { stuck: boolean; review: boolean; badge: boolean; quiet: string[] }
 export type Attention = {

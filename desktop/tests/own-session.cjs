@@ -1485,30 +1485,8 @@ console.log(JSON.stringify({ ok: true, receipt: { op: a[a.indexOf('call') + 1], 
   await Promise.all([change, end])
 })
 
-// An Engine that takes `slow` ms over each call, and writes down what it kept. `hold(n)` keeps the nth change and
-// those after it from being written until `go()`, or for good with `lose()`. `begun()` says how many have come.
-function slowEngine(name, slow) {
-  const cli = path.join(base, name), log = cli + '.log'
-  const held = cli + '.held', came = cli + '.came'
-  fs.writeFileSync(log, ''); fs.writeFileSync(came, '')
-  fs.writeFileSync(cli, `#!${process.execPath}
-const a = process.argv, op = a[a.indexOf('call') + 1], input = JSON.parse(a[a.indexOf('--input') + 1])
-setTimeout(() => {
-  const fs = require('node:fs'), log = ${JSON.stringify(log)}, read = () => fs.readFileSync(log, 'utf8').split('\\n').filter(Boolean).map((x, n) => ({ id: 'en_' + (n + 1), ...JSON.parse(x) }))
-  if (op === 'voyage.record') {
-    fs.appendFileSync(${JSON.stringify(came)}, 'x')
-    const n = fs.statSync(${JSON.stringify(came)}).size, at = () => { try { return fs.readFileSync(${JSON.stringify(held)}, 'utf8') } catch { return '' } }
-    for (let to; (to = at()) && (to === 'lose' || n >= +to);) { if (to === 'lose') process.exit(1); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10) }
-    fs.appendFileSync(log, JSON.stringify(input) + '\\n')
-  }
-  console.log(JSON.stringify({ ok: true, receipt: { op, caller: { kind: 'agent', id: 'first-mate@marlotte', binding: 'b' } }, result: op === 'catalogue.list' ? { operations: [] } : op === 'voyage.list' ? { voyages: [] } : op === 'voyage.entries' ? { entries: read() } : { id: read().at(-1)?.id } }))
-}, op === 'catalogue.list' ? 0 : ${slow})
-`, { mode: 0o700 })
-  // Written beside it and moved there, so it is never read half written.
-  const set = to => { fs.writeFileSync(held + '.new', to); fs.renameSync(held + '.new', held) }
-  return { cli, hold: n => set(String(n)), go: () => fs.rmSync(held), lose: () => set('lose'), begun: () => fs.statSync(came).size, kept: () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(x => JSON.parse(x).kind) }
-}
-const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known' }] }
+const slowEngine = (name, slow) => require('./fixtures/slow-engine.cjs')(path.join(base, name), slow)
+const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known', role: 'first-mate' }] }
 const asking = (name, args) => ({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })
 
 test('a change whose tools stopped is never said to have failed, and a read can be tried again', { timeout: 30_000 }, async () => {
@@ -1996,7 +1974,7 @@ test('one the sign-in failed for is there to send again, wherever it stands amon
     // What was new came after all that was there, and the page says what to do about the sign-in.
     const all = me.order(), at = text => all.findIndex(i => i.text === text), signedOut = all.findLastIndex(i => i.event === 'signed-out')
     assert.ok(at('Four') > all.findLastIndex(i => i.kind === 'role') && signedOut > at('Four'), JSON.stringify(all.map(i => i.event ?? i.text)))
-    assert.match(plain(drawing().ownItemHTML(all[signedOut], me.page(), false, [], () => false, all)), /couldn’t sign in.*then send these again\.$/)
+    assert.match(plain(shown().ownItemHTML(all[signedOut], me.page(), false, [], () => false, all)), /couldn’t sign in.*then send these again\.$/)
     // He signs in and sends another. Until that has gone the list of crew still says it. Each then stands where First mate
     // read it, with what was said after it, and does so when opened again.
     fs.rmSync(out)
@@ -2381,7 +2359,7 @@ test('what a sign-in failed with is not shown when it is only a code', { timeout
 })
 
 test('the page says only what will help with a sign-in, a subscription or a change left half made', () => {
-  const c = drawing()
+  const c = shown()
   const page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
   const line = (all, n) => plain(c.ownItemHTML(all[n], page, false, [], () => false, all))
   const you = more => ({ id: 'y', kind: 'you', text: 'Hello', ...more }), out1 = more => ({ id: 'e', kind: 'event', event: 'signed-out', text: 'your login expired', ...more })
@@ -2589,7 +2567,10 @@ test('the permission mode is said only once it is known', { timeout: 60_000 }, a
 test('@ offers the project’s files', { timeout: 60_000 }, async () => {
   const me = await session('files')
   await me.act('project')
-  assert.deepEqual(await me.s.files('first-mate', 'not'), ['notes.txt'])
+  // A program the project names to watch its files isn't run for this.
+  const watch = path.join(home, 'watch'), ran = path.join(home, 'watch-ran')
+  fs.writeFileSync(watch, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o700 }); git('config', 'core.fsmonitor', watch)
+  try { assert.deepEqual(await me.s.files('first-mate', 'not'), ['notes.txt']); assert.equal(fs.existsSync(ran), false) } finally { git('config', '--unset', 'core.fsmonitor') }
   const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
   await me.say('Hello', { pictures: [{ name: 'a.png', src: picture }] })
   await me.idle()

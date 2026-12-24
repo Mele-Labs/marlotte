@@ -405,7 +405,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
     },
     hosting: {
       offline,
-      providerBlocked: !offline,
+      providerBlocked: !offline, // to lift it, first close "Git settings that name a program" in docs/engineering-notes.md
       async checkPrevious(saved) {
         if (offline || stopped || saved?.ship !== ship || !saved.holder ||
             typeof saved.role !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(saved.role))

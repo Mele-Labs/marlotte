@@ -23,6 +23,20 @@ const KNOWN = {
   'sitting.cjs records.append(proofs, line)': 'other',
   'sitting.cjs records.writeJson(file, { version: 1, actions })': 'other',
   'work.cjs fs.copyFileSync(await git(folder': 'other',
+  // The project's own files as accepted work goes in, and what says how far that is. No conversation waits on them.
+  "merge.cjs fs.writeFileSync(message, words + '": 'other',
+  "merge.cjs records.writeJson(join(fresh, 'by.json')": 'other',
+  'merge.cjs fs.renameSync(fresh, stage)': 'other',
+  'merge.cjs fs.renameSync(old, here)': 'other',
+  "merge.cjs fs.copyFileSync(await at(dir, 'index'), index)": 'other',
+  "merge.cjs records.writeJson(join(stage, 'note.json')": 'other',
+  'merge.cjs fs.renameSync(join(top, f.path), old)': 'other',
+  'merge.cjs fs.renameSync(from, here)': 'other',
+  "merge.cjs if (mine) fs.renameSync(lock, await at(dir, 'index'))": 'other',
+  "merge.cjs fs.renameSync(lock, await at(dir, 'index'))": 'other',
+  'merge.cjs records.append(file, line); add(line)': 'other',
+  'merge.cjs records.append(file, line) } catch': 'other',
+  "merge.cjs records.append(file, '')": 'other',
 }
 
 test('a conversation’s records are written only through its queue', () => {
