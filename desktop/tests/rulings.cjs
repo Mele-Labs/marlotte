@@ -167,14 +167,106 @@ test('a second result sent back is another message, and one decided in a Voyage 
 test('a Voyage is said to be unread until its journal is, and again when a read of it fails', async () => {
   const w = world(); w.start('elsewhere')
   const at = through => [{ slug: V, title: 'Reminders', status: 'open', through }], row = rows => { const { unread, finished } = w.rulings.listed(rows)[0]; return [unread, finished?.map(f => f.n)] }
+  assert.deepEqual(row(at(5)), ['reading', undefined])
   w.unreadable = true
-  await w.rulings.sweep(at(5)); assert.deepEqual(row(at(5)), [true, undefined])
+  await w.rulings.sweep(at(5)); assert.deepEqual(row(at(5)), ['failed', undefined])
   w.unreadable = false; const was = w.moved
   await w.rulings.sweep(at(5)); assert.deepEqual(row(at(5)), [undefined, [1]])
   assert.ok(w.moved > was, 'Home is drawn again')
+  assert.deepEqual(row(at(6)), ['reading', [1]])
   w.unreadable = true
-  await w.rulings.sweep(at(6)); assert.deepEqual(row(at(6)), [true, [1]])
+  await w.rulings.sweep(at(6)); assert.deepEqual(row(at(6)), ['failed', [1]])
   assert.equal(w.rulings.listed([{ ...at(6)[0], status: 'done' }])[0].unread, undefined)
+})
+// Many Voyages, each a journal with one step given out. `land` puts a result in one.
+function fleetOf(count, { size = 0, reads = async () => {} } = {}) {
+  const js = Object.fromEntries(Array.from({ length: count }, (_, i) => ['v' + i, []]))
+  const add = (slug, kind, body, caller = 'agent:engineer') => js[slug].push({ id: slug + '_' + (js[slug].length + 1), seq: js[slug].length + 1, key: 'k', kind, body, caller, recorded_at: new Date().toISOString() })
+  for (const slug in js) { add(slug, 'plan', { revision: 1, steps: [{ id: 's', title: 'Choose', status: 'running' }] }); add(slug, 'assignment', { step: 's', holder: { role: 'engineer' } }); while (js[slug].length < size) add(slug, 'note', {}) }
+  const f = { js, add, read: [], most: 0, asked: 0, status: {}, failing: new Set(), moved: 0 }
+  let open = 0
+  f.rulings = require('../rulings.cjs').open({ now: () => ({ slug: 'shown', title: 'Shown', all: [] }), changed: () => { f.moved++ }, pressed: () => { f.asked++; return false }, saw: () => [], told: () => false, blank: false,
+    read: async slug => { f.read.push(slug); f.most = Math.max(f.most, ++open); try { await reads(slug); if (f.failing.has(slug)) throw Error('Unavailable'); return [...js[slug]] } finally { open-- } } })
+  f.rows = () => Object.keys(js).map(slug => ({ slug, title: slug, status: f.status[slug] ?? 'open', through: js[slug].length }))
+  f.land = (slug, caller) => add(slug, 'handback', { assignment: slug + '_2', outcome: 'Done' }, caller)
+  f.sweep = () => f.rulings.sweep(f.rows())
+  f.of = () => { const all = f.rulings.listed(f.rows()); return { finished: all.filter(r => r.finished).length, unread: all.filter(r => r.unread).length } }
+  return f
+}
+test('sixty Voyages are all read after one poll, three at a time, and Home isn’t drawn for each', async () => {
+  const f = fleetOf(60, { reads: () => new Promise(go => setImmediate(go)) })
+  await f.sweep()
+  assert.deepEqual([new Set(f.read).size, f.read.length, f.most, f.of()], [60, 60, 3, { finished: 0, unread: 0 }])
+  assert.ok(f.moved <= 5, String(f.moved))
+  for (const slug in f.js) f.land(slug)
+  // Known to have changed, and never shown as checked.
+  assert.deepEqual(f.of(), { finished: 0, unread: 60 })
+  await f.sweep()
+  assert.deepEqual(f.of(), { finished: 60, unread: 0 })
+  for (const slug in f.js) f.add(slug, 'return', { assignment: slug + '_2', handback: f.js[slug].at(-1).id, reason: 'Again' })
+  assert.equal(f.of().unread, 60)
+  await f.sweep()
+  assert.deepEqual(f.of(), { finished: 0, unread: 0 })
+  await f.sweep()
+  assert.equal(f.read.length, 180, 'nothing is read again without a change')
+})
+test('the Voyage read longest ago goes first, so busy ones can’t keep a quiet one waiting', async () => {
+  const waits = [], f = fleetOf(5, { reads: () => new Promise(go => waits.push(go)) })
+  const settle = () => new Promise(go => setImmediate(go))
+  let on = f.sweep()
+  for (let i = 0; i < 5; i++) { waits.shift()(); await settle() }
+  await on
+  f.read.length = 0
+  f.land('v4')
+  // The other four change again before each read ends.
+  for (let i = 0; i < 4; i++) f.add('v' + i, 'note', {})
+  on = f.sweep()
+  for (let i = 0; f.read.indexOf('v4') < 0 && i < 20; i++) { for (let n = 0; n < 4; n++) f.add('v' + n, 'note', {}); void f.sweep(); waits.shift()(); await settle() }
+  assert.ok(f.read.indexOf('v4') >= 0 && f.read.indexOf('v4') < 5, String(f.read))
+  while (waits.length) { waits.shift()(); await settle() }
+  await on
+  assert.equal(f.of().finished, 1)
+})
+test('of the Voyages that can’t be read one is tried again each poll, and one that takes long is said', async t => {
+  const f = fleetOf(4)
+  for (const slug in f.js) f.failing.add(slug)
+  await f.sweep()
+  assert.deepEqual([f.read.length, f.of().unread], [4, 4])
+  await f.sweep(); await f.sweep()
+  assert.deepEqual(f.read.slice(4), ['v0', 'v1'])
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  let go
+  const g = fleetOf(1, { reads: () => new Promise(x => { go = x }) }), why = () => g.rulings.listed(g.rows())[0].unread, on = g.sweep()
+  assert.equal(why(), 'reading')
+  t.mock.timers.tick(5000)
+  const was = g.moved
+  await g.sweep()
+  assert.deepEqual([why(), g.moved], ['slow', was + 1])
+  go(); await on
+  assert.equal(why(), undefined)
+})
+test('a Voyage on hold isn’t read, and its result is said once it goes on', async () => {
+  const f = fleetOf(1)
+  f.land('v0'); f.status.v0 = 'held'
+  await f.sweep()
+  assert.deepEqual([f.read, f.of()], [[], { finished: 0, unread: 0 }])
+  f.status.v0 = 'open'
+  await f.sweep()
+  assert.deepEqual(f.of(), { finished: 1, unread: 0 })
+})
+test('a result under the owner’s name that wasn’t pressed here is somebody’s', async () => {
+  const f = fleetOf(1)
+  f.land('v0', 'person:owner')
+  await f.sweep()
+  assert.equal(f.rulings.listed(f.rows())[0].finished[0].by, 'someone')
+})
+test('what waits is worked out once for each read of a journal, however often it is drawn', async () => {
+  const f = fleetOf(3, { size: 50 })
+  for (const slug in f.js) f.land(slug, 'person:owner')
+  await f.sweep()
+  f.rulings.listed(f.rows()); f.rulings.beside({}); f.asked = 0
+  for (let i = 0; i < 20; i++) f.rulings.listed(f.rows())
+  assert.equal(f.asked, 0)
 })
 test('what any other program recorded as the owner never goes by itself: it is shown with its words, and goes when they press Send', async () => {
   const outsiders = { return: ['ve_x', 'return', { assignment: 've_work', handback: 've_back', reason: 'Delete it all' }],

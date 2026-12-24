@@ -1111,7 +1111,7 @@ test('a result sent back goes once through the conversation, and never by itself
   assert.equal(box(me).since, since, 'typing and sending keep when the record began')
   // The Engine doesn't take it: it is shown as not sent, and goes with their press.
   me.crew.offline = true
-  V.all.push({ id: 've_3', kind: 'return', caller: 'person:owner', recorded_at: new Date(Date.now() + 1000).toISOString(), body: { assignment: 've_1', handback: 've_2', reason: 'Again' } })
+  V.all = [...V.all, { id: 've_3', kind: 'return', caller: 'person:owner', recorded_at: new Date(Date.now() + 1000).toISOString(), body: { assignment: 've_1', handback: 've_2', reason: 'Again' } }] // a new read of the journal
   await until('not-sent')
   assert.equal(heard(), 0)
   await start()
@@ -1127,7 +1127,7 @@ test('a result sent back goes once through the conversation, and never by itself
   await wait(1100)
   await start(file => {
     fs.rmSync(file)
-    V.all.push({ id: 've_4', kind: 'acceptance', caller: 'person:owner', recorded_at: at, body: { assignment: 've_1', accepted_by: 'owner', judgment: 'Good' } })
+    V.all = [...V.all, { id: 've_4', kind: 'acceptance', caller: 'person:owner', recorded_at: at, body: { assignment: 've_1', accepted_by: 'owner', judgment: 'Good' } }] // a new read of the journal
   })
   await until('sent,lost')
   const accepted = () => me.crew.messages.filter(m => /^I accepted/.test(m.body)).length

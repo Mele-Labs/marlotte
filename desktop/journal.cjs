@@ -664,7 +664,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { view, all: journals.get(view.steps) } : undefined })
   const rulings = Sitting && require('./rulings.cjs').open({ pressed: sitting.pressed, saw: sitting.saw, told: entry => sitting.told(entry), blank: sitting.blank, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
-    read: async voyage => { const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
+    read: async voyage => { need(!closed); const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
 
   // Main-only selection lifetime. This pins what was observed, never grants
   // an Engine capability or substitutes for the host's workspace lease.

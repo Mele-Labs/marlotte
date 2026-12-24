@@ -58,24 +58,38 @@ function message(r, title, changed) {
 
 // Where one that waits for the owner's press can stand.
 const STUCK = ['no', 'lost', 'not-sent', 'unsure']
+// How many journals are read at once, how long one may be behind before that is said, and how often a long round is shown.
+const AT_ONCE = 3, SLOW = 5000, SHOWN = 300
 
 // `now` gives the open Voyage as { slug, title, all }. `read` reads the whole journal of another, or throws.
 // `changed` is told when what is shown changed. `pressed` says whether an entry is a press made in this app, and `saw` what was on show at it.
 // `blank` says no press was on record when the app opened.
 function open({ now, read, changed, pressed, saw, told, blank }) {
+  // What is worked out from a journal, once for each read of it. A press is on record before its entry is, so it can't differ later.
+  const worked = new WeakMap()
+  const once = (all, make) => {
+    const kept = worked.get(all) ?? worked.set(all, new Map()).get(all)
+    return kept.get(make) ?? kept.set(make, make(all)).get(make)
+  }
   // What a Voyage's list row says of its results.
-  const results = all => {
-    if (!all) return {}
+  const results = all => all ? once(all, resultsOf) : {}
+  const mine = all => once(all, decided)
+  const decided = all => rulingsOf(all, pressed)
+  const resultsOf = all => {
     const work = acceptance.open(all, { pressed, saw }), waiting = work.waiting()
     const changed = waiting.filter(x => x.was).map(({ n, title, was }) => ({ n, title, ...(was.own ? {} : { outside: true }) }))
     const finished = waiting.filter(x => !x.was).map(({ n, title, by }) => ({ n, title, by }))
     return { ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
   }
   // First mate's conversation, once there is one: write(text, about, keys), delivered(), since(), began(), again(key) and load().
-  let talk, seen, reading = false
+  let talk, seen, shownAs, reading = false, latest = [], turn = 0, shownAt = 0
   const going = new Set(), pressedAt = new Map()
-  // The other Voyages, by slug, each as it was at `mark`. Ones tried by themselves since the app opened, by key.
-  const others = new Map(), tried = new Set(), unread = new Set()
+  // The other Voyages, by slug, each as it was at `through`. Ones tried by themselves since the app opened, by key.
+  const others = new Map(), tried = new Set()
+  // By slug: when each was last read or tried, where a read of it failed, and since when what is kept has been behind.
+  const turns = new Map(), failed = new Map(), behind = new Map()
+  // Whether what `kept` has of a listed Voyage is of its journal as it is now.
+  const as = (kept, r) => kept.has(r.slug) && kept.get(r.slug).through === r.through
 
   // Where each ruling of a Voyage stands. One from before the first record is left out unless the record has it. `lost`
   // is one a record since lost may have sent. `own` is one this app's press recorded.
@@ -84,7 +98,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     const given = talk.delivered(), since = talk.since(), known = given && since
     // The Engine may keep whole seconds.
     const after = (r, at) => Date.parse(r.at) >= Math.floor(Date.parse(at) / 1000) * 1000
-    return rulingsOf(v.all, pressed).flatMap(r => {
+    return mine(v.all).flatMap(r => {
       if (!known) return [{ ...r, how: 'unknown' }]
       const own = pressed(r.entry), how = given[r.key] ?? (after(r, since) ? 'no' : told(r.entry) || after(r, talk.began() ?? since) ? 'lost' : undefined)
       return how ? [{ ...r, how, own }] : []
@@ -122,12 +136,18 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   // doesn't show it was given.
   function gone() {
     const at = talk?.gone?.(), given = at && talk.delivered()
-    const of = given ? every().flatMap(v => rulingsOf(v.all, pressed).filter(r => !given[r.key] && Date.parse(r.at) < Date.parse(at)).map(r => ({ name: line(r.name), voyage: v.title }))) : []
+    const of = given ? every().flatMap(v => mine(v.all).filter(r => !given[r.key] && Date.parse(r.at) < Date.parse(at)).map(r => ({ name: line(r.name), voyage: v.title }))) : []
     return of.length ? { gone: { at, count: of.length, of: of.slice(0, 3) } } : {}
   }
-  // Not read yet, or not since a read of it failed, so nobody can say what waits there.
-  const missed = slug => !others.get(slug)?.all || unread.has(slug)
-  const stood = slug => JSON.stringify([results(others.get(slug)?.all), gone(), missed(slug)])
+  // Why what is kept of a listed Voyage can't say what waits there now: a read of it failed, it is taking long, or it is being read.
+  const missed = r => {
+    if (as(others, r) && others.get(r.slug).all) return undefined
+    if (as(failed, r)) return 'failed'
+    return Date.now() - (behind.get(r.slug) ?? Date.now()) >= SLOW ? 'slow' : 'reading'
+  }
+  // Only an open one. On hold, a result waits with the rest of the Voyage, and is said once the Voyage goes on.
+  const elsewhere = () => latest.filter(v => v.status === 'open' && v.slug !== now()?.slug)
+  const stood = () => JSON.stringify([elsewhere().map(v => [v.slug, results(others.get(v.slug)?.all), missed(v)]), gone()])
   // What waits for the owner's press in every open Voyage.
   const unsent = () => every().flatMap(v =>
     view(v).filter(t => STUCK.includes(t.how)).map(({ kind, name, how, outside }) => ({ voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
@@ -141,10 +161,15 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
       return { sitting, told, asking: talk?.asking() ?? [], unsent: unsent(), ...gone() }
     },
     // The listed Voyages, each with whether all its work was accepted and which results wait, where its journal has been read.
-    // `unread` is one where it hasn't.
+    // `unread` says why, where it hasn't been read as it is now.
     listed(rows) {
       const shown = now()
-      return rows?.map(r => ({ ...r, ...results(r.slug === shown?.slug ? shown.all : others.get(r.slug)?.all), ...(r.status === 'open' && r.slug !== shown?.slug && missed(r.slug) ? { unread: true } : {}) }))
+      return rows?.map(r => {
+        const { accepted, ...waits } = results(r.slug === shown?.slug ? shown.all : others.get(r.slug)?.all)
+        const unread = r.status === 'open' && r.slug !== shown?.slug ? missed(r) : undefined
+        // All clear is said of what is there now, or a moment ago, and of nothing older.
+        return { ...r, ...waits, ...(accepted && (!unread || unread === 'reading') ? { accepted } : {}), ...(unread ? { unread } : {}) }
+      })
     },
     // The conversation moved, so what is said of it here may have too.
     look() {
@@ -152,26 +177,40 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
       if (next !== seen) { seen = next; changed() }
       follow()
     },
-    // After a poll, one other open Voyage that is new here or changed, so what was decided there goes too.
+    // After a poll, every other open Voyage that is new here or changed, a few at a time. The one read longest ago goes
+    // first, so a busy Voyage can't keep the rest waiting. Each is read once a round, and of those that couldn't be read
+    // one is tried again.
     async sweep(rows) {
-      if (!talk || reading) return
-      const open = rows.filter(v => v.status === 'open' && v.slug !== now()?.slug)
-      for (const slug of others.keys()) if (!open.some(v => v.slug === slug)) others.delete(slug)
-      const due = open.filter(v => others.get(v.slug)?.through !== v.through)
-      // One that couldn't be read is tried again, after the rest and the one tried longest ago first.
-      const v = due.find(v => !unread.has(v.slug)) ?? [...unread].map(slug => due.find(v => v.slug === slug)).find(Boolean)
-      if (!v) return
+      latest = rows
+      const open = elsewhere()
+      for (const kept of [others, turns, failed, behind]) for (const slug of kept.keys()) if (!open.some(v => v.slug === slug)) kept.delete(slug)
+      for (const v of open) if (as(others, v)) behind.delete(v.slug); else if (!behind.has(v.slug)) behind.set(v.slug, Date.now())
+      const show = () => { const next = stood(); if (next !== shownAs) { shownAs = next; shownAt = Date.now(); changed() } }
+      if (reading) return show()
       reading = true
-      const was = stood(v.slug)
-      try {
-        const all = await read(v.slug)
-        others.set(v.slug, { slug: v.slug, title: v.title, through: v.through, all })
-        unread.delete(v.slug)
+      const done = new Set()
+      let again = 1
+      const next = () => {
+        const due = elsewhere().filter(v => !done.has(v.slug) && !as(others, v)).sort((a, b) => (turns.get(a.slug) ?? 0) - (turns.get(b.slug) ?? 0))
+        return due.find(v => !as(failed, v)) ?? (again-- > 0 ? due[0] : undefined)
       }
-      // Last in line again.
-      catch { unread.delete(v.slug); unread.add(v.slug) } finally { reading = false }
-      if (stood(v.slug) !== was) changed()
-      follow()
+      const reader = async () => {
+        for (let v = next(); v; v = next()) {
+          done.add(v.slug)
+          turns.set(v.slug, ++turn)
+          try {
+            const all = await read(v.slug)
+            others.set(v.slug, { slug: v.slug, title: v.title, through: v.through, all })
+            behind.delete(v.slug)
+            // Too long to read whole, which only a change can mend.
+            if (all) failed.delete(v.slug); else failed.set(v.slug, v)
+          } catch { failed.set(v.slug, v) }
+          if (Date.now() - shownAt >= SHOWN) show()
+          follow()
+        }
+      }
+      try { await Promise.all(Array.from({ length: AT_ONCE }, reader)) } finally { reading = false }
+      show()
     },
     // The owner's press, on one shown as not sent.
     async send(key) {

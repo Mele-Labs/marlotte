@@ -2270,6 +2270,20 @@ if (require.main === module) (async () => {
       check('a Voyage that won\'t open leaves the Mission page working', (await page.locator('[data-journal=mission]').isVisible()) && (await focus(page)) === 'group-voyage-alpha-two', await focus(page))
       await context.close()
     })
+    part('A result that waits in another Voyage', async () => {
+      const list = [v('alpha-one', 'First example Voyage', 'mission:example-alpha', { started: true }), v('alpha-two', 'Second example Voyage', 'mission:example-alpha', { started: true }),
+        v('ship-one', 'Example Voyage in the Ship', 'ship', { started: true, finished: [{ n: 2, title: 'Choose the paper', by: 'engineer' }] }),
+        v('ship-two', 'Another example Voyage in the Ship', 'ship', { started: true, changed: [{ n: 1, title: 'Print it' }] }),
+        v('beta-one', 'Folded example Voyage', 'mission:example-beta', { started: true, finished: [{ n: 1, title: 'Fold it', by: 'engineer' }] })]
+      const { page, context } = await open(browser, { journal: showing(list, 'alpha-one', { decisions: [], steps: [going] }) })
+      for (const slug of ['ship-one', 'ship-two', 'alpha-two']) {
+        const row = await page.locator('nav #rail-voyage-' + slug).innerHTML(), card = await page.locator(`main [data-voyage-row][data-slug=${slug}]:not([id^=open-])`).first().evaluate(el => (el.closest('li,article') ?? el).innerText), waits = slug !== 'alpha-two'
+        check('the sidebar and the card agree about ' + slug, row.includes('Needs you') === waits && row.includes('data-diamond') === waits && card.includes('Needs you') === waits, [row, card])
+      }
+      const folded = async id => (await page.locator(`${mission(id)} [data-rail-end]`).innerHTML()).includes('data-rail-waits')
+      check('and a Mission says it for a Voyage inside', await folded('example-beta') && !await folded('example-alpha'))
+      await context.close()
+    })
     part('No Missions', async () => {
       const { page, context } = await open(browser, { journal: showing(mixed.filter(x => x.scope === 'ship'), 'ship-one') })
       const heads = await texts(page, 'nav [data-rail-label]')

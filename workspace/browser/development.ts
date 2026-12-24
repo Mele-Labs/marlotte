@@ -2627,7 +2627,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
             railItems.set(v.slug, li)
           }
           const button = li.querySelector('button')!
-          draw(button, railVoyage(v, asksIn(view, v.slug).length || unsentIn(view, v.slug).length ? 'asked' : v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
+          draw(button, railVoyage(v, asksIn(view, v.slug).length || unsentIn(view, v.slug).length || !v.waiting && voyageStands(view, v).waits ? 'asked' : v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
           if (described) button.setAttribute('aria-describedby', described)
           else button.removeAttribute('aria-describedby')
           return li
@@ -2663,7 +2663,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         }
         const count = view?.lost ? 0 : all.reduce((n, v) => n + (v.waiting ?? 0), 0)
         const prior = all.some(v => previous(v) || (view?.lost && v.waiting))
-        draw(li.querySelector('[data-row]')!, missionRail(all[0]?.missionTitle || missionName(id), waits && id === mission && !view?.lost ? true : prior ? 'previous' : false, count))
+        draw(li.querySelector('[data-row]')!, missionRail(all[0]?.missionTitle || missionName(id), !view?.lost && (waits && id === mission || all.some(v => voyageStands(view, v).waits)) ? true : prior ? 'previous' : false, count))
         const group = li.querySelector(':scope > [role=group]')!
         if (directory) {
           group.setAttribute("hidden","")

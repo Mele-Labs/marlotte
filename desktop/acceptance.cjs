@@ -31,7 +31,7 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
   for (const x of all) if (x.supersedes && !replaced.has(x.supersedes)) replaced.set(x.supersedes, x.seq)
   const stands = x => !replaced.has(x.id), stood = (x, seq) => x.seq < seq && !(replaced.get(x.id) < seq)
   const about = (kind, id) => all.filter(x => x.kind === kind && x.body.assignment === id)
-  const newest = id => about('handback', id).filter(stands).at(-1)
+  const newest = id => about('handback', id).filter(stands).at(-1), { by } = people(pressed)
 
   // What an acceptance was about, and whether it is the owner's.
   function read(record) {
@@ -113,7 +113,7 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
     const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x)), work = deciding(s.id), back = work && newest(work.id)
     if (!back || sentBack(back)) return []
     const got = of(work.id), was = got ? got.covers && !reworded(s, work.id) ? undefined : got : works.filter(a => a.seq < work.seq).map(a => of(a.id)).findLast(g => g?.on)
-    return got && !was ? [] : [{ n: i + 1, title: s.title, by: who(back.caller), was }]
+    return got && !was ? [] : [{ n: i + 1, title: s.title, by: by(back), was }]
   })
 
   return { of, read, newest, deciding, claimed, final, reworded, settled, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }

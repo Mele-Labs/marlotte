@@ -182,17 +182,24 @@ test('Home says what changed in another Voyage, what First mate never got, and t
   assert.doesNotMatch(words(homeHTML(ready([v('a', 'ship'), v('b', 'ship')], 'a'))), /Needs you|reached/)
 })
 
-test('Home never lets its list look whole while a Voyage hasn’t been checked for finished work', () => {
+test('Home names a Voyage it couldn’t check for finished work, and says nothing of one on its way', () => {
   const home = (rows, more) => { const v0 = ready([v('a', 'ship'), ...rows], 'a'); return words(homeHTML({ ...v0, ...more })) }
   const done = v('b', 'ship', { started: true, finished: [{ n: 3, title: 'Count <them>', by: 'engineer' }], changed: [{ n: 1, title: 'Tell them' }] })
   assert.match(home([done]), /^Needs you 2 Review step 1, Tell them Voyage b · Changed after you accepted it Open Review step 3, Count &lt;them&gt; Voyage b · Engineer handed it back Open/)
-  assert.doesNotMatch(home([done]), /hasn’t checked/)
+  const said = /check|othing (waits|needs)/
+  assert.doesNotMatch(home([done]), said)
+  const at = (unread, ...slugs) => slugs.map(s => v(s, 'ship', { unread }))
+  assert.doesNotMatch(home([done, ...at('reading', 'c', 'd')]), said)
+  assert.doesNotMatch(home(at('reading', 'c', 'd')), said)
   // With something listed and with nothing.
-  assert.match(home([done, v('c', 'ship', { unread: true })]), /Marlotte hasn’t checked “Voyage c” for finished work yet\./)
-  assert.match(home([v('b', 'ship', { unread: true }), v('c', 'ship', { unread: true })]), /^Marlotte hasn’t checked 2 other Voyages for finished work yet\./)
+  assert.match(home([done, ...at('failed', 'c'), ...at('reading', 'd')]), /Marlotte couldn’t check “Voyage c” for finished work\./)
+  assert.match(home(at('failed', 'b', 'c')), /^Marlotte couldn’t check “Voyage b” and “Voyage c” for finished work\./)
+  // Where none can be read it is still one line.
+  assert.match(home(at('failed', 'b', 'c', 'd', 'f')), /^Marlotte couldn’t check 4 other Voyages for finished work\./)
+  assert.equal(home(at('slow', 'b', 'c')).match(/Marlotte is still checking other Voyages for finished work\./g).length, 1)
   // One that is over has nothing to check, and a stale read claims nothing.
-  assert.doesNotMatch(home([v('b', 'ship', { status: 'done', unread: true, finished: done.finished })]), /hasn’t checked|Count/)
-  assert.doesNotMatch(home([done], { lost: 'unreachable' }), /Count &lt;them|hasn’t checked/)
+  assert.doesNotMatch(home([v('b', 'ship', { status: 'done', unread: 'failed', finished: done.finished })]), /check|Count/)
+  assert.doesNotMatch(home([done, ...at('failed', 'c')], { lost: 'unreachable' }), /Count &lt;them|check/)
 })
 
 test('a finished quiz stands under Decided, and one with anything left for the owner stays on top', () => {
