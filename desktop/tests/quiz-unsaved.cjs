@@ -12,6 +12,9 @@ test('a finished quiz names a change that wasn’t saved, with the way back, and
   const quiz = { id: 'q', told: 'sent', questions: ['Who gets one?', 'How should it arrive?'].map((question, i) => ({ entry: 've_' + i, question, choices: [{ choice: 'One', recommended: false }] })), answers: [0, 1].map(() => ({ pick: 0, words: '', state: 'recorded' })) }
   assert.match(quizHTML(quiz, { at: -1 }, of), /That’s settled/)
   const failed = quizHTML(quiz, { at: -1, unsaved: [{ at: 1, why: 'not-saved', said: 'By email', change: true }] }, of)
-  assert.match(failed, /Your answers<[\s\S]*Your change wasn’t saved: “How should it arrive\?” Your earlier answer still stands\.[\s\S]*data-quiz-unsaved="1">Go back to it</)
+  assert.match(failed, /Your answers<[\s\S]*Your change wasn’t saved: “How should it arrive\?”<[\s\S]*<p data-stands>“One” still stands\.<\/p>\s*<p data-said-label>The change that wasn’t saved:<\/p>\s*<blockquote>By email<[\s\S]*data-quiz-unsaved="1">Go back to it</)
   assert.doesNotMatch(failed, /That’s settled/)
+  // A long one keeps its own words, folded as every long answer is.
+  quiz.answers[1] = { pick: undefined, words: 'Only if <b>they</b> asked. '.repeat(20).trim(), state: 'recorded' }
+  assert.match(quizHTML(quiz, { at: -1, unsaved: [{ at: 1, why: 'not-saved', said: 'By email', change: true }] }, of), /<p data-stands>Your earlier answer still stands:<\/p>\s*<details data-said[^>]*><summary><span>“Only if &lt;b&gt;they[^<]*”<\/span><span data-more>Show all<[\s\S]*The change that wasn’t saved:<[\s\S]*By email/)
 })
