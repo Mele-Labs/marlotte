@@ -27,10 +27,11 @@ const drafts = require('./voyage-drafts.cjs')
 const { instructions, CREW: TITLES } = require('./goal.cjs')
 const { said, heard, passage } = require('./own-engine.cjs')
 const { commands } = require('./command-run.cjs')
+const { commentsOf } = require('./comments.cjs')
 const { commandsOf, afterMessages, runIds, recordOf, terminalEnv } = require('./own-runs.cjs')
 const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs')
 const messages = require('./own-messages.cjs')
-const { quoted, outside, packed } = require('./marks.cjs')
+const { quoted, outside, toldApart, mineIn, packed } = require('./marks.cjs')
 const { selected, recall, runWords, RAN } = require('./recall.cjs')
 const { TOOL } = require('./quiz.cjs')
 const kept = require('./work.cjs')
@@ -176,8 +177,8 @@ function open(cfg, o) {
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
   function save(r) {
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, started, changing, commands, limit } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, started, limit, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, started, changing, commands, limit, anew } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, started, limit, anew, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -198,7 +199,7 @@ function open(cfg, o) {
     r.blank = !kept && !known.has(name)
     if (kept?.version === 1) {
       const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
-      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
+      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), anew: kept.anew === true, asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
         readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => (o?.who === 'role' || (o?.who === 'run' && /^ms_\w[\w-]*$/.test(o.first))) && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
@@ -218,7 +219,7 @@ function open(cfg, o) {
     }
     // The Ship's folder has changed since.
     if (project && r.project !== project) { r.project = project; r.session = r.folder = r.tree = undefined }
-    r.recall = !r.session
+    r.recall = !r.session || r.anew
     ending(r)
     void gather(r)
     return r
@@ -382,7 +383,7 @@ function open(cfg, o) {
   const inLine = (r, fn) => r.line = r.line.then(fn).catch(error => { console.error('Conversation not read or kept:', error.message); return { state: 'unknown' } })
   // Claude Code's own record of this session.
   const recorded = r => r.session ? transcript(env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), r.session) : { rows: [] }
-  const runs = commandsOf({ engine: o.engine, home, again: o.again ?? AGAIN, now, closed: () => closed, inLine, changed, keep, save, push, touch, restate, owe, paid })
+  const notes = commentsOf(o.comments), runs = commandsOf({ engine: o.engine, home, again: o.again ?? AGAIN, now, closed: () => closed, inLine, changed, keep, save, push, touch, restate, owe, paid })
   // What was said since the last look, by anyone. The first look also finds what was done.
   const gather = r => inLine(r, async () => {
     // A press whose answer nobody saw is there, or goes there now, under its own key.
@@ -400,7 +401,7 @@ function open(cfg, o) {
     if (r.whole) { for (const i of items) push(r, i); restate(r) } else {
       if (r.session) env ??= await terminalEnv({ ...process.env, HOME: home })
       const did = recorded(r)
-      const unread = r.book.place(items.flatMap(i => i.kind === 'you' ? [i] : i.kind === 'run' ? runIds(i).map(id => ({ ...i, id, text: '' })) : []), did.rows, { counted: r.counted, conversation: r.conversation, old: { ...r.old, began: r.ran.map(t => t.of) }, after: r.renewed?.after })
+      const unread = r.book.place(items.flatMap(i => i.kind === 'you' ? [i] : i.kind === 'run' ? runIds(i).map(id => ({ ...i, id, text: '' })) : []).concat(r.book.along().filter(id => !items.some(i => i.kind === 'run' && runIds(i).includes(id))).map(id => ({ id, text: '' }))), did.rows, { counted: r.counted, conversation: r.conversation, old: { ...r.old, began: r.ran.map(t => t.of) }, after: r.renewed?.after })
       r.whole = true
       r.thread.unshift(...weave(r, items, did).map(i => touch(r, i)))
       r.thread.sort((a, b) => !!a.later - !!b.later) // one that waits is last, however old
@@ -625,7 +626,7 @@ function open(cfg, o) {
     // role. If the app is gone by then the pipe closes, and it ends instead.
     const child = r.child = spawn('/bin/sh', ['-c', 'read -r _ <&3 || exit 0; exec 3<&-; exec "$@"', 'sh', program, ...args], { cwd: r.session ? r.folder : r.project, env: plan, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
     child.stdio[3].on('error', () => {})
-    const resumed = !!r.session
+    const resumed = notes.resumes(r)
     let said = ''
     child.stdin.on('error', () => {})
     child.stderr.setEncoding('utf8').on('data', part => { said = (said + part).slice(-4000) })
@@ -996,7 +997,7 @@ function open(cfg, o) {
   }
   const leaveStale = async r => { if ((r.lost || r.stale) && !working(r)) { if (r.stale) env = undefined; await leave(r) } }
   async function resend(r, i, missed, win) {
-    await leaveStale(r)
+    await Promise.all([leaveStale(r), notes.look(r)])
     const ready = ((r.child && !r.starting) || await start(r, win).catch(() => false)) && r.child && !r.leaving
     for (const x of [...missed, i]) { delete x.sending; touch(r, x) }
     if (ready) hand(r, i, missed)
@@ -1130,14 +1131,14 @@ function open(cfg, o) {
   // The press. One write takes it out of the box, and from there it goes, or says that it didn't. `apart` is
   // words that were never in the box.
   // `from` is who wrote it, when that isn't the owner. `keys` are of what it carries. `later` is one the owner wants to wait until this turn is done.
-  function send(r, { text = '', pictures = [], about, apart, repeats, from, keys = [], later }, win) {
+  function send(r, { text = '', pictures = [], about, apart, repeats, from, keys = [], later, comment }, win) {
     pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: shots.keep(p.src) || undefined }) : p)
     const words = written(text, pictures, about)
     // Something newer is said with no turn going on: nothing older follows it by itself.
     if (!apart && !working(r)) hold(r)
     need(text.trim() || pictures.length)
     if (!r.project) return { refused: 'project' }
-    const press = { id: randomUUID(), at: now().toISOString(), ...words, ...(from ? { from } : {}), ...(repeats ? { repeats } : {}), ...(later === true && working(r) ? { later: true } : {}) }
+    const press = { id: randomUUID(), at: now().toISOString(), ...words, ...(from ? { from } : {}), ...(repeats ? { repeats } : {}), ...(later === true && working(r) ? { later: true } : {}), ...(UUID.test(comment) ? { comment } : {}) }
     const all = [...carried(r).filter(a => !keys.includes(a.key)), ...keys.map(key => ({ key, press: press.id }))]
     if (!put(r, { ...(apart ? box(r) : { text: '', ...beyond(r) }), sent: [...sent(r), press], ...(all.length ? { carried: all } : {}) })) return { refused: 'unsaved' }
     // One that couldn't be kept is still here to send until the app closes.
@@ -1254,7 +1255,7 @@ function open(cfg, o) {
     const removed = back.length ? quoted('removed', 'what the owner took back, so don’t act on it', back.map(i => i.text).join('\n\n')) : ''
     const beside = head + (bare ? '' : all.map(i => repeated(r, i)).join('')) + removed + without
     // One the app put together carries a key.
-    const as = i => i.kind === 'run' ? { text: runWords(runs.lived(i)), record: RAN } : ({ text: i.text, from: i.from, lead: has(i), about: selected(i), made: !!carriedBy(r, i).length, unseen: !r.book.had(i.id) })
+    const as = i => i.kind === 'comment' ? i : i.kind === 'run' ? { text: runWords(runs.lived(i)), record: RAN } : ({ text: i.text, from: i.from, lead: has(i), about: selected(i), made: !!carriedBy(r, i).length, unseen: !r.book.had(i.id) })
     const given = bare ? text : packed({ beside, along: along.map(as), item: as(item) })
     return shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
   }
@@ -1267,15 +1268,15 @@ function open(cfg, o) {
       + (Object.values(ids).includes('unsure') ? '[From Marlotte: the owner sends this again, because nobody can tell whether you had it before. Check what is done already before you do it.]\n\n' : '')
   }
   // A message to Claude Code, once its record has the id it goes under. If that can't be written it isn't given, and waits.
-  function hand(r, item, missed = unseen(r).filter(i => i.seq < item.seq)) {
-    const bare = command(r, item), uuid = r.book.next(item.id)
+  function hand(r, item, missed = unseen(r).filter(i => i.seq < item.seq), asked = notes.asks(r, item)) {
+    const bare = command(r, item), uuid = notes.settled(r).next(item.id)
     // A slash command is Claude Code's own, so nothing goes with it, before it or in front of it.
-    const along = bare ? [] : [...new Set([...r.thread.filter(i => i.kind === 'run' && i.unsent), ...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item).sort((a, b) => a.seq - b.seq)
+    const along = bare ? [] : [...new Set([...r.thread.filter(i => i.kind === 'run' && i.unsent), ...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item).sort((a, b) => a.seq - b.seq).concat(notes.goes(r, item, missed, asked))
     const back = bare ? [] : r.thread.filter(i => i.undo), earlier = !bare && r.recall && !r.recalling ? recall(r.thread.map(runs.lived), r.title, i => carriedBy(r, i).length) : undefined
     const cut = bare ? [] : left(r).filter(c => !c.by)
     const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
     const content = pack(r, item, along, back.filter(i => r.book.had(i.id)), (earlier?.text ?? '') + undone)
-    if (!r.book.give(uuid, item.id, along.map(recordOf), back.map(i => i.id), item.at)) { restate(r); save(r); return }
+    if (!r.book.give(uuid, item.id, along.map(recordOf), back.map(i => i.id), item.at, asked)) { restate(r); save(r); return }
     // Until it has begun on this, a program that ends takes neither with it.
     if (!bare) r.recalling ??= r.recall ? uuid : undefined
     if (earlier) r.recalls = earlier.ids
@@ -1296,7 +1297,7 @@ function open(cfg, o) {
   async function give(r, press, win) {
     const { text } = press, { images = [], missing } = r.thread.find(i => i.id === press.id) ?? shotsOf(press)
     // Without the role it would answer as nobody.
-    await leaveStale(r)
+    await Promise.all([leaveStale(r), notes.look(r)])
     // What the last one had begun is finished before another begins.
     await r.toolsEnd
     if (!r.child || r.starting) { if (!(await start(r, win))) return 'start' }
@@ -1321,7 +1322,7 @@ function open(cfg, o) {
     // After those that wait to be read.
     const item = push(r, { ...one, queued: true })
     restate(r)
-    if (r.child && !r.leaving) hand(r, item)
+    if (r.child && !r.leaving) hand(r, item, undefined, press.comment)
   }
   // The first press ends the turn and keeps the session. Another, while that is still going on, ends
   // the program. The next message carries on from there.
@@ -1465,17 +1466,17 @@ function open(cfg, o) {
     const signedOut = r.trouble?.why === 'signed-out' || out >= 0 && !r.thread.slice(out + 1).some(i => ['role', 'tool'].includes(i.kind) || arrived(i) && !i.text.startsWith('/'))
     const status = { off: r.trouble && !['ended', 'declined'].includes(r.trouble.why) ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
     return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, halted: why(r), ...(['working', 'waiting'].includes(r.state) ? { on: workingOn(r) } : {}), ...(sample ? { offline: true } : {}),
-      thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.later && !i.from).slice(-3).map(({ kind, text, at }) => ({ kind, text: text.slice(0, 600), at })),
+      thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.later && !i.from).slice(-3).map(i => ({ kind: i.kind, text: (mineIn(toldApart(i, carriedBy(r, i))) ?? i.text).slice(0, 600), at: i.at })),
         ...(signedOut ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread[out]?.at ?? r.since }] : [])] }
   }
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
     const lines = i => {
-      const { last, seq, keys, read, stands, ended, lost, ...shown } = i, card = quiz?.card(i), answers = quiz?.given(i)
-      return { ...shown, ...runs.now(i), ...(card ? { card } : {}), ...(answers ? { answers } : {}), ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
+      const { last, seq, keys, read, stands, ended, lost, ...rest } = i, card = quiz?.card(i), answers = quiz?.given(i)
+      return { ...rest, ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...(card ? { card } : {}), ...(answers ? { answers } : {}), ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
     }
-    return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, works: runs.where(r), name_of_project: r.project && basename(r.project), folder: r.folder,
+    return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, works: runs.where(r), read: notes.read(r), name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], effort: r.effort, real: r.real, version: r.version, commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
   }
@@ -1496,7 +1497,7 @@ function open(cfg, o) {
         // What was sent and couldn't go because it hadn't started goes now, in the order it was sent.
         for (const i of r.thread.filter(i => i.stuck === 'not-sent' && i.why === 'start')) again(r, { id: i.id }, by)
         return { ok: true }
-      case 'send': return send(r, { text: request.text, pictures: request.pictures, about: request.about, later: request.later, apart: request.apart === true }, by)
+      case 'send': return send(r, { text: request.text, pictures: request.pictures, about: request.about, later: request.later, apart: request.apart === true, comment: request.comment }, by)
       case 'whole': return whole(r, request)
       case 'again': return again(r, request, by)
       case 'repeat': return repeat(r, request, by)
@@ -1625,11 +1626,11 @@ function open(cfg, o) {
 
 // Puts the owner's sessions in front of the crew host's page calls. A role they can talk to is this
 // session; the Engine's record of who holds the role is unchanged and still shown.
-function serve(journal, handle, broadcast, { engine, roles, pagesChanged }) {
+function serve(journal, handle, broadcast, { engine, roles, pagesChanged, comments }) {
   const { BrowserWindow, dialog } = require('electron')
   const own = open({ dir: journal.crew.hostDir, program: journal.crew.own, key: join(journal.home, 'private') }, {
     window: () => BrowserWindow.getAllWindows()[0],
-    engine, roles, pagesChanged, tools: claim => require('./tools-main.cjs').session(journal, engine.token(claim)),
+    engine, roles, pagesChanged, comments, tools: claim => require('./tools-main.cjs').session(journal, engine.token(claim)),
     changed: () => { broadcast('crew-changed'); broadcast('own-changed') },
     pick: async win => {
       const out = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], message: 'Choose the folder this Ship’s work is in', buttonLabel: 'Choose' })

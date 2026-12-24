@@ -461,7 +461,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (x.type === 'control_response') { asked.get(x.response.request_id)?.(x.response.response); return void asked.delete(x.response.request_id) }
   const ok = response => say({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response } })
   const { subtype } = x.request
-  if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: MODELS, claude_code_version: '0.0.1', current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
+  if (subtype === 'initialize') {
+    // The real one says its session's id in rows of its own before any message, and again in `init` once it has one.
+    for (const subtype of ['hook_started', 'hook_response']) say(row({ type: 'system', subtype, hook_name: 'SessionStart:startup', hook_event: 'SessionStart' }))
+    ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: MODELS, claude_code_version: '0.0.1', current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
+    say(row({ type: 'system', subtype: 'commands_changed' }))
+  }
   else if (subtype === 'set_permission_mode') { mode = x.request.mode; ok({ mode }) }
   else if (subtype === 'set_model') { model = x.request.model; ok({ model }) }
   else if (subtype === 'apply_flag_settings') { const to = x.request.settings.effortLevel; if (!fs.existsSync(join(process.env.HOME, 'refuses-' + to))) effort = to; ok({}) } // the real one answers yes to a level it doesn't take

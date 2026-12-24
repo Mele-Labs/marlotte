@@ -196,6 +196,16 @@ Read in the source on 23 Dec 2026. The app says the owner did something only whe
 | Revision and environment | `8cf0971b` and `94c132bd`, macOS 27.0, Git 2.54.0 |
 | Recheck when | Either is met in use |
 
+### Unaccepted work that can still come in with a later step
+
+| Field | Record |
+|---|---|
+| Applies to | `under` and `shared` in `desktop/work.cjs` |
+| Observed | Run by the delivery review in throwaway projects. A later step is held when it carries an earlier result's kept commit or its last crew commit. It isn't when the earlier work was squashed or picked into a new copy, when only the first of several commits came along, or when the earlier step is on hold or was reported with no files kept |
+| Interpretation | Git's history doesn't show these, so nothing is guessed. Where a file is line for line the same as in an earlier result that isn't accepted, the later result says so before the owner accepts it. That leaves out pictures, and results too long to show whole |
+| Revision and environment | `d4bad17b`, macOS 27.0, Git 2.54.0 |
+| Recheck when | One is met in use |
+
 ### Git settings that name a program, open until hosted crew can start
 
 | Field | Record |

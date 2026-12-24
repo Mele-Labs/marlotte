@@ -37,6 +37,7 @@ import { asksIn, freshRead, voyageWide, unsentIn, evidenceView, PLAIN, type Evid
 import { keptHTML, quizHTML, quizOpen, quizUnsettled, quizWaits } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { guardAnswers } from './settles'
+import { commentReader } from './comment-threads'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachCutNames } from './cut-names'
 import { attachRail, expand, railChartHTML, railKey, railOpen, railWidth, rove, trail } from '../components/rail'
@@ -2473,9 +2474,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const reached = async (slug: string) => shownSlug() === slug || (await openListed(slug), !pane.hidden && shownSlug() === slug && place.view === 'overview')
     // Something in the one list, where it is answered. A result in a Voyage that wasn't read is known by its step's number.
     const toNeed = async (n: Need): Promise<void> => {
-      const [kind, slug] = n.key.split(':')
-      if (n.ask && (talkOf(n) || !n.voyage)) return talkOf(n) ? void crew?.visit(talkOf(n)!) : goTo('screen:home').then(() => document.getElementById('home-open-' + n.id)?.focus())
-      if (!['quiz', 'voyage', 'waiting', 'still'].includes(kind)) return goTo(n.key)
+      const key = talkOf(n) ? 'role:' + talkOf(n) : n.ask && !n.voyage ? 'screen:home' : n.key, [kind, slug] = key.split(':')
+      if (!['quiz', 'voyage', 'waiting', 'still'].includes(kind)) return goTo(key).then(() => { if (key === 'screen:home') document.getElementById('home-open-' + n.id)?.focus() })
       if (!await reached(slug)) return
       if (kind === 'waiting') return showWaits()
       const entry = n.kind === 'review' && lastView?.state === 'ready' ? lastView.steps[Number(n.id.split(':')[2]) - 1]?.assignment?.entry : undefined
@@ -2859,7 +2859,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
         blocks: hit => side?.at(hit) ?? homeBlocks?.at(hit) ?? blocks?.at(hit),
         sidebar: () => side?.customize(), adds: (_, thing) => /^(voyage|mission):/.test(thing.key) ? side?.pin(thing.key) ?? [] : [],
-        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)), latest: port.pages && (() => port.pages!.latest()), listed: () => pages?.listed(), ship: () => shipId,
+        crew: () => crew?.snapshot(), mate: () => crew?.mate(), page: port.pages && ((id, at) => port.pages!.read(id, at)), latest: port.pages && (() => port.pages!.latest()), listed: () => pages?.listed(), ship: () => shipId,
         paragraph: key => pages?.paragraph(key), line: id => pages?.line(id), message: (role, id) => crew?.message(role, id),
         naming: port.naming && (async page => await port.naming!(page) ?? undefined),
         // Every Page and draft by id, or nothing when the Engine can't say.
@@ -5187,10 +5187,10 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   })
   // Closed, it goes back to its block on the Voyage.
   if (side) {
-    let was = side.host.hidden
-    new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
+    let was = side.host.hidden; new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
   }
-  return { message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
+  const reader = port.own && commentReader(port.own, firstMate, (about, text) => side?.discuss(about, text))
+  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

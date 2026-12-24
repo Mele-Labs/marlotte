@@ -18,5 +18,9 @@ test('a comment on a Page goes with its paragraphs and the revision, and comes b
   assert.deepEqual(engine.reports[0].attached.filter(r => ['paragraph', 'revision'].includes(r.kind)), [{ kind: 'paragraph', id: 'pa_1' }, { kind: 'paragraph', id: 'pa_2' }, { kind: 'revision', id: '7' }])
   const [row] = (await host.list()).reports
   assert.deepEqual([row.blocks, row.quote], [['pa_1', 'pa_2'], 'Rope Lamp oil'])
-  for (const bad of [{ blocks: 'pa_1' }, { blocks: Array(301).fill('pa_1') }, { blocks: ['a b'] }, { blocks: [{}] }, { revision: 'x' }]) assert.deepEqual(await host.note({}, randomUUID(), 'Bad', { ...on, ...bad }), { state: 'failed' }, JSON.stringify(bad).slice(0, 60))
+  // Which of the same words it is on, where they stand more than once.
+  assert.equal((await host.note({}, randomUUID(), 'Which?', { ...on, quote: 'the', blocks: ['pa_1'], revision: '7', nth: [2, 3] })).state, 'saved')
+  assert.deepEqual(engine.reports[1].attached.find(r => r.kind === 'quote'), { kind: 'quote', id: 'the', title: '2 of 3' })
+  assert.deepEqual((await host.list()).reports.map(r => r.nth).filter(Boolean), [[2, 3]])
+  for (const bad of [{ nth: [3, 2] }, { nth: [0, 2] }, { nth: '2 of 3' }, { nth: [1] }, { blocks: 'pa_1' }, { blocks: Array(301).fill('pa_1') }, { blocks: ['a b'] }, { blocks: [{}] }, { revision: 'x' }]) assert.deepEqual(await host.note({}, randomUUID(), 'Bad', { ...on, ...bad }), { state: 'failed' }, JSON.stringify(bad).slice(0, 60))
 })

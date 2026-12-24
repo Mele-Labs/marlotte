@@ -16,6 +16,13 @@ const view = (step, asking = []) => ({ state: 'ready', voyage: { slug: 'v', titl
 const NOW = /<section data-now [\s\S]*?<\/section>/
 const row = hand => plain(journalHTML(view({ status: hand.status ?? 'waiting', hand: { role: 'engineer', ...hand } })).match(/<article[^>]*data-step="s1"[\s\S]*?<\/article>/)[0])
 
+test('a result says which files an earlier one has just the same, by the step he knows it by', () => {
+  const by = { entry: 'p', caller: 'agent:first-mate', at: '2026-12-16T21:30:00Z' }, file = { path: 'b.txt', kind: 'added', added: 1, deleted: 0, lines: ['+b'] }
+  const shown = as => page.stepHTML(view({ assignment: { ...by, step: 's1', holder: { role: 'engineer' }, checks: [], handback: { ...by, entry: 'h', seq: 2, outcome: 'Done.', claims: [], commits: [], refs: [], work: { files: [file], ...(as ? { as } : {}) } } } }), 's1')
+  assert.match(plain(shown([{ title: 'Pick a <sound>', files: ['b.txt'] }])), /b\.txt is the same in “Pick a &lt;sound&gt;”, which you haven’t accepted\./)
+  assert.match(plain(shown([{ title: 'Pick a sound', files: ['b.txt', 'c.txt'] }])), /b\.txt, c\.txt are the same in/)
+  assert.doesNotMatch(shown(), /data-work-as/)
+})
 test('a step that stands still says why and needs the owner, and one that goes on doesn’t', () => {
   for (const [hand, words, needs] of [
     [{ state: 'giving' }, /Starting/, false],

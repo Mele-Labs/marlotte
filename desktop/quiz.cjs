@@ -430,11 +430,11 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
       if (!talk?.asks() || v?.slug !== voyage) return false
       return await talk.write(`Please propose a plan for “${decision.line(v.title)}”.`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
     },
-    // A message that only carries what the owner answered in a quiz, in a few words: the quiz has it all.
+    // A message that only carries what the owner answered in a quiz themself, in a few words: the quiz has it all.
     given(i) {
       if (i.kind !== 'you') return
       const all = now(i.about?.id)?.all, keys = [...new Set(talk?.carries(i) ?? [])], of = k => k.split(':')[0]
-      if (!all || !keys.length || !keys.every(k => all.some(x => x.id === of(k) && asks(x)))) return
+      if (!all || !keys.length || !keys.every(k => all.some(x => x.id === of(k) && asks(x)) && (k.endsWith(':skipped') || sitting.pressed(all.find(x => x.id === k.split(':')[1]) ?? {})))) return
       const before = talk.thread().slice(0, talk.thread().indexOf(i)).flatMap(x => x.kind === 'you' ? talk.carries(x).map(of) : [])
       const skipped = keys.filter(k => k.endsWith(':skipped')).length, n = keys.length - skipped, many = n => n === 1 ? 'a question' : n + ' questions'
       if (keys.some(k => before.includes(of(k)))) return n === 1 ? 'You changed an answer' : 'You changed your answers'
