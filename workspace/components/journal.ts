@@ -2249,7 +2249,6 @@ function homePhase(s: Step, actionable: boolean, asked = false): string {
 }
 
 // `start` is the way to a new Voyage, or what is missing before one can start.
-// A goal he gave that waits on him (new-voyage.ts).
 export type GoalNeed = { key: string; title: string; words: string }
 export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false, start = '', goals: readonly GoalNeed[] = []): string {
   const goalRows = goals.map((g, i) => `<li>${diamond}<div><p id="home-goal-${i}">${e(g.words)}</p><p data-home-note>${e(g.title)}</p></div>

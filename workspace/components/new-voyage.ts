@@ -2,7 +2,6 @@
 // Nothing here is recorded. Once First mate has recorded the Voyage, its own page (journal.ts) takes this one's place.
 import { escape as e, icon } from '../design/ui'
 import { pressOf, type Work, working } from './at-work'
-import type { GoalNeed } from './journal'
 import type { OwnItem, OwnTool } from './own-session'
 
 type You = Extract<OwnItem, { kind: 'you' }>
