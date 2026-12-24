@@ -187,8 +187,11 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.click('[data-quiz-group] button')
   await heading(questions[2].question)
   await me.click('[data-quiz-choice]:nth-of-type(2)')
+  // On a busy Mac the press lands late, and takes the keyboard back from the box.
+  await me.until(`document.querySelectorAll('[data-quiz-choice] input')[1].checked`, 'the choice to be chosen')
   await me.evaluate(`document.querySelector('[data-quiz-form] textarea').focus()`)
   await me.run('type', 'Not at night')
+  assert.equal(await me.evaluate(`document.querySelector('[data-quiz-form] textarea').value`), 'Not at night')
   await me.click('[data-quiz-answer]')
   for (const end = Date.now() + 10_000; !(await entries(voyage)).some(x => x.supersedes === when.id);) { assert.ok(Date.now() < end, 'the skipped one answered'); await wait(100) }
   const answers = await fm.use('quiz_answers', { voyage })
