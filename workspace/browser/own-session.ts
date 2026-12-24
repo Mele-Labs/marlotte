@@ -3,10 +3,10 @@ import { menuUnder } from './page-list'
 import { byHand } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
-import { type Waits, workLineHTML, workOn, working as atWork } from '../components/at-work'
+import { owedTo, pressOf, type Waits, workLineHTML, workOn, working as atWork } from '../components/at-work'
 import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
-import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
+import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
@@ -14,7 +14,9 @@ import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTM
 // is sent; then `then` tells the host, which gives it room. In the `here` view it is
 // opened in place, under a line that already says who this is, and in the `beside` view it stands next to what the owner has
 // open. `then` closes both. In the `block` view it is part of a Voyage's page. `things` are what @ can name besides files.
-export function ownConversation(port: OwnPort, name: string, host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => []) {
+export function ownConversation(port: OwnPort, name: string, host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => [],
+  // What the session holds now, also while this is put away and isn't read.
+  known: () => { page?: OwnPage; items: readonly OwnItem[] } | undefined = () => undefined) {
   const el = document.createElement('article')
   el.dataset.own = name
   el.innerHTML = ownBoxHTML(name)
@@ -232,7 +234,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         pages = pageNames(all)
         for (const i of all) if (i.kind === 'tool' && (String(was.get(i.id)) !== String(parts.get(i.id)) || pageNamed(i, named) !== pageNamed(i, pages))) dirty.add(above(i)?.id ?? i.id)
         for (const id of dirty) draw(id)
-        for (const i of next.items) if (i.kind === 'tool' && i.name === 'mcp__marlotte__voyage_create' && !i.running && !i.error && i.card?.state === 'open') host()?.made?.(i.card.voyage, i.at)
+        for (const i of next.items) if (i.kind === 'tool' && i.name === 'mcp__marlotte__voyage_create' && !i.running && !i.error && i.card?.state === 'open' && i.turn) host()?.made?.(i.card.voyage, i.turn.flatMap(id => { const you = items.get(id); return you?.kind === 'you' ? pressOf(all, you) ?? [] : [] }))
         const open = [...all].reverse().find(i => i.kind === 'tool' && parts.get(i.id)?.includes('plan') && cards.waits(i.id) === 'plan'), end = all.at(-1)
         if (!open) planned = undefined
         else if (planned?.id !== open.id) planned = { id: open.id }
@@ -252,7 +254,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         if (row) rest(row)
         })
         arrive(next.order.filter(id => !known.has(id)))
-        put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
+        put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.state === 'idle' && within() && host()?.work?.() ? 'Sending' : ''))
         put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)
         put(notice, words)
@@ -277,14 +279,19 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
       } while (again)
   }
   // What it is on, by the name of what the owner waits for when that is a Voyage's plan.
-  let nowKey = ''
+  let nowKey = '', workKey = ''
+  const still = (html: string) => html.replace(/>\d+(:\d\d)+</g, '><').replace(/Nothing new for [^<]+/, '')
   function nowLine(p: OwnPage, all: readonly OwnItem[]) {
+    const card = within() ? host()?.work?.() : undefined, cardKey = still(card?.html ?? '')
+    if (cardKey !== workKey) { workKey = cardKey; put(get('[data-own-work]'), card?.html ?? '') }
+    // Said there, it isn't said again over the box, unless First mate is on something else first.
+    if (card && !(card.next && p.state === 'working')) { nowKey = ''; return put(get('[data-own-now]'), '') }
     const now = get('[data-own-now]'), w = workOn(p, all, 'any'), you = all.find(i => i.kind === 'you' && p.on?.includes(i.id)) ?? [...all].reverse().find(i => i.kind === 'you' && (i.queued || i.sending)), about = you?.kind === 'you' ? you.about : undefined
     const made = about?.kind === 'New Voyage' ? [...all].reverse().find((i): i is OwnTool => i.kind === 'tool' && i.name === 'mcp__marlotte__voyage_create' && i.at >= you!.at && !!i.card)?.card!.voyage : undefined
     const waits: Waits | undefined = p.name !== 'first-mate' ? undefined : about?.kind === 'New Voyage' && !made ? 'goal' : made ?? (about?.kind === 'Voyage' ? about.id : undefined) ? host()?.waits?.((made ?? about!.id), atWork(w) && !!w.plan) : undefined
     const line = atWork(w) ? workLineHTML(w, waits, p.title, Date.now()) : `<span>${p.state === 'starting' ? 'Starting' : 'Working'}</span>`
     // The clock and the quiet line move by themselves (browser/at-work.ts).
-    const html = ownNowHTML(p, all, line, stops()), key = html.replace(/>\d+(:\d\d)+</g, '><').replace(/Nothing new for [^<]+/, '')
+    const html = ownNowHTML(p, all, line, stops()), key = still(html)
     if (key === nowKey) return
     nowKey = key
     put(now, html)
@@ -347,10 +354,11 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   }
 
   const refusals: Record<string, string> = { project: 'Choose this Ship’s folder first.', unkept: 'Marlotte couldn’t write that down on this Mac, so nothing changed.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
-  async function act(request: { action: string; [more: string]: unknown }) {
+  async function act(request: { action: string; [more: string]: unknown }, sent?: (id?: string) => void) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     const was = feedback.textContent
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
+    if (out && out.ok) sent?.(out.id)
     // What was said meanwhile stays.
     if (!out || !out.ok || feedback.textContent === was) feedback.textContent = out && out.ok ? '' : out && out.why ? out.why : out && out.refused !== undefined ? refusals[out.refused] ?? '' : 'That didn’t go through. Try again.'
     return !!out && !!out.ok
@@ -396,13 +404,14 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     // All of it was taken out while the Page was saved.
     if (!says(press)) { going = undefined; pressed = []; return }
     pressing = true
-    const ok = await act({ action: 'send', text: ownMessage(text, given), ...(later ? { later } : {}), pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}), ...(press.held ? { held: press.held } : {}) })
+    let mine: string | undefined
+    const ok = await act({ action: 'send', text: ownMessage(text, given), ...(later ? { later } : {}), pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}), ...(press.held ? { held: press.held } : {}) }, id => { mine = id })
     pressing = false
     going = undefined
     // It is in the conversation now. What was added meanwhile is the next one's, and words he wrote over it stay whole.
     const off = press.there ? text.length : 0
     if (ok) {
-      if (beside?.kind === 'New Voyage') host()?.began?.()
+      if (beside?.kind === 'New Voyage') host()?.began?.(mine, beside.name)
       if (behind) feedback.textContent = 'Sent, but your latest changes to this Page aren’t saved. First mate reads the last saved version.'
       field.value = field.value.slice(off)
       images = images.filter(p => !sent.includes(p))
@@ -809,6 +818,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (option) return pickOne(option)
     if (drop) return takeOut(pieces[+drop])
     if (peek) { peeked = peeked === pieces[+peek] ? undefined : pieces[+peek]; paintPieces(); return pieceRow.querySelector<HTMLElement>(`[data-own-peek="${peek}"]`)?.focus() }
+    if (target.closest('[data-work-stop]')) return void act({ action: 'stop' })
     const fold = target.closest<HTMLElement>('[data-own-fold]')?.dataset.ownFold ?? (target.closest('[data-own-read-all]') ? row!.dataset.id : undefined)
     if (fold) return unfold(fold)
     const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
@@ -852,12 +862,22 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
   // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it.
   const tagged = (): OwnOpen | undefined => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
-  // What the owner has written about a Voyage that First mate hasn't got.
-  function unsaid(slug: string): { what: Unsent; go(): void } | undefined {
-    const about = tagged(), here = about?.kind === 'Voyage' && about.id === slug
-    if (here && (field.value.trim() || images.length || pieces.length)) return { what: 'typed', go: () => { field.focus(); void send(now()) } }
-    const waits = [...items.values()].find(i => i.kind === 'you' && (i.later || i.unsent || i.stuck) && (!i.about || i.about.id === slug))
-    return waits && { what: 'waiting', go: () => { field.focus(); (rows.get(waits.id) ?? el.querySelector(`[data-own-later] [data-id="${CSS.escape(waits.id)}"]`))?.scrollIntoView({ block: 'nearest' }) } }
+  // What the owner has written that First mate hasn't got, or was stopped before it did. It is asked about before a plan
+  // is approved, whatever the words are about.
+  function unsaid(slug: string): { what: Unsent; go(): unknown } | undefined {
+    if (field.value.trim() || images.length || pieces.length) return { what: 'typed', go: () => { field.focus(); void send(now()) } }
+    const { page: at, items: all } = known() ?? { page, items: page?.order.flatMap(id => items.get(id) ?? []) ?? [] }, owes = owedTo(at, all, slug)
+    if (!owes) return
+    if ('waits' in owes) return { what: owes.on ? 'on' : 'waiting', go: () => { field.focus(); (rows.get(owes.waits) ?? el.querySelector(`[data-own-later] [data-id="${CSS.escape(owes.waits)}"]`))?.scrollIntoView({ block: 'nearest' }) } }
+    return { what: { send: owes.send.length, ...(owes.undone ? { undone: true as const } : {}) }, async go() {
+      field.focus()
+      const you = owes.send.flatMap(id => { const i = all.find(i => i.id === id); return i?.kind === 'you' ? i : [] }), undone = you.filter(i => i.unanswered)
+      for (const i of undone) if (!await act({ action: 'repeat', id: i.id })) return
+      // Those never read go along with one asked again, and otherwise with the last of them.
+      const unread = you.filter(i => i.unsent).at(-1)
+      if (unread && !undone.length) await act({ action: 'again', id: unread.id })
+      for (const i of you) if (i.stuck || i.later) await act({ action: 'again', id: i.id })
+    } }
   }
   const hint = () => { if (page) field.placeholder = working() ? 'Add to what it’s doing' : tagged()?.kind === 'New Voyage' && !host()?.awaited?.() ? 'What do you want to get done?' : `Message ${page.title}` }
   function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : ''); hint() }
@@ -884,6 +904,14 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     },
     // The Voyages moved, so their cards may have too.
     voyages: () => cards.redraw(),
+    // What is being done for what stands beside it has changed.
+    worked() {
+      if (!page || !within()) return
+      nowLine(page, page.order.flatMap(id => items.get(id) ?? []))
+      const words = head.querySelector('[role=status]'), now = page.state === 'idle' && host()?.work?.() ? 'Sending' : ownStateWords(page)
+      if (words && words.textContent !== now) words.textContent = now
+      follow()
+    },
     unsaid,
     // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnOpen) {

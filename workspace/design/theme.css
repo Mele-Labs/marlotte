@@ -3792,7 +3792,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-quiz] [data-quiz-next] { margin: 0 0 var(--talk-space-16); font-weight: 600; }
 .development [data-approve] { scroll-margin-block: var(--talk-space-24); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--talk-space-12) var(--talk-space-16); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development [data-approve] :is(p, ul) { margin: 0; overflow-wrap: anywhere; }
-.development [data-approve][data-open] > div:first-child { flex-basis: 100%; }
+.development [data-approve][data-open] > div:first-child:not([data-approve-says]) { flex-basis: 100%; }
 .development [data-approve] ul[data-approve-changes] { display: grid; gap: var(--talk-space-6); padding: var(--talk-space-8) 0; list-style: none; }
 .development [data-approve-changes] li strong { margin-inline-end: var(--talk-space-6); }
 .development [data-approve-changes] small { display: block; color: var(--ink-2); }
@@ -4393,7 +4393,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-frame]:focus-within { border-color: var(--focus); }
 .development [data-own-box] textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; color: var(--ink); background: none; border: 0; padding: var(--talk-space-12) var(--talk-space-14) var(--talk-space-4); resize: none; outline: 0; field-sizing: content; max-height: 24em; }
 .development [data-own-bar] { display: flex; align-items: center; gap: var(--talk-space-4); padding: var(--talk-space-4) var(--talk-space-6) var(--talk-space-6); }
-.development [data-own-picks] { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-4); }
+.development [data-own-picks] { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--talk-space-4); }
 .development [data-own] [data-block-menu] { width: max-content; max-width: min(24em, 100%); }
 .development [data-own] [data-block-menu] button { height: auto; padding-block: var(--talk-space-6); border: 0; border-radius: var(--r-sm); }
 .development [data-own] [data-block-menu] button:focus { background: var(--selection); outline: 0; }
@@ -4406,6 +4406,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own] [data-own-levels] [aria-checked=true]::after { content: none; }
 .development [data-own] [data-own-menu] [data-own-version] { padding: var(--talk-space-8) var(--talk-space-10) var(--talk-space-4); border-top: var(--talk-rule) solid var(--divider); }
 .development [data-own-picks] button { display: flex; align-items: center; justify-content: center; gap: var(--talk-space-6); min-width: var(--desk-target); padding: 0 var(--talk-space-8); }
+.development [data-own-picks] button { flex: none; }
+.development [data-own-picks] button[data-own-pick] { flex: 0 1 auto; }
+.development [data-own-picks] button[data-own-pick=model] { flex-shrink: 99; }
 .development [data-own-picks] button svg { flex: none; }
 .development [data-own-picks] button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .development [data-own] :is([data-own-picks] button, [data-own-icon]:not(.primary)) { color: var(--ink-2); background: none; border-color: transparent; border-radius: var(--r-md); }
@@ -4436,8 +4439,29 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-work-time] { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 /* First mate at work on what is waited for, where it will appear (components/at-work.ts). */
 .development [data-work-at]:not(:empty) + [data-work-else] { display: none; }
+.development [data-new-name] { display: none; margin: 0; color: var(--ink-2); }
+.development [data-new-title]:focus + [data-new-name]:not(:empty) { display: block; }
 /* Under the steps, but in view while the owner reads them: what they asked for is being done. */
-.development [data-work-at=changes] { position: sticky; bottom: var(--talk-space-16); z-index: 1; }
+/* The owner's word on the plan, and what is being done about it, at the foot of the page while the plan is on it. */
+.development [data-journal] [data-plan-dock]:has([data-approve], [data-work]) { position: sticky; bottom: calc(-1 * var(--talk-space-12)); z-index: 2; margin-block: var(--talk-space-16); padding-block: var(--talk-space-12) var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); background: var(--canvas); }
+.development [data-plan-dock] :is([data-approve], [data-work]) { margin: 0; padding: 0; border: 0; background: none; }
+.development [data-plan-dock] [data-approve] + [data-work-at]:not(:empty) { margin-top: var(--talk-space-12); }
+.development [data-approve-says] { flex: 1 1 16em; min-width: 0; }
+.development [data-approve-first] { color: var(--ink-2); }
+.development [data-approve][data-open] > [data-approve-more] { flex-basis: 100%; }
+.development [data-plan-dock] [data-approve-more] { max-height: 14em; overflow: auto; }
+.development main:has([data-plan-dock] > :not(:empty)) { scroll-padding-bottom: 8em; }
+.development [data-plan-here] { position: sticky; top: var(--talk-space-12); z-index: 3; flex: none; height: 0; display: flex; justify-content: center; }
+.development [data-plan-here][hidden] { display: none; }
+.development [data-plan-here] button { display: flex; align-items: center; gap: var(--talk-space-6); height: var(--desk-row); padding-inline: var(--talk-space-14); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: var(--elevated); color: var(--ink); }
+.development [data-work-face] { flex: none; display: grid; width: 2.5em; height: 2.5em; }
+.development [data-work-face] > * { grid-area: 1 / 1; width: 100%; height: 100%; }
+.development [data-own-work]:empty { display: none; }
+.development [data-own-work] [data-work] { flex-wrap: wrap; gap: var(--talk-space-10); margin-block: var(--talk-space-12) var(--talk-space-4); padding: var(--talk-space-12); }
+.development [data-own-work] [data-work] > div { flex-basis: 50%; }
+.development [data-own-work] [data-work] > button { min-height: 0; margin-block: 0; padding-block: 0; border-color: transparent; background: none; }
+.development [data-own-why] { margin-top: var(--talk-space-4); color: var(--ink-2); overflow-wrap: anywhere; }
+.development [data-new-title] ~ [data-work-at] > [data-work] { margin-top: var(--talk-space-16); }
 .development [data-work] { display: flex; align-items: flex-start; gap: var(--talk-space-14); margin-block: var(--talk-space-8) var(--talk-space-16); padding: var(--talk-space-16); border-radius: var(--r-lg); background: var(--selection); }
 .development [data-work] > [data-signal] { flex: none; height: 1.5em; }
 .development [data-work] > div { flex: 1; min-width: 0; }

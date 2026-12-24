@@ -138,10 +138,11 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard)
       const rec = z.questions[i].choices.filter(c => c.recommended).map(c => c.choice).join('; ')
       return row(z, i, `<span data-quiz-mark>${icon('pending')}</span>`).replace('Skipped', () => rec ? 'First mate recommended: ' + e(rec) : 'No answer')
     }).join('')}</ul></section>` : '')
-  // In the conversation it folds once the plan is there, or nothing in it can change. The plan has its own card.
-  if (card && all && !send && (plan && z.told === 'sent' || given.length === card.fixed?.length)) {
+  // In the conversation it folds as soon as the last one is answered: what comes of it has its own card.
+  const stuck = !!z.unrecorded || !!z.unsent || z.told === 'unproved' || given.some(i => (z.answers[i] as { state: string }).state === 'refused')
+  if (card && !stuck) {
     const more = [z.held?.length ? `On hold: ${z.held.map(e).join(', ')}.` : '', z.behind ? 'First mate hasn’t changed the plan since.' : ''].filter(Boolean).join(' ')
-    return `${notice}<details data-own-fold><summary id="${at}quiz-title"><strong>${n ? `${n} answer${n === 1 ? '' : 's'}` : ''}${n && skipped.length ? ', ' : ''}${skipped.length ? `${skipped.length} skipped` : ''}</strong>${icon('chev')}</summary><div>${list}</div></details>${more ? `<p data-quiz-next role="status">${more}</p>` : ''}
+    return `${notice}<details data-own-fold><summary id="${at}quiz-title"><strong>${n ? mine ? `You answered ${n} question${n === 1 ? '' : 's'}` : `${n} answer${n === 1 ? '' : 's'}` : 'You skipped every question'}${n && skipped.length ? `, ${skipped.length} skipped` : ''}</strong>${icon('chev')}</summary><div>${list}</div></details>${more ? `<p data-quiz-next role="status">${more}</p>` : ''}
       ${z.approval?.open ? `<div data-quiz-foot><button type="button" data-to-plan="${e(slug)}">Read the plan</button></div>` : ''}`
   }
   return stage(slug, notice, `<${h} id="${at}quiz-title" tabindex="-1">${!n ? 'You skipped every question' : all && !skipped.length && !z.unsent && z.told !== 'unknown' ? 'That’s settled' : 'Your answers'}</${h}>

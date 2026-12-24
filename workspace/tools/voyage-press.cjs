@@ -57,9 +57,19 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.waiting ? 'waiting' : t.working ? 'working' : 'idle', since: at, stopping: false, ...run, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
-    items: lines.map(i => { const card = host.card(i); return { ...i, rev, ...(i.kind === 'you' && !i.heard && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
+    items: lines.map(i => { const card = host.card(i), answers = host.given?.(i); return { ...i, rev, ...(answers ? { answers } : {}), ...(i.kind === 'you' && !i.heard && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   // Send, as own-session.cjs answers it: the message is in the conversation at once.
-  await context.exposeFunction('__act', r => { calls.push(['own', r]); if (r.action === 'stop') { setTimeout(() => mate('idle', 'cut'), 0) } if (r.action === 'send') { lines.push({ id: 'i' + ++n, at: new Date().toISOString(), kind: 'you', text: r.text, ...(r.about ? { about: r.about } : {}) }); rev++; setTimeout(told, 0) } return { ok: true } })
+  await context.exposeFunction('__act', r => {
+    calls.push(['own', r])
+    if (r.action === 'stop') setTimeout(() => mate('idle', 'cut'), 0)
+    const again = r.action === 'repeat' && lines.find(i => i.id === r.id)
+    if (again) again.unanswered = 'asked'
+    if (r.action !== 'send' && !again) return { ok: true }
+    const id = 'i' + ++n
+    lines.push({ id, press: id, at: new Date().toISOString(), kind: 'you', text: again ? again.text : r.text, ...(again ? { repeats: again.id, about: again.about } : r.about ? { about: r.about } : {}) }); rev++
+    setTimeout(told, 0)
+    return { ok: true, id }
+  })
   // The real Pages host over an Engine that holds where a Page belongs.
   const kept = fs.mkdtempSync(path.join(os.tmpdir(), 'voyage-pages-')), store = pagesEngine('ship', 9, true)
   fs.chmodSync(kept, 0o700)
@@ -100,10 +110,10 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
   const mate = async (status, how = 'done', more = {}) => {
     const now = new Date().toISOString(), had = run.on ?? []
     if (status === 'working') Object.assign(run, t.working ? {} : { began: now, on: lines.filter(i => i.kind === 'you' && !i.heard).map(i => i.id) }, { heard: now, making: undefined }, more)
-    else if (t.working) { if (how === 'failed') add({ kind: 'event', event: 'failed', text: more.text }); run.ended = { on: had, how, at: now, began: run.began }; for (const i of lines) if (had.includes(i.id)) i.heard = true; for (const k of ['began', 'heard', 'on', 'making']) delete run[k] }
+    else if (t.working) { if (how === 'failed') add({ kind: 'event', event: 'failed', text: more.text }); run.ended = { on: had, how, at: now, began: run.began }; for (const i of lines) if (had.includes(i.id)) { i.heard = true; if (how === 'cut' || how === 'closed') i.unanswered = how === 'cut' ? 'stopped' : 'no' }; for (const k of ['began', 'heard', 'on', 'making']) delete run[k] }
     t.working = status === 'working'; rev++; await page.evaluate(s => { window.__crew.roles[0].status = s; window.__crewed() }, status); told(); await page.waitForTimeout(150) }
   return { page, j, store, paged: () => page.evaluate(() => window.__paged()).then(() => page.waitForTimeout(250)), errors, mate, run, on: () => on.slug, idle: () => app.idle(), calls, lines, add, here, there,
-    did: (name, input, output, more) => add({ kind: 'tool', use: 'u' + (n + 1), name: name.startsWith('=') ? name.slice(1) : 'mcp__marlotte__' + name, input, output: typeof output === 'string' ? output : JSON.stringify(output), ...more }),
+    did: (name, input, output, more) => add({ kind: 'tool', use: 'u' + (n + 1), name: name.startsWith('=') ? name.slice(1) : 'mcp__marlotte__' + name, input, output: typeof output === 'string' ? output : JSON.stringify(output), ...(name === 'voyage_create' ? { turn: run.on ?? [] } : {}), ...more }),
     show: async () => { await app.idle(); rev++; told(); await page.waitForTimeout(250) },
     away: async on => { lost = on; j.mode(on ? 'down' : ''); rev++; told(); await page.waitForTimeout(250) },
     list: async all => { listed = all; await app.list(all); rev++; told(); await page.waitForTimeout(250) },

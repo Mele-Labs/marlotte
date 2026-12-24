@@ -6,8 +6,10 @@ export type NewVoyage = {
   mission?: { id: string; name: string }
   // The owner's own name for it, or '' while it only follows what they are writing.
   title: string
-  // When the goal went to First mate, and whether First mate has started on it since.
-  sent?: number; begun?: boolean
+  // When the goal went to First mate, and whether First mate has started on it since. `presses` are that message and
+  // what was added here after it, and `slug` the Voyage recorded for them.
+  // `follows` is what their words named it.
+  sent?: number; begun?: boolean; follows?: string; presses: string[]; slug?: string
 }
 // What it is about, as the start of the message says it: the first sentence, cut at a word.
 export function goalTitle(words: string): string {
@@ -24,8 +26,11 @@ export function newVoyageSays(v: NewVoyage, mate: 'working' | 'waiting' | 'other
   if (mate === 'working' || !v.begun) return 'First mate has your goal. The Voyage opens here once it’s recorded.'
   return 'There’s no Voyage yet. Tell First mate more, and it opens here once it’s recorded.'
 }
+// First mate has the name with the goal, so from then on it is First mate who changes it.
+export const NAMED = 'To change the name, tell First mate.'
 export const newVoyageHTML = (v: NewVoyage) => `<section class="journey" data-journal="ready" data-view="new" data-starting tabindex="-1" aria-label="New Voyage">
     ${v.mission ? `<button type="button" data-back data-mission="${e(v.mission.id)}">${icon('back')}<span>${e(v.mission.name)}</span></button>` : ''}
-    <textarea rows="1" maxlength="200" aria-label="Voyage title" placeholder="New Voyage" data-new-title>${e(v.title)}</textarea>
+    <textarea rows="1" maxlength="200" aria-label="Voyage title" placeholder="New Voyage" aria-describedby="new-voyage-name" data-new-title${v.sent ? ' readonly' : ''}>${e(v.title || v.follows || '')}</textarea>
+    <p id="new-voyage-name" data-new-name>${v.sent ? NAMED : ''}</p>
     <div data-work-at="goal"></div><p data-new-says data-work-else></p>
   </section>`

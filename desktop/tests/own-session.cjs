@@ -949,7 +949,8 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   assert.deepEqual(me.order().filter(i => i.kind === 'tool').map(i => i.name), ['Read', 'Edit'])
   assert.equal(me.crew.messages.filter(m => m.body.startsWith('change notes')).length, 1) // nothing goes by itself
   // Asked again: another message, with its picture, and Claude Code is told what may have run.
-  assert.deepEqual(await me.act('repeat', { id }), { ok: true })
+  const { ok, id: again } = await me.act('repeat', { id })
+  assert.ok(ok && me.order().find(i => i.press === again)?.repeats === id)
   assert.deepEqual(await me.act('repeat', { id }), { refused: 'state' })
   const ask = await me.asks()
   assert.deepEqual([last('change notes').id === id, last('change notes').images], [false, [png]])
@@ -969,7 +970,7 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   await me.until('it to begin', p => p.items.some(i => i.writing))
   await me.act('stop')
   await me.idle()
-  assert.equal(marks().length, 1)
+  assert.deepEqual(marks().slice(1), [['take your time', 'stopped', 0]])
   assert.equal(Object.values(saved(bookOf(me)).messages[last('take your time').id].ids).at(-1), 'stopped')
   // Finished as the app died: the answer is in Claude Code's record.
   await me.say('Hello again')
@@ -979,13 +980,33 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   became(me, answered, 'taken')
   me = await session('unanswered')
   await me.act('open')
-  assert.deepEqual(marks(), [['change notes', 'asked', ran]])
+  assert.deepEqual(marks(), [['change notes', 'asked', ran], ['take your time', 'stopped', 0]])
   if (real) return
   for (const words of ['reach the limit', 'crash']) {
     await me.say(words)
     await me.until('it to end', () => marks().at(-1)[0] === words)
     assert.deepEqual(marks().at(-1), [words, 'no', 0])
   }
+})
+
+test('one the owner stopped says so, and is asked again where it was first said', { timeout: 90_000, skip: real && 'reads what the stand-in was told' }, async () => {
+  const me = await session('stopped'), marks = () => me.order().filter(i => i.kind === 'you').map(i => [i.text, i.unanswered]), last = text => me.order().findLast(i => i.kind === 'you' && i.text === text)
+  await me.act('project')
+  await me.say('take your time')
+  await me.until('it to begin', p => p.items.some(i => i.writing))
+  await me.act('stop')
+  await me.idle()
+  assert.deepEqual(marks(), [['take your time', 'stopped']])
+  const { id } = last('take your time')
+  assert.equal((await me.act('repeat', { id })).ok, true)
+  assert.deepEqual(await me.act('repeat', { id }), { refused: 'state' })
+  await me.until('it to begin', p => p.items.some(i => i.writing))
+  assert.deepEqual([marks(), last('take your time').repeats], [[['take your time', 'asked'], ['take your time', undefined]], id])
+  await me.act('stop')
+  await me.idle()
+  await me.say('what have I said')
+  await me.idle()
+  assert.match(me.last(), /They stopped you before it was done\./)
 })
 
 test('killed within a second of the message before, each message keeps its place and what ran for it', { timeout: 60_000 }, async () => {

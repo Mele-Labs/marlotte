@@ -25,7 +25,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   // the same plan.
   plans?: Map<string, PlanAt>
   // What the owner has written to First mate about this Voyage that it hasn't got, and the way to it.
-  unsaid?: (slug: string) => { what: Unsent; go(): void } | undefined
+  unsaid?: (slug: string) => { what: Unsent; go(): unknown } | undefined
   // What they ask to change stays theirs until the journal has it: `sending` as it goes, after so many answers of theirs,
   // and `recorded` whenever the plan is drawn, with how many there are now and the last one's words.
   sending?: (slug: string, after: number) => void
@@ -142,7 +142,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
         const slug = host.now()!.slug
         at.unsaid = undefined
         host.draw()
-        return host.unsaid?.(slug)?.go()
+        return void host.unsaid?.(slug)?.go()
       }
       if (d.approveYes !== undefined && d.approveAnyway === undefined && (at.unsaid = host.unsaid?.(host.now()!.slug)?.what)) {
         host.draw()

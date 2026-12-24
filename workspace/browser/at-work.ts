@@ -33,6 +33,6 @@ export function watchWork(port: OwnPort, name: string, root: HTMLElement, change
   setInterval(tick, 1000)
   void read()
   const all = () => page?.order.flatMap(id => items.get(id) ?? []) ?? []
-  return { on: (what: Parameters<typeof workOn>[2]) => workOn(page, all(), what), at: (slug: string) => { const w = workOn(page, all(), { voyage: slug }); return working(w) ? w : undefined },
+  return { items: all, page: () => page, on: (what: Parameters<typeof workOn>[2]) => workOn(page, all(), what), at: (slug: string) => { const w = workOn(page, all(), { voyage: slug }); return working(w) ? w : undefined },
     stop: () => port.act({ role: name, action: 'stop' }), again: (id: string) => port.act({ role: name, action: 'repeat', id }) }
 }

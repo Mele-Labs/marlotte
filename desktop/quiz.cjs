@@ -206,7 +206,9 @@ function open({ sitting, now, voyages, gone = () => false, changed: tell }) {
     if (plan.some(i => i.running && !now(voyage)?.all?.some(x => x.kind === 'plan' && x.recorded_at?.slice(0, 19) >= i.at?.slice(0, 19)))) return 'plan'
     if (plan.length) return
     if (uses('page_make').length) return 'plan'
-    if (talk.carries(last).some(k => rows.some(r => k.startsWith(r.asked.id + ':')))) return 'answers'
+    // Words added while it plans are one turn with the answers.
+    const turn = talk.turn?.() ?? [], said = thread.filter(i => i === last || turn.includes(i.id))
+    if (said.some(i => talk.carries(i).some(k => rows.some(r => k.startsWith(r.asked.id + ':'))))) return 'answers'
     if (last.about?.kind === 'Voyage' && last.about.id === voyage) return 'replying'
   }
   // The owner's answers as their next message: those First mate hasn't been given. One that didn't go is

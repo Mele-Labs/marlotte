@@ -24,6 +24,12 @@
 /* A column with nothing to show gives its room to the others. */
 .development [data-board-column]:not(:has(> [data-board-block]:not([data-unseen]))) { flex: 0 0 0; margin-inline-start: calc(-1 * var(--desk-gap)); }
 .development [data-board-row]:has(> [data-board-column]:not(:has(> [data-board-block]:not([data-unseen])))) > [data-board-column]:has(> [data-board-block]:not([data-unseen])) { flex-grow: 1; }
+/* With the conversation open beside the Voyage, the line that says so goes under the rest, which takes the room. */
+.development [data-board-row]:has(> [data-board-column] [data-away]) { flex-wrap: wrap; }
+.development [data-board-row] > [data-board-column]:has([data-away]):not(:has(> [data-board-block]:not([data-unseen], [data-kind=conversation]))) { order: 1; flex: 1 0 100%; }
+.development [data-board-row]:has(> [data-board-column] [data-away]) > [data-board-column]:has(> [data-board-block]:not([data-unseen], [data-kind=conversation])) { flex-grow: 1; }
+.development [data-board][data-one] [data-board-column]:has([data-away]) { display: flex; flex-direction: column; }
+.development [data-board][data-one] [data-board-block]:has([data-away]) { order: 1; }
 
 .development [data-board-block] { position: relative; min-width: 0; }
 .development [data-board-body] { overflow: visible; }

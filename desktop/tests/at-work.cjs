@@ -10,7 +10,7 @@ const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'at-work-test-
 after(() => fs.rmSync(out, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out,
   'workspace/components/at-work.ts', 'workspace/components/new-voyage.ts'], { cwd: path.resolve(__dirname, '../..'), stdio: 'inherit' })
-const { workOn, workTitle, workHTML, workLineHTML, clock, quietWords } = require(path.join(out, 'components/at-work.js'))
+const { owedTo, pressOf, shortOf, workOn, workTitle, workHTML, workLineHTML, clock, quietWords } = require(path.join(out, 'components/at-work.js'))
 const { goalTitle } = require(path.join(out, 'components/new-voyage.js'))
 
 const T = Date.parse('2026-12-20T10:00:00Z'), at = s => new Date(T + s * 1000).toISOString()
@@ -84,4 +84,48 @@ test('a goal makes a short name', () => {
   assert.equal(goalTitle('# Goal\nmore'), 'Goal')
   const long = goalTitle('word '.repeat(40))
   assert(long.length <= 80 && !/\s$/.test(long) && long.endsWith('word'))
+})
+
+test('a goal is worked on by the press that said it, asked again or not', () => {
+  const all = [you('a', 1, { about: undefined, press: 'p', unanswered: 'asked' }), you('b', 9, { about: undefined, press: 'q', repeats: 'a' })]
+  assert.equal(pressOf(all, all[1]), 'p')
+  assert.equal(workOn(page({ on: ['b'] }), all, { goal: ['p'] }).now, 'on')
+  assert.equal(workOn(page({ on: ['b'] }), all, { goal: ['q'] }), undefined)
+})
+
+test('what First mate still owes before a plan is approved', () => {
+  const plan = tool('t', 5, 'mcp__marlotte__voyage_plan', { card: { voyage: 'mine' }, output: 'ok' }), idle = page({ state: 'idle', on: undefined })
+  const owed = (more, p = idle) => owedTo(p, [you('a', 1), plan, ...more], 'mine')
+  assert.equal(owed([]), undefined)
+  // Queued, or tagged as something else, it counts all the same.
+  assert.deepEqual(owed([you('b', 9, { queued: true })], page()), { waits: 'b' })
+  assert.deepEqual(owed([you('b', 9, { queued: true, about: { kind: 'New Voyage' } })], page()), { waits: 'b' })
+  assert.deepEqual(owed([you('b', 9)], page({ on: ['b'] })), { waits: 'b', on: true })
+  assert.equal(owed([you('b', 9)]), undefined)
+  // Both that were stopped, in the order they were said.
+  assert.deepEqual(owed([you('b', 9, { unanswered: 'stopped' }), you('c', 10, { unanswered: 'stopped' })]), { send: ['b', 'c'], undone: true })
+  assert.deepEqual(owed([you('b', 9, { unanswered: 'stopped' }), you('c', 10, { later: 'held' })]), { send: ['b', 'c'] })
+  // Answered since, the talk has moved on.
+  assert.equal(owed([you('b', 9, { unanswered: 'stopped' }), you('c', 10)]), undefined)
+  assert.equal(owedTo(idle, [you('a', 1, { unanswered: 'stopped' }), plan], 'mine'), undefined)
+})
+
+test('what went wrong at the provider is said in plain words', () => {
+  const failed = text => workHTML(workOn(page({ state: 'idle', on: undefined, ended: { how: 'failed', at: at(65), began: at(5), on: ['a'] } }), [you('a', 1), { kind: 'event', id: 'e', at: at(65), event: 'failed', text }], mine), 'plan', T)
+  for (const [text, says] of [['API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}', 'Claude is busy'], ['API Error: 500 {"type":"error"}', 'problem of its own'], ['API Error: Connection error.', 'connection to Claude was lost']]) {
+    const [shown, behind] = failed(text).split('<details')
+    assert(shown.includes(says) && !/[{}]|API Error/.test(shown), shown)
+    assert(behind.includes('API Error'), behind)
+  }
+})
+
+test('how it ended is still said after reopening, or once it went on to something else', () => {
+  const idle = page({ state: 'idle', on: undefined }), of = more => workOn(idle, [you('a', 1, more)], mine)
+  assert.equal(of({ unanswered: 'stopped' }).how, 'cut')
+  assert.equal(of({ unanswered: 'no' }).how, 'closed')
+  assert.equal(of({}).how, 'done')
+  const other = you('b', 70, { about: { kind: 'Voyage', id: 'other', name: 'Other' } })
+  assert.equal(workOn(page({ on: ['b'] }), [you('a', 1, { unanswered: 'no' }), other], mine).how, 'closed')
+  assert.deepEqual([shortOf(of({ unanswered: 'no' }), false), shortOf(of({}), false), shortOf(of({}), true), shortOf(of({ unanswered: 'stopped' }), true)],
+    ['First mate stopped before the plan was done', 'First mate finished without a plan', '', ''])
 })

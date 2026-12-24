@@ -17,9 +17,14 @@ export type CardHost = {
   beside?(slug: string): boolean
   // For a Voyage being started: the words in the box, that they went, whether it still waits to be recorded, and one that has been.
   writing?(words: string): void
-  began?(): void
+  began?(press?: string, named?: string): void
   awaited?(): boolean
-  made?(slug: string, at: string): void
+  // `presses` are those First mate was on as it recorded it.
+  made?(slug: string, presses: string[]): void
+  // What is on its way for what stands beside the conversation, or being done about it, as the page there says it.
+  work?(): { html: string; next: boolean } | undefined
+  // Whether that Voyage's own Approve is in view.
+  approves?(slug: string): boolean
   // What the owner waits for of this Voyage, while First mate is on it. `plan` says it is writing one now.
   waits?(slug: string, plan: boolean): Waits | undefined
   // The owner's unsent words, the same here as on the Voyage's own page.
@@ -31,7 +36,7 @@ export type CardHost = {
 }
 type Card = { el: HTMLElement; i: OwnTool; parts: readonly CardPart[]; page?: string; html: string; quiz: ReturnType<typeof attachQuiz>; said?: boolean }
 
-export function ownCards(host: () => CardHost | undefined, talk: { read(): Promise<void>; write(): void; shown(): boolean; steady(draw: () => void): void; near(el: Element): void; toPlan(slug: string): boolean; onward(): void; unsaid(slug: string): { what: Unsent; go(): void } | undefined }) {
+export function ownCards(host: () => CardHost | undefined, talk: { read(): Promise<void>; write(): void; shown(): boolean; steady(draw: () => void): void; near(el: Element): void; toPlan(slug: string): boolean; onward(): void; unsaid(slug: string): { what: Unsent; go(): unknown } | undefined }) {
   const cards = new Map<string, Card>(), plans: NonNullable<Parameters<typeof attachQuiz>[2]['plans']> = new Map()
   // `pressed` is by a press in it, which may have changed what is written there.
   function draw(c: Card, pressed = false) {
@@ -39,7 +44,7 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     if (pressed) theirs?.words.capture(c.el)
     theirs?.words.became(k?.quiz)
     const place = c.quiz.place(k?.quiz), on = k?.quiz?.questions?.[place.at ?? -1]?.entry
-    const html = ownCardHTML(c.i, c.parts, { at, voyage: k && theirs?.voyage(k.voyage, k.goal), page: c.page, quiz: place, plan: c.parts.includes('plan') ? c.quiz.approving(talk.shown()) : undefined, kept: k && theirs?.words.kept(k.voyage, k.unsaid, k.state === 'closed', on), on: k && theirs?.beside?.(k.voyage) ? c.said ? 'said' : 'beside' : undefined })
+    const html = ownCardHTML(c.i, c.parts, { at, voyage: k && theirs?.voyage(k.voyage, k.goal), page: c.page, quiz: place, plan: c.parts.includes('plan') ? c.quiz.approving(talk.shown()) : undefined, kept: k && theirs?.words.kept(k.voyage, k.unsaid, k.state === 'closed', on), on: k && theirs?.beside?.(k.voyage) ? c.said || theirs.approves?.(k.voyage) === false ? 'said' : 'beside' : undefined })
     if (html === c.html) { if (!c.el.contains(document.activeElement)) theirs?.words.restore(c.el); return }
     c.html = html
     const active = c.el.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined

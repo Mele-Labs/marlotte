@@ -1416,12 +1416,15 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   // and one with words of his own stays until he leaves the Voyage.
   let beneath: { voyage: string; title: string; page?: string } | undefined
   let laid = 0
-  // The new one, while it is shown.
-  let blankOne: Writing | undefined
   const inVoyage = (p: { place?: PagePlace; archived?: boolean }, voyage: string) => p.place?.kind === 'voyage' && p.place.id === voyage && !p.archived
   async function under(at?: { voyage: string; title: string; page?: string }) {
     if (!at) return void (beneath && lift())
-    if (beneath?.voyage === at.voyage && (beneath.page === at.page || pane.contains(document.activeElement) || (shown && shown === blankOne && (shown.page || dirty(shown))))) return
+    if (beneath?.voyage === at.voyage) {
+      if (beneath.page === at.page || pane.contains(document.activeElement)) return
+      // His own turned out to be the plan's.
+      if (shown?.page && shown.page === at.page) { beneath = at; pane.dataset.under = 'plan'; return }
+      if (shown && !beneath.page && (shown.page || dirty(shown))) return
+    }
     // The Page they came from goes at once, not when this one has been read.
     if (beneath || !pane.hidden) lift()
     const mine = ++laid, opened = turn, here: PagePlace = { kind: 'voyage', id: at.voyage }, belongs = (p: { place?: PagePlace; archived?: boolean }) => inVoyage(p, at.voyage)
@@ -1443,7 +1446,6 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         w.place = here
         w.doc = renamePage(w.doc, at.title)
         w.saved = textOf(w)
-        blankOne = w
       }
     }
     if (mine !== laid || opened !== turn) return

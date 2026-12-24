@@ -1,6 +1,6 @@
 // The owner's word on a Voyage's plan, in the plan itself: Approve, or what to change in their own words.
 // Drawn from what the host holds (desktop/quiz.cjs and plan-approval.cjs); every word is escaped.
-import { escape as e } from '../design/ui'
+import { escape as e, icon } from '../design/ui'
 import { person } from './person'
 
 export type PlanStep = { id: string; title: string; outcome?: string; role?: string; requires?: string[]; needs?: string[] }
@@ -15,9 +15,13 @@ export type Approval = { covers: string[]; said?: number; words?: string; asked?
   answer?: { choice?: string; words?: string; state: 'waiting' | 'recorded'; at?: string; entry?: string } }
 // What the page adds: the plan as it was last on show here when it differs from this one, whether Ask for changes is
 // open, and what to say above the buttons. `from` is that earlier one, once what changed has been opened.
-// Words for First mate it hasn't got: still in the message box, or waiting there to be read. Approve asks about them.
-export type Unsent = 'typed' | 'waiting'
+// Words for First mate it hasn't got or done: still in the message box, on their way there, not sent (how many), or
+// stopped before they were done. Approve asks about them.
+export type Unsent = 'typed' | 'waiting' | 'on' | { send: number; undone?: true }
 export type ApprovalPlace = { seen?: PlanStep[]; from?: PlanStep[]; changing?: boolean; said?: string; unsaid?: Unsent }
+
+// The way to a plan that arrived above what the owner is reading.
+export const PLAN_HERE = `<button type="button">${icon('send')}The plan is here</button>`
 
 // Said when what was pressed is no longer what is there.
 export const CHANGED = 'This changed. Look again.'
@@ -64,16 +68,22 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
     <div data-approve-foot><button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>${a.kept.choice === 'Approve' ? '<button type="button" data-approve-change>Ask for changes</button>' : `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.open)}" data-approve-yes>Approve instead</button>`}</div>`, ' data-open')
   // Nothing can be approved unseen: what changed is opened first.
   if (place.seen) return box(`<p id="${at}approve-title">${missed || (place.said === CHANGED ? CHANGED : 'This plan changed since you last looked.')}</p><button type="button" class="primary" data-approve-see>See what changed</button>`, ' data-open')
-  if (place.unsaid) return box(`<div><p id="${at}approve-title" tabindex="-1" role="alert"><strong>${place.unsaid === 'typed' ? 'Your message hasn’t been sent.' : 'First mate hasn’t read what you sent.'}</strong></p></div>
-    <div data-approve-foot><button type="button" class="primary" data-approve-first-send>${place.unsaid === 'typed' ? 'Send it first' : 'See the message'}</button><button type="button" data-quiz-press="approve" data-quiz-on="${e(a.open)}" data-approve-yes data-approve-anyway>Approve without it</button></div>`, ' data-open')
+  if (place.unsaid) {
+    const u = place.unsaid, n = typeof u === 'object' ? u.send : 0, undone = typeof u === 'object' && u.undone
+    const says = u === 'typed' ? 'Your message hasn’t been sent.' : u === 'on' ? 'First mate is still working on your last message.' : undone ? 'What you asked for last isn’t done.' : 'First mate hasn’t read your last message yet.'
+    const first = u === 'waiting' || u === 'on' ? 'See the message' : n > 2 ? `Send all ${n}` : n > 1 ? 'Send both' : undone ? 'Send it again' : 'Send it first'
+    return box(`<div data-approve-says><p id="${at}approve-title" tabindex="-1" role="alert"><strong>${says}</strong></p></div>
+    <div data-approve-foot><button type="button" class="primary" data-approve-first-send>${first}</button><button type="button" data-quiz-press="approve" data-quiz-on="${e(a.open)}" data-approve-yes data-approve-anyway>Approve without it</button></div>`, ' data-open')
+  }
   const from = a.from ?? place.from, key = 'approve-words-' + e(slug), id = at + key
-  return box(`<div><p id="${at}approve-title" tabindex="-1"><strong>${a.revised ? 'Approve these changes?' : 'Approve this plan?'}</strong></p>
-      ${from ? `<p class="journey-note">${a.revised ? 'You approved an earlier version. This is what’s different:' : 'What changed:'}</p><ul data-approve-changes>${changes(from, steps).join('')}</ul>` : ''}${missed ? note(missed) : ''}
+  // Everything there is to know before the press, then the press. Both stay at the foot of the page (theme.css).
+  const more = `${from ? `<p class="journey-note">${a.revised ? 'You approved an earlier version. This is what’s different:' : 'What changed:'}</p><ul data-approve-changes>${changes(from, steps).join('')}</ul>` : ''}${missed ? note(missed) : ''}
       ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(e).join(', ')}.</p>` : a.revised ? `<p class="journey-note">None of this has started.${from && steps.some(s => from.some(f => f.id === s.id && work(f) === work(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
-      ${a.first ? `<p data-approve-first>${a.begun || a.revised ? 'Next is' : 'Nothing has started. Approve starts'} step ${a.first.n}, ${e(a.first.title)}. ${does(a.first.role)}</p>` : a.begun || a.revised ? '' : '<p class="journey-note">Nothing starts until you approve.</p>'}
       ${a.undecided ? `<p data-approve-undecided>Still open: ${a.undecided.map(q => `“${e(q)}”`).join(', ')} The plan was made without your answer${a.undecided.length > 1 ? 's' : ''}.</p>` : ''}
       ${a.skipped ? `<p data-approve-undecided>${a.skipped.map(q => `You skipped “${e(q.question)}”${q.recommended ? ` First mate recommended “${e(q.recommended)}”.` : ''}`).join(' ')}</p>` : ''}
-      ${a.unsent ? `<p class="journey-note">First mate doesn’t have your last answer yet. <button type="button" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button></p>` : ''}</div>
+      ${a.unsent ? `<p class="journey-note">First mate doesn’t have your last answer yet. <button type="button" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button></p>` : ''}`.trim()
+  return box(`${more ? `<div data-approve-more tabindex="0">${more}</div>` : ''}<div data-approve-says><p id="${at}approve-title" tabindex="-1"><strong>${a.revised ? 'Approve these changes?' : 'Approve this plan?'}</strong></p>
+      ${a.first ? `<p data-approve-first>${a.begun || a.revised ? `Next is step ${a.first.n}, ${e(a.first.title)}. ${does(a.first.role)}` : a.first.role ? `${e(person(a.first.role))} starts step ${a.first.n} when you approve.` : `Step ${a.first.n} starts when you approve.`}</p>` : a.begun || a.revised ? '' : '<p class="journey-note">Nothing starts until you approve.</p>'}</div>
     ${place.changing ? `<form data-approve-form><label for="${id}">What should change?</label><textarea id="${id}" rows="2" data-draft="${key}"></textarea></form>` : ''}
     <p data-approve-said role="status">${e(place.said ?? '')}</p>
     <div data-approve-foot>${place.changing
