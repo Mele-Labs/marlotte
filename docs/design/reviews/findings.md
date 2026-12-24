@@ -611,3 +611,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-settings-app-1 | Major | What the shorter time deletes isn't said right | open | desktop/settings | [Implementation](2026-12-24-settings-app-implementation.md) |
 | UXR-20261224-settings-app-2 | Major | Return pressed twice on "Go back to" deletes for good | open | desktop/settings | [Implementation](2026-12-24-settings-app-implementation.md) |
 | UXR-20261224-settings-app-3 | Minor | Some words he may type still find nothing | open | desktop/settings | [Implementation](2026-12-24-settings-app-implementation.md) |
+| UXR-20261224-voyage-start-18 | Minor | The conversation, after Stop during a change: a change he stops is dropped without a word | open | design/voyage-start | [Third proposal](2026-12-24-voyage-start-third-proposal.md) |
+| UXR-20261224-update-popover-9 | Minor | “Waiting for your crew”: waiting to go back stops if he clicks elsewhere | open | The update popover build | [Second implementation review](2026-12-24-update-popover-second-implementation.md) |
+| UXR-20261224-update-popover-10 | Minor | The popover that opens once: opening by itself takes the keys from under him | open | The update popover build | [Second implementation review](2026-12-24-update-popover-second-implementation.md) |
+| UXR-20261224-update-popover-11 | Minor | The general sentence: “Nothing was changed” is said of failures nobody has sorted | open | The update popover build | [Second implementation review](2026-12-24-update-popover-second-implementation.md) |
