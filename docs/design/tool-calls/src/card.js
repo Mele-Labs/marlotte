@@ -183,7 +183,7 @@ class Card {
     }
     const ch = turn.chapters.findLast(c => c.at <= turn.t) ?? turn.chapters[0]
     if (this.ch !== ch) {
-      this.ch = ch; this.head.textContent = ch.said; this.head.title = ch.said; this.status.textContent = ch.said
+      this.ch = ch; this.head.textContent = this.head.title = this.status.textContent = ch.said || 'Working'
       if (!first && !calm()) this.head.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE })
     }
     const now = ask ?? calls.findLast(c => turn.state(c) === 'run' && c.kind !== 'crew'), lamp = ask ? 'wait' : now ? LAMP[now.kind] : 'think'
@@ -199,7 +199,7 @@ class Card {
     const add = (c, deep) => {
       if (c.kind !== 'crew') return rows.push({ c, deep, html: line(c, 'run', turn.secs(c)) })
       const mine = turn.begun(c), its = mine.findLast(x => turn.state(x) === 'run') ?? mine.at(-1), inner = mine.filter(x => x.kind === 'crew' && turn.state(x) === 'run')
-      rows.push({ c, deep, html: `<i data-mark>${face(c.who)}</i><span data-words title="${esc(c.of)}"><b>${c.name}</b> ${its ? words(its.kind === 'crew' ? c : its, its.kind === 'crew' ? 'wait' : turn.state(its)).replace(c.name + ': ', '') : esc(c.of)}</span><small>${some(mine.length, 'action')}</small><time>${took(turn.secs(c))}</time>` })
+      rows.push({ c, deep, html: `<i data-mark>${face(c.who)}</i><span data-words title="${esc(c.of)}"><b>${c.name}</b> ${its ? words(its.kind === 'crew' ? c : its, its.kind === 'crew' ? 'wait' : turn.state(its)).replace(c.name + ': ', '') : esc(c.of)}</span>${mine.length ? `<small>${some(mine.length, 'action')}</small>` : ''}<time>${took(turn.secs(c))}</time>` })
       for (const x of inner) add(x, deep + 1)
     }
     long.forEach(c => add(c, 0))
@@ -262,7 +262,8 @@ class Card {
   // ---- Everything, in groups
   parts() {
     const { turn } = this, calls = turn.begun()
-    if (this.by === 'kind') return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k); return { key: k, words: its.length ? say(its.length, new Set(its.map(c => c.of)).size) : '', calls: its } }).filter(p => p.calls.length)
+    // With no words of First mate's to go by, the kinds are all there is.
+    if (this.by === 'kind' || !turn.chapters.some(c => c.said)) return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k); return { key: k, words: its.length ? say(its.length, new Set(its.map(c => c.of)).size) : '', calls: its } }).filter(p => p.calls.length)
     return turn.chapters.filter(c => c.at <= turn.t).map(c => ({ key: 'ch' + c.n, words: c.said, calls: calls.filter(x => x.ch === c.n) })).filter(p => p.calls.length)
   }
   groups() {

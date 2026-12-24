@@ -40,6 +40,8 @@ if (shots) fs.mkdirSync(shots, { recursive: true })
 
   p = await open('go=lost&speed=0'); seen = await p.innerText('.thread'); check('after a restart it says what isn’t known', /Can’t tell if it finished/.test(seen) && /haven’t run anything again/.test(seen), seen); await p.shot('lost'); await p.close()
 
+  p = await open('go=quiet&speed=0'); await p.click('[data-sum]'); await p.waitForTimeout(300); check('with no words between actions it says Working, and groups by kind', await text(p, '[data-now] strong') === 'Working' && /^Ran \d+/.test(await p.innerText('[data-list]'))); await p.shot('quiet'); await p.close()
+
   // Reading while it works.
   p = await open('go=150&speed=4'); await p.click('[data-sum]'); await p.waitForTimeout(300); await p.click('[data-group] [data-row]'); await p.waitForTimeout(400)
   const top = () => p.evaluate(() => document.querySelector('[data-group] [data-item]').getBoundingClientRect().top), was = await top(), n = await p.evaluate(() => turn.begun().length); await p.waitForTimeout(6000)
@@ -66,7 +68,7 @@ if (shots) fs.mkdirSync(shots, { recursive: true })
   for (const b of (await p.$$('[data-group] > [data-row]')).slice(0, 3)) await b.evaluate(x => x.click()); await p.waitForTimeout(400)
   await pick(p, 'by', 'kind'); seen = await p.innerText('[data-list]'); check('the groups can go by kind', /^Ran \d+ commands/.test(seen) && /Changed \d+ files/.test(seen), seen.slice(0, 80)); await pick(p, 'by', 'said')
   await pick(p, 'theme', 'fieldnotes'); check('both themes', await p.evaluate(() => document.documentElement.dataset.theme === 'fieldnotes'))
-  for (const at of ['4', '96', 'lookout', 'test', 'ask', 'end', 'stopped', 'lost']) await pick(p, 'go', at)
+  for (const at of ['4', '96', 'lookout', 'test', 'ask', 'quiet', 'end', 'stopped', 'lost']) await pick(p, 'go', at)
   await pick(p, 'go', 'end'); await p.click('[data-after] [data-key=files]'); await p.waitForTimeout(300); check('the changed files open', await p.$$eval('[data-after] [data-body] [data-item]', x => x.length) > 20)
   await p.close()
 

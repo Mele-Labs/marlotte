@@ -53,7 +53,7 @@ Not taken: boxes and arrows, dragging and zooming. A turn is a line, not a web.
 
 ## What the app can tell
 
-Read in `desktop/own-session.cjs`: a command's output comes only when it ends, so while it runs the card shows the command and its time. If First mate says nothing between actions, there is no heading to use. The group is then named by what was done, "Read 12 files, searched twice". The prototype doesn't draw that case.
+Read in `desktop/own-session.cjs`: a command's output comes only when it ends, so while it runs the card shows the command and its time. If First mate says nothing between actions, there is no heading to use. The card then says Working, and its groups go by kind. That is under Go to, "No words between actions".
 
 First mate's short remarks between actions are messages in the conversation today. Here they become the headings. A long one should stay a message, and begin a new card after it.
 

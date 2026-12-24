@@ -49,11 +49,12 @@ function load(at) {
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
   turn = new Turn(set.show === 'one' ? ONE() : LONG())
+  if (at === 'quiet') { turn.chapters = [{ n: 0, said: '', at: 0 }]; for (const c of turn.calls) c.ch = 0 }
   const crew = turn.calls.find(c => c.who), asks = turn.calls.find(c => c.asks)
   if (at !== undefined) {
     const inner = crew.calls.find(c => c.who), test = turn.calls.find(c => c.cmd === TESTS)
     turn.allowed = ['end'].includes(at)
-    turn.t = { lookout: inner.at + 20, test: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
+    turn.t = { lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
     if (at === 'stopped' || at === 'lost') turn.over = at
   }
   draw(true)
