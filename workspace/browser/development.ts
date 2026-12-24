@@ -2798,7 +2798,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       pane.querySelector<HTMLElement>(`button[data-choose="${CSS.escape(entry)}"]`)?.focus()
     }
     paintBrief = () => redraw(brief, homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot())))
-    const observe = async () => {
+    // Done when what the page has is current: a look that a later one overtook waits for that one.
+    let latest: Promise<void> | undefined
+    const observe = () => {
+      const mine: Promise<void> = look().then(() => { if (latest !== mine) return latest })
+      return latest = mine
+    }
+    const look = async () => {
       const current = ++generation
       const data = await port.observe().catch(() => null)
       if (generation !== current) return

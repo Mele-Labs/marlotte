@@ -125,6 +125,24 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
         await page.evaluate(() => document.activeElement === document.querySelector('[data-view=step] h1#step-title')), await focused(page))
       await context.close()
     })
+    // A link to what another program just recorded, with the Voyage changing again while the app looks.
+    await part('a link while the Voyage changes', async () => {
+      const { page, context } = await open(browser)
+      await page.evaluate(() => {
+        const p = window.__press, port = window.offlineVoyage, wait = ms => new Promise(go => setTimeout(go, ms))
+        let looks = -1
+        port.observe = async () => { const journal = p.journal, look = looks < 0 ? 0 : ++looks
+          if (look === 1) { setTimeout(p.fire, 20); await wait(60) } else if (look) await wait(300)
+          return { journal } }
+        port.refresh = async () => { p.journal = { ...p.journal, revision: 2, voyages: [...p.journal.voyages, { slug: 'posters', title: 'Print the posters', status: 'open', scope: 'mission:studio', recorded: p.journal.voyages[0].recorded }] }; looks = 0; return true }
+        document.querySelector('.journey').insertAdjacentHTML('beforeend', '<button type="button" data-in-app="marlotte:mission/studio">Mission</button>')
+      })
+      await page.locator('[data-in-app]').click()
+      await page.waitForTimeout(700)
+      const said = await page.evaluate(() => document.body.innerText)
+      check('a link opens what was just recorded, though the Voyage changed while it looked', !said.includes('isn’t in Marlotte') && said.includes('Print the posters'), said.slice(-300))
+      await context.close()
+    })
     // The calm line keeps its room beside a running step (v28).
     await part('calm while a step runs', async () => {
       const { page, context } = await open(browser, { journal: view({ handback: undefined }) })
