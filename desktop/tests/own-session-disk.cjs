@@ -182,7 +182,7 @@ test('a command the owner plays starts only once it is on disk that it did', { t
       await save.here; await wait(200)
       assert.deepEqual(ran(), [], 'started before it was written down')
       if (works) save.go(); else save.fail()
-      assert.deepEqual(await press, works ? { ok: true } : { refused: 'unkept' })
+      assert.deepEqual(await press, works ? { ok: true } : { refused: 'unwritten' })
       if (!works) { await me.settled(); assert.deepEqual(ran(), []) }
     }
     await me.until('it to end', () => ran()[0]?.code === 0)
@@ -225,11 +225,46 @@ test('of two commands played at once, the one that couldn’t be written down ta
     await save.here
     const second = play(1); await wait(300)
     save.fail()
-    assert.deepEqual([await first, await second], [{ refused: 'unkept' }, { ok: true }])
+    assert.deepEqual([await first, await second], [{ refused: 'unwritten' }, { ok: true }])
     const [ran, ...more] = me.order().filter(i => i.kind === 'run')
     assert.deepEqual([ran.block, ran.running, more.length], [1, true, 0])
     assert.deepEqual(saved(path.join(me.dir, 'first-mate.own.json')).started.ids, [ran.id], 'the one that runs is written down as begun, and only that')
   } finally { hooks.beforeSaved = undefined; await me.s.close() }
+})
+
+test('and when it is the later one that couldn’t be, the earlier one’s write doesn’t leave it down as begun', { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {
+  const me = await session('two-plays-later')
+  try {
+    await me.act('project'); await me.say('show me the commands'); await me.idle(); await me.settled()
+    const said = me.page().items.findLast(i => i.kind === 'role'), play = block => me.act('run', { id: said.id, block, folder: me.page().works })
+    const save = holds(me, '"ids":["ms_'), first = play(2)
+    await save.here
+    const second = play(0); await wait(300)
+    // The write under way has them both by now, and the later one's own fails.
+    let failed = 0
+    hooks.beforeSaved = (file, value) => { if (value.started?.ids.length === 2 && !failed++) throw Error('Full') }
+    save.go()
+    assert.deepEqual([await first, await second, failed], [{ ok: true }, { refused: 'unwritten' }, 1]); await me.settled()
+    const runs = me.order().filter(i => i.kind === 'run')
+    assert.deepEqual(runs.map(i => i.block), [2])
+    assert.deepEqual(saved(path.join(me.dir, 'first-mate.own.json')).started.ids, [runs[0].id], 'only the one that ran is down as begun')
+  } finally { hooks.beforeSaved = undefined; await me.s.close() }
+})
+
+test('it doesn’t run when the folder it showed is gone by the time that is written down', { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {
+  const me = await session('play-folder-gone'), works = () => me.page().works
+  let from
+  try {
+    await me.act('project'); await me.say('show me the commands'); await me.idle(); await me.settled()
+    from = works()
+    const save = holds(me, '"ids":["ms_'), press = me.act('run', { id: me.page().items.findLast(i => i.kind === 'role').id, block: 0, folder: from })
+    await save.here
+    fs.renameSync(from, from + '-away')
+    save.go()
+    assert.deepEqual(await press, { refused: 'gone' }); await me.settled()
+    assert.deepEqual(me.order().filter(i => i.kind === 'run'), [])
+    assert.deepEqual(saved(path.join(me.dir, 'first-mate.own.json')).started.ids, [])
+  } finally { hooks.beforeSaved = undefined; if (from && fs.existsSync(from + '-away')) fs.renameSync(from + '-away', from); await me.s.close() }
 })
 
 test('killed between that and the start, it isn’t said to have run, and it doesn’t run when Marlotte opens again', { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {

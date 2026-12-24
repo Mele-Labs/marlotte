@@ -115,5 +115,25 @@ function standsOnce(now, word, say) {
   for (const w of new Set(now.map(word))) assert.ok(now.filter(i => word(i) === w && !['removed', 'asked'].includes(i.unanswered)).length <= 1, `${w} stands twice, ${say()}`)
   for (const l of lines('acted')) assert.equal(new Set(inside(l)).size, inside(l).length, `one turn had the same message twice, ${say()}`)
 }
+const acted = () => lines('acted').flatMap(inside), times = (list, word) => list.filter(x => x === word).length
+// One asked again can't go: he removes it, asks again, and would put the first back. Another may have gone along with it.
+async function askTwice({ me, mine, word, act, tell, settle, ask, left, out, busy }) {
+  const open = () => mine().find(i => i.unanswered === 'no')
+  if (!open() && me.page().state !== 'working') {
+    if (busy) { fs.writeFileSync(out, ''); await tell(''); await settle() }
+    fs.rmSync(out, { force: true }); await tell(' stay busy'); await me.until('it to begin', p => p.state === 'working').catch(() => {})
+    await killed(me).catch(() => {}); await me.settled()
+  }
+  fs.writeFileSync(out, '')
+  const i = open()
+  if (!await ask(i)) return
+  await settle()
+  const copy = mine().findLast(x => x.unsent && word(x) === word(i))
+  if (!copy || !(await act('drop', { id: copy.id })).ok) return
+  left.set(word(i), times(acted(), word(i)))
+  if (!await ask(mine().find(x => x.id === i.id && x.unanswered === 'no'))) return
+  await settle(); await act('undo', { id: copy.id })
+  return true
+}
 const hooks = { set onSaved(fn) { onSaved = fn }, set beforeSaved(fn) { beforeSaved = fn }, get beforeSaved() { return beforeSaved } }
-module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, get provider() { return provider } }
+module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, get provider() { return provider } }

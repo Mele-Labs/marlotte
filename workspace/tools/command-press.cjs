@@ -26,6 +26,16 @@ async function stands(browser) {
     const button = page.locator('[data-own] [data-own-act=run]').first(); await button.waitFor(); await page.waitForTimeout(800)
     const plays = () => page.evaluate(() => window.__press.own.filter(x => x.action === 'run').length), top = async () => (await button.boundingBox()).y
     const press = async () => { const b = await button.boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(50) }
+    // A disk that is slow to take the press: nothing at first, then Run says so until there is an answer.
+    const looks = () => button.evaluate(b => [b.innerText.trim(), b.title, b.offsetWidth])
+    const still = await looks(); await page.evaluate(() => { window.__press.wait = new Promise(go => { window.__press.go = go }) })
+    await page.mouse.move(0, 0); await button.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150); const soon = await looks(); await page.waitForTimeout(400); const late = await looks(), copy = await page.locator('[data-own] [data-own-act=copy]').first().boundingBox()
+    if (shots) await page.locator('[data-own] [data-own-code]').first().screenshot({ path: path.join(shots, `starting-${width}.png`) })
+    await page.keyboard.press('Enter'); const once = await plays()
+    await page.evaluate(() => { window.__press.go(); window.__press.wait = undefined }); await page.waitForTimeout(100)
+    const after = await looks(), there = await page.locator('[data-own] [data-own-act=copy]').first().boundingBox()
+    check(`${width}: Run says it is starting only when that takes a while`, String(soon) === String(still) && late[0] === 'Starting' && late[1] === 'Starting' && String(after) === String(still) && once === 1 && copy.x === there.x, { still, soon, late, after, once })
+    await page.evaluate(() => { window.__press.own.length = 0 })
     const was = await top()
     const more = [{ ...item('i0', 'Ready.\n\n' + 'More to say.\n\n'.repeat(3)), rev: 2 }, item('i1', block, { commands: [command] })]
     await page.evaluate(all => window.__press.say(all), more)

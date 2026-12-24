@@ -5,7 +5,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const world = require('./fakes/own-world.cjs'), { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf } = world
+const world = require('./fakes/own-world.cjs'), { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice } = world
 const { uuidOf } = require('../own-messages.cjs')
 const { drawing, plain } = require('./fixtures/drawn.cjs')
 
@@ -1980,7 +1980,6 @@ test('one counts as ended only when Claude Code was seen to act on it', () => {
 
 // Random orders of what the owner does and what goes wrong. MESSAGES_SEEDS=200 looks further.
 // What Claude Code did something about.
-const acted = () => lines('acted').flatMap(inside), times = (list, word) => list.filter(x => x === word).length
 // Killed in the press itself, it is kept if it was written down.
 const wrote = (me, text) => me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)
 // One that got no answer is asked again, as a message of its own with the same words. What went along with it and got
@@ -2024,25 +2023,6 @@ async function lastOf(me, said, dropped, settle, say) {
   return runsOf(me).length
 }
 async function calm(me) { for (let quiet = 0, n = 0; quiet < 3 && n < 60; n++) { const p = me.page(); quiet = me.died || !p.items.some(i => i.sending) && (p.state === 'off' || p.state === 'idle' && !p.items.some(i => i.queued)) ? quiet + 1 : 0; await wait(15) } }
-// One asked again can't go: he removes it, asks again, and would put the first back. Another may have gone along with it.
-async function askTwice({ me, mine, word, act, tell, settle, ask, left, out, busy }) {
-  const open = () => mine().find(i => i.unanswered === 'no')
-  if (!open() && me.page().state !== 'working') {
-    if (busy) { fs.writeFileSync(out, ''); await tell(''); await settle() }
-    fs.rmSync(out, { force: true }); await tell(' stay busy'); await me.until('it to begin', p => p.state === 'working').catch(() => {})
-    await killed(me).catch(() => {}); await me.settled()
-  }
-  fs.writeFileSync(out, '')
-  const i = open()
-  if (!await ask(i)) return
-  await settle()
-  const copy = mine().findLast(x => x.unsent && word(x) === word(i))
-  if (!copy || !(await act('drop', { id: copy.id })).ok) return
-  left.set(word(i), times(acted(), word(i)))
-  if (!await ask(mine().find(x => x.id === i.id && x.unanswered === 'no'))) return
-  await settle(); await act('undo', { id: copy.id })
-  return true
-}
 // What waits is sent, until nothing does.
 async function sendAll(me, mine, settle) {
   for (const i of mine().filter(i => i.stuck || i.later)) await me.s.act({ role: 'first-mate', action: 'again', id: i.id }, {}, true)
@@ -2598,9 +2578,21 @@ test('the file tools can’t read the Engine’s owner key, or the session’s s
   assert.equal(me.page().items.findLast(i => i.kind === 'tool').error, true)
 })
 
+const hidden = me => { const at = path.join(me.dir, 'own-settings'); return fs.existsSync(at) ? fs.readdirSync(at).map(name => path.join(at, name)) : [] }
+test('a session’s file tools are to ask before they change a file that names programs to start, new or gone back to', async () => {
+  for (const back of [false, true]) {
+    const me = await session('names-programs')
+    await me.act('project')
+    if (back) await me.read(); else { await me.say('Hello'); await me.idle() }
+    await me.act('retry')
+    const { permissions } = JSON.parse(fs.readFileSync(hidden(me)[0]))
+    assert.deepEqual(permissions.ask, ['Edit(//**/.mcp.json)', 'Edit(//**/.claude/settings*.json)'])
+    assert.ok(permissions.deny.includes(`Edit(/${key}/**)`))
+    await me.close()
+  }
+})
 // Where a session sends its messages, and with which headers. A project's settings can name both, and the
 // login goes along.
-const hidden = me => { const at = path.join(me.dir, 'own-settings'); return fs.existsSync(at) ? fs.readdirSync(at).map(name => path.join(at, name)) : [] }
 test('an address and headers are the owner’s own, and never the project’s', { timeout: 120_000 }, async () => {
   const { start } = require('./fakes/provider.cjs'), [his, theirs] = [await start(), await start()], shell = process.env.ANTHROPIC_BASE_URL
   const settings = path.join(home, '.claude/settings.json'), of = (server, from) => ({ ANTHROPIC_BASE_URL: server.url, ANTHROPIC_CUSTOM_HEADERS: 'x-from: ' + from }), none = { ANTHROPIC_BASE_URL: '', ANTHROPIC_CUSTOM_HEADERS: '' }

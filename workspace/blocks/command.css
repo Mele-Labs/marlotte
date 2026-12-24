@@ -15,6 +15,8 @@
 .development [data-own-code-head] > [data-own-act=run] { color: var(--primary); }
 .development [data-own-code-head] > [data-own-act=run][aria-disabled=true] { color: var(--muted); background: none; cursor: default; }
 .development [data-own-code-head] > [data-own-act=run]:not([aria-disabled=true]):hover { background: var(--primary); color: var(--on-primary); }
+/* The press waits for the disk. */
+.development [data-own-code-head] > [data-own-act=run][data-starting] { display: flex; align-items: center; gap: var(--talk-space-4); width: auto; padding-inline: var(--talk-space-4); color: var(--ink-2); background: none; cursor: default; }
 .development [data-own-code][data-own-code] pre { border: 0; border-radius: 0; background: none; white-space: pre-wrap; padding: var(--talk-space-4) var(--talk-space-12) var(--talk-space-10); }
 .development [data-own-code][data-own-code] pre:focus-visible { outline-offset: calc(-1 * var(--pref-ring)); }
 .development [data-own-code] mark { margin-inline: var(--talk-rule); padding-inline: var(--talk-space-4); border-radius: var(--r-sm); background: color-mix(in srgb, var(--attention) 26%, transparent); color: var(--ink); }

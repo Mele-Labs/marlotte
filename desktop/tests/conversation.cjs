@@ -238,7 +238,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.until(`document.body.innerText.includes('That isn’t in Marlotte any more.')`, 'that it is gone')
   await me.shot('4d-gone')
   await me.evaluate(`document.querySelector('${box}').value = ''`)
-  await say('take your time')
+  // Long enough to still be coming when he has scrolled all the way up.
+  await say('take your time over it')
   await me.until(`document.querySelector('[data-own-thread] [aria-busy=true]')`, 'writing')
   // Stop is on the line that says what it is doing. What waits to be read is last, below the reply being written.
   await me.until(`document.querySelector('[data-own-now] [data-own-act=stop]')?.getClientRects().length`, 'Stop')

@@ -50,10 +50,10 @@ function syncFolder(path) {
 
 // writeJson without holding the app up. On disk once it resolves, and after a kill the file is the old one or the new one.
 async function saveJson(file, value) {
-  const tmp = file + '.' + randomUUID() + '.tmp', { promises } = fs
+  const tmp = file + '.' + randomUUID() + '.tmp', { promises } = fs, text = JSON.stringify(value)
   const to = await promises.open(tmp, 'wx', 0o600)
   try {
-    try { await to.writeFile(JSON.stringify(value)); await to.sync() } finally { await to.close() }
+    try { await to.writeFile(text); await to.sync() } finally { await to.close() }
     await promises.rename(tmp, file)
   } catch (error) {
     await promises.unlink(tmp).catch(() => { /* never remove the destination */ })

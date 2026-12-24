@@ -130,7 +130,6 @@ function always(suggestions, asked = '') {
   if (mode) return { updates: [mode], words: { session: 'Allow all edits in this conversation', folder: 'Always allow all edits in this Ship’s folder', project: 'Always allow all edits, for everyone in this folder', mac: 'Always allow all edits on this Mac' }[KEPT[mode.destination]], keeps: [{ words: 'Changes to files in its folder, and simple file commands such as mkdir and touch', kept: KEPT[mode.destination] }] }
 }
 
-// What the messages of one crew member's conversation come to. It is all in `r`.
 // What a build without own-messages.cjs goes by. This one only writes it.
 function flight(r) {
   const open = r.thread.filter(i => i.queued || i.last && r.book.where(i.id) === 'taken' && r.book.own(i.id).includes(r.book.last(i.id)[0])).map(i => i.id), unanswered = Object.fromEntries(r.thread.filter(i => ['no', 'asked'].includes(i.unanswered)).map(i => [i.id, i.unanswered]))
@@ -151,6 +150,10 @@ function companions(r, asked) {
   return r.thread.filter(x => ['you', 'run'].includes(x.kind) && !chain.includes(x.id) && book.where(recordOf(x)) === 'unanswered' && chain.includes(book.owner(book.last(recordOf(x))[0]))).sort((a, b) => a.seq - b.seq)
 }
 
+// Claude Code starts the programs these files name with nobody asked. In the mode that judges for itself, this makes its
+// file tools ask before they change one. A command that writes one still isn't asked about (2.1.351), and neither is a
+// change to a script that they name already.
+const NAMES_PROGRAMS = ['.mcp.json', '.claude/settings*.json'].map(file => `Edit(//**/${file})`)
 // cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
 // The Ship's work is in one folder, for the whole crew: `own-project.json`. scripts/try-marlotte writes the
 // first one for its own app. o.pick(win) resolves to a folder or undefined. o.engine is own-engine.cjs and o.roles own-role.cjs.
@@ -564,7 +567,7 @@ function open(cfg, o) {
     const settings = join(given, randomUUID() + '.json'), forget = () => fs.rmSync(settings, { force: true })
     try {
       fs.mkdirSync(given, { recursive: true, mode: 0o700 })
-      await records.saveJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(mine, home), ...noConsole }, permissions: { deny: ['Read', 'Edit'].flatMap(tool => [cfg.key, given].map(dir => `${tool}(/${dir}/**)`)) } })
+      await records.saveJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(mine, home), ...noConsole }, permissions: { ask: NAMES_PROGRAMS, deny: ['Read', 'Edit'].flatMap(tool => [cfg.key, given].map(dir => `${tool}(/${dir}/**)`)) } })
     } catch { return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
     const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; return save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; return save(r) } })
     if (seat.refused) { forget(); return failed(seat.refused) }
