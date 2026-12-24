@@ -326,7 +326,5 @@ async function run(browser, width, height, theme) {
   try { await run(browser, 1440, 900, 'midnight'); await run(browser, 390, 844, 'fieldnotes'); await unasked(browser, 1440, 'fieldnotes'); await unasked(browser, 1440, 'midnight', true); await unasked(browser, 390, 'fieldnotes')
     await failures(browser)
     if (process.env.MARLOTTE_UPDATE) await built(browser, process.env.MARLOTTE_UPDATE); else console.log('Not run: the built updater, as MARLOTTE_UPDATE names none') } finally { await browser.close() }
-  const failed = results.filter(ok => !ok).length
-  console.log(`${results.length - failed}/${results.length} passed`)
-  process.exitCode = failed ? 1 : 0
+  require('./ending.cjs').ended(results.length, results.filter(ok => !ok).length)
 })()
