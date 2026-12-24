@@ -54,14 +54,17 @@ module.exports = ({ electron, fleetd, base, shots, env, home }) => {
         if (at !== was) { was = at; since = Date.now() }
       }
     }
-    // A press the app took no notice of, with where the button stood each time it moved and when it was pressed, in ms. Pressed
-    // again, so that the walk goes on, and named in what the run says.
+    // A press the app took no notice of. For each scroll, each redrawing and the press: when it was, in ms, where the button stood
+    // and whether it looked unready. Pressed again, so that the walk goes on, and named in what the run says.
     const answer = async selector => {
-      await evaluate(`(() => { window.press = undefined; window.stood = []; const b = ${seen(selector)}, start = performance.now(), see = () => { const y = Math.round(b.getBoundingClientRect().y); if (window.stood.at(-1)?.[1] !== y) window.stood.push([Math.round(performance.now() - start), y]); if (b.isConnected && performance.now() - start < 3000) requestAnimationFrame(see) }
-        window.addEventListener('pointerdown', () => { window.press = Math.round(performance.now() - start) }, { capture: true, once: true }); window.took = undefined; b.addEventListener('click', () => { window.took = true }, { once: true }); see() })()`)
+      await evaluate(`(() => { const b = ${seen(selector)}, start = performance.now(); window.took = undefined; window.stood = []
+        const see = what => window.stood.push([what, Math.round(performance.now() - start), Math.round(b.getBoundingClientRect().y), b.isConnected && b.ariaDisabled === 'true'])
+        see('found'); window.addEventListener('scroll', () => see('scrolled'), { capture: true, signal: AbortSignal.timeout(3000) })
+        new MutationObserver(() => see('drawn')).observe(b, { attributes: true })
+        window.addEventListener('pointerdown', () => see('pressed'), { capture: true, once: true }); b.addEventListener('click', () => { window.took = true }, { once: true }) })()`)
       await run('click', selector); await wait(100)
       if (await evaluate('window.took')) return
-      console.log(`# ignored: ${selector} stood at ${await evaluate('JSON.stringify(window.stood)')}, pressed at ${await evaluate('window.press')}`)
+      console.log(`# ignored: ${selector} ${await evaluate('JSON.stringify(window.stood)')}`)
       if (await evaluate(`!!(${seen(selector)})`)) { await still(selector); await run('click', selector) }
     }
     const me = {
