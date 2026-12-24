@@ -469,6 +469,8 @@ test('the package carries every module the crew app requires', () => {
     for (const [, need] of fs.readFileSync(join(desktop, name), 'utf8').matchAll(/^const .*require\('\.\/([\w-]+)\.cjs'\)/gm)) assert.ok(!packed.has(need + '.cjs') || pkg.includes(`emit('${need}.cjs'`), `${name} needs ${need}`)
     packed.add(name)
   }
+  // And what every window has.
+  for (const [, id] of pkg.match(/for \(const id of \[('main'[^\]]*)\]\)\n  emit\(id \+ '\.cjs'/)[1].matchAll(/'([\w-]+)'/g)) packed.add(id + '.cjs')
   const seen = new Set(), queue = ['crew-runtime.cjs'] // Where main.cjs starts a crew app.
   while (queue.length) {
     const name = queue.pop()
