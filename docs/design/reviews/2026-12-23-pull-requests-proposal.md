@@ -73,7 +73,7 @@ Changes required
 | Surface | A failed check that isn't required |
 | Issue | #217 says "3 things are met" and the table says "3 of 3", while its tab says "1 failed" in red. "Not required" appears only inside the tab. |
 | Evidence | #217, view, Checks and database, moment 1 |
-| Authority | DC-A03; AGENTS.md, show the true state |
+| Authority | DC-A09; AGENTS.md, show the true state |
 | User impact | Two places say all is well and one says it failed. |
 | Correction | Count every check in the table, "3 of 4", and add one line under the answer: "Reading level failed. GitHub doesn't require it." |
 | Acceptance criteria | The table, the answer and the tab agree about #217. |
@@ -103,7 +103,7 @@ Changes required
 | Surface | View |
 | Issue | "Wait for something else" and "Merging it clears one of the 3 things #218 waits for" each take a row, even when it is stopped. The reason is said in the answer and again in the first row. "Your notes" is a Page and "Your review" holds the notes. At 390 the answer wraps in half the width beside Open on GitHub. |
 | Evidence | #216 at moments 3 and 5, #218 at 390 |
-| Authority | Editorial restraint amendment; DC-A05 |
+| Authority | Editorial restraint amendment; DC-A06 |
 | User impact | The answer is clear, but the changes start below the fold. |
 | Correction | Show what merging releases only when it can merge. Put Wait for something else in a menu. Call the Page "Page". At 390 put the button under the answer. |
 | Acceptance criteria | At 1440 a stopped pull request shows its first changed line without scrolling, and at 390 the answer uses the full width. |
@@ -138,8 +138,8 @@ Pictures were taken from the prototype in a hidden browser at 1440 by 800 and 39
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A03 | Fail | #217 | 1440 | Midnight | Checks | 4 | Agree |
-| DC-A05 | Fail | View | 390 | Both | Answer | 6 | Button below |
+| DC-A03 | Not tested | | | | | | |
+| DC-A05 | Not tested | | | | | | |
 | DC-A06 | Fail | View | 1440 | Both | Order | 6 | Fewer rows |
 | DC-A10 | Fail | Keeping a note | 1440 | Midnight | Focus | 7 | Back to the line |
 | DC-A01 | Not tested | | | | | | |
@@ -147,8 +147,10 @@ Pictures were taken from the prototype in a hidden browser at 1440 by 800 and 39
 | DC-A04 | Not tested | | | | | | |
 | DC-A07 | Not tested | | | | | | |
 | DC-A08 | Not tested | | | | | | |
-| DC-A09 | Not tested | | | | | | |
+| DC-A09 | Fail | #217 | 1440 | Midnight | Checks | 4 | Agree |
 | DC-A11 | This review | | | | | | |
+
+Corrected 2026-12-24. DC-A03 held counts of checks, but it checks the status of crew. Two places that disagree are DC-A09. DC-A05 failed for an answer that wraps in half the width. It checks for text that is cut off, and none was. Finding 6 stands under DC-A06. Findings 4 and 6 cited a wrong check as authority, now corrected. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 

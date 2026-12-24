@@ -73,7 +73,7 @@ Changes required at dd4c6d5a. At 03c4cbfc: approved with finding 9, minor (see R
 | Surface | Choosing lines by pointer |
 | Issue | Dragging over lines is as easy as selecting text, the Page follows, and one undo takes it out. But after "/" the foot of the pane says "Lines 1-20 in the Page" and Done. "Select lines" is said only when a file is opened another way. Until he drags, the whole file fills his Page. |
 | Evidence | "/dow" against Open a file, 1440 |
-| Authority | DC-A06 |
+| Authority | `docs/design/ux-review.md`, I, interaction quality |
 | User impact | He presses Done and gets a whole file. |
 | Correction | Say "Drag over the lines you want" until he chooses. Put the block in when he does, or show a short part first. |
 | Acceptance criteria | With no lines chosen, the pane says what to do and the Page isn't filled with the file. |
@@ -154,7 +154,7 @@ Pictures were taken from the prototype in a hidden browser at 1440 by 800 and 39
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
 | DC-A05 | Pass | Page, pane, settings | 390 | Both | Blocks | None | None |
-| DC-A06 | Fail | Pane after "/" | 1440 | Midnight | Foot | 4 | Say what to do |
+| DC-A06 | Not tested | | | | | | |
 | DC-A09 | Fail | Replaced decision | 1440 | Midnight | Decision | 2 | Mark it replaced |
 | DC-A10 | Fail | Answering a notice | 1440 | Midnight | Focus | 7 | Stay on the block |
 | DC-A01 | Not tested | | | | | | |
@@ -164,6 +164,8 @@ Pictures were taken from the prototype in a hidden browser at 1440 by 800 and 39
 | DC-A07 | Not tested | | | | | | |
 | DC-A08 | Not tested | | | | | | |
 | DC-A11 | This review | | | | | | |
+
+Corrected 2026-12-24. DC-A06 failed because the pane doesn't say what to do. It checks that the main content leads, which was not judged. Finding 4 stands, outside this table. Finding 4 cited a wrong check as authority, now corrected. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 
