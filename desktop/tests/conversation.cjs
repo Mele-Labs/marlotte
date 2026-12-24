@@ -14,7 +14,11 @@ const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
-const start = async () => { engine = spawn(fleetd, { env, stdio: 'ignore' }); await wait(1500) }
+const start = async () => {
+  engine = spawn(fleetd, { env, stdio: 'ignore' })
+  // Until it answers, however busy this Mac is.
+  for (let n = 0; ; n++) try { await wait(500); return void await owner('crew.roles', { scope: { ship: 'marlotte' } }) } catch (error) { if (n > 60) throw error }
+}
 async function owner(op, input) {
   const data = JSON.stringify({ op, v: 1, input, idempotency_key: require('node:crypto').randomUUID() })
   const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
@@ -386,8 +390,10 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const counted = () => fs.readFileSync(path.join(folder, 'count.txt'), 'utf8')
   const journey = words => me.until(`document.querySelector('.journey')?.getClientRects().length && document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, words)
   const result = async words => { // what First mate reported, on the step
-    await me.until(`document.querySelector('[role=treeitem][data-slug="${N}"]')?.getClientRects().length`, 'the Voyage in the sidebar')
-    await me.click(`[role=treeitem][data-slug="${N}"]`)
+    const row = `[...document.querySelectorAll('[role=treeitem][data-slug="${N}"], [data-journey-row]')].find(x => x.getClientRects().length && x.innerText.includes('Count the notes'))`
+    await me.until(row, 'the Voyage in the sidebar')
+    await me.evaluate(row + '.click()')
+    await me.click('[data-voyage-views] [data-view=overview]')
     await me.click('[data-needs] [data-open-handback]')
     await journey(words)
   }
@@ -408,7 +414,6 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.says('First mate has them')
   assert.equal(fs.existsSync(path.join(folder, 'count.txt')), false) // nothing before the go-ahead
   await back()
-  await me.click('[data-own-act=allow]')
   await me.says('It’s ready for you to look at.')
   await idle()
   const plain = counted()
@@ -419,10 +424,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.click('button[data-sitting-action=return]')
   await me.says('Recorded. First mate has it.')
   await me.shot('19-sent-back')
-  assert.equal(counted(), plain) // it waits for its own permission
   await back()
   await me.says('What should change:')
-  await me.click('[data-own-act=allow]')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'idle' && p.items.filter(i => i.text === 'It’s ready for you to look at.').length === 2)`, 'the second result')
   assert.equal(counted(), `There are ${plain} notes.`)
   // The app closes before the second result is judged. Nothing already said is said again.

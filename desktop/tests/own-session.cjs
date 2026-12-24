@@ -1062,6 +1062,47 @@ test('an answer changed while its message couldn’t go arrives once, as a first
   assert.match(said[0], /^My answers[\s\S]*Only people who ask for one/)
   assert.deepEqual(owed(w.me), [])
 })
+test('a result sent back goes once through the conversation, and never by itself once this Mac’s record is lost', { timeout: 60_000 }, async () => {
+  const at = new Date().toISOString(), V = { slug: 'v', title: 'Reminders', all: [
+    { id: 've_1', kind: 'assignment', caller: 'agent:first-mate@marlotte', body: { step: 's1' } }, { id: 've_2', kind: 'handback', caller: 'agent:first-mate@marlotte', body: { assignment: 've_1' } }] }
+  let me, rulings
+  const start = async (before = () => {}) => {
+    if (me) { await me.s.close(); before(boxFile(me)) }
+    me = await session('rulings')
+    rulings = require('../rulings.cjs').open({ now: () => V, read: async () => [], changed() {} })
+    me.s.join(undefined, rulings)
+    await me.act('project')
+  }
+  const how = () => rulings.beside({}).told.map(t => t.how), until = async x => { for (let i = 0; i < 400; i++) { if (how().join() === x) return; rulings.follow(); await wait(25) } assert.fail(x + ': ' + how()) }
+  const heard = () => me.crew.messages.filter(m => /^I sent back/.test(m.body)).length
+  await start()
+  const { since } = box(me)
+  me.s.typed.keep('first-mate', { text: 'Half written' })
+  await me.say('Hello')
+  assert.equal(box(me).since, since, 'typing and sending keep when the record began')
+  // The Engine doesn't take it: it is shown as not sent, and goes with their press.
+  me.crew.offline = true
+  V.all.push({ id: 've_3', kind: 'return', caller: 'person:owner', recorded_at: new Date(Date.now() + 1000).toISOString(), body: { assignment: 've_1', handback: 've_2', reason: 'Again' } })
+  await until('not-sent')
+  assert.equal(heard(), 0)
+  await start()
+  await until('unknown') // nobody can say while the conversation can’t be read
+  me.crew.offline = false
+  await until('not-sent')
+  assert.equal(await rulings.send('ve_2:ve_3'), true)
+  await until('sent')
+  assert.equal(heard(), 1)
+  // The record lost, with one more recorded that nobody can say was sent. The Engine has the first.
+  V.all[2].recorded_at = at
+  await wait(1100)
+  await start(file => {
+    fs.rmSync(file)
+    V.all.push({ id: 've_4', kind: 'acceptance', caller: 'person:owner', recorded_at: at, body: { assignment: 've_1', accepted_by: 'owner', judgment: 'Good' } })
+  })
+  await until('sent')
+  for (let i = 0; i < 3; i++) { rulings.follow(); await wait(50) }
+  assert.deepEqual([heard(), me.crew.messages.filter(m => /^I accepted/.test(m.body)).length], [1, 0])
+})
 test('a page can’t say which answers its message carries', { timeout: 60_000 }, async () => {
   const w = await quizzed('quiz-page')
   await w.me.say('Hello', { keys: ['ve_1:ve_4'] })

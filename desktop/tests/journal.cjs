@@ -761,6 +761,12 @@ test('fails mid-poll', async t => {
   assert(Date.now() - started < 15000)
 })
 
+test('what First mate hasn’t been given is said on the overview, with Send only where it can go', async () => {
+  const told = how => ({ key: 've_a:ve_b', kind: 'return', target: 've_a', name: 'Say <when>', how })
+  const v = await revised([planned(1, ['s'])]), lines = how => journalHTML({ ...v, told: [told(how)] }).match(/<section data-quiz-line data-untold>[\s\S]*?<\/section>/)?.[0]
+  for (const how of ['no', 'not-sent', 'unsure']) assert.match(lines(how), /You sent back “Say &lt;when&gt;”[\s\S]*data-quiz-press="ruling" data-quiz-on="ve_a:ve_b"/, how)
+  for (const how of ['unknown', 'sending', 'waiting', 'held', 'sent', 'dropped']) assert.equal(lines(how), undefined, how)
+})
 // A Voyage whose plan was revised. Assignments name only a step ID, so which outcome a check
 // was for is read from the plan in force when its assignment was recorded.
 const revised = async (kinds, open = [], extra = {}, data = {}) => {

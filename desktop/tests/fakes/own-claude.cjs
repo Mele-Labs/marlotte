@@ -96,7 +96,7 @@ const use = async (name, input) => JSON.parse(await tool('mcp__marlotte__' + nam
 async function count(voyage, content) {
   const file = resolve('count.txt')
   await use('voyage_step', { voyage, step: 's1', state: 'running' })
-  if (!await tool('Write', { file_path: file, content }, { suggestions: EDITS, run: () => { fs.writeFileSync(file, content); return ['Written', { type: 'create', filePath: file, content, structuredPatch: [] }] } })) return
+  if (!await tool('Write', { file_path: file, content }, { suggestions: EDITS, free: () => mode === 'acceptEdits', run: () => { fs.writeFileSync(file, content); return ['Written', { type: 'create', filePath: file, content, structuredPatch: [] }] } })) return
   await use('voyage_report', { voyage, step: 's1', result: `count.txt now says “${content}”.`, checked: ['I counted the lines in notes.txt.'] })
   await words('It’s ready for you to look at.')
 }

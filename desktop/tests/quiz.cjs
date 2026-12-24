@@ -295,12 +295,14 @@ test('a quiz request leaves the page only on a real press, once', async () => {
   for (const other of [{ ...answer, pick: 0 }, { ...answer, words: 'Never' }, { ...answer, question: 've_2' }, { ...answer, pick: undefined }, skip]) { press('answer'); assert.equal(await ask(other), false) }
   press('answer'); field.value = 'Changed under the press'; assert.equal(await ask(answer), true); field.value = 'Once a day'
   press('tell'); assert.equal(await ask({ action: 'tell' }), true)
+  press('ruling'); assert.equal(await ask({ action: 'ruling', question: 've_2' }), false)
+  press('ruling'); assert.equal(await ask({ action: 'ruling' }), true); assert.equal(await ask({ action: 'ruling' }), false)
   press('tell'); assert.equal(await ask({ action: 'tell', voyage: 'other' }), false)
   fire('keydown', { isTrusted: true, key: 'Enter', metaKey: true }, 'key')
   // The page's own click(), made from that key, doesn't take the permit away.
   fire('click', { isTrusted: false }, 'answer'); assert.equal(await ask(answer), true)
   press('answer'); timers.splice(0).forEach(f => f()); assert.equal(await ask(answer), false)
-  assert.equal(sent.length, 4)
+  assert.equal(sent.length, 5)
 })
 
 test('a question is listed in one place, and what the owner decided is said as theirs', async () => {
