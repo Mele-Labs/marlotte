@@ -8,16 +8,31 @@
 /* Whose it is, is always read whole. The start of what it says gives way first, and has its own line in a narrow window. */
 .development [data-own] [data-own-whose][data-own-whose] { display: flex; align-items: baseline; gap: 0 var(--talk-space-8); white-space: normal; overflow-wrap: anywhere; }
 .development [data-own] [data-own-whose] > small { flex: 0 999 auto; min-width: 0; max-width: 100%; }
-@media (max-width: 47.99em) { .development [data-own] [data-own-whose][data-own-whose] { flex-direction: column; align-items: stretch; } }
-/* A long one ends in half a line, so it is plain that there is more. */
-.development [data-own-quote] blockquote { margin: 0; padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); max-height: 11.5lh; overflow-y: auto; }
+/* The chevron stands at the right, where the message's edge is, so it is in one place open or closed. */
+.development [data-own] [data-own-item=you] details > summary { width: 100%; }
+.development [data-own] [data-own-item=you] details > summary > svg:last-child { margin-inline-start: auto; }
+@media (max-width: 47.99em) {
+  .development [data-own] [data-own-whose][data-own-whose] { flex-direction: column; align-items: stretch; padding-top: var(--talk-space-4); }
+  .development [data-own] [data-own-quote] > summary { align-items: flex-start; padding-block: var(--talk-space-8); }
+  .development [data-own] [data-own-quote] > summary > svg:last-child { margin-top: var(--talk-space-6); }
+}
+/* A long one shows its start, and what is below it fades out, the line beside it too. */
+.development [data-own-quote] blockquote { margin: 0; padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); max-height: 12lh; overflow-y: auto; }
 .development [data-own-quote] > summary + blockquote { margin-block: var(--talk-space-4) var(--talk-space-8); }
 @media (min-width: 48em) { .development [data-own-quote] > summary + blockquote { margin-bottom: var(--talk-space-12); } }
-.development [data-own-quote] > blockquote + small { margin-top: var(--talk-space-4); }
+.development [data-own-quote] > blockquote[data-whole] { max-height: none; }
+.development [data-own-quote] > blockquote[data-below]:not(:focus-visible) { mask-image: linear-gradient(to top, transparent, black 3lh); }
+.development [data-own-quote] > summary + blockquote:has(+ [data-own-whole]:not([hidden])) { margin-bottom: 0; }
+.development [data-own-code] [data-own-act=fold], .development [data-own-item=you] [data-own-whole] { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--talk-space-8); width: 100%; border: 0; border-radius: 0; background: none; color: var(--ink-2); font-size: inherit; }
+.development [data-own-item=you] [data-own-whole] { min-height: var(--desk-target); -webkit-user-select: none; user-select: none; padding: 0; border-radius: var(--r-sm); }
+.development [data-own-item=you] [data-own-whole]:enabled:hover { background: none; color: var(--ink); }
+.development [data-own-item=you] [data-own-whole][hidden] { display: none; }
+@media (min-width: 48em) { .development [data-own-item=you] [data-own-whole] { min-height: var(--desk-row); } }
+.development [data-own-quote] > [data-own-whole] + small { margin-top: var(--talk-space-4); }
 .development [data-own-about-link] { max-width: 100%; min-width: 0; white-space: nowrap; }
 /* What stands in a face's place is as large as one. */
 .development [data-own] [data-own-quote] > summary > svg:first-child, .development [data-own-how] > svg { box-sizing: border-box; flex: none; width: var(--talk-glyph); height: var(--talk-glyph); padding: var(--talk-space-6); }
 /* How a command went, and the rest of what it printed, read like the lines above. */
 .development [data-own-code] [data-own-run] > p { font-size: inherit; }
 .development [data-own-code] [data-own-how] { gap: var(--talk-space-8); }
-.development [data-own-code] [data-own-act=fold] { flex-direction: row-reverse; justify-content: flex-end; gap: var(--talk-space-8); padding-inline: var(--talk-space-12); font-size: inherit; }
+.development [data-own-code] [data-own-act=fold] { flex-direction: row-reverse; padding-inline: var(--talk-space-12); }

@@ -14,8 +14,20 @@ export type OwnPassage = { text: string; blocks: string[]; count?: number; words
 export type OwnOpen = OwnAbout & { key?: string; gone?: boolean; save?(): Promise<{ about?: OwnAbout; behind: boolean }> }
 // `by` is the crew member who said it, and `quote` what it is. `unpressed` is recorded in the owner's name with no press here.
 export type OwnPart = { text: string; by?: string; quote?: string; unpressed?: true }
-// A passage as it reads, without the marks it is saved with.
-const read = (text: string) => text.split('\n').map(x => plainWords(x.replace(/^\s*(?:[-*+>]|\d+[.)])\s+(?:\[[ x]\]\s+)?/i, ''))).filter(x => x && !/^-+$/.test(x)).join('\n')
+// A passage as it reads, without the marks it is saved with. Read in full, paragraphs stand apart, and the items of a
+// list and the lines of code or a table stay close.
+function read(text: string, apart = false): string {
+  let code = false, was = false, out = ''
+  for (const line of text.split('\n')) {
+    const fence = /^\s*(?:```|~~~)/.test(line), close = code || fence || /^\s*(?:[-*+]|\d+[.)])\s|^\s*\||^[ \t]+\S/.test(line)
+    if (fence) code = !code
+    const words = plainWords(line.replace(/^\s*(?:[-*+>]|\d+[.)])\s+(?:\[[ x]\]\s+)?/i, ''))
+    if (!words || /^-+$/.test(words)) continue
+    out += (out ? apart && !(close && was) ? '\n\n' : '\n' : '') + words
+    was = close
+  }
+  return out
+}
 
 const many = (p?: OwnPassage) => { const n = p && !p.words ? p.count ?? p.blocks.length : 0; return n > 1 ? `<span>· ${n} blocks</span>` : '' }
 // `alone` is a command, which takes nothing with it.
@@ -27,9 +39,11 @@ export function aboutHTML(about?: OwnAbout): string {
   return ['Page', 'Voyage'].includes(a.kind) ? `<button type="button" data-own-about-link data-in-app="marlotte:${a.kind.toLowerCase()}/${e(a.id)}">${ownAboutHTML(a)}</button>` : ownAboutHTML(a)
 }
 
+// All of a long one is a press away (browser/long-quotes.ts).
+const words = (text: string) => `<blockquote>${e(text)}</blockquote><button type="button" data-own-whole hidden>Show all${icon('chev')}</button>`
 // What isn't the owner's is one line that says whose or what it is, and opens.
 const line = (key: string | number, mark: string, whose: string, text: string, open: boolean) =>
-  `<details data-own-quote="${key}"${open ? ' open' : ''}><summary>${mark}<span data-own-whose><span>${e(whose)}</span>${open ? '' : `<small>${e(text.split('\n')[0]!)}</small>`}</span>${icon('chev')}</summary>${open ? `<blockquote>${e(text)}</blockquote>` : ''}</details>`
+  `<details data-own-quote="${key}"${open ? ' open' : ''}><summary>${mark}<span data-own-whose><span>${e(whose)}</span>${open ? '' : `<small>${e(text.split('\n')[0]!)}</small>`}</span>${icon('chev')}</summary>${open ? `${words(text)}` : ''}</details>`
 const crew = (by: string) => face({ name: by.toLowerCase().replaceAll(' ', '-'), title: by, status: 'idle', running: false, busy: false, thread: [] } as unknown as CrewRole, 'thread')
 
 // What is recorded in the owner's name without their press always stands open. A message that can't be told apart says
@@ -39,7 +53,7 @@ export function said(i: { id: string; text: string; parts?: OwnPart[]; unsplit?:
   if (!i.parts && !i.unsplit && !picked) return ownWords(i.text)
   const parts: OwnPart[] = i.parts ?? [{ text: i.text }]
   return `<div data-own-parts>${i.unsplit ? '<small>Put together by Marlotte</small>' : ''}${parts.map((p, n) => {
-    if (p.unpressed) return `<div data-own-quote="${n}"><blockquote>${e(p.text)}</blockquote><small>Recorded under your name, not pressed here</small></div>`
+    if (p.unpressed) return `<div data-own-quote="${n}">${words(p.text)}<small>Recorded under your name, not pressed here</small></div>`
     return p.by || p.quote ? line(n, p.by ? crew(p.by) : '', p.by ? `${p.by}’s answer` : p.quote!, p.text, isOpen(`${i.id} ${n}`)) : `<p>${ownWords(p.text)}</p>`
-  }).join('')}${picked ? line('about', icon('page'), n > 1 ? `${n} blocks you selected` : 'What you selected', read(picked.text), isOpen(`${i.id} about`)) : ''}</div>`
+  }).join('')}${picked ? line('about', icon('page'), n > 1 ? `${n} blocks you selected` : 'What you selected', read(picked.text, true), isOpen(`${i.id} about`)) : ''}</div>`
 }
