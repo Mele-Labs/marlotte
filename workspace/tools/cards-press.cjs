@@ -485,6 +485,28 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       } finally { await s.close() }
     })
     // Written on while the answer was being saved.
+    // The same for what should change in a plan. The save is held open while they write on.
+    for (const width of [1440, 390]) await part(`changes while saving ${width}`, async () => {
+      const s = await start(browser, { width }), { page } = s, name = `changes while saving ${width}`, ask = page.locator('[data-own-plan] [data-approve]').last(), box = ask.locator('textarea'), SENT = 'Do the students first'
+      // How far the caret is from the end. A space before the first word may go.
+      const caret = () => box.evaluate(x => [x.value.trimStart(), x.value.length - x.selectionStart, document.activeElement === x])
+      try {
+        await s.talk(); s.j.plan(HERE, steps); s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 1 }); await s.show()
+        await ask.locator('[data-approve-change]').click(); await box.fill(SENT); s.slow(900)
+        await page.keyboard.press('Meta+Enter'); await page.waitForTimeout(150); await page.keyboard.type(' and then'); await page.keyboard.press('ArrowLeft')
+        await page.waitForTimeout(1500); await s.show()
+        check(`${name}: only what was sent leaves the box, and the caret stays put`, JSON.stringify(await caret()) === JSON.stringify(['and then', 1, true]), await caret())
+        check(`${name}: what was sent is recorded, without the rest`, s.j.entries().filter(x => x.body.resolution).map(x => x.body.resolution).join('|') === 'Ask for changes\n' + SENT, s.j.entries().filter(x => x.body.resolution))
+        await page.keyboard.press('Meta+ArrowRight'); await page.keyboard.type(' the teachers')
+        check(`${name}: and they can write on`, (await caret())[0] === 'and then the teachers' && Object.values(s.kept()).some(x => String(x).trim() === 'and then the teachers'), [await caret(), s.kept()])
+        await s.shot(`changes-while-saving-${width}`)
+        s.slow(0); s.j.plan(HERE, [...steps, { title: 'Show it' }], { over: true }); await s.app.refresh(); await s.show()
+        if (await ask.locator('[data-approve-see]').count()) await ask.locator('[data-approve-see]').click()
+        await ask.locator('[data-approve-send]').click(); await page.waitForTimeout(300); await s.show()
+        check(`${name}: with the next plan it goes`, s.j.entries().filter(x => x.body.resolution).length === 2 && !Object.values(s.kept()).some(x => /teachers|students/.test(x)), [s.kept(), await text(ask)])
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
     await part('typed while saving', async () => {
       const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]')
       try {

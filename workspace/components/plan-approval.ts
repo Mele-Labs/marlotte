@@ -46,6 +46,8 @@ const reached = { unknown: 'Checking whether First mate has it…', no: 'First m
 export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: string, place: ApprovalPlace = {}, at = ''): string {
   if (!a || !steps.length || planSettled(a)) return ''
   const box = (body: string, open = '') => `<section data-approve${open} aria-label="Approval">${body}</section>`
+  const key = 'approve-words-' + e(slug), id = at + key
+  const form = (label: string) => `<form data-approve-form><label for="${id}">${label}</label><textarea id="${id}" rows="2" data-draft="${key}"></textarea></form>`
   const said = a.answer, note = (text: string) => `<p class="journey-note" role="status">${text}</p>`
   if (said) {
     const yes = said.choice === 'Approve'
@@ -53,6 +55,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
     return box(`<div><p>${said.state === 'waiting' ? yes ? 'You approved this plan. Not recorded yet.' : 'You asked for changes. Not recorded yet.' : what}</p>
       ${!yes && said.words ? `<p data-approve-words>${e(said.words)}</p>` : ''}${a.told ? note(reached[a.told]) : ''}</div>
       ${!a.unsent && a.told !== 'unproved' ? '' : a.told === 'held' ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button"${a.unsent ? ' class="primary"' : ''} data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`}${a.anyway ? `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.anyway)}" data-approve-yes>Approve as it is</button>` : ''}
+      ${place.changing ? `${form('What else should change?')}<p class="journey-note">You can send this when First mate shows you the next plan.</p>` : ''}
       ${place.said ? `<p data-approve-said role="status">${e(place.said)}</p>` : ''}`)
   }
   if (!a.open) return ''
@@ -62,7 +65,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
     <div data-approve-foot><button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>${a.kept.choice === 'Approve' ? '<button type="button" data-approve-change>Ask for changes</button>' : `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.open)}" data-approve-yes>Approve instead</button>`}</div>`, ' data-open')
   // Nothing can be approved unseen: what changed is opened first.
   if (place.seen) return box(`<p id="${at}approve-title">${missed || (place.said === CHANGED ? CHANGED : 'This plan changed since you last looked.')}</p><button type="button" class="primary" data-approve-see>See what changed</button>`, ' data-open')
-  const from = a.from ?? place.from, key = 'approve-words-' + e(slug), id = at + key
+  const from = a.from ?? place.from
   return box(`<div><p id="${at}approve-title" tabindex="-1"><strong>${a.revised ? 'Approve these changes?' : 'Approve this plan?'}</strong></p>
       ${from ? `<p class="journey-note">${a.revised ? 'You approved an earlier version. This is what’s different:' : 'What changed:'}</p><ul data-approve-changes>${changes(from, steps).join('')}</ul>` : ''}${missed ? note(missed) : ''}
       ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(e).join(', ')}.</p>` : a.revised ? `<p class="journey-note">None of this has started.${from && steps.some(s => from.some(f => f.id === s.id && work(f) === work(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
@@ -70,7 +73,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
       ${a.undecided ? `<p data-approve-undecided>Still open: ${a.undecided.map(q => `“${e(q)}”`).join(', ')} The plan was made without your answer${a.undecided.length > 1 ? 's' : ''}.</p>` : ''}
       ${a.skipped ? `<p data-approve-undecided>${a.skipped.map(q => `You skipped “${e(q.question)}”${q.recommended ? ` First mate recommended “${e(q.recommended)}”.` : ''}`).join(' ')}</p>` : ''}
       ${a.unsent ? `<p class="journey-note">First mate doesn’t have your last answer yet. <button type="button" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button></p>` : ''}</div>
-    ${place.changing ? `<form data-approve-form><label for="${id}">What should change?</label><textarea id="${id}" rows="2" data-draft="${key}"></textarea></form>` : ''}
+    ${place.changing ? form('What should change?') : ''}
     <p data-approve-said role="status">${e(place.said ?? '')}</p>
     <div data-approve-foot>${place.changing
       ? `<button type="button" class="primary" data-quiz-press="change" data-quiz-on="${e(a.open)}" data-approve-send>Send to First mate</button><button type="button" data-approve-cancel>Cancel</button>`
