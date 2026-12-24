@@ -8,6 +8,9 @@ exports.typing = async ({ part, start, check, text, title, quiz, NEW }, browser)
       await box.locator('input').first().check(); await page.keyboard.press('Meta+Enter'); await title(page, quiz[1].question); await page.waitForTimeout(300)
       await page.waitForFunction(() => /quiz-title$/.test(document.activeElement.id))
       await page.keyboard.press('Space'); await page.keyboard.press('Enter')
+      // The next question is there before the answer is saved.
+      for (let i = 0; i < 100 && !given(); i++) await page.waitForTimeout(100)
+      await page.waitForTimeout(300)
       check(`${name}: Space and Return on the question do nothing`, await page.evaluate(() => /quiz-title$/.test(document.activeElement.id)) && given() === 1 && await box.locator('textarea').inputValue() === '', given())
       const SAID = 'Only on days with a class, please, 1 a day'
       await page.keyboard.type(SAID)
@@ -62,6 +65,8 @@ exports.saving = async ({ part, start, check, text, steps, quiz, NEW, HERE }, br
     } finally { await s.close() }
   })
 }
+// All of it answered. In the conversation that folds to a line, which opens to the answers.
+const settled = async (s, own) => { await s.said(own ? 'You answered 3 questions' : 'That’s settled'); if (own) await s.box.locator('[data-own-fold] > summary').click() }
 // While an answer is saved, on to the next question.
 async function between({ check, text, quiz, NEW, HERE, own, name, at, width, using, first }) {
   await using(0, async (s, page) => {
@@ -161,7 +166,7 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
     (await change(s, page))(); await page.waitForTimeout(400); s.refuse(false); s.slow(0)
     await s.box.locator('input').first().check(); await page.waitForTimeout(700); await press(page); await s.said(quiz[1].question); await page.waitForTimeout(200)
     check(`${name}: with the rest answered it goes to that change, and isn’t done`, !/That’s settled|Your answers/.test(await about(s)) && await s.box.locator('[data-quiz-cancel]').count() === 1, await about(s))
-    await s.box.locator('[data-quiz-cancel]').click(); await s.said('That’s settled')
+    await s.box.locator('[data-quiz-cancel]').click(); await settled(s, own)
     check(`${name}: given up, what was there before stands`, (await about(s)).includes(quiz[1].choices[0].choice) && !await kept(s).count() && s.given().length === 3, [s.given(), await about(s)])
   })
   // What stands is long: cut like any long answer, the rest one press away, in the row and on the question itself.
@@ -193,10 +198,10 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
   if (own) await using(2, async (s, page) => {
     s.slow(0); await s.box.locator('[data-quiz-go="1"]').click(); await s.said(quiz[1].question); await s.field.fill('Only on Mondays'); await page.waitForTimeout(300)
     await page.reload(); await page.waitForTimeout(700); await s.talk(); await s.said(quiz[2].question)
-    await s.box.locator('input').first().focus(); await page.waitForTimeout(700); await press(page); await s.said('Your answers')
+    await s.box.locator('input').first().focus(); await page.waitForTimeout(700); await press(page); await s.said('You answered 3 questions')
     check(`${name}: with a change they never sent it isn’t called settled`, (await about(s)).includes('You hadn’t sent this change') && !/That’s settled/.test(await about(s)), await about(s))
     await page.waitForTimeout(900); await s.shot(`write-on-${at}-${width}-begun`)
-    await s.box.locator('[data-kept-remove]').click(); await s.said('That’s settled')
+    await s.box.locator('[data-kept-remove]').click(); await settled(s, own)
     check(`${name}: and with it removed, it is`, !/hadn’t sent/.test(await about(s)), await about(s))
   })
   // The first one wasn't saved. They answer the second, and type straight on.
@@ -212,7 +217,7 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
     check(`${name}: then they come to the one not saved, which takes nothing they type and isn’t done`, await s.value() === '' && await s.box.locator('input').first().isChecked() && await line(s) === 'Not saved. Your answer is still here. Try again.' && !typedAt(s).length, [await s.value(), await about(s), s.kept()])
     await s.field.click(); await page.keyboard.type('please')
     check(`${name}: in its box they can write`, await s.value() === 'please', await s.value())
-    await page.waitForTimeout(700); await press(page); await s.said('That’s settled')
+    await page.waitForTimeout(700); await press(page); await settled(s, own)
     check(`${name}: and sent, it is done`, s.given().at(-1).startsWith(first) && !await kept(s).count(), s.given())
   })
 }
@@ -274,14 +279,14 @@ exports.writingOn = async (tools, browser) => {
   })
 }
 // Its plan isn't in the conversation, so reading it opens the Voyage it is in.
-exports.apart = async ({ part, start, check, title, steps, quiz, NEW }, browser) => {
+exports.apart = async ({ part, start, check, title, into, steps, quiz, NEW }, browser) => {
   for (const [width, theme] of [[1440, 'fieldnotes'], [1440, 'midnight'], [390, 'midnight']]) await part(`plan apart ${width} ${theme}`, async () => {
     const s = await start(browser, { width, theme }), { page } = s, name = `plan apart ${width} ${theme}`, box = page.locator('[data-own-quiz]'), go = box.locator('[data-to-plan]')
     try {
       await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show()
       for (let i = 0; i < 3; i++) { await box.locator('[data-quiz-choice]').first().click(); await box.locator('[data-quiz-answer]').click(); if (i < 2) await title(page, quiz[i + 1].question) }
       await title(page, 'That’s settled').catch(() => {}); s.t.working = true; s.app.host.look(); await s.show()
-      s.t.working = false; s.j.plan(NEW, steps); await s.show(); await go.waitFor(); await go.scrollIntoViewIfNeeded(); await s.shot(`plan-apart-${width}-${theme}`)
+      s.t.working = false; s.j.plan(NEW, steps); await s.show(); await go.waitFor(); await into(go); await s.shot(`plan-apart-${width}-${theme}`)
       const at = await go.evaluate(b => ({ high: b.getBoundingClientRect().height, display: getComputedStyle(b).display }))
       check(`${name}: Read the plan is a button, not a row`, at.display !== 'grid' && at.high < 60, at)
       await go.click(); await page.waitForTimeout(200)

@@ -8,7 +8,7 @@ import type { MenuItem } from './menu'
 // Where a Page can go, named as he knows it. `ship` is the Ship's own name.
 export type Places = { ship(): string; all(): Item[]; shown(): string; open(place: PagePlace): void }
 export const samePlace = (a: PagePlace, b: PagePlace) => a.kind === b.kind && (a.kind === 'ship' || a.id === (b as { id: string }).id)
-type Pages = Parameters<typeof openRow>[0] & { refresh(): Promise<void>; create(title?: string, source?: string, at?: PagePlace, from?: { label: string; run(): void }): unknown }
+type Pages = Parameters<typeof openRow>[0] & { refresh(): Promise<void>; beneath?(): string | undefined; create(title?: string, source?: string, at?: PagePlace, from?: { label: string; run(): void }): unknown }
 
 // Moving a Page to its Ship, a Mission or a Voyage, and archiving it, from its menu or by dragging.
 // Every change can be undone. None of it is offered when the Engine can't hold it.
@@ -83,11 +83,14 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
   let hosts: HTMLElement[] = [], at: PagePlace = { kind: 'ship' }
   // Plans' Pages the list didn't have, each looked for once: another program can make one without this window being told.
   const sought = new Set<string>()
+  const here = () => pages.beneath?.()
   const paint = () => hosts.forEach(paintOne)
   function paintOne(host: HTMLElement) {
     if (!host.isConnected) return
     host.hidden = !store.places()
-    const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at) || !!r.page && r.page === host.dataset.planPage), at.kind === 'voyage' ? 'No Pages in this Voyage yet.' : '')
+    // The text being written under it is a Page of its own once it is saved. Then there is another to make.
+    host.toggleAttribute('data-first', !!here() && !store.rows().some(r => r.page === here()))
+    const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => (samePlace(r.place!, at) || !!r.page && r.page === host.dataset.planPage) && !(at.kind === 'voyage' && here() && [r.page, r.draft].includes(here()))), at.kind === 'voyage' && !here() ? 'No Pages in this Voyage yet.' : '')
     if (host.innerHTML === html) return
     const held = host.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
     const again = held && (held.id ? '#' + held.id : held.dataset.page ? `[data-page="${held.dataset.page}"]` : 'button')
@@ -159,7 +162,7 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
     void arrange(held!, { kind: 'move', place: to.place })
   })
   root.addEventListener('dragend', () => { mark(); held = undefined; root.removeAttribute('data-page-held') })
-  return { menu, fill, name }
+  return { menu, fill, paint, name }
 }
 const placeOf = (id: string): PagePlace => {
   const [kind, ...rest] = id.split(' ')

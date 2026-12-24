@@ -3,7 +3,7 @@
 // fakes/own-claude.cjs. The other tests of it are in own-session.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
-const { hooks, real, base, home, project, git, signIn, session, wait, waits, bookOf, saved, became, killed, lines, inside, exact, unlost, cut } = require('./fakes/own-world.cjs')
+const { hooks, real, base, home, project, git, signIn, session, wait, waits, bookOf, saved, became, killed, lines, inside, exact, unlost, cut, went } = require('./fakes/own-world.cjs')
 const one = (me, text) => me.order().find(i => i.text === text).id
 
 // Holds the next save that has this in it, until it is let go or made to fail.
@@ -196,7 +196,7 @@ test('a message asked again, removed and asked again can’t also be put back', 
     const act = (action, id) => me.s.act({ role: 'first-mate', action, id }, {}, true), copies = () => me.order().filter(i => i.kind === 'you' && i.text === 'One stay busy')
     await me.act('project'); await me.say('One stay busy'); await me.until('it to begin', p => p.state === 'working'); await killed(me); await me.settled()
     fs.writeFileSync(out, '')
-    const [{ id }] = copies(), ask = async () => { assert.deepEqual(await act('repeat', id), { ok: true }); await me.until('it to wait', p => p.items.some(i => i.unsent)); await me.idle(); return copies().find(i => i.unsent).id }
+    const [{ id }] = copies(), ask = async () => { assert.deepEqual(went(await act('repeat', id)), { ok: true }); await me.until('it to wait', p => p.items.some(i => i.unsent)); await me.idle(); return copies().find(i => i.unsent).id }
     const first = await ask()
     assert.deepEqual(await act('drop', first), { ok: true }); assert.ok(copies().find(i => i.id === first).undo)
     // Pressed together, only one of them does it.
@@ -350,7 +350,7 @@ test('one with a picture, asked again and that copy removed, can be asked again 
     await me.act('drop', { id: mine()[1].id }); await me.settled()
     assert.deepEqual(mine().map(i => i.unanswered), ['no', 'removed'])
     fs.rmSync(out); fs.writeFileSync(path.join(home, 'handed'), '')
-    assert.deepEqual(await me.act('repeat', { id: mine()[0].id }), { ok: true }); await rest()
+    assert.deepEqual(went(await me.act('repeat', { id: mine()[0].id })), { ok: true }); await rest()
     assert.deepEqual(mine().map(i => i.unanswered), ['asked', 'removed', undefined])
     // With its picture, which is dropped once all of it has been answered.
     assert.doesNotMatch(lines('handed').at(-1).text, /a picture the owner attached/); assert.equal(mine().at(-1).missing, undefined)

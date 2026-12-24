@@ -30,6 +30,10 @@
 .development [data-board-column]:not(:has(> [data-board-block]:not([data-unseen]))) > [data-board-split] { display: none; }
 .development [data-board-column]:not(:has(> [data-board-block]:not([data-unseen]))) { flex: 0 0 0; margin-inline-start: calc(-1 * var(--desk-gap)); }
 .development [data-board-row]:has(> [data-board-column]:not(:has(> [data-board-block]:not([data-unseen])))) > [data-board-column]:has(> [data-board-block]:not([data-unseen])) { flex-grow: 1; }
+/* With the conversation open beside the Voyage, what is left has the room. Pages left alone in its column go under it. */
+.development [data-board-row]:has([data-away]) { flex-wrap: wrap; }
+.development [data-board-row]:has([data-away]) > [data-board-column]:has(> [data-board-block]:not([data-unseen])) { flex-grow: 1; }
+.development [data-board-row] > [data-board-column]:has([data-away]):has(> [data-kind=pages]:not([data-unseen])):not(:has(> [data-board-block]:not([data-unseen], [data-kind=pages]))) { order: 1; flex: 1 0 100%; }
 
 .development [data-board-block] { position: relative; min-width: 0; }
 .development [data-board-body] { overflow: visible; }
@@ -143,7 +147,7 @@
 .development [data-module-menu] button[data-wrap]:disabled { opacity: 1; background: none; color: var(--ink-2); cursor: default; }
 
 /* What was just done, at the bottom centre of the workspace. */
-.development main:has([data-board]) { anchor-name: --board-work; }
+.development main { anchor-name: --board-work; }
 .development [data-board-toast] {
   position: fixed; z-index: 9; position-anchor: --board-work; inset-inline: anchor(start) anchor(end); bottom: calc(anchor(bottom) + var(--board-foot) + var(--talk-space-24)); margin-inline: auto;
   box-sizing: border-box; width: fit-content; max-width: calc(anchor-size(width) - 2 * var(--talk-space-16)); display: flex; align-items: center; gap: var(--talk-space-12);

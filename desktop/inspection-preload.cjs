@@ -58,6 +58,8 @@ if (process.argv.includes('--operator-view')) {
     actions.planOf = page => ipc.invoke('journal-plan-of', page)
     actions.naming = page => ipc.invoke('journal-naming', page)
     actions.choose = slug => consume('choose:' + slug) || linkPress.consume(slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
+    // Only a Voyage First mate has just recorded, which the host checks. Nothing else opens without a press.
+    actions.followNew = slug => ipc.invoke('journal-follow-new', slug)
     // The owner went on in the Voyage on show while another was opening. It names nothing: main keeps the one it has.
     actions.stay = () => navigator.userActivation.isActive ? ipc.invoke('journal-stay') : Promise.resolve(false)
     actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target + (request.handback ? ':' + request.handback : ''))
@@ -77,7 +79,7 @@ if (process.argv.includes('--operator-view')) {
     }, true)
     actions.quiz = request => {
       const { action, voyage, question, pick, words } = request ?? {}
-      const ok = quizPress !== undefined && quizPress === JSON.stringify(['answer', 'change'].includes(action) ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, ['skip', 'approve', 'ruling', 'ruling-back'].includes(action) ? question : voyage])
+      const ok = quizPress !== undefined && quizPress === JSON.stringify(['answer', 'change'].includes(action) ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, ['skip', 'approve', 'start', 'retry', 'bring', 'leave', 'there', 'ruling', 'ruling-back'].includes(action) ? question : voyage])
       quizPress = undefined
       return ok ? ipc.invoke('quiz-act', request) : Promise.resolve(false)
     }

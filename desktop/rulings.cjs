@@ -70,6 +70,14 @@ const AT_ONCE = 3, SLOW = 5000, STAYS = 2000
 // When a round that takes long first shows what it has found, and how often after that.
 const TOGETHER = 1000, LATER = 3000
 
+// What the last poll says of a Voyage: `row` as it was listed, and `closed` that it is no longer open, as how much was
+// recorded there, so that a later close is another. `unread` is one that may be open with nothing of it read.
+const polled = (latest, every) => ({
+  row: slug => latest.get(slug),
+  closed: slug => latest.has(slug) && latest.get(slug).status !== 'open' && (latest.get(slug).through ?? true),
+  unread: slug => !every().some(v => v.slug === slug) && (!latest.size || latest.get(slug)?.status === 'open'),
+})
+
 // `now` gives the open Voyage as { slug, title, all }. `read` reads the whole journal of another, or throws.
 // `changed` is told when what is shown changed. `pressed` says whether an entry is a press made in this app, and `saw` what was on show at it.
 // `blank` says no press was on record when the app opened.
@@ -198,6 +206,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     view(v).filter(t => STUCK.includes(t.how)).map(({ key, kind, name, how, outside }) => ({ key, voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
   return {
     follow,
+    every, read, ...polled(latest, every),
     // The Sitting's own view, with where each recorded press stands beside it. A press's card is only ever its own:
     // the same thing recorded elsewhere stands apart, with its words.
     beside(sitting) {
