@@ -401,9 +401,11 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-databases-5 | Major | Table at 390 and beside Below Deck: fields vanish without a sign | open | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
 | UXR-20261223-databases-6 | Major | What he may type in: the first column gives no sign, and one of them shouldn't be typed over | open | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
 | UXR-20261223-databases-7 | Minor | Words and small gaps | open | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
-| UXR-20261223-adapting-voyages-1 | Blocking | Release: "First mate turns it off without asking" is a promise the README takes back | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
-| UXR-20261223-adapting-voyages-2 | Major | Answers: every "no" gets the same reply, and it's wrong | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
-| UXR-20261223-adapting-voyages-3 | Major | Home and sidebar: a Voyage held by a rescue says Running | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
-| UXR-20261223-adapting-voyages-4 | Major | Voyage at 1024 and 390: Lookout's chart comes before everything | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
-| UXR-20261223-adapting-voyages-5 | Major | Rescue: a crew conversation that isn't in the list of what exists | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-1 | Blocking | Release: "First mate turns it off without asking" is a promise the README takes back | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-2 | Major | Answers: every "no" gets the same reply, and it's wrong | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-3 | Major | Home and sidebar: a Voyage held by a rescue says Running | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-4 | Major | Voyage at 1024 and 390: Lookout's chart comes before everything | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-5 | Major | Rescue: a crew conversation that isn't in the list of what exists | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
 | UXR-20261223-adapting-voyages-6 | Minor | The end keeps the whole apparatus, and a few words are off | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-7 | Minor | Voyage, Home: "Nothing needs you" while nobody is watching | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-8 | Minor | Home, sidebar: a finished rescue without a rule says Running | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |

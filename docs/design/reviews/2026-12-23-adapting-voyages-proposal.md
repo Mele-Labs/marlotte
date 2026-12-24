@@ -15,7 +15,7 @@ The rescue is the best part: on Home at 1440 he reads what broke, what First mat
 
 ## Verdict
 
-Changes required
+Changes required at b93a3dc0. At 9f221923: approved with findings 7 and 8, both minor (see Resolution)
 
 ## Findings
 
@@ -190,3 +190,18 @@ A subagent of the coordinating session, with its own context. It pressed the pro
 
 ## Resolution
 
+Rechecked at 9f221923 on 23 December 2026, findings 1 to 5 only, by pressing the prototype at 1440, and at 1024 and 390 with Reduce Motion.
+
+| Finding | Result |
+|---|---|
+| 1 | Resolved. All three release questions say the turn-off works only while the Mac is awake and First mate is running. The stopped watch is drawn on Home, the Voyage and the sidebar, with Start watching and Turn swaps off, and both work. The README says the timer has to be built |
+| 2 | Resolved. Pressed the second answer to all seven questions. Each has its own outcome, and a button on the page to do it later |
+| 3 | Resolved. During the rescue Home, the sidebar and the Voyage say On hold |
+| 4 | Resolved. At 1024 and 390 the question, what happened, the release and the plan come before the side column, and the chart stays small |
+| 5 | Resolved. The README says crews can share a thread in the Engine, read in code and not run, and that the app has neither the tool nor the place for it |
+| 6 | Not rechecked |
+
+Two small things came from the changes:
+
+- **UXR-20261223-adapting-voyages-7** (Minor, Quality). While nobody is watching, the Voyage also says "Nothing needs you in this Voyage", and Home has no Needs you row, though he has a choice to make. Correction: count it under Needs you. Acceptance: no screen says nothing needs him while the watch is stopped.
+- **UXR-20261223-adapting-voyages-8** (Minor, Quality). After "Only for this fix", the rescue has all four steps done and nothing waiting, but Home and the sidebar say "Running". Correction: say what it waits for, or Done. Acceptance: a rescue with every step done never says Running.
