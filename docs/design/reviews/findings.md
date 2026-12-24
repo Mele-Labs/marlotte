@@ -691,3 +691,8 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-slice-unsent-7 | Minor | "Can't tell" doesn't say that sending again is safe | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
 | UXR-20261224-slice-unsent-8 | Minor | Removing a "can't tell" message sounds surer than Marlotte is | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
 | UXR-20261224-slice-unsent-9 | Suggestion | Two messages both say "First mate reads this next" | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
+| UXR-20261224-slice-unsent-1 | Major | After Remove and Undo the keyboard leaves the message, and can end up nowhere | open | desktop/slice-unsent | [Implementation](2026-12-24-slice-unsent-implementation.md) |
+| UXR-20261224-slice-unsent-2 | Minor | With every message removed, the way to sign in goes too | open | desktop/slice-unsent | [Implementation](2026-12-24-slice-unsent-implementation.md) |
+| UXR-20261224-slice-unsent-3 | Minor | The same sign-in line stands three times, and stays after it's mended | open | desktop/slice-unsent | [Implementation](2026-12-24-slice-unsent-implementation.md) |
+| UXR-20261224-slice-unsent-4 | Suggestion | Remove is as strong as Send | open | desktop/slice-unsent | [Implementation](2026-12-24-slice-unsent-implementation.md) |
+| UXR-20261224-slice-unsent-5 | Suggestion | "You chose not to send this again." can be shorter | open | desktop/slice-unsent | [Implementation](2026-12-24-slice-unsent-implementation.md) |
