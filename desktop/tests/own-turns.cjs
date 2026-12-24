@@ -1,0 +1,41 @@
+'use strict'
+// Where each turn of the owner's own Claude Code ends, as it happens and from its record, against fakes/own-claude.cjs.
+const { test } = require('node:test'), assert = require('node:assert/strict')
+const { real, session, wait } = require('./fakes/own-world.cjs'), { turnsIn, turnOver } = require('../own-turns.cjs')
+
+test('the last line of each turn ends it, and no other, also once it is opened again', { timeout: 60_000, skip: real && 'counts what the stand-in says' }, async () => {
+  const me = await session('turns')
+  await me.act('project')
+  for (const words of ['hello', 'send a helper', '/context']) {
+    await me.say(words)
+    if (words === 'send a helper') {
+      await me.until('the helper', p => p.items.some(i => i.parent && i.name === 'Edit' && (i.ask || i.output !== undefined)))
+      const ask = me.page().items.find(i => i.ask?.state === 'waiting')
+      if (ask) await me.act('answer', { id: ask.id, behavior: 'allow' })
+      await me.until('the helper to end', p => p.state === 'idle' && p.items.some(i => i.text === 'The helper is done.'))
+      await wait(500)
+    }
+    await me.idle()
+  }
+  await wait(100)
+  const shown = p => p.map(i => [i.kind, i.text ?? i.name, !!i.ends]), before = shown(me.order()), after = before.flatMap(([, , ends], n) => ends ? [before[n + 1]?.[0]] : [])
+  assert.deepEqual([after.at(-1), new Set(after.slice(0, -1))], [undefined, new Set(['you'])], JSON.stringify(before))
+  assert.ok(after.length >= 3)
+  await me.s.close()
+  const back = await session('turns')
+  await back.read()
+  assert.deepEqual(shown(back.order()), before)
+  await back.s.close()
+})
+
+test('neither what waits, nor the owner’s words, nor a command they ran ends a turn', () => {
+  const role = { kind: 'role' }
+  assert.deepEqual(turnOver([role, { kind: 'run' }, { kind: 'you', queued: true }]), [role])
+  assert.equal(role.ends, true)
+  assert.deepEqual([turnOver([]), turnOver([{ kind: 'you' }]), turnOver([{ kind: 'tool' }, { kind: 'note' }])], [[], [], []])
+  const turns = turnsIn(), tool = turns.told({ kind: 'tool' })
+  assert.equal(turns.over({ type: 'system', subtype: 'compact_boundary' }), false)
+  assert.equal(tool.ends, undefined)
+  assert.equal(turns.over({ type: 'system', subtype: 'turn_duration' }), true)
+  assert.equal(tool.ends, true)
+})

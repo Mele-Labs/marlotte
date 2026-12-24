@@ -82,8 +82,8 @@ export function spells(all: readonly OwnItem[], page: Pick<OwnPage, 'state' | 'e
     its = []; over = false
   }
   for (const i of all) {
-    // One it hasn't begun on ends nothing.
-    if (i.kind === 'you' && (i.sending || i.queued || i.later || i.unsent || i.stuck || i.unsure)) continue
+    // One it hasn't begun on ends nothing, and neither does a command the owner ran.
+    if (i.kind === 'run' || i.kind === 'you' && (i.sending || i.queued || i.later || i.unsent || i.stuck || i.unsure)) continue
     // Said while it was at work, it is another stretch. So is what it began by itself after a turn's end.
     if (i.kind === 'you' || over && i.kind !== 'event') close(false)
     its.push(i)

@@ -1,5 +1,5 @@
 // Development only. A part of cards-press.cjs, which runs it: First mate at work as long as it really is.
-exports.long = async ({ part, start, check, text, fits, HERE }, browser) => {
+const spoken = async ({ part, start, check, text, fits, HERE }, browser) => {
   // A turn as long as real ones are: 150 actions in 12 minutes, with commands of 700 characters. It is told in the same
   // few lines from the third to the last, then in one that opens to everything.
   for (const [width, theme] of [[1440, 'fieldnotes'], [1440, 'midnight'], [390, 'fieldnotes'], [390, 'midnight']]) await part(`long turn ${width} ${theme}`, async () => {
@@ -56,6 +56,8 @@ exports.long = async ({ part, start, check, text, fits, HERE }, browser) => {
       check(`${name}: no errors`, !s.errors.length, s.errors)
     } finally { await s.close() }
   })
+}
+const opened = async ({ part, start, check }, browser) => {
   // Opened while it works, it is his to read: nothing that comes moves it.
   for (const width of [1440, 390]) await part(`long turn opened ${width}`, async () => {
     const name = `long turn opened ${width}`, s = await start(browser, { width }), { page } = s, scroller = page.locator('[data-own-scroll]'), work = page.locator('[data-own-item=work]')
@@ -86,8 +88,10 @@ exports.long = async ({ part, start, check, text, fits, HERE }, browser) => {
       check(`${name}: no errors`, !s.errors.length, s.errors)
     } finally { await s.close() }
   })
-  // On the Voyage it is for, what it does is said once in sight: by the page's card where that stands beside it, and
-  // otherwise here. The card's count opens all of it here.
+}
+const onVoyage = async ({ part, start, check, text, fits, HERE }, browser) => {
+  // On the Voyage it is for, a card says what it does, on the page and over the message box, and the line of all of it
+  // among what was said doesn't say it again. The card's count opens all of it in the conversation.
   for (const [width, theme] of [[1440, 'fieldnotes'], [1440, 'midnight'], [390, 'fieldnotes'], [390, 'midnight']]) await part(`long turn on its Voyage ${width} ${theme}`, async () => {
     const name = `long turn on its Voyage ${width} ${theme}`, s = await start(browser, { width, theme }), { page } = s, card = page.locator('[data-work-at] [data-work]'), work = page.locator('[data-own-item=work]')
     const from = new Date(Date.now() - 7e5).toISOString(), step = (i, more) => s.did('=Read', { file_path: `/example/harbor/tiles/part-${i}.ts` }, 'text', more), tall = l => l.evaluate(x => x.getBoundingClientRect().height), top = l => l.evaluate(x => x.getBoundingClientRect().top)
@@ -96,21 +100,25 @@ exports.long = async ({ part, start, check, text, fits, HERE }, browser) => {
       await s.go('home'); await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders], [data-place=voyage]').first().click(); await card.waitFor()
       for (let i = 0; i < 30; i++) step(i, i === 12 ? { error: true } : i === 29 ? { running: true, output: undefined } : {}); await s.show()
       check(`${name}: the card says now, then the last three, then how many`, /Reading \S+part-29\.ts Read \S+part-26\.ts Read \S+part-27\.ts Read \S+part-28\.ts 30 actions$/.test(await text(card)), await text(card))
-      check(`${name}: the conversation says it too only where the card isn’t beside it`, await work.locator('[data-live-now]').count() === (width === 390 ? 1 : 0) && await work.locator('[data-work-did] li').count() === (width === 390 ? 3 : 0), await text(work))
-      if (width === 390) check(`${name}: and what it does now is in sight`, await work.locator('[data-live-now]').evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= document.querySelector('[data-own-head]').getBoundingClientRect().bottom && r.bottom < innerHeight }))
+      const twice = page.locator('[data-own-item=work] :is([data-live-now], [data-work-did]) >> visible=true')
+      check(`${name}: and nothing in sight says it again`, await twice.count() === 0)
       const was = await tall(card); delete s.lines.at(-1).running; s.lines.at(-1).output = 'ok'; await s.show()
       check(`${name}: with nothing going on just now, neither is a line shorter`, await tall(card) === was && await card.locator('[data-work-doing]').count() === 1, [was, await tall(card)])
       await s.shot(`long-voyage-${width}-${theme}`)
-      await card.locator('[data-work-all-of]').focus(); await page.keyboard.press('Enter'); const all = work.locator('[data-work-all] > summary')
+      await card.locator('[data-work-all-of]').focus(); await page.keyboard.press('Enter'); const all = work.locator('[data-work-all] > summary'); await work.locator('[data-work-groups] > li').first().waitFor()
       check(`${name}: the count opens all of it, in sight and with the keyboard on it`, await work.locator('[data-work-groups] > li').count() === 1 && await all.evaluate(x => { const r = x.getBoundingClientRect(); return x === document.activeElement && r.top > 0 && r.bottom < innerHeight }), await text(work))
       // The page settles for the block's new height a frame later (workspace/blocks/board.ts).
       await page.waitForTimeout(100); const at = await top(all); step(30); await s.show()
       check(`${name}: and there it stays`, Math.abs(await top(all) - at) < 1, [at, await top(all)])
+      const said = async () => [await twice.count(), await page.locator('[data-work] [data-work-doing] >> visible=true').count()]
+      check(`${name}: a card in sight says it, and the line of all of it doesn’t`, `${await said()}` === (width === 390 ? '0,1' : '0,2'), await said())
       await s.shot(`long-voyage-${width}-${theme}-opened`)
-      if (width === 1440) { await page.setViewportSize({ width: 800, height: 900 }); await page.waitForTimeout(400); check(`${name}: made narrow, the conversation says it`, await work.locator('[data-live-now]').count() === 1); await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(400); check(`${name}: and wide again, only the card does`, await work.locator('[data-live-now]').count() === 0) }
+      if (width === 1440) { await page.setViewportSize({ width: 800, height: 900 }); await page.waitForTimeout(400); check(`${name}: made narrow, the same`, `${await said()}` === '0,1', await said()) }
       check(`${name}: nothing runs past the edge, and no errors`, await fits(page) && !s.errors.length, s.errors)
     } finally { await s.close() }
   })
+}
+const many = async ({ part, start, check }, browser) => {
   await part('long turn 300', async () => {
     const s = await start(browser), { page } = s, work = page.locator('[data-own-item=work]')
     try {
@@ -122,3 +130,4 @@ exports.long = async ({ part, start, check, text, fits, HERE }, browser) => {
     } finally { await s.close() }
   })
 }
+exports.long = async (on, browser) => { for (const run of [spoken, opened, onVoyage, many]) await run(on, browser) }

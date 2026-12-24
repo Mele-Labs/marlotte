@@ -139,10 +139,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   function steady(draw: () => void) {
     moved()
     if (pinned || !shown()) { draw(); noted(); return }
-    const { top, foot } = edge(), id = held ?? [...thread.children].find(x => x.getBoundingClientRect().bottom > top)?.getAttribute('data-id')
-    // In a list opened in the work being done, it is the line there.
-    const line = held ? undefined : [...thread.querySelectorAll<HTMLElement>('[data-on] [data-work-list] > ol > li')].find(x => { const r = x.getBoundingClientRect(); return r.top >= Math.max(top, x.closest('[data-work-list]')!.getBoundingClientRect().top) && r.top < foot })?.dataset.id
-    const where = () => (line ? thread.querySelector(`[data-work-list] li[data-id="${CSS.escape(line)}"]`) : id ? rows.get(id) : undefined)?.getBoundingClientRect().top, was = where()
+    const { top } = edge(), id = held ?? [...thread.children].find(x => x.getBoundingClientRect().bottom > top)?.getAttribute('data-id')
+    const line = held ? undefined : work.reading(), where = () => (line ? line() : id ? rows.get(id) : undefined)?.getBoundingClientRect().top, was = where()
     draw()
     const now = where()
     move(was === undefined || now === undefined ? 0 : now - was)
@@ -184,10 +182,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     held = undefined
     // Nor while they answer a question here, which would move under them.
     if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
-    scroller.scrollTop = scroller.scrollHeight
-    // Too low for all of the work being done, it is what it does now that shows, and the count that is left out.
-    const live = thread.lastElementChild?.querySelector(':scope > [data-live-now]'), over = live ? edge().top - 8 - live.getBoundingClientRect().top : 0
-    if (over > 0 && !get('[data-own-work]').firstChild) scroller.scrollTop -= over
+    work.toEnd()
     noted()
   }
 
@@ -222,10 +217,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     row.tabIndex = -1
     row.focus({ preventScroll: true })
   }
-  const itsOwn = (i: OwnItem) => i.kind === 'tool' ? [...items.values()].filter(x => x.kind === 'tool' && x.parent === i.use && x.ask?.state !== 'waiting') : []
-  // The page's own card, with what it is doing, stands beside this and not above or under it.
-  const pageSays = () => { const its = el.closest('.journey')?.querySelector('[data-work-at] [data-work]')?.getBoundingClientRect(), r = el.getBoundingClientRect(); return !!its?.width && (its.right <= r.left || its.left >= r.right) }
-  const work = foldedWork({ items, rows, opened, page: () => page, brief: () => !!host()?.work?.() && (el.dataset.view === 'beside' || el.dataset.view === 'block' && pageSays()), item: i => ownItemHTML(i, page!, opened.has(i.id), itsOwn(i), x => opened.has(x), [], x => pageNamed(x, pages)) })
+  const work = foldedWork({ el, scroller, thread, items, rows, opened, page: () => page, watched: () => !!host()?.work?.(), above, edge, move, moved, draw, letGo() { watched = held = undefined; pinned = false; noted() }, follow() { pinned = true },
+    item: (i, inner) => ownItemHTML(i, page!, opened.has(i.id), inner, x => opened.has(x), [], x => pageNamed(x, pages)) })
   function draw(id: string) {
     if (work.draw(id)) return
     const i = items.get(id)
@@ -303,9 +296,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         parts = cardParts(all)
         pages = pageNames(all)
         for (const i of all) if (i.kind === 'tool' && (String(was.get(i.id)) !== String(parts.get(i.id)) || pageNamed(i, named) !== pageNamed(i, pages))) dirty.add(above(i)?.id ?? i.id)
-        const workDrawn = work.sort(all, next, parts, dirty)
-        for (const id of dirty) draw(id)
-        workDrawn()
+        work.sort(all, next, parts, dirty)
         if (played.size) for (const [id, row] of rows) { const i = items.get(id); if (i?.kind === 'role' && !dirty.has(id) && played.has(i.kept ?? id)) plays.paint(row) }
         plays.tick()
         const open = [...all].reverse().find(i => i.kind === 'tool' && parts.get(i.id)?.includes('plan') && cards.waits(i.id) === 'plan'), end = all.at(-1)
@@ -364,15 +355,14 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       const at = get('[data-own-work]'), on = at.contains(document.activeElement)
       workKey = cardKey
       put(at, card?.html ?? '')
+      work.look()
       if (on) (at.querySelector<HTMLElement>('button') ?? field).focus({ preventScroll: true })
     }
     // Said there, it isn't said again over the box, unless First mate is on something else first.
     if (card && !(card.next && p.state === 'working')) { nowKey = ''; return put(get('[data-own-now]'), '') }
-    const now = get('[data-own-now]'), w = workOn(p, all, 'any'), you = all.find(i => i.kind === 'you' && p.on?.includes(i.id)) ?? [...all].reverse().find(i => i.kind === 'you' && (i.queued || i.sending)), about = you?.kind === 'you' ? you.about : undefined
+    const now = get('[data-own-now]'), w = work.without(workOn(p, all, 'any')), you = all.find(i => i.kind === 'you' && p.on?.includes(i.id)) ?? [...all].reverse().find(i => i.kind === 'you' && (i.queued || i.sending)), about = you?.kind === 'you' ? you.about : undefined
     const made = about?.kind === 'New Voyage' ? [...all].reverse().find((i): i is OwnTool => i.kind === 'tool' && i.name === 'mcp__marlotte__voyage_create' && i.at >= you!.at && !!i.card)?.card!.voyage : undefined
     const waits: Waits | undefined = p.name !== 'first-mate' ? undefined : about?.kind === 'New Voyage' && !made ? 'goal' : made ?? (about?.kind === 'Voyage' ? about.id : undefined) ? host()?.waits?.((made ?? about!.id), atWork(w) && !!w.plan) : undefined
-    // The conversation has what it is doing, among what it did.
-    if (atWork(w) && work.on()) delete w.doing
     const timed = count(waits + ' ' + (made ?? about?.id ?? ''), waits && you && atWork(w) ? { ...w, from: you.at } : w)
     const line = atWork(timed) ? workLineHTML(timed, waits, p.title, Date.now()) : `<span>${p.state === 'starting' ? 'Starting' : 'Working'}</span>`
     // The clock and the quiet line move by themselves (browser/waits.ts).
@@ -980,45 +970,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   el.addEventListener('drop', ev => { if (ev.dataTransfer?.files.length) { ev.preventDefault(); add(ev.dataTransfer.files) } })
   el.addEventListener('submit', ev => ev.preventDefault())
   el.addEventListener('change', ev => ev.stopPropagation())
-  // A line opened or closed, by itself or among the work it is part of.
-  function redraw(id: string) {
-    const at = above(items.get(id))?.id ?? id
-    if (work.redraw(at)) draw(at)
-  }
-  // What they open is what they want to read, so what comes next no longer moves the page, until they are at its end again.
-  const letGo = () => { moved(); held = undefined; pinned = false; noted() }
-  // All of what it is doing now, opened where it stands.
-  function showWork() {
-    const id = work.now()
-    if (!id) return
-    letGo()
-    opened.add(id)
-    redraw(id)
-    const summary = rows.get(id)?.querySelector<HTMLElement>('summary')
-    summary?.scrollIntoView({ block: 'center' })
-    summary?.focus({ preventScroll: true })
-    noted()
-  }
-  // Nothing is drawn inside a line until it is opened: some hold a lot.
   el.addEventListener('click', ev => {
     ev.stopPropagation()
-    const target = ev.target as Element
-    const summary = target.closest('summary'), row = target.closest<HTMLElement>('[data-id]')
-    if (summary && thread.contains(summary) && !(summary.parentElement as HTMLDetailsElement).open) letGo()
-    if (target.closest('[data-work-all-of]')) return showWork()
-    if (summary && row && !summary.closest('[data-own-card], [data-own-long]')) {
-      ev.preventDefault()
-      const id = row.dataset.id!, i = items.get(id), n = summary.closest<HTMLElement>('[data-own-quote]')?.dataset.ownQuote, key = n ? id + ' ' + n : id
-      opened.has(key) ? opened.delete(key) : opened.add(key)
-      redraw(id)
-      moved()
-      const now = el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] ${n ? `[data-own-quote="${n}"] ` : ''}summary`)
-      // What was opened is brought into view, as far as its own line stays there.
-      if (opened.has(key) && now && thread.contains(now)) { const { top, foot } = edge(); move(Math.max(0, Math.min(now.parentElement!.getBoundingClientRect().bottom - foot, now.getBoundingClientRect().top - top))) }
-      else if (scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 1) pinned = true
-      return now?.focus({ preventScroll: true })
-    }
-    if (target.closest('[data-work-more]')) { letGo(); opened.add(row!.dataset.id!); return redraw(row!.dataset.id!) }
+    const target = ev.target as Element, row = target.closest<HTMLElement>('[data-id]')
+    if (work.pressed(target)) return ev.preventDefault()
     const what = target.closest<HTMLElement>('button[data-own-pick]:enabled')?.dataset.ownPick
     if (what) return choose(what as 'mode' | 'model')
     const shot = target.closest<HTMLElement>('[data-own-picture-drop]')?.dataset.ownPictureDrop
@@ -1124,13 +1079,13 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     // What is being done for what stands beside it has changed.
     worked() {
       if (!page || !within()) return
-      work.look()
       nowLine(page, page.order.flatMap(id => items.get(id) ?? []))
+      work.look()
       const words = head.querySelector('[role=status]'), now = page.state === 'idle' && host()?.work?.() ? 'Sending' : ownStateWords(page)
       if (words && words.textContent !== now) words.textContent = now
       follow()
     },
-    unsaid, showWork,
+    unsaid, showWork: () => void (work.show() || refresh().then(work.show)),
     // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''

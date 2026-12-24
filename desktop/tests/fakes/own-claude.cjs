@@ -400,8 +400,7 @@ async function turn(content) {
   else if (/^crash/.test(t)) { process.stderr.write('Something broke inside.\n'); process.exit(3) }
   else if (/(^|now says:\]\n)what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))
   else await words(Object.entries(SHOWS).find(([say]) => t.startsWith(say))?.[1] ?? `You said **${t}**${pictures ? ` with ${pictures} picture` : ''}`)
-  if (stopped) keep({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
-  else keep({ type: 'system', subtype: 'turn_duration', durationMs: 1000 })
+  keep(stopped ? { type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } } : { type: 'system', subtype: 'turn_duration', durationMs: 1000 })
   say(row(stopped ? { type: 'result', subtype: 'error_during_execution', is_error: true, usage: {} } : { type: 'result', subtype: 'success', is_error: false, result: '', usage: {} }))
 }
 const queue = []

@@ -3,7 +3,8 @@
 // Main holds the session (desktop/own-session.cjs). This only draws what main reports.
 import { escape as e, icon, type Icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
-import { briefly, named as program, plainly, script } from './commands'
+import { briefly } from './commands'
+import { commanded, diff, pre, label, readable, words } from './tool-text'
 import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { messageBody } from './presentation'
 import { codeHTML, type OwnRun } from './command'
@@ -169,7 +170,7 @@ function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: 
   const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), cut = cutOff(i), on = !!i.running || i.ask?.state === 'waiting' || cut
   if (i.name === 'Read') return { icon: 'file', verb: on ? 'Reading' : 'Read', subject: path, code: true }
   if (changes[i.name]) return { icon: 'doc', verb: on ? 'Editing' : i.error ? 'Didn’t edit' : i.name === 'Write' ? 'Wrote' : 'Edited', subject: path, code: true }
-  if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: left(i) ? 'Started:' : '', subject: str(x.description) } : commanded(i, on)
+  if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: left(i) ? 'Started:' : '', subject: str(x.description) } : commanded(str(x.command), { on, left: left(i), broke: broke(i), part: i.part })
   if (printed.has(i.name)) return { icon: 'terminal', verb: on ? 'Reading what a command printed' : 'Read what a command printed', subject: '' }
   if (i.name === 'Grep' || i.name === 'Glob') return { icon: 'search', verb: on ? 'Searching for' : 'Searched for', subject: str(x.pattern), code: true }
   if (i.name === 'WebSearch') return { icon: 'search', verb: on ? 'Searching the web for' : 'Searched the web for', subject: str(x.query) }
@@ -188,45 +189,12 @@ function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: 
   return { icon: 'engine', verb: on ? 'Using' : 'Used', subject: mcp ? `${mcp[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')} · ${mcp[2].replaceAll('_', ' ')}` : words(i.name).toLowerCase() }
 }
 
-// Left running, or failed, it isn't yet what the plain words say of one that is done.
-function commanded(i: OwnTool, on: boolean): { icon: Icon; verb: string; subject: string; code?: boolean } {
-  const plain = plainly(str(i.input.command))
-  if (plain && (on || !left(i))) return { icon: 'terminal', verb: plain[on || broke(i) && !plain[2] ? 0 : 1], subject: plain[2] ?? '' }
-  const verb = on ? 'Running' : left(i) ? 'Started' : 'Ran', handed = script(str(i.input.command)), short = briefly(str(i.input.command))
-  // The part that differs needs the room more than the words that don’t.
-  if (handed) return i.part ? { icon: 'terminal', verb: verb === 'Ran' ? handed.replace(/^an? (.)/, (_, c: string) => c.toUpperCase()) + ':' : `${verb} ${handed}:`, subject: i.part, code: true } : { icon: 'terminal', verb, subject: handed }
-  return { icon: 'terminal', verb, subject: i.part ? `${program(short)} … ${i.part}` : short, code: true }
-}
-
-// A name from a program, as words: `file_path` and `filePath` are both file path.
-const words = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim()
-const label = (name: string) => { const said = words(name); return e(said.charAt(0).toUpperCase() + said.slice(1)) }
-// What was sent to a tool or came back from it, set as a list and never as JSON.
-// `whole` leaves nothing out, not even what is empty.
-function readable(value: unknown, deep = 0, whole = false): string {
-  if (whole && (value === '' || value === null)) return '<em>Empty</em>'
-  if (value === null || value === undefined || value === '') return ''
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  if (typeof value !== 'object') return `<span data-own-value>${e(String(value))}</span>`
-  // Deeper than anyone reads.
-  if (deep > 5) return whole ? e(JSON.stringify(value)) : '…'
-  if (Array.isArray(value)) return value.length ? `<ul>${value.map(v => `<li>${readable(v, deep + 1, whole)}</li>`).join('')}</ul>` : 'None'
-  const rows = Object.entries(value).map(([k, v]) => [k, readable(v, deep + 1, whole)]).filter(([, v]) => v)
-  return rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${label(k)}</dt><dd>${v}</dd>`).join('')}</dl>` : ''
-}
 function result(i: OwnTool): string {
   const said = i.output ?? '', title = i.error ? 'Error' : 'Result'
   if (/^\s*[[{]/.test(said)) try { return `<p>${title}</p><div data-own-read tabindex="0">${readable(JSON.parse(said))}</div>` } catch {}
   return pre(said, title)
 }
 
-// Git's own line before each part says nothing to the owner. Between two parts it is a gap.
-function diff(text: string): string {
-  return `<pre data-own-diff tabindex="0">${text.replace(/^@@.*\n/, '').split('\n').map(l => l.startsWith('@@') ? '<span data-at>⋯</span>' : `<span${l.startsWith('+') ? ' data-add' : l.startsWith('-') ? ' data-del' : ''}>${e(l) || ' '}</span>`).join('')}</pre>`
-}
-// Thousands of characters stay behind one more press.
-const LONG = 2000
-const pre = (text: string, label: string) => !text ? '' : `<p>${label}</p>${text.length <= LONG ? `<pre tabindex="0">${e(text)}</pre>` : `<pre tabindex="0">${e(text.slice(0, LONG / 2).trimEnd())}…</pre><details data-own-long><summary><span>Show all ${text.length.toLocaleString('en-US')} characters</span>${icon('chev')}</summary><pre tabindex="0">${e(text)}</pre></details>`}`
 // A link to a Voyage opens only from a message (desktop/link-press.cjs), so in what a tool or another agent gave back
 // it is its words alone.
 const body = (i: OwnTool, inner: string) => drawn(i, inner).replace(/<button type="button" data-in-app="marlotte:(?:voyage|decision|result)\/[^"]*">([^<]*)<\/button>/g, '$1')

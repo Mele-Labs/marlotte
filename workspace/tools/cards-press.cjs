@@ -112,6 +112,12 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
 // Marlotte's own fields and JSON never reach the conversation.
 const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/.exec(document.querySelector('[data-own-thread]').innerText)?.[0])
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
+async function fades(s, name, file) {
+  // Under First mate's name, lines fade and aren't cut.
+  await s.page.evaluate(() => { let x = document.querySelector('[data-own-thread]'); while (x && !(x.scrollHeight > x.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(x).overflowY))) x = x.parentElement; (x ?? document.scrollingElement).scrollTop = 220 })
+  check(`${name}: lines fade under First mate’s name`, await s.page.locator('[data-own-head] >> visible=true').first().evaluate(x => { const a = getComputedStyle(x, '::after'); return /gradient/.test(a.backgroundImage) && parseFloat(a.height) >= 12 }))
+  await s.shot(file + '-7-scrolled')
+}
 
 ;(async () => {
   const only = process.env.CARDS_ONLY && new RegExp(process.env.CARDS_ONLY)
@@ -210,10 +216,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         for (const what of ['[data-work-all] > summary', '[data-work-groups] summary']) await unfold(thread.locator(what))
         check(`${name}: a Voyage changed later has its card there, and a line where it started`, await card.count() === 1 && /Started the Voyage Build something really cool/.test(await text(thread)), await text(thread))
         await finishes(s, name, file)
-        // Under First mate's name, lines fade and aren't cut.
-        await page.evaluate(() => { let x = document.querySelector('[data-own-thread]'); while (x && !(x.scrollHeight > x.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(x).overflowY))) x = x.parentElement; (x ?? document.scrollingElement).scrollTop = 220 })
-        check(`${name}: lines fade under First mate’s name`, await page.locator('[data-own-head] >> visible=true').first().evaluate(x => { const a = getComputedStyle(x, '::after'); return /gradient/.test(a.backgroundImage) && parseFloat(a.height) >= 12 }))
-        await s.shot(file + '-7-scrolled')
+        await fades(s, name, file)
         await card.scrollIntoViewIfNeeded()
         await card.locator('button').click(); await page.waitForTimeout(200)
         check(`${name}: one press opens the Voyage`, s.calls.some(([c, x]) => c === 'journal-choose' && x === NEW), s.calls.map(c => c[0]))
@@ -278,11 +281,11 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
 
     // A Voyage with no plan says what is happening about one, from what First mate is really doing.
     for (const width of [1440, 390]) await part(`no plan ${width}`, async () => {
-      const s = await start(browser, { width }), { page } = s, plan = page.locator('[data-now]')
+      const s = await start(browser, { width }), { page } = s, plan = page.locator('.journey [data-now]')
       try {
         await s.show()
         await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders], [data-place=voyage]').first().click()
-        await page.waitForSelector('[data-now]')
+        await page.waitForSelector('.journey [data-now]')
         check(`no plan ${width}: it offers to plan with First mate`, /There’s no plan yet\. Plan it with First mate/.test(await text(plan)) && await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
         await s.shot(`no-plan-${width}-1-none`)
         const said = s.add({ kind: 'you', text: 'Please propose a plan for this Voyage.', about: { kind: 'Voyage', id: HERE, name: 'Remind students before class' } })

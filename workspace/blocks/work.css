@@ -1,0 +1,21 @@
+/* What a stretch of work did (components/turn-work.ts). While it works it keeps its height, however much it does. */
+.development [data-own-item=work][data-on] { padding: var(--talk-space-12) var(--talk-space-14); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
+.development [data-live-now] { margin: 0 0 var(--talk-space-8); font-weight: 600; }
+.development :is([data-live-now], [data-work-doing], [data-work-did] li) > span:not([data-signal]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-live-now] > span { display: block; }
+.development [data-own-item=work] [data-work-did], .development :is([data-work-at], [data-own-work]) > [data-work] [data-work-did] { display: grid; grid-auto-rows: 1.5em; gap: var(--talk-space-4); list-style: none; margin: 0 0 var(--talk-space-8); padding: 0; color: var(--ink-2); }
+.development [data-work] [data-work-doing] + [data-work-did] { margin-top: var(--talk-space-6); }
+.development [data-work-did] li { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; }
+.development [data-work-did] li :is(svg, small) { flex: none; }
+.development [data-work] [data-work-doing] { display: flex; min-width: 0; }
+.development [data-work-groups], .development [data-work-failed], .development [data-work-list], .development [data-work-list] > :is(ol, p) { list-style: none; margin: 0; padding: 0; }
+.development [data-work-groups] { padding: var(--talk-space-4) 0 0 var(--talk-space-14); }
+.development [data-work-list] { max-height: 22em; overflow-y: auto; overscroll-behavior: contain; padding: var(--talk-space-4) 0 var(--talk-space-8) var(--talk-space-14); }
+.development [data-work-list] > p { color: var(--ink-2); }
+.development [data-work-list] > [data-work-bad] { margin-bottom: var(--talk-space-8); padding-bottom: var(--talk-space-8); border-bottom: var(--talk-rule) solid var(--divider); }
+.development [data-work-count] > [data-work-all-of] { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--desk-row); padding: 0; border: 0; background: none; color: inherit; }
+.development [data-work-count] > [data-work-all-of]:hover { color: var(--ink); }
+.development [data-work-more] { min-height: var(--desk-row); padding: 0; border: 0; background: none; color: var(--ink-2); text-decoration: underline; }
+/* Over the message box: how many there are, with all of them, is on the line just above it. */
+.development [data-own-work] [data-work-count] { display: none; }
+.development [data-own-work] [data-work] code { font-family: var(--mono); font-size: .92em; }

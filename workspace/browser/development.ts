@@ -48,6 +48,7 @@ import { assignmentHTML, disposableScope, headline, running } from '../component
 import { frame } from '../components/desktop'
 import { ownListHTML, UNNAMED, type OwnAbout, type OwnOpen, type OwnPort } from '../components/own-session'
 import { ownConversation, sentFrom } from './own-session'
+import { showWork } from './folded-work'
 import type { CardHost } from './own-cards'
 import { attachBeside, besideBounds } from './beside'
 import { footRoom } from './foot-room'
@@ -5102,14 +5103,9 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const field = talk(firstMate).el.querySelector<HTMLTextAreaElement>('textarea[data-crew-composer]')
     if (still && text && field && !field.value.trim()) talk(firstMate).start({ text })
   }
-  // All it did in the work it is on, in the conversation, wherever that stands.
-  function showWork() {
-    if (!talk(firstMate).el.getClientRects().length) side?.open()
-    talk(firstMate).showWork()
-  }
   const unsaid = (slug: string) => ownRole(firstMate) ? talk(firstMate).unsaid(slug) : undefined
   const reader = port.own && commentReader(port.own, firstMate, (about, text) => side?.discuss(about, text))
-  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), write, showWork, work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), write, showWork: () => showWork(talk(firstMate), side), work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.
