@@ -5,6 +5,7 @@
 //
 // Prints one line per check and exits 1 if any fails.
 const { pw, EXE, X, NEW, COOL, HERE, quiz, steps, start, text, lit, blends, check, results } = require('./voyage-press.cjs')
+const drawing = name => new RegExp(`^  ${name}: '(.*)',$`, 'm').exec(require('node:fs').readFileSync(require('node:path').join(__dirname, '../design/ui.ts'), 'utf8'))[1]
 
 // The wait itself: left and come back to, cut off, answered on the page, and the plan it ends in.
 async function waiting(scene, at, one) {
@@ -113,8 +114,8 @@ async function counted(scene, at) {
     if (at !== '390: ') return
     // The title bar at its fullest: the switch, what waits on First mate, the count, and on a step the way back.
     const bar = () => page.evaluate(() => [...document.querySelectorAll('header button, header [data-beside-switch]')].filter(b => b.checkVisibility()).map(b => { const r = b.getBoundingClientRect(); return [b.getAttribute('aria-label') || b.textContent.trim(), Math.round(r.left), Math.round(Math.max(r.right, ...[...b.querySelectorAll('svg, .mark')].filter(x => x.checkVisibility()).map(x => x.getBoundingClientRect().right))), b.parentElement.matches('header')] }))
-    // The two that need a host this press has none of (browser/module-actions.ts), as they stand there.
-    await page.evaluate(() => { const gear = document.querySelector('header [data-do=settings]'); for (const name of ['data-note-start', 'data-deck-start']) { const b = document.createElement('button'); b.setAttribute(name, ''); b.ariaLabel = name; b.innerHTML = gear.innerHTML; document.querySelector('[data-beside-toggle]').before(b) } })
+    // The two that need a host this press has none of, as they stand there (browser/module-actions.ts).
+    await page.evaluate(all => { for (const [name, svg] of all) { const b = document.createElement('button'); b.setAttribute(name, ''); b.ariaLabel = name; b.innerHTML = document.querySelector('header [data-do=settings]').innerHTML; b.querySelector('svg').innerHTML = svg; document.querySelector('[data-beside-toggle]').before(b) } }, [['data-note-start', drawing('note')], ['data-deck-start', drawing('layers')]])
     for (const where of ['the Overview', 'a step']) {
       if (where === 'a step') { await page.locator('.journey [data-open-step]').first().click(); await page.waitForTimeout(400) }
       for (const width of [560, 390, 360]) {

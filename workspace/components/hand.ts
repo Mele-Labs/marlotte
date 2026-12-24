@@ -67,7 +67,7 @@ function handWords(h: Hand): string {
     case 'halted': return `You stopped ${who}.`
     case 'cannot': return `Marlotte can’t start ${who}. Ask First mate to give this to someone else.`
     case 'no-mate': return `${who} gets this once First mate has started.`
-    case 'apart': return [['half', 'rewritten'].includes(h.why ?? '') ? '' : h.why === 'unsure' ? 'The work isn’t in the project.' : 'The work isn’t in the project yet.', apartWords(h), h.why === 'rewritten' ? 'Marlotte can’t tell whether the work is still there.' : ''].filter(Boolean).join(' ')
+    case 'apart': return [h.why === 'half' ? '' : h.why === 'rewritten' ? 'Marlotte can’t tell whether the work is still there.' : h.why === 'unsure' ? 'The work isn’t in the project.' : 'The work isn’t in the project yet.', apartWords(h)].filter(Boolean).join(' ')
     case 'coming': return 'Marlotte is putting the work into the project.'
     case 'left': return 'You said to leave this out.'
     case 'there': return 'You said the work is in the project.'

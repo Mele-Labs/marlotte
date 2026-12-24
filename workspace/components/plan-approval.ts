@@ -92,7 +92,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
     const yes = said.choice === 'Approve'
     const what = yes ? 'You approved this plan.' : askedWords(said)
     return box(`${a.anyway ? gist : ''}<div><p>${said.state === 'waiting' ? yes ? 'You approved this plan. Not recorded yet.' : 'You asked for changes. Not recorded yet.' : what}</p>
-      ${!yes && said.words ? `<p data-approve-words>${e(said.words)}</p>` : ''}${yes ? '' : '<p class="journey-note">Work that’s under way carries on. Nothing new starts until you approve.</p>'}${a.told ? note(reached[a.told]) : ''}</div>
+      ${!yes && said.words ? `<p data-approve-words>${e(said.words)}</p>` : ''}${yes ? '' : `<p class="journey-note">${steps.some(s => s.status === 'running' || ['working', 'giving'].includes(s.hand?.state ?? '')) ? 'Work that’s under way carries on. ' : ''}Nothing new starts until you approve.</p>`}${a.told ? note(reached[a.told]) : ''}</div>
       ${!a.unsent && a.told !== 'unproved' ? '' : a.told === 'held' ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button"${a.unsent ? ' class="primary"' : ''} data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`}${a.anyway ? `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.anyway)}" data-approve-yes>Approve as it is</button>` : ''}
       ${place.changing ? `${form('What else should change?')}<p class="journey-note">You can send this when First mate shows you the next plan.</p>` : ''}
       ${place.said ? `<p data-approve-said role="status">${e(place.said)}</p>` : ''}`)

@@ -212,7 +212,7 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
     check(`${name}: then they come to the one not saved, which takes nothing they type and isn’t done`, await s.value() === '' && await s.box.locator('input').first().isChecked() && await line(s) === 'Not saved. Your answer is still here. Try again.' && !typedAt(s).length, [await s.value(), await about(s), s.kept()])
     await s.field.click(); await page.keyboard.type('please')
     check(`${name}: in its box they can write`, await s.value() === 'please', await s.value())
-    await page.waitForTimeout(700); await press(page); await s.said('That’s settled')
+    await page.waitForTimeout(700); await press(page); await s.said(own ? 'You answered 3 questions' : 'That’s settled') // In the conversation it folds to that line.
     check(`${name}: and sent, it is done`, s.given().at(-1).startsWith(first) && !await kept(s).count(), s.given())
   })
 }
