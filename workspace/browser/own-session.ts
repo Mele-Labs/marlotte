@@ -152,8 +152,9 @@ export function ownConversation(port: OwnPort, name: string) {
     for (const x of parts) x.disabled = true
     const ok = await act(request)
     if (!ok) for (const x of parts) x.disabled = false
-    // Disabled, it loses the keyboard, now or when the page is next drawn.
-    if (on && [document.body, on].includes(document.activeElement as HTMLElement)) (ok ? field : on).focus({ preventScroll: true })
+    // Disabled, it loses the keyboard, now or when the page is next drawn. Never into something half
+    // written, which a second Return would send.
+    if (on && !(ok && (field.value || images.length)) && [document.body, on].includes(document.activeElement as HTMLElement)) (ok ? field : on).focus({ preventScroll: true })
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
   type Pressed = { text: string; images: OwnPicture[]; beside?: OwnAbout; there: boolean }
