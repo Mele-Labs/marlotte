@@ -59,9 +59,10 @@ const OPENED: [&str; 5] = [
     "fleet.lock",
 ];
 
-/// The folders the Engine makes in its home. It would follow a link in place of one too.
+/// The folders the Engine makes in its home. It would follow a link in place of one too: `backups` and
+/// `upgrade` get whole copies of the store, before a migration and by `marlotte-fleetd upgrade`.
 #[cfg(any(test, feature = "owner-desktop"))]
-const FOLDERS: [&str; 3] = ["private", "bindings", "reports"];
+const FOLDERS: [&str; 5] = ["private", "bindings", "reports", "backups", "upgrade"];
 
 /// The owner's home and the folder it is in are private to them, and nothing the Engine opens there
 /// is a link to, or a second name of, a file somewhere else.
