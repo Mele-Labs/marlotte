@@ -1,18 +1,16 @@
 'use strict'
-// Marlotte's own tools for the Claude Code session that holds a crew role: an MCP server over stdio
-// that the session starts from the entry tools-main.cjs writes.
+// Marlotte's own tools for the Claude Code session that holds a crew role: an MCP server in a thread
+// of the app, one for each session (tools-main.cjs).
 //
 // Everything shared is read and written through the Engine's CLI under the role's own binding, so the
 // Engine records each act as that role's. There is no other identity here: with no binding a call fails.
-// The open window is only told that something changed, through a private folder (tools-main.cjs).
-const fs = require('node:fs')
-const { join } = require('node:path')
+// The open window is only told that something changed (tools-main.cjs).
+const { parentPort, workerData } = require('node:worker_threads')
 const { execFile } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
-const sleep = require('node:timers/promises').setTimeout
 const decision = require('./decision-text.cjs')
 
-const { MARLOTTE_TOOLS_CLI: CLI, MARLOTTE_FLEET_HOME: HOME, MARLOTTE_BINDING_FILE: BINDING, MARLOTTE_TOOLS_FOLDER: FOLDER } = process.env
+const { cli: CLI, home: HOME, binding: BINDING } = workerData ?? {}
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
   'reports.list': 1, 'reports.show': 1, 'threads.list': 1, 'threads.read': 1, 'threads.open': 1, 'threads.post': 1 }
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
@@ -106,22 +104,15 @@ function outline(steps, was = []) {
 }
 
 // Tells the open window of a change so that it shows at once. Closed, it reads the same record when it opens.
+const answers = new Map()
+let asks = 0
 async function app(request, wait = 10_000) {
-  const id = randomUUID(), file = join(FOLDER, id), forget = () => { for (const end of ['.ask', '.said', '.tmp']) fs.rmSync(file + end, { force: true }) }
-  try {
-    fs.writeFileSync(file + '.tmp', JSON.stringify(request), { mode: 0o600, flag: 'wx' })
-    fs.renameSync(file + '.tmp', file + '.ask')
-    for (const until = Date.now() + wait; Date.now() < until; await sleep(40)) {
-      let said
-      try { said = fs.readFileSync(file + '.said', 'utf8') } catch { continue }
-      const { ok, result, message } = JSON.parse(said)
-      if (!ok) throw new Said(message)
-      return result
-    }
-  } catch (error) {
-    if (error instanceof Said) throw error
-  } finally { forget() }
-  throw new Said('The Marlotte app didn’t answer. It has to be open for this.')
+  const id = ++asks
+  const said = await new Promise(go => { answers.set(id, go); setTimeout(go, wait).unref(); parentPort.postMessage({ ask: id, request }) })
+  answers.delete(id)
+  if (!said) throw new Said('The Marlotte app didn’t answer. It has to be open for this.')
+  if (!said.ok) throw new Said(said.message)
+  return said.result
 }
 const show = result => app({ op: 'changed' }, 3000).then(() => result, () => result)
 
@@ -373,16 +364,15 @@ const methods = {
   'tools/list': () => ({ tools: tools.map(({ name, description, input, reads }) => ({ name, description, inputSchema: input, annotations: { readOnlyHint: !!reads, destructiveHint: false, openWorldHint: false } })) }),
   'tools/call': p => call(p ?? {}),
 }
-function start() {
-  if (![CLI, HOME, BINDING, FOLDER].every(Boolean)) { process.stderr.write('Marlotte’s tools start only from the Marlotte app.\n'); process.exit(64) }
-  const say = x => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...x }) + '\n')
-  require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
-    let m
-    try { m = JSON.parse(line) } catch { return say({ id: null, error: { code: -32700, message: 'Not JSON' } }) }
-    // A notification wants no answer.
-    if (m?.id === undefined || typeof m.method !== 'string') return
-    if (!Object.hasOwn(methods, m.method)) return say({ id: m.id, error: { code: -32601, message: 'Unknown method: ' + m.method } })
-    try { say({ id: m.id, result: await methods[m.method](m.params) }) } catch (error) { say({ id: m.id, error: { code: error.rpc ?? -32603, message: error.message } }) }
-  }).on('close', () => void writing.catch(() => {}).then(() => process.exit(0)))
+// The answer to one message. A notification wants none.
+async function answer(m) {
+  if (m?.id === undefined || typeof m.method !== 'string') return
+  const say = x => ({ jsonrpc: '2.0', id: m.id, ...x })
+  if (!Object.hasOwn(methods, m.method)) return say({ error: { code: -32601, message: 'Unknown method: ' + m.method } })
+  try { return say({ result: await methods[m.method](m.params) }) } catch (error) { return say({ error: { code: error.rpc ?? -32603, message: error.message } }) }
 }
-if (require.main === module) start()
+parentPort?.on('message', async ({ n, message, said, close, ...more }) => {
+  if (close) { await writing.catch(() => {}); process.exit(0) }
+  if (said !== undefined) return answers.get(said)?.(more)
+  parentPort.postMessage({ n, reply: await answer(message) })
+})

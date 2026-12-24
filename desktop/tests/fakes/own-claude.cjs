@@ -67,10 +67,18 @@ async function tool(name, input, { suggestions, run, free }) {
   }
   try { const [content, more] = await run(input, id); result(content, more); return content } catch (error) { result(error.message, undefined, true) }
 }
-// One call to the server its --mcp-config names, started as the real one starts it.
+// One call to the server its --mcp-config names, reached as the real one reaches it.
 const servers = arg('--mcp-config') ? JSON.parse(arg('--mcp-config')).mcpServers : {}
 async function marlotte(name, args) {
-  const { command, args: argv, env } = servers.marlotte
+  const { type, command, args: argv, env } = servers.marlotte
+  if (type === 'sdk') {
+    const send = message => { const request_id = randomUUID(); return new Promise(go => { asked.set(request_id, go); say({ type: 'control_request', request_id, request: { subtype: 'mcp_message', server_name: 'marlotte', message } }) }) }
+    await send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'own-claude', version: '1' } } })
+    await send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    const { result, error } = (await send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }))?.mcp_response ?? { error: { message: 'Stopped' } }
+    if (error || result.isError) throw Error(error?.message ?? result.content[0].text)
+    return result.content[0].text
+  }
   const server = require('node:child_process').spawn(command, argv, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'ignore'] })
   const lines = require('node:readline').createInterface({ input: server.stdout })[Symbol.asyncIterator]()
   const call = async (id, method, params) => { server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); return JSON.parse((await lines.next()).value).result }

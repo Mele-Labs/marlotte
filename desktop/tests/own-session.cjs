@@ -717,22 +717,58 @@ test('a Page it saves is told to the window, and one it couldn’t save is not',
 })
 
 test('Marlotte’s tools load beside the owner’s own servers, and without them the conversation goes on', { timeout: 60_000 }, async () => {
-  const entry = require('../tools-main.cjs').config({ cli: '/usr/bin/false', home: base, crew: { hostDir: base } }, path.join(base, 'binding'))
+  const entry = require('../tools-main.cjs').session({ cli: '/usr/bin/false', home: base }, path.join(base, 'binding'))
   const mine = path.join(home, '.claude.json'), was = real && fs.existsSync(mine) ? fs.readFileSync(mine) : undefined
-  if (real) fs.writeFileSync(mine, JSON.stringify({ ...(was ? JSON.parse(was) : {}), mcpServers: { his: entry.mcpServers.marlotte } }))
+  if (real) fs.writeFileSync(mine, JSON.stringify({ ...(was ? JSON.parse(was) : {}), mcpServers: { his: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, 'fakes/page-tools.cjs')] } } }))
   const claims = [], me = await session('tools-load', project, claim => { claims.push(claim); return entry })
   await me.act('project')
   await me.say('Hello')
   await me.idle()
   assert.deepEqual(claims, ['cl_1'])
   assert.ok(!me.page().items.some(i => i.event === 'no-tools'))
-  if (real) for (const words of ['mcp__marlotte__quiz_ask', 'mcp__his__quiz_ask']) assert.ok(provider.seen.some(x => x.includes(words)), words)
+  if (real) for (const words of ['mcp__marlotte__quiz_ask', 'mcp__his__page_save']) assert.ok(provider.seen.some(x => x.includes(words)), words)
   if (was) fs.writeFileSync(mine, was); else if (real) fs.rmSync(mine)
   const bad = await session('tools-fail', project, () => ({ mcpServers: { marlotte: { type: 'stdio', command: '/usr/bin/false', args: [] } } }))
   await bad.act('project')
   for (let n = 0; n < 2; n++) { await bad.say('Hello'); await bad.idle() }
   assert.equal(bad.last(), 'You said **Hello**')
   assert.equal(bad.page().items.filter(i => i.event === 'no-tools').length, 1) // said once
+})
+
+test('each session’s tools answer as its own role, wait for the same answer from him, and end with it', { timeout: 60_000 }, async () => {
+  // An Engine that says who asked, and takes its time.
+  const cli = path.join(base, 'engine-cli')
+  fs.writeFileSync(cli, `#!${process.execPath}
+const a = process.argv, who = require('node:path').basename(a[a.indexOf('--binding') + 1])
+if (Object.keys(process.env).some(k => !['MARLOTTE_FLEET_HOME', 'PATH', '__CF_USER_TEXT_ENCODING'].includes(k))) process.exit(9)
+setTimeout(() => console.log(JSON.stringify({ ok: true, receipt: { op: a[a.indexOf('call') + 1], caller: { kind: 'agent', id: who + '@marlotte', binding: who } }, result: { voyages: [{ voyage: 'v', title: 'Asked by ' + who, scope: 'ship' }] } })), 600)
+`, { mode: 0o700 })
+  const made = {}, of = role => async () => {
+    const me = await session('tools-of-' + role, project, claim => { const t = require('../tools-main.cjs').session({ cli, home: base }, path.join(base, role)); return made[role] = t })
+    await me.act('project')
+    await me.say('look at the Voyages')
+    const p = await me.until('the tool', p => p.items.some(i => i.kind === 'tool') && (p.state === 'waiting' || p.state === 'idle') && p)
+    if (real) { assert.equal(p.state, 'waiting'); await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' }) }
+    await me.idle()
+    return me
+  }
+  // Nothing waits for a tool but the session that asked.
+  let late = 0, was = performance.now()
+  const watch = setInterval(() => { late = Math.max(late, performance.now() - was - 10); was = performance.now() }, 10)
+  const both = await Promise.all(['first', 'second'].map(role => of(role)()))
+  clearInterval(watch)
+  for (const [n, me] of both.entries()) assert.match(me.page().items.findLast(i => i.kind === 'tool').output, new RegExp('Asked by ' + ['first', 'second'][n]))
+  assert.ok(late < 400, `held up for ${late} ms`)
+  assert.ok(!both.some(me => me.page().items.some(i => i.event === 'no-tools')))
+  // It has ended, and its tools with it.
+  await both[0].s.close()
+  const ask = { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'voyages', arguments: {} } }
+  const [gone, there] = await Promise.all([made.first.answer(ask), made.second.answer(ask)])
+  assert.match(gone.error.message, /stopped/); assert.match(there.result.content[0].text, /Asked by second/)
+  // A change already begun is finished, and none is taken after it.
+  const change = made.second.answer({ ...ask, params: { name: 'page_make', arguments: { title: 'x', paragraphs: [] } } }), end = made.second.close()
+  assert.match((await made.second.answer(ask)).error.message, /stopped/)
+  await Promise.all([change, end])
 })
 
 test('@ offers the project’s files', { timeout: 60_000 }, async () => {

@@ -93,7 +93,7 @@ function always(suggestions) {
 
 // cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
 // o.pick(win) resolves to a folder or undefined. o.engine is own-engine.cjs and o.roles own-role.cjs.
-// o.tools(claim) is the entry for Marlotte's own tools under that claim's binding.
+// o.tools(claim) is Marlotte's own tools under that claim's binding, for that session alone (tools-main.cjs).
 function open(cfg, o) {
   need(isAbsolute(cfg.dir) && isAbsolute(cfg.key) && (cfg.program === 'claude' || isAbsolute(cfg.program)))
   const sample = cfg.program !== 'claude'
@@ -367,12 +367,13 @@ function open(cfg, o) {
     // A reply offered under the claim before this one may have said so meanwhile.
     r.lost = r.toolless = false
     r.trouble = undefined
+    const tools = r.tools = o.tools?.(seat.claim)
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
       '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions(r.name, r.title),
       '--settings', JSON.stringify({ permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
       ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', r.tree] : []),
       // Beside the owner's own servers, never instead of them.
-      ...(o.tools ? ['--mcp-config', JSON.stringify(o.tools(seat.claim))] : []),
+      ...(tools ? ['--mcp-config', JSON.stringify({ mcpServers: tools.mcpServers })] : []),
       ...(r.asked.mode ? ['--permission-mode', r.asked.mode] : []), ...(r.asked.model ? ['--model', r.asked.model] : [])]
     // It waits for a word on its fourth pipe, so nothing of Claude Code runs before the session holds its
     // role. If the app is gone by then the pipe closes, and it ends instead.
@@ -430,6 +431,8 @@ function open(cfg, o) {
   function ended(r, child, said) {
     if (r.child !== child) return
     r.child = undefined
+    r.toolsEnd = r.tools?.close?.()
+    r.tools = undefined
     for (const { reject } of r.calls.values()) reject(Error('Ended'))
     r.calls.clear()
     const was = r.state, meant = r.leaving || closed
@@ -592,7 +595,15 @@ function open(cfg, o) {
   }
 
   // ---- What it asks ----
+  // A message to Marlotte's tools. They are this session's own, so what it asks is asked as its role.
+  async function serves(r, request_id, { server_name, message }) {
+    const { child, tools } = r
+    const reply = server_name === 'marlotte' && tools?.answer ? await tools.answer(message)
+      : { jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32601, message: 'No such server' } }
+    if (r.child === child) write(r, { type: 'control_response', response: { subtype: 'success', request_id, response: { mcp_response: reply ?? { jsonrpc: '2.0', result: {}, id: 0 } } } })
+  }
   function asks(r, { request_id, request }) {
+    if (request?.subtype === 'mcp_message') return void serves(r, request_id, request)
     if (request?.subtype !== 'can_use_tool')
       return write(r, { type: 'control_response', response: { subtype: 'error', request_id, error: 'Not supported by this app' } })
     const i = tool(r, { id: request.tool_use_id ?? request_id, name: request.tool_name, input: request.input })
@@ -875,6 +886,8 @@ function open(cfg, o) {
       await leave(r)
       // One still starting ends itself, and writes nothing after this.
       await Promise.race([r.starting?.catch(() => {}), wait(3000)])
+      // Nor is a change that its tools had begun cut short.
+      await Promise.race([r.toolsEnd, wait(3000)])
       // A reply still on its way is found in Claude Code's record next time.
       await Promise.race([r.line, wait(3000)])
     }))
@@ -902,7 +915,7 @@ function open(cfg, o) {
 function serve(journal, handle, broadcast, { engine, roles, pagesChanged }) {
   const { BrowserWindow, dialog } = require('electron')
   const own = open({ dir: journal.crew.hostDir, program: journal.crew.own, key: join(journal.home, 'private') }, {
-    engine, roles, pagesChanged, tools: claim => require('./tools-main.cjs').config(journal, engine.token(claim)),
+    engine, roles, pagesChanged, tools: claim => require('./tools-main.cjs').session(journal, engine.token(claim)),
     changed: () => { broadcast('crew-changed'); broadcast('own-changed') },
     pick: async win => {
       const out = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], message: 'Choose the project your crew works in', buttonLabel: 'Choose' })
