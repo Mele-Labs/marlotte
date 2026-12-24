@@ -15,11 +15,12 @@ desktop/package.mjs packs, and fails for:
 The build with the crew is the one the owner's app is made from. Every other build is held only to this: some
 build packs the file. A few files belong to those others alone, and ELSEWHERE names where the way to them is cut.
 
-What it cannot see: a name put together from parts in any way but the ones it refuses, a file outside desktop/ and
+What it cannot see: a name put together from parts in any way but the ones it refuses, a file outside desktop/, its folders and
 workspace/model, and what only the page loads, which package.mjs bundles itself. A name in a comment, in quotes,
 counts as a load.
 """
 import pathlib
+import posixpath
 import re
 import sys
 
@@ -120,6 +121,12 @@ def source(name):
             return path
 
 
+def beside(name, file):
+    """What a file calls another, as it is called in the app: from the folder it is in. None when it is outside desktop/."""
+    at = posixpath.normpath(posixpath.join(posixpath.dirname(name), file))
+    return None if at.startswith("..") else at
+
+
 def loads(name):
     """What a file names, as it is called in the app, and the loads whose name isn't written out."""
     path = source(name)
@@ -135,10 +142,12 @@ def loads(name):
         written = re.fullmatch(r"(['\"`])([^'\"`$]+)\1", given)
         if not written:
             worked.add(given)
-        elif written.group(2).startswith("./") or inside and not written.group(2).startswith(".."):
-            file = written.group(2).removeprefix("./")
-            here.add((file if pathlib.Path(file).suffix else next((file + x for x in (".cjs", ".js") if source(file + x)), file), True))
+        elif written.group(2).startswith(".") or inside:
+            file = beside(name, written.group(2))
+            if file:
+                here.add((file if pathlib.Path(file).suffix else next((file + x for x in (".cjs", ".js") if source(file + x)), file), True))
     for file in re.findall(r"['\"`](?:\./)?((?:model/)?[\w-]+\.(?:cjs|mjs|js))['\"`]", text):
+        file = beside(name, file)
         if source(file):
             here.add((file, False))
     return here, worked
