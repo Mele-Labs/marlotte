@@ -2155,7 +2155,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development nav [data-rail-label] { margin: var(--talk-space-16) 0 var(--talk-space-4); padding-inline: var(--talk-space-10); color: var(--ink-2); font: var(--desk-label); }
 .development nav [data-diamond] { display: contents; }
 .development nav [data-diamond] svg { color: var(--attention); }
-.development nav .visually-hidden, .development header .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.development nav .visually-hidden, .development header .visually-hidden, .development > [data-notices-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* ⌘⇧D with no Voyage ever opened: one short line under the top row, where the owner is. */
 .development [data-shortcut-said] {
   position: fixed; top: calc(var(--desk-path) + var(--talk-space-8)); left: 50%; translate: -50% 0; z-index: 9; margin: 0;
@@ -4104,7 +4104,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-lamp][data-lamp=wait] [data-halo] { scale: 1.75; }
 .development [data-lamp][data-lamp=done] [data-halo] { opacity: .6; }
 .development [data-lamp] [data-lantern] { transform-origin: 50% 9%; }
-.development [data-crew-rail][data-status=idle] [data-lamp] > :not([data-finished]) { display: none; }
+.development [data-crew-rail][data-status=idle] [data-lamp]:not([data-lamp=wait]) > :not([data-finished]) { display: none; }
 .development [data-lamp] [data-finished] > * { position: absolute; inset: 0; }
 .development [data-lamp] [data-finished] { background: radial-gradient(closest-side, var(--canvas) 70%, transparent); }
 .development [data-lamp][data-lamp=review] [data-lantern] { font-size: .84em; translate: -.18em .06em; }

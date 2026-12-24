@@ -56,7 +56,8 @@ async function open() {
   }
   const there = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
   const me = { run, evaluate, until, shot,
-    async click(selector) { await until(there(selector), selector); await run('click', selector) },
+    // A press in the first moment a button is there is ignored on purpose (workspace/browser/settles.ts).
+    async click(selector) { await until(there(selector), selector); await wait(700); await run('click', selector) },
     text: selector => evaluate(`${there(selector)}?.innerText.replace(/\\s+/g, ' ').trim()`),
     async quit() { child.stdin.write(JSON.stringify({ id: -1, step: 'quit' }) + '\n'); asked.set(-1, { resolve() {}, reject() {} }); await gone(child) },
     async keys() { await run('key', ['N', 'meta', 'shift']) } }
@@ -64,7 +65,7 @@ async function open() {
   return me
 }
 
-test('notices', { timeout: 240_000 }, async t => {
+test('notices', { timeout: 300_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
   const { cli } = JSON.parse(fs.readFileSync(path.join(base, 'own/src/package.json'))).buildPlan.journal
@@ -76,7 +77,7 @@ test('notices', { timeout: 240_000 }, async t => {
 
   // Nothing has been asked, so nothing is counted, and the list says so.
   let me = await open()
-  await me.run('size', [1280, 900])
+  await me.run('size', [1440, 900])
   await me.until(`document.querySelector('${mark}')?.getAttribute('aria-label') === 'Notifications. Nothing needs you'`, 'nothing to need the owner')
   await me.keys()
   await me.until(`document.querySelector('${panel}').innerText.includes('Nothing needs you.')`, 'the empty list')
@@ -92,12 +93,14 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.until(`document.querySelector('[data-own-open=first-mate], [data-own-folder] [data-own-act=project]')`)
   if (await me.evaluate(`!document.querySelector('[data-own-folder] [data-own-act=project]')`)) await me.click('[data-own-open=first-mate]')
   await me.click('[data-own-folder] [data-own-act=project]')
-  await me.until(`document.querySelector('[data-own-pick=project]')?.innerText.trim() === 'work'`, 'the folder')
+  await me.until(`!document.querySelector('[data-own-folder] button')`, 'the folder')
   await me.evaluate(`document.querySelector('${box}').focus()`)
   await me.run('type', 'change notes'); await me.run('key', ['Return'])
-  await me.until(`document.querySelector('[data-own-item=ask] [data-own-act=allow]')`, 'the request')
+  await me.until(`document.querySelector('[data-own-ask] [data-own-act=allow]')`, 'the request')
   assert.equal(await me.evaluate(`document.querySelector('[data-own=first-mate]').innerText.includes('can’t go on until')`), false)
   await me.until(number(1), 'it to count')
+  // The message box has it under the list's own id, which is how it is known to have been seen (notices.ts).
+  assert.equal(await me.evaluate(`window.offlineVoyage.attention.read().then(a => document.querySelector('[data-own-ask]').dataset.request.startsWith(a.needs[0].id + ' '))`), true)
   // A Ship with no Voyage has it on Home too, above the way to start one.
   await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-needs] [data-count]')?.innerText === '1'`, 'Home’s number with no Voyage')
@@ -119,6 +122,8 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.keys()
   await me.until(`document.querySelectorAll('${panel} [data-notice]').length === 3`, 'the list')
   assert.match(await me.text(panel + ' li'), /^First mate asks to change notes\.txt First mate can’t go on/)
+  // The spoken count is for a screen reader and takes no room on the page.
+  assert.deepEqual(await me.evaluate(`(() => { const r = document.querySelector('[data-notices-said]').getBoundingClientRect(); return [r.width <= 1, r.height <= 1] })()`), [true, true])
   await me.shot('4-list')
   // Escape gives the cursor back. A row opens the very thing, in another Voyage too.
   await me.run('key', ['Escape'])
@@ -133,10 +138,10 @@ test('notices', { timeout: 240_000 }, async t => {
   // The Voyage counts its quiz with the rest, first, and its Plan only says that it waits.
   await me.click(mark); await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
   await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz again')
-  await me.evaluate(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Overview').click()`)
+  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
   await me.until(`document.querySelector('[data-need=quiz] #open-quiz')?.getClientRects().length`, 'the quiz’s row')
   assert.match(await me.text('[data-waiting]'), /^Needs you 1/)
-  assert.match(await me.text('[data-plan]'), /The plan waits for your answers\./)
+  assert.match(await me.text('[data-now]'), /First mate has questions for you before it plans\./)
   await me.shot('5-voyage'); await wait(300); await me.shot('5-voyage')
   await me.click('#open-quiz')
   await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz, from its row')
@@ -169,7 +174,7 @@ test('notices', { timeout: 240_000 }, async t => {
 
   // Words not sent survive the red button: the window is hidden, not gone, and First mate still waits.
   await me.click(mark); await me.click(`${panel} [data-notice]`)
-  await me.until(`document.querySelector('[data-own-item=ask] [data-own-act=allow]')?.getClientRects().length`, 'the request, from the list')
+  await me.until(`document.querySelector('[data-own-ask] [data-own-act=allow]')?.getClientRects().length`, 'the request, from the list')
   await me.evaluate(`document.querySelector('${box}').focus()`); await me.run('type', 'Not sent yet')
   await me.run('front', true)
   await me.run('close'); await wait(300)
@@ -193,17 +198,23 @@ test('notices', { timeout: 240_000 }, async t => {
     await wait(200); await me.shot('7-header-' + where); await wait(300); await me.shot('7-header-' + where)
     const all = await me.evaluate(`[...document.querySelectorAll('header > button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
       return { name: b.className || Object.keys(b.dataset)[0], on: !!at && b.contains(at) && r.left >= 0 && r.right <= innerWidth, left: Math.round(r.left), right: Math.round(r.right) } })`)
-    assert.deepEqual(all.map(b => b.name), ['railToggle', 'ship', 'noteReplies', 'noteStart', ...more, 'notices', 'do'], where); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
+    assert.deepEqual(all.map(b => b.name), ['railToggle', 'ship', 'noteReplies', 'noteStart', 'deckStart', ...more, 'notices', 'do'], where); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
   }
   await fits('conversation')
   await me.evaluate(`document.querySelector('[data-notices]').click()`); await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
   await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz, narrow')
   await fits('voyage', ['besideToggle'])
+  // Its overview has the list too, whole at this width.
+  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
+  await me.until(`document.querySelector('[data-need=quiz] #open-quiz')?.getClientRects().length`, 'the overview, narrow')
+  assert.equal(await me.evaluate(`document.scrollingElement.scrollWidth <= innerWidth`), true)
+  await me.shot('7-overview-narrow'); await wait(300); await me.shot('7-overview-narrow')
+  await me.keys(); await wait(300); await me.shot('7-list-narrow'); await me.keys()
   await me.evaluate(`document.querySelector('[data-crew-rail=first-mate]').click()`)
   await me.evaluate(`document.querySelector('header [data-note-replies]').hidden = true`)
 
   // A narrow window.
-  await me.run('size', [700, 800]); await me.keys(); await wait(200); await me.shot('7-narrow'); await me.keys(); await me.run('size', [1280, 900])
+  await me.run('size', [700, 800]); await me.keys(); await wait(200); await me.shot('7-narrow'); await me.keys(); await me.run('size', [1440, 900])
 
   // Quitting names who is waiting.
   await me.run('front', true)
@@ -218,7 +229,7 @@ test('notices', { timeout: 240_000 }, async t => {
 
   // The request is lost with the app. What is left is said as it is, never as nothing.
   me = await open()
-  await me.run('size', [1280, 900])
+  await me.run('size', [1440, 900])
   await me.until(number(3), 'the question, what was lost and the answer it never read')
   await me.keys()
   assert.match(await me.text(panel), /First mate stopped before answering you/)
@@ -247,6 +258,8 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.until(`document.querySelector('${panel}').innerText.includes('First mate can go on. Ask again.')`, 'the limit to end')
   await me.until(number(2), 'it to count now')
   assert.match(await me.text('[data-home-mate]'), /Can go on/)
+  // Its row in the sidebar has the lantern that says so, as Home does.
+  assert.equal(await me.evaluate(`[...document.querySelectorAll('[data-crew-rail=first-mate] [data-lamp=wait] > *')].some(x => x.getClientRects().length)`), true)
   await me.shot('9-limit-over')
   await me.keys()
   // A result in a Voyage that isn't open counts as well, and opening one Voyage or the other changes no number.

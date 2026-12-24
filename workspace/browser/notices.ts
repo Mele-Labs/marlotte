@@ -13,7 +13,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
   const mark = el('<button type="button" data-notices aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Meta+Shift+N"></button>')
   root.querySelector<HTMLElement>('header [data-do=settings]')!.before(mark)
   const panel = el('<section data-notices-panel role="dialog" aria-label="Notifications" tabindex="-1" hidden></section>')
-  const said = el('<p class="visually-hidden" data-notices-said role="status"></p>')
+  const said = el('<p data-notices-said role="status"></p>')
   root.append(panel, said)
   // What was listed when the panel opened. A row keeps its place until it closes, and new ones join at the end.
   let rows: Need[] = [], first = 0, all = false, last: number | undefined
@@ -101,7 +101,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     const at = (s: string) => [...root.querySelectorAll<HTMLElement>(s)].some(x => { const r = x.getBoundingClientRect(), top = r.width ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null; return !!top && x.contains(top) })
     for (const id of told) if (!now()?.needs.some(n => n.id === id)) told.delete(id)
     const seen = (now()?.needs ?? []).filter(n => { const id = CSS.escape(n.id), tail = CSS.escape(n.key.split(':').pop()!)
-      return !told.has(n.id) && at(`[data-held="${id}"], [data-notice="${id}"], [data-own-item=ask][data-id="${id}"], [data-need="${tail}"], [data-sitting-card][data-decision="${tail}"]`) }).map(n => n.id)
+      return !told.has(n.id) && at(`[data-held="${id}"], [data-notice="${id}"], [data-own-ask][data-request^="${id} "], [data-need="${tail}"], [data-sitting-card][data-decision="${tail}"]`) }).map(n => n.id)
     if (seen.length) void port.saw(seen).then(ok => { if (ok) for (const id of seen) told.add(id) }, () => {})
   }
   mark.onclick = () => panel.hidden ? show() : hide()
