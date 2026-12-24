@@ -138,6 +138,10 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.match(planned.approval, /asked to approve/)
   await me.says('Write the message', 2000)
   // Only what is new waits. The step already approved carries on, and a word put right asks nothing more.
+  // It changed while it was on show, so what changed comes before anything can be approved.
+  await me.says('First mate changed this plan since you last looked.')
+  assert.equal(await me.evaluate(`!!document.querySelector('[data-approve-yes]')?.getClientRects().length`), false)
+  await me.click('[data-approve-see]')
   await me.says('Approve these changes?')
   await fm.refused('voyage_step', { voyage, step: 's3', state: 'running' }, /hasn’t approved/)
   await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
