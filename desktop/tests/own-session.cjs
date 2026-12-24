@@ -1723,7 +1723,7 @@ test('whatever the order, no message or played command is lost, and none is give
       // Nobody can tell of one that was answered after. The sign-in has expired, and he sends another and that one again at once.
       if (move === 'middle') {
         fs.rmSync(out, { force: true }); await settle(); await tell(''); await settle(); await me.close()
-        const book = fs.existsSync(bookOf(me)) ? saved(bookOf(me)) : { messages: {} }, id = Object.keys(book.messages).find(id => Object.values(book.messages[id].ids).join() === 'answered')
+        const book = fs.existsSync(bookOf(me)) ? saved(bookOf(me)) : { messages: {} }, id = Object.keys(book.messages).find(id => book.messages[id].ids[id] === 'answered' && Object.keys(book.messages[id].ids).length === 1)
         if (id) { book.messages[id].ids[id] = 'unsure'; fs.writeFileSync(bookOf(me), JSON.stringify(book)); crashed = true }
         me = await session(name); await me.read()
         const i = mine().find(i => i.id === id && i.unsure), { tell: keep } = me.crew.engine
