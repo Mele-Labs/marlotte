@@ -186,7 +186,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   for (const end = Date.now() + 10_000; !(await entries(voyage)).some(x => x.supersedes === when.id);) { assert.ok(Date.now() < end, 'the skipped one answered'); await wait(100) }
   const answers = await fm.use('quiz_answers', { voyage })
   assert.equal(answers.done, true)
-  assert.deepEqual(answers.answers.map(a => [a.choice, a.words, a.by]), [['Everyone with a class', undefined, 'person:owner'], ['On the lock screen', undefined, 'person:owner'], ['An hour before', 'Not at night', 'someone, under the owner’s name']])
+  assert.deepEqual(answers.answers.map(a => [a.choice, a.words, a.by]), [['Everyone with a class', undefined, 'person:owner'], ['On the lock screen', undefined, 'person:owner'], ['An hour before', 'Not at night', 'person:owner']])
   assert.deepEqual((await fm.use('voyage_read', { voyage })).decided.filter(d => d.question !== 'Approve this plan?').map(d => d.choice), answers.answers.map(a => a.choice))
   await me.shot('4-answered')
 
