@@ -12,7 +12,7 @@ const { quiz, journal, worlds, conversation: talk } = require('./fixtures/quiz-j
 
 const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'quiz-')))
 after(() => fs.rmSync(base, { recursive: true, force: true }))
-const V = 'reminders', world = worlds(base, V)
+const V = 'reminders', world = worlds(base, V), { TITLED } = world
 
 test('the quiz is First mate’s requested decisions, in the order it asked', async () => {
   const w = await world()
