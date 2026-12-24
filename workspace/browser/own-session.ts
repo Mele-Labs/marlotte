@@ -288,6 +288,8 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   const SETTLES = 600
   const fresh = () => performance.now() - seen < SETTLES
   const looked = () => { seen = performance.now() }
+  // When words from an answer went to the message box while he was typing them: a Return meant for the answer comes here.
+  let movedAt = -SETTLES
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') looked() })
   const askedItem = () => { const i = asked && items.get(asked.id); return ownAsks(i) ? i : undefined }
   const reply = () => askBox.querySelector<HTMLTextAreaElement>('[data-own-words]')
@@ -296,13 +298,17 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   function asks(all: readonly OwnItem[]) {
     const waits = all.filter(ownAsks), i = waits.find(x => x.id === asked?.id) ?? waits[0], had = asked?.id
     const from = document.activeElement, here = askBox.contains(from), typing = from === field
-    for (const x of [...replies.values()]) if (!waits.some(w => w.id === x.id)) { replies.delete(x.id); if (!x.sent) giveBack(x) }
+    const writing = here && from === reply()
+    let moved = false
+    for (const x of [...replies.values()]) if (!waits.some(w => w.id === x.id)) { replies.delete(x.id); if (!x.sent) moved = giveBack(x) || moved }
     if (i && !replies.has(i.id)) replies.set(i.id, { id: i.id, n: 0, replies: [], kept: !!field.value.trim() || images.length + pieces.length > 0 })
     asked = i && replies.get(i.id)
     if (asked && asked.id !== had) { looked(); delete askBox.dataset.drawn; found = []; paintOffers() }
     drawAsked(i, waits.length - 1)
     // Return would have sent what he was writing, so the keyboard goes to the question and not into its field.
     if (i && i.id !== had && (typing || here)) askBox.focus({ preventScroll: true })
+    // Still typing the answer: the rest of it goes after the words that moved.
+    else if (!i && moved && writing) { movedAt = performance.now(); field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length) }
     // Never into something half written, which a second Return would send. Tab goes on.
     else if (!i && here) (field.value || images.length || pieces.length ? get('[data-own-frame]') : field).focus({ preventScroll: true })
   }
@@ -330,12 +336,13 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     else if (same) (askBox.querySelector<HTMLElement>(`${same}:enabled`) ?? askBox).focus({ preventScroll: true })
   }
   // No longer asked, or answered elsewhere: the owner's own words go to the message box, below what is there.
-  function giveBack(x: Asked) {
-    const words = x.replies.map(q => q?.words.trim()).filter(Boolean).join('\n')
-    if (!words) return
+  function giveBack(x: Asked): boolean {
+    const words = x.replies.map(q => q?.words ?? '').filter(w => w.trim()).join('\n')
+    if (!words) return false
     field.value = [field.value, words].filter(v => v.trim()).join('\n')
     controls()
     feedback.textContent = `${page?.title ?? 'It'} no longer needs that answer. What you wrote is in the message box.`
+    return true
   }
   function ready() {
     const go = askBox.querySelector<HTMLButtonElement>(':is([data-own-act=answers], [data-own-act=instead])')
@@ -385,7 +392,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (on) askBox.focus({ preventScroll: true })
     if (await gone) return
     mine.sent = false
-    if (!replies.has(mine.id)) return giveBack(mine)
+    if (!replies.has(mine.id)) return void giveBack(mine)
     if (asked !== mine) return
     for (const x of askBox.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button, textarea')) x.disabled = false
     ready()
@@ -571,7 +578,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (ev.key === 'Escape' && busy()) { ev.preventDefault(); return void act({ action: 'stop' }) }
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
     ev.preventDefault()
-    if (!ev.repeat) void send(now(ev.altKey && working()))
+    if (!ev.repeat && performance.now() - movedAt >= SETTLES) void send(now(ev.altKey && working()))
   })
   el.addEventListener('input', ev => {
     if (ev.target === field) edited(field.value.length)

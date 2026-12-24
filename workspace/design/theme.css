@@ -4357,7 +4357,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* What a lasting answer covers, all of it, under the buttons. */
 .development [data-own-keeps] { display: grid; gap: var(--talk-space-4); color: var(--ink-2); font: var(--desk-label); font-weight: 400; overflow-wrap: anywhere; }
 .development [data-own-keeps] :is(p, ul) { margin: 0; }
-.development [data-own-keeps] ul { display: grid; gap: var(--talk-space-4); padding-inline-start: var(--talk-space-16); }
+.development [data-own] [data-own-keeps] ul { list-style: disc; display: grid; gap: var(--talk-space-4); padding-inline-start: var(--talk-space-16); }
 .development [data-own-keeps] small { display: block; }
 .development [data-own-gone] { margin: 0; padding: 0 var(--talk-space-10) var(--talk-space-6); color: var(--ink-2); }
 /* A solid square, so it doesn't look like a box to tick. */

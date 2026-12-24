@@ -201,6 +201,11 @@ function open(cfg, o) {
   const store = drafts.open(cfg.dir, drafts.conversations), shots = drafts.pictures(cfg.dir)
   let boxes = {}, unread = false, shut = false
   try { boxes = store.read() } catch { unread = true; shut = !store.aside() }
+  // The turn each of these waited for ended with the app, so now they wait for the owner.
+  if (Object.values(boxes).some(b => b.sent?.some(p => p.later === true))) {
+    boxes = Object.fromEntries(Object.entries(boxes).map(([name, b]) => [name, b.sent ? { ...b, sent: b.sent.map(p => p.later === true ? { ...p, later: 'held' } : p) } : b]))
+    store.keep(boxes)
+  }
   const named = all => new Set(Object.values(all).flatMap(b => [b, ...(b.sent ?? [])]).flatMap(x => x.pictures ?? []).map(p => p.file))
   if (!store.spoiled) shots.sweep(named(boxes))
   const box = r => boxes[r.name] ?? { text: '' }
@@ -283,10 +288,13 @@ function open(cfg, o) {
   function paid(r, o) { r.owed = r.owed.filter(x => x !== o); save(r) }
   // A press as a line of the conversation: on its way, or not gone and there to send again or remove.
   const line = ({ id, at, text, pictures, about, later }) => ({ id, at, kind: 'you', text: text.trim(), ...(later ? { later } : {}), ...(pictures ? { pictures: pictures.map(p => p.name) } : {}), ...(about ? { about } : {}) })
-  // One that waited for a turn that is over in any other way than well is `held`: only the owner sends it then. That is
-  // known by the turn, so it isn't in the record, and after a restart each one is.
+  // One that waited for a turn that is over in any other way than well is `held`: only the owner sends it then. The
+  // record says so too, and one read back from it that still waited is held, as its turn is gone.
   const stuck = press => ({ ...line(press), ...(press.later ? { later: 'held' } : { stuck: press.asked ? 'unsure' : 'not-sent' }) })
-  const hold = r => { for (const i of r.thread) if (i.later === true) { i.later = 'held'; touch(r, i) } }
+  function hold(r) {
+    if (sent(r).some(p => p.later === true)) put(r, { ...box(r), sent: sent(r).map(p => p.later === true ? { ...p, later: 'held' } : p) }, true)
+    for (const i of r.thread) if (i.later === true) { i.later = 'held'; touch(r, i) }
+  }
   function unstick(r, press) { r.thread = r.thread.filter(i => i.id !== press.id); r.rev = ++revision; changed() }
   // Asks the Engine to keep one press, or whether it did. Only in the line.
   async function tell(r, press) {

@@ -112,8 +112,22 @@ const mine = (i: OwnTool) => /^mcp__marlotte__(.+)$/.exec(i.name)?.[1]
 const chores = new Set(['ToolSearch', 'TaskList', 'TaskGet', 'TaskOutput', 'BashOutput'])
 const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
 
-// One line that says what it did, or is doing.
+// "Making the Page" as what it wanted: "Wanted to make the Page".
+const infinitive: Record<string, string> = { Making: 'make', Writing: 'write', Changing: 'change', Putting: 'put', Updating: 'update', Starting: 'start', Marking: 'mark', Asking: 'ask', Reading: 'read', Looking: 'look', Reporting: 'report', Replying: 'reply', Editing: 'edit', Running: 'run', Searching: 'search', Opening: 'open', Using: 'use', Working: 'work' }
+const wanted = (doing: string) => { const [first] = doing.split(' ', 1); return infinitive[first] ? `Wanted to ${infinitive[first]}${doing.slice(first.length)}` : `Didn’t go ahead: ${doing}` }
+// The owner said no, or it was no longer needed. Either way it never happened.
+const refused = (i: OwnTool) => i.ask?.state === 'denied' || i.ask?.state === 'withdrawn'
+
+// One line that says what it did, is doing, or wanted to do and wasn't allowed.
 export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name = i.card?.title): { icon: Icon; verb: string; subject: string; code?: boolean } {
+  if (!refused(i)) return happened(i, page, name)
+  const line = happened({ ...i, running: true, error: false }, page, name)
+  if (i.name === 'Write') return { ...line, verb: 'Wanted to write' }
+  if (i.name === 'Task' || i.name === 'Agent') return { ...line, verb: 'Wanted to start a helper:' }
+  // A command's own description says what it was for, and the owner's answer stands beside it.
+  return line.verb && !['TaskCreate', 'TaskUpdate', 'ExitPlanMode'].includes(i.name) ? { ...line, verb: wanted(line.verb) } : line
+}
+function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: string): { icon: Icon; verb: string; subject: string; code?: boolean } {
   const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), on = !!i.running || i.ask?.state === 'waiting'
   if (i.name === 'Read') return { icon: 'file', verb: on ? 'Reading' : 'Read', subject: path, code: true }
   if (changes[i.name]) return { icon: 'doc', verb: on ? 'Editing' : i.error ? 'Didn’t edit' : i.name === 'Write' ? 'Wrote' : 'Edited', subject: path, code: true }
@@ -205,18 +219,20 @@ function details(i: OwnTool): string {
   return mine(i) ? readable(i.input) : body(i, '')
 }
 const KEPT = {
-  folder: 'For all Claude Code work in this Ship’s folder, until you remove it from .claude/settings.local.json there',
-  project: 'For everyone who works in this Ship’s folder, until you remove it from .claude/settings.json there',
-  mac: 'For all your Claude Code work on this Mac, until you remove it from ~/.claude/settings.json',
-  session: 'Only until this conversation’s session ends. Marlotte closing, or a new conversation, ends it',
+  folder: 'for all Claude Code work in this Ship’s folder, until you remove it from .claude/settings.local.json there',
+  project: 'for everyone who works in this Ship’s folder, until you remove it from .claude/settings.json there',
+  mac: 'for all your Claude Code work on this Mac, until you remove it from ~/.claude/settings.json',
+  session: 'only until this conversation’s session ends. Marlotte closing, or a new conversation, ends it',
 }
-// What the lasting answer allows, for how long, and the exact rule.
+// What the lasting answer allows, for how long, and the exact rule. One is a sentence, and several are a list.
 function lasting(a: Ask): string {
-  const all = a.keeps ?? []
-  return all.length ? `<div data-own-keeps><p>“${e(a.always!)}” covers:</p>${(['folder', 'project', 'mac', 'session'] as const).map(kept => {
+  const all = a.keeps ?? [], what = (k: typeof all[number]) => e(k.words) + (k.code ? ` <code>${e(k.code)}</code>` : '')
+  if (!all.length) return ''
+  if (all.length === 1) return `<div data-own-keeps><p>${what(all[0])}, ${KEPT[all[0].kept]}.${all[0].rule ? ` Rule: <code>${e(all[0].rule)}</code>` : ''}</p></div>`
+  return `<div data-own-keeps><p>“${e(a.always!)}” covers:</p>${(['folder', 'project', 'mac', 'session'] as const).map(kept => {
     const some = all.filter(k => k.kept === kept)
-    return some.length ? `<ul>${some.map(k => `<li>${e(k.words)}${k.code ? ` <code>${e(k.code)}</code>` : ''}${k.rule ? `<small>Rule: <code>${e(k.rule)}</code></small>` : ''}</li>`).join('')}</ul><p>${KEPT[kept]}.</p>` : ''
-  }).join('')}</div>` : ''
+    return some.length ? `<ul>${some.map(k => `<li>${what(k)}${k.rule ? `<small>Rule: <code>${e(k.rule)}</code></small>` : ''}</li>`).join('')}</ul><p>${some.length > 1 ? 'These hold' : 'This holds'} ${KEPT[kept]}.</p>` : ''
+  }).join('')}</div>`
 }
 // `esc` is whether Escape stops the work where this is shown.
 const stopHTML = (esc: boolean) => tool('stop', 'stop', 'Stop', esc ? 'esc' : '')
@@ -286,7 +302,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       if (chores.has(i.name) && !waiting) return ''
       if (i.name === 'TodoWrite') return li('todos', todos(i))
       if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question">${question(i)}</section>`)
-      const line = toolLine(i, page, named(i) ?? i.card?.title), delta = changes[i.name] && !i.error ? changed(i) : ''
+      const line = toolLine(i, page, named(i) ?? i.card?.title), delta = changes[i.name] && !i.error && !refused(i) ? changed(i) : ''
       const summary = `${icon(i.error ? 'refused' : line.icon)}<span>${lineHTML(line)}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
         + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.error ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : '')
@@ -313,11 +329,11 @@ export function ownStateWords(p: OwnPage): string {
   if (p.stopping) return 'Stopping'
   return p.state === 'waiting' ? 'Needs your answer' : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.reading ? 'Loading' : p.sample ? 'Stand-in, no live agent' : 'Ready'
 }
-// Beside a Page it is a part of that page, and can be closed. While it works or asks, the message box says so, and
-// here it is only read out.
+// Beside a Page it is a part of that page, and can be closed. Its state is only read out:
+// the message box says what it does and asks. What the owner has to know, that it isn't running, is shown.
 export function ownHeadHTML(p: OwnPage, beside = false): string {
   const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''
-  return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status">${['starting', 'working', 'waiting'].includes(p.state) ? `&nbsp;<span class="visually-hidden">${ownStateWords(p)}</span>` : ownStateWords(p)}</p></div>`
+  return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status"${p.trouble && p.state === 'off' || p.sample ? '' : ' class="visually-hidden"'}>${ownStateWords(p)}</p></div>`
     + (beside ? p.session ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : '' : !p.project && !p.session ? '' : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"'))
     + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
 }
