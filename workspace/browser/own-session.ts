@@ -278,7 +278,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         if (row) rest(row)
         })
         arrive(next.order.filter(id => !known.has(id)))
-        put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.state === 'idle' && within() && host()?.work?.() ? 'Sending' : ''))
+        put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.state === 'idle' && within() && host()?.work?.() ? 'Sending' : '', next.order.flatMap(id => items.get(id) ?? [])))
         get('[data-lamp-load]').hidden = !next.reading
         put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)

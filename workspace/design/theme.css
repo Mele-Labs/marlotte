@@ -2610,7 +2610,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
   overflow-wrap: anywhere;
 }
 .development .crew:focus { outline: none; }
-.development .crew .visually-hidden, .development .home-brief .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.development :is(.crew, .home-brief, [data-own]) .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .development .crew > article { flex: 1 0 auto; display: flex; flex-direction: column; }
 .development .crew h1 { margin: var(--talk-space-16) 0 var(--talk-space-4); }
 .development .crew h1:focus { outline: none; }
@@ -4288,7 +4288,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-head] p { margin: 0; color: var(--ink-2); }
 .development [data-own-head] p[data-state=waiting] { display: flex; align-items: center; gap: var(--talk-space-6); color: var(--ink); font-weight: 600; }
 /* Beside the name, so the name stays where it is. */
-.development [data-own-head] > div:has(> [data-state=waiting]) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--talk-space-12); }
+.development [data-own-head] > div { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--talk-space-12); }
 .development :is([data-own-head], [data-own-list]) [data-diamond] { display: inline-flex; color: var(--attention); }
 .development [data-own-list] small:has([data-diamond]) { display: flex; align-items: center; gap: var(--talk-space-6); }
 .development [data-own-head] > div { flex: 1; min-width: 0; }
@@ -4488,7 +4488,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-plan-here][hidden] { display: none; }
 .development [data-plan-here] button { display: flex; align-items: center; gap: var(--talk-space-6); height: var(--desk-row); padding-inline: var(--talk-space-14); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: var(--elevated); color: var(--ink); }
 .development [data-work-face] { flex: none; grid-row: 1 / span 2; align-self: start; display: grid; width: var(--work-face); height: var(--work-face); }
-.development [data-work-face] > * { grid-area: 1 / 1; width: 100%; height: 100%; }
+.development [data-work] > [data-work-face] > * { grid-area: 1 / 1; width: 100%; height: 100%; }
 .development [data-own-work]:empty { display: none; }
 .development [data-own-why] { margin-top: var(--talk-space-4); color: var(--ink-2); overflow-wrap: anywhere; }
 .development [data-new-title] ~ [data-work-at] > [data-work] { margin-top: var(--talk-space-16); }

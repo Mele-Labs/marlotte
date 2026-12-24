@@ -504,14 +504,20 @@ export function ownStateWords(p: OwnPage): string {
   if (p.stopping) return 'Stopping'
   return p.state === 'waiting' ? english.waitingOnYou : p.state === 'working' ? 'Working' : p.state === 'starting' ? 'Starting' : p.trouble ? 'Not running' : p.reading ? 'Loading' : p.sample ? 'Stand-in, no live agent' : 'Ready'
 }
-// Who isn't running, or waits for the owner. What it does is said over the message box, with its own light.
-const ownLamp = (p: OwnPage): Lamp => p.state === 'waiting' ? 'wait' : p.trouble && p.trouble.why !== 'declined' ? 'block' : p.state === 'off' ? 'off' : 'lit'
-// Beside a Page it is a part of that page, and can be closed. Its state is only read out:
+// What it is doing now, from the last thing in the conversation that isn't finished.
+function ownLamp(p: OwnPage, items: readonly OwnItem[]): Lamp {
+  if (p.state === 'waiting') return 'wait'
+  if (p.state === 'starting') return 'think'
+  if (p.state !== 'working') return p.trouble ? p.trouble.why === 'declined' ? 'off' : 'block' : p.state === 'idle' ? 'lit' : 'off'
+  const now = items.filter(i => (i.kind === 'tool' && i.running) || (i.kind === 'role' && i.writing)).at(-1)
+  return now?.kind === 'tool' ? toolLamp(now.name, p.name) : now ? 'write' : 'think'
+}
+// Beside a Page it is a part of that page, and can be closed. Its lantern stands by the name, and its state is only read out:
 // the message box says what it does and asks. What the owner has to know, that it isn't running, is shown.
 // `now` is what is on its way to it, before its session says anything.
-export function ownHeadHTML(p: OwnPage, beside = false, now = ''): string {
+export function ownHeadHTML(p: OwnPage, beside = false, now = '', items: readonly OwnItem[] = p.items): string {
   const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : '', waits = p.state === 'waiting' && !p.stopping
-  return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status"${p.trouble && p.state === 'off' || p.sample || waits ? '' : ' class="visually-hidden"'}>${p.sample && !p.trouble && !waits ? '' : crewLamp(ownLamp(p))}${now || ownStateWords(p)}</p></div>`
+  return `${face({ name: p.name, title: p.title, status: p.state, running: p.state === 'working', thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status">${crewLamp(ownLamp(p, items), p.name, p.state === 'working' ? 'on' : p.state === 'idle' && items.at(-1)?.kind === 'role' ? 'done' : undefined)}<span${p.trouble && p.state === 'off' || p.sample || waits ? '' : ' class="visually-hidden"'}>${now || ownStateWords(p)}</span></p></div>`
     + (beside ? p.session ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : '' : !p.project && !p.session ? '' : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"'))
     + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
 }

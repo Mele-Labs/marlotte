@@ -3763,7 +3763,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         } } satisfies CardHost : undefined,
       // For the palette and the crew: what is listed, and the ways in.
       finds: !!port.journal,
-      view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, worked: () => { const goals = followGoals(); if (standNow(lastView) || goals) { paintBrief(); paintRail(lastView, shownSlug()); crew?.voyages() } place.view === 'new' && !pane.hidden ? drawStarting() : paintWork(); void arrive() }, relist() { if (lastView) paintRail(lastView, shownSlug()) }, openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
+      view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, worked: () => { const goals = followGoals(); const stood = standNow(lastView); if (stood || goals) { paintBrief(); paintRail(lastView, shownSlug()); crew?.voyages() } if (stood && !pane.hidden && place.view === 'overview') paintLights(lastView); place.view === 'new' && !pane.hidden ? drawStarting() : paintWork(); void arrive() }, relist() { if (lastView) paintRail(lastView, shownSlug()) }, openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {
