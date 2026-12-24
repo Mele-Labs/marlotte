@@ -92,7 +92,8 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   const side=page.locator('[data-deck]'), title=side.locator('h2'), side1=side.locator('[data-deck-map] > :nth-child(1)'), side2=side.locator('[data-deck-map] > :nth-child(3)')
   const shoot=name=>shots && page.waitForTimeout(400).then(()=>page.screenshot({path:path.join(shots,'real-'+name+'.png')}))
   const inspect=async el=>{ await el.click({button:'right'}); await page.getByRole('menuitem',{name:/Below Deck/}).click(); await side.locator('footer [data-deck-act=raw]').waitFor() }
-  const onText=async el=>{ await el.hover(); await page.evaluate(()=>window.__press.menu('do:deck')); await side.locator('footer [data-deck-act=raw]').waitFor() }
+  // Text has the Mac's own menu, which is opened here and leaves the pointer somewhere else.
+  const onText=async el=>{ await el.click({button:'right'}); await page.mouse.move(5,5); await page.evaluate(()=>window.__press.menu('here:deck')); await side.locator('footer [data-deck-act=raw]').waitFor() }
   const is=async(name,...all)=>{ await page.waitForFunction(name=>document.querySelector('[data-deck] h2')?.textContent===name && document.querySelector('[data-deck] footer [data-deck-act=raw]'),name); const text=await side.innerText(); for (const x of all) assert.match(text,x) }
   const to=async name=>{ await side.locator('[data-deck-map]').getByRole('button',{name}).first().click() }
   const shut=async()=>{ await side.locator('[data-deck-act=close]').click(); await side.waitFor({state:'detached'}) }
@@ -114,9 +115,10 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     assert.match(await side.locator('[data-deck-diff]').first().innerText(),/Keep the table on this Mac[\s\S]*Keep the tide table on this Mac/)
     await shoot('step')
   })
-  await part('what was handed back, by a name the Engine did not check',async()=>{
+  await part('what was handed back, and by whom',async()=>{
     await to(/The table opens/)
-    await is('Work on Keep the tide table on this Mac',/Engineer handed it back today at/,/Tested on this Mac/,/doesn’t say that the Engine checked these names/)
+    await is('Work on Keep the tide table on this Mac',/Engineer handed it back today at/,/Tested on this Mac/)
+    assert.doesNotMatch(await side.innerText(),/doesn’t check/)
     await side.locator('[data-deck-act=raw]').click()
     await side.locator(`[data-record] > summary`).last().click()
     assert.ok((await side.locator('[data-record] pre').innerText()).includes(back))
@@ -127,16 +129,18 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
     await side.locator('[data-deck-act=back]').click(); await is('Tide alerts')
     await to(/How long before/)
     await is('How long before high water?',/First mate recommends: An hour/,/First mate asked it today at/,/Your choices\s+Half an hour\s+An hour/,/Waits for you/)
-    // Even an entry written with First mate’s own binding is kept as a name that was only given.
-    assert.match(await side.innerText(),/doesn’t say that the Engine checked these names/)
+    // First mate wrote it with their own binding, which the store proves, so nothing is said of the name.
+    await side.locator('[data-deck-changes]').getByRole('button',{name:'First mate',exact:true}).first().click()
+    await is('First mate'); assert.doesNotMatch(await side.innerText(),/this name/)
+    await side.locator('[data-deck-act=back]').click(); await is('How long before high water?')
     assert.equal(await side.locator('[data-record]').count(),0)
     await shoot('question')
     await shut()
   })
   await part('a crew member: its step and its records, and that nobody recorded where it came from',async()=>{
     await inspect(page.locator('main h1:visible',{hasText:'Tide alerts'})); await is('Tide alerts')
-    await side.locator('dl').getByRole('button',{name:'Engineer'}).click()
-    await is('Engineer',/A member of your crew/,/Where it came from\s+Not recorded\./,/Keep the tide table on this Mac/)
+    await side.locator('[data-deck-changes]').getByRole('button',{name:'Engineer',exact:true}).first().click()
+    await is('Engineer',/A member of your crew/,/Marlotte records this name but doesn’t check it/,/Where it came from\s+Not recorded\./,/Keep the tide table on this Mac/)
     await shoot('crew')
     await shut()
   })
