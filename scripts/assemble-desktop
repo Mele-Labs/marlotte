@@ -1,16 +1,18 @@
 #!/bin/sh
 # The parts of a disposable desktop that scripts/check-pages-desktop and scripts/try-marlotte share.
 #
-#     scripts/assemble-desktop build <base> <ship> <target folder>   the Engine, its CLI and the crew bridge
+#     scripts/assemble-desktop build <base> <ship> <target folder> [new folder]   the Engine, its CLI and the crew bridge
 #     scripts/assemble-desktop lay <base> <desktop-enrollment>       the folders, the pinned launcher and enrollment
 #
 # <base> is /private/tmp/d21-crew-<name>. The bridge and desktop-enrollment are sealed to it as they
 # are built, refuse any other folder, and are debug builds. `build` need not find it there. `lay`
-# needs it empty. Run `build` through scripts/heavy. Nothing here uses the network.
+# needs it empty. With a new folder, `build` leaves its own copies within its turn, as the next build in
+# this worktree replaces the ones in the target folder. Run `build` through scripts/heavy. Nothing here
+# uses the network.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 case "${1:-}:$#" in
-build:4)
+build:4 | build:5)
     base=$2 ship=$3 out=$4
     # Either would build something other than what is loaded.
     unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
@@ -19,7 +21,11 @@ build:4)
     export MARLOTTE_BRIDGE_HOME="$base/fixture" MARLOTTE_BRIDGE_SHIP="$ship" MARLOTTE_BRIDGE_REPO="$base/project"
     for part in --lib "--example=desktop-enrollment"; do
         cargo build --quiet --offline --locked --target-dir "$out/addon" --manifest-path "$root/crates/marlotte-crew-bridge/addon/Cargo.toml" --features disposable-desktop "$part"
-    done ;;
+    done
+    [ $# -lt 5 ] || {
+        mkdir "$5"
+        cp -c "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$out/addon/debug/libmarlotte_crew_addon.dylib" "$out/addon/debug/examples/desktop-enrollment" "$5"
+    } ;;
 lay:3)
     base=$2
     mkdir -m 700 "$base/fixture" "$base/project" "$base/launch"
@@ -29,5 +35,5 @@ lay:3)
     printf '#!/bin/sh\nexit 1\n' > "$base/launch/claude"
     chmod 700 "$base/launch/claude"
     for step in --check --enroll --verify; do "$3" "$step" >/dev/null; done ;;
-*) echo "usage: scripts/assemble-desktop build <base> <ship> <target folder> | lay <base> <desktop-enrollment>" >&2; exit 64 ;;
+*) echo "usage: scripts/assemble-desktop build <base> <ship> <target folder> [new folder] | lay <base> <desktop-enrollment>" >&2; exit 64 ;;
 esac

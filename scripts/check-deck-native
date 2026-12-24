@@ -1,10 +1,11 @@
 #!/bin/sh
 # Shows Below Deck what a disposable Engine keeps, and checks what it says of each kind of thing.
 #
-#     scripts/heavy scripts/check-deck-native [render folder]
+#     scripts/check-deck-native [render folder]
 #
 # It covers a Voyage, a step, what was handed back, a question, a crew member, a Page and a block, each
 # recorded in a real Engine, read by trusted main and drawn by the staged renderer in headless Chromium.
+# It takes the heavy turn for the build alone, and then one of the two places for walks (scripts/lane).
 # It needs macOS, Node 24, Playwright's Chromium, and the crates in the Cargo cache. It uses no network.
 #
 # What a pass does not show: Electron and its window, the final addon, or the daily Engine. The messages
@@ -17,17 +18,21 @@ out="$root/target/structure-smoke"
 # Either would build something other than what is loaded below.
 unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
 export RUSTFLAGS="--cfg crew_messaging"
-for manifest in "$root/crates/marlotte-engined" "$root/crates/marlotte-cli" "$smoke"; do
-    cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$manifest/Cargo.toml"
-done
 # The renderer as it is packaged, with a stand-in for the command line it is never asked to run.
 base=$(mktemp -d /private/tmp/d21-crew-stageXXXX)
 trap 'rm -rf "$base"' EXIT
+# Copied within the same turn, as the next build in this worktree replaces what is in the target folder.
+"$root/scripts/lane" build sh -euc 'root=$1 smoke=$2 out=$3 base=$4
+for manifest in "$root/crates/marlotte-engined" "$root/crates/marlotte-cli" "$smoke"; do
+    cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$manifest/Cargo.toml"
+done
+mkdir "$base/built"
+cp -c "$out/debug/libmarlotte_structure_smoke.dylib" "$out/debug/marlotte-fleetd" "$out/debug/marlotte" "$base/built"' build "$root" "$smoke" "$out" "$base"
 printf '#!/bin/sh\nexit 2\n' > "$base/cli"
 chmod 700 "$base/cli"
 mkdir -m 700 "$base/home"
 cd "$root"
 node desktop/package.mjs "$base" stage test journal "$base/cli" "$base/home" > /dev/null
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-env -i HOME="$HOME" PATH="$PATH" MARLOTTE_DIALOGUE_STAGE="$base/stage/src" node "$root/workspace/tools/deck-press.cjs" \
-    "$out/debug/libmarlotte_structure_smoke.dylib" "$out/debug/marlotte-fleetd" "$out/debug/marlotte" "$@"
+"$root/scripts/lane" walk env -i HOME="$HOME" PATH="$PATH" MARLOTTE_DIALOGUE_STAGE="$base/stage/src" node "$root/workspace/tools/deck-press.cjs" \
+    "$base/built/libmarlotte_structure_smoke.dylib" "$base/built/marlotte-fleetd" "$base/built/marlotte" "$@"

@@ -1,0 +1,50 @@
+#!/bin/sh
+# Takes the right turn for each half of a check that builds and then walks the app.
+#
+#     scripts/lane build <command> [args...]   the one heavy turn, or at once if it already has it
+#     scripts/lane walk <command> [args...]    one of two places for walks
+#
+# A walk is a hidden window, or a browser, that mostly waits, so two fit beside a build. Whatever a walk
+# starts must be its own: a folder from mktemp, copies of what was built, and no fixed port.
+# Build before you walk. A walk that then asked for the heavy turn could wait for ever, so it is refused.
+#
+# WALK_WAIT is the longest wait for a place in seconds (default 7200). In CI both run at once.
+# Like scripts/heavy it is advisory, and it uses /usr/bin/lockf, or flock(1) where there is none.
+set -eu
+[ $# -gt 1 ] || { echo "usage: scripts/lane build|walk <command> [args...]" >&2; exit 64; }
+kind=$1; shift
+case $kind in
+build)
+    [ -z "${WALK_HELD:-}" ] || { echo "lane: build before the walk, not in it" >&2; exit 64; }
+    # scripts/heavy waits on itself when it is run inside itself, so look for its lock above this one.
+    above=$PPID
+    while [ "${above:-0}" -gt 1 ]; do
+        case $(ps -ww -o command= -p "$above") in *lock*marlotte-heavy.lock\ *) exec "$@" ;; esac
+        above=$(ps -o ppid= -p "$above" | tr -d ' ')
+    done
+    exec "$(dirname "$0")/heavy" "$@" ;;
+walk) ;;
+*) echo "lane: build or walk, not $kind" >&2; exit 64 ;;
+esac
+[ -z "${CI:-}${WALK_HELD:-}" ] || exec "$@"
+export WALK_HELD=1
+locks="$(git rev-parse --path-format=absolute --git-common-dir)/marlotte-walk"
+# Locks a file this shell has open, within so many seconds. It is let go when nothing has the file open.
+if [ -x /usr/bin/lockf ]; then take() { /usr/bin/lockf -s -t "$2" "$1"; }
+elif command -v flock >/dev/null; then take() { flock -w "$2" "$1"; }
+else echo "lane: needs /usr/bin/lockf or flock" >&2; exit 69; fi
+left=${WALK_WAIT:-7200}
+full() { echo "lane: both places for walks were taken for ${WALK_WAIT:-7200}s" >&2; exit 75; }
+# One at a time looks for a place, and the others wait behind it.
+exec 7>"$locks-door.lock" 8>"$locks-1.lock" 9>"$locks-2.lock"
+began=$(date +%s)
+take 7 0 || { echo "lane: other walks are waiting; waiting up to ${left}s" >&2; take 7 "$left" || full; }
+said=
+while :; do
+    if take 8 0; then exec 7>&- 9>&-; exec "$@"; fi
+    if take 9 0; then exec 7>&- 8>&-; exec "$@"; fi
+    [ -n "$said" ] || echo "lane: two walks are running; waiting up to ${left}s" >&2
+    said=1
+    [ $(($(date +%s) - began)) -lt "$left" ] || full
+    sleep 1
+done
