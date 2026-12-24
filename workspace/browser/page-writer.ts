@@ -1197,8 +1197,9 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   }
   function blockMenu(key: string, at = grip.getBoundingClientRect(), keys = false) {
     const range = chosen(key), all = family(now(), range), [i, j] = all, { blocks } = now(), picked = blocks.slice(range[0], range[1] + 1)
-    // They stay selected when the menu goes.
-    if (!picks) pick(blocks[range[0]].key, blocks[range[1]].key)
+    // They stay selected when the menu goes, and nothing that was before.
+    const own = pickedRange()
+    if (!own || range[0] < own[0] || range[1] > own[1]) pick(blocks[range[0]].key, blocks[range[1]].key)
     held = key
     beside()
     tint(all)
