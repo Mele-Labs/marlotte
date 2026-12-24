@@ -8,7 +8,8 @@ import { chores, failureWords, toolLine, type OwnItem, type OwnPage, type OwnToo
 type You = Extract<OwnItem, { kind: 'you' }>
 export type Work =
   // `next` is a message it hasn't begun on, while it is on another or on its way there.
-  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; heard?: string; doing?: string; did: string[]; steps?: string[]; plan?: true; busy?: true }
+  // `from` is the owner's press, and `answers` that what is on its way is answers of theirs.
+  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; heard?: string; doing?: string; did: string[]; steps?: string[]; plan?: true; busy?: true }
   | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; took?: number; said?: string; again?: string }
 
 const words = (i: OwnTool, page: OwnPage) => { const { verb, subject } = toolLine(i, page); return [verb, subject].filter(Boolean).join(' ') }
@@ -54,6 +55,8 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
     const end = all.findIndex(i => i.kind === 'you' && !on.includes(i.id) && !unread(i)), mine = end < 0 ? all : all.slice(0, end)
     return { said: mine.filter((i): i is You => i.kind === 'you' && (on.includes(i.id) || !unread(i))), done: mine.filter((i): i is OwnTool => i.kind === 'tool' && !i.parent && !chores.has(i.name)), all: mine }
   }
+  // When the owner asked for it. With nothing of theirs waited for, a turn counts from its own start.
+  const pressed = (said: readonly You[], done: readonly OwnTool[]) => what === 'any' ? undefined : said.find(you => its(you, done))?.at
   const busy = page.state === 'working' || page.state === 'waiting'
   // The last turn about it isn't the last one, or the app has been opened since. How it went is on the message.
   const before = (): Work | undefined => {
@@ -70,15 +73,15 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
       const running = done.filter(i => i.running).at(-1), making = page.making
       const plans = making?.tool === 'mcp__marlotte__voyage_plan' || running?.name === 'mcp__marlotte__voyage_plan'
       const doing = plans ? undefined : running ? words(running, page) : making?.tool ? makes[making.tool.replace('mcp__marlotte__', '')] : making?.thinking ? 'Thinking' : all.some(i => i.kind === 'role' && i.writing) ? 'Writing to you' : undefined
-      return { now: page.stopping ? 'stopping' : page.state === 'waiting' ? 'asks' : 'on', from: page.began ?? page.since, heard: page.heard, ...(doing ? { doing } : {}),
+      return { now: page.stopping ? 'stopping' : page.state === 'waiting' ? 'asks' : 'on', from: pressed(said, done) ?? page.began ?? page.since, heard: page.heard, ...(doing ? { doing } : {}),
         did: done.filter(i => !i.running && !i.error).map(i => words(i, page)).slice(-3), ...(making?.steps?.length ? { steps: making.steps } : {}),
         ...(running && PLANS.test(running.name) || making?.tool && PLANS.test(making.tool) ? { plan: true } : {}) }
     }
   }
   const last = [...items].reverse().find((i): i is You => i.kind === 'you' && its(i, []))
   if (last && (last.sending || last.queued || last.later)) {
-    if (page.state === 'starting') return { now: 'starting', from: page.since, did: [] }
-    if (page.state !== 'off') return { now: 'next', from: last.at, did: [], ...(busy && page.on?.length ? { busy: true } : {}) }
+    if (page.state === 'starting') return { now: 'starting', from: last.at, did: [] }
+    if (page.state !== 'off') return { now: 'next', from: last.at, did: [], ...(last.answers ? { answers: true } : {}), ...(busy && page.on?.length ? { busy: true } : {}) }
   }
   if (last && (last.unsent || last.stuck || last.refused || last.queued)) return page.state === 'off' && page.trouble ? { now: 'over', how: 'off' } : undefined
   const ended = page.ended
@@ -88,10 +91,19 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
   const { said, done, all } = turn(ended.on)
   if (busy && page.on?.length || !said.some(you => its(you, done))) return before()
   const why = all.find(i => i.kind === 'event' && i.event === 'failed'), again = said.find(i => i.unanswered === 'no' || i.unanswered === 'stopped')
-  return { now: 'over', how: ended.how, ...(ended.began ? { took: Date.parse(ended.at) - Date.parse(ended.began) } : {}),
+  return { now: 'over', how: ended.how, ...(ended.began ? { took: Date.parse(ended.at) - Date.parse(pressed(said, done) ?? ended.began) } : {}),
     ...(why?.kind === 'event' && why.text ? { said: why.text } : {}), ...(again ? { again: again.id } : {}) }
 }
 
+// A clock that never goes back while one thing is waited for: a press can be known by a later time once the Engine has it.
+export function steadyClock() {
+  let held: { key: string; from: string } | undefined
+  return <W extends Work>(key: string, w: W | undefined): W | undefined => {
+    if (!w || w.now === 'over') { held = undefined; return w }
+    held = { key, from: held?.key === key && held.from < w.from ? held.from : w.from }
+    return { ...w, from: held.from }
+  }
+}
 // How long, as 0:07, 12:40 or 1:02:05.
 export function clock(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000)), two = (n: number) => String(n).padStart(2, '0')
@@ -107,11 +119,12 @@ export function quietWords(heard: string | undefined, now: number): string {
 export type Waits = 'goal' | 'plan' | 'changes' | 'begin' | 'reply'
 const on: Record<Waits, string> = { goal: 'First mate is working on your goal', plan: 'First mate is working on the plan', changes: 'First mate is changing the plan', begin: 'First mate is starting the work', reply: 'First mate is working on this Voyage' }
 const without: Record<Waits, string> = { goal: ' There’s no Voyage yet.', plan: ' There’s no plan yet.', changes: ' The plan is as it was.', begin: ' No step has started.', reply: '' }
+const sends: Record<Waits, string> = { goal: 'Sending your goal to First mate', plan: 'Sending your message to First mate', changes: 'Sending your changes to First mate', begin: 'Telling First mate you approved', reply: 'Sending your message to First mate' }
 const leave: Partial<Record<Waits, string>> = { goal: 'You can leave. The Voyage will be on Home.', plan: 'You can leave. The plan will be on Home.', changes: 'You can leave. The plan will be on Home.' }
 export function workTitle(w: Work, waits: Waits): string {
   switch (w.now) {
     case 'starting': return 'Starting First mate'
-    case 'next': return w.busy ? 'First mate reads this next' : 'Sending it to First mate'
+    case 'next': return w.busy ? 'First mate reads this next' : w.answers ? 'Sending your answers to First mate' : sends[waits]
     case 'asks': return 'First mate is waiting for you'
     case 'stopping': return 'Stopping'
     case 'on': return waits === 'plan' && w.plan ? 'The plan is being written' : on[waits]
@@ -122,16 +135,19 @@ export function workTitle(w: Work, waits: Waits): string {
 export const working = (w: Work | undefined): w is Exclude<Work, { now: 'over' }> => !!w && w.now !== 'over'
 const time = (w: Exclude<Work, { now: 'over' }>, now: number) => `<span data-work-time data-from="${e(w.from)}">${clock(now - Date.parse(w.from))}</span>`
 
+const faceOf = (moves: boolean) => `<span data-work-face>${roleFace('first-mate', '<span data-monogram>F</span>', '', moves)}</span>`
+
 // In a Voyage's own page, where the thing waited for will appear. `button` is the way on once it has ended.
 export function workHTML(w: Work, waits: Waits, now: number, button = ''): string {
   if (w.now === 'over') {
     const why = w.how === 'closed' ? 'Claude Code closed.' : w.how === 'off' ? 'The conversation says why.' : w.how === 'failed' ? e(w.said ? failureWords(w.said) ?? w.said : 'The conversation has the rest.') : w.how === 'done' ? 'What it said is in the conversation.' : ''
-    return `<section data-work="over" aria-label="First mate"><div><strong>${workTitle(w, waits)}</strong>${w.took !== undefined ? ` <small>after ${clock(w.took)}</small>` : ''}<p>${(why + without[waits]).trim()}</p>${w.how === 'failed' && w.said && failureWords(w.said) ? `<details data-own-why><summary>Details</summary><p>${e(w.said)}</p></details>` : ''}</div>${w.again ? `<button type="button" class="primary" data-work-again="${e(w.again)}">Ask again</button>` : button}</section>`
+    return `<section data-work="over" aria-label="First mate">${faceOf(false)}<div><strong>${workTitle(w, waits)}</strong>${w.took !== undefined ? ` <small>after ${clock(w.took)}</small>` : ''}<p>${(why + without[waits]).trim()}</p>${w.how === 'failed' && w.said && failureWords(w.said) ? `<details data-own-why><summary>Details</summary><p>${e(w.said)}</p></details>` : ''}</div>${w.again ? `<button type="button" class="primary" data-work-again="${e(w.again)}">Ask again</button>` : button}</section>`
   }
   const steps = w.steps?.length ? `<ol data-work-steps aria-label="Steps written so far">${w.steps.map(s => `<li>${e(s)}</li>`).join('')}</ol>` : ''
-  return `<section data-work="${w.now}" aria-label="First mate"><span data-work-face>${roleFace('first-mate', '<span data-monogram>F</span>', '', w.now === 'on')}</span><div><strong>${workTitle(w, waits)}</strong>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : w.doing ? `<p data-work-doing>${e(w.doing)}</p>` : ''}
-    ${steps || (w.did.length ? `<ul data-work-did aria-label="Done so far">${w.did.map(d => `<li>${icon('done')}<span>${e(d)}</span></li>`).join('')}</ul>` : '')}<p data-work-quiet data-heard="${e(w.now === 'on' ? w.heard ?? '' : '')}">${w.now === 'on' ? quietWords(w.heard, now) : ''}</p>${leave[waits] && w.now !== 'asks' ? `<p data-work-leave>${leave[waits]}</p>` : ''}</div>
-    ${time(w, now)}${w.now === 'on' ? '<button type="button" data-work-stop>Stop</button>' : ''}</section>`
+  // The bars go with what is being done, and with the name of the wait while nothing says what that is.
+  const doing = w.now === 'on' ? w.doing : undefined
+  return `<section data-work="${w.now}" aria-label="First mate">${faceOf(w.now === 'on')}<strong>${doing || w.now === 'asks' ? '' : activitySignal}<span>${workTitle(w, waits)}</span></strong>${time(w, now)}${w.now === 'on' ? '<button type="button" data-work-stop>Stop</button>' : ''}<div>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : ''}${steps || (w.did.length ? `<ul data-work-did aria-label="Done so far">${w.did.map(d => `<li>${icon('done')}<span>${e(d)}</span></li>`).join('')}</ul>` : '')}${doing ? `<p data-work-doing>${activitySignal}<span>${e(doing)}</span></p>` : ''}
+    <p data-work-quiet data-heard="${e(w.now === 'on' ? w.heard ?? '' : '')}">${w.now === 'on' ? quietWords(w.heard, now) : ''}</p>${leave[waits] && w.now !== 'asks' ? `<p data-work-leave>${leave[waits]}</p>` : ''}</div></section>`
 }
 // In the message box: what the owner waits for by name, over what First mate is doing. Stop is the box's own.
 // Without a name for the wait, only what is being done.

@@ -4,7 +4,7 @@ import { sends } from '../application/preferences'
 import { byHand } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
-import { owedTo, type Waits, workLineHTML, workOn, working as atWork } from '../components/at-work'
+import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWork } from '../components/at-work'
 import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
@@ -161,6 +161,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     follow()
     paintBelow()
   }).observe(scroller)
+  // What First mate is doing gets longer by itself: a minute of nothing new is said under it.
+  new ResizeObserver(() => follow()).observe(get('[data-own-work]'))
 
   const put = (host: HTMLElement, html: string) => { if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
   // What a helper does is folded under its line. What waits for the owner never is.
@@ -286,6 +288,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   }
   // What it is on, by the name of what the owner waits for when that is a Voyage's plan.
   let nowKey = '', workKey = ''
+  const count = steadyClock()
   const still = (html: string) => html.replace(/>\d+(:\d\d)+</g, '><').replace(/Nothing new for [^<]+/, '')
   function nowLine(p: OwnPage, all: readonly OwnItem[]) {
     // In the Voyage's own page, the page says it where the plan will be.
@@ -296,7 +299,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     const now = get('[data-own-now]'), w = workOn(p, all, 'any'), you = all.find(i => i.kind === 'you' && p.on?.includes(i.id)) ?? [...all].reverse().find(i => i.kind === 'you' && (i.queued || i.sending)), about = you?.kind === 'you' ? you.about : undefined
     const made = about?.kind === 'New Voyage' ? [...all].reverse().find((i): i is OwnTool => i.kind === 'tool' && i.name === 'mcp__marlotte__voyage_create' && i.at >= you!.at && !!i.card)?.card!.voyage : undefined
     const waits: Waits | undefined = p.name !== 'first-mate' ? undefined : about?.kind === 'New Voyage' && !made ? 'goal' : made ?? (about?.kind === 'Voyage' ? about.id : undefined) ? host()?.waits?.((made ?? about!.id), atWork(w) && !!w.plan) : undefined
-    const line = atWork(w) ? workLineHTML(w, waits, p.title, Date.now()) : `<span>${p.state === 'starting' ? 'Starting' : 'Working'}</span>`
+    const timed = count(waits + ' ' + (made ?? about?.id ?? ''), waits && you && atWork(w) ? { ...w, from: you.at } : w)
+    const line = atWork(timed) ? workLineHTML(timed, waits, p.title, Date.now()) : `<span>${p.state === 'starting' ? 'Starting' : 'Working'}</span>`
     // The clock and the quiet line move by themselves (browser/at-work.ts).
     const html = ownNowHTML(p, all, line, stops()), key = still(html)
     if (key === nowKey) return

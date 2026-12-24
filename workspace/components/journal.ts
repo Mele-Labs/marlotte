@@ -2043,7 +2043,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && !owed.length && !late && !done ? v.planning?.includes(v.voyage.slug) ? 'Being planned' : voyageState(own) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
+    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && planToApprove(v, own) ? 'Plan to approve' : own && sitting && freshRead(v) && !owed.length && !late && !done ? v.planning?.includes(v.voyage.slug) ? 'Being planned' : voyageState(own) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
     ${v.voyage.status === 'open' ? (askedQuiz(v.quiz) || !v.quiz?.approval ? quizLine(v.quiz, v.voyage.slug, asking) : '') + untold(v) : ''}
     <div data-columns>
       <div data-lead>${owed.length && !inline ? requests : ''}${done}
@@ -2130,14 +2130,17 @@ const askedFor = (a: Ask) => person(a.role) + (a.kind === 'question' ? ' has a q
 const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role === a.role && b.kind === a.kind && b.voyage === a.voyage) === i)
 // How a listed Voyage stands, the same everywhere it is named: the rail, its card, its page and Search. The Voyage read whole says what waits
 // from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
+// A plan the owner can approve now is called that everywhere, whatever else First mate is still doing.
+export const planToApprove = (v: JournalView | null, r: Listed) => r.status === 'open' && (v?.state === 'ready' && r.slug === v.voyage.slug ? planAsks(v.quiz?.approval) : r.quiz?.plan === 'approve')
 export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean } {
   const waits = asksIn(v, r.slug).length > 0 || unsentIn(v, r.slug).length > 0 || !!shortIn(v, r.slug) || actionable && (v?.state === 'ready' && r.slug === v.voyage.slug ? needs(v).open.length + (v.quiz?.unsent || v.quiz?.approval?.unsent ? 1 : 0) : (r.waiting ?? 0) + resultsIn(r).length) > 0
+  if (planToApprove(v, r)) return { mark: voyageMark(r, true), word: 'Plan to approve', waits: true }
   return { mark: voyageMark(r, waits), word: waits ? 'Needs you' : v?.state === 'ready' && v.planning?.includes(r.slug) ? 'Being planned' : voyageState(r), waits }
 }
-export function railVoyage(v: { title: string; status: string; started?: boolean; accepted?: boolean; waiting?: number; quiz?: QuizNeed }, waits: boolean | 'previous' | 'listed' | 'asked' = false): string {
+export function railVoyage(v: { title: string; status: string; started?: boolean; accepted?: boolean; waiting?: number; quiz?: QuizNeed }, waits: boolean | 'previous' | 'listed' | 'asked' | 'approve' = false): string {
   const status = voyageState(v)
   const words = [status === 'Accepted' ? '' : status, waits === true ? 'Needs you' : ''].filter(Boolean).join(', ')
-  const prior = waits === 'asked' ? '<small data-rail-work>Needs you</small>' : waits === 'listed' ? `<small data-rail-work>${v.quiz && v.waiting === 1 ? v.quiz.plan ? v.quiz.plan === 'approve' ? 'Plan to approve' : 'Answer not sent' : v.quiz.unsent ? 'Answers not sent' : 'Quiz' : decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : !waits && v.accepted && v.status === 'open' ? '<small data-rail-work>Accepted</small>' : ''
+  const prior = waits === 'approve' ? '<small data-rail-work>Plan to approve</small>' : waits === 'asked' ? '<small data-rail-work>Needs you</small>' : waits === 'listed' ? `<small data-rail-work>${v.quiz?.plan === 'approve' ? 'Plan to approve' : v.quiz && v.waiting === 1 ? v.quiz.plan ? 'Answer not sent' : v.quiz.unsent ? 'Answers not sent' : 'Quiz' : decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : !waits && v.accepted && v.status === 'open' ? '<small data-rail-work>Accepted</small>' : ''
   return voyageMark(v, !!waits) + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
 }
 

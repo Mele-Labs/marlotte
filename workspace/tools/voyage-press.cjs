@@ -187,7 +187,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       check(at + 'one row of the sidebar says where he is', await page.locator('nav [role=treeitem][aria-current=page]').count() === 1, await page.locator('nav [role=treeitem][aria-current=page]').allInnerTexts())
       for (let i = 0; i < 3; i++) { await asked.locator('[data-quiz-choice]').first().click(); await asked.locator('[data-quiz-answer]').click(); await page.waitForTimeout(i < 2 ? 350 : 200) }
       const talk = await text(page.locator('[data-beside]')), inView = l => l.evaluate(x => { const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!at && (x.contains(at) || at.contains(x)) }).catch(() => false)
-      check(at + 'in a fifth of a second the conversation says First mate is getting the answers', /Sending it to First mate/.test(talk) && await inView(page.locator('[data-beside] [data-own-work] strong')), talk)
+      check(at + 'in a fifth of a second the conversation says First mate is getting the answers', /Sending your answers to First mate/.test(talk) && await inView(page.locator('[data-beside] [data-own-work] strong')), talk)
       check(at + 'it claims no missing plan, repeats no answer, and isn’t “Ready”', !/no plan yet|My answers for|Ready/.test(talk) && /You answered 3 questions/.test(talk), talk)
       const fold = page.locator('[data-own-quiz] details').last()
       check(at + 'the whole quiz is one press away', !await fold.evaluate(x => x.open) && (await fold.locator('summary').click(), await fold.evaluate(x => x.open)) && await fold.locator('li').count() === 3, await text(fold))

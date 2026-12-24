@@ -243,7 +243,7 @@ const parts = {
       const plan = await s.block('plan').boundingBox(), talk = await s.block('conversation').boundingBox()
       check(width > 1000 ? 'beside the plan' + at : 'before the plan' + at, width > 1000 ? talk.x > plan.x + plan.width - 1 && Math.abs(talk.y - plan.y) < 2 : talk.y < plan.y, [plan, talk])
       await box.fill('Half a'); await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
-      const left = await s.block('conversation').boundingBox(); check('opened beside, it leaves a line and not a hole' + at, (await s.block('conversation').textContent()).trim() === 'Open beside this Voyage.' && left.height < 90, [left, await s.block('conversation').textContent()])
+      const left = await s.block('conversation').boundingBox(); check('opened beside, it leaves nothing behind' + at, (await s.block('conversation').textContent()).trim() === '' && left.height === 0, [left, await s.block('conversation').textContent()])
       await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
       if (width > 1000) check('and comes back with his words, as tall as it was' + at, await box.inputValue() === 'Half a' && Math.abs((await s.block('conversation').boundingBox()).height - talk.height) < 2, await s.block('conversation').boundingBox())
       else {

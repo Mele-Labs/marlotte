@@ -43,7 +43,10 @@ test('a message it has not begun on is not called work on it', () => {
   const next = workOn(page({ on: ['a'] }), [you('a', 1, { about: undefined }), you('b', 9, { queued: true })], mine)
   assert.equal(workTitle(next, 'plan'), 'First mate reads this next')
   const sending = workOn(page({ state: 'idle', on: undefined }), [you('b', 9, { sending: true })], mine)
-  assert.equal(workTitle(sending, 'plan'), 'Sending it to First mate')
+  assert.equal(workTitle(sending, 'plan'), 'Sending your message to First mate')
+  assert.equal(workTitle({ ...sending, answers: true }, 'plan'), 'Sending your answers to First mate')
+  assert.equal(workTitle(sending, 'goal'), 'Sending your goal to First mate')
+  assert.equal(workTitle(sending, 'begin'), 'Telling First mate you approved')
   for (const w of [next, sending]) assert(!/still running|data-work-stop/.test(workHTML(w, 'plan', T + 9e6)))
 })
 
