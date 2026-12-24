@@ -167,6 +167,7 @@ if (process.argv.includes('--operator-view')) {
       setTimeout(() => { started = undefined }, 0)
     }
     const named = action => ['again', 'repeat'].includes(action)
+    const runOf = block => block && JSON.stringify(['run', block.closest('[data-own]')?.dataset.own, block.closest('[data-id]')?.dataset.id, Number(block.dataset.ownBlock), block.dataset.ownWorks]) // the message, its place there and the folder shown
     const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, named(action) ? at.closest('[data-id]')?.dataset.id : undefined])
     // An answer names the request it is for, as the page does (its item and which of its requests), and what it says. The second press of a double-click is for no one.
     const answerOf = (at, says) => { const ask = at.closest('[data-own-ask]'); return ask?.dataset.request && JSON.stringify(['answer', at.closest('[data-own]')?.dataset.own, ask.dataset.request, says]) }
@@ -175,15 +176,15 @@ if (process.argv.includes('--operator-view')) {
       const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=repeat], [data-own-act=retry]):enabled')
       if (b) return startOf(b.dataset.ownAct, b)
       const says = !(event.detail > 1) && at.closest?.('[data-own-ask] button[data-own-act]:enabled')
-      return says && ANSWERS[says.dataset.ownAct] && answerOf(says, ANSWERS[says.dataset.ownAct])
+      return runOf(!(event.detail > 1) && at.closest?.('button[data-own-act=run]:enabled')?.closest('[data-own-block]')) || says && ANSWERS[says.dataset.ownAct] && answerOf(says, ANSWERS[says.dataset.ownAct])
     }), true)
     window.addEventListener('keydown', event => { if (event.key === 'Enter') starts(event, at => {
-      if (event.shiftKey) return
+      if (event.shiftKey || (event.metaKey && at.closest?.('[data-own-block]'))) return event.metaKey && runOf(at.closest?.('[data-own-block]'))
       if (at.matches?.('[data-own] textarea[data-crew-composer]:enabled')) return startOf('send', at)
       // Return in the reply, or on an option of a question.
       if (at.matches?.('[data-own-ask] :is([data-own-words], [data-own-choice]):enabled')) return answerOf(at, at.closest('[data-own-ask]').querySelector('[data-own-act=answers]') ? 'allow' : 'deny')
     }) }, true)
-    const start = ({ action, role, id, request, behavior }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id + ' ' + request, behavior] : [action, role, named(action) ? id : undefined]); if (ok) started = undefined; return ok }
+    const start = ({ action, role, id, request, behavior, block, folder }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id + ' ' + request, behavior] : action === 'run' ? [action, role, id, block, folder] : [action, role, named(action) ? id : undefined]); if (ok || action === 'run') started = undefined; return ok }
     // Send beside a Page waits for the Page to be saved, so its press is held for that one message, for a while.
     const held = new Map()
     let last = 0
@@ -201,8 +202,8 @@ if (process.argv.includes('--operator-view')) {
       else if (request.action !== 'open' && !navigator.userActivation.isActive) return Promise.resolve(false)
       const pressed = was || start(request)
       if (request.action !== 'open') crewPressed = undefined
-      // What a session may do is never answered by a script.
-      if (request.action === 'answer' && !pressed) return Promise.resolve(false)
+      // What a session may do is never answered by a script, nor a command played by one.
+      if (['answer', 'run'].includes(request.action) && !pressed) return Promise.resolve(false)
       return ipc.invoke('own-act', request, pressed)
     }
     if (process.argv.includes('--own-sessions')) actions.crew.own = {
@@ -323,8 +324,7 @@ if (process.argv.includes('--operator-view')) {
       left.delete(id)
       if (text) left.set(id, text)
     }
-    function edit(field) {
-      const editor = editorShown()
+    function edit(field, editor = editorShown()) {
       if (!editor || (field && !editor.contains(field))) return
       edited = editor
       const id = editor.dataset.pageEditor
@@ -351,19 +351,22 @@ if (process.argv.includes('--operator-view')) {
     // the bar over what he selected, and Return in its field for a link.
     window.addEventListener('keydown', event => {
       if (!event.isTrusted || event.isComposing) return
+      if (event.metaKey && event.shiftKey && !event.ctrlKey && !event.altKey && event.key?.toLowerCase() === 'j' && event.target.closest?.('[data-page-text]')) return discuss()
       const styles = event.metaKey && !event.ctrlKey && !event.altKey && (event.shiftKey ? 'sx' : 'bie').includes(event.key?.toLowerCase()) && event.target.closest?.('[data-page-text]')
       if (styles || (event.key === 'Enter' && event.target.closest?.('[data-page-editor] [data-format-bar] input'))) edit(event.target)
     }, true)
-    window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href])')
-      if (button) edit(button)
-    }, true)
-    // His acts on whole blocks: a choice from their menu, "+", the keys that move or nest them, and a
+    // Discuss saves the Page he asks about, and gives one without a title its first. It is his act only where an edit
+    // of his is still to be saved: on any other Page it would make a script's change his.
+    const discuss = (editor = editorShown()) => { if (editor && (edited === editor || left.has(editor.dataset.pageEditor))) edit(undefined, editor) }
+    // His acts on whole blocks: a choice from their menu, "+", the keys that move, nest or delete them, and a
     // handle let go somewhere else than it was taken. A press that only opens the menu is no edit.
     let taken
     window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('[data-block-menu] button:enabled:not([aria-haspopup]), button[data-block-add]:enabled')
-      if (button) edit(button)
+      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href],[data-comment],[aria-haspopup]), [data-block-menu] button:enabled, button[data-block-add]:enabled, dialog[data-module-menu] button[data-edits]:enabled')
+      if (!button) return
+      // The app's menu stands over the Page, outside its editor.
+      const over = button.closest('dialog'), editor = !over ? editorShown() : document.querySelectorAll('dialog[open]').length === 1 ? editorOnScreen() : undefined
+      if (button.matches('[data-discuss],[data-edits=kept]')) discuss(editor); else edit(over ? undefined : button, editor)
     }, true)
     window.addEventListener('pointerdown', event => {
       taken = event.isTrusted && event.target.closest?.('button[data-block-grip]') ? [event.clientX, event.clientY] : undefined
@@ -376,9 +379,10 @@ if (process.argv.includes('--operator-view')) {
       if (!event.isTrusted || event.isComposing) return
       const moves = /^Arrow(Up|Down)$/.test(event.key) && event.shiftKey && (event.metaKey || event.ctrlKey) && event.target.closest?.(FIELDS)
       const nests = event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target.closest?.('[data-page-text]')
-      if (moves || nests || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]') && !document.querySelector('[data-block-menu] [data-at][aria-expanded=false]'))) edit(event.target)
+      const deletes = ['Backspace', 'Delete'].includes(event.key) && event.target.closest?.('[data-page-text][data-picked]')
+      if (moves || nests || deletes || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
     }, true)
-    ipc.on('menu', (_, id) => { if (/^(undo|redo|turn:.*)$/.test(id)) edit() })
+    ipc.on('menu', (_, id) => { if (id === 'discuss') discuss(); else if (/^(undo|redo|turn:.*)$/.test(id)) edit() })
 
     async function send(draft, mine) {
       const editor = edited?.dataset.pageEditor === draft.id ? edited : undefined

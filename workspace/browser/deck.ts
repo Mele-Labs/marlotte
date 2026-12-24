@@ -6,6 +6,7 @@ import { crewGlyph, type CrewView } from '../components/crew-conversation'
 import type { Report } from './reports'
 import type { ListedPage, PagesPort } from '../application/page-editor'
 import { engineLog, pre, sessionLog, trouble, type DeckPort, type Health, type Trouble } from './deck-raw'
+import { released } from './released'
 import { boxOf } from './note-mode'
 import { node, press } from './reports'
 import { find, leadsTo, messagePath, ready, screenOf, thingAt, voyageIn, type Thing } from './things'
@@ -448,10 +449,9 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
       const mine = ++turn, of = key, anew = fresh
       seenAt = stampOf(of)
       let next: Read
-      try { next = await read(of, anew, many) } catch { next = { state: 'none', why: 'This couldn’t be read. It’s tried again.', again: true } }
+      try { next = await read(of, anew, many).finally(released) } catch { next = { state: 'none', why: 'This couldn’t be read. It’s tried again.', again: true } }
       if (mine !== turn || !box.isConnected) return
-      again = Date.now()
-      fresh = false
+      ;[again, fresh] = [Date.now(), false]
       const text = JSON.stringify(next)
       if (text === drawn) return
       const first = !drawn

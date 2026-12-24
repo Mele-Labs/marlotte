@@ -41,8 +41,7 @@ import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journe
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
-import { ownListHTML, type OwnPort } from '../components/own-session'
-import type { OwnAbout } from '../components/own-session'
+import { ownListHTML, type OwnAbout, type OwnOpen, type OwnPort } from '../components/own-session'
 import { ownConversation, sentFrom } from './own-session'
 import type { CardHost } from './own-cards'
 import { attachBeside } from './beside'
@@ -87,6 +86,7 @@ declare global {
     prepareClose(): Promise<boolean>
     unkept(): boolean | ('Home' | 'this Voyage' | 'the sidebar')[]
     turnsInto(): [string, string, boolean][]
+    canDiscuss(): boolean; canComment(): boolean
   }
 }
 let journey: ReturnType<typeof attachJourney>
@@ -1150,6 +1150,7 @@ function capture() {
 window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false) || (at => at.length > 0 && at)([...(homeBlocks?.unkept() ? ['Home' as const] : []), ...(blocks?.unkept() ? ['this Voyage' as const] : []), ...(side?.unkept() ? ['the sidebar' as const] : [])])
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
+Object.assign(window, { canDiscuss: () => pages?.asks() ?? false, canComment: () => pages?.comments() ?? false })
 window.prepareClose = async () => {
   // Nothing can be written before the page has what it opens with.
   if (!data) return true
@@ -1353,7 +1354,8 @@ async function start() {
     journey?.leave()
     crew?.leave()
     return true
-  }, (listed) => store?.hear(listed), whereName)
+  }, (listed) => store?.hear(listed), whereName, { can: () => !!crew?.own(firstMate), discuss: (about) => crew?.discuss(about), more: (line) => actions?.on(line, undefined, undefined, actions.comments()) ?? [],
+    comments: () => !!actions?.comments(), comment: (...on) => actions?.comment?.(...on) })
   host?.pages?.changed(() => pages?.changed())
   if (store && pages) {
     const own = pages
@@ -1555,8 +1557,7 @@ async function start() {
       if (!pages?.undo(id === 'redo') && !journey?.undo(id === 'redo')) document.execCommand(id)
       return
     }
-    if (id.startsWith('turn:')) return pages?.turn(id.slice(5))
-    if (id === 'lost') return pages?.lost()
+    if (/^(discuss|comment|lost|turn:.*)$/.test(id)) return pages?.menu(id)
     if (id === 'resume') {
       frozen = false
       editor.readOnly = blocked
@@ -1984,7 +1985,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   }
   // What a part of a Page needs to show itself among blocks.
   const pageBlocks = (from: PageStore) => ({
-    rows: from.rows, read: (page: string) => from.port.read(page), changed: from.listen,
+    rows: from.rows, read: (page: string) => from.port.read(page).finally(released), changed: from.listen,
     open: (page: string, paragraph?: string) => void pages?.openPage(page).then(() => { if (paragraph) pages?.goTo(paragraph) }),
   })
   let paintBrief = () => {}
@@ -4911,7 +4912,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Messages pressed while a role was busy, in the order they were sent. Main has written each down. The first
   // goes when the role can take it. If it no longer can, or it would reach someone else, they stay in the
   // conversation as not sent, as any do that an earlier window left.
-  type Held = { id: string; key: string; name: string; to: string; text: string; going?: boolean }
+  type Held = { id: string; key: string; name: string; to: string; text: string; going?: boolean; unsure?: boolean }
   let held: Held[] = []
   // Presses still being written down, and messages that are done with, which a view read before that still lists.
   const holding = new Set<string>(), over = new Set<string>()
@@ -4919,7 +4920,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const mine = held.filter(h => h.name === r.name)
     return [...(r.unsent ?? []).filter(u => !over.has(u.id) && !mine.some(h => h.id === u.id))
       .map(u => ({ kind: 'you' as const, text: u.text, at: u.at, held: u.id, to: u.to, stuck: u.unsure ? 'unsure' as const : 'not-sent' as const })),
-    ...mine.filter(h => h.key === draftKey(r.name)).map(h => ({ kind: 'you' as const, text: h.text, held: h.id }))]
+    ...mine.filter(h => h.key === draftKey(r.name)).map(h => ({ kind: 'you' as const, text: h.text, held: h.id, unsure: h.unsure }))]
   }
   function letGo(all: Held[]) {
     held = held.filter(h => !all.includes(h))
@@ -4970,7 +4971,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   function sendAgain(name: string, id: string) {
     const r = role(name), was = r?.unsent?.find(u => u.id === id)
     if (!r || !was || held.some(h => h.id === id)) return
-    const h: Held = { id, key: draftKey(name), name, to: was.to, text: was.text }
+    const h: Held = { id, key: draftKey(name), name, to: was.to, text: was.text, unsure: was.unsure }
     said.delete(h.key)
     held.push(h)
     if (!r.composer) resend(h)
@@ -5188,7 +5189,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let was = side.host.hidden
     new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
   }
-  return { message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.
