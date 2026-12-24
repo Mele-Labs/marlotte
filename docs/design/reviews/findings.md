@@ -633,3 +633,4 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-lanterns-2 | Major | A Voyage held up by a question to him says "Not working" | open | claude/lanterns-only | [Implementation](2026-12-24-lanterns-implementation.md) |
 | UXR-20261224-lanterns-3 | Minor | Working and only started look alike when nothing moves | open | claude/lanterns-only | [Implementation](2026-12-24-lanterns-implementation.md) |
 | UXR-20261224-lanterns-4 | Minor | "2 active" counts a step nobody is working on | open | claude/lanterns-only | [Implementation](2026-12-24-lanterns-implementation.md) |
+| UXR-20261224-settings-app-4 | Minor | After Delete, nothing says the notes go later | open | desktop/settings | [Recheck](2026-12-24-settings-app-recheck.md) |
