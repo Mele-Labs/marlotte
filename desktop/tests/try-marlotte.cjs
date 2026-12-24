@@ -757,14 +757,15 @@ it('damaged copies do not stop a good store from opening', async () => {
 
 it('where First mate works outlives a prepare, a lost folder and a restore', async () => {
   // Written here as the app keeps it. What was said is in the store, with the Pages.
-  const file = path.join(base, 'fixture.crew-hosts/marlotte/first-mate.own.json')
-  const keep = project => fs.writeFileSync(file, JSON.stringify({ version: 1, project }), { mode: 0o600 })
+  const file = path.join(base, 'fixture.crew-hosts/marlotte/own-project.json')
+  const keep = project => fs.writeFileSync(file, JSON.stringify({ project }), { mode: 0o600 })
   const shows = async () => {
     const me = await open(), out = await me.evaluate(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.project ?? null)`)
     assert.equal(await me.quit(), 0)
     return out
   }
-  assert.equal(await shows(), null)
+  // This Ship is this repository, so it starts in the main checkout.
+  assert.equal(await shows(), path.dirname(execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: root, encoding: 'utf8' }).trim()))
   keep('/tmp/one')
   assert.equal(await shows(), '/tmp/one')
   const early = good().at(-1)
