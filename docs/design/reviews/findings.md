@@ -444,3 +444,5 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-decisions-3 | Major | Two that disagree: "This one holds" ends the other decision and doesn't say so | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
 | UXR-20261223-decisions-4 | Minor | After a change: the same difference is repeated on everything that uses it | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
 | UXR-20261223-decisions-5 | Minor | Keyboard: saving a rule loses the place | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-live-looks-1 | Minor | Sidebar: the mark moves when the pointer reaches the row | resolved | `fix/live-looks` 5aca248b, not reviewed again | [Implementation](2026-12-23-live-looks-implementation.md) |
+| UXR-20261223-live-looks-2 | Minor | Narrow: All Pages repeats the mark after the sidebar opens | resolved | `fix/live-looks` 5aca248b, not reviewed again | [Implementation](2026-12-23-live-looks-implementation.md) |

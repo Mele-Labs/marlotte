@@ -134,8 +134,18 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await idle()
   // A helper's question stands in the open, and folds under the helper once it's answered.
   await say('send a helper')
-  await me.click('[data-own-thread] > [data-own-item=ask] [data-own-act=allow]')
+  // Allowed from the keyboard, pressed twice, with something half written: that stays where it is.
+  const allow = '[data-own-thread] > [data-own-item=ask] [data-own-act=allow]', typed = '[data-crew-composer=first-mate]'
+  await me.until(`document.querySelector('${allow}')`, 'the helper’s question')
+  await me.click(typed)
+  await me.run('type', 'Not finished')
+  await me.evaluate(`document.querySelector('${allow}').focus()`)
+  await me.run('key', ['Return'])
+  await new Promise(go => setTimeout(go, 200))
+  await me.run('key', ['Return'])
   await me.says('The helper is done.')
+  assert.equal(await me.evaluate(`document.querySelector('${typed}').value`), 'Not finished')
+  await me.evaluate(`{ const x = document.querySelector('${typed}'); x.value = ''; x.dispatchEvent(new Event('input', { bubbles: true })) }`)
   await me.click('[data-own-thread] > li:nth-last-child(2) summary')
   await me.until(`document.querySelectorAll('[data-own-inner] > li').length === 2`, 'what the helper did')
   await me.says('A helper finished:')
@@ -463,9 +473,13 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await both('13-signed-out-list')
   await me.click('[data-own-open=first-mate]')
   fs.rmSync(signedOut)
-  await me.click('[data-own-act=again]')
+  await me.evaluate(`document.querySelector('[data-own-act=again]').focus()`)
+  await me.run('key', ['Return'])
   await me.says('You said Is the clock right?')
   await idle()
+  // The keyboard is in the message box, and the line asks for nothing more.
+  assert.equal(await me.evaluate(`document.activeElement.dataset.crewComposer`), 'first-mate')
+  assert.equal(await me.evaluate(`document.querySelector('main').innerText.includes('send this again')`), false)
   // With no subscription to use it hasn’t started, and says what it would have used.
   await me.quit()
   fs.writeFileSync(account, '{"tokenSource":"none","apiKeySource":"apiKeyHelper"}')

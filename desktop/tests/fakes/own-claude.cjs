@@ -107,10 +107,10 @@ async function turn(content) {
   heard.push(t)
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   fs.writeFileSync(memory(session), JSON.stringify(heard))
-  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read'], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode }))
+  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read'], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode, apiKeySource: fs.existsSync(join(process.env.HOME, 'own-key')) ? fs.readFileSync(join(process.env.HOME, 'own-key'), 'utf8') : 'none' }))
   // Its sign-in is found when it starts, as the real one's is kept.
   if (signedOut) {
-    const said = 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
+    const said = fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8') || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
     const failed = row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] }, parent_tool_use_id: null, error: 'authentication_failed' })
     say(failed)
     keep({ type: 'assistant', uuid: failed.uuid, message: failed.message, isApiErrorMessage: true, error: failed.error })
@@ -149,7 +149,9 @@ async function turn(content) {
     const two = await send('deep-2', `{"subtype":"can_use_tool","tool_use_id":"t-deep","tool_name":"Bash","input":{"deep":${deep}}}`)
     await words(JSON.stringify([one?.mcp_response?.error ? 'mcp' : 'none', two === undefined ? 'error' : 'none']))
   } else if (/^show your environment/.test(t)) {
-    await words(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|SSH_AUTH_SOCK|PATH|ANTHROPIC_\w+|CLAUDE_CODE_OAUTH_TOKEN)$/.test(k)))))
+    await words(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|SSH_AUTH_SOCK|PATH|ANTHROPIC_\w+|CLAUDE_CODE_\w+)$/.test(k)))))
+  } else if (/^show your settings/.test(t)) {
+    await words(arg('--settings'))
   } else if (/^(make|save) a (lost )?Page/.test(t)) {
     const [name, input] = t.startsWith('make') ? ['page_make', { title: 'Plan', paragraphs: [] }] : ['page_save', { page: t.includes('lost') ? 'pg_lost' : 'pg_1', revision: 1, paragraphs: [] }]
     await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] })

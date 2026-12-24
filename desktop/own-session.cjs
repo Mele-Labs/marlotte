@@ -76,10 +76,17 @@ function terminalEnv(base) {
   })
 }
 // The owner's rule is their Claude subscription and nothing billed apart from it. Claude Code would take
-// any of these before it, so a session never has them.
-const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE']
-// The first thing Claude Code said, without its own lead-in or what to press in its own window.
-const brief = words => words.replace(/^Failed to authenticate[.:]\s*/, '').split(/ · |\n|(?<=[.!?])\s/)[0].replace(/\.$/, '').slice(0, 160)
+// any of these before it, so they are left out of what a session is given. A project's settings can name them
+// too, and are read again while it runs, so its own settings, which come first, have each of them empty.
+const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID',
+  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_GATEWAY']
+const HANDED = ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR']
+// The first thing Claude Code said, without its own lead-in or what to press in its own window. A bare
+// error code says nothing to the owner.
+const brief = words => {
+  const said = words.replace(/^Failed to authenticate[.:]\s*/, '').split(/ · |\n|(?<=[.!?])\s/)[0].replace(/\.$/, '').slice(0, 160)
+  return /^(API Error|Please run)/.test(said) ? undefined : said
+}
 function onPath(env, home) {
   for (const dir of [...(env.PATH ?? '').split(':'), join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin']) {
     const file = join(dir, 'claude')
@@ -379,10 +386,10 @@ function open(cfg, o) {
     r.git = await git(r.project, 'rev-parse', '--verify', 'HEAD') !== undefined
     const tree = !r.session && r.git && !r.direct
     r.stale = false
-    const ignored = PAID.filter(name => env[name])
+    const ignored = [...PAID, ...HANDED].filter(name => env[name])
     // With its login expired, Claude Code would go on by itself with a Claude Console sign-in and say
     // nothing of it. That is kept in the folder this names, and there is none here.
-    const plan = { ...env, ANTHROPIC_CONFIG_DIR: join(cfg.dir, 'no-console') }
+    const noConsole = { ANTHROPIC_CONFIG_DIR: join(cfg.dir, 'no-console') }, plan = { ...env, ...noConsole }
     for (const name of ignored) delete plan[name]
     // One copy until a session of its own is asked for: opened and never used, or lost by Claude Code, it
     // is the same copy next time.
@@ -395,7 +402,7 @@ function open(cfg, o) {
     const tools = r.tools = o.tools?.(seat.claim)
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
       '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions(r.name, r.title),
-      '--settings', JSON.stringify({ permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
+      '--settings', JSON.stringify({ apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...noConsole }, permissions: { deny: ['Read', 'Edit'].map(tool => `${tool}(/${cfg.key}/**)`) } }),
       ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', r.tree] : []),
       // Beside the owner's own servers, never instead of them.
       ...(tools ? ['--mcp-config', JSON.stringify({ mcpServers: tools.mcpServers })] : []),
@@ -447,7 +454,7 @@ function open(cfg, o) {
         env = undefined
         return closed ? false : failed(from ? 'no-plan' : 'signed-out', from ? { said: from } : {})
       }
-      if (ignored.length && r.ignored !== ignored.join()) { r.ignored = ignored.join(); event(r, 'ignored', { text: ignored.join(' and ') }) }
+      if (ignored.length && r.ignored !== ignored.join()) { r.ignored = ignored.join(); event(r, 'ignored', { text: new Intl.ListFormat('en-GB').format(ignored) }) }
       r.modes = [...new Set([...MODES, about.current_permission_mode].filter(Boolean))]
       r.mode = about.current_permission_mode ?? r.asked.mode
       r.models = (about.models ?? []).map(({ value, displayName, description }) => ({ value, name: displayName ?? value, about: description }))
@@ -475,7 +482,10 @@ function open(cfg, o) {
     const was = r.state, meant = r.leaving || closed
     settle(r)
     for (const i of r.thread) if (i.queued) { delete i.queued; delete i.missed; i.unsent = true; touch(r, i) }
-    if (!meant) {
+    if (r.paying) {
+      r.trouble = { why: 'no-plan', said: r.paying }
+      r.paying = env = undefined
+    } else if (!meant) {
       r.trouble = { why: was === 'starting' ? 'didnt-start' : 'ended', said: said.trim().split('\n').slice(-6).join('\n').slice(-600) }
     } else if (working({ state: was })) event(r, 'cut')
     r.leaving = false
@@ -546,6 +556,8 @@ function open(cfg, o) {
         r.folder = row.cwd
         save(r)
       }
+      // Only a key or a helper is named here, and not another provider, so this catches some of it and no more.
+      if (row.apiKeySource && row.apiKeySource !== 'none') { r.paying = row.apiKeySource; return void leave(r) }
       if (row.permissionMode) r.mode = row.permissionMode
       r.using = row.model
       const tools = o.tools && row.mcp_servers?.find(s => s.name === 'marlotte')
@@ -788,7 +800,7 @@ function open(cfg, o) {
   }
   // Undefined once it has gone, or why it hasn't.
   async function give(r, press, win) {
-    const { text, about } = press, { images = [], missing } = r.thread.find(i => i.id === press.id) ?? shotsOf(press)
+    const { text } = press, { images = [], missing } = r.thread.find(i => i.id === press.id) ?? shotsOf(press)
     // Without the role it would answer as nobody.
     await leaveStale(r)
     // What the last one had begun is finished before another begins.
@@ -816,18 +828,18 @@ function open(cfg, o) {
     const earlier = r.recall && !text.startsWith('/') ? recall(r.thread, r.title) : undefined
     if (!text.startsWith('/')) r.recall = false
     if (earlier) { event(r, earlier.whole ? 'recalled' : 'recalled-part') }
+    // Names are the owner's own data, so they go as quoted text on one line.
+    const has = ({ text, about }) => about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
     // Kept, but never given to Claude Code: its program ended first, or another app posted them.
     const missed = text.startsWith('/') ? [] : r.thread.filter(i => i.kind === 'you' && i.unsent)
     const item = push(r, { ...one, queued: true, ...(missed.length ? { missed } : {}) })
-    const before = missed.length ? `[From Marlotte: the owner also wrote this earlier, and you haven’t seen it.]\n${missed.map(i => i.text).join('\n\n')}\n\n[The owner now says:]\n` : ''
-    // Names are the owner's own data, so they go as quoted text on one line.
-    const beside = about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
+    const before = missed.length ? `[From Marlotte: the owner also wrote this earlier, and you haven’t seen it.]\n${missed.map(i => has(i) + i.text).join('\n\n')}\n\n[The owner now says:]\n` : ''
     const shots = [...missed.flatMap(i => i.images ?? []), ...images]
     const lost = [...missed, one].flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
     const without = lost && !text.startsWith('/') ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
     const cut = text.startsWith('/') ? [] : left(r)
     const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
-    const given = (earlier?.text ?? '') + undone + without + before + beside + text
+    const given = (earlier?.text ?? '') + undone + without + before + has(press) + text
     item.given = shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
     write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: item.given } })
     if (cut.length) { r.changing = r.changing.filter(c => !cut.includes(c)); save(r) }
