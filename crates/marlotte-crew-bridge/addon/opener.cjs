@@ -135,8 +135,9 @@ test('an enrolled Ship opens with the credential its Engine made', { timeout: 60
   const opened = take()
   assert.deepEqual(opened, { take: true, again: REFUSED, matches: true, ready: true })
   assert.deepEqual(snapshot(), before)
-  // A production build is bound to the dogfood home, whatever it was sealed to.
+  // A production build is bound to one home, the dogfood one or the desktop app's, whatever it was sealed to.
   refuses('misdirected.node')
+  refuses('misdirected-desktop.node')
   assert.deepEqual(snapshot(), before)
 })
 

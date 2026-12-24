@@ -11,6 +11,8 @@ workspace = true
 
 [features]
 disposable-desktop = []
+# The desktop app's build: it opens the owner's home, `Marlotte Desktop`, and not the crew's `Marlotte Dogfood`.
+owner-desktop = []
 
 [dependencies]
 getrandom = { version = "0.2", default-features = false }

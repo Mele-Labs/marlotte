@@ -15,6 +15,8 @@ mod attempts;
 pub mod enrollment;
 pub mod hosted;
 pub mod native;
+#[cfg(all(feature = "owner-desktop", feature = "disposable-desktop"))]
+compile_error!("a disposable build cannot open the owner's home");
 #[cfg(feature = "disposable-desktop")]
 pub mod native_limits;
 

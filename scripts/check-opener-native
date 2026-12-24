@@ -4,8 +4,8 @@
 #     scripts/heavy scripts/check-opener-native /path/to/desktop /path/to/hosting/marlotte-fleetd
 #
 # Both paths are required here. The release builds here are the shipped
-# source and features: one without a seal, and one sealed to the fixture, which it has to refuse
-# because it is not the dogfood home. The build that does open the fixture differs by the
+# source and features: one without a seal, and two sealed to the fixture, for the dogfood home and for
+# the desktop app's, which each has to refuse because it is not that home. The build that does open the fixture differs by the
 # disposable-desktop feature. No build here is sealed to a real home.
 #
 # It needs macOS, Node, and the crates in the Cargo cache. It uses no network. Plain Node stands in
@@ -37,8 +37,10 @@ built() { mv "$out/$1/libmarlotte_crew_addon.dylib" "$out/$2"; }
 refuses "seal the home, the Ship and the repository together" env MARLOTTE_BRIDGE_SHIP=fixture \
     cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$addon/Cargo.toml"
 refuses "a test addon has no release build" build --release --features disposable-desktop
+refuses "a disposable build cannot open the owner's home" build --features owner-desktop,disposable-desktop
 build --release; built release crew_bridge.node
 sealed --release; built release misdirected.node
+sealed --release --features owner-desktop; built release misdirected-desktop.node
 sealed --features disposable-desktop; built debug opener.node
 cargo build --quiet --offline --locked --target-dir "$root/target/structure-smoke" --manifest-path "$smoke/Cargo.toml"
 echo "module: $(shasum -a 256 "$1/crew-startup.cjs")"

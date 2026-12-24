@@ -27,16 +27,27 @@ fn trials(folder: &Path) -> bool {
         && folder.file_name() == Some(std::ffi::OsStr::new(".marlotte-trial"))
 }
 
-fn dogfood(home: &Path) -> bool {
+/// The crew's own Engine.
+const DOGFOOD: &str = "Library/Application Support/Marlotte Dogfood/Fleet";
+/// The desktop app's Engine, with the owner's data.
+const DESKTOP: &str = "Library/Application Support/Marlotte Desktop/Fleet";
+
+/// Whether `home` is exactly `/Users/<user>/<place>`.
+fn is(home: &Path, place: &str) -> bool {
     let Some(user) = home.ancestors().nth(4) else {
         return false;
     };
-    user.parent() == Some(Path::new("/Users"))
-        && user
-            .join("Library/Application Support/Marlotte Dogfood/Fleet")
-            .as_os_str()
-            == home.as_os_str()
+    user.parent() == Some(Path::new("/Users")) && user.join(place).as_os_str() == home.as_os_str()
 }
+
+/// The one home a build that is not disposable may open. Chosen when it is built, so the desktop
+/// app can never open the crew's Engine, nor the crew's build the owner's.
+#[cfg(any(test, not(feature = "disposable-desktop")))]
+const OWN: &str = if cfg!(feature = "owner-desktop") {
+    DESKTOP
+} else {
+    DOGFOOD
+};
 
 pub(super) fn target(home: &Path, ship: &str, repo: &Path) -> Result<(), Outcome> {
     require(
@@ -48,12 +59,13 @@ pub(super) fn target(home: &Path, ship: &str, repo: &Path) -> Result<(), Outcome
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
     )?;
     #[cfg(not(any(test, feature = "disposable-desktop")))]
-    require(dogfood(home))?;
+    require(is(home, OWN))?;
     #[cfg(any(test, feature = "disposable-desktop"))]
     {
         let base = home.parent().ok_or(Outcome::Storage)?;
         require(
-            !dogfood(home)
+            !is(home, DOGFOOD)
+                && !is(home, DESKTOP)
                 && base
                     .parent()
                     .is_some_and(|p| p == Path::new(TEMP) || trials(p))
@@ -176,18 +188,32 @@ mod tests {
     };
 
     #[test]
-    fn only_exact_dogfood_path_qualifies() {
-        let valid = "/Users/someone/Library/Application Support/Marlotte Dogfood/Fleet";
-        assert!(dogfood(Path::new(valid)));
-        for bad in [
-            valid.replace(" Dogfood", ""),
-            valid.replace("Dogfood", "Dogfood copy"),
-            valid.replace("someone", "someone/nested"),
-            format!("{valid}/nested"),
-            valid.replace("Fleet", "../Marlotte/Fleet"),
-        ] {
-            assert!(!dogfood(Path::new(&bad)));
+    fn each_place_is_only_its_exact_path() {
+        for (place, folder) in [(DOGFOOD, "Marlotte Dogfood"), (DESKTOP, "Marlotte Desktop")] {
+            let valid = format!("/Users/someone/{place}");
+            assert!(is(Path::new(&valid), place));
+            for bad in [
+                valid.replace(folder, "Marlotte"),
+                valid.replace(folder, &format!("{folder} copy")),
+                valid.replace(folder, &folder.to_lowercase()),
+                valid.replace("someone", "someone/nested"),
+                format!("{valid}/nested"),
+                valid.replace("Fleet", "../Marlotte/Fleet"),
+            ] {
+                assert!(!is(Path::new(&bad), place), "{bad}");
+            }
         }
+    }
+
+    #[test]
+    fn a_build_has_one_home_and_never_the_others() {
+        let (own, other) = if cfg!(feature = "owner-desktop") {
+            (DESKTOP, DOGFOOD)
+        } else {
+            (DOGFOOD, DESKTOP)
+        };
+        assert_eq!(OWN, own);
+        assert!(!is(&Path::new("/Users/someone").join(other), OWN));
     }
 
     #[test]

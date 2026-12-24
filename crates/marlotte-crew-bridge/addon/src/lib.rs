@@ -1,5 +1,6 @@
 //! The desktop's native crew addon. It opens the one Ship it was sealed to when it was built, which
-//! must already be enrolled on the dogfood home. It never enrolls, creates or repairs anything.
+//! must already be enrolled on the dogfood home, or with `--features owner-desktop` on the desktop
+//! app's home, `Marlotte Desktop`, and then on no other. It never enrolls, creates or repairs anything.
 //!
 //! The seal is three public values, compiled in. Nothing at run time can supply or change them:
 //!
