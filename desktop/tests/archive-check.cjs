@@ -32,8 +32,12 @@ test('an archive cut short, or with a file of zeros, is damaged', t => {
   const { archive } = made(t), whole = fs.readFileSync(archive)
   fs.writeFileSync(archive, whole.subarray(0, -1)); assert.equal(wrong(archive), 'z.cjs is cut short')
   fs.writeFileSync(archive, Buffer.from(whole).fill(0, whole.length - files['z.cjs'].length)); assert.equal(wrong(archive), 'z.cjs is not what was packed')
-  fs.writeFileSync(archive, whole.subarray(0, 10)); assert.equal(wrong(archive), 'its archive can’t be read')
-  fs.rmSync(archive); assert.equal(wrong(archive), 'its archive can’t be read')
+  fs.writeFileSync(archive, whole.subarray(0, 10)); assert.equal(wrong(archive), 'its archive has no whole list of its files')
+})
+test('an archive that is not there, or can’t be read, is not called damaged: it throws why', t => {
+  const { archive } = made(t)
+  fs.chmodSync(archive, 0); assert.throws(() => wrong(archive), { code: 'EACCES' })
+  fs.rmSync(archive); assert.throws(() => wrong(archive), { code: 'ENOENT' })
 })
 test('an archive that differs from its source is damaged', t => {
   const { archive, source } = made(t)

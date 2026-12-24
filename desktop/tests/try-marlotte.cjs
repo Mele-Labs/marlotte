@@ -807,6 +807,40 @@ exports.createPackage = async (from, to) => { const out = await pack(from, to); 
   me = await open(); assert.match(await me.rows(), /\bA\b/); assert.equal(await me.quit(), 0)
 })
 
+it('an app that was never made, or that can’t be read, is not called damaged, and no draft or saved version is lost', async () => {
+  // The app saves a Page as it closes, so the draft that is not saved is put there by hand.
+  let me = await open(); await me.write('A', 'One')
+  const draft = fs.readFileSync(path.join(drafts, names(drafts).find(file => /^[0-9a-f-]{36}\.json$/.test(file))), 'utf8').replace('One', 'Not saved')
+  await me.save(); assert.equal(await me.quit(), 0)
+  assert.match(draft, /Not saved/); assert.deepEqual(names(drafts), [])
+  const file = '0b0a7f0e-1111-4222-8333-444455556661.json'; fs.writeFileSync(path.join(drafts, file), draft, { mode: 0o600 })
+  const archive = path.join(base, 'hidden/Marlotte Development.app/Contents/Resources/app.asar')
+  const whole = at => { assert.deepEqual(revisions(path.join(at, 'fixture/fleet.sqlite')), ['A']); assert.equal(fs.readFileSync(path.join(at, 'fixture.crew-hosts/marlotte/page-drafts-v1', file), 'utf8'), draft) }
+  // Prepared without --hidden, then opened with it: its own app was never made.
+  const made = spawnSync(process.execPath, [script, 'prepare', '--name', name], { env, encoding: 'utf8' })
+  assert.equal(made.status, 0, made.stdout + made.stderr); assert.ok(!fs.existsSync(archive)); whole(base)
+  const first = fs.statSync(base).ino, set = () => aside().find(entry => fs.statSync(path.join(trials, entry)).ino === first)
+  me = await open()
+  assert.match(me.child.out, /There is no app for --hidden in .*\. Making it: 1 saved versions, 1 drafts\./); assert.doesNotMatch(me.child.out, /damaged|can’t be/)
+  assert.equal((await me.rows()).match(/\bA\b/g).length, 2); assert.equal(await me.quit(), 0)
+  whole(base); whole(path.join(trials, set()))
+  // There, but it can't be read: it is left alone, by every command that would use it.
+  const { ino } = fs.statSync(base), beside = aside()
+  fs.chmodSync(archive, 0)
+  for (const args of [['open'], ['restore', good().at(-1)], ['back']]) {
+    const { code, said } = await run(...args)
+    assert.notEqual(code, 0); assert.match(said, /can’t be checked: EACCES.*nothing was changed.*prepare --name/s)
+    assert.equal(fs.statSync(base).ino, ino); assert.deepEqual(aside(), beside)
+  }
+  fs.chmodSync(archive, 0o644)
+  me = await open(); assert.doesNotMatch(me.child.out, /Making|Putting/); assert.equal(await me.quit(), 0); assert.equal(fs.statSync(base).ino, ino)
+  // The app is there without its archive, beside a file that nothing here knows.
+  fs.rmSync(archive); fs.writeFileSync(path.join(base, 'fixture.crew-hosts/marlotte/what.json'), '{}')
+  me = await open()
+  assert.match(me.child.out, /is damaged: its archive is not there\. Making it again: 1 saved versions, 1 drafts\./); assert.match(me.child.out, /Only in the folder it replaces.*what\.json/s)
+  assert.equal(await me.quit(), 0); whole(base)
+  const last = path.join(trials, aside().find(entry => fs.statSync(path.join(trials, entry)).ino === ino)); whole(last); assert.ok(fs.existsSync(path.join(last, 'fixture.crew-hosts/marlotte/what.json')))
+})
 it('restore puts an earlier copy back, and what was there stays in copies', async () => {
   let me = await open(); await me.write('A', 'One'); await me.save(); assert.equal(await me.quit(), 0)
   const early = good().at(-1)

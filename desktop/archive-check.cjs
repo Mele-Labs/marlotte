@@ -8,15 +8,16 @@ const fs = require('node:fs')
 const { join } = require('node:path')
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 
-// The first thing wrong with `archive`, or null. With `source`, the folder it was packed from, it
-// must hold exactly those files too.
+// The first thing wrong with what `archive` holds, or null. With `source`, the folder it was packed
+// from, it must hold exactly those files too. One that is not there, or can't be read, throws: that
+// says nothing about what it holds.
 function wrong(archive, source) {
-  let bytes, list, start
+  const bytes = fs.readFileSync(archive)
+  let list, start
   try {
-    bytes = fs.readFileSync(archive)
     start = 8 + bytes.readUInt32LE(4)
     list = JSON.parse(bytes.toString('utf8', 16, 16 + bytes.readUInt32LE(12)))
-  } catch { return 'its archive can’t be read' }
+  } catch { return 'its archive has no whole list of its files' }
   const held = new Set()
   const look = (folder, at) => {
     for (const [name, entry] of Object.entries(folder.files)) {
