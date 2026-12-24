@@ -44,7 +44,7 @@ test('one that another build packs is still missed in the one with the crew', t 
 })
 test('one left out of the installed app alone is named', t => {
   const at = copy(t)
-  at.change(LIST, "'keeper', 'keeper-main', ", "'keeper-main', ")
+  at.change(LIST, "'keeper', 'keeper-others', ", "'keeper-others', ")
   at.change(LIST, "  journalFiles()\n}\nif (installed) {", "  journalFiles()\n  emit('keeper.cjs', read(desktop + '/keeper.cjs'))\n}\nif (installed) {")
   assert.match(at.run().said, /desktop\/keeper\.cjs is loaded by desktop\/keeper-main\.cjs, .* leaves it out of the installed app/)
 })

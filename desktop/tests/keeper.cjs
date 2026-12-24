@@ -75,9 +75,9 @@ db.exec('BEGIN IMMEDIATE; CREATE TABLE a (b); INSERT INTO a VALUES (1)'); setTim
 // By name, as a new kind of file is easily left out: then no copy has it, and the next build refuses to open beside it.
 test('each kind of file the app names with a version is known here', () => {
   const at = path.join(__dirname, '..'), known = fs.readFileSync(path.join(at, 'keeper.cjs'), 'utf8').replaceAll('\\', '').replace('(?:presses|merges)-v1', 'presses-v1.jsonl merges-v1')
-  // A way of building, a name inside a digest, and proof that a pilot leaves in a folder of its own.
-  const elsewhere = ['auto-v1', 'followup-v1', 'role-v1', 'review-withdrawal-v1.json']
-  const named = fs.readdirSync(at).filter(file => file.endsWith('.cjs') && file !== 'keeper.cjs').flatMap(file => [...fs.readFileSync(path.join(at, file), 'utf8').matchAll(/['`/]([a-z-]+-v\d+(?:\.jsonl?)?)['`/]/g)].map(([, name]) => name))
+  // A way of building, names inside a digest or a key, and what only a pilot build makes.
+  const elsewhere = ['auto-v1', 'followup-v1', 'role-v1', 'review-withdrawal-v1.json', 'owner-role-v1-', 'owner-open-v1-', 'owner-message-v1-']
+  const named = fs.readdirSync(at).filter(file => file.endsWith('.cjs') && file !== 'keeper.cjs').flatMap(file => [...fs.readFileSync(path.join(at, file), 'utf8').matchAll(/['`/]([a-z-]+-v\d+(?:\.jsonl?|-(?=['`$]))?)['`/$]/g)].map(([, name]) => name))
   assert.ok(named.includes('presses-v1.jsonl'))
   assert.deepEqual([...new Set(named)].filter(name => !elsewhere.includes(name) && !known.includes(name)), [])
 })

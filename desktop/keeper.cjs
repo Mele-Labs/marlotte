@@ -11,7 +11,7 @@
 // A copy is the Engine's store, the unsaved drafts, what the owner's reports attach, those not sent yet, which session
 // each crew member goes back to, words not sent yet and what they attach, and the app's own settings. It is whole or it
 // is not there. One is made at the start, each minute that anything was written, and at the end. A picture that the copy
-// before it has too takes no more room.
+// before it has too takes no more room. A file that nothing here knows goes in after that (keeper-others.cjs).
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http')
 const { spawn, spawnSync } = require('node:child_process')
 const { createHash, randomUUID } = require('node:crypto')
@@ -19,7 +19,7 @@ const quiet = process.emitWarning
 process.emitWarning = () => {} // node:sqlite says it is experimental
 const { DatabaseSync } = require('node:sqlite')
 process.emitWarning = quiet
-const { others, KEY } = require('./keeper-others.cjs')
+const { within, others, extras, untold } = require('./keeper-others.cjs')
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const wait = ms => new Promise(go => setTimeout(go, ms))
@@ -27,17 +27,17 @@ const LACKING = 'which is missing or is not the size that the Engine recorded'
 const names = dir => { try { return fs.readdirSync(dir).sort() } catch (error) { if (error.code === 'ENOENT') return []; throw error } }
 const text = file => { try { return fs.readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return ''; throw error } }
 
-// `all`: whether a copy also has the files that nothing here knows. A trial's hasn't, and a new build of it stops for them.
-function keeper({ base, home: HOME, profile, ship, copies, all: everything = true, warn = message => console.error(message) }) {
-const home = path.join(base, HOME), store = path.join(home, 'fleet.sqlite')
+// Which files beside the store are kept, which nobody misses, and which nothing here knows.
+function kinds(HOME, profile, ship) {
 // What is copied beside the store: a folder of the live base, and which of its files.
 const WRITING = [
   // With where a new Page is to go, and which text his own typing let out.
   [`${HOME}.crew-hosts/${ship}/page-drafts-v1`, /^[0-9a-f-]{36}(?:\.place)?\.json$/],
   [`${HOME}.crew-hosts/${ship}/page-permits-v1`, /^[0-9a-f-]{36}\.json$/],
   // Which session and project each crew member goes back to, words the Engine hasn't confirmed, which answers the owner
-  // pressed, what became of each merge into their project, and conversations an earlier build kept here itself.
-  [`${HOME}.crew-hosts/${ship}`, /^(own-project\.json|(?:presses|merges)-v1\.jsonl|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
+  // pressed, what became of each merge into their project, which threads the crew opened and asked reviews in, and
+  // conversations an earlier build kept.
+  [`${HOME}.crew-hosts/${ship}`, /^(own-project\.json|(?:presses|merges)-v1\.jsonl|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?|thread-open-v1-[0-9a-f]{64}(\.pending|\.result)?|review-v1-[0-9a-f]{64}(\.unresolved-[0-9a-f-]{36})?)$/],
   [`${HOME}.crew-hosts/${ship}/report-outbox-v1`, /^[0-9a-f-]{36}\.json$/],
   [`${HOME}.crew-hosts/${ship}/report-drafts-v1`, /^drafts\.json$/],
   // Which of the crew's answers he has seen.
@@ -53,7 +53,8 @@ const WRITING = [
 // What else the app makes in those folders, and nobody misses. A file that is neither here nor above may
 // hold something of the owner's, so `prepare` stops for it.
 const LEFT = [
-  /(?:^|\/)(?:pending|\.writing-[0-9a-f]{64}|[^/]+\.[0-9a-f-]{36}\.tmp)$/, // half of a file, that a stopped app left
+  new RegExp(`^${profile}/records/(?:draft/|preferences/)?pending$`), // half of one the app was saving, which it empties itself
+  /(?:^|\/)(?:\.writing-[0-9a-f]{64}|[^/]+\.[0-9a-f-]{36}\.tmp)$/, // half of a file, that a stopped app left
   ...[
     'desktop-roots-v2', // which folders these are, made again with each new live folder
     'tools/.+', // questions from a running tool, emptied at each start
@@ -63,7 +64,18 @@ const LEFT = [
     'crew-events\\.jsonl', '[a-z0-9-]+\\.(?:session|hosted-session|claim|interrupted)\\.json',
   ].map(name => new RegExp(`^${HOME}\\.crew-hosts/${ship}/${name}$`)),
 ]
+const SITTING = new RegExp(`^${HOME}\\.crew-hosts/${ship}/sitting-[A-Za-z0-9]{6}/pending\\.json$`)
+const strange = file => !SITTING.test(file) && !WRITING.some(([dir, wanted]) => path.dirname(file) === dir && wanted.test(path.basename(file))) && !LEFT.some(name => name.test(file))
+// What nobody misses when the app's folder is emptied: those, and what an Engine makes for itself. Its own copies of the
+// store from before an update have nothing that the store beside them lacks.
+const ENGINES = new RegExp(`^${HOME}/(?:fleet\\.(?:sqlite(?:-wal|-shm|-journal)?|lock|sock|log|refused)|private/owner\\.token|bindings/[^/]+|backups/fleet-schema[^/]+|upgrade/[^/]+/(?:store\\.backup|manifest\\.json))$`)
+const disposable = file => LEFT.some(name => name.test(file)) || ENGINES.test(file)
+return { WRITING, strange, disposable }
+}
 
+// `all`: whether a copy also has the files that nothing here knows. A trial's hasn't, and a new build of it stops for them.
+function keeper({ base, home: HOME, profile, ship, copies, all: everything = true, warn = message => console.error(message) }) {
+const home = path.join(base, HOME), store = path.join(home, 'fleet.sqlite'), { WRITING, strange, disposable } = kinds(HOME, profile, ship)
 // What the store holds of the owner's, in one digest: every saved revision of every Page and, from the
 // second kind of copy on, every report and every message, and from the third how each Voyage is
 // arranged. A copy is always checked as it was made.
@@ -128,10 +140,10 @@ const rowsIn = file => { const db = new DatabaseSync(file, { readOnly: true }); 
 const whole = (from, to) => { const db = new DatabaseSync(from); try { db.prepare('VACUUM INTO ?').run(to) } finally { db.close() } }
 // The files beside a store: those listed above, and with `everything` the others, where `odd` gets why one can't be copied.
 const wordFiles = from => [...WRITING, ...sittings(from)].flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file)).map(file => path.join(dir, file)))
-const words = (from, odd) => Object.assign(Object.fromEntries(wordFiles(from).flatMap(file => {
+const words = (from, odd = {}) => Object.assign(Object.fromEntries(wordFiles(from).flatMap(file => {
   // One that the app removes meanwhile is gone.
   try { return [[file, fs.readFileSync(path.join(from, file))]] } catch (error) { if (error.code === 'ENOENT') return []; throw error }
-})), everything && others({ from, home: HOME, files: unknown(from) }, odd))
+})), everything && others({ from, home: HOME, files: unknown(from, odd) }, odd))
 // Answers the owner gave that the Engine hasn't recorded, in a folder that each build names for itself. The installed app
 // has one name for all its builds (setup.cjs).
 function sittings(from) {
@@ -139,13 +151,10 @@ function sittings(from) {
   return names(path.join(from, crew)).filter(name => /^sitting-[A-Za-z0-9]{6}$/.test(name)).map(name => [path.join(crew, name), /^pending\.json$/])
 }
 const reads = file => { try { return Array.isArray(JSON.parse(text(file)).actions) } catch { return false } }
-const SITTING = new RegExp(`^${HOME}\\.crew-hosts/${ship}/sitting-[A-Za-z0-9]{6}/pending\\.json$`)
-const strange = file => !SITTING.test(file) && !WRITING.some(([dir, wanted]) => path.dirname(file) === dir && wanted.test(path.basename(file))) && !LEFT.some(name => name.test(file))
-// Files in those folders that nothing here knows.
-const unknown = from => [`${HOME}.crew-hosts/${ship}`, `${profile}/records`].flatMap(top => {
-  const at = path.join(from, top)
-  return fs.existsSync(at) ? fs.readdirSync(at, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => path.relative(from, path.join(entry.parentPath, entry.name))) : []
-}).filter(strange).sort()
+// Files in those folders that nothing here knows. A folder that can't be read is named in `odd`, or else it throws.
+const unknown = (from, odd) => within(from, [`${HOME}.crew-hosts/${ship}`, `${profile}/records`], odd).filter(strange)
+const known = files => Object.fromEntries(Object.entries(files).filter(([file]) => !strange(file) || !everything))
+const extra = files => Object.fromEntries(Object.entries(files).filter(([file]) => strange(file) && everything))
 // The Engine records what a report attaches, with its size, only once the whole file is on disk. So each
 // is looked for by the record of the store at `file`, in the first place that has it whole. One that is
 // still being written has no record yet, and is left for the next copy.
@@ -184,20 +193,22 @@ function fill(to, files, like) {
   }
   for (const [file, bytes] of Object.entries(files)) if (fs.existsSync(path.join(to, file))) sync(path.join(to, file)); else write(path.join(to, file), bytes)
 }
+const more = extras({ copies, write, sync: file => sync(file) })
 const manifest = copy => JSON.parse(fs.readFileSync(path.join(copies, copy, 'manifest.json')))
 const inCopy = (copy, file = 'fleet.sqlite') => path.join(copies, copy, file)
 // In a copy that stays until the owner deletes it: from before something was brought (scripts/try-marlotte bring has which
 // Voyages, bring-work.cjs its own record), of what was brought, and from before going back, with where the folder was kept.
 const BEFORE = 'before-bring', BROUGHT = 'brought', UNDONE = 'before-restore'
 const stays = copy => [BEFORE, BROUGHT, UNDONE].some(mark => fs.existsSync(inCopy(copy, mark)))
-// What a copy lists beside its store.
-const listed = copy => Object.fromEntries(Object.keys(manifest(copy).files).filter(file => file !== 'fleet.sqlite').map(file => [file, fs.readFileSync(inCopy(copy, file))]))
+// What a copy has beside its store: what makes it whole, and all of it.
+const own = copy => Object.fromEntries(Object.keys(manifest(copy).files).filter(file => file !== 'fleet.sqlite').map(file => [file, fs.readFileSync(inCopy(copy, file))]))
+const listed = copy => ({ ...own(copy), ...more.listed(copy) })
 // Numbered, so whatever the clock does the last is the newest.
 const all = () => names(copies).filter(copy => /^copy-\d{6}-/.test(copy))
 function good(copy) {
   try {
     const { version, files, digest: whole } = manifest(copy), at = file => path.join(copies, copy, file)
-    return Object.entries(files).every(([file, hash]) => sha(fs.readFileSync(at(file))) === hash) && digest(saved(at('fleet.sqlite'), version), listed(copy)) === whole
+    return Object.entries(files).every(([file, hash]) => sha(fs.readFileSync(at(file))) === hash) && digest(saved(at('fleet.sqlite'), version), own(copy)) === whole
   } catch { return false }
 }
 function newest() {
@@ -228,24 +239,27 @@ function behind() {
 const sync = dir => { const fd = fs.openSync(dir, 'r'); try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) } }
 // A new newest copy, of a store, the words beside it, and what its reports attach, found in `places`. It
 // is whole or it is not there.
-function put(from, kept, places, odd = {}) {
+function put(from, given, places, odd = {}) {
   const partial = path.join(copies, '.partial-' + randomUUID())
   const copy = `copy-${String(Number(all().at(-1)?.slice(5, 11) ?? 0) + 1).padStart(6, '0')}-${new Date().toISOString().replace(/[:.]/g, '-')}`
+  const last = all().at(-1)
   try {
     fs.mkdirSync(partial, { recursive: true, mode: 0o700 })
     const target = path.join(partial, 'fleet.sqlite'), db = new DatabaseSync(from, { readOnly: true })
     try { db.prepare('VACUUM INTO ?').run(target) } finally { db.close() }
-    const last = all().at(-1), files = { ...kept, ...attached(target, places) }
+    const files = { ...known(given), ...attached(target, places) }
     fill(partial, files, last && inCopy(last, '.'))
     const pages = saved(target), hashes = { 'fleet.sqlite': sha(fs.readFileSync(target)) }
     for (const file of Object.keys(files)) hashes[file] = sha(fs.readFileSync(path.join(partial, file)))
     fs.chmodSync(target, 0o600)
     sync(target)
-    write(path.join(partial, 'manifest.json'), JSON.stringify({ version: KIND, digest: digest(pages, files), recorded: recorded(target), revisions: pages.count, drafts: Object.keys(files).filter(f => /page-drafts-v1\/[^.]+\.json$/.test(f)).length, others: Object.keys(kept).filter(strange), left: odd, files: hashes }))
+    write(path.join(partial, 'manifest.json'), JSON.stringify({ version: KIND, digest: digest(pages, files), recorded: recorded(target), revisions: pages.count, drafts: Object.keys(files).filter(f => /page-drafts-v1\/[^.]+\.json$/.test(f)).length, files: hashes }))
     sync(partial)
     fs.renameSync(partial, path.join(copies, copy))
     sync(copies)
   } catch (error) { fs.rmSync(partial, { recursive: true, force: true }); throw error }
+  // The copy is whole now. These can no longer fail it.
+  more.add(copy, extra(given), odd, last)
   // The newest 30, the last of each day before them, every one from an earlier Engine, to go back to, and each that stays.
   const list = all(), day = name => name.slice(12, 22), now = format(inCopy(copy))
   for (const [i, old] of list.slice(0, -30).entries()) if (day(list[i + 1]) === day(old) && !stays(old) && !(fs.existsSync(inCopy(old)) && format(inCopy(old)) < now)) fs.rmSync(path.join(copies, old), { recursive: true })
@@ -257,7 +271,12 @@ function copyNow(left, older) {
   const odd = {}, kept = words(base, odd), last = newest(), wrong = trouble(store, older ? undefined : last)
   if (wrong) throw Object.assign(Error('The store ' + wrong), { stop: true })
   const files = { ...kept, ...attached(store, [base], left) }
-  return last && manifest(last).version === KIND && manifest(last).digest === digest(saved(store), files) && manifest(last).recorded === recorded(store) && JSON.stringify(manifest(last).left ?? {}) === JSON.stringify(odd) ? last : put(store, kept, [base], odd)
+  if (last && manifest(last).version === KIND && manifest(last).digest === digest(saved(store), known(files)) && manifest(last).recorded === recorded(store)) {
+    if (more.has(last, extra(kept), odd)) return last
+    // One that was missing goes into that copy, unless what it has is compared with later (bring-work.cjs).
+    if (more.adds(last, extra(kept)) && !stays(last)) { more.add(last, extra(kept), odd, last); return last }
+  }
+  return put(store, kept, [base], odd)
 }
 // A crew member works by a key that is kept in the live folder and never copied. In one that a build has
 // just made there is none, so whoever the store says holds a role worked in the folder it replaced, and
@@ -350,12 +369,12 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     if (lost) return
     try {
       const left = []
-      const { others: took, left: odd } = manifest(copyNow(left)), out = Object.keys(odd ?? {}).filter(file => odd[file] !== KEY); told = false
-      const found = (everything ? Object.entries(odd ?? {}).map(([file, why]) => `${file}, which ${why}`) : unknown(base).map(file => file + `, which ${by} doesn’t know`)).concat(left.map(file => file + ', ' + LACKING)).join('\n  ')
+      const { files, left: odd } = more.record(copyNow(left)), took = Object.keys(files), out = untold(path.join(copies, 'told.json'), odd); told = false
+      const found = (everything ? Object.entries(odd).map(([file, why]) => `${file}, which ${why}`) : unknown(base).map(file => file + `, which ${by} doesn’t know`)).concat(left.map(file => file + ', ' + LACKING)).join('\n  ')
       if (found && found !== lacks) say('Not in this copy:\n  ' + found)
-      if (took?.length && took.join() !== taken) say(`In this copy as they are, as ${by} doesn’t know them:\n  ` + took.join('\n  '))
-      if (out.length && found !== lacks) tell('Marlotte couldn’t back up a file', `Everything else is backed up. This is still in its place:\n${out.map(file => path.join(base, file)).join('\n')}`)
-      lacks = found; taken = took?.join()
+      if (took.length && took.join() !== taken) say(`In this copy as they are, as ${by} doesn’t know them:\n  ` + took.join('\n  '))
+      if (out.length) tell('Marlotte couldn’t back up a file', `Everything else is backed up. This is still in its place:\n${out.map(file => `${path.join(base, file)}, which ${odd[file]}`).join('\n')}`)
+      lacks = found; taken = took.join()
     } catch (error) {
       if (error.stop) return lose(`${error.message}. It was in ${base}.`)
       say('No copy was made: ' + error.message)
@@ -386,7 +405,7 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     },
   }
 }
-return { rowsIn, whole, sha, wait, names, text, sync, tables, columns, rows, saved, recorded, lost, sittings, reads, wordFiles, words, unknown, strange, attached, digest, write, fill, manifest, inCopy, listed, BEFORE, BROUGHT, UNDONE, all, good, newest, trouble, format, moved, behind, put, copyNow, LACKING, answers, writing, asOwner, supervise }
+return { rowsIn, whole, sha, wait, names, text, sync, tables, columns, rows, saved, recorded, lost, sittings, reads, wordFiles, words, unknown, strange, disposable, attached, digest, write, fill, manifest, inCopy, listed, record: more.record, BEFORE, BROUGHT, UNDONE, all, good, newest, trouble, format, moved, behind, put, copyNow, LACKING, answers, writing, asOwner, supervise }
 }
 
 module.exports = { keeper }

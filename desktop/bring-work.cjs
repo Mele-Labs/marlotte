@@ -19,7 +19,7 @@
 // are held from before anything is read until the end, so it is never open meanwhile.
 const fs = require('node:fs'), path = require('node:path')
 const { randomUUID } = require('node:crypto')
-const looksAt = require('./trial-moved.cjs').at
+const looksAt = require('./trial-moved.cjs').at, { gone } = require('./keeper-others.cjs')
 
 const refuse = (message, detail) => { throw Object.assign(Error(message), { said: true, detail }) }
 const json = file => { try { return JSON.parse(fs.readFileSync(file)) } catch (error) { if (error.code === 'ENOENT') return undefined; throw error } }
@@ -46,11 +46,36 @@ const movedOf = trial => path.join(trial.kept, 'moved')
 /** Whether the trial's build knows what `moved` means. */
 const knows = trial => { try { return fs.readFileSync(path.join(trial.base, 'real/Marlotte Development.app/Contents/Resources/app.asar')).includes('trial-moved.cjs') } catch (error) { if (error.code === 'ENOENT') return false; throw error } }
 
+/** Refuses for a trial that wouldn't see that its work has moved. */
+function known(trial) {
+  if (!knows(trial)) refuse('Update the trial first: it can’t say yet that your work has moved', `Nothing was changed. Run this, then try again:\n${path.join(__dirname, '../scripts/try-marlotte')} prepare --name ${path.basename(trial.kept)}`)
+  // Where its app looks goes by the home that was packed into it. This is what it was packed from, checked against it then.
+  const packed = path.join(trial.base, 'real/src/package.json'), mark = movedOf(trial)
+  let looks, why
+  try {
+    const home = JSON.parse(fs.readFileSync(packed)).buildPlan?.journal?.home
+    if (typeof home !== 'string') throw Error('it doesn’t name the folder of its Engine')
+    looks = looksAt(home)
+    if (looks !== mark) why = `Its app looks for that ${looks ? `in ${looks}` : `nowhere, as it was made for ${home}`}, and it would be written in ${mark}.`
+  } catch (error) { why = `${packed} can’t be read: ${error.message}.` }
+  if (why) refuse('The trial would not see that your work has moved, or that can’t be told', `${why}\nNothing was changed. Make the trial’s app again, then try again:\n${path.join(__dirname, '../scripts/try-marlotte')} prepare --name ${path.basename(trial.kept)}`)
+}
+
 /** What is in `base` beside its store. It is emptied after this, so nothing may be in no copy. */
 function allOf(base, keep) {
   const odd = {}, files = keep.words(base, odd)
   if (Object.keys(odd).length) refuse('A file in this Marlotte can’t be copied', `It would be lost, so nothing was changed. Show this to your crew:\n${Object.entries(odd).map(([file, why]) => `${path.join(base, file)}, which ${why}`).join('\n')}`)
   return files
+}
+
+/** Of all that emptying `base` would take away, what is not in the copy `before`, or undefined if that can't be read. */
+function onlyThere({ base, home, profile, crew }, keep, before) {
+  if (!keep.good(before)) return
+  const store = path.join(base, home, 'fleet.sqlite')
+  const missing = gone({ base, tops: [home, path.join(profile, 'records'), crew], had: keep.listed(before), spare: file => file === crew + '/desktop-roots-v2' || keep.disposable(file) })
+  // Its store too, by what is in it.
+  if (keep.recorded(store) !== keep.recorded(keep.inCopy(before))) missing.push(path.relative(base, store))
+  return missing
 }
 
 /** `at` is what keeper() is given, and `keep` what it gives back. `step` is for the tests, which stop at each one. */
@@ -90,7 +115,7 @@ function bringer(at, keep, step = () => {}) {
     keep.write(store, fs.readFileSync(keep.inCopy(copy)))
     step('store')
     for (const dir of new Set([store, ...Object.keys(files).map(file => path.join(base, file))].map(file => path.dirname(file)))) keep.sync(dir)
-    const now = Object.fromEntries(Object.keys(files).map(file => [file, fs.readFileSync(path.join(base, file))]))
+    const now = Object.fromEntries(Object.keys(keep.manifest(copy).files).filter(file => file !== 'fleet.sqlite').map(file => [file, fs.readFileSync(path.join(base, file))]))
     if (keep.digest(keep.saved(store), now) !== keep.manifest(copy).digest || keep.recorded(store) !== keep.recorded(keep.inCopy(copy))) throw Error('What was put there is not what was copied')
     if (trial && !moves) fs.rmSync(movedOf(trial), { force: true })
     step('said')
@@ -98,6 +123,21 @@ function bringer(at, keep, step = () => {}) {
     step('done')
   }
 
+  /** Begins to empty it, once all that is there is in `before`, as it is. If not, nothing has changed, and it says why not. */
+  function go(said) {
+    const missing = onlyThere({ base, home, profile, crew }, keep, said.before)
+    if (missing && !missing.length) { mark({ ...said, going: true }); step('going'); takeIn(said); return }
+    if (said.trial && said.moves) fs.rmSync(movedOf(said.trial), { force: true })
+    drop(said)
+    refuse('Something in this Marlotte is in no copy', `It would be lost, so nothing was changed. Try again, and if it says this again, show it to your crew:\n${missing?.map(file => path.join(base, file)).join('\n') ?? path.join(copies, said.before)}`)
+  }
+  /** Ends it with nothing changed. */
+  function drop({ before }) {
+    fs.rmSync(keep.inCopy(before, BEFORE), { force: true })
+    // Newer than what is there, they would be taken for what was lost from it.
+    for (const copy of keep.all()) if (copy > before) fs.rmSync(path.join(copies, copy), { recursive: true })
+    unmark()
+  }
   /** Whether what is said there goes on. If not, nothing has changed, and the copies are dropped. */
   const goesOn = said => Boolean(said?.copy && (said.going || !said.trial || !said.moves || fs.existsSync(movedOf(said.trial))))
   /** Ends what a kill cut off, whichever way it was going. True when that put something in place. */
@@ -110,13 +150,10 @@ function bringer(at, keep, step = () => {}) {
       try { if (said.trial && fs.existsSync(said.trial.kept)) free = closed(said.trial) } catch (error) {
         throw error.said ? Object.assign(Error('Quit the trial Marlotte, then open this one again. Moving your work over was cut off, and it goes on once the trial is closed.'), { said: true, detail: '' }) : error
       }
-      try { takeIn(said) } finally { free() }
+      try { said.going ? takeIn(said) : go(said) } catch (error) { if (!error.said) throw error; return false } finally { free() }
       return true
     }
-    fs.rmSync(keep.inCopy(said.before, BEFORE), { force: true })
-    // Newer than what is there, they would be taken for what was lost from it.
-    for (const copy of keep.all()) if (copy > said.before) fs.rmSync(path.join(copies, copy), { recursive: true })
-    unmark()
+    drop(said)
     return false
   }
   /** Whether it was cut off with something changed. */
@@ -130,6 +167,8 @@ function bringer(at, keep, step = () => {}) {
     step('begun')
     const copy = keep.put(from, files, places)
     step('copied')
+    const has = keep.listed(copy), short = Object.keys(files).filter(file => !has[file]?.equals(files[file]))
+    if (short.length) throw Error(`This couldn’t be copied: ${short.join(', ')}.`)
     // Only once what comes in its place is whole. The first is what `back` returns to, and both stay.
     if (!brought) keep.write(keep.inCopy(copy, BROUGHT), '')
     keep.write(keep.inCopy(before, BEFORE), JSON.stringify({ holds: moves ? 'before' : 'brought', brought: brought ?? copy, trial }))
@@ -146,9 +185,7 @@ function bringer(at, keep, step = () => {}) {
       keep.sync(trial.kept)
       step('told')
     }
-    mark({ ...said, going: true })
-    step('going')
-    takeIn(said)
+    go(said)
     return { before, copy }
   }
 
@@ -212,19 +249,6 @@ function bringer(at, keep, step = () => {}) {
       if (lost) refuse(`Bringing the trial’s data up to date lost something (${lost})`, 'Nothing was changed.')
       return use(copy, files, part)
     } finally { fs.rmSync(part, { recursive: true, force: true }) }
-  }
-  function known(trial) {
-    if (!knows(trial)) refuse('Update the trial first: it can’t say yet that your work has moved', `Nothing was changed. Run this, then try again:\n${path.join(__dirname, '../scripts/try-marlotte')} prepare --name ${path.basename(trial.kept)}`)
-    // Where its app looks goes by the home that was packed into it. This is what it was packed from, checked against it then.
-    const packed = path.join(trial.base, 'real/src/package.json'), mark = movedOf(trial)
-    let looks, why
-    try {
-      const home = JSON.parse(fs.readFileSync(packed)).buildPlan?.journal?.home
-      if (typeof home !== 'string') throw Error('it doesn’t name the folder of its Engine')
-      looks = looksAt(home)
-      if (looks !== mark) why = `Its app looks for that ${looks ? `in ${looks}` : `nowhere, as it was made for ${home}`}, and it would be written in ${mark}.`
-    } catch (error) { why = `${packed} can’t be read: ${error.message}.` }
-    if (why) refuse('The trial would not see that your work has moved, or that can’t be told', `${why}\nNothing was changed. Make the trial’s app again, then try again:\n${path.join(__dirname, '../scripts/try-marlotte')} prepare --name ${path.basename(trial.kept)}`)
   }
 
   /**

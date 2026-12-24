@@ -61,14 +61,14 @@ async function begin(spec) {
     const aside = path.join(spec.base, 'Set aside', new Date().toISOString().replace(/[:.]/g, '-'))
     fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
     for (const end of ['-wal', '-shm', '']) if (fs.existsSync(store + end)) fs.renameSync(store + end, path.join(aside, 'fleet.sqlite' + end))
-    const { wanted, both } = putBack({ base: spec.base, files: keep.listed(last), aside, strange: keep.strange, write: keep.write })
-    keep.fill(spec.base, wanted, keep.inCopy(last, '.'))
+    const { both, stuck } = putBack({ base: spec.base, files: keep.listed(last), aside, strange: keep.strange, write: keep.write }), left = Object.keys(keep.record(last).left)
     const part = store + '.part'
     fs.rmSync(part, { force: true })
     keep.write(part, fs.readFileSync(keep.inCopy(last)))
     fs.renameSync(part, store)
     keep.sync(home)
-    note = `Marlotte’s data ${wrong}. ${PUT} What was there is in ${aside}.${both.length ? ` There too, as a newer one is in use: ${both.map(file => path.basename(file)).join(', ')} from that copy.` : ''}`
+    note = `Marlotte’s data ${wrong}. ${PUT} What was there is in ${aside}.${[[both, 'There too, as a newer one is in use or it couldn’t go back to its place'], [stuck, `Only in that copy, ${keep.inCopy(last, '.')}, as it couldn’t be put back`], [left, 'Not in that copy, so not put back']]
+      .map(([files, why]) => files.length ? ` ${why}: ${files.map(file => path.basename(file)).join(', ')}.` : '').join('')}`
     say(note)
   }
   if (fs.existsSync(store)) {

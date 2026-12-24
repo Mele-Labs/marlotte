@@ -304,6 +304,27 @@ test('a file that nobody here knows comes back too, and one that can’t be copi
   assert.equal(fs.readFileSync(odd, 'utf8'), 'nobody knows')
 })
 
+test('what is in no copy as it is about to be emptied stops it, with nothing changed', () => {
+  const picture = 'fixture/reports/9/picture.png', cases = {
+    'fixture/new-by-a-later-engine/words.txt': () => {}, [HOSTS + '/new-v1/late.txt']: () => {},
+    [picture]: base => sql(base, `INSERT INTO reports (number, created_at, note, attached) VALUES (9, 1, 'A note', 'picture')`, `INSERT INTO attachments (report, kind, media_type, bytes, path) VALUES (9,'picture','image/png',99,'reports/9/picture.png')`),
+  }
+  const theirs = at => keeper({ ...spec(at), profile: 'test', copies: path.join(at, 'none') }), names = { home: 'fixture', profile: 'test' }
+  for (const [file, more] of Object.entries(cases)) for (const at of ['held', 'copied', 'agreed']) {
+    const base = fresh()
+    well(run(base))
+    more(base)
+    const keep = keeper(spec(base)), copies = keep.all()
+    let was
+    const work = bringer(spec(base), keep, step => { if (step === at) { put(base, { [file]: 'only here' }); was = state(base) } })
+    assert.throws(() => work.back({ theirs, names, upgrade() {} }), error => /in no copy/.test(error.message) && error.detail.includes(file), file + ' ' + at)
+    assert.deepEqual(state(base), was)
+    assert.ok(!fs.existsSync(path.join(base, 'bringing')))
+    assert.deepEqual(keep.all().slice(0, copies.length), copies)
+    assert.equal(work.halfway(), false)
+  }
+})
+
 test('answers that were sent are not called unsent, and one in any other state is', () => {
   for (const states of [['recorded', 'stale'], ['recorded', 'waiting'], ['stale', 'a state from later'], ['recorded', undefined]]) {
     const base = fresh()
