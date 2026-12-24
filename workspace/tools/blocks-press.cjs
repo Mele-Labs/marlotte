@@ -5,7 +5,7 @@
 //
 // Stage as crew-press.cjs says. The parts need nothing of each other, so they run side by side.
 // Prints one line per check and exits 1 if any fails. A name runs only the parts that hold it.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { chosen, ended } = require('./ending.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const { open, v, crewRole, pw, EXE } = require('./mission-press.cjs'), { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: host } = require('../../desktop/pages-main.cjs'), { joinDraft } = require('../model/page-join.ts')
@@ -38,7 +38,7 @@ const B = (id, kind, column, order, width, height = 0, shows = {}) => ({ id, kin
 const lay = blocks => ({ v: 1, blocks })
 // The arrangement of a Ship that keeps no conversation on its Voyages, with the way to ask First mate in its Crew.
 const quiet = () => keeping([{ number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('p', 'plan', 0, 1, 7), B('d', 'decided', 0, 2, 7), B('w', 'crew', 1, 0, 5)]) }])
-const parts = {
+const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, by }),
   async 'a plan to approve'({ visit, check }) {
     const quiz = { approval: { covers: ['s1', 's2'], asked: true, open: 've_9', first: { n: 1, title: 'Keep the tiles' } } }, wanted = { ...journal, quiz, steps: journal.steps.map(s => ({ ...s, status: 'queued' })) }
     const s = await visit({ journal: wanted }), box = s.page.locator('[data-journal] [data-board] [data-approve]'), inside = kind => s.block(kind).locator('[data-approve]').count()
@@ -687,17 +687,17 @@ const parts = {
 const only = process.argv[2]
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true }), dirs = []
-  let failed = 0
+  let failed = 0, ran = 0
   const run = async ([name, part]) => {
-    const lines = [], check = (what, ok, seen) => { if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
-    const visit = async ({ engine = keeping(), width = 1440, height = 800, journal: j = journal, crew: c = crew, read, words = ['First line', 'Second line', 'Third line'], shows, more = [], own = true, unsent, away } = {}) => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blocks-press-')), pages = pagesEngine(), sender = {}
+    const lines = [], check = (what, ok, seen) => { ran++; if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+    const visit = async ({ engine = keeping(), width = 1440, height = 800, journal: j = journal, crew: c = crew, read, words = ['First line', 'Second line', 'Third line'], shows, more = [], own = true, unsent, away, places } = {}) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blocks-press-')), pages = pagesEngine('demo', 2, places), sender = {}
       fs.chmodSync(dir, 0o700); dirs.push(dir)
       const page1 = pages.write('Offline', ...words)
       for (const title of more) pages.write(title, 'A line')
       if (engine === 'later') engine = shows({ page: page1 })
       const h = host({ native: pages.native, ship: 'demo', hostDir: dir, submit: write => write(), check() {}, stopped: () => false, join: joinDraft })
-      const names = { list: h.list, latest: h.latest, read: read ? (...a) => read(() => h.page(...a)) : h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: () => true }
+      const names = { list: h.list, latest: h.latest, read: read ? (...a) => read(() => h.page(...a)) : h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: () => true, ...(places && { arrange: h.arrange, place: h.place }) }
       const { page, context } = await open(browser, { width, height, journal: j, crew: c, own, unsent, away, layouts: engine?.host, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
       await page.locator('#home-continue, [data-home-voyage]').first().click()
       await page.waitForSelector('[data-journal] [data-board] >> visible=true'); await page.waitForTimeout(400)
@@ -718,8 +718,8 @@ const only = process.argv[2]
     console.log(`${name}\n  ${lines.join('\n  ')}`)
   }
   // Four at a time. All at once, a busy Mac can't open each page in its four seconds.
-  const waiting = Object.entries(parts).filter(([name]) => !only || name.includes(only))
+  const waiting = chosen(Object.entries(parts), only)
   await Promise.all([1, 2, 3, 4].map(async () => { while (waiting.length) await run(waiting.shift()) }))
   await browser.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
-  console.log(failed ? failed + ' failed' : 'all passed'); process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })().catch(e => { console.error(e); process.exit(1) })

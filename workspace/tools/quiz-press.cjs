@@ -6,7 +6,7 @@
 //   node workspace/tools/quiz-press.cjs $B/stage/src [folder for pictures]
 //
 // Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { ended } = require('./ending.cjs')
 const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
@@ -385,7 +385,5 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
     check('markup in First mate’s words is only words', await heading(bad.page) === hostile && await bad.page.locator('[data-quiz] :is(img[src=x], script)').count() === 0 && !await bad.page.evaluate(() => window.__owned) && await fits(bad.page))
     await bad.close()
   } finally { await browser.close() }
-  const failed = results.filter(ok => !ok).length
-  console.log(`${results.length - failed} passed, ${failed} failed`)
-  process.exit(failed ? 1 : 0)
+  ended(results.length, results.filter(ok => !ok).length)
 })()

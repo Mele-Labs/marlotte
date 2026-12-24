@@ -4,7 +4,7 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/tabs-press.cjs [part]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails. With [part], only the parts so named.
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { chosen, ended } = require('./ending.cjs')
 const { open, v, crewRole, until, pw, EXE } = require('./mission-press.cjs'), { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const only = process.argv[2]
 const at = '2026-12-23T17:20:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }, his = { ...by, by: 'owner', agent: false }
@@ -34,7 +34,7 @@ const said = [{ kind: 'you', text: 'Can the charts still open in the marina?' },
 
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const parts = []
-const part = (name, fn) => { if (!only || name.includes(only)) parts.push([name, fn]) }
+const part = (name, fn) => parts.push([name, fn])
 
 // The Voyage, open. `reply` is what the app's answer comes back with, and `slow` how long that takes.
 async function voyage(browser, { width = 1440, theme = 'fieldnotes', journal = base, height = width < 500 ? 844 : 900, ...more } = {}) {
@@ -418,7 +418,6 @@ part('Read only and empty', async browser => {
 
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
-  try { for (const [name, fn] of parts) try { await fn(browser) } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 4).join(' ')) } } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  process.exit(results.every(Boolean) ? 0 : 1)
+  try { for (const [name, fn] of chosen(parts, only)) try { await fn(browser) } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 4).join(' ')) } } finally { await browser.close() }
+  ended(results.length, results.filter(ok => !ok).length)
 })()

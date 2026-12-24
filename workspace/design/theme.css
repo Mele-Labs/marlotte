@@ -2859,7 +2859,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-chart-role] [data-reports-to]:hover { text-decoration: underline; }
 .development [data-chart-role]:has([data-roster-state="Not started"]) { background: transparent; }
 .development [data-chart-role]:has([data-roster-state="Not started"]) :is(strong, p) { color: var(--ink-2); font-weight: 400; }
-.development [data-chart-role]:has([data-roster-state="Not started"]) [data-chart-person] > :first-child { opacity: .6; }
+.development [data-chart-role]:has([data-roster-state="Not started"]) [data-chart-person] > :is([data-face], .crew-face):first-child { opacity: .6; }
 .development [data-chart-role]:has([data-roster-state=Vacant]) { border-style: dashed; border-color: var(--control-border); background: transparent; }
 .development [data-chart-role] :is([data-roster-state=Ready], [data-roster-state="Not started"], [data-roster-state="Not working"], [data-roster-state=Elsewhere], [data-roster-state=Unknown]) { font-weight: 400; color: var(--ink-2); }
 .development [data-chart-role] [data-chart-person] .crew-face { color: var(--ink-2); }
