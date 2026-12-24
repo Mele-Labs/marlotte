@@ -15,7 +15,7 @@ The quiz feels like First mate asking, inside the Voyage, and not like a form. C
 
 ## Verdict
 
-Changes required
+Changes required at 26c41d43. Approved at d744f3fa, with two Minor findings open (see Resolution)
 
 ## Findings
 
@@ -124,6 +124,36 @@ Changes required
 | Acceptance criteria | Each state says who moves next. |
 | Design system gap | No |
 
+### UXR-20261223-planning-quizzes-8: Plan: once approved, a step no longer says who does it
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Voyage, the plan |
+| Issue | Before he approves, each step names its role: Engineer, UX Principal, First mate. After he approves or asks for changes, every step says "Reported by First mate" instead, including the ones in progress. |
+| Evidence | Staged app, after Approve and after Ask for changes, 1440 and 390, both themes |
+| Authority | `docs/design/editorial-restraint-amendment.md`, repetition |
+| User impact | He sees work in progress and can't say who has it. The same grey line repeats on every step. |
+| Correction | Keep the role on each step. Say who reported it once, or in the details. |
+| Acceptance criteria | Before and after approval, each step names the same person, and no line repeats on every step. |
+| Design system gap | No |
+
+### UXR-20261223-planning-quizzes-9: Changed plan: a step that didn't change can show as New and Dropped
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Approve these changes? |
+| Issue | When First mate rewrites the plan and leaves a step's id off, the same step shows twice: "New Tell teachers it is coming" and "Dropped Tell teachers it is coming". He is asked to approve a plan that reads the same. |
+| Evidence | Staged app, with a stand-in that sends the step without its id; `plan-approval.ts`, `changes`, which compares ids. Whether a live First mate does this is unknown |
+| Authority | `docs/contracts/first-mate-communication.md`, nothing asked that is already decided |
+| User impact | He looks for a difference that isn't there. |
+| Correction | Match a step with no known id to an earlier one with the same title, outcome and role before calling it new. If nothing differs, don't ask. |
+| Acceptance criteria | A plan rewritten in the same words asks for nothing and shows no New or Dropped. |
+| Design system gap | No |
+
 ## Art direction within DC09
 
 None is changed. The Voyage's picture and First mate's portrait carry the quiz well at both widths.
@@ -198,3 +228,16 @@ A subagent of the coordinating session, with its own context. It pressed the sta
 
 ## Resolution
 
+Rechecked at d744f3fa on 23 December 2026 in the hidden staged app with a real Engine and a stand-in for Claude: a goal, four questions with one skipped, the plan, asking for changes twice, approving as it is, approving a changed plan and changing an answer afterwards. Midnight and Fieldnotes, 1440 and 390.
+
+| Finding | Result |
+|---|---|
+| 1 | Resolved. Review names no false "Nothing needs you". The wording with a plan open was read in the source and not reached in the app |
+| 2 | Resolved. "First mate is working on your plan now", then "Your plan is ready" with Read the plan |
+| 3 | Resolved. "Nothing has started. Approve starts step 1, ... Engineer does it." The question he skipped is named there too |
+| 4 | Resolved. What each step will do stays. Its role doesn't (finding 8) |
+| 5 | Resolved. "You approved this plan." with its time, and all the answers in view |
+| 6 | Resolved. Plain words |
+| 7 | Resolved. "Getting them twice does no harm" was seen in the builder's pictures. The words for a step on hold were read in the source only |
+
+The builder's `quiz-press.cjs` was run: 283 passed. Contrast and screen reader were not checked. No live model was used.
