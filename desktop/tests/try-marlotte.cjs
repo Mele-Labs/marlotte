@@ -884,6 +884,48 @@ it('an app that closes itself while opening says why', async () => {
   } finally { fs.chmodSync(claude, 0o700) }
 })
 
+// `first` runs in place of the Engine, which follows it as itself.
+async function insteadOf(first, body) {
+  const engine = path.join(base, 'marlotte-fleetd'), real = engine + '-real'
+  fs.renameSync(engine, real); fs.writeFileSync(engine, `#!/bin/sh\n${first}\nexec '${real}'\n`, { mode: 0o700 })
+  try { await body() } finally { delete env.TRY_PATIENCE; sweep(); fs.renameSync(real, engine) }
+}
+it('5. an Engine that takes 30 seconds to start is waited for, and he is told', () => insteadOf('/bin/sleep 30', async () => {
+  const began = Date.now(), me = await open()
+  assert.ok(Date.now() - began > 30_000); assert.match(me.child.err, /Marlotte is still starting/)
+  assert.doesNotMatch(me.child.err, /Starting it again/)
+  await me.write('Slow', 'One'); await me.save(); assert.equal(await me.quit(), 0); assert.deepEqual(revisions(store), ['Slow'])
+}))
+it('5. an Engine that stops as it starts is given up at once, with what its log says', async () => {
+  for (const [code, times] of [[0, 1], [7, 3]]) await insteadOf(`echo 'made up: no room' >&2; exit ${code}`, async () => {
+    const began = Date.now(), { code: ended, said } = await run('open')
+    assert.equal(ended, 1); assert.ok(Date.now() - began < 60_000)
+    assert.match(said, /Engine stopped as it started.*fleet\.log/); assert.equal(said.match(/made up: no room/g).length, times)
+    assert.doesNotMatch(said, /still starting/)
+  })
+  const me = await open(); await me.list(); assert.equal(await me.quit(), 0)
+})
+it('5. an Engine that never answers is stopped in the end, but not while it changes the store', async () => {
+  let me = await open(); await me.write('Mine', 'One'); await me.save(); assert.equal(await me.quit(), 0)
+  await insteadOf(`echo 'made up: waiting' >&2; exec /bin/sleep 1000`, async () => {
+    env.TRY_PATIENCE = '4000'
+    const { code, said } = await run('open')
+    assert.equal(code, 1); assert.match(said, /running but doesn’t answer, so it was stopped[^]*made up: waiting/)
+  })
+  // It holds the store for longer than it is waited for, then goes on.
+  const busy = `(echo 'BEGIN IMMEDIATE;'; /bin/sleep 14; echo 'COMMIT;') | /usr/bin/sqlite3 '${store}'`
+  await insteadOf(busy, async () => {
+    env.TRY_PATIENCE = '10000'
+    me = await open(); assert.doesNotMatch(me.child.err, /stopped/); assert.match(await me.rows(), /Mine/); assert.equal(await me.quit(), 0)
+  })
+  assert.deepEqual(revisions(store), ['Mine'])
+})
+it('5. an upgrade that a killed command left running is not stopped by the next one', async () => {
+  // It shows as `marlotte-fleetd upgrade` among the running programs.
+  const upgrade = spawn('/bin/sleep', ['12'], { argv0: path.join(base, 'marlotte-fleetd') + ' upgrade' }), ended = new Promise(go => upgrade.once('exit', (code, signal) => go([code, signal])))
+  await does('stop')
+  assert.deepEqual(await ended, [0, null])
+})
 it('5. a folder that others can write to is refused', async () => {
   for (const at of [base]) {
     fs.chmodSync(at, 0o777)

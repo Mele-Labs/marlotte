@@ -426,6 +426,7 @@ const doing = {
   open: 'Marlotte is open. Quit it first, or run: scripts/try-marlotte stop',
 }
 const OPEN = 'Marlotte is still open. It may have words it can’t save. Copy them out, then quit its window.'
+const STARTING = 'Marlotte is still starting. On a busy Mac that can take a few minutes. Its window comes up when it is ready.'
 let held
 // Whoever took the lock an instant ago has said what for by now.
 const holder = async () => { await wait(300); const [what, pid] = text(lock).split(' '); return { what, pid: Number(pid) } }
@@ -481,7 +482,21 @@ async function clear() {
   }
   await end(windows, 'SIGTERM')
   if (windows().length) fail(OPEN)
-  for (const signal of ['SIGTERM', 'SIGKILL']) await end(left, signal)
+  for (const signal of ['SIGTERM', 'SIGKILL']) {
+    for (const began = Date.now(); left().length && writing();) {
+      if (Date.now() - began > PATIENCE) fail('Marlotte’s Engine is still changing its store, and is left to finish. Nothing was changed. Wait a few minutes, then run this again.')
+      await wait(200)
+    }
+    await end(left, signal)
+  }
+}
+// Whether an Engine is changing the store, as one that brings an older store up to date does. It is not
+// stopped then. An upgrade is one transaction, so nobody else can begin one.
+function writing() {
+  if (processes().some(({ command }) => command.startsWith(path.join(base, 'marlotte-fleetd') + ' upgrade'))) return true
+  if (!fs.existsSync(store)) return false
+  const db = new DatabaseSync(store)
+  try { db.exec('BEGIN IMMEDIATE'); db.exec('ROLLBACK'); return false } catch (error) { return error.errcode === 5 } finally { db.close() }
 }
 // A crew member works by a key that is kept in the live folder and never copied. In one that a build has
 // just made there is none, so whoever the store says holds a role worked in the folder it replaced, and
@@ -491,7 +506,7 @@ async function vacate() {
   for (const { holder } of (await asOwner('crew.roles', { scope: { ship: SHIP } })).roles)
     if (holder) await asOwner('crew.release', { binding: holder.binding, reason: 'The Marlotte it worked in was replaced by a new build.' })
 }
-const asOwner = (op, input) => new Promise((go, stop) => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 10_000,
+const asOwner = (op, input) => new Promise((go, stop) => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 60_000,
   headers: { 'content-type': 'application/json', 'marlotte-owner': text(path.join(home, 'private/owner.token')).trim() } }, async res => {
   try {
     const parts = []; for await (const part of res) parts.push(part)
@@ -499,8 +514,10 @@ const asOwner = (op, input) => new Promise((go, stop) => http.request({ socketPa
     reply.ok ? go(reply.result) : stop(Error(`${op}: ${reply.error?.message}`))
   } catch (error) { stop(error) }
 }).on('error', stop).on('timeout', function () { this.destroy(Error(op + ' took too long')) }).end(JSON.stringify({ op, v: 1, input, idempotency_key: randomUUID() })))
-const answers = () => new Promise(go => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 1000 }, res => { res.resume(); go(true) })
-  .on('error', () => go(false)).end('{}'))
+const answers = () => new Promise(go => http.request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST', timeout: 10_000 }, res => { res.resume(); go(true) })
+  .on('error', () => go(false)).on('timeout', function () { this.destroy() }).end('{}'))
+// How long an Engine that runs and says nothing is waited for. A busy Mac or a large store takes time.
+const PATIENCE = hidden && Number(process.env.TRY_PATIENCE) || 180_000
 
 // Owns the Engine and the window from start to finish. `open` hands it the lock.
 async function keep() {
@@ -511,18 +528,31 @@ async function keep() {
     if (!hidden) spawn('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'activate', '-e', 'display alert (item 1 of argv) message (item 2 of argv) as critical', '-e', 'end run', title, message], { detached: true, stdio: 'ignore' })
       .on('error', error => say('No alert was shown: ' + error.message)).unref()
   }
-  let engine, app, ending = false, told = false, lost = false, closed = false, strange = ''
+  let engine, app, up = false, ends = 0, ending = false, told = false, lost = false, closed = false, strange = ''
   const begin = () => {
     // Beside its store, where an installed Engine keeps it, so a report can show its last lines.
     const said = fs.openSync(path.join(home, 'fleet.log'), engine ? 'a' : 'w', 0o600)
     engine = spawn(path.join(base, 'marlotte-fleetd'), { env: engineEnv, stdio: ['ignore', 'ignore', said] })
     fs.closeSync(said)
-    engine.once('error', error => say('The Engine did not run: ' + error.message))
-    engine.once('exit', code => { if (!ending) { say('The Engine stopped, ' + code + '. Starting it again.'); setTimeout(() => { if (!ending) begin() }, 1000) } })
+    engine.once('error', error => { say('The Engine did not run: ' + error.message); ends = Infinity })
+    // One that refuses its store ends with 0, and would again.
+    engine.once('exit', code => { ends += code === 0 ? Infinity : 1; if (!ending && (up || ends < 3)) { say('The Engine stopped, ' + code + '. Starting it again.'); setTimeout(() => { if (!ending) begin() }, 1000) } })
   }
   begin()
-  for (let i = 0; i < 200 && !(await answers()); i++) await wait(50)
-  if (!(await answers())) { ending = true; engine.kill(); throw Error('The Engine did not start') }
+  const slow = setTimeout(() => say(STARTING), 5000)
+  for (let since = Date.now(); !(await answers()); await wait(50)) {
+    if (ends < 3) {
+      if (Date.now() - since <= PATIENCE) continue
+      // Once it has changed the store, it has as long again to answer.
+      if (writing()) { since = Date.now(); continue }
+    }
+    ending = true
+    engine.kill()
+    throw Error(`Marlotte’s Engine ${ends < 3 ? 'is running but doesn’t answer, so it was stopped' : 'stopped as it started'}. What you wrote is still there. Its log, ${path.join(home, 'fleet.log')}, says:\n`
+      + (text(path.join(home, 'fleet.log')).trim().split('\n').slice(-10).join('\n') || 'nothing'))
+  }
+  up = true
+  clearTimeout(slow)
   await vacate().catch(error => say('Who held a role before was not settled: ' + error.message))
   // Without the store it opened, the Engine would go on answering that it saved.
   const same = () => [store, path.join(base, `fixture.crew-hosts/${SHIP}`)].map(file => fs.statSync(file, { throwIfNoEntry: false })?.ino).join()
@@ -607,7 +637,11 @@ const commands = {
     child.unref()
     // Asked to quit before its page is up, the app would not.
     const page = () => processes().some(({ command }) => command.startsWith(bundle('real')) && command.includes('--type=renderer'))
-    for (let i = 0; i < 300 && !(page() && (await holder()).what === 'open') && !ended; i++) await wait(100)
+    // Until then `keep` waits for its Engine, and ends if that is no use.
+    const slow = setTimeout(() => console.log(STARTING), 5000)
+    while (!ended && (await holder()).what !== 'open') await wait(100)
+    clearTimeout(slow)
+    for (let i = 0; i < 300 && !page() && !ended; i++) await wait(100)
     await wait(1500)
     if (ended) fail('Marlotte did not open.\n' + text(log))
     console.log('Marlotte is open. What you write is copied to ' + copies)
