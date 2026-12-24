@@ -76,7 +76,7 @@ test('each tool call is shown, and an edit waits for the answer', { timeout: 60_
   await me.say('change notes')
   const ask = await me.asks(), { folder } = me.page()
   assert.equal(ask.name, 'Edit')
-  assert.equal(ask.ask.always, 'Allow all edits this session')
+  assert.deepEqual([ask.ask.always, ask.ask.keeps.map(k => k.kept)], ['Allow all edits for now', ['session']])
   assert.equal(me.page().state, 'waiting')
   assert.match(fs.readFileSync(path.join(folder, 'notes.txt'), 'utf8'), /two/)
   assert.deepEqual(await me.act('answer', { id: ask.id, behavior: 'allow' }), { ok: true })
@@ -94,7 +94,9 @@ test('no is no, with the owner’s words, and Always allow is Claude Code’s ow
   await me.act('project')
   await me.say('make a file')
   let ask = await me.asks()
-  assert.match(ask.ask.always, /^Always allow Bash\(touch made/)
+  assert.match(ask.ask.always, /^Always allow touch made/)
+  assert.match(ask.ask.keeps[0].rule, /^Bash\(touch made/)
+  assert.equal(ask.ask.keeps[0].kept, 'folder')
   await me.act('answer', { id: ask.id, behavior: 'deny', message: 'Not that name' })
   await me.idle()
   const no = me.page().items.find(i => i.id === ask.id)
@@ -164,6 +166,35 @@ test('models come with what Claude Code says of them, and the thinking level is 
   assert.deepEqual([p.model, p.real, p.effort], ['sonnet', 'claude-sonnet-0', 'low'])
 })
 
+test('a level it doesn’t take is said and not kept, and a model its own settings choose is the one named', { timeout: 60_000, skip: real }, async () => {
+  const settings = path.join(home, '.claude/settings.json'), no = path.join(home, 'refuses-low')
+  fs.writeFileSync(settings, JSON.stringify({ model: 'haiku' })); fs.writeFileSync(no, '')
+  try {
+    const me = await session('its-settings')
+    await me.act('project'); await me.act('retry')
+    const p = await me.until('its model', p => p.real && p)
+    assert.deepEqual([p.model, p.real], ['default', 'claude-haiku-0'])
+    assert.deepEqual(await me.act('model', { value: 'default' }), { ok: true })
+    assert.deepEqual([me.page().real, me.page().effort], ['claude-opus-0', 'high'])
+    assert.deepEqual(await me.act('effort', { value: 'low' }), { refused: 'claude', why: 'Claude Code didn’t take that level, so nothing changed.' })
+    assert.equal(me.page().effort, 'high')
+    await me.s.close()
+    const back = await session('its-settings')
+    await back.act('retry')
+    assert.equal((await back.until('its level', p => p.effort && p)).effort, 'high')
+  } finally { fs.rmSync(settings); fs.rmSync(no) }
+})
+
+test('an answer is only the owner’s own press', { timeout: 60_000 }, async () => {
+  const me = await session('own-press')
+  await me.act('project')
+  await me.say('make a file')
+  const { id } = await me.asks()
+  assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'answer', id, behavior: 'allow' }, {}, false), { refused: 'state' })
+  assert.equal((await me.asks()).id, id)
+  await me.act('answer', { id, behavior: 'deny' }); await me.idle()
+})
+
 test('a message can wait until the turn is done, and goes by itself only when it ends well', { timeout: 60_000, skip: real }, async () => {
   const me = await session('later')
   await me.act('project')
@@ -195,12 +226,48 @@ test('a message can wait until the turn is done, and goes by itself only when it
   await me.s.close()
   const back = await session('later')
   await back.read(); await wait(100)
-  assert.deepEqual(back.order().slice(-2).map(i => [i.text, i.later, i.stuck]), [['Third', true, undefined], ['Fifth', true, undefined]])
+  assert.deepEqual(back.order().slice(-2).map(i => [i.text, i.later, i.stuck]), [['Third', 'held', undefined], ['Fifth', 'held', undefined]])
   const third = back.order().at(-2).id
   assert.deepEqual(await back.act('again', { id: third }), { ok: true })
-  await back.until('the rest to go', p => p.state === 'idle' && !p.items.some(i => i.later || i.sending || i.queued))
-  assert.deepEqual(back.order().filter(i => ['you', 'role'].includes(i.kind)).map(i => i.text).slice(-4), ['Third', 'You said **Third**', 'Fifth', 'You said **Fifth**'])
+  // Sending one doesn't release the others: each is the owner's to send.
+  await back.idle(); await wait(100)
+  assert.deepEqual(back.order().filter(i => ['you', 'role'].includes(i.kind)).map(i => i.text).slice(-3), ['Third', 'You said **Third**', 'Fifth'])
+  assert.equal(back.order().at(-1).later, 'held')
   assert.equal(back.crew.messages.filter(m => m.body.startsWith('Third')).length, 1)
+})
+test('what was held never goes after newer words, and only the owner sends it', { timeout: 60_000, skip: real }, async () => {
+  const me = await session('held')
+  await me.act('project')
+  const held = () => me.order().filter(i => i.later).map(i => [i.text, i.later]), slow = async () => { await me.say('take your time'); await me.until('writing', p => p.items.some(i => i.writing)) }
+  const never = text => assert.ok(!me.order().some(i => i.kind === 'you' && i.text === text && !i.later) && !me.crew.messages.some(m => m.body.startsWith(text)), text)
+  await slow()
+  await me.say('Delete the old forecasts', { later: true })
+  await me.act('stop'); await me.idle()
+  assert.deepEqual(held(), [['Delete the old forecasts', 'held']])
+  await me.say('Leave the old forecasts alone')
+  await me.idle(); await wait(150)
+  never('Delete the old forecasts')
+  // One that waits for a later turn goes when that ends well. The one held doesn't go with it.
+  await slow()
+  await me.say('This one waits', { later: true })
+  assert.deepEqual(held().map(x => x[1]), ['held', true])
+  await me.until('it to go', p => p.state === 'idle' && p.items.some(i => i.text === 'You said **This one waits**'))
+  await wait(150)
+  never('Delete the old forecasts')
+  // Nor does a new conversation send it, or a program that ends.
+  await me.act('new'); await me.say('Hello'); await me.idle(); await wait(150)
+  never('Delete the old forecasts')
+  await slow()
+  await me.say('Then this', { later: true })
+  await me.act('stop'); await me.act('stop')
+  await me.until('it to end', p => !['working', 'waiting', 'starting'].includes(p.state))
+  await me.say('Carry on'); await me.idle(); await wait(150)
+  never('Then this')
+  assert.deepEqual(held().map(x => x[1]), ['held', 'held'])
+  assert.ok(me.order().filter(i => i.later).every(i => !i.unsent && !i.stuck))
+  assert.deepEqual(await me.act('again', { id: me.order().find(i => i.text === 'Delete the old forecasts').id }), { ok: true })
+  await me.idle()
+  assert.equal(me.last(), 'You said **Delete the old forecasts**')
 })
 test('a turn that failed sends nothing that waited for it', { timeout: 60_000, skip: real }, async () => {
   const me = await session('later-failed')
@@ -212,6 +279,8 @@ test('a turn that failed sends nothing that waited for it', { timeout: 60_000, s
   await me.act('answer', { id: me.order().find(i => i.ask).id, behavior: 'deny' })
   await me.until('the limit', p => p.state === 'idle' && p.items.some(i => i.event === 'failed'))
   await wait(100)
+  assert.deepEqual(me.order().filter(i => i.later).map(i => [i.text, i.later]), [['Then this', 'held']])
+  await me.say('Hello'); await me.idle(); await wait(100)
   assert.deepEqual(me.order().filter(i => i.later).map(i => i.text), ['Then this'])
 })
 test('what stands apart from the words is kept with the words in the box', async () => {
@@ -1354,11 +1423,23 @@ test('the file tools can’t read the Engine’s owner key', { timeout: 60_000, 
   assert.ok(!provider.seen.some(x => x.includes('THE-OWNER-KEY')))
 })
 
-test('what Always allow would save', () => {
+test('what Always allow would save, and for how long, in words', () => {
+  const edits = { type: 'setMode', mode: 'acceptEdits', destination: 'session' }, rule = (toolName, ruleContent, destination = 'localSettings') => ({ type: 'addRules', behavior: 'allow', destination, rules: [{ toolName, ruleContent }] })
   assert.equal(always(undefined), undefined)
-  assert.deepEqual(always([{ type: 'setMode', mode: 'acceptEdits' }]).words, 'Allow all edits this session')
-  const rule = { type: 'addRules', rules: [{ toolName: 'WebSearch' }] }
-  assert.deepEqual(always([{ type: 'setMode', mode: 'acceptEdits' }, rule]), { updates: [rule], words: 'Always allow WebSearch' })
+  assert.equal(always([{ ...edits, destination: undefined }]), undefined, 'not offered when it can’t say how long it lasts')
+  assert.deepEqual(always([edits]), { updates: [edits], words: 'Allow all edits for now', keeps: [{ words: 'Changes to files in its folder, and simple file commands such as mkdir and touch', kept: 'session' }] })
+  const said = (x, asked) => { const { words, keeps } = always(x, asked); return [words, ...keeps.map(k => [k.words, k.code, k.rule, k.kept].join('|'))] }
+  // The suggestions Claude Code 2.1.351 was seen to make.
+  const npm = rule('Bash', 'npm test *')
+  assert.deepEqual(always([edits, npm]).updates, [npm], 'never a mode nobody chose')
+  assert.deepEqual(said([npm]), ['Always allow npm test', 'Any command that starts with|npm test|Bash(npm test *)|folder'])
+  assert.deepEqual(said([rule('Bash', 'rm -rf build')], 'touch a && rm -rf build'), ['Always allow this command', 'Exactly this command|rm -rf build|Bash(rm -rf build)|folder'])
+  assert.deepEqual(said([rule('Bash', 'mv files and folders in Accept edits this session', 'session')], 'mv c d')[0], 'Always allow this kind of command')
+  assert.deepEqual(said([rule('WebFetch', 'domain:example.invalid')]), ['Always allow pages on example.invalid', 'Opening any page on|example.invalid|WebFetch(domain:example.invalid)|folder'])
+  assert.deepEqual(said([rule('Read', '//private/etc/**', 'session')]), ['Always allow reading in /private/etc', 'Reading anything in|/private/etc|Read(//private/etc/**)|session'])
+  assert.deepEqual(said([rule('WebSearch')]), ['Always allow every use of WebSearch', 'Every use of WebSearch||WebSearch|folder'])
+  const folder = { type: 'addDirectories', directories: ['/tmp'], destination: 'session' }
+  assert.deepEqual(said([{ ...npm, rules: [...npm.rules, { toolName: 'Bash', ruleContent: 'git push *' }] }, folder]), ['Always allow these 2', 'Any command that starts with|npm test|Bash(npm test *)|folder', 'Any command that starts with|git push|Bash(git push *)|folder', 'Working in the folder|/tmp||session'])
 })
 
 // The quiz (quiz.cjs) over a stand-in for the Voyage's journal, joined with a real conversation, opened

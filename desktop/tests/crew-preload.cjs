@@ -588,3 +588,27 @@ test('main is told that Send or Start was pressed only for the press of that one
   click(el('button', { ownAct: 'send' })); assert.equal(await act('send', { role: 'engineer' }), false)
   click(el('button', { ownAct: 'send' })); p.tick(); assert.equal(await act('send'), false) // drawn again later
 })
+
+test('an answer goes only with a real press on that request, for what that button says', async () => {
+  const p = load(false, false, false, true), ask = { dataset: { request: 'r1' }, answers: false, querySelector: () => ask.answers ? {} : null }
+  // A button, a field or an option inside a request.
+  const el = (kind, ownAct) => ({ dataset: { ownAct }, matches: s => s.startsWith('[data-own-ask] :is(') && kind !== 'button', closest(s) { return s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s === '[data-own-ask]' ? ask : s.startsWith('[data-own-ask] button') && kind === 'button' ? this : null } })
+  const click = (ownAct, more) => p.fire('click', { isTrusted: true, detail: 1, target: el('button', ownAct), ...more }), enter = (kind, more) => p.fire('keydown', { isTrusted: true, key: 'Enter', target: el(kind), ...more })
+  // What reached main, or nothing.
+  const answer = async (behavior, id = 'r1', role = 'first-mate') => { const n = p.sent.length; await p.crew.own.act({ role, action: 'answer', id, behavior }); return p.sent.length > n && p.sent.at(-1).at(-1) === true }
+  assert.equal(await answer('allow'), false, 'a script, with the owner about')
+  for (const [button, says] of [['allow', 'allow'], ['always', 'always'], ['deny', 'deny'], ['instead', 'deny'], ['answers', 'allow']]) { click(button); assert.deepEqual([await answer(says), await answer(says)], [true, false], button) }
+  click('allow'); assert.equal(await answer('allow', 'r2'), false, 'another request')
+  click('allow'); assert.equal(await answer('always'), false, 'more than was pressed')
+  click('deny'); assert.equal(await answer('allow'), false)
+  click('allow'); assert.equal(await answer('allow', 'r1', 'engineer'), false)
+  click('back'); assert.equal(await answer('allow'), false)
+  click('allow', { detail: 2 }); assert.equal(await answer('allow'), false, 'the second press of a double-click')
+  click('allow', { isTrusted: false }); assert.equal(await answer('allow'), false, 'a script’s click')
+  enter('words'); assert.equal(await answer('allow'), false, 'words instead never allow')
+  enter('words'); assert.equal(await answer('deny'), true)
+  ask.answers = true
+  enter('option'); assert.equal(await answer('allow'), true)
+  for (const more of [{ repeat: true }, { shiftKey: true }, { isComposing: true }, { isTrusted: false }]) { enter('words', more); assert.equal(await answer('allow'), false, JSON.stringify(more)) }
+  click('answers'); p.tick(); assert.equal(await answer('allow'), false, 'later')
+})

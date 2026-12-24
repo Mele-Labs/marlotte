@@ -18,7 +18,7 @@ if (arg('--worktree')) {
 }
 let settings = {}
 try { settings = JSON.parse(fs.readFileSync(join(process.env.HOME, '.claude/settings.json'), 'utf8')) } catch { /* none */ }
-let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? 'default', effort = arg('--effort') ?? 'high'
+let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? settings.model ?? 'default', effort = arg('--effort') ?? 'high'
 // As Claude Code reports them: the default is one of the others by another name, and one has no levels and no Auto.
 const LEVELS = { supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] }
 const MODELS = [{ value: 'default', resolvedModel: 'claude-opus-0', displayName: 'Default (recommended)', description: 'Opus 0 · For complex work', supportsAutoMode: true, ...LEVELS },
@@ -250,7 +250,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: MODELS, claude_code_version: '0.0.1', current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
   else if (subtype === 'set_permission_mode') { mode = x.request.mode; ok({ mode }) }
   else if (subtype === 'set_model') { model = x.request.model; ok({ model }) }
-  else if (subtype === 'apply_flag_settings') { effort = x.request.settings.effortLevel; ok({}) }
+  else if (subtype === 'apply_flag_settings') { const to = x.request.settings.effortLevel; if (!fs.existsSync(join(process.env.HOME, 'refuses-' + to))) effort = to; ok({}) } // the real one answers yes to a level it doesn't take
   // The level is what the model takes, as the real one says it: none for one without levels.
   else if (subtype === 'get_settings') { const m = MODELS.find(m => m.value === model); ok({ applied: { model: m?.resolvedModel ?? model, effort: m?.supportsEffort ? effort : null } }) }
   else if (subtype === 'interrupt') { stopped = true; for (const go of asked.values()) go(undefined); asked.clear(); ok({ still_queued: queue.map(m => m.uuid) }) }

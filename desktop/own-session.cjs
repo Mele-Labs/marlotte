@@ -95,16 +95,34 @@ function onPath(env, home) {
   }
 }
 
-// What "Always allow" would save, in Claude Code's own terms: its rule when it offers one, or else the
-// mode it suggests for the rest of the session.
-function always(suggestions) {
-  const all = Array.isArray(suggestions) ? suggestions : []
-  const rules = all.filter(s => s?.type === 'addRules')
-  if (rules.length) return { updates: all.filter(s => s?.type !== 'setMode'),
-    words: 'Always allow ' + rules.flatMap(s => s.rules ?? []).map(r => r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName).join(', ') }
-  const mode = all.find(s => s?.type === 'setMode')
-  if (mode) return { updates: [mode], words: mode.mode === 'acceptEdits' ? 'Allow all edits this session' : 'Allow for this session' }
-  if (all.length) return { updates: all, words: 'Always allow' }
+// What "Always allow" would save, from Claude Code's own suggestions: `words` for the button, and in `keeps` what each
+// one lets it do, its exact rule and how long it lasts. `updates` is what is sent back, and never holds anything that
+// isn't said there. Where each `destination` is kept was read from Claude Code 2.1.351: a rule for the project goes in the
+// main folder's .claude/settings.local.json, also from a copy of it, and `session` is only in the running program.
+const KEPT = { localSettings: 'folder', projectSettings: 'project', userSettings: 'mac', session: 'session', cliArg: 'session' }
+function means({ toolName, ruleContent: c }, asked) {
+  if (!c) return { short: `every use of ${toolName}`, words: `Every use of ${toolName}` }
+  const start = toolName === 'Bash' && /^([^*]+?)(?: \*|:\*)$/.exec(c)?.[1]
+  if (start) return { short: start, words: 'Any command that starts with', code: start }
+  // Some rules are Claude Code's own words for a kind of command, and no command at all.
+  if (toolName === 'Bash') return c.includes('*') ? { short: c, words: 'Commands like', code: c } : asked.includes(c) ? { short: 'this command', words: 'Exactly this command', code: c } : { short: 'this kind of command', words: 'What Claude Code calls', code: c }
+  const site = toolName === 'WebFetch' && /^domain:(.+)$/.exec(c)?.[1]
+  if (site) return { short: `pages on ${site}`, words: 'Opening any page on', code: site }
+  const under = ['Read', 'Edit'].includes(toolName) && /^\/?(.+?)\/\*\*$/.exec(c)?.[1]
+  if (under) return { short: `${toolName === 'Read' ? 'reading' : 'editing'} in ${under}`, words: `${toolName === 'Read' ? 'Reading' : 'Editing'} anything in`, code: under }
+  return { short: `${toolName}(${c})`, words: `${toolName} for`, code: c }
+}
+function always(suggestions, asked = '') {
+  const all = (Array.isArray(suggestions) ? suggestions : []).filter(s => Object.hasOwn(KEPT, s?.destination))
+  const rules = all.filter(s => s.type === 'addRules' && s.behavior === 'allow' && Array.isArray(s.rules) && s.rules.length)
+  if (rules.length) {
+    const more = all.filter(s => s.type === 'addDirectories' && Array.isArray(s.directories) && s.directories.length)
+    const each = rules.flatMap(s => s.rules.map(x => ({ ...means(x, asked), rule: x.ruleContent ? `${x.toolName}(${x.ruleContent})` : x.toolName, kept: KEPT[s.destination] })))
+    return { updates: [...rules, ...more], words: each.length === 1 ? `Always allow ${each[0].short}` : `Always allow these ${each.length}`,
+      keeps: [...each.map(({ short, ...x }) => x), ...more.flatMap(s => s.directories.map(d => ({ words: 'Working in the folder', code: d, kept: KEPT[s.destination] })))] }
+  }
+  const mode = all.find(s => s.type === 'setMode' && s.mode === 'acceptEdits')
+  if (mode) return { updates: [mode], words: 'Allow all edits for now', keeps: [{ words: 'Changes to files in its folder, and simple file commands such as mkdir and touch', kept: KEPT[mode.destination] }] }
 }
 
 // cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
@@ -263,7 +281,10 @@ function open(cfg, o) {
   function paid(r, o) { r.owed = r.owed.filter(x => x !== o); save(r) }
   // A press as a line of the conversation: on its way, or not gone and there to send again or remove.
   const line = ({ id, at, text, pictures, about, later }) => ({ id, at, kind: 'you', text: text.trim(), ...(later ? { later } : {}), ...(pictures ? { pictures: pictures.map(p => p.name) } : {}), ...(about ? { about } : {}) })
-  const stuck = press => ({ ...line(press), ...(press.later ? {} : { stuck: press.asked ? 'unsure' : 'not-sent' }) })
+  // One that waited for a turn that is over in any other way than well is `held`: only the owner sends it then. That is
+  // known by the turn, so it isn't in the record, and after a restart each one is.
+  const stuck = press => ({ ...line(press), ...(press.later ? { later: 'held' } : { stuck: press.asked ? 'unsure' : 'not-sent' }) })
+  const hold = r => { for (const i of r.thread) if (i.later === true) { i.later = 'held'; touch(r, i) } }
   function unstick(r, press) { r.thread = r.thread.filter(i => i.id !== press.id); r.rev = ++revision; changed() }
   // Asks the Engine to keep one press, or whether it did. Only in the line.
   async function tell(r, press) {
@@ -569,6 +590,7 @@ function open(cfg, o) {
       r.trouble = { why: was === 'starting' ? 'didnt-start' : 'ended', said: said.trim().split('\n').slice(-6).join('\n').slice(-600) }
     } else if (cutting) event(r, 'cut')
     r.leaving = false
+    hold(r)
     // It ended before it had a session to go back to.
     if (!r.session) r.recall = true
     state(r, 'off')
@@ -734,9 +756,10 @@ function open(cfg, o) {
     state(r, 'idle')
     void gather(r)
     // The first that waited for this goes, unless Claude Code has another to read already. After Stop, or a turn
-    // that failed, they stay until the owner sends or removes them.
-    const next = !cutting && !failed && !r.thread.some(i => i.queued || i.sending) && owing(r).find(p => p.later)
-    if (next) release(r, next)
+    // that failed, they stay until the owner sends or removes them, whatever is said after.
+    if (cutting || failed) return hold(r)
+    const next = !r.thread.some(i => i.queued || i.sending) && r.thread.find(i => i.later === true)
+    if (next && !release(r, next).ok) hold(r)
   }
   // It couldn't sign in. A message it did nothing about is ready to send again, to one started afresh, which
   // reads the sign-in anew.
@@ -796,13 +819,13 @@ function open(cfg, o) {
     if (request?.subtype !== 'can_use_tool')
       return write(r, { type: 'control_response', response: { subtype: 'error', request_id, error: 'Not supported by this app' } })
     const i = tool(r, { id: request.tool_use_id ?? request_id, name: request.tool_name, input: request.input })
-    const more = always(request.permission_suggestions)
+    const more = always(request.permission_suggestions, typeof request.input?.command === 'string' ? request.input.command : '')
     // The exact request is kept beside the item. Only what is shown is shortened.
     r.waiting.set(request_id, i)
     r.requests ??= new WeakMap()
     r.requests.set(i, { id: request_id, input: request.input, updates: more?.updates })
     i.ask = { state: 'waiting', ...(request.title || request.decision_reason ? { why: String(request.title ?? request.decision_reason).slice(0, 600) } : {}),
-      ...(request.blocked_path ? { path: request.blocked_path } : {}), ...(more ? { always: more.words } : {}) }
+      ...(request.blocked_path ? { path: request.blocked_path } : {}), ...(more ? { always: more.words, keeps: more.keeps } : {}) }
     touch(r, i)
     state(r, 'waiting')
   }
@@ -856,6 +879,8 @@ function open(cfg, o) {
   function send(r, { text = '', pictures = [], about, apart, repeats, keys = [], later }, win) {
     pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: shots.keep(p.src) || undefined }) : p)
     const words = written(text, pictures, about)
+    // Something newer is said with no turn going on: nothing older follows it by itself.
+    if (!apart && !working(r)) hold(r)
     need(text.trim() || pictures.length)
     if (!r.project) return { refused: 'project' }
     const press = { id: randomUUID(), at: now().toISOString(), ...words, ...(repeats ? { repeats } : {}), ...(later === true && working(r) ? { later: true } : {}) }
@@ -920,6 +945,7 @@ function open(cfg, o) {
     if (!why || closed || !i || !left) return
     delete i.sending
     touch(r, Object.assign(i, stuck(left)))
+    hold(r)
   }
   // Undefined once it has gone, or why it hasn't.
   async function give(r, press, win) {
@@ -1020,6 +1046,7 @@ function open(cfg, o) {
   }
   async function renew(r) {
     if (working(r)) return { refused: 'busy' }
+    hold(r)
     await leave(r)
     // What was said belongs before the new one.
     for (const i of r.thread) if (i.unrecorded) void record(r, i)
@@ -1053,8 +1080,14 @@ function open(cfg, o) {
         if (what !== 'effort') r[what] = what === 'mode' ? out.mode ?? value : value
         // What it says it took, not what was asked for.
         if (what !== 'mode') await level(r)
+        // It answers yes to a level it doesn't take.
+        if (what === 'effort' && r.effort !== value) return { refused: 'claude', why: 'Claude Code didn’t take that level, so nothing changed.' }
       } catch (error) { return { refused: 'claude', why: error.message.slice(0, 300) } }
-    } else r[what] = value
+    } else {
+      r[what] = value
+      // What the last session used says nothing about the next.
+      if (what === 'model') r.real = undefined
+    }
     // Skipping permissions is never carried over by Marlotte. The owner's own settings can.
     r.asked[what] = what === 'mode' && !MODES.includes(value) ? undefined : value
     save(r)
@@ -1122,7 +1155,8 @@ function open(cfg, o) {
       case 'repeat': return repeat(r, request, by)
       case 'drop': return drop(r, request)
       case 'stop': return stop(r)
-      case 'answer': return answer(r, request)
+      // What it may do is the owner's own press, on that very request.
+      case 'answer': return pressed ? answer(r, request) : { refused: 'state' }
       case 'project': return pick(r, win)
       case 'new': { const out = await renew(r); if (out.ok && r.held) void start(r).catch(() => {}); return out }
       case 'may': return o.roles.may(r.name, r.held)

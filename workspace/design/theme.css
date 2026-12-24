@@ -2832,6 +2832,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development .home-brief [data-home-role] { display: flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); padding: 0 var(--talk-space-10); border-radius: var(--r-sm); text-align: start; color: var(--ink); background: none; }
 .development .home-brief :is([data-home-role], [data-open-step]):hover { background: var(--elevated); }
 .development [data-home-mate] > button { margin-inline-start: calc(-1 * var(--talk-space-10)); }
+/* Clear of the tails of the letters in the Ship's name above it. */
+.development [data-home-mate] { margin-top: var(--talk-space-8); }
 .development [data-home-mate] > p { color: var(--ink-2); }
 .development [data-home-state] { display: inline-flex; align-items: center; gap: var(--talk-space-4); color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
 .development nav :is([data-row], button[data-voyage-row]):has([data-rail-work]) { row-gap: 0; padding-block: var(--talk-space-6); }
@@ -4261,7 +4263,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-thread] section[data-waiting] > p { color: var(--ink-2); }
 .development [data-own-thread] section[data-waiting] > [data-own-line] { color: var(--ink); font-weight: 600; }
 .development [data-own-answers] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); }
-.development [data-own-answers] button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-own-answers] button { max-width: 100%; height: auto; min-height: var(--desk-target); overflow-wrap: anywhere; white-space: normal; text-align: start; }
 .development [data-own-item] dl { margin: 0; display: grid; gap: var(--talk-space-4); }
 .development [data-own-item] dt { color: var(--ink-2); }
 .development [data-own-item] dd { margin: 0; overflow-wrap: anywhere; }
@@ -4350,23 +4352,42 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 /* What it is doing, and what waits until it's done, on top of the box. */
 .development :is([data-own-now], [data-own-later]):empty { display: none; }
 .development [data-own-now] { display: flex; align-items: center; gap: var(--talk-space-8); padding: var(--talk-space-4) var(--talk-space-6) var(--talk-space-4) var(--talk-space-14); border-bottom: var(--talk-rule) solid var(--divider); }
-.development [data-own-now] > span:not([data-own-dot]), .development [data-own-later] li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-own-now] > span:not([data-own-dot]) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .development [data-own-dot] { flex: none; width: var(--talk-space-8); height: var(--talk-space-8); border-radius: 50%; background: var(--primary); }
 .development [data-own-later] { padding: var(--talk-space-8) var(--talk-space-6) var(--talk-space-4) var(--talk-space-14); border-bottom: var(--talk-rule) solid var(--divider); }
 .development [data-own-later] ul { list-style: none; margin: 0; padding: 0; }
-.development [data-own-later] li { display: flex; align-items: center; gap: var(--talk-space-4); min-width: 0; }
+.development [data-own-later] li { display: flex; align-items: start; gap: var(--talk-space-4); min-width: 0; }
+.development [data-own-later] li > span { flex: 1; min-width: 0; align-self: center; }
+.development [data-own] [data-own-later] :is([data-own-fold], [data-own-read-all]) { display: flex; align-items: center; gap: var(--talk-space-6); height: auto; min-height: var(--desk-target); padding: var(--talk-space-4) 0; border: 0; background: none; text-align: start; font-weight: 400; white-space: normal; }
+.development [data-own] [data-own-later] [data-own-read-all] { flex: 1; min-width: 0; }
+.development [data-own-read-all] > span { min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.development [data-own-read-all][aria-expanded=true] > span { display: block; max-height: 12em; overflow: auto; white-space: pre-wrap; }
+.development [data-own-fold] > svg { flex: none; }
+.development [data-own-fold][aria-expanded=true] > svg { transform: rotate(var(--own-open)); }
 /* What it asks takes the place of the words. */
-.development [data-own-frame][data-asking] > :is(textarea, [data-own-about], [data-own-pieces]) { display: none; }
+.development [data-own-frame][data-asking] :is(textarea[data-crew-composer], [data-own-about], [data-own-pieces], [data-own-act=add]) { display: none; }
 .development [data-own-ask] { display: grid; gap: var(--talk-space-10); padding: var(--talk-space-12) var(--talk-space-14) 0; outline: 0; }
 .development [data-own-ask][hidden] { display: none; }
 .development [data-own-ask] > * { min-width: 0; margin: 0; }
 .development [data-own-ask] > p { color: var(--ink-2); }
-.development [data-own-asked] { display: flex; align-items: baseline; justify-content: space-between; gap: var(--talk-space-12); }
-.development [data-own-asked] strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.development [data-own-asked] { display: flex; align-items: center; margin-inline-end: calc(-1 * var(--talk-space-8)); gap: var(--talk-space-12); }
+.development [data-own-asked] strong { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .development [data-own-asked] small { flex: none; }
 .development [data-own-detail] { max-height: 18em; overflow: auto; }
-.development [data-own-detail] > p { display: none; }
+.development [data-own-detail] > p { margin: 0 0 var(--talk-space-6); color: var(--ink-2); }
+.development [data-own-detail] dl { margin: 0; }
+.development [data-own-detail] dd { margin: 0; overflow-wrap: anywhere; }
 .development [data-own-detail] pre { max-height: none; }
+/* What a lasting answer covers, all of it, under the buttons. */
+.development [data-own-keeps] { display: grid; gap: var(--talk-space-4); color: var(--ink-2); font: var(--desk-label); font-weight: 400; overflow-wrap: anywhere; }
+.development [data-own-keeps] :is(p, ul) { margin: 0; }
+.development [data-own-keeps] ul { display: grid; gap: var(--talk-space-4); padding-inline-start: var(--talk-space-16); }
+.development [data-own-keeps] small { display: block; }
+.development [data-own-gone] { margin: 0; padding: 0 var(--talk-space-10) var(--talk-space-6); color: var(--ink-2); }
+/* A solid square, so it doesn't look like a box to tick. */
+.development [data-own] [data-own-act=stop] { color: var(--ink); }
+.development [data-own-act=stop] svg { width: var(--talk-space-24); height: var(--talk-space-24); }
+.development [data-own-act=stop] svg rect { fill: currentColor; }
 .development [data-own-choices] { display: grid; margin-inline: calc(-1 * var(--talk-space-8)); }
 .development [data-own] [data-own-choice] { display: flex; align-items: baseline; gap: var(--talk-space-10); height: auto; padding: var(--talk-space-8); border: 0; text-align: start; }
 .development [data-own] [data-own-choice][aria-checked=true] { background: var(--selection); }

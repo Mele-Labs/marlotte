@@ -20,7 +20,7 @@ const talk = [{ kind: 'you', text: 'Is the tide forecast right for all the harbo
 const question = { kind: 'tool', use: 't9', name: 'AskUserQuestion', running: true, ask: { state: 'waiting' }, input: { questions: [
   { question: 'Which time should the two harbors use?', options: [{ label: 'The harbor’s own time', description: 'What a sailor there would expect' }, { label: 'The reader’s time', description: 'The same as the rest of the app' }] },
   { question: 'Which harbors come first?', multiSelect: true, options: [{ label: 'Oslo' }, { label: 'Bergen' }, { label: 'Tromsø' }] }] } }
-const permission = { kind: 'tool', use: 't8', name: 'Bash', running: true, input: { command: 'npm test -- tides', description: 'Run the tide tests' }, ask: { state: 'waiting', always: 'Always allow Bash(npm test *)' } }
+const permission = { kind: 'tool', use: 't8', name: 'Bash', running: true, input: { command: 'npm test -- tides', description: 'Run the tide tests' }, ask: { state: 'waiting', always: 'Always allow npm test', keeps: [{ words: 'Any command that starts with', code: 'npm test', rule: 'Bash(npm test *)', kept: 'folder' }] } }
 const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, input: { plan: '## Tides\n\n1. Read the time zone of each harbor.\n2. Test the two that are wrong.' }, ask: { state: 'waiting' } }
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
@@ -38,12 +38,12 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
         if (p.refuse) return { refused: p.refuse }
         const item = m.items.find(i => i.id === r.id)
         if (r.action === 'send') { p.add({ kind: 'you', text: r.text, ...(r.later ? { later: true } : {}) }); if (!r.later) m.state = 'working' }
-        if (r.action === 'stop') { m.state = 'idle'; for (const i of m.items) { delete i.running; if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn' } }
+        if (r.action === 'stop') { m.state = 'idle'; for (const i of m.items) { delete i.running; if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'; if (i.later) i.later = 'held' } }
         if (r.action === 'answer') { item.ask.state = r.behavior === 'deny' ? 'denied' : 'allowed'; delete item.running; if (r.answers) item.answers = r.answers; if (!m.items.some(i => i.ask?.state === 'waiting')) m.state = 'working' }
         if (r.action === 'again') delete item.later
         if (r.action === 'drop') { m.items.splice(m.items.indexOf(item), 1); m.order.splice(m.order.indexOf(r.id), 1) }
         if (['model', 'mode', 'effort'].includes(r.action)) m[r.action] = r.value
-        if (r.action === 'model') m.effort = models.find(x => x.value === r.value).levels.length ? 'high' : undefined
+        if (r.action === 'model') { const x = models.find(x => x.value === r.value); m.effort = x.levels.length ? 'high' : undefined; m.real = x.real }
         m.rev++; p.tell('own')
         return { ok: true }
       }
@@ -51,8 +51,10 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
     }, { models })
     if (place === 'conversation') { await page.locator('#home-crew-first-mate').click(); await page.locator('[data-home-whole]').click(); await page.waitForFunction(() => document.activeElement?.closest('section.crew [data-own-box]')) }
     const box = page.locator('[data-own=first-mate] [data-own-box]'), field = box.locator('textarea[data-crew-composer]')
-    const rest = () => page.waitForTimeout(80)
-    const s = { page, box, field, rest, at: `${place} ${width} ${theme}`, seen: sel => box.locator(sel).filter({ visible: true }).count(), names: sel => box.locator(sel).filter({ visible: true }).evaluateAll(a => a.map(b => b.ariaLabel ?? b.innerText)),
+    // Long enough for a request that has just appeared to take a press.
+    const rest = () => page.waitForTimeout(80), ripe = () => page.waitForTimeout(650)
+    const s = { page, box, field, rest, ripe,
+      withdraw: id => page.evaluate(id => { const p = window.__press, i = p.mate.items.find(x => x.id === id); i.ask.state = 'withdrawn'; delete i.running; i.rev = ++p.mate.rev; p.tell('own') }, id), ticked: () => page.evaluate(() => [...document.querySelectorAll('[data-own-choice][aria-checked=true]')].map(b => b.dataset.ownChoice)), at: `${place} ${width} ${theme}`, seen: sel => box.locator(sel).filter({ visible: true }).count(), names: sel => box.locator(sel).filter({ visible: true }).evaluateAll(a => a.map(b => b.ariaLabel ?? b.innerText)),
       own: () => page.evaluate(() => window.__press.own), last: async () => (await s.own()).at(-1), focus: () => page.evaluate(() => { const a = document.activeElement; return a.dataset.ownAct ?? a.dataset.ownPick ?? a.dataset.ownChoice ?? (a.matches('textarea[data-crew-composer]') ? 'field' : a.matches('[data-own-words]') ? 'words' : a.matches('[data-own-ask]') ? 'ask' : a.matches('[data-own-frame]') ? 'frame' : a.id || a.tagName) }),
       add: item => page.evaluate(x => window.__press.add(x), item), state: x => page.evaluate(x => window.__press.now(x), x),
       async shot(name) { if (shots) await page.screenshot({ path: path.join(shots, `${name}-${width}-${theme}.png`), animations: 'disabled' }) },
@@ -91,7 +93,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       // ---- While it works ----
       await s.field.fill('Check them again'); await s.page.keyboard.press('Enter'); await s.rest()
       await s.add({ kind: 'tool', use: 't1', name: 'Bash', running: true, input: { command: 'x', description: 'Look for work that touches the tide forecast' } }); await s.rest()
-      check(`what it's doing is on top of the box, with Stop, ${s.at}`, /Look for work that touches/.test(await s.box.locator('[data-own-now]').innerText()) && await s.seen('[data-own-act=stop]') === 1 && !await s.seen('[data-own-act=send]'), await s.box.innerText())
+      check(`what it's doing is on top of the box, with Stop, ${s.at}`, /Look for work that touches/.test(await s.box.locator('[data-own-now]').innerText()) && await s.box.locator('[data-own-act=stop]').getAttribute('data-tip') === 'Stop  esc' && !await s.seen('[data-own-act=send]'), await s.box.innerText())
       await s.field.fill('Then write it up')
       check(`with words there are two ways to send, ${s.at}`, (await s.names('[data-own-bar] > button')).join() === 'Send when it’s done,Add now', await s.names('[data-own-bar] > button'))
       await s.shot('working'); await s.sound()
@@ -103,7 +105,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       await s.box.locator('[data-own-later] [data-own-act=drop]').first().click(); await s.rest()
       check(`one that waits can be taken back, and the keyboard goes to the words, ${s.at}`, (await s.last()).action === 'drop' && await s.seen('[data-own-later] li') === 1 && await s.focus() === 'field', await s.focus())
       await s.page.keyboard.press('Escape'); await s.rest()
-      check(`Escape stops it, and what waited stays unsent, ${s.at}`, (await s.last()).action === 'stop' && /Not sent yet\s+And Oslo/.test(await s.box.locator('[data-own-later]').innerText()) && (await s.names('[data-own-later] button')).join() === 'Send now,Remove', await s.box.innerText())
+      check(`Escape stops it, and what waited stays unsent, ${s.at}`, (await s.last()).action === 'stop' && /Not sent yet\s+And Oslo/.test(await s.box.locator('[data-own-later]').innerText()) && (await s.names('[data-own-later] li [data-own-icon]')).join() === 'Send now,Remove', await s.box.innerText())
       await s.box.locator('[data-own-later] [data-own-act=again]').click(); await s.rest()
       check(`until the owner sends it, ${s.at}`, (await s.last()).action === 'again' && !await s.seen('[data-own-later] li') && /And Oslo/.test(await s.page.locator('[data-own-thread]').innerText()))
       await s.page.locator('[data-own-act=more]').click(); await s.shot('more')
@@ -117,17 +119,18 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       await s.page.keyboard.press('Enter'); check(`so Return sends nothing, ${s.at}`, !(await s.own()).length)
       await s.page.keyboard.press('2'); await s.shot('question'); await s.sound()
       check(`a number chooses, ${s.at}`, await s.box.locator('[data-own-choice]').nth(1).getAttribute('aria-checked') === 'true')
-      await s.box.locator('[data-own-act=answers]').click()
+      await s.ripe(); await s.box.locator('[data-own-act=answers]').click()
       check(`then the next one, with a way back, ${s.at}`, /Which harbors come first\?\s+2 of 2/.test(await s.box.innerText()) && await s.seen('[data-own-act=back]') === 1 && !(await s.own()).length)
       for (const n of [0, 2]) await s.box.locator('[data-own-choice]').nth(n).click()
-      await s.box.locator('[data-own-words]').fill('and Stavanger'); await s.page.keyboard.press('Enter'); await s.rest()
+      await s.ripe(); await s.box.locator('[data-own-words]').fill('and Stavanger'); await s.page.keyboard.press('Enter'); await s.rest()
       check(`they go together, and what was half written is back, ${s.at}`, JSON.stringify((await s.last()).answers) === JSON.stringify({ 'Which time should the two harbors use?': 'The reader’s time', 'Which harbors come first?': 'Oslo, Tromsø, and Stavanger' }) && await s.field.inputValue() === 'Half a thought' && await s.focus() === 'frame', [await s.last(), await s.focus()])
       await s.page.keyboard.press('Enter'); await s.rest()
       check(`a second Return doesn't send what was half written, and Tab goes past Stop to it, ${s.at}`, !(await s.own()).some(r => r.action === 'send') && (await s.page.keyboard.press('Tab'), await s.page.keyboard.press('Tab'), await s.focus()) === 'field', await s.focus())
       check(`and the answers are in the conversation, ${s.at}`, /The reader’s time/.test(await s.page.locator('[data-own-thread]').innerText()))
       await s.add(permission); await s.state('waiting'); await s.rest()
-      check(`what it wants to do is asked in the box, with its words on the buttons, ${s.at}`, (await s.names('[data-own-answers] button')).join() === 'Allow once,Always allow Bash(npm test *),Deny' && /npm test -- tides/.test(await s.box.innerText()) && !/npm test/.test(await s.page.locator('[data-own-thread]').innerText()), await s.box.innerText())
-      await s.shot('permission'); await s.sound()
+      check(`what it wants to do is asked in the box, with its words on the buttons, ${s.at}`, (await s.names('[data-own-answers] button')).join() === 'Allow once,Always allow npm test,Deny' && /^Run this command\?/.test((await s.box.locator('[data-own-ask]').innerText()).trim()) && (await s.box.innerText()).match(/npm test -- tides/g).length === 1 && !/Running|Editing|is waiting/.test(await s.box.innerText()) && !/npm test/.test(await s.page.locator('[data-own-thread]').innerText()), await s.box.innerText())
+      check(`and what always allowing covers, its rule and how long, ${s.at}`, /Any command that starts with npm test\s+Rule: Bash\(npm test \*\)\s+For all Claude Code work in this Ship’s folder, until you remove it from .claude\/settings.local.json there/.test(await s.box.locator('[data-own-keeps]').innerText()) && await s.box.locator('[data-own-ask]').evaluate(a => [...a.querySelectorAll('[data-own-answers] button, [data-own-keeps] *')].every(b => b.scrollWidth <= b.clientWidth + 1 || getComputedStyle(b).display === 'inline')), await s.box.locator('[data-own-keeps]').innerText())
+      await s.ripe(); await s.shot('permission'); await s.sound()
       await s.page.evaluate(() => { window.__press.refuse = 'state' })
       await s.box.locator('[data-own-act=allow]').click(); await s.rest()
       check(`an answer that didn't go can be pressed again, ${s.at}`, await s.box.locator('[data-own-act=allow]').isEnabled() && /no longer waiting/.test(await s.box.innerText()))
@@ -136,10 +139,93 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       check(`words instead say no and what to do, ${s.at}`, (await s.last()).behavior === 'deny' && (await s.last()).message === 'Only the two harbors', await s.last())
       await s.add(plan); await s.state('waiting'); await s.rest()
       check(`its plan is read in the conversation and answered in the box, ${s.at}`, /Read the time zone of each harbor/.test(await s.page.locator('[data-own-thread]').innerText()) && (await s.names('[data-own-answers] button')).join() === 'Approve plan,Keep planning', await s.names('[data-own-answers] button'))
-      await s.shot('plan')
+      await s.ripe(); await s.shot('plan')
       await s.box.locator('[data-own-act=allow]').click(); await s.rest()
       check(`and approved there, ${s.at}`, (await s.last()).behavior === 'allow')
       await s.close()
+
+      // ---- An answer on its way ----
+      s = await start({ width, theme })
+      const words = s.box.locator('[data-own-words]'), ask = s.box.locator('[data-own-ask]')
+      await s.field.fill('Half @'); await s.page.keyboard.press('Escape')
+      let q = await s.add(question); await s.state('waiting'); await s.rest()
+      check(`nothing can be added to the message behind a question, ${s.at}`, !await s.seen('[data-own-act=add]') && !await s.seen('[data-own-offers] li') && await s.seen('[data-own-pick]') === 2, await s.names('[data-own-bar] button'))
+      await s.page.keyboard.press('2'); await words.fill('Neither, use UTC'); await words.evaluate(w => w.setSelectionRange(3, 3))
+      const second = await s.add(permission); await s.rest()
+      check(`a second request leaves what is typed and ticked, and the caret, ${s.at}`, await words.inputValue() === 'Neither, use UTC' && (await s.ticked()).join() === 'The reader’s time' && await s.focus() === 'words' && await words.evaluate(w => w.selectionStart) === 3 && /1 of 3/.test(await ask.innerText()), [await words.inputValue(), await s.ticked(), await s.focus()])
+      await s.shot('second'); await s.sound()
+      await s.page.keyboard.press('Escape'); await s.rest()
+      check(`Escape leaves the answer's field, keeps the words and stops nothing, ${s.at}`, await s.focus() === 'ask' && await words.inputValue() === 'Neither, use UTC' && !(await s.own()).length, [await s.focus(), await s.own()])
+      await s.ripe(); await s.box.locator('[data-own-act=answers]').click(); await s.rest()
+      await words.fill('Oslo, then Bergen'); await s.box.locator('[data-own-choice]').nth(1).click(); await s.ripe()
+      await s.box.locator('[data-own-act=back]').click(); await s.rest()
+      const back = [await words.inputValue(), await s.ticked()]
+      await s.ripe(); await s.box.locator('[data-own-act=answers]').click(); await s.rest()
+      check(`Back and Next bring back what was typed and ticked, ${s.at}`, back[0] === 'Neither, use UTC' && back[1].join() === 'The reader’s time' && await words.inputValue() === 'Oslo, then Bergen' && (await s.ticked()).join() === 'Bergen', [back, await words.inputValue(), await s.ticked()])
+      await s.withdraw(q); await s.rest()
+      check(`words for a question that is withdrawn go to the message, and it says so, ${s.at}`, await s.field.inputValue() === 'Half @\nNeither, use UTC\nOslo, then Bergen' && /no longer needs that answer. What you wrote is in the message box/.test(await s.box.locator('[data-own-feedback]').innerText()) && /^Run this command/.test((await ask.innerText()).trim()), [await s.field.inputValue(), await s.box.innerText()])
+      await s.ripe()
+      // The same request twice, the second drawn as the first was.
+      const allow = s.box.locator('[data-own-act=allow]'), said = async () => (await s.own()).filter(r => r.action === 'answer').map(r => r.id)
+      const third = await s.add(permission); await s.rest(); const at = await allow.boundingBox(), x = at.x + at.width / 2, y = at.y + at.height / 2
+      await s.page.mouse.click(x, y); await s.page.waitForTimeout(150); await s.page.mouse.click(x, y); await s.rest()
+      check(`a second press soon after is not for the next request, ${s.at}`, (await said()).join() === second, await said())
+      await s.ripe(); check(`which can be answered, though it reads the same, ${s.at}`, await allow.isEnabled()); await allow.click(); await s.rest()
+      check(`and is, ${s.at}`, (await said()).join() === [second, third].join(), await said())
+      const one = await s.add(permission), two = await s.add(permission); await s.state('waiting'); await s.rest(); await s.ripe(); await allow.dblclick(); await s.rest()
+      check(`a double-click allows one request, ${s.at}`, (await said()).at(-1) === one && !(await said()).includes(two), await said())
+      await s.ripe(); await allow.focus(); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(100); await s.page.keyboard.press('Enter'); await s.rest()
+      check(`and so does Return, ${s.at}`, (await said()).filter(id => id === two).length === 1, await said())
+      q = await s.add({ ...question, input: { questions: [{ question: 'Which first?', options: [{ label: 'Oslo, Bergen' }, { label: 'Tromsø' }] }] } }); await s.state('waiting'); await s.rest(); await ask.focus()
+      await s.page.keyboard.press('1'); await s.page.keyboard.press('Enter'); await s.rest()
+      check(`Return on a question that has just come sends nothing and keeps the choice, ${s.at}`, !(await said()).includes(q) && (await s.ticked()).join() === 'Oslo, Bergen')
+      await s.page.keyboard.press('1'); await s.box.locator('[data-own-choice]').first().click()
+      check(`one that is chosen stays chosen, ${s.at}`, (await s.ticked()).join() === 'Oslo, Bergen')
+      await s.ripe(); await s.page.keyboard.press('1'); await s.page.keyboard.press('Enter'); await s.rest()
+      check(`a number and Return answer, ${s.at}`, (await s.last()).id === q && (await s.last()).answers['Which first?'] === 'Oslo, Bergen', await s.last())
+      await s.add(permission); await s.state('waiting'); await s.rest(); await s.ripe(); await ask.focus(); await s.page.keyboard.press('Escape'); await s.rest()
+      check(`Escape on the request itself stops, as Stop says, ${s.at}`, (await s.last()).action === 'stop')
+      await s.close()
+
+      // ---- What it uses, and what waits ----
+      s = await start({ width, theme })
+      const set = more => s.page.evaluate(more => { Object.assign(window.__press.mate, more); window.__press.now(window.__press.mate.state) }, more).then(s.rest), model = async () => (await s.names('[data-own-pick=model]'))[0]
+      await set({ model: 'default', real: 'haiku-b' })
+      check(`the model shown is the one Claude Code uses, whatever chose it, ${s.at}`, /^Model: Haiku 2.1/.test(await model()), await model())
+      await s.field.focus(); await s.page.keyboard.press('Alt+KeyM'); const list = s.page.locator('[data-own-menu]')
+      check(`and the recommended one can be chosen, ${s.at}`, await list.locator('[data-value=default]').getAttribute('aria-checked') === 'false' && await list.locator('[data-value=haiku]').getAttribute('aria-checked') === 'true')
+      await list.locator('[data-value=default]').click(); await s.rest(); check(`with one press, ${s.at}`, (await s.last()).action === 'model' && (await s.last()).value === 'default', await s.last())
+      await set({ model: 'gone-9', real: 'gone-9', models: [...models, { value: 'gone-9', real: 'gone-9', name: 'gone-9', about: 'Custom model', auto: true, levels: LEVELS }] }); await s.page.keyboard.press('Alt+KeyM')
+      check(`one that is gone says so, ${s.at}`, /gone-9/.test(await model()) && /set to gone-9, which isn’t one of Claude Code’s own/.test(await list.innerText()), await list.innerText())
+      await s.shot('gone'); await s.page.keyboard.press('Escape'); await set({ model: 'old-7', real: 'opus-b' }); await s.page.keyboard.press('Alt+KeyM')
+      check(`and so does one it uses another in place of, ${s.at}`, /^Model: Opus 2.1/.test(await model()) && /You chose old-7, which is gone. Claude Code uses Opus 2.1 instead/.test(await list.innerText()), await list.innerText())
+      await s.page.keyboard.press('Escape')
+      const marks = {}
+      for (const mode of ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions', 'dontAsk']) { await set({ mode }); marks[mode] = await s.box.locator('[data-own-pick=mode]').innerHTML() }
+      check(`each permission has a picture of its own, and Never asks its words, ${s.at}`, new Set(Object.values(marks)).size === 6 && /Never asks/.test(marks.bypassPermissions) && !/<span/.test(marks.dontAsk), marks)
+      await set({ mode: 'bypassPermissions' }); await s.shot('never'); await set({ mode: 'auto' })
+      await s.state('working'); const longest = 'Then look at every harbor from Oslo to Tromsø and '.repeat(6) + 'END'
+      for (const text of [longest, 'Two', 'Three', 'Four']) await s.add({ kind: 'you', text, later: true }); await s.rest()
+      const fold = s.box.locator('[data-own-fold]')
+      check(`more than two that wait are one line, ${s.at}`, (await fold.innerText()).trim() === '4 waiting until it’s done' && !await s.seen('[data-own-later] li'), await s.box.innerText()); await s.shot('folded')
+      await fold.focus(); await s.page.keyboard.press('Enter'); const whole = s.box.locator('[data-own-read-all]').first(), cut = () => whole.locator('span').evaluate(x => x.scrollHeight > x.clientHeight + 1 && getComputedStyle(x).display !== 'block')
+      const was = await cut(); await whole.focus(); await s.page.keyboard.press('Enter')
+      check(`that opens, and each can be read in full with the keyboard, ${s.at}`, was && !await cut() && await whole.getAttribute('aria-expanded') === 'true' && await s.page.evaluate(() => document.activeElement.matches('[data-own-read-all]')), [was, await cut()])
+      await s.shot('unfolded'); await s.sound(); await s.close()
+
+      // ---- Taken out after a press ----
+      s = await start({ width, theme })
+      await s.page.evaluate(() => { const own = window.offlineVoyage.crew.own, was = own.act; own.act = r => r.action === 'send' ? new Promise(k => setTimeout(() => k(was(r)), 500)) : was(r) })
+      await s.field.click(); await s.page.keyboard.type('First'); await s.page.keyboard.press('Enter')
+      await s.page.keyboard.type(' second @forecast'); await s.rest(); await s.page.keyboard.press('Enter'); await s.rest(); await s.page.keyboard.press('Enter')
+      await s.box.locator('[data-own-piece-drop]').first().click(); await s.page.waitForTimeout(1300)
+      const went = (await s.own()).filter(r => r.action === 'send').map(r => r.text)
+      check(`a file taken out after a press that hasn't gone doesn't go, ${s.at}`, went.length === 2 && !went.join().includes('@'), went); await s.close()
+
+      // ---- As many as it takes ----
+      s = await start({ width, theme })
+      await s.field.evaluate(f => { for (let n = 0; n < 22; n++) { const d = new DataTransfer(); d.setData('text/plain', 'x'.repeat(601) + n); f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) } }); await s.rest()
+      check(`the box stops at 20 and says so, ${s.at}`, await s.seen('[data-own-piece]') === 20 && /can carry 20/.test(await s.box.locator('[data-own-feedback]').innerText()), await s.seen('[data-own-piece]')); await s.close()
 
       // ---- Pieces ----
       s = await start({ width, theme })
@@ -150,14 +236,15 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       const long = Array.from({ length: 12 }, (_, n) => 'Tide line ' + n).join('\n')
       await s.field.evaluate((f, text) => { const d = new DataTransfer(); d.setData('text/plain', text); f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }, long); await s.rest()
       const pieces = await s.box.locator('[data-own-piece]').allInnerTexts()
-      check(`what was chosen and long text stand apart, ${s.at}`, pieces.length === 3 && pieces[0] === 'tides.md' && /^First example/.test(pieces[1]) && /^Pasted text\s*12 lines$/.test(pieces[2]) && await s.field.inputValue() === 'Look at this and ', [pieces, await s.field.inputValue()])
+      check(`what was chosen and long text stand apart, ${s.at}`, pieces.length === 3 && pieces[0] === 'tides.md' && /^First example/.test(pieces[1]) && /^Pasted text\s*12 lines$/.test(pieces[2]) && await s.field.inputValue() === 'tides.md Look at this and First example Voyage ', [pieces, await s.field.inputValue()])
       await s.rest(); check(`and are kept on this Mac with the words, ${s.at}`, await s.page.evaluate(() => window.__press.kept?.pieces?.length === 3), await s.page.evaluate(() => window.__press.kept))
       await s.box.locator('[data-own-peek]').click(); await s.shot('pieces'); await s.sound()
       check(`long text can be read there, ${s.at}`, /Tide line 11/.test(await s.box.locator('[data-own-pieces] pre').innerText()))
       await s.box.locator('[data-own-piece-drop]').first().click()
       check(`one can be removed, and the keyboard goes to the words, ${s.at}`, await s.seen('[data-own-piece]') === 2 && await s.focus() === 'field')
+      await s.field.press('End'); await s.page.keyboard.type('today')
       await s.page.keyboard.press('Enter'); await s.rest()
-      check(`they go as one message, long text last, ${s.at}`, (await s.last()).text === 'Look at this and \n\n[First example Voyage](marlotte:voyage/alpha-one)\n\n' + long && !await s.seen('[data-own-piece]'), (await s.last()).text)
+      check(`a place named in the sentence goes in the sentence, and long text last, ${s.at}`, (await s.last()).text === 'tides.md Look at this and [First example Voyage](marlotte:voyage/alpha-one) today\n\n' + long && !await s.seen('[data-own-piece]'), (await s.last()).text)
       check(`where a place in Marlotte is a way there, ${s.at}`, await s.page.locator('[data-own-item=you] [data-in-app]').last().innerText() === 'First example Voyage')
       await s.close()
 
@@ -169,6 +256,10 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       await line.click(); await s.rest()
       check(`First mate's line opens the conversation there, with the box and its words, ${s.at}`, await boxes() === 1 && await s.page.evaluate(() => !!document.querySelector('[data-home-talk] [data-own]')) && await s.field.inputValue() === 'Which two?' && await s.focus() === 'field' && await line.getAttribute('aria-expanded') === 'true' && await s.page.locator('[data-own-thread]').isVisible(), await s.focus())
       await s.shot('home-open'); await s.sound()
+      check(`nothing covers the Ship's name, ${s.at}`, await s.page.evaluate(() => { const h = document.querySelector('.home-brief h1, main h1').getBoundingClientRect(), b = document.querySelector('#home-crew-first-mate').getBoundingClientRect(); return b.top >= h.bottom }), await s.page.evaluate(() => [document.querySelector('.home-brief h1, main h1').getBoundingClientRect().bottom, document.querySelector('#home-crew-first-mate').getBoundingClientRect().top]))
+      await s.state('working'); await s.rest()
+      check(`Stop doesn't say Escape where Escape closes, ${s.at}`, await s.box.locator('[data-own-act=stop]').getAttribute('data-tip') === 'Stop')
+      await s.state('idle'); await s.rest()
       await s.page.keyboard.press('Escape'); await s.rest()
       check(`Escape puts it back at the foot, words and all, ${s.at}`, await s.page.evaluate(() => !!document.querySelector('[data-home-ask] [data-own]')) && await s.field.inputValue() === 'Which two?' && await s.focus() === 'home-crew-first-mate', await s.focus())
       await line.click(); await s.rest(); await s.page.keyboard.press('Enter'); await s.rest()
