@@ -100,7 +100,7 @@ async function edit() {
   } })
 }
 // From a goal to an accepted result, all through Marlotte's own tools: a Voyage, the Page behind its plan and a
-// go-ahead, then the work in its copy of the project, reported, done over when it is sent back, and closed.
+// question, then, once the plan is approved, the work in its copy of the project, reported, done over when it is sent back, and closed.
 const use = async (name, input) => JSON.parse(await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }))
 async function count(voyage, content) {
   const file = resolve('count.txt')
@@ -168,7 +168,8 @@ async function turn(content) {
     await use('voyage_plan', { voyage, page })
     await use('quiz_ask', { voyage, questions: [{ question: 'Shall I start?', choices: [{ choice: 'Start' }, { choice: 'Not yet' }] }] })
     await words(`Here is [the plan](marlotte:voyage/${voyage}).`)
-  } else if (/My answers for “Count the notes”/.test(t)) await count(voyageIn(t), String(lines()))
+  } else if (/My answers for “Count the notes”/.test(t)) await words('I’ll start once you approve the plan.')
+  else if (/I approve the plan for “Count the notes”/.test(t)) await count(voyageIn(t), String(lines()))
   else if (/^I sent back a result\.[\s\S]*Step: Count them\n[\s\S]*in a sentence/m.test(t)) await count(voyageIn(t), `There are ${lines()} notes.`)
   else if (/^I accepted a result\.[\s\S]*Step: Count them$/m.test(t)) {
     await use('voyage_step', { voyage: voyageIn(t), step: 's1', state: 'done' })
