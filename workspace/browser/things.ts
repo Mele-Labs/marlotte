@@ -37,7 +37,8 @@ export function screenOf(root: HTMLElement, view: JournalView | null, step: stri
   const page = el.querySelector<HTMLElement>('[data-page-editor]')
   if (page) return pageOf(page)
   if (el.matches('.pages')) return { key: 'screen:pages', kind: 'screen', name: 'Pages' }
-  const role = el.querySelector<HTMLElement>('[data-crew-page]')?.dataset.crewPage ?? el.dataset.crewPage ?? el.querySelector<HTMLElement>('[data-own]')?.dataset.own
+  // A Voyage with a conversation on it is still the Voyage.
+  const role = el.matches('.journey') ? undefined : el.querySelector<HTMLElement>('[data-crew-page]')?.dataset.crewPage ?? el.dataset.crewPage ?? el.querySelector<HTMLElement>('[data-own]')?.dataset.own
   if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
   const v = ready(view), at = el.querySelector<HTMLElement>('[data-view]:not([data-voyage-views] *)')?.dataset.view ?? el.dataset.view
   if (v && el.matches('.journey')) {

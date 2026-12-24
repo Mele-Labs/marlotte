@@ -827,22 +827,25 @@ test('words Claude Code never had say so, and go with the next message', { timeo
 })
 
 test('a message it never had still says what it was about, beside the one it goes with', { timeout: 60_000 }, async () => {
-  const me = await session('unread-about')
-  await me.act('project')
-  await me.say('Hello')
-  await me.idle()
-  me.crew.deaf = true
-  await me.say('Use the blue one', { about: { kind: 'Voyage', id: 'harbor', name: 'Harbor charts' } })
-  me.crew.deaf = false
-  await me.s.close()
-  const back = await session('unread-about')
-  await back.act('open')
-  assert.equal(back.page().items.find(i => i.text === 'Use the blue one').unsent, true)
-  await back.say('What next?', { about: { kind: 'Voyage', id: 'tides', name: 'Tide alerts' } })
-  await back.idle()
-  if (real) return
-  const had = back.last(), order = ['the owner has the Voyage "Harbor charts" open, id "harbor"', 'Use the blue one', '[The owner now says:]', 'the owner has the Voyage "Tide alerts" open, id "tides"', 'What next?'].map(x => had.indexOf(x))
-  assert.ok(order.every((n, i) => n > (order[i - 1] ?? -1)), had)
+  for (const [n, [about, words]] of [[{ kind: 'Voyage', id: 'harbor', name: 'Harbor charts' }, 'the owner has the Voyage "Harbor charts" open, id "harbor".]'],
+    [{ kind: 'Decision', id: 've_7 in Voyage harbor', name: 'Keep it?' }, 'the owner has the Decision "Keep it?" open, id "ve_7 in Voyage harbor".]']].entries()) {
+    const me = await session('unread-about-' + n)
+    await me.act('project')
+    await me.say('Hello')
+    await me.idle()
+    me.crew.deaf = true
+    await me.say('Use the blue one', { about })
+    me.crew.deaf = false
+    await me.s.close()
+    const back = await session('unread-about-' + n)
+    await back.act('open')
+    assert.equal(back.page().items.find(i => i.text === 'Use the blue one').unsent, true)
+    await back.say('What next?', { about: { kind: 'Voyage', id: 'tides', name: 'Tide alerts' } })
+    await back.idle()
+    if (real) continue
+    const had = back.last(), order = [words, 'Use the blue one', '[The owner now says:]', 'the owner has the Voyage "Tide alerts" open, id "tides"', 'What next?'].map(x => had.indexOf(x))
+    assert.ok(order.every((at, i) => at > (order[i - 1] ?? -1)), had)
+  }
 })
 
 test('the role is taken at a press, once, and nothing of Claude Code runs without it', { timeout: 60_000 }, async () => {
@@ -959,6 +962,10 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   else assert.match(me.last(), /the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"/)
   assert.deepEqual(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } }), { ok: true })
   await me.idle()
+  // First mate reads a Voyage by its id, and can't find it from a decision's.
+  await me.say('Which?', { about: { kind: 'Decision', id: 've_7 in Voyage harbor', name: 'Keep it?' } })
+  await me.idle()
+  if (!real) assert.match(me.last(), /the owner has the Decision "Keep it\?" open, id "ve_7 in Voyage harbor"\.\]/)
   await assert.rejects(me.say('Hello', { about: { kind: 'Thing', id: 'p-1', name: 'x' } }))
 })
 

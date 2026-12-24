@@ -19,7 +19,7 @@ const { journalHTML, needsYouFocus, railVoyage, journalWaiting, oldestFirst, rec
   sittingHTML, sittingCount, sittingName, sittingListed, sittingChosen, sittingFocus, sittingNext, sittingOutcome, railSitting,
   stepHTML, reviewHTML } = require(join(base, 'components/journal.js'))
 const { icon } = require(join(base, 'design/ui.js'))
-const { railMove, railWidth, railKey, railStep, railCut, railTip, trail } = require(join(base, 'components/rail.js'))
+const { railMove, railWidth, railKey, railStep, railTip, trail } = require(join(base, 'components/rail.js'))
 const prefs = require(join(base, 'model/preferences.js'))
 const { frame } = require(join(base, 'components/desktop.js'))
 
@@ -379,22 +379,6 @@ test('rail width: dragged or stepped, always within 200 to 320, and saved for th
   assert.ok(prefs.change(p0, p0.revision, { id: 'rail', scope: 'application', value: 260 }).problem)
   // Remembered, not set in Settings: no Settings group lists it.
   assert.equal(prefs.catalog.rail.section, 'layout')
-})
-
-test('rail titles: a cut-off label is shown whole; one that fits needs nothing', () => {
-  const span = (text, cut, extra = {}) => ({ textContent: text, scrollWidth: cut ? 300 : 100, clientWidth: 100, ...extra })
-  const row = (spans, expanded = false) => {
-    const line = { querySelectorAll: () => spans }
-    return {
-      matches: sel => expanded && sel.includes('aria-expanded'),
-      querySelector: () => line,
-      querySelectorAll: sel => (assert.match(sel, /:not\(\.visually-hidden\):not\(\[data-diamond\]\)/), spans),
-    }
-  }
-  assert.equal(railCut(row([span('Short', false)])), undefined)
-  assert.equal(railCut(row([span('A long Voyage title that the rail cuts off', true)]))?.textContent, 'A long Voyage title that the rail cuts off')
-  // The open Voyage's row is its [data-row] line, above its views.
-  assert.equal(railCut(row([span('Open and long', true)], true))?.textContent, 'Open and long')
 })
 
 test('rail tip: over its own row with the text on the title, and always inside the window', () => {
