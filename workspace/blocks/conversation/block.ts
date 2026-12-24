@@ -11,7 +11,7 @@ export const said = {
 // It can only be in one place, so it leaves here while it is open there and comes back with the Voyage.
 export const conversation: Kind = {
   kind: 'conversation', name: 'First mate conversation', icon: 'conversation',
-  width: 5, height: { least: 280, first: 440 }, once: true,
+  width: 5, height: { least: 280, first: 440 }, fills: true, once: true,
   show(el, host) {
     const none = document.createElement('p')
     none.setAttribute('role', 'status')

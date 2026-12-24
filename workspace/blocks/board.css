@@ -80,7 +80,12 @@
 .development :is([data-board-edge], [data-board-split])::after { content: ''; position: absolute; border-radius: var(--r-sm); background: var(--control-border); opacity: 0; }
 .development [data-board-edge]::after { inset-inline-start: calc(50% - var(--board-edge) / 2); width: var(--board-edge); top: var(--talk-space-2); height: var(--talk-space-4); }
 .development [data-board-split]::after { position: sticky; display: block; top: 50%; width: var(--talk-space-4); height: var(--board-pill); margin-inline: auto; }
+/* They show with the block they size, so he sees that it can be, and darken under the pointer. */
+.development [data-board-block]:is(:hover, :has(> [data-board-handle]:focus-visible)) > [data-board-edge]::after,
+.development [data-board-column]:is(:hover, :has(> * > [data-board-handle]:focus-visible)) > [data-board-split]::after,
+.development [data-board-column]:has(+ [data-board-column]:is(:hover, :has(> * > [data-board-handle]:focus-visible))) > [data-board-split]::after,
 .development :is([data-board-edge], [data-board-split]):is(:hover, [data-on])::after { opacity: 1; }
+.development :is([data-board-edge], [data-board-split]):hover::after { background: var(--ink-2); }
 .development :is([data-board-edge], [data-board-split])[data-on]::after { background: var(--primary); }
 .development [data-board]:is([data-holding=pointer], [data-pulling]) { user-select: none; }
 .development [data-board][data-pulling=width] * { cursor: ew-resize; }

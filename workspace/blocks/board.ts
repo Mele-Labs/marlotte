@@ -66,8 +66,9 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   }
   // An edge with more past it fades, so a block made shorter never looks like all there is.
   const cut = (body: HTMLElement) => {
-    body.toggleAttribute('data-above', !!body.style.height && body.scrollTop > 1)
-    body.toggleAttribute('data-below', !!body.style.height && body.scrollHeight - body.scrollTop - body.clientHeight > 1)
+    const sized = !!(body.style.height || body.style.maxHeight)
+    body.toggleAttribute('data-above', sized && body.scrollTop > 1)
+    body.toggleAttribute('data-below', sized && body.scrollHeight - body.scrollTop - body.clientHeight > 1)
   }
   let marking = 0
   const seen = new ResizeObserver(() => { marking ||= requestAnimationFrame(() => { marking = 0; mark() }) })
@@ -148,7 +149,10 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
         column.blocks.forEach((b, i) => {
           const known = items.has(b.id), it = item(b.id)
           into(el, it.el, el.querySelectorAll(':scope > [data-board-block]')[i] === it.el ? it.el.nextElementSibling : el.querySelectorAll(':scope > [data-board-block]')[i] ?? el.querySelector(':scope > [data-board-split]'))
-          it.body.style.height = b.height ? b.height + 'px' : ''
+          // A height from the Ship's default was set for another Voyage, so here it is only the most the block takes.
+          const most = !core.own() && !kindOf(b.kind)?.fills
+          it.body.style.height = b.height && !most ? b.height + 'px' : ''
+          it.body.style.maxHeight = b.height && most ? b.height + 'px' : ''
           if (known && it.given !== JSON.stringify(b.shows)) refill(it, b)
           else if (known) return
           fresh.push(it)
@@ -183,10 +187,14 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
         it.el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)`, zIndex: id === from?.id ? 1 : 0 }, { transform: 'none', zIndex: id === from?.id ? 1 : 0 }], timing)
     }
   }
+  // His first change here makes the arrangement his, and nothing else moves: a block shorter than the default's height
+  // for it stays as tall as what it holds.
+  const snug = (next: Arrangement) => all(core.now()).reduce((a, b) => b.height && !kindOf(b.kind)?.fills && find(a, b.id)?.height === b.height && items.get(b.id)!.body.offsetHeight < b.height ? tall(a, b.id, 0) : a, next)
   // One change is one step of undo. A run of the same key on one block is one change.
   function change(next: Arrangement, words: string, more: { undo?: string; from?: Parameters<typeof slide>[1]; run?: string; returns?: boolean } = {}) {
     const was = core.now(), joins = !!more.run && run.id === more.run && performance.now() - run.at < 1000
     if (!can() || !more.returns && same(next, was)) return
+    if (!core.own() && !more.returns) next = snug(next)
     if (more.returns) core.toDefault()
     else if (!core.change(next, joins)) {
       place()
@@ -202,7 +210,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   function undo(again: boolean): boolean {
     const field = document.activeElement as HTMLElement | null
     if (!grid.getClientRects().length || document.querySelector('dialog[open]') || field?.matches('input, textarea, [contenteditable]')) return false
-    const names = new Map([...items.keys()].map(id => [id, called(id)])), did = again ? core.redo() : core.undo()
+    const names = new Map([...items.keys()].map(id => [id, called(id)])), before = core.now(), did = again ? core.redo() : core.undo()
     if (!did) return false
     run = { id: '', at: 0 }
     if (did.state === 'theirs') {
@@ -211,10 +219,10 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       toast.show(words, [])
       return true
     }
-    const id = field?.closest<HTMLElement>('[data-board-block]')?.dataset.boardBlock
+    const had = new Set(all(before).map(b => b.id)), back = all(core.now()).find(b => !had.has(b.id))?.id ?? field?.closest<HTMLElement>('[data-board-block]')?.dataset.boardBlock
     slide(() => void place())
     if (core.standing() === 'kept') toast.hide()
-    if (id) items.get(id)?.handle.focus({ preventScroll: true })
+    if (back) items.get(back)?.handle.focus({ preventScroll: true })
     say(again ? 'Done again' : 'Undone')
     return true
   }
@@ -333,15 +341,22 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     if (!ev.altKey || ev.metaKey || ev.ctrlKey || !arrow) return
     done()
     if (arrow === 'up' || arrow === 'down') {
-      const kind = kindOf(block.kind), now = block.height || Math.round(items.get(id)!.body.offsetHeight / 4) * 4
+      const kind = kindOf(block.kind), now = Math.round(items.get(id)!.body.offsetHeight / 4) * 4
       const height = Math.max(shortest(block.kind), now + (arrow === 'up' ? -1 : 1) * (ev.shiftKey ? 40 : 4))
       return change(tall(core.now(), id, height), `Height ${height}`, { run: 'height ' + id })
     }
     if (narrow.matches) return say('Widths change in a wider window')
-    const spot = where(core.now(), id), row = core.now()[spot.row], w = widths(row)[spot.column]
-    change(widen(core.now(), spot.row, spot.column, w + (arrow === 'left' ? -1 : 1), least), 'Width changed', { run: 'width ' + id })
-    const wide = widths(core.now()[spot.row])[spot.column]
-    say(wide === w ? 'As far as it goes' : `Width ${wide} of ${TWELFTHS}`)
+    wider(id, arrow === 'left' ? -1 : 1)
+  }
+  // The last column of a full row has only the one before it to trade with.
+  function sized(id: string, by: number) {
+    const now = core.now(), { row, column } = where(now, id), w = widths(now[row]), trades = column > 0 && column === w.length - 1 && w.reduce((a, b) => a + b, 0) > TWELFTHS - .01
+    return trades ? widen(now, row, column - 1, w[column - 1] - by, least) : widen(now, row, column, w[column] + by, least)
+  }
+  function wider(id: string, by: number) {
+    const width = () => { const { row, column } = where(core.now(), id); return widths(core.now()[row])[column] }, was = width()
+    change(sized(id, by), 'Width changed', { run: 'width ' + id })
+    say(width() === was ? 'As far as it goes' : `Width ${width()} of ${TWELFTHS}`)
   }
   function where(a: Arrangement, id: string) {
     const row = a.findIndex(r => r.some(c => c.blocks.some(b => b.id === id)))
@@ -379,7 +394,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   function stretch(id: string, edge: HTMLElement, down: PointerEvent) {
     const it = items.get(id)!, block = find(core.now(), id)!, from = it.body.offsetHeight, floor = shortest(block.kind)
     let height = block.height
-    pull(edge, down, (_, dy) => { it.body.style.height = (height = Math.max(floor, Math.round((from + dy) / 4) * 4)) + 'px'; cut(it.body) },
+    pull(edge, down, (_, dy) => { it.body.style.maxHeight = ''; it.body.style.height = (height = Math.max(floor, Math.round((from + dy) / 4) * 4)) + 'px'; cut(it.body) },
       () => change(tall(core.now(), id, height), `${nameOf(block.kind)}, height ${height}`), () => void place())
   }
   function stretchColumn(split: HTMLElement, down: PointerEvent) {
@@ -406,7 +421,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   const stays = (b: Placed) => !!kindOf(b.kind)?.stays && all(core.now()).filter(x => x.kind === b.kind).length < 2
   function drop(id: string) {
     const block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id)
-    if (stays(block)) return say(`${name} can move, and always stays on the page`)
+    if (stays(block)) { const words = `${name} always stays on the page`; say(words); return toast.show(words, []) }
     const order = all(stacked(core.now())).filter(b => !unseen(b.id)), next = order[order.findIndex(b => b.id === id) + 1] ?? order.at(-2)
     change(remove(core.now(), id), `${name} removed`, { undo: `Removed “${name}”` })
     if (next) items.get(next.id)?.handle.focus({ preventScroll: true })
@@ -469,13 +484,15 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   plus.onclick = () => adding(plus)
   function more(id: string) {
     if (!can()) return
-    const it = items.get(id)!, block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id)
+    const it = items.get(id)!, block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id), back = () => it.handle.focus({ preventScroll: true })
+    const height = (to: number, words: string) => { change(tall(core.now(), id, to), words); back() }
     menu(it.handle, name, [
       ...(kind?.rechoose && lent.pages ? [[kind.rechoose, () => void choose(id), false, icon('page')] as Parameters<typeof menuUnder>[3][number]] : []),
       ['Add below', () => adding(it.handle, id), false, icon('plus')],
-      ['Fit its contents', () => change(tall(core.now(), id, 0), `${name} fits its contents`), !block.height, block.height ? BLANK : icon('check')],
-      ...HEIGHTS.map(([label, height]) => [label, () => change(tall(core.now(), id, height), `${name}, ${label}`), height < shortest(block.kind) || block.height === height, block.height === height ? icon('check') : BLANK] as Parameters<typeof menuUnder>[3][number]),
-      ...(stays(block) ? [] : [['Remove', () => drop(id), false, icon('close')] as Parameters<typeof menuUnder>[3][number]]),
+      ['Fit its contents', () => height(0, `${name} fits its contents`), !block.height, block.height ? BLANK : icon('check')],
+      ...HEIGHTS.map(([label, points]) => [label, () => height(points, `${name}, ${label}`), points < shortest(block.kind) || block.height === points, block.height === points ? icon('check') : BLANK] as Parameters<typeof menuUnder>[3][number]),
+      ...(narrow.matches ? [] : ([['Narrower', -1], ['Wider', 1]] as const).map(([label, by]) => [label, () => { wider(id, by); back() }, same(sized(id, by), core.now()), BLANK] as Parameters<typeof menuUnder>[3][number])),
+      stays(block) ? ['Always stays on the page', () => {}, true, BLANK] : ['Remove', () => drop(id), false, icon('close')],
     ], id)
   }
 
@@ -507,7 +524,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   // One thing at a time: this Voyage's, then the Ship's.
   function trouble() {
     const now = core.standing(), ship = core.shipStanding()
-    if (now === 'kept' && ship === 'conflict') return toast.show(core.shipNewer() ? 'A newer version of Marlotte arranged the Ship’s default too, so yours can’t be kept.' : 'The Ship’s default was changed somewhere else too.', [...(core.shipNewer() ? [] : [['Use mine', () => core.mine('ship')] as Mine]), ['Keep theirs', () => {
+    if (now === 'kept' && ship === 'conflict') return toast.show(core.shipNewer() ? 'A newer version of Marlotte arranged the Ship’s default too, so yours can’t be kept.' : 'The Ship’s default was changed somewhere else too. Using yours replaces that one.', [...(core.shipNewer() ? [] : [['Use mine', () => core.mine('ship')] as Mine]), ['Keep theirs', () => {
       core.others('ship')
       sync()
       trouble()
@@ -515,11 +532,14 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     if (now === 'kept' && ship === 'unsaved') return toast.show('The Ship’s default isn’t saved. The Engine isn’t answering.', [['Try again', () => core.mine('ship')]], 'trouble')
     if (now === 'kept') return toast.hide('trouble')
     if (now === 'unsaved') return toast.show('This arrangement isn’t saved. The Engine isn’t answering.', [['Try again', () => core.mine('voyage')]], 'trouble')
-    toast.show(core.newer() ? 'A newer version of Marlotte arranged this page too, so your change can’t be kept.' : 'This page was arranged somewhere else too.', [...(core.newer() ? [] : [['Keep mine', () => core.mine('voyage')] as Mine]), ['Use theirs', () => {
+    toast.show(core.newer() ? 'A newer version of Marlotte arranged this page too, so your change can’t be kept.' : 'This page was also arranged somewhere else. Keeping yours replaces that arrangement.', [...(core.newer() ? [] : [['Keep mine', () => core.mine('voyage')] as Mine]), ['Use theirs', () => {
+      const was = core.now()
       core.others('voyage')
       sync()
-      say('Now arranged as it is elsewhere')
       trouble()
+      if (same(was, core.now())) return
+      say('Now arranged as it is elsewhere')
+      toast.show('Now arranged as it is elsewhere', [['Undo', () => undo(false), '⌘Z']])
     }]], 'trouble')
   }
   function open(next: string) {

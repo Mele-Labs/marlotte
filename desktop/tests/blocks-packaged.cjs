@@ -164,7 +164,7 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
     const { layout } = await kept('harbor'), theirs = { v: 1, blocks: layout.blocks.filter(b => b.kind !== 'page') }
     assert.equal(other({ voyage: 'harbor', base: 4, layout: theirs }).state, 'saved')
     await me.lift('plan', ['Down', 'alt'])
-    await me.until(`/arranged somewhere else too/.test(document.querySelector('[data-board-toast]')?.innerText)`, 'told of it')
+    await me.until(`/also arranged somewhere else/.test(document.querySelector('[data-board-toast]')?.innerText)`, 'told of it')
     before = await me.shows()
     assert.ok(before.flat(2).includes('page'))
     assert.deepEqual((await kept('harbor')).layout, theirs, 'nothing was written over')

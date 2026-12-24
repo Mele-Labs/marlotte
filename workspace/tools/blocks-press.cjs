@@ -233,6 +233,41 @@ const parts = {
     await s.add('Return to the default'); await s.rest(); check('the default comes back in one step, and it follows it again', await s.order() === usual && s.engine.saved.at(-1).layout === null, await s.order())
     await s.close()
   },
+  async 'sizes he can find'({ visit, check }) {
+    const s = await visit(), split = kind => s.block(kind).locator('xpath=..').locator('> [data-board-split]'), seen = el => el.evaluate(x => getComputedStyle(x, '::after').opacity), edge = kind => s.block(kind).locator('[data-board-edge]')
+    await s.page.mouse.move(2, 790); check('at rest no edge shows', await seen(edge('plan')) === '0' && await seen(split('plan')) === '0')
+    await s.block('plan').hover(); check('pointing at a block shows its bottom edge and its column’s', await seen(edge('plan')) === '1' && await seen(split('plan')) === '1' && await seen(edge('needs-you')) === '0')
+    await s.block('crew').hover(); check('and in the last column, the one it shares', await seen(edge('crew')) === '1' && await seen(split('plan')) === '1')
+    await s.page.mouse.move(2, 790); await s.grip('plan').focus(); await s.page.keyboard.press('Shift'); check('so does the keyboard on it', await seen(edge('plan')) === '1' && await seen(split('plan')) === '1')
+    const wide = kind => s.block(kind).evaluate(el => el.offsetWidth), pick = async (kind, name) => { await s.grip(kind).focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('button', { name, exact: true }).click(); await s.rest() }, on = kind => s.grip(kind).evaluate(el => el === document.activeElement)
+    const was = await wide('plan'); await pick('plan', 'Narrower'); const now = await wide('plan'); check('Narrower is in its menu, and the block keeps the keyboard', now < was && await on('plan') && /Width \d+ of 12/.test(await s.said()), [was, now, await s.said()])
+    await s.page.keyboard.press('Meta+z'); await s.rest(); check('in one step of undo', await wide('plan') === was)
+    const side = await wide('crew'); await pick('crew', 'Wider'); check('Wider in the last column takes from the one before it', await wide('crew') > side && await wide('plan') < was && await s.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), [side, await wide('crew')])
+    await pick('plan', 'Tall height'); check('and a height keeps the keyboard too', await on('plan') && await s.block('plan').locator('[data-board-body]').evaluate(el => el.offsetHeight) === 440)
+    await s.grip('needs-you').focus(); await s.page.keyboard.press('Delete'); check('Delete on Needs you says why it stays', (await s.toast().innerText()).includes('Needs you always stays on the page'), await s.toast().allInnerTexts())
+    await s.page.keyboard.press('Enter'); check('and so does its menu', await s.page.locator('[data-module-menu] button', { hasText: 'Always stays on the page' }).isDisabled()); await s.page.keyboard.press('Escape')
+    await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); await s.toast().locator('button', { hasText: 'Undo' }).focus(); await s.page.keyboard.press('Enter'); await s.rest(); check('Undo on the message goes to the block that came back', await on('decided'), await s.page.evaluate(() => document.activeElement.outerHTML.slice(0, 90)))
+    await s.page.keyboard.press('Delete'); await s.rest(); await s.page.keyboard.press('Meta+z'); await s.rest(); check('and so does Command-Z', await on('decided')); await s.close()
+  },
+  async 'a default’s heights'({ visit, check }) {
+    const blocks = [B('n', 'needs-you', 0, 0, 7), B('p', 'plan', 0, 1, 7, 640), B('d', 'decided', 0, 2, 7), B('c', 'conversation', 1, 0, 5, 440)], high = (s, kind) => s.block(kind).locator('[data-board-body]').evaluate(el => el.offsetHeight)
+    const s = await visit({ engine: keeping([{ number: 1, layout: lay(blocks) }]) }), plan = await high(s, 'plan')
+    check('a block is no taller than what it holds', plan > 40 && plan < 400, plan); check('but the conversation keeps its height', await high(s, 'conversation') === 440, await high(s, 'conversation'))
+    await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('and his first change here moves nothing else', await high(s, 'plan') === plan && s.engine.saved.at(-1).voyage === 'harbor', [plan, await high(s, 'plan')])
+    const g = await s.block('plan').locator('[data-board-edge]').boundingBox(); await s.page.mouse.move(g.x + 40, g.y + 4); await s.page.mouse.down(); await s.page.mouse.move(g.x + 40, g.y + 84, { steps: 4 }); await s.page.mouse.up(); await s.rest()
+    check('a height he sets is that height', Math.abs(await high(s, 'plan') - plan - 80) <= 4, [plan, await high(s, 'plan')]); await s.close()
+    const t = await visit({ engine: keeping([{ number: 1, layout: lay(blocks) }]) }), e = await t.block('plan').locator('[data-board-edge]').boundingBox(); await t.page.mouse.move(e.x + 40, e.y + 4); await t.page.mouse.down(); await t.page.mouse.move(e.x + 40, e.y + 84, { steps: 4 }); await t.page.mouse.up(); await t.rest()
+    check('from the default too', Math.abs(await high(t, 'plan') - plan - 80) <= 4, [plan, await high(t, 'plan')]); await t.close()
+    const long = await visit({ journal: { ...journal, steps: Array.from({ length: 30 }, (_, i) => ({ id: 's' + i, title: 'Step ' + i, status: 'queued', ...by })) }, engine: keeping([{ number: 1, layout: lay(blocks) }]) }); check('and a long one stops at the default’s height', await high(long, 'plan') === 640, await high(long, 'plan')); await long.close()
+  },
+  async 'the crew, beside the conversation'({ visit, check }) {
+    const s = await visit(); check('Crew is what is the crew’s', !(await s.block('crew').innerText()).includes('Pages') && (await s.block('crew').innerText()).includes('First mate'), await s.block('crew').innerText())
+    await s.add('First mate conversation'); await s.page.waitForTimeout(500); check('with the conversation here, a Crew with nothing else takes no room', !(await s.order()).includes('crew'), await s.order())
+    await s.add('Crew'); await s.rest(); const words = await s.block('crew').innerText(); check('asked for, it says so', words.includes('Crew') && words.includes('Nothing from the crew yet.'), words); await s.close()
+    const at = async own => { const x = await visit({ own, engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 6), B('c', 'conversation', 1, 0, 6, 440)]) }]) }), said = await x.page.evaluate(() => { const r = q => document.querySelector('[data-kind=conversation] ' + q).getBoundingClientRect(); return [r('[data-own-head]').left, r('[data-own-head]').right, r('[data-own-box]').left, r('[data-own-box]').right, r('[data-own-head] [data-own-act=more]').right].map(Math.round) }); await x.close(); return said }
+    const now = new Date().toISOString(), line = text => [{ id: 'i1', at: now, rev: 1, kind: 'role', text }], short = await at(line('Yes.')), long = await at(line('A longer answer, which takes more than one line. '.repeat(12)))
+    check('what is said is as wide as the box it is written in', short[0] === short[2] && short[1] === short[3], short); check('and nothing moves when a longer message comes', short.join() === long.join(), [short, long])
+  },
   // One message box goes wherever the conversation does, so what is said from a Voyage's block is about that Voyage.
   async 'the conversation is about its own Voyage'({ visit, check }) {
     const go = async (s, name) => { await s.page.locator('nav button, nav a', { hasText: name }).first().click(); await s.page.locator('#journal-title', { hasText: name }).waitFor(); await s.page.waitForTimeout(500) }
@@ -369,6 +404,13 @@ const parts = {
       check('a menu left open on a block removed elsewhere does nothing', !e.sets.length && !(await s.order()).includes('plan'), [e.sets, await s.order()]); await s.close()
     }
   },
+  async 'keeping one of two'({ visit, check }) {
+    const base = [B('n', 'needs-you', 0, 0, 12), B('p', 'plan', 0, 1, 12), B('d', 'decided', 0, 2, 12)], e = keeping([{ voyage: 'harbor', number: 1, layout: lay(base) }]), s = await visit({ engine: e })
+    e.saved[0] = { voyage: 'harbor', number: 2, layout: lay(base.slice(0, 2)) }; await s.grip('plan').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(400); const his = await s.order(), words = await s.toast().innerText()
+    check('he is told what keeping his does', words.includes('Keeping yours replaces that arrangement') && await s.centred(), words)
+    await s.toast().locator('button', { hasText: 'Use theirs' }).click(); await s.rest(); const theirs = await s.order(); check('taking theirs is said', theirs !== his && (await s.toast().innerText()).includes('Now arranged as it is elsewhere'), [theirs, await s.toast().allInnerTexts()])
+    await s.toast().locator('button', { hasText: 'Undo' }).click(); await s.page.waitForTimeout(400); check('and one press brings his back', await s.order() === his && e.saved[0].layout.blocks.length === 3, await s.order()); await s.close()
+  },
   async 'arranged by a newer Marlotte'({ visit, check }) {
     const v2 = { v: 2, blocks: [{ id: 'z', kind: 'plan', shows: {}, column: 5, order: 0, width: 40, height: 0 }] }, fixed = async s => !await s.page.locator('[data-board-add]').isVisible() && !await s.page.locator('[data-board-handle] >> visible=true').count(), note = s => s.page.locator('[data-board-note]')
     const e = keeping([{ voyage: 'harbor', number: 3, layout: v2 }]), s = await visit({ engine: e })
@@ -464,7 +506,7 @@ const only = process.argv[2]
         centred: () => page.evaluate(() => { const t = document.querySelector('[data-board-toast]').getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect()
           return t.width > 40 && t.left >= m.left && t.right <= m.right && Math.abs(t.left + t.right - m.left - m.right) < 3 && m.bottom - t.bottom >= 8 && m.bottom - t.bottom <= 40 }),
         drag: async (kind, x, y, up = true) => { const g = await s.grip(kind).boundingBox(), from = [g.x + g.width / 2, g.y + g.height / 2]; await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] + 3, from[1] + 6); await page.mouse.move(x, y, { steps: 6 }); await page.waitForTimeout(60); if (up) { await page.mouse.up(); await s.rest() } },
-        add: async name => { await page.locator('[data-board-add]').click(); await page.locator('[data-module-menu] button', { hasText: name }).click() },
+        add: async name => { await page.locator('[data-board-add]').click(); await page.locator('[data-module-menu]').getByRole('button', { name, exact: true }).click() },
         close: async quiet => { const errors = await page.evaluate(() => window.__press.errors); if (!quiet || errors.length) check('no errors in the window', !errors.length, errors); await context.close() } }
       return s
     }
