@@ -4287,7 +4287,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-list] small:has([data-diamond]) { display: flex; align-items: center; gap: var(--talk-space-6); }
 .development [data-own-head] > div { flex: 1; min-width: 0; }
 .development [data-own-head] button { flex: none; }
-.development [data-own] button { font: inherit; color: var(--ink); min-height: var(--desk-target); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; cursor: pointer; }
+.development [data-own] button { font: inherit; color: var(--ink); min-height: var(--own-line, var(--desk-target)); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; cursor: pointer; }
 .development [data-own] button:enabled:hover { background: var(--selection); }
 .development [data-own] button.primary, .development [data-own] button.primary:enabled:hover { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 .development [data-own] button:disabled { color: var(--muted); cursor: default; }
@@ -4333,7 +4333,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-thread] section[data-waiting] > p { color: var(--ink-2); }
 .development [data-own-thread] section[data-waiting] > [data-own-line] { color: var(--ink); font-weight: 600; }
 .development [data-own-answers] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); }
-.development [data-own-answers] button { max-width: 100%; height: auto; min-height: var(--desk-target); overflow-wrap: anywhere; white-space: normal; text-align: start; }
+.development [data-own-answers] button { max-width: 100%; height: auto; min-height: var(--own-line, var(--desk-target)); overflow-wrap: anywhere; white-space: normal; text-align: start; }
 .development [data-own-item] dl { margin: 0; display: grid; gap: var(--talk-space-4); }
 .development [data-own-item] dt { color: var(--ink-2); }
 .development [data-own-item] dd { margin: 0; overflow-wrap: anywhere; }
@@ -4427,16 +4427,27 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own] [data-own-levels] button { flex: 1 0 auto; width: auto; justify-content: center; padding-inline: var(--talk-space-8); color: var(--ink-2); }
 .development [data-own] [data-own-levels] [aria-checked=true]::after { content: none; }
 .development [data-own] [data-own-menu] [data-own-version] { padding: var(--talk-space-8) var(--talk-space-10) var(--talk-space-4); border-top: var(--talk-rule) solid var(--divider); }
-.development [data-own-picks] button { display: flex; align-items: center; justify-content: center; gap: var(--talk-space-6); min-width: var(--desk-target); padding: 0 var(--talk-space-8); }
+.development [data-own-picks] button { display: flex; align-items: center; justify-content: center; gap: var(--talk-space-6); min-width: var(--own-key, var(--desk-target)); padding: 0 var(--talk-space-8); }
 .development [data-own-picks] button svg { flex: none; }
 .development [data-own-picks] button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .development [data-own] :is([data-own-picks] button, [data-own-icon]:not(.primary)) { color: var(--ink-2); background: none; border-color: transparent; border-radius: var(--r-md); }
 .development [data-own] :is([data-own-picks] button, [data-own-icon]:not(.primary)):is(:enabled:hover, [aria-expanded=true]) { color: var(--ink); background: var(--selection); }
-.development [data-own] [data-own-icon] { flex: none; display: grid; place-items: center; width: var(--desk-target); padding: 0; }
+.development [data-own] [data-own-icon] { flex: none; display: grid; place-items: center; width: var(--own-key, var(--desk-target)); min-width: 0; padding: 0; }
+.development [data-own] :is([data-own-picks] button, [data-own-icon]) { min-height: var(--own-key, var(--desk-target)); }
 .development [data-own] [data-own-icon].primary:disabled { background: none; border-color: transparent; }
 .development [data-own] [data-own-icon][hidden] { display: none; }
 .development [data-own-bars] { fill: currentColor; }
 .development [data-own-bars] [data-off] { opacity: .35; }
+/* With a mouse the box's buttons are small, and a finger's size for a finger and in a narrow window. What starts a row
+   starts where the words do. */
+@media (min-width: 48em) and (pointer: fine) {
+  .development [data-own-box] { --own-key: var(--talk-glyph); --own-line: var(--desk-row); --own-pad: calc((var(--talk-glyph) - 1lh) / 2); }
+  .development [data-own-bar] { padding: var(--talk-space-2) var(--talk-space-6) var(--talk-space-6) var(--talk-space-5); }
+  .development [data-own] [data-own-later] ul { display: grid; gap: var(--talk-space-4); margin-top: var(--talk-space-4); }
+  .development [data-own-choices] { gap: var(--talk-space-2); }
+  .development [data-own] [data-own-piece] { gap: var(--talk-space-2); }
+  .development [data-own] [data-own-piece] > button:not(:last-child) { padding-inline-end: 0; }
+}
 /* A picture's name, once it is pointed at for a moment or reached with the keyboard. */
 .development [data-own] [data-tip] { position: relative; }
 .development [data-own] [data-tip]::after { content: attr(data-tip) / ''; position: absolute; z-index: 4; bottom: calc(100% + var(--talk-space-6)); inset-inline-start: 0; padding: var(--talk-space-4) var(--talk-space-8); border-radius: var(--r-sm); background: var(--ink); color: var(--canvas); font: var(--desk-label); font-weight: 400; white-space: pre; pointer-events: none; visibility: hidden; }
@@ -4454,7 +4465,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-later] ul { list-style: none; margin: 0; padding: 0; }
 .development [data-own-later] li { display: flex; align-items: start; gap: var(--talk-space-4); min-width: 0; }
 .development [data-own-later] li > span { flex: 1; min-width: 0; align-self: center; }
-.development [data-own] [data-own-later] :is([data-own-fold], [data-own-read-all]) { display: flex; align-items: center; gap: var(--talk-space-6); height: auto; min-height: var(--desk-target); padding: var(--talk-space-4) 0; border: 0; background: none; text-align: start; font-weight: 400; white-space: normal; }
+.development [data-own] [data-own-later] :is([data-own-fold], [data-own-read-all]) { display: flex; align-items: center; gap: var(--talk-space-6); height: auto; min-height: var(--own-key, var(--desk-target)); padding: var(--talk-space-4) 0; border: 0; background: none; text-align: start; font-weight: 400; white-space: normal; }
 .development [data-own] [data-own-later] [data-own-read-all] { flex: 1; min-width: 0; }
 .development [data-own-read-all] > span { min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .development [data-own-read-all][aria-expanded=true] > span { display: block; max-height: 12em; overflow: auto; white-space: pre-wrap; }
@@ -4519,7 +4530,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-key] { flex: none; width: var(--talk-space-24); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-sm); text-align: center; font: var(--desk-label); line-height: 1.6; }
 .development [data-own-choice][aria-checked=true] > [data-own-key] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .development [data-own-reply] { display: flex; align-items: end; gap: var(--talk-space-4); margin-inline-end: calc(-1 * var(--talk-space-8)); border-top: var(--talk-rule) solid var(--divider); padding-top: var(--talk-space-4); }
-.development [data-own-box] [data-own-reply] textarea { flex: 1; width: auto; min-width: 0; padding: var(--talk-space-10) 0; max-height: max(3em, min(8em, var(--own-room, 40em) * .2)); }
+.development [data-own-box] [data-own-reply] textarea { flex: 1; width: auto; min-width: 0; padding: var(--own-pad, var(--talk-space-10)) 0; max-height: max(3em, min(8em, var(--own-room, 40em) * .2)); }
 .development [data-own-answers] [data-own-act=read] { display: none; }
 .development [data-view=box] [data-own-answers] [data-own-act=read] { display: inline-block; }
 .development [data-own-feedback] { margin: var(--talk-space-6) var(--talk-space-14) 0; color: var(--ink-2); }
@@ -4534,7 +4545,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-piece] small { flex: none; max-width: 14em; padding-inline-start: var(--talk-space-6); white-space: normal; }
 .development [data-own] [data-own-piece] button { border: 0; background: none; color: var(--ink-2); }
 .development [data-own] [data-own-piece] button:hover { color: var(--ink); }
-.development [data-own] [data-own-piece] button:last-child { flex: none; display: grid; place-items: center; width: var(--desk-target); padding: 0; }
+.development [data-own] [data-own-piece] button:last-child { flex: none; display: grid; place-items: center; width: var(--own-key, var(--desk-target)); min-width: 0; padding: 0; }
 .development [data-own-pieces] pre { flex: 1 0 100%; box-sizing: border-box; max-height: 12em; }
 .development [data-own-offers] { position: absolute; z-index: 2; bottom: calc(100% + var(--talk-space-4)); inset-inline: 0; list-style: none; margin: 0; padding: var(--talk-space-4); max-height: 20em; overflow: auto; background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); }
 .development [data-own-offers][hidden] { display: none; }

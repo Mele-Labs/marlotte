@@ -333,7 +333,7 @@
       "workspace/tools/adopt.cjs": {"(anonymous)": [132], "trial": [152]},
       "workspace/tools/cards-press.cjs": {"(anonymous)": [706]},
       "workspace/tools/cfg-check.cjs": {"checks": [252], "render": [385]},
-      "workspace/tools/composer-press.cjs": {"(anonymous)": [295]},
+      "workspace/tools/composer-press.cjs": {"(anonymous)": [275]},
       "workspace/tools/crew-press.cjs": {"(anonymous)": [916, 101]},
       "workspace/tools/decide-press.cjs": {"(anonymous)": [276]},
       "workspace/tools/deck-press.cjs": {"(anonymous)": [267]},
