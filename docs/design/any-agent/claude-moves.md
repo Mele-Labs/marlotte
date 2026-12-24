@@ -14,6 +14,8 @@ Each step is one commit that changes no behaviour. `desktop/tests/own-session.cj
 | 2 | In `begin`: `noConsole`, `plan`, the settings file and its removal, `args` | `launch(...)`, which gives `{ args, env, ignored, forget }` |
 | 3 | `terminalEnv`'s two Claude patterns (`CLAUDECODE`, `CLAUDE_CODE_…`) | A list of names each agent has the host drop. Not written yet |
 
+**The header moves too.** The comment at the top of `desktop/own-session.cjs` describes Claude Code sessions only, and points only at "First mate can do everything a Claude Code session can". Someone who reads just that file would build for Claude alone. In this slice it has to name the boundary every agent goes through (`desktop/agents/shape.cjs`) and point at "Marlotte is multi provider and multi harness" in `docs/DECISIONS.md`. In every slice, check the header comments of each file touched for the same thing.
+
 **One order to settle.** Today the settings are written before the role is taken, so a disk that is full stops the start with no role held. The arguments are made after, as the tools need the claim. `launch` does both at once, so it runs after the role is taken, and a failure there has to end the role again. That is the one place slice 3 could change behaviour. The test for it is written first.
 
 What stays in the host: the copy's name (`r.tree`), the gated `/bin/sh` start, the fourth pipe, `seat`.
