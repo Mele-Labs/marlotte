@@ -380,9 +380,11 @@ async function turn(content) {
       await words('I changed the plan as you asked.')
     } else {
       const { plan } = JSON.parse(await marlotte('voyage_read', { voyage })), next = plan.steps.find(s => s.status === 'waiting')
-      if (next.role) return words('Marlotte gives it to them.')
-      const out = await use('voyage_step', { voyage, step: next.id, state: 'running' })
-      await words(out ? 'Started: ' + next.title : 'It has to wait for your approval.')
+      if (next.role && next.role !== 'first-mate') await words('Marlotte gives it to them.')
+      else {
+        const out = await use('voyage_step', { voyage, step: next.id, state: 'running' })
+        await words(out ? 'Started: ' + next.title : 'It has to wait for your approval.')
+      }
     }
   } else if (/My answers for/.test(t)) {
     const input = { voyage: voyageIn(t) }, out = await tool('mcp__marlotte__quiz_answers', input, { free: () => true, run: async () => [await marlotte('quiz_answers', input)] })
