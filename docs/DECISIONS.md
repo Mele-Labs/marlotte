@@ -304,4 +304,8 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **The pull request design needs more work.** After trying the prototype on `design/pull-requests`: "In voyages it was hard to tell those were Pull requests in the plan". "I dont like the 'things are met' part of the top card". "There is no where for me to ask for a review of the PR or to guide me through the PR. I like the chat with first mate but thats not easy to find". "The file diffs need the syntax color highlighting".
 
+**The decisions design needs more work.** After trying the prototype on `design/decisions`: "Decisions needs more work, specifically the what follows it section."
+
+**Pausing a Voyage** was answered in an Armada Classic quiz: "Yes, its crew stops at the next turn and pace skips it". Carried over here for the sidebar's Pause. It isn't offered in the app until the crew's work really stops.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)

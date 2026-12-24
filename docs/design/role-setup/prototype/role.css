@@ -1,0 +1,167 @@
+
+/* The role page: the character beside the Page that is their brief. */
+.development .pages:has([data-role]) { --page-in: 0px; --page-side: 0px; --role-look: 296px; }
+.development .pages [data-page-editor][data-role], .development .pages [data-role] { display: grid; grid-template-columns: var(--role-look) minmax(0, 720px); column-gap: 56px; justify-content: center; align-content: start; align-items: start; grid-auto-rows: max-content; }
+.development .pages [data-role] > * { grid-column: 2; }
+.development .pages [data-role] > [data-pages-bar] { grid-column: 1 / -1; margin-inline: 0 !important; max-width: none; grid-row: 1; margin-block: 0 4px !important; }
+.development .pages [data-role] > [data-role-look] { grid-column: 1; grid-row: 2 / span 12; position: sticky; top: 8px; }
+.development .pages [data-role] > [aria-label="Page title"] { margin: 0 !important; padding-top: 0; }
+.development .pages [data-role] > [data-page-text] { flex: none; margin-inline: -44px 0; padding: 12px 0 0 44px; min-height: 0; }
+.development .pages [data-role] h2 { margin: 0; font: 600 17px/1.3 var(--font); }
+
+[data-role-stage] { position: relative; height: 236px; overflow: hidden; border-radius: var(--r-md); background: var(--elevated); }
+[data-role-stage] img { position: absolute; }
+[data-role-stage] [data-part=scene] { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+[data-role-stage] [data-part=face] { left: 50%; bottom: -8px; width: 232px; height: 232px; transform: translateX(-50%); }
+[data-role-acts] { display: flex; gap: 2px; margin: 6px -8px 6px; }
+.development .pages [data-role-look] button { min-height: 30px; font: 13px/1.2 var(--font); }
+.development .pages [data-role-look] button:disabled { opacity: .45; background: none; }
+.development .pages [data-role-look] > p { margin: 0 0 6px; color: var(--ink-2); font-size: 13px; }
+.development .pages [data-role-look] [data-does=reroll], .development .pages [data-role-look] [data-does=own] { color: var(--primary); }
+[data-role-look] ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--divider); }
+[data-role-look] li { display: grid; grid-template-columns: 28px 1fr 28px; border-bottom: 1px solid var(--divider); }
+[data-role-look] li button { display: flex; align-items: center; justify-content: center; padding: 0 !important; border-radius: 0 !important; }
+[data-role-look] li button:nth-child(2) { justify-content: space-between; padding: 0 8px !important; }
+[data-role-look] li b { font-weight: 500; color: var(--ink); }
+[data-role-options] > button { display: inline-flex; align-items: center; gap: 6px; margin-left: -8px; color: var(--ink) !important; font-weight: 600 !important; }
+[data-role-options] > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 4px; }
+[data-role-options] > div button { display: grid; gap: 2px; justify-items: center; padding: 4px 2px 6px !important; border: 1px solid var(--divider); }
+[data-role-options] > div button[aria-pressed=true] { background: var(--selection); border-color: var(--primary); color: var(--ink); }
+[data-role-options] img { width: 62px; height: 62px; }
+
+[data-role-facts] { margin: 6px 0 0; display: grid; gap: 0; }
+[data-role-facts] > div { display: grid; grid-template-columns: 76px 1fr; align-items: center; }
+[data-role-facts] dt { color: var(--ink-2); font-size: 14px; }
+[data-role-facts] dd { margin: 0; }
+.development .pages [data-role-facts] button { min-height: 30px; margin-left: -8px; font: 14px/1.35 var(--font); color: var(--ink); text-align: left; }
+
+.development .pages [data-role] > [data-role-starts] { display: grid; gap: 8px; margin-top: 16px; }
+[data-role-starts]:empty { display: none !important; }
+[data-role-starts] p { margin: 0; color: var(--ink-2); }
+[data-role-starts] > div { display: grid; border-top: 1px solid var(--divider); }
+.development .pages [data-role-starts] button { display: grid; grid-template-columns: 11em 1fr; min-height: 38px; align-items: center; margin-inline: -8px; text-align: left; border-bottom: 1px solid var(--divider); border-radius: 0; font: 14px/1.35 var(--font); }
+[data-role-starts] b { font-weight: 600; color: var(--ink); }
+
+.development .pages [data-role] > [data-role-steps] { margin-top: 28px; padding-bottom: 72px; }
+[data-role-steps] article { padding: 14px 0 10px; border-bottom: 1px solid var(--divider); }
+[data-role-steps] article > p { margin: 0; font: 16px/1.65 var(--font); }
+.development .pages [data-role-steps] article > p [role=button] { padding: 2px 5px; cursor: pointer; font: inherit; line-height: 1.45; color: var(--ink); text-align: left; background: color-mix(in srgb, var(--primary) 13%, transparent); border-radius: 5px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.development .pages [data-role-steps] article > p [role=button]:hover { background: color-mix(in srgb, var(--primary) 26%, transparent); }
+[data-role-steps] article > div { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+[data-role-steps] article > div > span { flex: none; }
+.development .pages [data-role-steps] [data-does=runs] { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; min-height: 40px; margin-left: -8px; font: 13px/1.35 var(--font); text-align: left; color: var(--ink); }
+.development .pages [data-role-steps] [data-does=runs]:disabled { background: none; color: var(--ink-2); }
+[data-role-steps] [data-does=runs] span { flex: 1; } [data-role-steps] [data-does=runs] small { display: block; font-size: 12px; color: var(--ink-2); }
+[data-role-steps] [data-does=runs] > svg { transition: none; } [data-role-steps] [aria-expanded=true] > svg { transform: rotate(180deg); }
+.development .pages [data-role-steps] button.primary { min-height: 30px; font: 600 13px/1 var(--font); color: var(--on-primary); }
+[data-role-week] { display: flex; gap: 8px; align-items: end; min-height: 32px; flex: none; }
+[data-role-week] > i { display: grid; justify-items: center; align-content: end; gap: 3px; width: 20px; }
+[data-role-week] > i > i { display: flex; flex-wrap: wrap-reverse; justify-content: center; gap: 2px; }
+[data-role-week] > i > i > i { width: 9px; height: 9px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--control-border); }
+[data-role-week] [data-hit] { background: var(--primary); box-shadow: none; }
+[data-role-week] em { font: 12px/1 var(--font); color: var(--ink-2); }
+[data-role-steps] ol { list-style: none; margin: 4px 0 4px; padding: 0; font-size: 13px; }
+[data-role-steps] ol li { display: grid; grid-template-columns: 104px 1fr auto; gap: 8px; padding: 5px 0; }
+[data-role-steps] ol :is(time, small, span:last-child) { color: var(--ink-2); }
+[data-role-steps] ol small { display: block; font-size: 12px; }
+.development .pages [data-role-steps] > button { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0 -8px; font: 14px/1 var(--font); }
+[data-role-cost], [data-role-gone] { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.development .pages [data-role-gone] button { min-height: 28px; color: var(--primary); }
+
+/* What opens from a word in the sentence. */
+.development dialog[data-role-panel] { width: max-content; min-width: 230px; max-width: min(440px, calc(100vw - 16px)); box-sizing: border-box; overflow: auto; }
+[data-role-panel] [role=menu] button small { display: block; font-size: 12px; color: var(--ink-2); }
+[data-role-panel] input { box-sizing: border-box; width: 100%; height: 34px; margin-bottom: 4px; padding: 0 10px; font: 14px var(--font); color: var(--ink); background: var(--canvas); border: 1px solid var(--control-border); border-radius: var(--r-sm); }
+[data-role-files] { display: grid; width: 320px; max-height: 300px; overflow: auto; }
+[data-role-panel] [data-role-files] button { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+[data-role-files] [data-deep="1"] { padding-left: 28px !important; }
+[data-role-files] span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+[data-role-files] i { font-style: normal; font-size: 12px; color: var(--ink-2); }
+[data-role-files] [aria-checked=false] > svg:last-child { visibility: hidden; }
+[data-role-files] [aria-checked=true] { color: var(--ink); } [data-role-files] [data-inside] { opacity: .6; cursor: default; }
+[data-role-panel] p { margin: 6px 8px 4px; font-size: 13px; color: var(--ink-2); }
+[data-role-may] { display: grid; gap: 2px; width: 404px; padding: 4px; }
+[data-role-may] > div { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; font-size: 14px; } [data-role-may] > div > span { padding-left: 4px; }
+[data-role-panel] [data-role-may] button { width: auto; min-height: 30px; padding: 0 9px; font-size: 13px; color: var(--ink-2); }
+[data-role-panel] [data-role-may] button[aria-checked=true] { color: var(--ink); background: var(--selection); }
+
+/* What he sees when one steps in: a line that opens the review, and one place to act. */
+.development [data-ask][data-state] { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 32px; column-gap: 8px; align-items: start; margin-inline: -8px; padding: 4px 0 4px 8px; border-radius: var(--r-md); font-size: 14px; line-height: 1.4; }
+.development [data-ask][data-state]:hover { background: var(--selection); }
+.development [data-step] [data-ask][data-state]:first-of-type { margin-top: 6px; }
+.development [data-ask][data-state] > .face, .development [data-ask][data-state] > img { width: 24px; height: 24px; margin-top: 3px; }
+.development [data-journal] [data-ask] [data-ask-does] { font: inherit; background: none; border: 0; text-decoration: none; }
+.development [data-journal] [data-ask] [data-ask-does]:hover { background: none; }
+.development [data-journal] [data-ask] [data-ask-does=talk] { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 30px; padding: 0; text-align: left; color: var(--ink); }
+.development [data-journal] [data-ask] [data-ask-does=talk]::after { content: ''; display: block !important; position: absolute; inset: 0; border-radius: var(--r-md); }
+.development [data-journal] [data-ask] [data-ask-does=talk]:focus-visible { outline: none; } .development [data-journal] [data-ask] [data-ask-does=talk]:focus-visible::after { outline: var(--pref-ring) solid var(--focus); outline-offset: -2px; }
+.development [data-ask][data-state] > span:not(.face) { padding-top: 6px; font-size: 13px; color: var(--ink-2); }
+.development [data-journal] [data-ask] :is([data-ask-does=more], [data-ask-does=undo]) { position: relative; z-index: 1; display: grid; place-items: center; min-width: 30px; min-height: 30px; padding: 0 6px; color: var(--ink-2); border-radius: var(--r-sm); white-space: nowrap; }
+.development [data-ask][data-state=skipped] { grid-template-columns: 24px minmax(0, 1fr) auto auto; }
+.development [data-journal] [data-ask] [data-ask-does=undo] { font-size: 13px; color: var(--primary); }
+.development [data-journal] [data-ask] :is([data-ask-does=more], [data-ask-does=undo]):hover { background: color-mix(in srgb, var(--primary) 18%, transparent); }
+.development [data-ask] ol { margin: 0 0 2px; padding-left: 40px; } .development [data-ask] small { display: block; margin: 0 0 4px 22px; font-size: 13px; color: var(--ink-2); }
+.development [data-ask] svg { flex: none; } .development [data-state=found] [data-ask-does=talk] svg { color: var(--failure); } .development [data-state=clear] [data-ask-does=talk] svg { color: var(--success); } .development [data-state=reviewing] [data-ask-does=talk] svg { color: var(--execution); } .development [data-state=stuck] [data-ask-does=talk] svg { color: var(--attention); }
+.development [data-role-asked] [data-ask-does] { min-height: 30px; padding: 0 8px; font: 13px/1 var(--font); color: var(--primary); background: none; border: 0; border-radius: var(--r-sm); white-space: nowrap; }
+.development [data-role-asked] [data-ask-does]:hover { background: var(--selection); }
+
+/* A held review that can't start, under Needs you. */
+.development li[data-role-need] > div:last-child { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; }
+.development li[data-role-need] button { min-height: 32px; padding: 0 12px !important; font: 600 13px/1 var(--font); white-space: nowrap; }
+.development [data-role-gone-on] { list-style: none; margin: 8px 0; padding: 0; font-size: 14px; color: var(--ink-2); }
+.development [data-role-gone-on] li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.development [data-role-gone-on] button { color: var(--primary); background: none; border: 0; border-radius: var(--r-sm); } .development [data-role-gone-on] button:hover { background: var(--selection); }
+
+.development [data-role-pull] { margin-top: 28px; }
+.development [data-role-pull] article { display: block; padding: 14px 16px; background: var(--elevated); border-radius: var(--r-lg); }
+.development [data-role-pull] h3 { margin: 0; font-size: 15px; color: var(--ink); } .development [data-role-pull] h3 span { color: var(--ink-2); font-weight: 400; }
+.development [data-role-pull] article > p { margin: 8px 0 2px; font-size: 13px; color: var(--ink-2); }
+.development [data-role-pull] ul { list-style: none; margin: 0; padding: 0; } .development [data-role-pull] li { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 14px; } .development [data-role-pull] li small { color: var(--ink-2); font-size: 13px; } .development [data-role-pull] [data-mark=done] svg { color: var(--success); }
+
+/* The request, where the crew member reads it. */
+.development [data-role-asked] { list-style: none; margin: 14px 0; scroll-margin-top: 16px; padding: 12px 14px; border-left: 3px solid var(--primary); background: color-mix(in srgb, var(--primary) 7%, transparent); font-size: 14px; }
+.development [data-role-asked] p { display: flex; justify-content: space-between; margin: 0; color: var(--ink-2); font-size: 13px; }
+.development [data-role-asked] h2 { margin: 2px 0; font: 600 16px/1.35 var(--font); color: var(--ink); }
+.development [data-role-asked] ul { list-style: none; margin: 8px 0; padding: 0; font: 13px/1.7 var(--mono, ui-monospace, monospace); } .development [data-role-asked] ul li { display: flex; align-items: center; gap: 8px; }
+.development [data-role-asked] > div { display: flex; gap: 4px; margin: 4px 0 -4px -8px; }
+.development [data-crew-head] [data-role-open] { min-height: 30px; padding: 0 10px; font: 13px/1 var(--font); color: var(--ink); background: none; border: 1px solid var(--control-border); border-radius: var(--r-md); }
+.development [data-crew-head] [data-role-open]:hover { background: var(--selection); }
+.development [data-role-new] { color: var(--ink-2); }
+
+/* Beside a narrow column of the Voyage, the answers go under the words. */
+.development [data-journal] li[data-role-need] > div:last-child { grid-column: 2 / -1; justify-content: start; }
+.development [data-journal] [data-role-gone-on], .development [data-journal] [data-role-gone-on] li { margin-left: 0; padding: 0; } .development [data-journal] [data-role-gone-on] button { margin-left: -12px; }
+
+/* The block handles, in the gap beside the brief. */
+.development .pages [data-role] [data-block-gutter] { right: calc(anchor(left) + 4px); }
+.development .pages [data-role] [data-block-gutter]:is([data-beside-kind^=Bullet], [data-beside-kind^=Number], [data-beside-kind^=Check], [data-beside-kind^=To]) { right: calc(anchor(left) + 32px); }
+
+/* Narrow: a small portrait beside the name, then the brief. */
+@media (max-width: 1080px) {
+  .development .pages [data-page-editor][data-role], .development .pages [data-role] { grid-template-columns: 72px minmax(0, 720px); column-gap: 12px; }
+  .development .pages [data-role] > * { grid-column: 1 / -1; }
+  .development .pages [data-role] > [data-role-look] { display: contents; }
+  .development .pages [data-role] [data-role-stage] { grid-column: 1; grid-row: 2; width: 72px; height: 72px; }
+  .development .pages [data-role] [data-role-stage] [data-part=face] { width: 72px; height: 72px; bottom: -2px; }
+  .development .pages [data-role] > [aria-label="Page title"] { grid-column: 2; grid-row: 2; align-self: center; }
+  .development .pages [data-role] [data-role-rows] { grid-column: 1 / -1; grid-row: 3; max-width: 420px; }
+  .development .pages [data-role] > [data-role-facts] { margin-top: 0; }
+  .development .pages [data-role] > [data-page-text] { margin-inline: -28px 0; padding-left: 28px; }
+}
+@media (max-width: 560px) {
+  .development .pages [data-role] > [aria-label="Page title"] { font-size: 28px; }
+  .development .pages [data-role-starts] button { grid-template-columns: 1fr; padding-block: 6px; }
+  [data-role-may] { width: auto; } [data-role-may] > div { grid-template-columns: repeat(3, 1fr); margin-bottom: 8px; } [data-role-may] > div > span { grid-column: 1 / -1; }
+  [data-role-panel] [data-role-may] button { min-height: 36px; text-align: center; }
+  [data-role-files] { width: auto; }
+  .development .pages [data-role-steps] article > div { flex-wrap: wrap; } .development .pages [data-role-steps] [data-does=runs] { flex: 1 0 100%; }
+  [data-role-steps] ol li { grid-template-columns: 1fr auto; } [data-role-steps] ol time { grid-column: 1 / -1; }
+  .development [data-ask][data-state] { grid-template-columns: 24px minmax(0, 1fr) auto; }
+  .development [data-ask][data-state] > span:not(.face) { grid-column: 2; grid-row: 2; padding: 0 0 4px 22px; }
+  .development [data-ask][data-state] > button { grid-column: 3; grid-row: 1; }
+  .development li[data-role-need] > div:last-child { grid-column: 2; justify-content: start; }
+}
+
+.development .pages [data-role-steps] article > p [role=button]:focus-visible { outline: var(--pref-ring) solid var(--focus); }
+.development [data-crew-head] [data-role-open] { grid-area: 1 / 2; justify-self: end; width: max-content; }
+.development .pages [data-role-steps] [data-does=on] { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 8px; font: 13px/1 var(--font); color: var(--ink); }
