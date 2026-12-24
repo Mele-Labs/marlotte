@@ -13,8 +13,8 @@ export type QuizAnswer = { pick?: number; words: string; state: 'waiting' | 'rec
 // `unsent` is there when First mate gets them only once the owner does something. `plans` says, for each question,
 // that the plan was made or approved with the answer it has now. `behind` is there when an answer changed after the
 // plan was made, and the plan hasn't changed since. `planned` says there is a plan, `held` names its steps on hold, and
-// `working` that First mate is answering its last message, which was about this Voyage.
-export type Quiz = { approval?: Approval; ask?: true; told?: 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'; unsent?: true; unrecorded?: number; plans?: ('made' | 'approved' | null)[]; behind?: true; id?: string; questions?: QuizQuestion[]; answers?: QuizAnswer[]; covers?: string[]; planned?: true; held?: string[]; working?: true }
+// `working` what First mate is doing for this Voyage now: writing its plan, on these answers, or replying to something else.
+export type Quiz = { approval?: Approval; ask?: true; told?: 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'; unsent?: true; unrecorded?: number; plans?: ('made' | 'approved' | null)[]; behind?: true; id?: string; questions?: QuizQuestion[]; answers?: QuizAnswer[]; covers?: string[]; planned?: true; held?: string[]; working?: 'plan' | 'answers' | 'replying' }
 // What the pane adds: the question on show (-1 is the summary), where Change was pressed, what to say above the buttons.
 // `next` is the first question still waiting, once the quiz is there.
 export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean }
@@ -98,20 +98,21 @@ export function quizNeedHTML(q: QuizNeed, slug: string, where: string, primary: 
 
 const standings = { unknown: 'Checking whether First mate has them…', held: 'First mate gets them with your next message.', 'not-sent': 'They weren’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has them. Sending again won’t repeat them.', no: 'First mate doesn’t have them yet.', sending: 'Sending them to First mate…', waiting: 'First mate gets them when it finishes what it’s writing.', asking: 'First mate gets them once you answer its request.', late: 'First mate doesn’t have your new answer yet.', sent: 'First mate has them.', changed: 'First mate doesn’t have your change yet.', unproved: 'Marlotte can’t tell if First mate got them. Send them to be sure. Getting them twice does no harm.' }
 // What comes after the answers, and only what is so now: a plan being made, one to read, or none yet.
+const onIt = (z: Asked) => z.told === 'sent' && (z.working === 'plan' || z.working === 'answers')
 function onward(z: Asked): string {
   const held = z.held?.length ? ` On hold: ${z.held.map(e).join(', ')}.` : ''
-  if (z.told === 'sent' && z.working) return z.planned ? 'First mate is checking what this means for the plan.' + held : 'First mate is working on your plan now.'
+  if (onIt(z)) return (z.working === 'plan' ? z.planned ? 'First mate is changing the plan now.' : 'First mate is writing your plan now.' : 'First mate is reading your answers now.') + held
   if (z.approval?.open) return 'Your plan is ready.' + held
-  return z.planned ? 'Your plan is in the Voyage.' + held : z.told === 'sent' ? 'There’s no plan yet.' : ''
+  return z.planned ? 'Your plan is in the Voyage.' + held : z.told === 'sent' ? 'There’s no plan yet.' + (z.working === 'replying' ? ' First mate is replying to you.' : '') : ''
 }
 function summary(z: Asked, { slug, title }: Of, notice: string): string {
   const given = z.questions.map((_, i) => i).filter(i => answered(z.answers[i])), skipped = z.questions.map((_, i) => i).filter(i => !answered(z.answers[i]))
   const all = given.every(i => (z.answers[i] as { state: string }).state === 'recorded'), n = given.length, mine = given.every(i => !(z.answers[i] as { by?: string }).by)
   const note = (!all ? z.unrecorded ? 'Marlotte kept what you said.' : 'Some aren’t recorded yet. They’re kept on this Mac.' : n ? `${mine ? n === 1 ? 'Your decision is' : `Your ${n} decisions are` : n === 1 ? 'The decision is' : `The ${n} decisions are`} recorded in ${e(title)}.` : '')
     + (all && z.told ? ' ' + (n ? standings[z.told] : z.told === 'sent' ? 'First mate knows, and plans with what it recommended.' : z.told === 'no' ? 'First mate doesn’t know yet.' : standings[z.told]) : '')
-    + (all && z.told === 'sent' && z.behind && !z.working ? ' It hasn’t changed the plan since.' : '')
+    + (all && z.told === 'sent' && z.behind && !onIt(z) ? ' It hasn’t changed the plan since.' : '')
   // Once there is a plan, reading it is what comes next.
-  const next = all ? onward(z) : '', plan = z.planned && !(z.told === 'sent' && z.working)
+  const next = all ? onward(z) : '', plan = z.planned && !onIt(z)
   const send = !!z.unrecorded || all && !!z.told && ['no', 'changed', 'late', 'not-sent', 'unsure', 'unproved'].includes(z.told), talk = !!z.told && ['sent', 'waiting', 'asking', 'held', 'sending'].includes(z.told)
   return stage(slug, notice, `<h1 id="quiz-title" tabindex="-1">${!n ? 'You skipped every question' : all && !skipped.length && !z.unsent && z.told !== 'unknown' ? 'That’s settled' : 'Your answers'}</h1>
     ${note ? `<p data-quiz-note role="status">${note}</p>` : ''}

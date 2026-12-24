@@ -148,6 +148,11 @@ const reworded = (was, now) => approval.begun(was) && !approval.same(was, now)
 function outline(steps, was = []) {
   const kept = new Map(was.map(s => [s.id, s])), ids = new Set(steps.map(s => s.id).filter(Boolean))
   let n = 0
+  // One given without its id is the step with the same words, when just one step of the plan and one given have them.
+  const words = s => JSON.stringify([s.title, s.outcome ?? '']), free = was.filter(s => !ids.has(s.id)), nameless = steps.filter(s => !s.id)
+  const only = (list, s) => { const found = list.filter(x => words(x) === words(s)); return found.length === 1 ? found[0] : undefined }
+  steps = steps.map(s => { const id = !s.id && only(nameless, s) && only(free, s)?.id; if (id) ids.add(id); return id ? { ...s, id } : s })
+  const unsaid = steps.find(s => !s.id), gone = was.filter(s => !ids.has(s.id))
   const next = () => { let id; do id = 's' + ++n; while (ids.has(id) || kept.has(id)); return id }
   const made = steps.map(({ id = next(), title, outcome, role, needs, state }) => ({ id, title, ...(outcome ? { outcome } : {}), ...(role ? { role } : {}),
     ...(needs?.length ? { needs } : {}), status: state ?? (reworded(kept.get(id), { id, title, outcome }) ? 'waiting' : kept.get(id)?.status) ?? 'waiting' }))
@@ -156,6 +161,8 @@ function outline(steps, was = []) {
   // They approve what each step gives them. One recorded without that before this can stay as it is.
   const bare = made.find(s => !s.outcome?.trim() && !(kept.has(s.id) && approval.same(kept.get(s.id), s)))
   if (bare) throw new Said(`“${bare.title}” doesn’t say what the owner will have when it is done. Give it an outcome they can see or try, in a sentence. Nothing was recorded.`)
+  // It may be one of those with other words, which the owner is shown as a change, or a new one in their place.
+  if (unsaid && gone.length) throw new Said(`Is “${unsaid.title}” one of the steps already in the plan? These would be dropped: ${gone.map(s => `${s.id} “${s.title}”`).join(', ')}. If it is one of them, give it that id. If it is new, give it an id that no step has. Nothing was recorded.`)
   const lost = made.flatMap(s => s.needs ?? []).find(id => !all.has(id))
   if (lost) throw new Said(`No step has the id ${lost}, which another step needs. Nothing was recorded.`)
   return made
@@ -185,7 +192,7 @@ const S = (description, more) => ({ type: 'string', description, ...more })
 const L = (items, description) => ({ type: 'array', items, description })
 const O = (properties, required = [], description) => ({ type: 'object', ...(description ? { description } : {}), properties, required, additionalProperties: false })
 const VOYAGE = S('The Voyage’s id, from voyages.')
-const STEP = O({ id: S('Keep the id of a step that is already in the plan. Leave it out for a new one.'), title: S('Short and plain.'), outcome: S('What the owner will be able to see or try when it is done, in a sentence. Every step needs one.'),
+const STEP = O({ id: S('Keep the id of a step that is already in the plan. For a new one leave it out, or give one that no step has when you drop another step.'), title: S('Short and plain.'), outcome: S('What the owner will be able to see or try when it is done, in a sentence. Every step needs one.'),
   role: S('Who does it, such as first-mate or engineer. They see this before they approve.'), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }) }, ['title'])
 
 const PAGE = S('The Page’s id, from pages.')

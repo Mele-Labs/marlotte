@@ -111,6 +111,28 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     assert.equal((await fm.use('voyage_plan', { voyage: v, steps: [send] })).approval, undefined); await never(v)
     await press(v, 'approve'); await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
   })
+  await t.test('a step recorded again without its id is the same step, and one with other words is never guessed at', async () => {
+    const v = await voyage(), write = { id: 's2', title: 'Write it', outcome: 'You can read it.' }, bare = ({ id: _, ...s }) => s
+    await fm.use('voyage_plan', { voyage: v, steps: [send, write] }); await press(v, 'approve')
+    const count = journal(v).filter(x => x.kind === 'decision').length
+    // The same words, in another order: nothing new to approve, and it still starts.
+    assert.equal((await fm.use('voyage_plan', { voyage: v, steps: [bare(send), bare(write)] })).approval, undefined)
+    assert.deepEqual([steps(v).map(s => s.id), journal(v).filter(x => x.kind === 'decision').length, approval(v).open], [['s1', 's2'], count, undefined])
+    await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
+    // Other words, or another outcome, with a step gone: which one it was isn't for the tool to guess.
+    const n = journal(v).length
+    for (const step of [{ title: 'Write it twice', outcome: 'You can read it.' }, { title: 'Write it', outcome: 'It is gone.' }])
+      await fm.refused('voyage_plan', { voyage: v, steps: [send, step] }, /s2 “Write it”[^]*id/)
+    assert.equal(journal(v).length, n)
+    // With its id it is that step changed, which has to be approved. With an id of its own it is new.
+    await fm.use('voyage_plan', { voyage: v, steps: [send, { ...write, title: 'Write it twice' }] }); await never(v, fm, 's2')
+    await fm.use('voyage_plan', { voyage: v, steps: [send, { id: 's7', title: 'Print it', outcome: 'It is on paper.' }] }); await never(v, fm, 's7')
+    // Beside every step there was, one with no id can only be new.
+    await fm.use('voyage_plan', { voyage: v, steps: [...steps(v).map(({ status: _, ...s }) => s), { title: 'Post it', outcome: 'It is sent.' }] })
+    // Two alike: neither is guessed.
+    const w = await voyage(); await fm.use('voyage_plan', { voyage: w, steps: [send, { ...send, id: 's2' }] })
+    await fm.refused('voyage_plan', { voyage: w, steps: [bare(send)] }, /id/)
+  })
   await t.test('a step that only moves on leaves his question where it is', async () => {
     const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send] })
     const { open } = approval(v), asked = () => journal(v).filter(x => x.kind === 'decision').length, n = asked()

@@ -991,8 +991,7 @@ function open(cfg, o) {
       asks: () => !!(mate.project && o.tools) && (!mate.tools || mate.tools.includes(TOOL)),
       // It waits for the owner's answer before it goes on.
       waiting: () => mate.state === 'waiting',
-      // What it is writing now is its answer to the last message, and that was about this Voyage.
-      working: voyage => { const { about } = mate.thread.findLast(i => i.kind === 'you') ?? {}; return mate.state === 'working' && about?.kind === 'Voyage' && about.id === voyage },
+      working: () => mate.state === 'working',
       delivered: () => delivered(mate),
       // Apart from the message box, whose words are the owner's own.
       write: async (text, about, keys, sender) => { const out = await send(mate, { text, about, keys, apart: true }, pressed(sender)); return out.ok === true },

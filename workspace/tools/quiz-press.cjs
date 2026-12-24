@@ -289,7 +289,11 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.locator('[data-quiz-count]', { hasText: '3 of 3' }).waitFor()
         s.talk.working = true
         await page.locator('[data-quiz-skip]').click(); await redraw()
-        check(`${name}: it says a plan is coming while First mate is on it`, await next.textContent() === 'First mate is working on your plan now.', await next.textContent())
+        check(`${name}: it says that First mate has his answers in hand`, await next.textContent() === 'First mate is reading your answers now.', await next.textContent())
+        const making = { kind: 'tool', name: 'mcp__marlotte__voyage_plan', input: { voyage: V }, running: true }
+        s.talk.thread.push(making); await redraw()
+        check(`${name}: and that a plan is coming once it writes one`, await next.textContent() === 'First mate is writing your plan now.', await next.textContent())
+        making.running = false; making.error = true
         await s.shot(file + '-1-coming')
         s.talk.working = false; await redraw()
         check(`${name}: and only then`, await next.textContent() === 'There’s no plan yet.', await next.textContent())
@@ -307,7 +311,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: after a question about the plan it can still be approved as it is`, await page.locator('[data-approve-yes]').textContent() === 'Approve as it is' && !await page.locator('[data-approve] .primary').count(), await page.locator('[data-approve]').textContent())
         await s.shot(file + '-3b-anyway')
         await page.locator('[data-approve-yes]').click(); await page.locator('[data-approve]').waitFor({ state: 'detached' })
-        check(`${name}: and still says what he gets once approved`, /It shows on a phone\./.test((await rows())[0]) && /You can read it\./.test((await rows())[1]), await rows())
+        check(`${name}: and still says what he gets and who does it once approved`, /It shows on a phone\.\s*Engineer/.test((await rows())[0]) && /You can read it\.\s*First mate/.test((await rows())[1]) && !(await rows()).some(r => /Reported by/.test(r)), await rows())
         await page.locator('[data-decided]').scrollIntoViewIfNeeded()
         check(`${name}: Decided has his approval and both answers, with none folded`, await page.locator('[data-decided] [data-ruling]').count() === 3 && !await page.locator('[data-decided] details').count())
         await s.shot(file + '-4-approved')

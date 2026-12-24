@@ -78,12 +78,14 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
 // First mate's conversation, as own-session.cjs keeps it: which press carries each answer, by its key. With `leaves`,
 // a message that doesn't go stays as one 'not-sent' or 'unsure', with its own Send, which `resend` presses.
 function conversation(host, { takes = true, asks = true, kept = {} } = {}) {
-  const t = { thread: [], takes, asks, waits: false, known: true, kept, tries: 0, left: [], heard: () => t.thread.filter(i => i.kind === 'you').map(i => i.text) }
+  const t = { thread: [], takes, asks, waits: false, known: true, kept, tries: 0, left: [], heard: () => t.thread.filter(i => i.kind === 'you' && !i.stuck).map(i => i.text) }
   const hears = (text, about, keys) => { t.thread.push({ kind: 'you', at: new Date().toISOString(), text, about, keys }); for (const k of keys) t.kept[k] = t.waits ? 'waiting' : 'sent' }
   const same = key => Object.keys(t.kept).filter(k => t.kept[k] === t.kept[key])
+  // One that didn't go is a line of the conversation too, until it goes or is taken back.
+  const gone = m => { t.left = t.left.filter(x => x !== m); t.thread = t.thread.filter(i => i !== m?.line) }
   t.resend = key => {
     const m = t.left.find(m => m.keys.includes(key))
-    if (m) { t.left = t.left.filter(x => x !== m); hears(m.text, m.about, m.keys) } else for (const k of same(key)) t.kept[k] = 'sent'
+    if (m) { gone(m); hears(m.text, m.about, m.keys) } else for (const k of same(key)) t.kept[k] = 'sent'
     return true
   }
   host.connect({ asks: () => t.asks, thread: () => t.thread, carries: i => i.keys ?? [], waiting: () => t.asking, working: () => !!t.working, changed() {}, load() {}, lost: () => !!t.lost,
@@ -91,10 +93,10 @@ function conversation(host, { takes = true, asks = true, kept = {} } = {}) {
       const m = t.left.find(m => m.keys.includes(key))
       if (t.kept[key] === 'unsure') return false
       for (const k of m ? m.keys : same(key)) delete t.kept[k]
-      t.left = t.left.filter(x => x !== m)
+      gone(m)
       return true
     }, delivered: () => t.known ? { ...t.kept } : undefined, again: t.resend,
-    write: async (text, about, keys = []) => { t.tries++; if (t.takes) hears(text, about, keys); else if (t.leaves) { t.left.push({ text, about, keys }); for (const k of keys) t.kept[k] = t.leaves } return t.takes } })
+    write: async (text, about, keys = []) => { t.tries++; if (t.takes) hears(text, about, keys); else if (t.leaves) { const line = { kind: 'you', at: new Date().toISOString(), text, about, keys, stuck: t.leaves }; t.thread.push(line); t.left.push({ text, about, keys, line }); for (const k of keys) t.kept[k] = t.leaves } return t.takes } })
   return t
 }
 module.exports = { quiz, journal, conversation }

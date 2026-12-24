@@ -263,10 +263,18 @@ function fold(voyage, brief, journal, check) {
       .sort((a, b) => a.seq - b.seq).at(-1)
     return failure && { ranBy: failure.body.run_by, other: failure.body.assignment !== x.id, ...source(failure) }
   }
+  // A step that was done and is under way again, with no result since it was started again.
+  const again = s => {
+    if (!['queued', 'running'].includes(s.status)) return false
+    const was = journal.all.filter(x => x.kind === 'plan').map(x => [x.seq, x.body.steps.find(y => y.id === s.id)?.status]), done = was.findLastIndex(([, status]) => status === 'done')
+    const from = done < 0 ? undefined : was.slice(done + 1).find(([, status]) => ['queued', 'running'].includes(status))?.[0]
+    const back = latest('handback', h => h.assignment === deciding(s.id))
+    return from !== undefined && !(byId.get(deciding(s.id))?.seq > from) && !(back?.seq > from)
+  }
   const steps = planned.map(s => {
     need(text(s.id, 128) && text(s.title, 1024) && maybe(s.outcome, 4096) && maybe(s.role, 128) && list(s.needs, 64) &&
       ['waiting', 'queued', 'running', 'done', 'failed', 'held'].includes(s.status))
-    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, status: s.status, ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...source(planEntry),
+    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, status: s.status, ...(again(s) ? { again: true } : {}), ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...source(planEntry),
       assignment: assignment(deciding(s.id)) }
   })
   // Assignments that decide no step above: the step was retired, changed or assigned again, or

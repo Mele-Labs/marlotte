@@ -157,7 +157,9 @@ These are product direction. They do not change a contract, or approve installin
   - A step that only moves on changes nothing the owner is approving, so it neither asks again nor undoes an answer on its way.
   - Every step says what the owner will have when it is done. Marlotte's tools refuse a new or changed step that doesn't.
   - Beside Approve, the plan says which step starts, who does it and which quiz questions are still open. Once First mate has the approval, it is one line under Decided.
-  - The finished quiz says that a plan is being written only while First mate is really working on that Voyage. Once there is a plan, it links to it.
+  - The finished quiz says that a plan is being written only while First mate's own conversation shows it writing the plan or its Page. While its turn is about the answers, it says that they are being read. Once there is a plan, it links to it.
+  - A step recorded again without its id keeps the id of the one step with the same words. If the words changed too and a step would be dropped, First mate has to say which step it means. The approval rule still compares exact words.
+  - A finished step that is started again says "Started again", whatever became of its earlier result, until it has a new one.
   - The approval is a decision that names the plan's entry, in the references the format already has, so there is no format change.
 - An answer that never reached the journal comes along to the next build, shown as not sent, and goes only when the owner sends it. An answer this app has no proof was pressed here is never called someone else's: it stays recorded, asks for nothing, and can be sent. Accepting work and sending it back are not carried yet. That is left to the result screen.
 

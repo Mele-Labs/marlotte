@@ -377,6 +377,49 @@ test('after he asks for changes he can still approve that plan as it is', async 
   assert.deepEqual([w.given().length, a().answer.choice, a().told, a().anyway], [2, 'Approve', 'sent', undefined])
   assert.deepEqual(t.heard(), ['I’d like changes to the plan for “Reminders”.\n\nWhy email?', 'I approve the plan for “Reminders”.'])
 })
+test('while his approval waits for the Engine, nothing says that First mate has it', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+  w.plan(V, ['Send it']); await w.app.idle()
+  w.app.host.act({ action: 'change', question: a().open, words: 'Why email?' }, V); await w.app.idle(); await w.app.idle()
+  assert.equal(a().told, 'sent')
+  w.mode('down'); w.app.host.act({ action: 'approve', question: a().anyway }, V); await w.app.idle()
+  assert.deepEqual([a().answer, a().told, a().unsent], [{ choice: 'Approve', words: '', state: 'waiting' }, undefined, undefined])
+  w.mode(''); await w.app.resume(); await w.app.idle()
+  assert.deepEqual([a().answer.state, a().told, t.heard().length], ['recorded', 'sent', 2])
+})
+test('what he pressed stays in the conversation while it can’t go, with what he had asked before', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+  const says = async r => { w.app.host.act({ ...r, question: a().open }, V); await w.app.idle(); await w.app.idle() }
+  w.plan(V, ['Send it']); await w.app.idle()
+  Object.assign(t, { takes: false, leaves: 'not-sent' })
+  await says({ action: 'change', words: 'Not by text.' })
+  w.plan(V, ['Email it']); await w.app.idle(); await says({ action: 'approve' })
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(t.thread.map(m => m.stuck), ['not-sent'], 'look ' + i)
+    assert.match(t.thread[0].text, /^I approve the plan[^]*Not by text\.$/); assert.deepEqual([a().told, a().unsent], ['not-sent', true])
+    w.app.host.look(); await w.app.idle(); await w.app.idle()
+  }
+  t.takes = true; assert.equal(await w.app.host.send(V), true); await w.app.idle()
+  assert.deepEqual([t.heard().length, t.thread.length, a().told], [1, 1, 'sent'])
+})
+test('First mate is said to be on the plan only while it is', async () => {
+  const w = await world(), t = talk(w.app.host), is = () => w.quiz().working
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.app.idle()
+  const tool = (name, input, x) => { const i = { kind: 'tool', name: 'mcp__marlotte__' + name, input, running: true, ...x }; t.thread.push(i); return i }
+  assert.equal(is(), undefined, 'idle')
+  t.working = true; assert.equal(is(), 'answers', 'its turn is about the answers')
+  tool('page_make', { title: 'Other', place: { kind: 'voyage', id: 'elsewhere' } }); assert.equal(is(), 'answers')
+  tool('voyage_plan', { voyage: 'elsewhere' }); assert.equal(is(), 'answers')
+  const page = tool('page_make', { title: 'Why', place: { kind: 'voyage', id: V } }); assert.equal(is(), 'plan')
+  page.running = false; assert.equal(is(), 'plan', 'its Page is part of it')
+  const made = tool('voyage_plan', { voyage: V }); assert.equal(is(), 'plan')
+  made.running = false; assert.equal(is(), undefined, 'the plan is there, whatever it says after')
+  // He asks something else about the Voyage.
+  t.thread.push({ kind: 'you', text: 'When is it done?', about: { kind: 'Voyage', id: V } }); assert.equal(is(), 'replying')
+  t.thread.push({ kind: 'you', text: 'And the other?', about: { kind: 'Voyage', id: 'elsewhere' } }); assert.equal(is(), undefined)
+  t.working = false; t.thread.pop(); assert.equal(is(), undefined)
+})
 test('a step that only moves on while his approval waits takes nothing from it', async () => {
   for (const when of ['before the press', 'before it is recorded']) {
     const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
