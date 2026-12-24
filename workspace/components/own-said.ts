@@ -1,0 +1,37 @@
+// A message the owner sent, with nobody else's words among theirs. Main tells the parts apart (desktop/marks.cjs).
+import { escape as e, icon } from '../design/ui'
+import { face, type CrewRole } from './crew-conversation'
+import { ownWords, plainWords } from './markdown'
+import type { OwnAbout, OwnItem, OwnOpen, OwnPassage } from './own-session'
+
+// `by` is the crew member who said it, and `quote` what it is. `unpressed` is recorded in the owner's name with no press here.
+export type OwnPart = { text: string; by?: string; quote?: string; unpressed?: true }
+// A passage as it reads, without the marks it is saved with.
+const read = (text: string) => text.split('\n').map(x => plainWords(x.replace(/^\s*(?:[-*+>]|\d+[.)])\s+(?:\[[ x]\]\s+)?/i, ''))).filter(x => x && !/^-+$/.test(x)).join('\n')
+
+const many = (p?: OwnPassage) => { const n = p && !p.words ? p.count ?? p.blocks.length : 0; return n > 1 ? `<span>· ${n} blocks</span>` : '' }
+// `alone` is a command, which takes nothing with it.
+export const ownAboutHTML = (a: OwnOpen, remove = false, alone = '') => `<span data-about${a.passage || a.gone || alone ? ' data-passage' : ''}><span>${e(a.kind)} <b>${e(a.name)}</b>${many(a.passage)}</span>${a.passage ? `<q>${e(read(a.passage.text))}</q>` : a.gone ? '<small>What you selected is gone</small>' : ''}${alone ? `<small>${e(alone)} goes without this</small>` : ''}${remove ? `<button type="button" data-own-act="about" aria-label="${a.passage || a.gone ? 'Remove what you selected' : `Don’t mention ${e(a.name)}`}">${icon('close')}</button>` : ''}</span>`
+// What it was about, and the way there. What was selected in it stands with the owner's words.
+export function aboutHTML(about?: OwnAbout): string {
+  if (!about) return ''
+  const { passage, ...a } = about
+  return ['Page', 'Voyage'].includes(a.kind) ? `<button type="button" data-own-about-link data-in-app="marlotte:${a.kind.toLowerCase()}/${e(a.id)}">${ownAboutHTML(a)}</button>` : ownAboutHTML(a)
+}
+
+// What isn't the owner's is one line that says whose or what it is, and opens.
+const line = (key: string | number, mark: string, whose: string, text: string, open: boolean) =>
+  `<details data-own-quote="${key}"${open ? ' open' : ''}><summary>${mark}<span data-own-whose><span>${e(whose)}</span>${open ? '' : `<small>${e(text.split('\n')[0]!)}</small>`}</span>${icon('chev')}</summary>${open ? `<blockquote>${e(text)}</blockquote>` : ''}</details>`
+const crew = (by: string) => face({ name: by.toLowerCase().replaceAll(' ', '-'), title: by, status: 'idle', running: false, busy: false, thread: [] } as unknown as CrewRole, 'thread')
+
+// What is recorded in the owner's name without their press always stands open. A message that can't be told apart says
+// who made it. What they selected in a Page comes after their words.
+export function said(i: OwnItem & { kind: 'you' }, isOpen: (id: string) => boolean): string {
+  const picked = i.about?.passage, n = picked && !picked.words ? picked.count ?? picked.blocks.length : 0
+  if (!i.parts && !i.unsplit && !picked) return ownWords(i.text)
+  const parts: OwnPart[] = i.parts ?? [{ text: i.text }]
+  return `<div data-own-parts>${i.unsplit ? '<small>Put together by Marlotte</small>' : ''}${parts.map((p, n) => {
+    if (p.unpressed) return `<div data-own-quote="${n}"><blockquote>${e(p.text)}</blockquote><small>Recorded under your name, not pressed here</small></div>`
+    return p.by || p.quote ? line(n, p.by ? crew(p.by) : '', p.by ? `${p.by}’s answer` : p.quote!, p.text, isOpen(`${i.id} ${n}`)) : `<p>${ownWords(p.text)}</p>`
+  }).join('')}${picked ? line('about', icon('page'), n > 1 ? `${n} blocks you selected` : 'What you selected', read(picked.text), isOpen(`${i.id} about`)) : ''}</div>`
+}

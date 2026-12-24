@@ -77,10 +77,11 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       let api
       new Function('require', 'process', preload)(() => ({
         contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
-        ipcRenderer: { invoke: (channel, r, ...more) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'crew-act' ? host.act(r) : pages && /^pages?-/.test(channel) ? window.pagesHost(channel.replace(/^pages?-/, ''), r, ...more) : Promise.reject(Error(channel)), on: (name, fn) => { (window.__heard[name] ??= []).push(fn) }, removeListener() {}, send() {} },
-      }), { argv: ['--operator-view', '--journal-view', ...(pages ? ['--pages'] : [])] })
+        ipcRenderer: { invoke: (channel, r, ...more) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'journal-choose' ? p.choose(r) : channel === 'journal-stay' ? p.stay() : channel === 'sitting-act' ? p.answer(r) : channel === 'own-act' ? p.act(r) : channel === 'crew-act' ? host.act(r) : pages && /^pages?-/.test(channel) ? window.pagesHost(channel.replace(/^pages?-/, ''), r, ...more) : Promise.reject(Error(channel)), on: (name, fn) => { (window.__heard[name] ??= []).push(fn) }, removeListener() {}, send() {} },
+      }), { argv: ['--operator-view', '--journal-view', '--own-sessions', ...(pages ? ['--pages'] : [])] })
       if (pages) window.offlineVoyage.pages = api.pages
-      window.offlineVoyage.recheck = api.recheck
+      Object.assign(window.offlineVoyage, { recheck: api.recheck, choose: api.choose, answer: api.answer, stay: api.stay })
+      p.guard = own => { p.act = own.act; own.act = api.crew.own.act; own.hold = api.crew.own.hold }
       return { ...host, act: api.crew.act, hold: api.crew.hold, release: api.crew.release, ...(window.readDialogueView ? { read: api.crew.read } : {}) }
     }
     window.__heard = {}
@@ -110,12 +111,14 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       ipcRenderer: { invoke: (channel, ...args) => window.feedbackHost(channel.replace('report-', ''), ...args), on() {}, removeListener() {}, send() {} },
     }), { argv: ['--reports'] })
     if (feedback) window.development.deck = new Proxy({}, { get: (_, name) => (...args) => window.feedbackHost('deck-' + name, ...args) })
+    // What the preload lets through reaches these, which stand in for journal.cjs.
+    p.stay = async () => true
+    p.answer = async r => { p.sent.push(r); return true }
+    p.choose = async slug => { p.chosen.push(slug); if (refuse) return false
+      const x = p.journal.voyages.find(x => x.slug === slug)
+      p.journal = { ...p.journal, voyage: { slug, title: x.title, status: x.status, recorded: x.recorded } }; return true }
     window.offlineVoyage = { buildPlan: true, operator: true, journal: true,
-      observe: async () => ({ journal: p.journal }), answer: async r => { p.sent.push(r); return true },
-      choose: async slug => { p.chosen.push(slug); if (refuse) return false
-        const x = p.journal.voyages.find(x => x.slug === slug)
-        p.journal = { ...p.journal, voyage: { slug, title: x.title, status: x.status, recorded: x.recorded } }; return true },
-      changed: sub('voyage-changed'), dismissed: sub('dismissed'),
+      observe: async () => ({ journal: p.journal }), changed: sub('voyage-changed'), dismissed: sub('dismissed'),
       ...(view ? { crew: { read: async () => { if (p.failRead) throw Error('crew read failed'); return structuredClone(p.crew) }, act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.refused) return {refused:p.refused}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
     // First mate as the owner's own session, which keeps what it was asked to do.
     if (own) { p.own = []
@@ -124,17 +127,18 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (records) { p.records = records; window.offlineVoyage.records = async () => { p.reads = (p.reads || 0) + 1; if (p.hold) await p.hold; return structuredClone(p.records) } }
     if (window.namingHost) window.offlineVoyage.naming = page => window.namingHost(page)
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }
-    if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
-    else if (pages) permitted({})
+    const passed = permitted(window.offlineVoyage.crew ?? {})
+    if (view) window.offlineVoyage.crew = passed
     if (layouts) window.offlineVoyage.layouts = { list: voyage => window.layoutsHost('list', voyage), set: change => window.layoutsHost('set', change) }
     // First mate's own session, idle, with one reply already in it, or the lines given.
     if (own) {
       p.own = []
       const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
       window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, draft) => { p.drafted = draft; return window.unsentHost?.('keep', draft) ?? true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
-        page: async () => structuredClone(p.mate) }
-      p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+        page: async () => ({ ...structuredClone(p.mate), ...(p.commands ? { commands: p.commands } : {}) }) }
+      p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor', works: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }
+      p.guard(window.offlineVoyage.crew.own)
       // What was said, from now on.
       p.say = said => { Object.assign(p.mate, { rev: p.mate.rev + 1, order: said.map(x => x.id), items: said }); p.tell('own') }
     }

@@ -5,6 +5,8 @@ import { escape as e, icon, type Icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
 import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { messageBody } from './presentation'
+import { codeHTML, type OwnRun } from './command'
+import { aboutHTML, said, type OwnPart } from './own-said'
 import { ownWords, plainWords } from './markdown'
 import type { Approval, PlanStep } from './plan-approval'
 import type { Quiz, Unsaid } from './quiz'
@@ -14,14 +16,12 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 // `missing` is how many characters of it aren't here, and `hooked` that a hook of the owner's answered.
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn' | 'hooked'; request?: string; changed?: string[]; missing?: number; why?: string; path?: string; real?: string; out?: true; always?: string; keeps?: Array<{ words: string; code?: string; rule?: string; kept: 'folder' | 'project' | 'mac' | 'session' }>; said?: string }
 type Input = Record<string, unknown>
-// A message the app put together: the owner's own words, and what it quotes, `by` the crew member who said it or under
-// what it is. `unpressed` is recorded in the owner's name with no press here.
-export type OwnPart = { text: string; by?: string; quote?: string; unpressed?: true }
 export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'you'; text: string; parts?: OwnPart[]; unsplit?: boolean; answers?: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
-  | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
+  | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused'; kept?: string; commands?: string[] }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
+  | OwnRun
   | OwnTool)
 export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; finished?: boolean; error?: boolean; did?: 'no' | 'unsure'; parent?: string
   // `begun` is only started and left running, until its end is told in `came`, where `ended` is one
@@ -40,15 +40,19 @@ export type OwnCard = { voyage: string; title?: string; goal?: string; state: 'o
 export type OwnModel = { value: string; name: string; about?: string; real?: string; more?: boolean; auto?: boolean; levels?: string[] }
 export type OwnPage = {
   rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
-  project?: string; name_of_project?: string; folder?: string; git?: boolean; direct: boolean; copy: boolean; session: boolean; reading: boolean; unheard: boolean; trouble?: { why: string; said?: string }
+  project?: string; name_of_project?: string; folder?: string; works?: string; git?: boolean; direct: boolean; copy: boolean; session: boolean; reading: boolean; unheard: boolean; trouble?: { why: string; said?: string }
   mode?: string; modes: string[]; model: string; models: OwnModel[]; effort?: string; real?: string; version?: string; commands: Array<{ name: string; about?: string; hint?: string }>
   order: string[]; items: OwnItem[]
 }
 // What the owner has open beside the conversation. First mate is told its name and id.
-export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string }
+export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string; passage?: OwnPassage }
+// What he picked in a Page, as he saw it: whole blocks, or only some `words` in them. `blocks` are the Engine's ids for
+// them at `revision`, and `count` is how many there are before new ones have theirs. `behind` says the Page has changes that aren't saved.
+export type OwnPassage = { text: string; blocks: string[]; count?: number; words?: true; revision?: number; behind?: true }
 // What stands beside the conversation. `save` puts what the owner has written there in the Engine first, and says
 // what it is called there, if it is there, and whether the Engine's is `behind`. `key` is the same before and after.
-export type OwnOpen = OwnAbout & { key?: string; save?(): Promise<{ about?: OwnAbout; behind: boolean }> }
+// `gone` is what he picked, taken out of the Page since.
+export type OwnOpen = OwnAbout & { key?: string; gone?: boolean; save?(): Promise<{ about?: OwnAbout; behind: boolean }> }
 // What stands apart from the words in the box until it is sent: a file, something in Marlotte, or long pasted text.
 export type OwnPiece = { kind: 'file' | 'link' | 'text'; text: string; name: string }
 export type OwnDraft = { text: string; about?: OwnAbout; pieces?: OwnPiece[]; pictures?: Omit<OwnPicture, 'src'>[] }
@@ -206,7 +210,10 @@ function diff(text: string): string {
   return `<pre data-own-diff tabindex="0">${text.replace(/^@@.*\n/, '').split('\n').map(l => l.startsWith('@@') ? '<span data-at>⋯</span>' : `<span${l.startsWith('+') ? ' data-add' : l.startsWith('-') ? ' data-del' : ''}>${e(l) || ' '}</span>`).join('')}</pre>`
 }
 const pre = (text: string, label: string) => text ? `<p>${label}</p><pre tabindex="0">${e(text)}</pre>` : ''
-function body(i: OwnTool, inner: string): string {
+// A link to a Voyage opens only from a message (desktop/link-press.cjs), so in what a tool or another agent gave back
+// it is its words alone.
+const body = (i: OwnTool, inner: string) => drawn(i, inner).replace(/<button type="button" data-in-app="marlotte:(?:voyage|decision|result)\/[^"]*">([^<]*)<\/button>/g, '$1')
+function drawn(i: OwnTool, inner: string): string {
   if (changes[i.name]) return diff(changed(i)) + (i.error ? pre(i.output ?? '', 'Why not') : '')
   if (i.name === 'Bash') return pre(str(i.input.command), 'Command') + pre(i.output ?? '', i.error ? 'Error' : 'Output')
   if (i.name === 'ExitPlanMode') return `<div class="rich-body">${messageBody(str(i.input.plan) || 'The plan is in the reply above.')}</div>`
@@ -414,6 +421,16 @@ function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly
   return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
 }
 
+// A crew member's words. Main says which of their commands can be played, and the button is only on a block
+// that shows exactly the text main has.
+function replyHTML(i: Extract<OwnItem, { kind: 'role' }>, page: OwnPage): string {
+  let n = 0
+  const name = page.name_of_project ?? '', place = page.works === page.project ? name : `${name}, separate copy`
+  return messageBody(i.text, (text, language, whole) => {
+    const block = /^(bash|sh|zsh|shell)$/i.test(language) && whole && i.commands?.[n] === text ? n++ : -1
+    return codeHTML(text, language, block >= 0 && page.works && text.trim() ? { block, folder: page.works, place } : undefined)
+  })
+}
 // What First mate never read goes together, so the last of those has the button, and it says how many go.
 function unread(i: OwnItem & { kind: 'you' }, page: OwnPage, all: readonly OwnItem[]): string {
   const waits = all.filter(x => x.kind === 'you' && x.unsent && !x.sending), n = waits.length, more = n > 1
@@ -434,19 +451,6 @@ function upNext(i: OwnItem & { kind: 'you' }, page: OwnPage, all: readonly OwnIt
 // One the owner took back.
 const taken = (i: OwnItem & { kind: 'you' }, title: string) => i.undo ? `<small>Removed. ${i.doubt ? `If ${e(title)} has it, your next message says to leave it` : 'It won’t go with your next message'}.</small><div data-own-stuck>${act('undo', 'Undo')}</div>` : `<small>Removed.${i.told ? ` ${e(title)} was told to leave it.` : ''}</small>`
 
-// What it was about, and the way there.
-const aboutHTML = (a?: OwnAbout) => !a ? '' : ['Page', 'Voyage'].includes(a.kind) ? `<button type="button" data-own-about-link data-in-app="marlotte:${a.kind.toLowerCase()}/${e(a.id)}">${ownAboutHTML(a)}</button>` : ownAboutHTML(a)
-// What the owner sent, with nobody else's words among theirs: each quote is a line of its own, which opens. What is
-// recorded in the owner's name without their press always stands open. A message that can't be told apart says who made it.
-function said(i: OwnItem & { kind: 'you' }, isOpen: (id: string) => boolean): string {
-  if (!i.parts) return i.unsplit ? `<div data-own-parts><small>Put together by Marlotte</small><p>${ownWords(i.text)}</p></div>` : ownWords(i.text)
-  return `<div data-own-parts>${i.parts.map((p, n) => {
-    if (!p.by && !p.quote) return `<p>${ownWords(p.text)}</p>`
-    if (p.unpressed) return `<div data-own-quote="${n}"><blockquote>${e(p.text)}</blockquote><small>Recorded under your name, not pressed here</small></div>`
-    const open = isOpen(`${i.id} ${n}`), by = p.by && { name: p.by.toLowerCase().replaceAll(' ', '-'), title: p.by, status: 'idle', running: false, busy: false, thread: [] } as unknown as CrewRole
-    return `<details data-own-quote="${n}"${open ? ' open' : ''}><summary>${by ? face(by, 'thread') : ''}<span data-own-whose><span>${p.by ? `${e(p.by)}’s answer` : e(p.quote!)}</span>${open ? '' : `<small>${e(p.text.split('\n')[0]!)}</small>`}</span>${icon('chev')}</summary>${open ? `<blockquote>${e(p.text)}</blockquote>` : ''}</details>`
-  }).join('')}</div>`
-}
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
 // it started did, and `all` is the conversation it stands in.
 export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = [], named: (i: OwnTool) => string | undefined = () => undefined): string {
@@ -457,7 +461,8 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       + (i.sending ? `<small>${crewLamp('send')}Sending</small>` : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
       + (i.unanswered === 'removed' ? taken(i, page.title) : i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>${i.half ? `${halfMade(i.half)}, and this got no answer. Ask again, and ${e(page.title)} looks at what’s there first.` : `No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
-    case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
+    case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${replyHTML(i, page)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
+    case 'run': return '' // drawn in its command's own block
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
     case 'event': return i.event === 'signed-out' && signedIn(i, all) ? li('event', '', ' hidden') : li('event', eventWords(i, page.title, all))
     case 'tool': {
@@ -637,10 +642,9 @@ export function ownListHTML(roles: readonly CrewRole[]): string {
 }
 
 // The page before anything is read: where each part goes.
-export const ownAboutHTML = (a: OwnAbout, remove = false) => `<span data-about>${e(a.kind)} <b>${e(a.name)}</b>${remove ? `<button type="button" data-own-act="about" aria-label="Don’t mention ${e(a.name)}">${icon('close')}</button>` : ''}</span>`
 export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-head></div>' + loading() + '<ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section></div>'
   + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-folder></div><div data-own-frame tabindex="-1"><div data-own-now></div><div data-own-later></div>`
   + `<section data-own-ask tabindex="-1" hidden></section><div data-own-about></div><div data-own-pieces></div>`
   + `<textarea rows="1" data-crew-composer="${e(name)}" aria-controls="own-offers-${e(name)}" aria-autocomplete="list"></textarea>`
   + `<div data-own-bar><div data-own-picks></div>${tool('later', 'later', 'Send when it’s done', '⌥↵', false, ' hidden')}${tool('send', 'send', 'Send', '↵', true)}</div></div>`
-  + '<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden tabindex="-1" aria-hidden="true"><p data-own-feedback role="status"></p></form>'
+  + '<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden tabindex="-1" aria-hidden="true"><p data-own-unread></p><p data-own-feedback role="status"></p></form>'

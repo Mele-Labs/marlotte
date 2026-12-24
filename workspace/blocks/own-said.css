@@ -1,0 +1,23 @@
+/* What a message of the owner's quotes, apart from their own words. */
+.development [data-own-parts] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-10); }
+.development [data-own-parts] > p { margin: 0; }
+.development [data-own-item=you] details > div p { color: var(--ink); }
+.development :is([data-own-parts], [data-own-quote]) > small { display: block; color: var(--ink-2); }
+/* Copied, a quote that stands open takes whose it is along, so pasted it can't pass for the owner's words. A folded one isn't copied. */
+.development [data-own-quote]:not([open]) > summary { -webkit-user-select: none; user-select: none; }
+/* Whose it is, is always read whole. The start of what it says gives way first, and has its own line in a narrow window. */
+.development [data-own] [data-own-whose][data-own-whose] { display: flex; align-items: baseline; gap: 0 var(--talk-space-8); white-space: normal; overflow-wrap: anywhere; }
+.development [data-own] [data-own-whose] > small { flex: 0 999 auto; min-width: 0; max-width: 100%; }
+@media (max-width: 47.99em) { .development [data-own] [data-own-whose][data-own-whose] { flex-direction: column; align-items: stretch; } }
+/* A long one ends in half a line, so it is plain that there is more. */
+.development [data-own-quote] blockquote { margin: 0; padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); max-height: 11.5lh; overflow-y: auto; }
+.development [data-own-quote] > summary + blockquote { margin-block: var(--talk-space-4) var(--talk-space-8); }
+@media (min-width: 48em) { .development [data-own-quote] > summary + blockquote { margin-bottom: var(--talk-space-12); } }
+.development [data-own-quote] > blockquote + small { margin-top: var(--talk-space-4); }
+.development [data-own-about-link] { max-width: 100%; min-width: 0; white-space: nowrap; }
+/* What stands in a face's place is as large as one. */
+.development [data-own] [data-own-quote] > summary > svg:first-child, .development [data-own-how] > svg { box-sizing: border-box; flex: none; width: var(--talk-glyph); height: var(--talk-glyph); padding: var(--talk-space-6); }
+/* How a command went, and the rest of what it printed, read like the lines above. */
+.development [data-own-code] [data-own-run] > p { font-size: inherit; }
+.development [data-own-code] [data-own-how] { gap: var(--talk-space-8); }
+.development [data-own-code] [data-own-act=fold] { flex-direction: row-reverse; justify-content: flex-end; gap: var(--talk-space-8); padding-inline: var(--talk-space-12); font-size: inherit; }

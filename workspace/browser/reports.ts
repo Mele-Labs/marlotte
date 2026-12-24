@@ -2,6 +2,7 @@ import { icon } from '../components/module-menu'
 import { when } from '../components/journal'
 import { called } from '../components/deck'
 import type { NotesPort } from '../components/settings'
+import { say } from '../components/settings-list'
 import type { Area, Kind, Place } from './things'
 import type { Drafts, Unfinished } from './unfinished'
 
@@ -15,10 +16,10 @@ export type Answer = { text: string; at: string; from: string }
 export type Report = { type: 'note' | 'issue' | 'report'; id: string; number: number | null; words: string; at: string; refused: boolean; page: boolean; answers: Answer[]; draft?: true
   // Who resolved it and when, or null while it is open.
   resolved?: { by: string; at: string } | null
-  kind: Kind | null; key: string; name: string; quote: string; was: string; part: string; path: string; screen: string; area?: Area | null }
+  kind: Kind | null; key: string; name: string; quote: string; was: string; part: string; path: string; screen: string; area?: Area | null; blocks?: string[]; revision?: string }
 // `resolves` when this Engine can resolve one and open it again.
 // `moved` names the Page that each draft of one was saved as.
-export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; resolves?: boolean; unreadable: number; reports: Report[]; moved?: Record<string, string> }
+export type Reports = { state: 'ok' | 'unavailable' | 'unsupported'; resolves?: boolean; unreadable: number; reports: Report[]; moved?: Record<string, string>; age?: number }
 export type ReportsPort = {
   // How long the Engine keeps answered ones, as Settings shows it.
   keeping: NotesPort['read']
@@ -212,8 +213,8 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
     else if (!got.reports.length) into.append(node('p', 'Nothing here yet. Right-click anything, or press the note button and drag.', 'quiet'))
     if (got.unreadable) into.append(node('p', got.unreadable === 1 ? 'One that wasn’t sent can’t be read.' : got.unreadable + ' that weren’t sent can’t be read.', 'failed'))
     const lists = [false, true].map(() => node('ul', '', 'reportList'))
-    for (const r of got.reports) {
-      const row = node('li'), fold = node('details'), top = node('summary'), text = node('span'), inside = node('div'), name = r.type === 'note' ? 'Note' : 'Report'
+    for (const r of together(got.reports)) {
+      const row = node('li'), fold = node('details'), top = node('summary'), text = node('span'), inside = node('div'), name = r.type === 'note' ? kindOf(r) : 'Report'
       text.append(node('strong', r.words.split('\n')[0] || 'No words'), node('small', [r.number === null ? name : `${name} ${r.number}`, r.part || r.name || r.screen, when(r.at)].filter(Boolean).join(' · ')))
       top.append(text)
       if (r.number === null) top.append(node('span', unsent(r), 'reportState'))
@@ -240,9 +241,27 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
       lists[r.resolved ? 1 : 0].append(row)
     }
     if (lists[0].childElementCount) into.append(lists[0])
-    if (lists[1].childElementCount) into.append(node('h3', 'Resolved'), lists[1])
+    if (lists[1].childElementCount) into.append(node('h3', 'Resolved'), ...(got.age ? [node('small', kept(got.age))] : []), lists[1])
   }
   return { open, fill }
+}
+
+// On a block of a Page it is a comment.
+export const comments = (r: Report) => r.type === 'note' && !!r.blocks?.length
+const kindOf = (r: Report) => comments(r) ? 'Comment' : 'Note'
+export const numbered = (r: Report) => kindOf(r) + ' ' + r.number
+// As long as Settings says, once the Engine has said it.
+export const kept = (days: number) => `Kept for ${say.days(days)}`
+// All on one block, one after another as they were said, where the newest of them is.
+function together(all: Report[]) {
+  const on = (r: Report) => comments(r) ? r.key + ' ' + r.blocks![0] + !r.resolved : undefined, done = new Set<string>()
+  return all.flatMap(r => {
+    const block = on(r)
+    if (!block) return [r]
+    if (done.has(block)) return []
+    done.add(block)
+    return all.filter(x => on(x) === block).reverse()
+  })
 }
 
 export const unsent = (r: Report) => r.draft ? 'Not finished' : r.refused ? 'Not accepted' : r.page ? 'Goes once this Page is saved' : 'Not sent yet'

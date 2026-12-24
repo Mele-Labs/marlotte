@@ -439,6 +439,12 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-database-tasks-3 | Major | Ticking a line that was removed: a sort menu opens and nothing is said | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
 | UXR-20261223-database-tasks-4 | Major | The controls are too much for a list of to-dos | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
 | UXR-20261223-database-tasks-5 | Minor | That a task is his own note is only in the README | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-run-command-1 | Major | Prompt: a command that asks nothing gets an answer box, and it takes the keyboard | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-2 | Major | Long output at 390: the newest lines are cut off | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-3 | Major | Long output: "Show all 390 lines" is not all of them | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-4 | Minor | Result: the same sentence under every command | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-5 | Minor | Running and asking: nothing shows it outside the conversation | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-6 | Minor | Command: a flag can break after its dashes | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
 | UXR-20261223-decisions-1 | Major | Voyage plan: a crew member's report is shown as "Kept" | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
 | UXR-20261223-decisions-2 | Major | Kept: the word covers more than its check does | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
 | UXR-20261223-decisions-3 | Major | Two that disagree: "This one holds" ends the other decision and doesn't say so | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
@@ -480,12 +486,6 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-note-fixes-4 | Suggestion | Org chart: the button and the page have different names | resolved | `desktop/note-fixes` e237018b | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
 | UXR-20261224-note-fixes-5 | Minor | Org chart: the first line set makes that card the widest on the page | open | desktop/note-fixes | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
 | UXR-20261224-note-fixes-6 | Minor | Org chart: at some widths a name breaks in the middle of the word | open | desktop/note-fixes | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
-| UXR-20261223-run-command-1 | Major | Prompt: a command that asks nothing gets an answer box, and it takes the keyboard | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
-| UXR-20261223-run-command-2 | Major | Long output at 390: the newest lines are cut off | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
-| UXR-20261223-run-command-3 | Major | Long output: "Show all 390 lines" is not all of them | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
-| UXR-20261223-run-command-4 | Minor | Result: the same sentence under every command | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
-| UXR-20261223-run-command-5 | Minor | Running and asking: nothing shows it outside the conversation | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
-| UXR-20261223-run-command-6 | Minor | Command: a flag can break after its dashes | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
 | UXR-20261223-result-loop-1 | Blocking | Voyage, Home, sidebar: work that waits on him reads as in progress or not started | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
 | UXR-20261223-result-loop-2 | Blocking | Voyage, Home: an accepted Voyage still says Running and never says what he got | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
 | UXR-20261223-result-loop-3 | Major | Conversation: "It's ready for you to look at" leads nowhere | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
