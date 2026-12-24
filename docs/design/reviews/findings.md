@@ -534,3 +534,15 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-note-fixes-2 | Minor | Cut-off names: the full name slices through the line under it | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
 | UXR-20261224-note-fixes-3 | Suggestion | Cut-off names: a little slow for a list he is scanning | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
 | UXR-20261224-note-fixes-4 | Suggestion | Org chart: the button and the page have different names | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
+| UXR-20261224-message-box-1 | Blocking | Message box: words typed into an answer are lost when anything else changes | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-2 | Major | Message box: Return after a number undoes the choice | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-3 | Major | Message box: + writes into the hidden message while something is asked | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-4 | Major | Message box: Escape in a reply stops all the work and drops the words | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-5 | Major | Message box: Stop’s tip says esc where esc does something else | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-6 | Major | Message box: a request says it is already running, and says the command twice | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-7 | Major | Message box: Always allow doesn’t say what it allows, and can be cut off | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-8 | Major | Message box: Never asks looks the same as Asks only if risky | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-9 | Minor | Message box: the box repeats what the page already says | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-10 | Minor | Message box: Stop looks like an empty checkbox | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-11 | Minor | Message box: a waiting message can’t be read in full | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
+| UXR-20261224-message-box-12 | Minor | Message box: First mate’s open line covers the Ship’s name | open | Composer build, desktop/composer | [Implementation](2026-12-24-message-box-implementation.md) |
