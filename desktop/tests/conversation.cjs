@@ -13,7 +13,7 @@ const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-|approve-|own-act=(allow|always|answers|deny))/
+const ANSWERS = /data-(quiz-|approve-|sitting-action|crew-action=answer|own-act=(allow|always|answers|deny))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 // Up once it answers, however busy the Mac is.
@@ -370,6 +370,10 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.says('First mate has them')
   await me.shot('12-quiz-answers')
   await me.click('.journey [data-quiz-talk]')
+  // His message is one line, with all of it inside.
+  const opened = n => me.click(`[data-own-item=you]:nth-last-child(${n} of [data-own-item=you]) summary`)
+  await me.says('You answered 2 questions and skipped 1')
+  await opened(1)
   await me.says('My answers for')
   await me.says('Skipped. You recommended')
   // It reads them back with quiz_answers: the choice and the note apart, his own words, and the one still open.
@@ -389,6 +393,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('.journey [data-quiz-answer]')
   await me.says('First mate has them')
   await me.click('.journey [data-quiz-talk]')
+  await me.says('You answered')
+  await wait(500)
+  await opened(1)
   await me.says('Before: By post')
   await idle()
   // A plan is made with that answer, then the owner changes it: only the step it affects is held, and says why. Approving

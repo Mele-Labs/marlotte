@@ -479,8 +479,13 @@ test('what stands apart from the words is kept with the words in the box', async
   const me = await session('pasted')
   assert.equal(me.s.typed.keep('first-mate', { text: 'Look at this', pieces: [{ kind: 'text', text: 'one\ntwo', name: 'Pasted text' }] }), true)
   await me.s.close()
-  const { text, pieces } = (await session('pasted')).s.typed.read('first-mate')
+  const back = await session('pasted'), { text, pieces } = back.s.typed.read('first-mate')
   assert.deepEqual([text, pieces], ['Look at this', [{ kind: 'text', text: 'one\ntwo', name: 'Pasted text' }]])
+  // Sent, they are out of the box for good.
+  await back.act('project')
+  back.s.typed.keep('first-mate', { text: 'Look', pieces })
+  await back.say('Look\n\none\ntwo'); await back.idle()
+  assert.equal(back.s.typed.read('first-mate').pieces, undefined)
   assert.throws(() => me.s.typed.keep('first-mate', { text: '', pieces: [{ kind: 'other', text: 'x', name: 'x' }] }))
 })
 
@@ -1953,16 +1958,18 @@ test('whatever the order, no message is lost and none is given twice', { timeout
       const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold'])
       moves.push(move)
       const act = (action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
+      // Killed in the press itself, it is kept if it was written down.
+      const wrote = text => me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)
       if (move === 'crash') { me.dies(1 + rnd(9)); crashed = true }
       if (['send', 'busy', 'crash'].includes(move)) { const text = `M${said.length + dropped.length + 1}x${move === 'busy' ? ' stay busy' : ''}`; if ((await act('send', { text })).ok || me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)) said.push(text.split(' ')[0]) }
       // Held until the turn is done: one or two, in a turn that goes on.
       if (move === 'hold') {
-        if (me.page().state !== 'working') { const text = `M${said.length + dropped.length + 1}x stay busy`; if ((await act('send', { text })).ok) { said.push(text.split(' ')[0]); await me.until('it to begin', p => me.died || p.state === 'working' || p.items.some(i => i.stuck || i.unsent)).catch(() => {}) } }
-        for (let k = 0; k <= rnd(2); k++) { const text = `M${said.length + dropped.length + 1}x`; if ((await act('send', { text, later: true })).ok) said.push(text) }
+        if (me.page().state !== 'working') { const text = `M${said.length + dropped.length + 1}x stay busy`; if ((await act('send', { text })).ok || wrote(text)) { said.push(text.split(' ')[0]); await me.until('it to begin', p => me.died || p.state === 'working' || p.items.some(i => i.stuck || i.unsent)).catch(() => {}) } }
+        for (let k = 0; k <= rnd(2); k++) { const text = `M${said.length + dropped.length + 1}x`; if (!me.died && ((await act('send', { text, later: true })).ok || wrote(text))) said.push(text) }
       }
       if (move === 'now') { const i = any(mine().filter(i => i.later)); if (i) { if (rnd(3) === 0) { me.dies(1 + rnd(9)); crashed = true } released++; await act('again', { id: i.id }) } }
       if (move === 'stop') await act('stop')
-      if (move === 'unhold') { const i = any(mine().filter(i => i.later)); if (i && (await act('drop', { id: i.id })).ok) { said.splice(said.indexOf(word(i)), 1); dropped.push(word(i)) } }
+      if (move === 'unhold') { const i = any(mine().filter(i => i.later)); if (i && ((await act('drop', { id: i.id })).ok || me.died && !wrote(i.text))) { said.splice(said.indexOf(word(i)), 1); dropped.push(word(i)) } }
       if (move === 'command') await act('send', { text: '/context' })
       if (move === 'fail') fs.writeFileSync(out, '')
       if (move === 'mend') fs.rmSync(out, { force: true })

@@ -253,7 +253,7 @@ function open(cfg, o) {
   const box = r => boxes[r.name] ?? { text: '' }
   const sent = r => box(r).sent ?? []
   // All the record holds that isn't in the message box itself.
-  const beyond = r => { const { text, pictures, about, ...rest } = box(r); return rest }
+  const beyond = r => { const { text, pictures, about, pieces, ...rest } = box(r); return rest }
   // Presses the Engine isn't known to have.
   const owing = r => sent(r).filter(p => !p.kept)
   // True once it is on disk. What has happened since a press is true whether or not it could be written: the
