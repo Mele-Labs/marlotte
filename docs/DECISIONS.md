@@ -364,4 +364,6 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **One version to try, when it is ready.** "This is a lot. the app is looking better but ill be ready to try it out once all this is ready". The owner listed feedback, updates, combining the Engines' data, notifications, graphs and diagrams, ambient animations, the feature work, and planning with quizzes. Smaller updates are not sent to the owner before that. Work still lands in main as it is finished.
 
+Asked whether to wait for the prototypes too, the owner answered "Send the first group". That version has planning and quizzes with their conversation cards, the feedback from the first session, the owner's Voyages, the updater, notifications, the lanterns, the finished-work screen, the play button and Voyage blocks. Graphs and diagrams, databases, tasks, the pull request view, decisions and areas follow as later updates.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
