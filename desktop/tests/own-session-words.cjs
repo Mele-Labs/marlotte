@@ -165,8 +165,8 @@ test('a new session that has only had a command is still told what was said befo
     await me.close(); me = await session('told-after-command'); await me.read()
     await me.say('Which colour, stay busy'); await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued))
     assert.match(part(handed(), 'earlier'), /The buoys are red/); assert.equal(saved(me).session, now)
-    // Written down as it was taken, so an app killed now doesn't tell it twice.
-    assert.ok(!saved(me).retell)
+    // Written down soon after it was taken. An app killed before that tells it twice, and never not at all (own-session-comments.cjs).
+    await me.settled(); assert.ok(!saved(me).retell)
     await killed(me); await me.close(); me = await session('told-after-command'); await me.read()
     await me.say('And now?'); await me.idle(); assert.doesNotMatch(handed(), /<earlier-/)
     await me.close()
