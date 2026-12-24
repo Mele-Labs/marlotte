@@ -64,6 +64,7 @@ test('a step that stands still says why and needs the owner, and one that goes o
     [{ state: 'there', status: 'done', placed: false, bring: 've_1' }, /You said the work is in the project\. Put it in/, false],
     [{ state: 'left', status: 'done', placed: false, bring: 've_1' }, /You said to leave this out\. Put it in/, false],
     [{ state: 'taken', status: 'done', placed: false, branch: 'main' }, /The work was in main, and has been taken out since\./, false],
+    [{ state: 'accepted', status: 'done', placed: true, branch: 'main', also: ['“Send the reminder”'] }, /on main\. This also put in “Send the reminder”\./, false],
     [{ state: 'accepted', status: 'done', placed: true, branch: 'main', skipped: '.husky/post-merge' }, /on main\. Git’s post-merge hook wasn’t run: \.husky\/post-merge/, false],
     [{ state: 'coming', status: 'done', placed: false }, /Marlotte is putting the work into the project\./, false],
     [{ state: 'under', status: 'done', placed: false, of: ['“Old”'] }, /once you’ve accepted “Old” too\./, false],

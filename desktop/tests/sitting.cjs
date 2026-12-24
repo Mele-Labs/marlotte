@@ -2125,9 +2125,19 @@ test('only the press on Accept lets its work into the project, and it still does
       // It names the Voyage, so the work is followed when that closes. Leaving it out holds, and is taken back by the next press.
       const [[key, slug]] = book.within(), entry = { key }
       assert.equal(slug, JSON.parse(fs.readFileSync(join(s.state, 'pending.json'), 'utf8')).actions[0]?.input.voyage ?? slug); assert.ok(slug)
-      for (const [line, out, there] of [[['out', key, 'x'], true, false], [['there', key, 'x'], false, true], [['out', key, 'x'], true, false], [['there', key, 'x'], false, true], [['in', key, '2026-01-01T00:00:00Z', slug], false, false]]) { book.add(line); assert.deepEqual([book.outs(entry), book.there(entry)], [out, there]) }
+      for (const [line, out, there] of [[['out', key, 'x'], true, false], [['there', key, 'x'], false, true], [['out', key, 'x'], true, false], [['there', key, 'x'], false, true], [['in', key, '2026-01-01T00:00:00Z', slug], false, false]]) { book.add(line); assert.deepEqual([book.outs(entry), !!book.there(entry)], [out, there]) }
     }
   }
+})
+
+test('his word that work is there counts once it is on disk, and a line cut short spoils none after it', async () => {
+  const s = setup(), h = await host(s), files = require('../private-files.cjs'), presses = require('../presses.cjs'), append = files.append, file = presses.fileIn(s.state)
+  const { lets } = h.port.sitting, one = { key: 'one' }, two = { key: 'two' }, kept = () => presses.parse(fs.readFileSync(file, 'utf8'))
+  files.append = (to, line) => { if (line[0] !== 'there') return append(to, line); fs.appendFileSync(to, JSON.stringify(line).slice(0, 9)); throw Error('no space left') }
+  try { assert.throws(() => lets.sayThere('one')) } finally { files.append = append }
+  assert.deepEqual([lets.there(one), kept().there(one)], [undefined, undefined])
+  lets.sayThere('one'); lets.keepOut('two')
+  assert.deepEqual([!!lets.there(one), kept().there(one), kept().outs(two)], [true, lets.there(one), true])
 })
 
 test('a press said not to be saved is never sent by itself, even when it couldn\'t be taken back', async () => {

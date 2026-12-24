@@ -19,7 +19,7 @@ let n = 0
 
 // One Voyage with its journal, and the crew. `mark` changes one step as `caller` would.
 function world({ steps = [ONE], project } = {}) {
-  const w = { skip: 0, now: () => Date.now() + w.skip, unread: new Set(), assigned: [], answers: 'ok', assigns: 0, all: { tides: [] }, crew: {}, gone: new Set(), going: {}, ins: {}, outs: new Set(), theres: new Set(), slugs: new Map(), reads: 0, folder: fs.mkdtempSync(join(base, 'kept-')) }
+  const w = { skip: 0, now: () => Date.now() + w.skip, unread: new Set(), assigned: [], answers: 'ok', assigns: 0, all: { tides: [] }, crew: {}, gone: new Set(), going: {}, ins: {}, outs: new Set(), theres: new Map(), slugs: new Map(), reads: 0, folder: fs.mkdtempSync(join(base, 'kept-')) }
   const put = (slug, caller, kind, body, more) => {
     const all = w.all[slug], x = { id: 've_' + ++n, seq: all.length + 1, voyage: slug, kind, caller, body, recorded_at: new Date(w.now()).toISOString(), ...more }
     w.all[slug] = [...all, x]
@@ -63,7 +63,7 @@ function world({ steps = [ONE], project } = {}) {
   w.crew['first-mate'].busy = false
   w.start = () => {
     w.h = open({ every: () => Object.entries(w.all).filter(([slug]) => !w.gone.has(slug) && !w.unread.has(slug)).map(([slug, all]) => ({ slug, title: slug === 'tides' ? 'Tide reminders' : slug, all })), closed: slug => w.gone.has(slug) && w.all[slug].length, now: w.now, pressed: x => !!x.mine, saw: () => [], goes: x => w.going[x.key] ?? [], ins: x => w.ins[x.key]?.at(-1), letIn: (key, slug) => { (w.ins[key] ??= []).push(new Date(w.now() + ++n).toISOString()); w.outs.delete(key); w.theres.delete(key); w.slugs.set(key, slug) },
-      outs: x => w.outs.has(x.key), keepOut: key => { w.outs.add(key); w.theres.delete(key) }, there: x => w.theres.has(x.key), sayThere: key => { w.theres.add(key); w.outs.delete(key) }, within: () => [...w.slugs], row: slug => w.all[slug] && { slug, title: slug === 'tides' ? 'Tide reminders' : slug, status: w.gone.has(slug) ? 'done' : 'open', through: w.all[slug].length }, read: async slug => { w.reads++; return w.all[slug] }, log: log(w.folder), go: (key, step, again) => { (w.going[key] ??= []).push({ step, at: new Date(w.now()).toISOString(), ...(again ? { again } : {}) }) }, changed() {}, later: 0 })
+      outs: x => w.outs.has(x.key), keepOut: key => { w.outs.add(key); w.theres.delete(key) }, there: x => w.theres.get(x.key), sayThere: key => { if (w.full) throw Error('no space left'); w.theres.set(key, new Date(w.now() + ++n).toISOString()); w.outs.delete(key) }, within: () => [...w.slugs], row: slug => w.all[slug] && { slug, title: slug === 'tides' ? 'Tide reminders' : slug, status: w.gone.has(slug) ? 'done' : 'open', through: w.all[slug].length }, read: async slug => { w.reads++; return w.all[slug] }, log: log(w.folder), go: (key, step, again) => { (w.going[key] ??= []).push({ step, at: new Date(w.now()).toISOString(), ...(again ? { again } : {}) }) }, changed() {}, later: 0 })
     w.h.connect({ names: ['engineer'], member: name => w.crew[name]?.api, project: () => project,
       async assign({ voyage, step, role, key }) { w.assigns++; if (w.answers !== 'ok') return w.answers; if (!w.assigned.includes(key)) { w.assigned.push(key); put(voyage, MATE, 'assignment', { step, holder: { role } }) } return 'ok' } })
   }
