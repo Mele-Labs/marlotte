@@ -24,8 +24,8 @@ function scrub(text) {
     .replace(/\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)*/g, '[removed]')
     .replace(/\b(bearer|basic)\s+[A-Za-z0-9+/=._-]{8,}/gi, '$1 [removed]')
     .replace(/(:\/\/)[^\s/@]+@/g, '$1[removed]@')
-    .replace(/([\w-]*(?:key|token|secret|password|passwd|passcode|authorization|credential|cookie)[\w-]*["']?\s*[=:]\s*)(?!\[removed\])(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi, '$1[removed]')
-    .replace(/[^\s@<>()]+@[^\s@<>()]+\.[A-Za-z]{2,}/g, '[removed]')
+    .replace(/((?:key|token|secret|password|passwd|passcode|authorization|credential|cookie)[\w-]*["']?\s*[=:]\s*)(?!\[removed\])(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi, '$1[removed]')
+    .replace(/[^\s@<>()]{1,256}@[^\s@<>()]+\.[A-Za-z]{2,}/g, '[removed]')
     .replace(/\/Users\/[^/\s]+/g, '~')
     .replace(/[A-Za-z0-9+/_=-]{24,}/g, run => run.split('/').some(part =>
       part.length >= 24 && /\d/.test(part) && /[A-Za-z]/.test(part) && !uniform(part)) ? '[removed]' : run)
