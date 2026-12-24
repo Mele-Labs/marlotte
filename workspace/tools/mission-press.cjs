@@ -2301,7 +2301,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { journal: showing(list, 'alpha-one', { decisions: [], steps: [going] }) })
       for (const slug of ['ship-one', 'ship-two', 'alpha-two']) {
         const row = await page.locator('nav #rail-voyage-' + slug).innerHTML(), card = await page.locator(`main [data-voyage-row][data-slug=${slug}]:not([id^=open-])`).first().evaluate(el => (el.closest('li,article') ?? el).innerText), waits = slug !== 'alpha-two'
-        check('the sidebar and the card agree about ' + slug, row.includes('Needs you') === waits && row.includes('data-diamond') === waits && card.includes('Needs you') === waits, [row, card])
+        check('the sidebar and the card agree about ' + slug, row.includes('Needs you') === waits && row.includes('data-lamp="wait"') === waits && card.includes('Needs you') === waits, [row, card])
       }
       const folded = async id => (await page.locator(`${mission(id)} [data-rail-end]`).innerHTML()).includes('data-rail-waits')
       check('and a Mission says it for a Voyage inside', await folded('example-beta') && !await folded('example-alpha'))

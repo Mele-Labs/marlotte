@@ -67,7 +67,7 @@ test('what a crew member asks in its conversation needs the owner on Home, the c
   const ask = { role: 'first-mate', kind: 'permission', voyage: 'a', step: 's1' }
   const view = ready([v('a', 'ship', { started: false }), v('b', 'ship', { started: true })], 'a', { asking: [ask, ask], steps: [step('s1'), step('s2')] })
   assert.deepEqual(view.voyages.map(r => voyageStands(view, r).word), ['Needs you', 'Running'])
-  assert.match(railVoyage(view.voyages[0], 'asked'), /^<span data-diamond>.*Voyage a<\/span><small data-rail-work>Needs you</)
+  assert.match(railVoyage(view.voyages[0], 'asked'), /^<span data-lamp="wait"[^>]*><\/span>.*Voyage a<\/span><small data-rail-work>Needs you</)
   const home = homeHTML(view), page = journalHTML(view)
   assert.match(words(home), /^Needs you 1 First mate needs your permission Voyage a Open/)
   assert.match(home, /data-open-asker="first-mate" class="primary"/)
