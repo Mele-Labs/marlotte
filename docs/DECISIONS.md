@@ -366,4 +366,6 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 Asked whether to wait for the prototypes too, the owner answered "Send the first group". That version has planning and quizzes with their conversation cards, the feedback from the first session, the owner's Voyages, the updater, notifications, the lanterns, the finished-work screen, the play button and Voyage blocks. Graphs and diagrams, databases, tasks, the pull request view, decisions and areas follow as later updates.
 
+**Starting a Voyage: Talk it through, with the look of Write it.** Shown three directions in `design/voyage-start`, the owner answered: "I like a combination of 2 + 3. If I could resize the convesation part and take some of the nice UI from 2, I would go with 3". So New Voyage opens First mate with the Voyage beside it, the line between the two can be dragged, and the Voyage's side is the Page from the second direction.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
