@@ -24,6 +24,8 @@ export type Kind = {
   stays?: true
   // Said in a block he added himself while it has nothing to show. The design's own take no room then.
   empty?: string
+  // Whether there is anything for it to show. Without this there always is.
+  can?(host: Host): boolean
   // Option-drag makes a second live view of the same thing, placed and sized on its own. A kind that
   // can only be drawn once leaves this out, and says so while it is dragged.
   copies?: true

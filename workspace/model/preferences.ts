@@ -67,6 +67,10 @@ export type Look = { hide?: true; size?: number; space?: typeof spaces[number] }
 export type Arrangement = { order?: string[]; parts: Record<string, Look> }
 // By Ship, then by screen.
 export type Arrangements = Record<string, Record<string, Arrangement>>
+// How Home's blocks stand on this Mac, by Ship. `away` is how the page stood when each hidden block was hidden. It is
+// a file of its own, so a build from before it still has what Customize kept.
+type Laid = { v: 1; blocks: { id: string; kind: string; shows: Record<string, string | string[]>; column: number; order: number; width: number; height: number }[] }
+export type BlocksKept = Record<string, { home?: { number: number; layout: Laid | null; away: Record<string, Laid> } }>
 // The conversation beside a Page is sized the same way. Its width is kept in a file of its own
 // (desktop/profile.cjs): a build that doesn't know a preference can't open the preferences that hold it.
 export const beside = { min: 320, max: 640, step: 1, initial: 400 } as const
@@ -191,6 +195,24 @@ export function arranged(value: unknown): boolean {
     Object.values(screen.parts).every((look) => plain(look) && Object.entries(look).every(([k, v]) =>
       k === 'hide' ? v === true : k === 'space' ? spaces.some((x) => x === v) : k === 'size' &&
         typeof v === 'number' && v >= sectionSizes.min && v <= sectionSizes.max && v % sectionSizes.step === 0))))
+}
+export function blocksKept(value: unknown): BlocksKept {
+  return typeof value === 'string' && value && blocked(value) ? JSON.parse(value) : {}
+}
+export function blocked(value: unknown): boolean {
+  if (value === '') return true
+  if (typeof value !== 'string' || value.length > 524_288) return false
+  let all: unknown
+  try { all = JSON.parse(value) } catch { return false }
+  const keys = (v: unknown, ...names: string[]): v is Record<string, unknown> => plain(v) && Object.keys(v).sort().join() === names.sort().join()
+  const count = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 9999, name = (v: unknown) => typeof v === 'string' && /^[\w-]{1,64}$/.test(v)
+  const shown = (v: unknown) => typeof v === 'string' && v.length <= 200
+  const laid = (v: unknown) => keys(v, 'v', 'blocks') && v.v === 1 && Array.isArray(v.blocks) && v.blocks.length <= 32 && v.blocks.every((b: unknown) =>
+    keys(b, 'id', 'kind', 'shows', 'column', 'order', 'width', 'height') && name(b.id) && name(b.kind) && [b.column, b.order, b.width, b.height].every(count) &&
+    plain(b.shows) && Object.entries(b.shows).every(([k, x]) => name(k) && (shown(x) || Array.isArray(x) && x.length <= 512 && x.every(shown))))
+  return plain(all) && Object.entries(all).every(([ship, x]) => name(ship) && keys(x, 'home') && keys(x.home, 'number', 'layout', 'away') &&
+    Number.isSafeInteger(x.home.number) && (x.home.layout === null || laid(x.home.layout)) &&
+    plain(x.home.away) && Object.entries(x.home.away).every(([id, l]) => name(id) && laid(l)))
 }
 export function valid(d: Definition, v: unknown) {
   switch (d.kind) {

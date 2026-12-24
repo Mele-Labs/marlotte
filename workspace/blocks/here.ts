@@ -1,0 +1,51 @@
+import { all, fromLayout, remove, toLayout, type Arrangement, type Layout } from './arrangement'
+import type { LayoutsPort } from './state'
+import { arrangements, blocksKept, type Arrangement as Sections, type BlocksKept } from '../application/preferences'
+
+// An arrangement kept on this Mac, for each Ship, behind the same port a Voyage's has. Nothing here goes to the
+// Engine. `was` is how the page stood when a block was hidden, so that it can go back where it was.
+export type KeptPort = { read(): Promise<string>; save(value: string): Promise<boolean>; changed(run: (value: string) => void): () => void }
+export type Here = LayoutsPort & { was(ship: string, id: string): Arrangement | undefined; hidden(ship: string): string[] }
+
+export function onThisMac(kept: KeptPort, sections: Pick<KeptPort, 'read'> | undefined, usual: Arrangement, told: () => void): Here {
+  let now: BlocksKept = {}, before: Record<string, Sections> = {}
+  const first = Promise.all([kept.read(), sections?.read() ?? '']).then(([blocks, old]) => {
+    now = blocksKept(blocks)
+    for (const [ship, screens] of Object.entries(arrangements(old))) if (screens.home) before[ship] = screens.home
+  })
+  kept.changed(value => { now = blocksKept(value); told() })
+  // What he chose in the Customize before this one holds until he changes something here. It is only read.
+  const at = (ship: string) => now[ship]?.home ?? (before[ship] ? { number: 0, ...carried(before[ship], usual) } : { number: 0, layout: null, away: {} })
+  return {
+    was: (ship, id) => { const layout = at(ship).away[id]; return layout && fromLayout(layout) },
+    hidden: ship => Object.keys(at(ship).away),
+    async list(ship) {
+      if (!ship) return { state: 'unavailable' }
+      await first
+      const { number, layout } = at(ship)
+      return { state: 'ok', layouts: [{ voyage: ship, number, layout }] }
+    },
+    async set({ voyage: ship = '', base, layout }) {
+      await first
+      const had = at(ship)
+      if (had.number !== base) return { state: 'conflict', saved: { voyage: ship, number: had.number, layout: had.layout } }
+      const was = had.layout ?? toLayout(usual), there = new Set((layout ?? toLayout(usual)).blocks.map(b => b.id))
+      // One he hid stays known until it is back. A part of a Page he removed is only removed.
+      const away = Object.fromEntries([...Object.entries(had.away), ...was.blocks.filter(b => all(usual).some(u => u.id === b.id)).map(b => [b.id, was] as const)].filter(([id]) => !there.has(id)))
+      const next = { ...now, [ship]: { home: { number: base + 1, layout, away } } }
+      if (!await kept.save(JSON.stringify(next))) return { state: 'unavailable' }
+      now = next
+      return { state: 'saved', saved: { voyage: ship, number: base + 1, layout } }
+    },
+  }
+}
+
+// The order the old Customize drew Home in, and what he hid. Its sizes in percent and its spacing are left behind.
+const listed = ['focus', 'needs', 'waits', 'missions', 'duties', 'pages'], always = ['needs', 'waits']
+export function carried({ order, parts }: Sections, usual: Arrangement): { layout: Layout | null; away: Record<string, Layout> } {
+  const hidden = listed.filter(id => parts[id]?.hide && !always.includes(id))
+  if (!order && !hidden.length) return { layout: null, away: {} }
+  const rank = (id: string) => order!.includes(id) ? order!.indexOf(id) : listed.length + listed.indexOf(id)
+  const whole: Arrangement = order ? [...listed].sort((a, b) => rank(a) - rank(b)).map(id => usual.find(row => row[0].blocks[0].id === id)!) : usual
+  return { layout: toLayout(hidden.reduce(remove, whole)), away: Object.fromEntries(hidden.map(id => [id, toLayout(whole)])) }
+}

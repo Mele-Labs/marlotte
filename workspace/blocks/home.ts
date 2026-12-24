@@ -1,0 +1,25 @@
+import type { Arrangement } from './arrangement'
+import type { Place } from './kinds'
+import { part, type Host, type Kind } from './block'
+import { page } from './page/block'
+
+// Home's sections as blocks. Each is drawn by the part of the app that owns it, and only placed here.
+const section = (name: string, what: Omit<Kind, 'show' | 'can' | 'once'>): Kind => ({
+  ...what, once: true, show: part(name),
+  can: (host: Host) => { const el = host.part(name) as HTMLElement | undefined; return !!el && !el.hidden && el.childElementCount > 0 },
+})
+const focus = section('ship-focus', { kind: 'focus', name: 'Current Voyage', icon: 'review', width: 5, height: { least: 120, first: 0 } })
+// What the crew waits on is never hidden.
+const needs = section('home-needs', { kind: 'needs', name: 'Needs you', icon: 'diamond', width: 5, height: { least: 120, first: 0 }, stays: true })
+const waits = section('home-waits', { kind: 'waits', name: 'From the crew', icon: 'person', width: 4, height: { least: 120, first: 0 }, stays: true })
+const missions = section('home-work', { kind: 'missions', name: 'Missions and Voyages', icon: 'folder', width: 4, height: { least: 160, first: 0 } })
+const pages = section('home-pages', { kind: 'pages', name: 'Pages', icon: 'page', width: 3, height: { least: 120, first: 0 } })
+const duties = section('home-duties', { kind: 'duties', name: 'Crew', icon: 'person', width: 3, height: { least: 120, first: 0 } })
+
+const kinds: readonly Kind[] = [focus, needs, waits, missions, pages, duties, page]
+const usual: Arrangement = [focus, needs, waits, missions, pages, duties].map(k => [{ width: 0, blocks: [{ id: k.kind, kind: k.kind, shows: {}, height: 0, place: 0 }] }])
+export const homePlace = (was: Place['was']): Place => ({
+  kinds, usual, was, cover: '[data-home-ask]',
+  words: { reset: 'Put Home back', wasReset: 'Home is back as it was', stays: 'Stays while something needs you', unsaved: 'This arrangement couldn’t be saved on this Mac.' },
+})
+export { usual as homeUsual }

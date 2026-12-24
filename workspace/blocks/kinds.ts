@@ -18,3 +18,15 @@ export const usual: Arrangement = [[
   { width: 0, blocks: [b('needs', needsYou), b('plan', plan), b('update', update), b('decided', decided)] },
   { width: 0, blocks: [b('crew', crew), b('pages', pages)] },
 ]]
+
+// What a page of blocks is made of, and how it speaks of itself.
+export type Place = {
+  kinds: readonly Kind[]
+  usual: Arrangement
+  words: { reset: string; wasReset: string; everywhere?: string; stays: string; unsaved: string }
+  // What stands over the foot of the page.
+  cover?: string
+  // How the page stood when a block he hid was hidden.
+  was?(id: string, kind: string): Arrangement | undefined
+}
+export const overview: Place = { kinds, usual, words: { reset: 'Return to the default', wasReset: 'Back to the default', everywhere: 'Make this the Ship’s default', stays: 'Always stays on the page', unsaved: 'This arrangement isn’t saved. The Engine isn’t answering.' } }

@@ -1,4 +1,3 @@
-import { moveTo } from './customize'
 import { moduleActions } from './module-actions'
 import type { DeckPort } from './deck'
 import type { ReportsPort } from './reports'
@@ -7,6 +6,8 @@ import type { PagePlace, PagesPort } from '../application/page-editor'
 import { palette } from './palette'
 import { board } from '../blocks/board'
 import type { LayoutsPort } from '../blocks/state'
+import { homePlace, homeUsual } from '../blocks/home'
+import { onThisMac, type KeptPort } from '../blocks/here'
 import { menuUnder, openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
@@ -54,7 +55,8 @@ declare global {
       follow(fn: (s: State) => void): () => void
       menu(fn: (id: string) => void): () => void
       displayed(): Promise<void>
-      sections?: { read(): Promise<string>; save(value: string): Promise<boolean>; changed(fn: (value: string) => void): () => void }
+      sections?: Pick<KeptPort, 'read'>
+      blocks?: KeptPort
       history(): Promise<{ work?: WorkView; connection?: { account:string; plan:string; model:string; connection:string; failed?:boolean; fixture:boolean }; history: string; ship?: { id: string; name: string; history: string; destinations: Place[] } }>
       readTurn(): Promise<Snapshot | null>
       submit(text: string, revision: number): Promise<Question | false>
@@ -75,7 +77,7 @@ let journey: ReturnType<typeof attachJourney>
 let actions: ReturnType<typeof moduleActions> | undefined
 let crew: ReturnType<typeof attachCrew>
 let pages: ReturnType<typeof attachPages> | undefined
-let blocks: ReturnType<typeof board> | undefined
+let blocks: ReturnType<typeof board> | undefined, homeBlocks: typeof blocks
 let placing: ReturnType<typeof pagePlaces> | undefined
 // The sidebar's rows for the Pages filed in a Mission or a Voyage.
 let filed: ReturnType<typeof railPages>['filed'] | undefined
@@ -1067,7 +1069,6 @@ function paint() {
   root.style.setProperty('--scale', String(Number(p.get('scale')) / scale.initial))
   sidePaint('rail')
   sidePaint('beside')
-  actions?.redraw()
   panel.apply()
   refresh()
   root.querySelector<HTMLElement>('[data-problem]')!.textContent = p.problem()
@@ -1180,7 +1181,7 @@ function capture() {
 }
 // Whether there are words, in the composer, a Page, a note or a report, that this Mac could not keep,
 // or only how he arranged a Voyage.
-window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false) || (!!blocks?.unkept() && 'arrangement')
+window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false) || ((!!blocks?.unkept() || !!homeBlocks?.unkept()) && 'arrangement')
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
 window.prepareClose = async () => {
@@ -1190,7 +1191,7 @@ window.prepareClose = async () => {
   editor.readOnly = true
   await Promise.allSettled([saving, committing, publishing])
   if (saving) await saving
-  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true, notes = await actions?.close() ?? true, arranged = await blocks?.close() ?? true
+  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true, notes = await actions?.close() ?? true, arranged = (await Promise.all([blocks?.close() ?? true, homeBlocks?.close() ?? true])).every(Boolean)
   return !dirty && kept && words && notes && arranged
 }
 let finder: ReturnType<typeof attachFinder> | undefined
@@ -1950,9 +1951,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     store.listen(list => redraw(ownPages, homePagesHTML(list, store.rows(), whereName)))
     void store.refresh()
   }
+  // What a part of a Page needs to show itself among blocks.
+  const pageBlocks = (from: PageStore) => ({
+    rows: from.rows, read: (page: string) => from.port.read(page), changed: from.listen,
+    open: (page: string, paragraph?: string) => void pages?.openPage(page).then(() => { if (paragraph) pages?.goTo(paragraph) }),
+  })
   let paintBrief = () => {}
   // Takes back his last change to the overview's blocks. False when there is none to take back.
-  let undo = (_again: boolean) => false
+  let undo = (again: boolean) => homeBlocks?.undo(again) ?? false
   let crewSeen = () => {}
   tree.append(railLabel, rail)
   if (port.journal) {
@@ -2089,10 +2095,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (drawn.get(el) === html) return
     const id = el.contains(document.activeElement) ? document.activeElement!.id : ''
     drawn.set(el, html)
-    // Pages can stand among the briefing's sections (Customize), and are not drawn with them.
-    if (el === brief) for (const own of [home.querySelector('[data-home-pages]'), duties]) if (own && el.contains(own)) moveTo(el.parentElement!, own, el.nextSibling)
     el.innerHTML = html
-    if (el === brief) actions?.redraw()
     if (id) document.getElementById(id)?.focus({ preventScroll: true })
   }
   const drawn = new Map<HTMLElement, string>()
@@ -2189,7 +2192,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   if (port.operator) {
     const focusHandback = (entry: string) => pane.querySelector<HTMLElement>(`[data-evidence="${CSS.escape(entry)}"] > h2`)?.focus()
     // Home's briefing opens the same places the Voyage's own pages do.
-    duties.onclick = brief.onclick = event => {
+    brief.onclick = event => {
       if ((event.target as Element).closest('[data-needs-all]')) {
         const more = [...brief.querySelectorAll<HTMLElement>('[data-home-needs] li button')].find(b => !b.checkVisibility())
         brief.toggleAttribute('data-needs-shown', true)
@@ -2597,7 +2600,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (port.journal) {
       if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
-        sections: window.development.sections && { ship: () => shipId, ...window.development.sections },
+        blocks: hit => homeBlocks?.at(hit) ?? blocks?.at(hit),
         crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)),
         // Every Page and draft by id, or nothing when the Engine can't say.
         pages: port.pages && (async () => {
@@ -2803,7 +2806,26 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       render(lastView)
       pane.querySelector<HTMLElement>(`button[data-choose="${CSS.escape(entry)}"]`)?.focus()
     }
-    paintBrief = () => redraw(brief, homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot())))
+    // Home as blocks. What the briefing draws, and what others draw into elements of their own, are its sections.
+    const homeNote = document.createElement('div'), own = [home.querySelector('[data-home-pages]'), port.roster ? duties : null].filter(x => x !== null)
+    let drawnHome = '', sections: Element[] = []
+    if (port.journal) {
+      brief.append(homeNote)
+      const kept = window.development.blocks, here = kept && onThisMac(kept, window.development.sections, homeUsual, () => homeBlocks?.look())
+      homeBlocks = board(root, home, { conversation: () => 'none', ...(store ? { pages: pageBlocks(store) } : {}), dress() {} }, here, homePlace(here?.was))
+    }
+    paintBrief = () => {
+      const html = homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot()))
+      if (html !== drawnHome) {
+        const t = document.createElement('template'), id = brief.contains(document.activeElement) ? document.activeElement!.id : ''
+        t.innerHTML = drawnHome = html
+        sections = [...t.content.children].filter(x => x.localName === 'section')
+        for (const el of sections) el.remove()
+        homeNote.replaceChildren(t.content)
+        homeBlocks?.show(brief, shipId, [...sections, ...own])
+        if (id) document.getElementById(id)?.focus({ preventScroll: true })
+      } else homeBlocks?.show(brief, shipId, [...sections, ...own])
+    }
     const observe = async () => {
       const current = ++generation
       const data = await port.observe().catch(() => null)
@@ -2826,7 +2848,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         voyageTitle = journalTitle(view)
         paintBrief()
         if (port.roster) redraw(duties, homeCrew(view))
-        actions?.redraw()
         library.update(view)
         archive.hidden = library.el.hidden
         finder?.changed()
@@ -3020,17 +3041,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         const { state } = crew?.snapshot() ?? { state: 'none' }
         return state === 'loading' ? 'loading' : state === 'unreachable' || state === 'unavailable' ? 'unreachable' : 'none'
       },
-      ...(store ? { pages: {
-        rows: store.rows, read: (page: string) => store.port.read(page), changed: store.listen,
-        open: (page: string, paragraph?: string) => void pages?.openPage(page).then(() => { if (paragraph) pages?.goTo(paragraph) }),
-      } } : {}),
+      ...(store ? { pages: pageBlocks(store) } : {}),
       dress() {
         dress(lastView)
         // Words written since the last read, in a view made from it.
         for (const x of talks().filter(x => x.id.startsWith('talk-'))) alike(x)
       },
     }, port.layouts)
-    undo = overview.undo
+    undo = again => overview.undo(again) || (homeBlocks?.undo(again) ?? false)
     crewSeen = overview.refresh
     blocks = overview
     const render = (view: JournalView | null) => {

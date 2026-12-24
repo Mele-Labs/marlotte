@@ -1,19 +1,15 @@
-import { menuUnder } from '../browser/page-list'
+import { popMenu } from '../browser/page-list'
 import { icon } from '../design/ui'
-import { all, find, home, move, MOST, newId, put, reach, remove, reorder, roomBeside, roomIn, showing, stacked, step, tall, TWELFTHS, widen, widths, type Arrangement, type Column, type Placed, type Spot } from './arrangement'
+import { all, find, home, move, MOST, newId, put, reach, remove, reorder, restore, roomBeside, roomIn, showing, stacked, step, tall, TWELFTHS, widen, widths, type Arrangement, type Column, type Placed, type Spot } from './arrangement'
 import type { Host, Kind } from './block'
 import { drag, type Drag } from './drag'
-import { kinds, usual } from './kinds'
+import { overview, type Place } from './kinds'
 import { arranging, type LayoutsPort } from './state'
 import { toaster } from './toast'
 
-// The Voyage's overview as blocks he can move, size, add and remove. It knows no kind by name: what a
-// block shows is its own folder's. `pane` holds the overview, and is redrawn whenever the Voyage is read
+// A page as blocks he can move, size, add and remove: the Voyage's overview, and Home. It knows no kind by name: what a
+// block shows is its own folder's, and what there is on which page is the `Place` it is given. `pane` holds the overview, and is redrawn whenever the Voyage is read
 // again; the blocks stay the same elements through it, so words being typed and a place being read stay.
-const kindOf = (name: string) => kinds.find(k => k.kind === name)
-const least = (name: string) => kindOf(name)?.width ?? 3
-const shortest = (name: string) => kindOf(name)?.height.least ?? 80
-const nameOf = (name: string) => kindOf(name)?.name ?? 'Block'
 const HEIGHTS = [['Compact height', 160], ['Standard height', 280], ['Tall height', 440]] as const
 const BLANK = '<svg width="16" height="16" aria-hidden="true"></svg>'
 const same = (a: Arrangement, b: Arrangement) => JSON.stringify(a) === JSON.stringify(b)
@@ -23,9 +19,14 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, what: string, html 
   el.innerHTML = html
   return el
 }
+type Row = Parameters<typeof popMenu>[2][number]
 type Item = { el: HTMLElement; body: HTMLElement; inner: HTMLElement; handle: HTMLButtonElement; given: string; shows: ReturnType<Kind['show']> }
 
-export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again'> & { dress(): void }, port?: LayoutsPort) {
+export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again'> & { dress(): void }, port?: LayoutsPort, { kinds, usual, words, cover, was: stood }: Place = overview) {
+  const kindOf = (name: string) => kinds.find(k => k.kind === name)
+  const least = (name: string) => kindOf(name)?.width ?? 3
+  const shortest = (name: string) => kindOf(name)?.height.least ?? 80
+  const nameOf = (name: string) => kindOf(name)?.name ?? 'Block'
   const grid = make('div', 'board'), line = make('div', 'boardLine'), said = make('p', 'boardSaid'), note = make('p', 'boardNote'), tools = make('div', 'boardTools')
   const plus = make('button', 'boardAdd', icon('plus') + '<span>Add a block</span>')
   grid.dataset.columns = ''
@@ -55,6 +56,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   // Out of sight, nothing has a height, and what was known still holds.
   const mark = () => {
     if (!grid.getClientRects().length) return
+    covering()
     for (const [id, { el, body, inner }] of items) {
       const kind = kindOf(el.dataset.kind!), none = inner.querySelector(':scope > [data-board-empty]')
       none?.remove()
@@ -69,6 +71,18 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const sized = !!(body.style.height || body.style.maxHeight)
     body.toggleAttribute('data-above', sized && body.scrollTop > 1)
     body.toggleAttribute('data-below', sized && body.scrollHeight - body.scrollTop - body.clientHeight > 1)
+  }
+  // What stands over the foot of the page, such as Home's message box. A block comes into view above it, and so does what
+  // was just done.
+  const covered = () => { const el = cover && pane.querySelector<HTMLElement>(cover); return el && el.childElementCount ? el.offsetHeight : 0 }
+  function covering() {
+    grid.style.setProperty('--board-cover', covered() + 'px')
+    root.style.setProperty('--board-foot', covered() + 'px')
+  }
+  const into = (el: HTMLElement) => {
+    covering()
+    const room = scroller.clientHeight - covered()
+    el.scrollIntoView({ block: el.offsetHeight > room ? 'start' : 'nearest', behavior: calm() ? 'auto' : 'smooth' })
   }
   let marking = 0
   const seen = new ResizeObserver(() => { marking ||= requestAnimationFrame(() => { marking = 0; mark() }) })
@@ -119,7 +133,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   }
 
   // Puts every block in its place, moving only those out of it. A moved block keeps its scroll and focus.
-  const into = (parent: Element, el: Element, before: Element | null) => {
+  const settleIn = (parent: Element, el: Element, before: Element | null) => {
     if (el.parentElement === parent && el.nextElementSibling === before) return
     const p = parent as Element & { moveBefore?(el: Element, before: Element | null): void }
     if (p.moveBefore && el.isConnected && parent.isConnected) p.moveBefore(el, before)
@@ -148,7 +162,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
         el.style.setProperty('--w', String(own[n]))
         column.blocks.forEach((b, i) => {
           const known = items.has(b.id), it = item(b.id)
-          into(el, it.el, el.querySelectorAll(':scope > [data-board-block]')[i] === it.el ? it.el.nextElementSibling : el.querySelectorAll(':scope > [data-board-block]')[i] ?? el.querySelector(':scope > [data-board-split]'))
+          settleIn(el, it.el, el.querySelectorAll(':scope > [data-board-block]')[i] === it.el ? it.el.nextElementSibling : el.querySelectorAll(':scope > [data-board-block]')[i] ?? el.querySelector(':scope > [data-board-split]'))
           // A height from the Ship's default was set for another Voyage, so here it is only the most the block takes.
           const most = (b.most || !core.own()) && !kindOf(b.kind)?.fills
           it.body.style.height = b.height && !most ? b.height + 'px' : ''
@@ -251,7 +265,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     toast.hide()
     core.hold()
     held = drag({
-      by, copying, refused, one, id, el: it.el, grid, line, scroller, rest, start: copying ? below(list, id) : home(list, id), pointer: ev, first,
+      by, copying, refused, one, id, el: it.el, grid, line, scroller, covered: covered(), rest, start: copying ? below(list, id) : home(list, id), pointer: ev, first,
       block: other => items.get(other)?.el, unseen,
       room: (row, n) => n === undefined ? roomBeside(row, block.kind, least) : roomIn(row, n, block.kind, least),
       aimed: spot => { if (by === 'keys') say(describe(spot, rest)) },
@@ -439,29 +453,47 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id)
     if (stays(block)) { const words = `${name} always stays on the page`; say(words); return toast.show(words, []) }
     const order = all(stacked(core.now())).filter(b => !unseen(b.id)), next = order[order.findIndex(b => b.id === id) + 1] ?? order.at(-2)
-    change(remove(core.now(), id), `${name} removed`, { undo: `Removed “${name}”` })
+    change(remove(core.now(), id), kind?.once ? `${name} hidden` : `${name} removed`, { undo: kind?.once ? `Hid “${name}”` : `Removed “${name}”` })
     if (next) items.get(next.id)?.handle.focus({ preventScroll: true })
   }
-  async function add(kind: Kind, after?: string) {
-    const voyage = slug, shows = kind.choose ? await kind.choose(host) : {}
+  // `at` is where on the page he asked for it, when he pointed there.
+  async function add(kind: Kind, after?: string, at?: number) {
+    const voyage = slug, looking = after ? undefined : lookedAt(at), shows = kind.choose ? await kind.choose(host) : {}
     if (!shows || slug !== voyage || !can()) return (after && items.get(after)?.handle || plus).focus({ preventScroll: true })
     // One that is there with nothing to show gives way to the one he asked for.
-    const old = kind.once && all(core.now()).find(b => b.kind === kind.kind), base = old ? remove(core.now(), old.id) : core.now(), id = newId(core.now())
-    const under = after && find(base, after) ? after : undefined
-    const want = under ? below(base, under) : roomiest(base)
-    // A row with no room for it gets one of its own after it.
-    const spot: Spot = want.in === 'column' && !roomIn(base[want.row], want.column, kind.kind, least) ? { in: 'row', row: want.row + 1 } : want
-    let next = put(base, { id, kind: kind.kind, shows, height: kind.height.first, place: 0 }, spot, least)
-    if (narrow.matches) {
+    const old = kind.once && all(core.now()).find(b => b.kind === kind.kind), base = old ? remove(core.now(), old.id) : core.now()
+    // One he hid goes back where it was, unless he asked for it somewhere.
+    const was = after || at !== undefined ? undefined : stood?.(slug, kind.kind), own = was && find(was, kind.kind)
+    const id = kind.once && find(usual, kind.kind) && !find(base, kind.kind) ? kind.kind : newId(core.now()), beside = after ?? looking?.id, under = beside && find(base, beside) ? beside : undefined
+    let next: Arrangement
+    if (own) next = restore(base, was, own.id, least)
+    else {
+      const want = !under ? roomiest(base) : { ...below(base, under) } as Extract<Spot, { in: 'column' }>
+      if (under && looking?.before && want.in === 'column') want.at--
+      // Alone in its row, the one beside it gives the new one a row too. A row with no room for it does as well.
+      const alone = !!looking && want.in === 'column' && base[want.row].length === 1 && base[want.row][0].blocks.length === 1
+      const spot: Spot = want.in === 'column' && (alone || !roomIn(base[want.row], want.column, kind.kind, least)) ? { in: 'row', row: want.row + (looking?.before ? 0 : 1) } : want
+      next = put(base, { id, kind: kind.kind, shows, height: kind.height.first, place: 0 }, spot, least)
+    }
+    if (narrow.matches && !own) {
       const order = all(stacked(next)).map(b => b.id).filter(x => x !== id)
-      order.splice(under ? order.indexOf(under) + 1 : order.length, 0, id)
+      order.splice(under ? order.indexOf(under) + (looking?.before ? 0 : 1) : order.length, 0, id)
       next = reorder(next, order)
     }
     change(next, `${kind.name} added`, { undo: `Added “${kind.name}”` })
     const it = items.get(id)
     if (!it) return plus.focus({ preventScroll: true })
-    it.el.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' })
+    into(it.el)
     it.handle.focus({ preventScroll: true })
+  }
+  // The block he is looking at, in the middle of what shows of the page or where he pointed, and which side of it is
+  // nearer. Nothing when the end of the page is in sight, which is where a new one goes then.
+  function lookedAt(at?: number): { id: string; before: boolean } | undefined {
+    const view = scroller.getBoundingClientRect(), low = view.top + scroller.clientHeight - covered(), y = at ?? (view.top + low) / 2
+    const boxes = [...items].filter(([id]) => !unseen(id)).map(([id, it]) => ({ id, box: it.el.getBoundingClientRect() }))
+    if (!boxes.length || at === undefined && boxes.every(b => b.box.bottom <= low)) return
+    const off = (b: DOMRect) => Math.max(b.top - y, y - b.bottom, 0), near = boxes.reduce((a, b) => off(b.box) < off(a.box) ? b : a)
+    return { id: near.id, before: y < (near.box.top + near.box.bottom) / 2 }
   }
   async function choose(id: string) {
     const voyage = slug, block = find(core.now(), id)!, name = called(id), shows = await kindOf(block.kind)!.choose!(host, block.shows)
@@ -477,39 +509,72 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     return { in: 'column', row, column, at: a[row][column].blocks.length }
   }
   // A menu speaks of the Voyage and the block it was opened on, and does nothing to another or to one that is gone.
-  function menu(button: HTMLElement, label: string, rows: Parameters<typeof menuUnder>[3], id?: string) {
-    const voyage = slug
-    menuUnder(root, button, label, rows.map(([name, act, ...rest]) => [name, () => {
+  function menu(button: HTMLElement, label: string, rows: Row[], id?: string, at?: { x: number; y: number }) {
+    const voyage = slug, box = button.getBoundingClientRect()
+    popMenu(root, label, rows.map(([name, act, ...rest]) => [name, () => {
       if (slug !== voyage) return
       if (!id || find(core.now(), id)) return act()
       say(`${label} was removed somewhere else`)
       plus.focus({ preventScroll: true })
-    }, ...rest] as typeof rows[number]))
+    }, ...rest] as Row), at?.x ?? box.left, at?.y ?? box.bottom)
   }
-  function adding(button: HTMLElement, after?: string) {
-    const have = new Set(all(core.now()).filter(b => !unseen(b.id)).map(b => b.kind)), full = all(core.now()).length >= MOST
-    const more = kinds.filter(k => !(k.once && have.has(k.kind)) && (!k.choose || lent.pages))
-    menu(button, 'Add a block', [...more.map(k => [k.name, () => void add(k, after), full, icon(k.icon)] as Parameters<typeof menuUnder>[3][number]),
+  function adding(button: HTMLElement, after?: string, at?: { x: number; y: number }) {
+    const have = new Set(all(core.now()).filter(b => !unseen(b.id) || !kindOf(b.kind)?.empty).map(b => b.kind)), full = all(core.now()).length >= MOST
+    const more = kinds.filter(k => !(k.once && have.has(k.kind)) && (!k.choose || lent.pages) && (!k.can || k.can(host)))
+    menu(button, 'Add a block', [...more.map(k => [k.name, () => void add(k, after, at?.y), full, icon(k.icon)] as Row),
       ...(after ? [] : [
-        ['Return to the default', () => change(core.start(), 'Back to the default', { undo: 'Back to the default', returns: true }), core.shipNewer() || !core.own(), icon('reset')],
-        // Once this Ship has a default of its own, the design's is still here.
-        ...(same(core.start(), usual) ? [] : [['Use Marlotte’s arrangement', () => change(usual, 'Marlotte’s arrangement', { undo: 'Back to Marlotte’s arrangement' }), same(core.now(), usual), icon('reset')]]),
-        ['Make this the Ship’s default', () => makeDefault(), core.shipNewer() || same(core.now(), core.start()), icon('check')],
-      ] as Parameters<typeof menuUnder>[3])], after)
+        [words.reset, () => change(core.start(), words.wasReset, { undo: words.wasReset, returns: true }), core.shipNewer() || !core.own(), icon('reset')],
+        ...(!words.everywhere ? [] : [
+          // Once this Ship has a default of its own, the design's is still here.
+          ...(same(core.start(), usual) ? [] : [['Use Marlotte’s arrangement', () => change(usual, 'Marlotte’s arrangement', { undo: 'Back to Marlotte’s arrangement' }), same(core.now(), usual), icon('reset')]]),
+          [words.everywhere, () => makeDefault(), core.shipNewer() || same(core.now(), core.start()), icon('check')],
+        ]),
+      ] as Row[])], after, at)
   }
   plus.onclick = () => adding(plus)
-  function more(id: string) {
+  // What a block can do, a few words at a time: where it goes, how big it is, and away.
+  function more(id: string, at?: { x: number; y: number }) {
     if (!can()) return
-    const it = items.get(id)!, block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id), back = () => it.handle.focus({ preventScroll: true })
-    const height = (to: number, words: string) => { change(tall(core.now(), id, to), words); back() }
+    const it = items.get(id)!, block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id)
     menu(it.handle, name, [
-      ...(kind?.rechoose && lent.pages ? [[kind.rechoose, () => void choose(id), false, icon('page')] as Parameters<typeof menuUnder>[3][number]] : []),
-      ['Add below', () => adding(it.handle, id), false, icon('plus')],
+      ...(kind?.rechoose && lent.pages ? [[kind.rechoose, () => void choose(id), false, icon('page')] as Row] : []),
+      ['Move', () => moving(id, at), false, icon('grip')],
+      ['Size', () => sizing(id, at), false, icon('resize')],
+      ['Add below', () => adding(it.handle, id, at), false, icon('plus')],
+      stays(block) ? [words.stays, () => {}, true, BLANK] : [kind?.once ? 'Hide' : 'Remove', () => drop(id), false, icon('close')],
+    ], id, at)
+  }
+  // The same places the arrow keys reach.
+  function moving(id: string, at?: { x: number; y: number }) {
+    const it = items.get(id)!, block = find(core.now(), id)!, one = narrow.matches, list = one ? stacked(core.now()) : core.now(), rest = remove(list, id), from = home(list, id)
+    menu(it.handle, 'Move ' + called(id), (['up', 'down', ...(one ? [] : ['left', 'right'])] as ('up' | 'down' | 'left' | 'right')[]).map(key => {
+      const to = nudge(rest, block.kind, from, key), next = one ? reorder(core.now(), all(put(rest, block, to, least)).map(b => b.id)) : move(core.now(), id, to, least)
+      return [key[0].toUpperCase() + key.slice(1), () => {
+        change(next, `${called(id)} moved. ${describe(to, rest)}`, { undo: `Moved “${called(id)}”` })
+        it.handle.focus({ preventScroll: true })
+        into(it.el)
+      }, same(next, core.now()) || one && to.in !== 'column'] as Row
+    }), id, at)
+  }
+  // Up and down pass a whole row that has one block, where the arrow keys would stop inside it first.
+  function nudge(rest: Arrangement, kind: string, from: Spot, key: 'up' | 'down' | 'left' | 'right'): Spot {
+    if (from.in === 'row' && (key === 'up' || key === 'down')) {
+      for (let row = from.row + (key === 'up' ? -1 : 1); row >= 0 && row <= rest.length; row += key === 'up' ? -1 : 1) {
+        const over = rest[key === 'up' ? row : row - 1]
+        if (over.some(c => c.blocks.some(b => !unseen(b.id)))) return { in: 'row', row }
+      }
+      return from
+    }
+    return step(rest, kind, from, key, least, unseen)
+  }
+  function sizing(id: string, at?: { x: number; y: number }) {
+    const it = items.get(id)!, block = find(core.now(), id)!, name = called(id), back = () => it.handle.focus({ preventScroll: true })
+    const height = (to: number, words: string) => { change(tall(core.now(), id, to), words); back() }
+    menu(it.handle, 'Size of ' + name, [
+      ...(narrow.matches ? [] : ([['Narrower', -1], ['Wider', 1]] as const).map(([label, by]) => [label, () => { wider(id, by); back() }, same(sized(id, by), core.now()), BLANK] as Row)),
       ['Fit its contents', () => height(0, `${name} fits its contents`), !block.height, block.height ? BLANK : icon('check')],
-      ...HEIGHTS.map(([label, points]) => [label, () => height(points, `${name}, ${label}`), points < shortest(block.kind) || block.height === points && !block.most, block.height === points ? icon('check') : BLANK] as Parameters<typeof menuUnder>[3][number]),
-      ...(narrow.matches ? [] : ([['Narrower', -1], ['Wider', 1]] as const).map(([label, by]) => [label, () => { wider(id, by); back() }, same(sized(id, by), core.now()), BLANK] as Parameters<typeof menuUnder>[3][number])),
-      stays(block) ? ['Always stays on the page', () => {}, true, BLANK] : ['Remove', () => drop(id), false, icon('close')],
-    ], id)
+      ...HEIGHTS.map(([label, points]) => [label, () => height(points, `${name}, ${label}`), points < shortest(block.kind) || block.height === points && !block.most, block.height === points ? icon('check') : BLANK] as Row),
+    ], id, at)
   }
 
   // ---- Keeping it ----
@@ -547,7 +612,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     }]], 'trouble')
     if (now === 'kept' && ship === 'unsaved') return toast.show('The Ship’s default isn’t saved. The Engine isn’t answering.', [['Try again', () => core.mine('ship')]], 'trouble')
     if (now === 'kept') return toast.hide('trouble')
-    if (now === 'unsaved') return toast.show('This arrangement isn’t saved. The Engine isn’t answering.', [['Try again', () => core.mine('voyage')]], 'trouble')
+    if (now === 'unsaved') return toast.show(words.unsaved, [['Try again', () => core.mine('voyage')]], 'trouble')
     toast.show(core.newer() ? 'A newer version of Marlotte arranged this page too, so your change can’t be kept.' : 'This page was also arranged somewhere else. Keeping yours replaces that arrangement.', [...(core.newer() ? [] : [['Keep mine', () => core.mine('voyage')] as Mine]), ['Use theirs', () => {
       const was = core.now()
       core.others('voyage')
@@ -594,8 +659,35 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     mark()
   }).observe(pane, { attributes: true, attributeFilter: ['hidden'] })
 
+  // Draws the blocks from the sections there are now.
+  function draws(id: string, dress: () => void) {
+    pristine = undefined
+    drawing = true
+    open(id)
+    const fresh = new Set(place())
+    for (const it of items.values()) if (!fresh.has(it)) it.shows.draw()
+    drawing = false
+    dress()
+    mark()
+  }
+
   return {
     undo,
+    // Another window changed what is kept.
+    look: () => void core.look(),
+    // For the right-click menu: the block under it, if it is on this page, and what can be done there.
+    at(hit: Element) {
+      if (!can() || !pane.contains(hit) || !grid.getClientRects().length) return
+      const id = hit.closest<HTMLElement>('[data-board-block]')?.dataset.boardBlock
+      return { name: id && called(id), add: (at?: { x: number; y: number }) => adding(plus, undefined, at), change: id ? (at?: { x: number; y: number }) => more(id, at) : undefined }
+    },
+    // Puts the blocks in `into`, showing sections other parts of the app draw. They stay the same elements, and only
+    // their places are the board's.
+    show(el: HTMLElement, id: string, sections: Element[]) {
+      parts = sections
+      if (grid.parentElement !== el) el.append(grid)
+      draws(id, () => {})
+    },
     // Whether the Engine doesn't have something he arranged yet.
     unkept: () => !core.settled(),
     close: core.close,
@@ -614,8 +706,6 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       }
       parts = [...columns.children]
       came = html
-      pristine = undefined
-      drawing = true
       const now = grid.parentElement
       if (now && grid.isConnected && slug === voyage) {
         // The blocks never leave the page, so a caret in one stays.
@@ -632,12 +722,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
         columns.replaceWith(grid)
         pane.replaceChildren(next)
       }
-      open(voyage)
-      const fresh = new Set(place())
-      for (const it of items.values()) if (!fresh.has(it)) it.shows.draw()
-      drawing = false
-      dress()
-      mark()
+      draws(voyage, dress)
     },
   }
 }

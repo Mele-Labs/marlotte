@@ -39,6 +39,7 @@ const P = {
   chart: '<path d="M2.5 13.5h11M4 11l3-4 2.5 2L13 4"/>',
   open: '<path d="M6.5 3.5h6v6M12.5 3.5 4.5 11.5"/>',
   grip: '<g fill="currentColor" stroke="none"><circle cx="5.5" cy="3.5" r="1.1"/><circle cx="10.5" cy="3.5" r="1.1"/><circle cx="5.5" cy="8" r="1.1"/><circle cx="10.5" cy="8" r="1.1"/><circle cx="5.5" cy="12.5" r="1.1"/><circle cx="10.5" cy="12.5" r="1.1"/></g>',
+  resize: '<path d="M9.5 3H13v3.5M13 3 3 13M3 9.5V13h3.5"/>',
   check: '<path d="M4 8.5 6.5 11 12 5"/>',
   reset: '<path d="M3.2 8a4.8 4.8 0 1 0 1.4-3.4M3.2 2.6v2.6h2.6"/>',
   voyage: '<path d="M2.5 11.5h11l-1.6 2H4.1z"/><path d="M8 2.5v8M8 3.5l4 6H8"/>',

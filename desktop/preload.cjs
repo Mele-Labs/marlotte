@@ -65,11 +65,12 @@ contextBridge.exposeInMainWorld('development', {
   interrupt: (attempt) => !consume('stop-turn') ? Promise.reject(Error('gesture')) : ipc.invoke('turn-stop', attempt),
   observe: (fn) => subscribe('turn-changed', fn),
   ready: () => ipc.send('ready'),
-  // How Customize shows each Ship's sections, kept on this Mac.
-  sections: {
-    read: () => ipc.invoke('sections'),
-    save: text => ipc.invoke('sections-save', text),
-    changed: fn => subscribe('sections-changed', fn),
+  // How Home's blocks stand on each Ship, kept on this Mac. `sections` is what the Customize before it kept, only read.
+  sections: { read: () => ipc.invoke('sections') },
+  blocks: {
+    read: () => ipc.invoke('blocks'),
+    save: text => ipc.invoke('blocks-save', text),
+    changed: fn => subscribe('blocks-changed', fn),
   },
   // The owner's notes and reports, which the Engine keeps.
   ...(process.argv.includes('--reports') && { reports: {

@@ -1,5 +1,4 @@
 import type { JournalView } from '../components/journal'
-import { customizing } from './customize'
 import { deck, type DeckPort } from './deck'
 import { noting } from './notes'
 import { unfinished } from './unfinished'
@@ -18,7 +17,8 @@ export type Command = { id: string; title: string; icon: Icon; keys?: string; al
 export function moduleActions(root: HTMLElement, read: () => JournalView | null, currentStep: () => string | undefined, port: {
   reports?: ReportsPort
   deck?: DeckPort
-  sections?: Parameters<typeof customizing>[1]
+  // The page of blocks that is on screen, and the one under the pointer.
+  blocks?: (hit: Element) => { name?: string; add(at?: { x: number; y: number }): void; change?(at?: { x: number; y: number }): void } | undefined
   crew?: () => CrewView | undefined
   page?: PagesPort['read']
   pages?: () => Promise<Map<string, string> | undefined>
@@ -27,7 +27,6 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   const all = port.reports, drafts = all && unfinished(all), report = all && reporting(root, all, drafts!, back => void feedback(back))
   const notes = all && noting(root, all, drafts!, { view: read, step: currentStep, pages: port.pages, go: port.go })
   const below = port.deck && deck(root, port.deck, { view: read, step: currentStep, crew: port.crew ?? (() => undefined), page: port.page })
-  const custom = port.sections && customizing(root, port.sections)
   let shown: (() => void) | undefined
   all?.changed(() => void notes!.load().then(() => shown?.()))
 
@@ -69,7 +68,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       { id: 'feedback', title: 'Notes and reports', icon: 'review' as const, also: 'annotations comments issues bugs feedback list crew replies', run: () => void feedback(back()) },
     ] : []),
     ...(below ? [{ id: 'deck', title: 'Below Deck', icon: 'layers' as const, keys: '⌥⌘I', also: 'inspect records raw session tool calls logs engine health debug', run: () => below.toggle(thingAt(pointed(), root, read(), currentStep()), back()) }] : []),
-    ...(custom ? [{ id: 'customize', title: 'Customize', icon: 'settings' as const, also: 'hide show move order size spacing density text layout section', run: () => { const on = custom.here(pointed()); if (on) custom.open(on, back()) } }] : []),
+    ...(port.blocks ? [{ id: 'customize', title: 'Add a block', icon: 'plus' as const, also: 'customize hide show move order size layout section', run: () => { const main = root.querySelector('main'), on = main && [...main.children].find(x => x.checkVisibility() && port.blocks!(x)); if (on) port.blocks!(on)!.add() } }] : []),
   ]
 
   function show(hit: Element, at?: { x: number; y: number }) {
@@ -118,8 +117,13 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       item('Report an issue', 'flag', () => void report.open(notes.aim(hit).place, from), '⇧⌘R')
       item('Notes and reports', 'review', () => void feedback(from), notes.count() ? String(notes.count()) : '')
     }
-    if (custom?.at(hit)) { if (notes) divide(); item('Customize', 'settings', () => custom.open(hit, from)) }
-    if (below) { if (notes && !custom?.at(hit)) divide(); item('Below Deck', 'layers', () => below.open(thing, from), '⌥⌘I') }
+    const block = port.blocks?.(hit)
+    if (block) {
+      if (notes) divide()
+      if (block.change) item(`Move or size “${block.name}”`, 'grip', () => block.change!(at))
+      item('Add a block', 'plus', () => block.add(at))
+    }
+    if (below) { if (notes) divide(); item('Below Deck', 'layers', () => below.open(thing, from), '⌥⌘I') }
     box.append(list)
 
     box.oncancel = e => { e.preventDefault(); close() }
@@ -167,5 +171,5 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       show(e.target)
     }
   }, true)
-  return { commands, redraw: () => custom?.draw(), unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
+  return { commands, unkept: () => drafts?.unkept() ?? false, close: async () => await drafts?.close() ?? true }
 }

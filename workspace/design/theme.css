@@ -2831,8 +2831,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .private.home-brief { width: 100%; max-width: var(--desk-overview); container: briefing / inline-size; }
 .development [data-decision-count] { display: inline-flex; align-items: center; gap: var(--talk-space-4); color: var(--ink); }
 .development [data-home-needs] button[data-voyage-row] { display: inline-flex; padding: var(--talk-space-8); width: auto; }
-.development [data-home-brief] > section { min-width: 0; }
-.development [data-home-brief] > section:first-child { grid-column: 1/-1; }
 /* The rail reaches Conversations; Home doesn't repeat it. */
 .development .home-brief > [data-return] { display: none; }
 .development .home-brief :is(ul, figure, blockquote) { list-style: none; margin: 0; padding: 0; }
@@ -2846,7 +2844,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-home-state] { display: inline-flex; align-items: center; gap: var(--talk-space-4); color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
 .development nav :is([data-row], button[data-voyage-row]):has([data-rail-work]) { row-gap: 0; padding-block: var(--talk-space-6); }
 .development nav [data-rail-work] { grid-column: 2 / -1; font: var(--desk-label); color: var(--ink-2); overflow-wrap: anywhere; }
-.development [data-home-brief] > section > h2:has([data-count]) { display: flex; align-items: center; gap: var(--talk-space-8); font: var(--desk-label); font-weight: 600; margin-bottom: var(--talk-space-10); }
+.development [data-home-brief] section > h2:has([data-count]) { display: flex; align-items: center; gap: var(--talk-space-8); font: var(--desk-label); font-weight: 600; margin-bottom: var(--talk-space-10); }
 .development [data-home-brief] [data-count] { display: inline-grid; place-content: center; min-width: var(--talk-space-24); height: var(--talk-space-24); padding-inline: var(--talk-space-6); border-radius: var(--talk-space-12); background: var(--elevated); border: var(--talk-rule) solid var(--divider); color: var(--ink-2); }
 .development [data-home-needs] ul { border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); background: var(--elevated); }
 .development [data-home-needs] li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--talk-space-12); align-items: center; padding: var(--talk-space-12) var(--talk-space-16); }
@@ -3329,7 +3327,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-home-waits] li { border-top:var(--talk-rule) solid var(--divider); }
 .development :is([data-home-underway],[data-home-waits],[data-held-step]) small, .development [data-home-tally] { display:block; color:var(--ink-2); font-size:max(.92em,var(--desk-min-type)); }
 .development .private[data-ship-home] > h1 { font-family:var(--font-display); font-size:1.75em; margin:var(--talk-space-12) 0; }
-.development [data-ship-home] [data-home-brief] { display:contents; }
 .development [data-ship-focus] { display:grid; grid-template-columns: minmax(0,1fr); overflow:hidden; border-radius:var(--talk-space-12); background:var(--elevated); }
 .development [data-inlet] { min-width:0; }
 .development [data-focus-copy] { padding:var(--talk-space-16); align-self:center; }
@@ -3701,8 +3698,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* The same box at the foot of a conversation, with what was said passing behind it. */
 .development article[data-crew-page] > [data-crew-compose] { position: sticky; margin-top: auto; box-shadow: 0 var(--talk-space-12) 0 var(--talk-space-12) var(--canvas); }
 .development :is([data-home-ask], article[data-crew-page]) [data-crew-compose]:focus-within { border-color: var(--focus); }
-.development [data-home-brief] { display: grid; gap: var(--home-gap); margin-top: var(--home-gap); align-content: start; }
-.development .home-brief > :is([data-home-brief], [data-home-pages]) { min-width: 0; }
+.development [data-home-brief] { margin-top: var(--home-gap); }
+.development .home-brief > [data-home-brief] { min-width: 0; }
 .development [data-home-head] { display: flex; align-items: center; justify-content: space-between; gap: var(--talk-space-12); min-height: var(--desk-row); margin-bottom: var(--talk-space-8); }
 .development .home-brief :is([data-home-head] h2, [data-home-needs] > h2, [data-home-waits] > h2) { font: 600 calc(var(--home-heading) * var(--scale))/1.4 var(--font-display); color: var(--ink); }
 .development .home-brief [data-count] { font: var(--desk-label); }
@@ -3724,7 +3721,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-voyage-state][data-asks] { color: var(--attention); }
 .development [data-home-report] { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--talk-space-8); color: var(--ink-2); overflow-wrap: anywhere; }
 .development [data-home-report] > span:last-child { min-width: 0; }
-.development [data-home-pages] { margin-top: var(--home-gap); }
 .development [data-home-pages] [role=status] { color: var(--ink-2); }
 /* One column for Home, the conversation and a Voyage, so the message box and everything over it share their edges. */
 .development main > :is(.home-brief, .journey):not([hidden]) { width: 100%; max-width: var(--talk-column); margin-inline: auto; }
@@ -4170,30 +4166,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-list] button:focus-visible { outline: var(--pref-ring) solid var(--focus); }
 .development [data-own-list] button > span:not(.crew-face) { flex: 1; min-width: 0; display: grid; gap: var(--talk-space-2); }
 .development [data-own-list] button > span > span { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* Customize (browser/customize.ts). */
-.development [data-home-brief] > [data-home-pages] { margin-top:var(--talk-space-8); }
-@media (min-width:48em) { .development dialog[data-customize] { width:var(--customize-width); } }
-.development [data-customize] ul { list-style:none; margin:0; padding:0; }
-.development [data-customize] li { padding:var(--talk-space-2) 0; }
-.development [data-customize] li + li { border-top:var(--talk-rule) solid var(--divider); }
-.development [data-customize] li > div:first-child { display:flex; align-items:center; gap:var(--talk-space-8); }
-.development [data-customize] li > div:first-child button { border:0; }
-.development [data-customize] button[aria-expanded] { flex:1; min-width:0; margin-left:calc(-1 * var(--talk-space-8)); padding-inline:var(--talk-space-8); text-align:left; }
-.development [data-customize] button[aria-expanded=true] { font-weight:600; }
-.development [data-customize] button[data-hidden] { color:var(--ink-2); }
-.development [data-customize] [data-eye] { color:var(--ink-2); }
-.development [data-customize-controls] { display:grid; gap:var(--talk-space-8); padding:var(--talk-space-4) 0 var(--talk-space-12); }
-.development [data-customize-controls] > div { display:grid; grid-template-columns:var(--customize-name) minmax(0,1fr); align-items:center; }
-.development [data-customize-controls] > div > span { color:var(--ink-2); }
-.development [data-customize-controls] [role=group] { display:flex; align-items:center; gap:var(--talk-space-4); }
-.development [data-customize-controls] button { padding-inline:var(--talk-space-8); }
-.development [data-customize-controls] output { min-width:var(--desk-target); text-align:center; font-variant-numeric:tabular-nums; }
-.development [data-customize-controls] button[aria-pressed=true] { background:var(--selection); color:var(--ink); font-weight:600; }
-.development [data-customize] > footer [role=status] { flex:1; color:var(--ink-2); }
-@media (max-width:47.99em) { .development:has(> dialog[data-customize]) main { padding-bottom:75dvh; }
-  .development [data-customize] button { min-height:var(--desk-target); min-width:var(--desk-target); } }
-.development { --customize-width:308px; --customize-name:64px; }
 
 /* Below Deck: docked beside the screen, which makes room for it where there is room. */
 .development { --deck-width:440px; --deck-name:104px; }

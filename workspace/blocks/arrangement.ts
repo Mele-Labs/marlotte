@@ -241,6 +241,10 @@ function back(a: Arrangement, was: Arrangement, block: Placed, least: Narrowest)
   }
   return put(a, block, spot, least)
 }
+// One he hid, back where it was. When nothing has changed since, everything is as it was then.
+export function restore(now: Arrangement, was: Arrangement, id: string, least: Narrowest): Arrangement {
+  return JSON.stringify(remove(was, id)) === JSON.stringify(now) ? was : back(now, was, find(was, id)!, least)
+}
 // Takes `from` to `to` back, on top of what is there now. Undefined when there is no one way to.
 export function reverse(now: Arrangement, from: Arrangement, to: Arrangement, least: Narrowest): Arrangement | undefined {
   if (JSON.stringify(now) === JSON.stringify(to)) return from

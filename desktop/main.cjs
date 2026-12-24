@@ -291,9 +291,10 @@ async function start(root) {
   })
   handle('preferences', () => port.preferences.snapshot())
   handle('sections', () => port.sections.read())
-  handle('sections-save', (sender, text) => {
-    const ok = port.sections.save(text)
-    if (ok) for (const v of views) if (v !== sender) v.send('sections-changed', text)
+  handle('blocks', () => port.blocks.read())
+  handle('blocks-save', (sender, text) => {
+    const ok = port.blocks.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('blocks-changed', text)
     return ok
   })
   handle('beside', () => port.beside.read())
