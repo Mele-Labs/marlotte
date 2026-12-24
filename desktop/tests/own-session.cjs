@@ -1677,7 +1677,7 @@ test('the page says only what will help with a sign-in, a subscription or a chan
   const page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
   const line = (all, n) => plain(c.ownItemHTML(all[n], page, false, [], () => false, all))
   const you = more => ({ id: 'y', kind: 'you', text: 'Hello', ...more }), out1 = more => ({ id: 'e', kind: 'event', event: 'signed-out', text: 'your login expired', ...more })
-  assert.equal(plain(c.ownNoticeHTML({ ...page, trouble: { why: 'moved' } })), 'Your work has moved to MarlotteFirst mate goes on there. You can still read everything here.')
+  assert.equal(plain(c.ownNoticeHTML({ ...page, trouble: { why: 'moved' } })), 'Your work has moved to the new Marlotte appThis is the old trial. To carry on with First mate, open Marlotte from Applications. You can still read everything here, but messages aren’t sent.')
   const start = 'Claude Code couldn’t sign in: your login expired. Run claude auth login in Terminal', waits = { unsent: true, refused: true }
   assert.equal(line([you(waits), out1()], 1), start + ', then send this again.')
   assert.equal(line([you({ unsent: true }), out1()], 1), start + ', then send your next message.')

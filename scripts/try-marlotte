@@ -294,7 +294,7 @@ async function keep() {
   process.on('SIGTERM', () => app.kill('SIGTERM'))
   keeping.start()
   note('open')
-  if (moved) tell('Your work has moved to Marlotte', 'Go on there. This is the trial, and what you write here won’t follow. First mate doesn’t start here, and you can still read everything.')
+  if (moved) tell('Your work has moved to the new Marlotte app', 'This is the old trial. To carry on, quit it and open Marlotte from Applications. You can still read everything here, but First mate won’t start, and anything you write here stays here.')
   const code = await gone
   const whole = await keeping.stop()
   say('Closed, ' + code)
