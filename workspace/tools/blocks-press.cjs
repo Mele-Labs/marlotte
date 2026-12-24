@@ -268,6 +268,23 @@ const parts = {
     const now = new Date().toISOString(), line = text => [{ id: 'i1', at: now, rev: 1, kind: 'role', text }], short = await at(line('Yes.')), long = await at(line('A longer answer, which takes more than one line. '.repeat(12)))
     check('what is said is as wide as the box it is written in', short[0] === short[2] && short[1] === short[3], short); check('and nothing moves when a longer message comes', short.join() === long.join(), [short, long])
   },
+  // Every frame as it was painted, through a redraw. Pages are put in the drawn page by the app, and not by the block.
+  async 'a redraw moves nothing'({ visit, check }) {
+    for (const [name, right] of [['Pages alone beside the plan', [B('g', 'pages', 1, 0, 4)]], ['a Page', [B('g', 'page', 1, 0, 4)]], ['the design’s own', undefined]]) {
+      const s = await visit({ shows: right && (shows => keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 8), B('p', 'plan', 0, 1, 8), ...right.map(b => b.kind === 'page' ? { ...b, shows } : b)]) }])), engine: right ? 'later' : keeping() })
+      await s.page.evaluate(() => { const at = () => [...document.querySelectorAll('[data-board] [data-board-block]')].filter(b => b.offsetHeight).map(b => { const r = b.getBoundingClientRect(); return b.dataset.kind + [r.x, r.y, r.width, r.height].map(Math.round) }).join(' ')
+        const seen = window.__frames = [at()], port = new MessageChannel(), tick = () => { port.port2.postMessage(0); requestAnimationFrame(tick) }; port.port1.onmessage = () => { const x = at(); if (x !== seen.at(-1)) seen.push(x) }; requestAnimationFrame(tick) })
+      for (const n of [5, 6]) { await s.page.evaluate(j => window.__press.change(j), { ...journal, revision: n, read: `2026-12-23T17:2${n}:00Z` }); await s.rest() }
+      const frames = await s.page.evaluate(() => window.__frames); check(name + ' stands still in every frame', frames.length === 1, frames); await s.close()
+    }
+  },
+  async 'a limit is kept, whatever is loaded'({ visit, check }) {
+    let go; const held = new Promise(f => { go = f }), slow = async read => { await held; return read() }, high = s => s.block('page').locator('[data-board-body]').evaluate(el => el.offsetHeight)
+    const s = await visit({ read: slow, words: Array.from({ length: 60 }, (_, i) => 'Line ' + i), engine: 'later', shows: shows => keeping([{ number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('d', 'decided', 0, 1, 7), { ...B('g', 'page', 1, 0, 5, 300), shows }]) }]) }), before = await high(s)
+    await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); const same = await high(s); check('his first change moves nothing while a Page is loading', before < 300 && same === before, [before, same])
+    go(); await s.page.waitForTimeout(800); check('and once it is there, it stops at the default’s height', await high(s) === 300, await high(s))
+    await s.page.reload().catch(() => {}); await s.close()
+  },
   // The panel beside a page goes by the page he is on, as the block does.
   async 'the conversation beside is about what is open'({ visit, check }) {
     const s = await visit(), side = s.page.locator('[data-beside]'), tag = () => side.locator('[data-own-about]').innerText().then(x => x.replace(/\s+/g, ' ').trim()), rest = () => s.page.waitForTimeout(400)

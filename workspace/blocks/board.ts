@@ -150,7 +150,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
           const known = items.has(b.id), it = item(b.id)
           into(el, it.el, el.querySelectorAll(':scope > [data-board-block]')[i] === it.el ? it.el.nextElementSibling : el.querySelectorAll(':scope > [data-board-block]')[i] ?? el.querySelector(':scope > [data-board-split]'))
           // A height from the Ship's default was set for another Voyage, so here it is only the most the block takes.
-          const most = !core.own() && !kindOf(b.kind)?.fills
+          const most = (b.most || !core.own()) && !kindOf(b.kind)?.fills
           it.body.style.height = b.height && !most ? b.height + 'px' : ''
           it.body.style.maxHeight = b.height && most ? b.height + 'px' : ''
           if (known && it.given !== JSON.stringify(b.shows)) refill(it, b)
@@ -187,9 +187,9 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
         it.el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)`, zIndex: id === from?.id ? 1 : 0 }, { transform: 'none', zIndex: id === from?.id ? 1 : 0 }], timing)
     }
   }
-  // His first change here makes the arrangement his, and nothing else moves: a block shorter than the default's height
-  // for it stays as tall as what it holds.
-  const snug = (next: Arrangement) => all(core.now()).reduce((a, b) => b.height && !kindOf(b.kind)?.fills && find(a, b.id)?.height === b.height && items.get(b.id)!.body.offsetHeight < b.height ? tall(a, b.id, 0) : a, next)
+  // His first change here makes the arrangement his, and nothing else moves: the default's height for a block is still
+  // the most it takes, however much it holds by now.
+  const snug = (next: Arrangement) => all(core.now()).reduce((a, b) => b.height && !kindOf(b.kind)?.fills && find(a, b.id)?.height === b.height ? tall(a, b.id, b.height, true) : a, next)
   // One change is one step of undo. A run of the same key on one block is one change.
   function change(next: Arrangement, words: string, more: { undo?: string; from?: Parameters<typeof slide>[1]; run?: string; returns?: boolean } = {}) {
     const was = core.now(), joins = !!more.run && run.id === more.run && performance.now() - run.at < 1000
@@ -491,7 +491,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       ...(kind?.rechoose && lent.pages ? [[kind.rechoose, () => void choose(id), false, icon('page')] as Parameters<typeof menuUnder>[3][number]] : []),
       ['Add below', () => adding(it.handle, id), false, icon('plus')],
       ['Fit its contents', () => height(0, `${name} fits its contents`), !block.height, block.height ? BLANK : icon('check')],
-      ...HEIGHTS.map(([label, points]) => [label, () => height(points, `${name}, ${label}`), points < shortest(block.kind) || block.height === points, block.height === points ? icon('check') : BLANK] as Parameters<typeof menuUnder>[3][number]),
+      ...HEIGHTS.map(([label, points]) => [label, () => height(points, `${name}, ${label}`), points < shortest(block.kind) || block.height === points && !block.most, block.height === points ? icon('check') : BLANK] as Parameters<typeof menuUnder>[3][number]),
       ...(narrow.matches ? [] : ([['Narrower', -1], ['Wider', 1]] as const).map(([label, by]) => [label, () => { wider(id, by); back() }, same(sized(id, by), core.now()), BLANK] as Parameters<typeof menuUnder>[3][number])),
       stays(block) ? ['Always stays on the page', () => {}, true, BLANK] : ['Remove', () => drop(id), false, icon('close')],
     ], id)
@@ -586,14 +586,16 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     close: core.close,
     // The crew came, went or changed. A block that shows one of them looks again.
     refresh() { if (grid.getClientRects().length) for (const it of items.values()) it.shows.draw() },
-    // Draws the overview around the blocks. Anything else in the pane replaces them.
-    draw(html: string, voyage?: string) {
+    // Draws the overview around the blocks. Anything else in the pane replaces them. `dress` puts in what the app adds,
+    // before a block with nothing in it is taken for an empty one.
+    draw(html: string, voyage: string | undefined, dress: () => void) {
       const t = document.createElement('template')
       t.innerHTML = html
       const next = t.content.firstElementChild as HTMLElement, columns = voyage === undefined ? undefined : next.querySelector('[data-columns]')
       if (!columns || voyage === undefined) {
         if (grid.isConnected) leave()
-        return pane.replaceChildren(t.content)
+        pane.replaceChildren(t.content)
+        return dress()
       }
       parts = [...columns.children]
       came = html
@@ -619,6 +621,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       const fresh = new Set(place())
       for (const it of items.values()) if (!fresh.has(it)) it.shows.draw()
       drawing = false
+      dress()
       mark()
     },
   }

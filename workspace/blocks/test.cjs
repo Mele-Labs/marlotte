@@ -222,6 +222,11 @@ test('what he gave up for the default comes back after he has made another the d
   assert.deepEqual(of.undo(), { state: 'done' }); assert.deepEqual([height(of, 'p'), height(of, 'c')], [0, 400])
   assert.deepEqual(of.undo(), { state: 'done' }); assert.ok(of.own()); assert.deepEqual(of.now(), his)
 })
+test('a height that is only the most it takes is kept as that, and Undo gives it back', () => {
+  const now = [[col(7, { ...b('p', 'plan'), height: 300, most: true }, b('n'))]], kept = a.toLayout(now); assert.deepEqual(kept.blocks.map(x => [x.width, x.height]), [[107, 300], [7, 0]]); assert.deepEqual(a.fromLayout(kept), now)
+  const set = a.tall(now, 'p', 300); assert.ok(!('most' in a.find(set, 'p'))); assert.deepEqual([...a.changes(now, set)], ['p height'])
+  const back = a.reverse(a.showing(set, 'n', { x: '1' }), now, set, least); assert.equal(a.find(back, 'p').most, true); assert.deepEqual(a.find(back, 'n').shows, { x: '1' })
+})
 test('an Undo that would hold more than the Engine keeps says that, and blames nobody', async () => {
   const many = { v: 1, blocks: Array.from({ length: 32 }, (_, i) => ({ id: 'z' + i, kind: 'page', shows: {}, column: i * 10, order: 0, width: 0, height: 0 })) }
   const { of, sets, saves } = await opened(row('', 1, L(full)), row('v', 5, many)); assert.equal(a.all(of.now()).length, 33)

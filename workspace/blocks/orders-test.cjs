@@ -107,7 +107,7 @@ async function run(seed, tally = {}, say = () => {}) {
     for (const id of new Set([...a.all(was), ...a.all(is)].map(x => x.id))) {
       const x = a.find(was, id), y = a.find(is, id)
       if (!x || !y || x.kind !== y.kind) out.push({ what: y ? 'add' : 'remove', id })
-      else { if (x.height !== y.height) out.push({ what: 'height', id }); if (!same(x.shows, y.shows)) out.push({ what: 'shows', id }) }
+      else { if (x.height !== y.height || x.most !== y.most) out.push({ what: 'height', id }); if (!same(x.shows, y.shows)) out.push({ what: 'shows', id }) }
     }
     return out
   }
@@ -149,7 +149,7 @@ async function run(seed, tally = {}, say = () => {}) {
   // One thing done to an arrangement: what it leaves, and to which blocks.
   function did(x) {
     const id = one(a.all(x)).id, kind = a.find(x, id).kind, what = one(['move', 'move', 'height', 'height', 'shows', 'width', 'remove', 'add', 'add'])
-    if (what === 'height') return [a.tall(x, id, one([0, 160, 280, 12000, 200 + int(40) * 4])), { what, id }]
+    if (what === 'height') return [a.tall(x, id, one([0, 160, 280, 12000, 200 + int(40) * 4]), rnd() < .3), { what, id }]
     if (what === 'shows') return kind === 'page' ? [a.showing(x, id, { page: 'p' + ++marks }), { what, id }] : [x, { what, id }]
     if (what === 'remove') return kind === 'needs-you' && a.all(x).filter(y => y.kind === kind).length === 1 ? [x, { what, id }] : [a.remove(x, id), { what, id }]
     if (what === 'width') { const r = int(x.length); return x[r].length < 2 ? [x, { what }] : [a.widen(x, r, int(x[r].length - 1), 2 + int(9), least), { what, ids: x[r].flatMap(c => c.blocks.map(y => y.id)) }] }
@@ -183,7 +183,7 @@ async function run(seed, tally = {}, say = () => {}) {
       else if (o.what === 'remove') assert.ok(was || !is, words)
       else if (was) {
         assert.ok(is && is.kind === was.kind, words)
-        if (o.what === 'height') assert.equal(is.height, was.height, words)
+        if (o.what === 'height') assert.deepEqual([is.height, is.most], [was.height, was.most], words)
         if (o.what === 'shows') assert.deepEqual(is.shows, was.shows, words)
       }
     }
@@ -232,7 +232,7 @@ async function run(seed, tally = {}, say = () => {}) {
       assert.ok(!w.holding, 'undid while he holds a block')
       if (m) { m.own = own; if (m.followed) w.chose.add(w.voyage) }
       say(w.name, w.voyage, 'undo', JSON.stringify(said)); w.mine[w.voyage].pop()
-      if (said.state === 'full' && m?.gave) assert.ok(refuses(a.toLayout(m.gave)), 'said it was more than can be kept, and it isn’t')
+      if (said.state === 'full' && m?.gave && !(m.own && m.arranged)) assert.ok(refuses(a.toLayout(m.gave)), 'said it was more than can be kept, and it isn’t')
       if (said.state !== 'done') { assert.ok(said.state === 'full' || !m?.gave || m.own && m.arranged, `${w.name} was refused what he gave up, and nobody else arranged it`); for (const x of w.mine[w.voyage]) x.arranged = true; count('said it was changed since'); assert.ok(same(w.of.now(), before), 'changed what it said it left'); return }
       w.own = true; undone(w, m, before); (w.undone[w.voyage] ??= []).push({ did: w.did, since: [], followed: !own, gave: w.of.own() ? undefined : before })
     },

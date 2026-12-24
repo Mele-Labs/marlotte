@@ -4,8 +4,9 @@
 
 export type Shows = Record<string, string | string[]>
 // `height` is in points, or 0 to fit what the block shows. `place` is where it comes from the top when
-// there is room for one column, counted from 1, or 0 until he orders that himself.
-export type Placed = { id: string; kind: string; shows: Shows; height: number; place: number }
+// there is room for one column, counted from 1, or 0 until he orders that himself. With `most`, the height
+// is only the most it takes.
+export type Placed = { id: string; kind: string; shows: Shows; height: number; place: number; most?: true }
 // `width` is in twelfths of the row, or 0 for the width the design gives it.
 export type Column = { width: number; blocks: Placed[] }
 export type Arrangement = Column[][]
@@ -14,7 +15,7 @@ export type Spot = { in: 'column'; row: number; column: number; at: number } | {
 export type Narrowest = (kind: string) => number
 
 // As the Engine keeps it: `column` is ten times the row plus the column, and `order` a hundred times the
-// place plus the order in the column.
+// place plus the order in the column. `width` has 100 more when the height is only the most it takes.
 export type Layout = { v: 1; blocks: { id: string; kind: string; shows: Shows; column: number; order: number; width: number; height: number }[] }
 export const MOST = 32
 export const TWELFTHS = 12
@@ -31,13 +32,13 @@ const narrow = (c: Column, least: Narrowest) => Math.max(1, ...c.blocks.map(b =>
 
 export function toLayout(a: Arrangement): Layout {
   return { v: 1, blocks: a.flatMap((row, r) => row.flatMap((c, n) => c.blocks.map((b, order) =>
-    ({ id: b.id, kind: b.kind, shows: b.shows, column: r * 10 + n, order: b.place * 100 + order, width: c.width, height: b.height })))) }
+    ({ id: b.id, kind: b.kind, shows: b.shows, column: r * 10 + n, order: b.place * 100 + order, width: c.width + (b.most ? 100 : 0), height: b.height })))) }
 }
 export function fromLayout(l: Layout): Arrangement {
   const columns = new Map<number, Column>()
   for (const b of [...l.blocks].sort((x, y) => x.column - y.column || x.order % 100 - y.order % 100)) {
-    const c = columns.get(b.column) ?? { width: b.width, blocks: [] }
-    c.blocks.push({ id: b.id, kind: b.kind, shows: b.shows, height: b.height, place: Math.floor(b.order / 100) })
+    const c = columns.get(b.column) ?? { width: b.width % 100, blocks: [] }
+    c.blocks.push({ id: b.id, kind: b.kind, shows: b.shows, height: b.height, place: Math.floor(b.order / 100), ...(b.width >= 100 && { most: true as const }) })
     columns.set(b.column, c)
   }
   const rows = new Map<number, Column[]>()
@@ -168,10 +169,11 @@ export function widen(a: Arrangement, r: number, n: number, width: number, least
   const next = was.map((w, i) => i === n ? to : i === n + 1 ? w + was[n] - to : w)
   return a.map((x, i) => i !== r ? x : row.map((c, k) => ({ ...c, width: row.length === 1 && next[k] === TWELFTHS ? 0 : next[k] })))
 }
-export function tall(a: Arrangement, id: string, to: number): Arrangement {
-  const height = Math.min(TALLEST, to)
-  if (find(a, id)!.height === height) return a
-  return a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b.id === id ? { ...b, height } : b) })))
+const sized = ({ most: _, ...b }: Placed, height: number, most?: boolean): Placed => ({ ...b, height, ...(most && { most }) })
+export function tall(a: Arrangement, id: string, to: number, most = false): Arrangement {
+  const height = Math.min(TALLEST, to), was = find(a, id)!
+  if (was.height === height && !!was.most === most) return a
+  return a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b.id === id ? sized(b, height, most) : b) })))
 }
 
 export function showing(a: Arrangement, id: string, shows: Shows): Arrangement {
@@ -216,7 +218,7 @@ export function changes(a: Arrangement, b: Arrangement): Set<string> {
     const x = find(a, id), y = find(b, id)
     if (!x || !y || x.kind !== y.kind) { out.add(id + ' there'); continue }
     if (JSON.stringify(x.shows) !== JSON.stringify(y.shows)) out.add(id + ' shows')
-    if (x.height !== y.height) out.add(id + ' height')
+    if (x.height !== y.height || x.most !== y.most) out.add(id + ' height')
     if (x.place !== y.place) out.add(id + ' place')
     if (widthOf(a, id) !== widthOf(b, id)) out.add(id + ' spot')
   }
@@ -252,8 +254,8 @@ export function reverse(now: Arrangement, from: Arrangement, to: Arrangement, le
     if (!was && find(a, block.id)) return
     if (!was) { a = back(a, from, block, least); stood = false; continue }
     if (!find(a, block.id)) continue
-    const own = { ...(was.height !== block.height && { height: block.height }), ...(was.place !== block.place && { place: block.place }), ...(JSON.stringify(was.shows) !== JSON.stringify(block.shows) && { shows: block.shows }) }
-    a = a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b.id === block.id ? { ...b, ...own } : b) })))
+    const height = was.height !== block.height || was.most !== block.most, own = { ...(was.place !== block.place && { place: block.place }), ...(JSON.stringify(was.shows) !== JSON.stringify(block.shows) && { shows: block.shows }) }
+    a = a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b.id === block.id ? { ...(height ? sized(b, block.height, block.most) : b), ...own } : b) })))
   }
   if (ids.length) {
     const block = find(a, ids[0])
