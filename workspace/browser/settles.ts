@@ -50,7 +50,9 @@ export function renew(region: Element) {
 
 export function guardAnswers() {
   new MutationObserver(moved).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
-  for (const type of ['resize', 'input', 'load']) window.addEventListener(type, moved, true)
+  for (const type of ['resize', 'load']) window.addEventListener(type, moved, true)
+  // On its way up: a listener before the page editor's own would let it see the browser's typing as someone else's edit.
+  window.addEventListener('input', moved)
   // A scroll bar is held for as long as it is dragged.
   window.addEventListener('pointerdown', event => { const at = event.target as HTMLElement; dragging = at.scrollHeight > at.clientHeight && event.offsetX >= at.clientWidth }, true)
   window.addEventListener('pointerup', () => { dragging = false }, true)

@@ -131,7 +131,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       check(`and the answers are in the conversation, ${s.at}`, /The reader’s time/.test(await s.page.locator('[data-own-thread]').innerText()))
       await s.add(permission); await s.state('waiting'); await s.rest()
       check(`what it wants to do is asked in the box, with its words on the buttons, ${s.at}`, (await s.names('[data-own-answers] button')).join() === 'Allow once,Always allow npm test,Deny' && /^Run this command\?/.test((await s.box.locator('[data-own-ask]').innerText()).trim()) && (await s.box.innerText()).match(/npm test -- tides/g).length === 1 && !/Running|Editing|is waiting/.test(await s.box.innerText()) && !/npm test/.test(await s.page.locator('[data-own-thread]').innerText()), await s.box.innerText())
-      check(`and what always allowing covers, its rule and how long, ${s.at}`, /^Any command that starts with npm test, for all Claude Code work in this Ship’s folder, until you remove it from .claude\/settings.local.json there. Rule: Bash\(npm test \*\)$/.test((await s.box.locator('[data-own-keeps]').innerText()).trim()) && !await s.seen('[data-own-keeps] li') && await s.box.locator('[data-own-ask]').evaluate(a => [...a.querySelectorAll('[data-own-answers] button, [data-own-keeps] *')].every(b => b.scrollWidth <= b.clientWidth + 1 || getComputedStyle(b).display === 'inline')), await s.box.locator('[data-own-keeps]').innerText())
+      check(`and what always allowing covers, its rule and how long, ${s.at}`, /^Any command that starts with npm test, for Claude Code in this Ship’s folder\. Saved as Bash\(npm test \*\) in \.claude\/settings\.local\.json\.$/.test((await s.box.locator('[data-own-keeps]').innerText()).trim()) && !await s.seen('[data-own-keeps] li') && await s.box.locator('[data-own-ask]').evaluate(a => [...a.querySelectorAll('[data-own-answers] button, [data-own-keeps] *')].every(b => b.scrollWidth <= b.clientWidth + 1 || getComputedStyle(b).display === 'inline')), await s.box.locator('[data-own-keeps]').innerText())
       await s.ripe(); await s.shot('permission'); await s.sound()
       await s.page.evaluate(() => { window.__press.refuse = 'state' })
       await s.box.locator('[data-own-act=allow]').click(); await s.rest()
@@ -244,7 +244,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
         await x.sound(); if (name) await x.shot(name); await x.close(); return out
       }
       let card = await carded({ input: { command: 'npm test', dangerouslyDisableSandbox: true, run_in_background: true, timeout: 600000, strange: 'yes' } , ask: { changed: ['the command'] } }, 'says-command')
-      check(`outside the sandbox, in the background, a time limit and what has no words, ${s.at}`, /Runs outside the sandbox\. Runs in the background\. Time limit: 10 minutes\./.test(card.detail) && /strange: yes/i.test(card.detail) && /Changed before it reached you: the command\n+npm test/.test(card.detail) && card.ink, card)
+      check(`outside the sandbox, in the background, a time limit and what has no words, ${s.at}`, /Runs outside the sandbox\. Runs in the background\. Time limit: 10 minutes\./.test(card.detail) && /strange: yes/i.test(card.detail) && /The command was changed before it reached you\.\n+npm test/.test(card.detail) && card.ink, card)
       card = await carded({ input: { command: 'npm test', dangerouslyDisableSandbox: false, run_in_background: false } })
       check(`and nothing for what is usual, ${s.at}`, card.detail.trim() === 'npm test', card.detail)
       card = await carded({ name: 'Edit', input: { file_path: F + '/notes.txt', old_string: 'one', new_string: 'two', replace_all: true, edits: [{ old_string: 'three', new_string: 'four' }] } })
@@ -254,7 +254,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       card = await carded({ name: 'Edit', input: { file_path: F + '/../notes.txt', old_string: 'one', new_string: 'two' } })
       check(`also when its path only starts as the folder does, ${s.at}`, /\.\.\/notes\.txt/.test(card.words) && /outside the folder/.test(card.detail), card.detail)
       card = await carded({ name: 'Edit', input: { file_path: F + '/notes.txt', old_string: 'one', new_string: 'two' }, ask: { changed: ['the file'] } })
-      check(`and of one that was changed, ${s.at}`, card.detail.includes(F + '/notes.txt') && /Changed before it reached you: the file/.test(card.detail), card.detail)
+      check(`and of one that was changed, ${s.at}`, card.detail.includes(F + '/notes.txt') && /The file was changed before it reached you\./.test(card.detail), card.detail)
       card = await carded({ name: 'NotebookEdit', input: { notebook_path: F + '/a.ipynb', cell_id: 'c4', edit_mode: 'delete', new_source: '' } })
       check(`a cell that is deleted, ${s.at}`, /Deletes the cell\./.test(card.detail) && /c4/.test(card.detail), card.detail)
       card = await carded({ name: 'Agent', input: { description: 'Look', prompt: 'Read it all', subagent_type: 'Explore', model: 'opus', mode: 'bypassPermissions' } })
@@ -319,9 +319,19 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       s = await start({ width, theme }); await s.state('working'); await s.field.click(); await s.add(danger); await s.state('waiting'); await s.rest(); await s.page.keyboard.type('2 of them, yes'); await s.rest()
       check(`words begun as it appears are a message, whole, ${s.at}`, await s.field.inputValue() === '2 of them, yes' && await s.focus() === 'field' && !(await s.ticked()).length, [await s.field.inputValue(), await s.focus()]); await s.close()
 
+      // ---- A command that a hook allowed ----
+      s = await start({ width, theme })
+      for (const [ask, more] of [[{ state: 'hooked' }, { did: 'unsure', output: 'ok' }], [{ state: 'denied', said: 'use yarn instead, and say what you changed in the lock file' }, { did: 'no', error: true, output: 'no' }]]) await s.add({ kind: 'tool', use: 'h' + ask.state, name: 'Bash', input: { command: 'git push origin main --force-with-lease' }, ask, ...more })
+      await s.rest()
+      const rows = await s.page.evaluate(() => [...document.querySelectorAll('[data-own-item=tool] summary')].slice(-2).map(x => { const [words, note] = [x.querySelector(':scope > span'), x.querySelector(':scope > small')]; return [words.innerText, words.offsetWidth, note.innerText, x.scrollWidth - x.clientWidth] }))
+      check(`its row says what may have run, and doesn't run past the column, ${s.at}`, /^May have run git push/.test(rows[0][0]) && rows[0][2] === 'A hook allowed it' && rows.every(r => r[1] > 110 && r[3] <= 0), rows)
+      await s.page.locator('[data-own-item=tool] summary').nth(-2).click(); await s.rest()
+      check(`and the whole of it is inside, ${s.at}`, /A hook of yours allowed this, and may have changed it\./.test(await s.page.locator('[data-own-item=tool] details[open]').innerText()))
+      await s.shot('hooked'); await s.close()
+
       // ---- Low windows ----
       const lines = n => Array.from({ length: n }, (_, k) => `line ${k + 1} of what to do instead`).join('\n')
-      for (const [name, w, h, item, said, message] of [['a reply of 6 lines', width, 420, permission, 6], ['a reply of 12 lines', width < 500 ? 360 : width, 640, permission, 12], ['a long command', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 0], ['a question', width < 500 ? 360 : width, 420, question, 6], ['a message under way', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 0, 8]]) {
+      for (const [name, w, h, item, said, message] of [['a reply of 6 lines', width, 420, permission, 6], ['a reply of 12 lines', width < 500 ? 360 : width, 640, permission, 12], ['a long command', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 0], ['a question', width < 500 ? 360 : width, 420, question, 6], ['a message under way', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 0, 8], ['two lines in both', width < 500 ? 360 : width, 420, permission, 2, 2], ['two lines in both with a long command', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 2, 2]]) {
         s = await start({ width, theme }); await s.page.setViewportSize({ width: w, height: h }); if (message) { await s.state('working'); await s.field.click(); await s.field.fill(lines(message)) }
         await s.add(item); await s.state('waiting'); await s.rest(); if (said) await s.box.locator('[data-own-words]').fill(lines(said)); await s.rest()
         const out = await s.box.evaluate(b => [...b.querySelectorAll('[data-own-asked] button, [data-own-answers] button, [data-own-choices] ~ [data-own-reply] button')].filter(x => x.checkVisibility()).filter(x => { const r = x.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight || !x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }).map(x => x.dataset.ownAct))

@@ -208,10 +208,15 @@ function body(i: OwnTool, inner: string): string {
   return (i.name === 'Read' ? '' : readable(i.input)) + result(i)
 }
 
-const outcome: Record<Ask['state'], string> = { waiting: '', allowed: 'You allowed this', always: 'You always allow this', denied: 'You said no', withdrawn: 'No longer needed', hooked: 'A hook of yours allowed this, and may have changed it' }
+const outcome: Record<Ask['state'], string> = { waiting: '', allowed: 'You allowed this', always: 'You always allow this', denied: 'You said no', withdrawn: 'No longer needed', hooked: 'A hook allowed it' }
 export const ownQuestions = (i: OwnTool) => (i.name === 'AskUserQuestion' && Array.isArray(i.input.questions) ? i.input.questions : []) as OwnQuestion[]
 // Something between the call and the request rewrote it. What is shown is what the answer is for.
-const changedWords = (a: Ask) => a.changed ? `Changed before it reached you: ${a.changed.join(', ')}` : ''
+const listed = (all: string[]) => all.length > 1 ? all.slice(0, -1).join(', ') + ' and ' + all.at(-1) : all.join('')
+const changedWords = (a: Ask) => {
+  const all = a.changed ?? [], parts = all.filter(x => /^(the|what it) /.test(x) && !x.endsWith(' was taken out')), now = all.filter(x => !parts.includes(x)), some = listed(parts)
+  return [parts.length ? `${some[0].toUpperCase()}${some.slice(1)} ${parts.length > 1 || some.endsWith('s') && some.startsWith('the ') ? 'were' : 'was'} changed before it reached you.` : '',
+    now.length ? `${parts.length ? 'Also changed' : 'Changed before it reached you'}: ${now.join(', ')}.` : ''].filter(Boolean).join(' ')
+}
 function question(i: OwnTool): string {
   return `<dl data-own-answered>${ownQuestions(i).map(q => `<dt>${e(q.question)}</dt><dd>${e(i.answers?.[q.question] ?? (i.ask ? outcome[i.ask.state] : 'Not answered'))}</dd>`).join('')}</dl>`
 }
@@ -294,20 +299,25 @@ const mark = (c: string, at: number, all: string) => {
 // Between the tags only: a name or a choice in one stays as it was given.
 export const revealed = (html: string) => html.replace(/<[^>]*>|[^<]+/g, x => x[0] === '<' ? x : x.replace(HIDDEN, (c, at: number) => mark(c, at, x)))
 const KEPT = {
-  folder: 'for all Claude Code work in this Ship’s folder, until you remove it from .claude/settings.local.json there',
-  project: 'for everyone who works in this Ship’s folder, until you remove it from .claude/settings.json there',
-  mac: 'for all your Claude Code work on this Mac, until you remove it from ~/.claude/settings.json',
-  session: 'only until this conversation’s session ends. Marlotte closing, or a new conversation, ends it',
+  folder: ['for Claude Code in this Ship’s folder', '.claude/settings.local.json'],
+  project: ['for everyone in this Ship’s folder', '.claude/settings.json'],
+  mac: ['for Claude Code on this Mac', '~/.claude/settings.json'],
+  session: ['until this conversation ends or Marlotte closes', ''],
 }
-// What the lasting answer allows, for how long, and the exact rule. One is a sentence, and several are a list.
+// What the lasting answer allows, for how long, and the exact rule and where it is saved. One is a sentence, and several
+// are a list. A command that is its own rule isn't printed twice.
 function lasting(a: Ask): string {
-  const all = a.keeps ?? [], what = (k: typeof all[number]) => e(k.words) + (k.code ? ` <code>${e(k.code)}</code>` : '')
+  const all = a.keeps ?? []
   if (!all.length) return ''
+  const what = (k: typeof all[number]) => e(k.words) + (k.code ? ` <code>${e(k.code)}</code>` : ''), rule = (k: typeof all[number]) => k.rule && k.rule !== `Bash(${k.code})` ? k.rule : ''
   const box = '<div data-own-keeps tabindex="0" role="group" aria-label="What always allowing covers">'
-  if (all.length === 1) return `${box}<p>${what(all[0])}, ${KEPT[all[0].kept]}.${all[0].rule ? ` Rule: <code>${e(all[0].rule)}</code>` : ''}</p></div>`
+  if (all.length === 1) {
+    const [k] = all, [ends, file] = KEPT[k.kept], as = rule(k)
+    return `${box}<p>${what(k)}, ${ends}.${file ? ` Saved ${as ? `as <code>${e(as)}</code> ` : ''}in ${file}.` : as ? ` Rule: <code>${e(as)}</code>` : ''}</p></div>`
+  }
   return `${box}<p>“${e(a.always!)}” covers:</p>${(['folder', 'project', 'mac', 'session'] as const).map(kept => {
-    const some = all.filter(k => k.kept === kept)
-    return some.length ? `<ul>${some.map(k => `<li>${what(k)}${k.rule ? `<small>Rule: <code>${e(k.rule)}</code></small>` : ''}</li>`).join('')}</ul><p>${some.length > 1 ? 'These hold' : 'This holds'} ${KEPT[kept]}.</p>` : ''
+    const some = all.filter(k => k.kept === kept), [ends, file] = KEPT[kept]
+    return some.length ? `<ul>${some.map(k => `<li>${what(k)}${rule(k) ? `<small>Rule: <code>${e(rule(k))}</code></small>` : ''}</li>`).join('')}</ul><p>${ends[0].toUpperCase()}${ends.slice(1)}.${file ? ` Saved in ${file}.` : ''}</p>` : ''
   }).join('')}</div>`
 }
 // `esc` is whether Escape stops the work where this is shown.
@@ -432,7 +442,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       if (!waiting && mine(i) && !i.error) return li('tool', `<p data-own-line>${summary}</p>`, i.running ? ' data-running' : '')
       return li(waiting ? 'ask' : 'tool', waiting
         ? `<section data-waiting aria-label="${e(page.title)}’s plan"><p data-own-line>${summary}</p>${revealed(body(i, nested))}</section>`
-        : `<details${opened ? ' open' : ''}><summary>${summary}${icon('chev')}</summary><div>${opened ? body(i, nested) : ''}</div></details>`, i.running ? ' data-running' : '')
+        : `<details${opened ? ' open' : ''}><summary>${summary}${icon('chev')}</summary><div>${opened ? (i.ask?.state === 'hooked' ? '<p>A hook of yours allowed this, and may have changed it.</p>' : i.ask?.said ? `<p>${outcome[i.ask.state]}: ${e(i.ask.said)}</p>` : '') + body(i, nested) : ''}</div></details>`, i.running ? ' data-running' : '')
     }
   }
 }

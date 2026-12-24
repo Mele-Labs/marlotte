@@ -453,7 +453,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   function fit() {
     const main = el.closest('main'), view = el.dataset.view!, long = askBox.querySelector<HTMLElement>(':is([data-own-detail], [data-own-choices])'), keeps = askBox.querySelector<HTMLElement>('[data-own-keeps]')
     const set = (name: string, px?: number) => px === undefined ? el.style.removeProperty(name) : el.style.setProperty(name, Math.max(0, Math.floor(px)) + 'px'), at = askBox.scrollTop
-    askBox.removeAttribute('data-own-tight')
+    for (const name of ['data-own-tight', 'data-own-least']) askBox.removeAttribute(name)
     if (!asked || !main || !shown()) { for (const name of ['--own-room', '--own-long', '--own-keeps', '--own-ask', '--own-said']) set(name); return }
     const line = view === 'box' ? main.querySelector('[data-home-mate]') : undefined, inside = ['box', 'here'].includes(view) ? main.getBoundingClientRect() : el.getBoundingClientRect()
     const room = inside.height - (line ? line.getBoundingClientRect().bottom - inside.top + main.scrollTop + 16 : 4), box = get('[data-own-box]')
@@ -471,7 +471,10 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     askBox.setAttribute('data-own-tight', '')
     share(24)
     if (box.offsetHeight > most) {
-      const rest = most - (box.offsetHeight - askBox.offsetHeight), high = (part: string) => askBox.querySelector<HTMLElement>(part)?.offsetHeight ?? 0, said = high('[data-own-reply]')
+      const left = () => most - (box.offsetHeight - askBox.offsetHeight), high = (part: string) => askBox.querySelector<HTMLElement>(part)?.offsetHeight ?? 0
+      // Stop and the answers come before what is written, which scrolls in one line then.
+      if (high('[data-own-asked]') + high('[data-own-answers]') > left()) askBox.toggleAttribute('data-own-least', true)
+      const rest = left(), said = high('[data-own-reply]')
       set('--own-ask', rest)
       // His own words are held in view too, when there is room for them under the answers.
       if (high('[data-own-asked]') + high('[data-own-answers]') + said <= rest) { askBox.setAttribute('data-own-tight', 'all'); set('--own-said', said) }

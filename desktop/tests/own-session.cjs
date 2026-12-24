@@ -125,7 +125,7 @@ test('what is asked is what the answer allows, though a hook changed it since th
   assert.ok(ask.input.command.startsWith('rm -rf build\n') && ask.input.command.endsWith('700 of the tide tables, for each of the harbors"'), 'all of it')
   assert.deepEqual(ask.ask.changed, ['the command', 'no time limit of its own', 'runs in the background'])
   const html = plain(c.ownAskHTML(ask, me.page()))
-  assert.match(html, /Changed before it reached you: the command, no time limit of its own, runs in the background/)
+  assert.match(html, /The command was changed before it reached you\. Also changed: no time limit of its own, runs in the background\./)
   assert.ok(html.includes('rm -rf build') && !html.includes('touch build'))
   await me.act('answer', { id: ask.id, behavior: 'allow' }); await me.idle()
   assert.ok(me.page().items.find(i => i.id === ask.id).input.command.startsWith('rm -rf build'), 'and afterwards it says what ran')
@@ -202,13 +202,15 @@ test('a call that a hook answered for the owner may have been another one', { ti
   await me.say('a hook allows'); await me.idle()
   await me.say('a hook refuses'); await me.idle()
   const now = lines(me.page())
-  assert.match(now[0], /^May have run ls .*A hook of yours allowed this, and may have changed it/)
+  assert.match(now[0], /^May have run ls A hook allowed it/)
+  const hooked = me.page().items.find(i => i.ask?.state === 'hooked')
+  assert.match(plain(c.ownItemHTML(hooked, me.page(), true)), /A hook of yours allowed this, and may have changed it\./)
   assert.doesNotMatch(now[1], /May have|Ran/)
   await me.s.close()
   const back = await session('hook-answers')
   await back.act('open'); await back.read()
   const then = lines(back.page())
-  assert.match(then[0], /^May have run ls .*A hook of yours allowed this, and may have changed it/)
+  assert.match(then[0], /^May have run ls A hook allowed it/)
   assert.doesNotMatch(then[1], /^Ran/)
 })
 
@@ -1972,6 +1974,30 @@ test('Ask again sends what went along with it too, also after Marlotte opens aga
       await me.s.close()
     }
   } finally { fs.rmSync(out, { force: true }) }
+})
+
+test('what the owner answered is kept when everything stops before it is heard, and goes with Ask again', { timeout: 120_000, skip: real && 'the fake never hears it' }, async () => {
+  for (const [name, answer, shows, goes] of [
+    ['freeze as it asks a command', { behavior: 'deny', message: 'use yarn instead' }, i => i.ask?.said === 'use yarn instead', /Bash \{"command":"npm install"\}: no\. "use yarn instead"/],
+    ['freeze as it asks a question', { behavior: 'allow', answers: { 'Which one?': 'Neither, use yarn' } }, i => i.answers?.['Which one?'] === 'Neither, use yarn', /"Which one\?": "Neither, use yarn"/],
+  ]) {
+    const slug = name.replaceAll(' ', '-')
+    let me = await session(slug)
+    await me.act('project')
+    await me.say(name)
+    const ask = await me.asks()
+    assert.deepEqual(await me.act('answer', { id: ask.id, ...answer }), { ok: true })
+    assert.ok(fs.readdirSync(me.dir, { recursive: true }).some(f => { try { return fs.readFileSync(path.join(me.dir, f), 'utf8').includes('use yarn') } catch { return false } }), 'on disk by now')
+    await killed(me); await me.s.close()
+    me = await session(slug); await me.read()
+    assert.ok(me.order().some(i => i.use === ask.use && shows(i)), 'shown where it was asked')
+    const said = me.order().find(i => i.kind === 'you' && i.text === name)
+    assert.equal(said.unanswered, 'no')
+    assert.deepEqual(await me.act('repeat', { id: said.id }), { ok: true })
+    await me.idle()
+    assert.match(me.last(), goes)
+    await me.s.close()
+  }
 })
 
 test('what a sign-in failed with is not shown when it is only a code', { timeout: 60_000, skip: real && 'the real one needs a login that fails' }, async () => {

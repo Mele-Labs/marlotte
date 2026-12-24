@@ -127,7 +127,7 @@ function means({ toolName, ruleContent: c }, asked) {
   const start = toolName === 'Bash' && /^([^*]+?)(?: \*|:\*)$/.exec(c)?.[1]
   if (start) return { short: start, words: 'Any command that starts with', code: start }
   // Some rules are Claude Code's own words for a kind of command, and no command at all.
-  if (toolName === 'Bash') return c.includes('*') ? { short: c, words: 'Commands like', code: c } : c === asked.trim() ? { short: 'this command', words: 'Exactly this command' } : asked.includes(c) ? { short: c, words: 'Exactly the command', code: c } : { short: 'this kind of command', words: 'What Claude Code calls', code: c }
+  if (toolName === 'Bash') return c === asked.trim() ? c.includes('*') ? { short: 'commands like this one', words: 'Commands like this one, where * stands for anything' } : { short: 'this command', words: 'Exactly this command' } : c.includes('*') ? { short: c, words: 'Commands like', code: c } : asked.includes(c) ? { short: c, words: 'Exactly the command', code: c } : { short: 'this kind of command', words: 'What Claude Code calls', code: c }
   const site = toolName === 'WebFetch' && /^domain:(.+)$/.exec(c)?.[1]
   if (site) return { short: `pages on ${site}`, words: 'Opening any page on', code: site }
   const under = ['Read', 'Edit'].includes(toolName) && /^\/?(.+?)\/\*\*$/.exec(c)?.[1]
@@ -142,7 +142,7 @@ function always(suggestions, asked = '') {
   const gone = all.filter(s => s.type === 'removeRules' && ['deny', 'ask'].includes(s.behavior) && listed(s))
   if (rules.length) {
     const more = all.filter(s => s.type === 'addDirectories' && Array.isArray(s.directories) && s.directories.length)
-    const each = rules.flatMap(s => s.rules.map(x => ({ ...means(x, asked), ...(x.toolName === 'Bash' && x.ruleContent && x.ruleContent === asked.trim() && !x.ruleContent.includes('*') ? {} : { rule: named(x) }), kept: KEPT[s.destination] })))
+    const each = rules.flatMap(s => s.rules.map(x => ({ ...means(x, asked), ...(x.toolName === 'Bash' && x.ruleContent && x.ruleContent === asked.trim() ? {} : { rule: named(x) }), kept: KEPT[s.destination] })))
     return { updates: [...rules, ...gone, ...more], words: each.length === 1 ? `Always allow ${each[0].short}` : `Always allow these ${each.length}`,
       keeps: [...each.map(({ short, ...x }) => x), ...gone.flatMap(s => s.rules.map(x => ({ words: `Takes out your rule to ${s.behavior === 'deny' ? 'refuse' : 'ask about'}`, code: named(x), kept: KEPT[s.destination] }))), ...more.flatMap(s => s.directories.map(d => ({ words: 'Working in the folder', code: d, kept: KEPT[s.destination] })))] }
   }
@@ -222,7 +222,8 @@ function open(cfg, o) {
         old: { open: (Array.isArray(kept.open) ? kept.open : []).filter(id => UUID.test(id)),
           unanswered: Object.fromEntries(Object.entries(kept.unanswered ?? {}).filter(([id, how]) => UUID.test(id) && ['no', 'asked'].includes(how))),
           when: Object.fromEntries(Object.entries(kept.when ?? {}).filter(([id, at]) => UUID.test(id) && !Number.isNaN(Date.parse(at)))) },
-        ran: (Array.isArray(kept.ran) ? kept.ran : []).filter(t => UUID.test(t?.of) && [t.use, t.name].every(x => typeof x === 'string') && t.input && typeof t.input === 'object' && !Number.isNaN(Date.parse(t.at))),
+        ran: (Array.isArray(kept.ran) ? kept.ran : []).filter(t => UUID.test(t?.of) && [t.use, t.name].every(x => typeof x === 'string') && t.input && typeof t.input === 'object' && !Number.isNaN(Date.parse(t.at)))
+          .map(({ said, answers, ...t }) => ({ ...t, ...(typeof said === 'string' ? { said } : {}), ...(answers && typeof answers === 'object' && Object.values(answers).every(v => typeof v === 'string') ? { answers } : {}) })),
         late: Object.fromEntries(Object.entries(kept.late ?? {}).filter(([id, at]) => /^ms_[\w-]+$/.test(id) && !Number.isNaN(Date.parse(at)))),
         changing: (Array.isArray(kept.changing) ? kept.changing : []).filter(c => /^\w{1,60}$/.test(c?.tool) && !Number.isNaN(Date.parse(c.at))).map(c => ({ tool: c.tool, text: str(c.text), at: c.at, done: c.done === true })),
         renewed: Number.isSafeInteger(renewed?.after) && str(renewed.at) ? { at: renewed.at, after: renewed.after } : undefined })
@@ -505,9 +506,11 @@ function open(cfg, o) {
       if (i) i.finished = true
     }
     // Its record can lack the end of an action, or all of it.
-    for (const { of, done, ...t } of r.ran) {
+    for (const { of, done, said, answers, ...t } of r.ran) {
       let i = tools.get(t.use)
       if (!i) out.push(i = { id: randomUUID(), kind: 'tool', ...t })
+      // Answered, and nothing says that it was heard.
+      if (!done && i.output === undefined) { if (said) i.ask = { state: 'denied', said }; if (answers) i.answers = answers }
       if (done && i.output === undefined) i[done === 'ok' ? 'finished' : 'error'] = true
     }
     if (r.renewed) {
@@ -1053,6 +1056,9 @@ function open(cfg, o) {
       }
       response = { behavior: 'allow', updatedInput, ...(behavior === 'always' && asked.updates ? { updatedPermissions: asked.updates } : {}) }
     }
+    // The owner's words are on disk before Claude Code has them: if everything stops now, they are asked again with the message.
+    const t = r.ran.find(t => t.use === i.use), words = behavior === 'deny' && message?.trim()
+    if (t && (words || i.answers)) { Object.assign(t, words ? { said: words } : { answers: i.answers }); save(r) }
     write(r, { type: 'control_response', response: { subtype: 'success', request_id: asked.id, response } })
     r.waiting.delete(asked.id)
     i.ask.state = behavior === 'deny' ? 'denied' : behavior === 'always' ? 'always' : 'allowed'
@@ -1206,9 +1212,10 @@ function open(cfg, o) {
   }
   // What is said of a message Claude Code may have had before.
   function repeated(r, { id }) {
-    const { ids = {}, repeats } = r.book.get(id) ?? {}, ran = repeats ? done(r, repeats) : []
+    const { ids = {}, repeats } = r.book.get(id) ?? {}, ran = repeats ? done(r, repeats) : [], told = repeats ? r.ran.filter(t => t.of === repeats && !t.done && (t.said || t.answers)) : []
     return (repeats ? '[From Marlotte: this is the owner’s earlier message again. Its turn ended before an answer.' +
       (ran.length ? ` These may already have run for it, so check what they did before you repeat any:\n${ran.length > 40 ? `(${ran.length - 40} before these)\n` : ''}${ran.slice(-40).map(i => `- ${i.name} ${JSON.stringify(i.input).slice(0, 300)}`).join('\n')}` : '') + ']\n\n' : '')
+      + (told.length ? `[From Marlotte: before it ended you had asked the owner, and this is what they answered.]\n${told.map(t => t.answers ? Object.entries(t.answers).map(([q, a]) => `- ${JSON.stringify(q)}: ${JSON.stringify(a)}`).join('\n') : `- ${t.name} ${JSON.stringify(t.input).slice(0, 300)}: no. ${JSON.stringify(t.said)}`).join('\n')}\n\n` : '')
       + (Object.values(ids).includes('unsure') ? '[From Marlotte: the owner sends this again, because nobody can tell whether you had it before. Check what is done already before you do it.]\n\n' : '')
   }
   // A message to Claude Code, once its record has the id it goes under. If that can't be written it isn't given, and waits.

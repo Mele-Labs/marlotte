@@ -140,6 +140,15 @@ async function turn(content) {
   const once = /sign out once$/.test(t)
   if (once) await new Promise(go => setTimeout(go, 400))
   if (/stay busy$/.test(t) && !again) return new Promise(() => {}) // until it is killed
+  // Asks, and never hears the answer.
+  if (/^freeze as it asks/.test(t) && !again) {
+    const q = [{ question: 'Which one?', options: [{ label: 'This' }, { label: 'That' }] }]
+    const [name, input] = /a question/.test(t) ? ['AskUserQuestion', { questions: q }] : ['Bash', { command: 'npm install' }]
+    const id = `toolu_${randomUUID()}`
+    assistant({ type: 'tool_use', id, name, input })
+    say({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: id } })
+    return new Promise(() => {})
+  }
   if (signedOut || once) {
     const said = (signedOut && fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8')) || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
     const failed = row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] }, parent_tool_use_id: null, error: 'authentication_failed' })
