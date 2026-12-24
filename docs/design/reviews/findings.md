@@ -394,3 +394,10 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-stale-decisions-7 | Minor | Decisions: "2 Voyages still follow it" counts finished ones | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
 | UXR-20261223-stale-decisions-8 | Major | Voyage, Sitting: "Keep the approved plan" silently cancels a recorded answer about another Voyage | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
 | UXR-20261223-stale-decisions-9 | Minor | Voyage at 390: the heading breaks as "Pla / n" | resolved | design/stale-decisions designer | [Review](2026-12-23-stale-decisions-review.md) |
+| UXR-20261223-planning-quizzes-1 | Major | Voyage: it says "Nothing needs you" beside a plan that waits for him | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-2 | Major | Quiz, finished: it never says a plan is coming or ready | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-3 | Major | Approval: it doesn't say what starts, or who does it | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-4 | Major | Plan: what each step will do disappears once he approves | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-5 | Minor | Decided: his approval isn't there, and an answer is folded away | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-6 | Minor | Home: First mate's line shows link code | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
+| UXR-20261223-planning-quizzes-7 | Minor | On hold, and "can't tell": neither says what happens next | open | `desktop/slice` builder | [Implementation](2026-12-23-planning-quizzes-implementation.md) |
