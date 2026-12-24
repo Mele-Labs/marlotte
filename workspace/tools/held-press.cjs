@@ -50,6 +50,38 @@ const parts = {
       await s.held(name, '[id="home-open-n2"]', mark, () => news(s, at)); await s.close()
     }
   },
+  // What a press does comes after the click itself: the choice under a label, a section that opens. News waits for that too.
+  async 'a choice in the quiz'({ visit }) {
+    const ask = n => ({ entry: 've_q' + n, question: 'Which coast is charted ' + n + '?', choices: [{ choice: 'The north', recommended: true }, { choice: 'The south', recommended: false }] })
+    const quiz = (...ns) => ({ quiz: { id: 'quiz', questions: ns.map(ask), answers: ns.map(() => null) } })
+    for (const [how, more] of [['with one more question', quiz(1, 2, 3)], ['with its question reworded', { quiz: { ...quiz(1, 2).quiz, questions: [{ ...ask(1), why: 'One more line of why' }, ask(2)] } }]]) {
+      const s = await visit({ journal: journal(quiz(1, 2)) }), choice = s.page.locator('[data-quiz] input[type=radio] >> visible=true')
+      await s.voyage(); await s.page.locator('[data-voyage-views] [data-view=questions]').click(); await choice.first().check(); await s.page.waitForTimeout(700)
+      await s.held('a choice in the quiz, ' + how, '[data-quiz-name] >> nth=1', how.includes('one more') ? '1 of 3' : 'One more line of why', () => s.page.evaluate(more => { const p = window.__press; p.change({ ...p.journal, revision: 1, ...more }) }, more), { does: () => choice.nth(1).isChecked() })
+      await s.close()
+    }
+    // The news comes after the button is up, and before its click.
+    const s = await visit({ journal: journal(quiz(1, 2)) }), choice = s.page.locator('[data-quiz] input[type=radio] >> visible=true')
+    await s.voyage(); await s.page.locator('[data-voyage-views] [data-view=questions]').click(); await choice.first().check(); await s.page.waitForTimeout(700)
+    await s.page.evaluate(more => { window.__order = []; window.addEventListener('pointerup', () => { window.__order.push('news'); const p = window.__press; p.change({ ...p.journal, revision: 1, ...more }) }, { capture: true, once: true }); window.addEventListener('click', () => window.__order.push('click'), { capture: true, once: true }) }, quiz(1, 2, 3))
+    await s.page.locator('[data-quiz-name] >> nth=1').click(); await s.page.waitForTimeout(400)
+    const order = await s.page.evaluate(() => window.__order.join())
+    check('a choice in the quiz, with news between the release and the click: it is made', order === 'news,click' && await choice.nth(1).isChecked(), order)
+    check('a choice in the quiz, with news between the release and the click: and the news is there', (await s.page.locator('[data-quiz-count] >> visible=true').innerText()).includes('1 of 3'))
+    await s.close()
+  },
+  async 'a button held for good'({ visit }) {
+    const s = await visit(), on = await s.page.locator('[data-home-brief] [data-kind=missions] button').first().boundingBox()
+    await s.page.mouse.move(on.x + 20, on.y + on.height / 2); await s.page.mouse.down()
+    const change = title => s.page.evaluate(voyages => { const p = window.__press; p.change({ ...p.journal, voyages }) }, [v('new', title, 'ship', { started: true }), v('build', 'Harbor charts', 'ship', { started: true })])
+    const there = (words, timeout) => s.page.waitForFunction(words => document.body.innerText.includes(words), words, { timeout }).then(() => true, () => false)
+    await change('A new Voyage')
+    check('a button held for good: news waits at first', !await there('A new Voyage', 1000))
+    check('a button held for good: then it is drawn', await there('A new Voyage', 11000))
+    await change('Another name')
+    check('a button held for good: and so is what comes after', await there('Another name', 2000))
+    await s.page.mouse.up(); await s.close()
+  },
   async 'the crew'({ visit }) {
     const s = await visit({ crew: crew(crewRole('engineer', 'Engineer', 'idle')) })
     await s.held('the crew in the sidebar', '[data-crew-rail=engineer]', 'Architect', () => s.page.evaluate(c => window.__press.setCrew(c), crew(crewRole('architect', 'Architect', 'idle'), crewRole('designer', 'Designer', 'idle'), crewRole('engineer', 'Engineer', 'idle'))))
@@ -80,6 +112,8 @@ const parts = {
     const row = s.page.locator('[data-own-open=first-mate] >> visible=true'); if (await row.count()) await row.click()
     await s.page.locator('[data-own-thread] >> visible=true').waitFor(); await s.page.waitForTimeout(400)
     await s.held('an open conversation', '[data-own-thread] summary', 'And one more', () => s.page.evaluate(said => window.__press.say(said), [...said, line(11), line(12, 'And one more.')]))
+    const sum = '[data-own-thread] details > summary', opened = () => s.page.locator(sum).locator('visible=true').first().evaluate(x => x.parentElement.open)
+    await s.held('a tool call in it that changes', sum, 'And two more', () => s.page.evaluate(said => window.__press.say(said), [...said.map(i => i.id === 'i9' ? { ...i, rev: 20, output: 'harbor.svg\ncoast.svg' } : i), line(11), line(12, 'And one more.'), line(13, 'And two more.')]), { does: opened })
     await s.close()
   },
   async 'a Page among blocks'({ visit }) {
@@ -139,18 +173,19 @@ const parts = {
     return { page, pages, page1, crew: told, store, entries,
       home: () => page.locator('nav [data-place=home]').click(),
       voyage: async () => { await page.locator('#home-continue, [data-home-voyage], nav [data-journey-row]').first().click(); await page.waitForSelector('[data-journal] [data-board] >> visible=true'); await page.waitForTimeout(500) },
-      // `mark` is in the news, so a pass never means that there was none. The press itself opens nothing here.
-      held: async (name, sel, mark, news, { wait = 400, soon } = {}) => {
+      // `mark` is in the news, so a pass never means that there was none. The press itself opens nothing here, but where
+      // `does` says whether it did what it is for.
+      held: async (name, sel, mark, news, { wait = 400, soon, does } = {}) => {
         const on = page.locator(sel).locator('visible=true').first(); await on.scrollIntoViewIfNeeded()
         const el = await on.elementHandle(), at = await el.boundingBox()
-        await el.evaluate(el => { window.__landed = false; window.addEventListener('click', e => { window.__landed = el.contains(e.target); e.stopImmediatePropagation(); e.preventDefault() }, { capture: true, once: true }) })
+        if (!does) await el.evaluate(el => { window.__landed = false; window.addEventListener('click', e => { window.__landed = el.contains(e.target); e.stopImmediatePropagation(); e.preventDefault() }, { capture: true, once: true }) })
         await page.mouse.move(at.x + Math.min(20, at.width / 2), at.y + at.height / 2)
         const before = await page.evaluate(() => document.body.innerText)
         if (soon) { await news(); await page.waitForTimeout(soon); await page.mouse.down() } else { await page.mouse.down(); await news() }
         await page.waitForTimeout(wait)
         const now = await el.boundingBox(), still = await page.evaluate(() => document.body.innerText)
         await page.mouse.up(); await page.waitForTimeout(60)
-        const landed = await page.evaluate(() => window.__landed)
+        const landed = does ? await does() : await page.evaluate(() => window.__landed)
         check(name + ': news waits for a press', !!now && Math.abs(now.y - at.y) < 8 && still === before, { at, now })
         check(name + ': the press lands', landed)
         check(name + ': and the news is there after it', await page.waitForFunction(mark => document.body.innerText.includes(mark), mark, { timeout: 3000 }).then(() => true, () => false))
