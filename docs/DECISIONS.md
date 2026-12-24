@@ -267,4 +267,17 @@ First mate's working rules from these, which the owner has not ruled on separate
 
 **Small animations show what is happening.** The owner asked for "beautiful ambient animations for the app that fit it's customizable worlds", and then said what they meant: "loading and working animations and little animations that voyages are in progress when you're looking at lists, or that things are in flight, or if a lookout is reviewing things, animations for the characters and crews." This adds to [Crew art](#crew-art). Moving scenery is not what was asked for.
 
+**Pull requests have their own view.** After using the databases prototype: "The databases look amazing. I am impressed." Then: "Marlotte needs its own view for PRs. we had prototyped this a while ago but it needs more work. I think a database of PRs, the PR should open to that view." The plan has to show pull requests "that have conditions for merging [...] like deployments of other PRs and other checks".
+
+**Crew review by themselves when set conditions are met.** "just like our rules that we discussed earlier, certain crew members should be triggered to review things when certain conditions are met in a plan": "Step complete with certain files changed", "PR opened with certain files changed". "Classic had a concept similar to this but we definitely need it."
+
+**A Ship has a role setup page.** "I would love to see the role setup page on a ship. I imagine this is like the character creator, mixed with the brief for what that role should do, along with certain things that trigger the role to review something."
+
+First mate's working rules from these, which the owner has not ruled on separately:
+
+- What a pull request waits for is shown by name, with its real state and source: a check, a review, another pull request merged, another pull request deployed somewhere, or the owner. An unknown state says unknown.
+- The Engine notices that a trigger's conditions are met and records the request for a review. It doesn't depend on First mate remembering. If the crew member can't start, the plan shows the review as waiting.
+- A review asked for by a trigger can be one of the things a step or a pull request waits for.
+- Triggers and Ship rules share one way of saying "when these files change". A trigger starts a crew member; a rule runs a check.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
