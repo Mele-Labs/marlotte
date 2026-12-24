@@ -867,9 +867,9 @@ it('restore puts an earlier copy back, and what was there stays in copies', asyn
 // Used through the script itself, with only its folder changed, so this is a home really laid there.
 async function atOldPath(use) {
   const at = path.join(HOME, 'at-old-path') /* not in the checkout, which then counts as changed */, text = fs.readFileSync(script, 'utf8').replace(/__dirname/g, JSON.stringify(path.join(root, 'scripts'))).replace(/'(\.\.\/desktop\/[^']+)'/g, (_, file) => JSON.stringify(path.join(root, 'scripts', file)))
-  fs.writeFileSync(at, text.replace(/^const base = .*$/m, `const base = ${JSON.stringify(before)}`))
-  script = at
-  try { await does('prepare'); const me = await open(); await use(me); assert.equal(await me.quit(), 0) } finally { script = path.join(root, 'scripts/try-marlotte'); fs.rmSync(at) }
+  fs.writeFileSync(script = at, text.replace(/^const base = .*$/m, `const base = ${JSON.stringify(before)}`))
+  const programs = require('./fixtures/programs.cjs')(path.join(kept, 'parts'), HOME)
+  try { programs('old', 'new'); await does('prepare'); const me = await open(); await use(me); assert.equal(await me.quit(), 0) } finally { script = path.join(root, 'scripts/try-marlotte'); fs.rmSync(at); programs('new', 'old') }
 }
 const afresh = () => { for (const at of [base, copies]) fs.rmSync(at, { recursive: true, force: true }) }
 // Another Engine's store: two Voyages, one in a Mission, with something said there too. What it was made in
