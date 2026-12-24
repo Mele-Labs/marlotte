@@ -497,3 +497,20 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-run-command-4 | Minor | Result: the same sentence under every command | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
 | UXR-20261223-run-command-5 | Minor | Running and asking: nothing shows it outside the conversation | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
 | UXR-20261223-run-command-6 | Minor | Command: a flag can break after its dashes | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-result-loop-1 | Blocking | Voyage, Home, sidebar: work that waits on him reads as in progress or not started | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-2 | Blocking | Voyage, Home: an accepted Voyage still says Running and never says what he got | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-3 | Major | Conversation: "It's ready for you to look at" leads nowhere | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-4 | Major | Result page: status lines come first, the result is small, and neither answer leads | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-5 | Major | Second result: nothing recalls what he asked for | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-6 | Major | A decision that didn't go: Send doesn't look like a button, and trying again changes nothing | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-7 | Major | First goal: Start First mate leaves the goal unsent | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-8 | Major | Voyage: the plan sits under empty and finished things | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-9 | Minor | Sidebar: "First mate" drops to its own line under a Page's title | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-10 | Minor | Step page at 390: Settings touches the window's edge | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-11 | Minor | Answers: three small untruths and gaps | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
+| UXR-20261223-result-loop-next-1 | Major | Step page: an older result keeps a full Accept after the work moved on | open | desktop/result-loop-next | [Implementation](2026-12-23-result-loop-next-implementation.md) |
+| UXR-20261223-result-loop-next-2 | Minor | Step page: the history tells itself twice and has two First results | open | desktop/result-loop-next | [Implementation](2026-12-23-result-loop-next-implementation.md) |
+| UXR-20261223-result-loop-next-3 | Minor | Step page: "Engineer says you accepted this" is lost among four sentences | open | desktop/result-loop-next | [Implementation](2026-12-23-result-loop-next-implementation.md) |
+| UXR-20261223-result-loop-next-4 | Minor | Unsent card: neither button leads, and the page contradicts itself | open | desktop/result-loop-next | [Implementation](2026-12-23-result-loop-next-implementation.md) |
+| UXR-20261223-result-loop-next-5 | Minor | Home: the lost answers row names no answer | open | desktop/result-loop-next | [Implementation](2026-12-23-result-loop-next-implementation.md) |
+| UXR-20261223-result-loop-next-6 | Minor | Send back: the missing words push the button away | open | desktop/result-loop-next | [Implementation](2026-12-23-result-loop-next-implementation.md) |
