@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use marlotte_delivery::{offer_here, Config, Disk, Engine, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLED_ENGINED, BUNDLE_ID, SIGNER_SHA1};
+use marlotte_delivery::{offer_here, Config, Disk, Engine, EngineStart, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLED_ENGINED, BUNDLE_ID, SIGNER_SHA1};
 use sha2::{Digest, Sha256};
 
 pub const FEED: &str = "https://feed.test/releases";
@@ -124,6 +124,8 @@ impl Relaunch for FakeRelaunch {
 pub struct FakeEngine {
     pub pid: Option<u32>,
     pub stop_fails: bool,
+    /// What a start says when the new Engine has not answered yet.
+    pub still_starting: Option<String>,
     pub calls: RefCell<Vec<String>>,
 }
 
@@ -141,9 +143,9 @@ impl Engine for FakeEngine {
         Ok(())
     }
 
-    fn start(&self) -> Result<(), String> {
+    fn start(&self) -> Result<EngineStart, String> {
         self.calls.borrow_mut().push("start".into());
-        Ok(())
+        Ok(self.still_starting.clone().map_or(EngineStart::Running, EngineStart::Starting))
     }
 }
 

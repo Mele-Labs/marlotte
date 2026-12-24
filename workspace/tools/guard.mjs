@@ -188,7 +188,7 @@ export function bundle(dir, snapshot, desktop = false) {
   }
   add(desktop ? 'browser/development.ts' : 'browser/main.ts')
   if (desktop && [...modules.keys()].some((id) =>
-    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/beside.ts','browser/customize.ts','browser/cut-names.ts','browser/deck.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/reports.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/quiz.ts'].includes(id))
+    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/beside.ts','browser/customize.ts','browser/cut-names.ts','browser/deck.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/reports.ts','browser/thing-menus.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/menu.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/quiz.ts'].includes(id))
   )) throw Error('Desktop includes a simulation or browser bridge')
   return [...modules.values()].join(',')
 }
@@ -221,13 +221,14 @@ export function checkPreferences(src) {
   for (const token of [
     'data-control=',
     'data-alias',
-    'data-layer=',
-    'data-info=',
     'operations.rename',
-    'operations[action]',
-    'found.map(row)',
   ])
     if (!settings.includes(token)) throw Error('Missing editor ' + token)
+  // Every preference has a row, so one can't be added that he can't change.
+  const list = src.get('components/settings-list.ts').toString()
+  const fixed = src.get('model/preferences.ts').toString().split('const fixed = {')[1].split('} satisfies')[0]
+  for (const [, id] of fixed.matchAll(/^  (\w+)(?::|,)/gm))
+    if (id !== 'rail' && !list.includes(`{ id: '${id}'`)) throw Error('Missing setting ' + id)
   if (!css.includes('--talk-column:')) throw Error('Missing conversation tokens')
   const region = css
     .slice(css.indexOf('--talk-column:'))
