@@ -1370,7 +1370,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const s = await visit(), { engine } = s, page = engine.write('Night orders', 'One')
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
       await s.write(0, 'Two'); await s.kept()
-      let answer; engine.reading = () => new Promise(go => { answer = go }); await s.write(0, 'One'); await s.page.waitForTimeout(1300); engine.reading = undefined
+      let answer; engine.reading = () => new Promise(go => { answer = go }); await s.write(0, 'One'); for (let i = 0; !answer && i < 100; i++) await s.page.waitForTimeout(100); engine.reading = undefined
       const late = answer
       engine.pages.delete(page); await s.write(0, 'Three'); await s.save(); await s.told(GONE)
       await s.press.click(); await s.told('Saved as a new Page'); late(); await s.page.waitForTimeout(400)
