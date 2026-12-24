@@ -1,21 +1,18 @@
 import type { CrewView } from '../components/crew-conversation'
 import { discussed, face, waitingRows, type JournalView } from '../components/journal'
-import type { Icon } from '../components/module-menu'
 import type { OwnAbout } from '../components/own-session'
 import type { MenuItem } from './menu'
-import { ready, screenOf, wordsOf, type Thing } from './things'
+import { ready, screenOf, type Thing } from './things'
 
 export type ThingPort = { view(): JournalView | null; step(): string | undefined; crew(): CrewView | undefined; go(key: string): Promise<void>
   ask(role: string, about: OwnAbout): void; page(id: string): MenuItem[][] }
 
-const VIEWS: Record<string, Icon> = { overview: 'overview', sitting: 'sitting', quiz: 'sitting', review: 'review' }
-
-// Asking the crew about one thing.
+// Discussing one thing with the crew.
 export const asking = (at: Pick<ThingPort, 'crew' | 'ask'>) => (about: OwnAbout): MenuItem[] => {
   const crew = (at.crew()?.roles ?? []).filter(r => r.own), to = (r: (typeof crew)[number], name: string) => ({ svg: face(r.name), name, run: () => at.ask(r.name, about) })
-  return !crew.length ? [] : crew.length === 1 ? [to(crew[0], `Ask ${crew[0].title} about it`)] : [{ icon: 'conversation', name: 'Ask about it', more: () => crew.map(r => to(r, r.title)) }]
+  return !crew.length ? [] : crew.length === 1 ? [to(crew[0], `Discuss with ${crew[0].title}`)] : [{ icon: 'conversation', name: 'Discuss with', more: () => crew.map(r => to(r, r.title)) }]
 }
-// What can be done with one thing, in groups: Open and asking about it, then what is special to it. An item is here only when the app can do it.
+// What can be done with one thing, in groups: Open and discussing it, then what is special to it. An item is here only when the app can do it.
 export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): MenuItem[][] => {
   const ask = asking(at)
   const [kind, a, b] = thing.key.split(':'), v = ready(at.view()), open = v?.voyage.slug === a ? v : undefined
@@ -35,11 +32,9 @@ export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): 
     return [[...opens, ...(asked ? ask(asked.about) : [])]]
   }
   if (kind !== 'voyage') return []
-  const tabs = open ? [...root.querySelectorAll<HTMLButtonElement>('[data-voyage-views] > button')].filter(t => t.checkVisibility()) : []
   const waits = open ? waitingRows(open) : []
   return [[...opens, ...ask({ kind: 'Voyage', id: a, name: thing.name })],
-    [...(tabs.length ? [{ icon: 'voyage' as const, name: 'Go to', more: (): MenuItem[] => tabs.map(t => ({ icon: VIEWS[t.dataset.view!] ?? 'open', name: wordsOf(t), on: t.hasAttribute('aria-current') || t.getAttribute('aria-pressed') === 'true', run: () => t.click() })) }] : []),
-    ...(waits.length ? [{ icon: 'diamond' as const, name: 'Waiting for you', end: String(waits.length), more: (): MenuItem[] => waits.map(s => ({
+    [...(waits.length ? [{ icon: 'diamond' as const, name: 'Needs you', end: String(waits.length), more: (): MenuItem[] => waits.map(s => ({
       icon: s.result ? 'review' : 'sitting', name: s.name, wrap: true, end: s.result ? 'Result' : 'Question', run: go(`${s.result ? 'handback' : 'decision'}:${a}:${s.entry}`),
     })) }] : [])]]
 }

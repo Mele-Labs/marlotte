@@ -1,0 +1,21 @@
+{
+  "about": "The first preferences, as every copy of the app before choices had a file of their own knows them. Never add to this.",
+  "values": {
+    "theme": {"scopes":["application"],"values":["midnight","fieldnotes"]},
+    "art": {"scopes":["application"],"values":[true,false]},
+    "scale": {"scopes":["application","device"],"values":[90,150,10]},
+    "rail": {"scopes":["device"],"values":[200,320,1]},
+    "focus": {"scopes":["application","device"],"values":["standard","strong"]},
+    "reduce": {"scopes":["application","device"],"values":["system","on","off"]},
+    "feedback": {"scopes":["application","device"],"values":[true,false]},
+    "press": {"scopes":["application","device"],"values":[true,false]},
+    "answer": {"scopes":["application","device"],"values":[true,false]},
+    "identity": {"scopes":["application","device"],"values":[true,false]},
+    "evidence": {"scopes":["application","device"],"values":[true,false]},
+    "search": {"scopes":["device"],"values":["K","J","U","Y","I","L","+","-","0","1","2","3","4"]},
+    "larger": {"scopes":["device"],"values":["K","J","U","Y","I","L","+","-","0","1","2","3","4"]},
+    "smaller": {"scopes":["device"],"values":["K","J","U","Y","I","L","+","-","0","1","2","3","4"]},
+    "normal": {"scopes":["device"],"values":["K","J","U","Y","I","L","+","-","0","1","2","3","4"]}
+  },
+  "words": ["discardLocal","selectDraft","home","conversations","pages","files","artifacts","workspace","engineRoom","conversation","navigation","ship","voyages","crew","search","quick","find","title","draft","message","scope","send","stop","composer","messages","you","to","jump","revise","swap","discard","opening","settings","appearance","labels","motion","keys","behavior","theme","art","scale","focus","evidence","reduce","feedback","press","answer","identity","open","larger","smaller","normal","midnight","fieldnotes","portraits","initials","standard","strong","system","on","off","application","device","factory","reset","inherited","effective","save","cancel","close","rename","previous","filter","scopeName","profile","saved","stale","invalid","uncertain","recovery","none","back","label","renameHint","wait","done","reload","pin","shadow","revision","after","next","live","conflict","editLabel","restore"]
+}

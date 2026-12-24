@@ -435,6 +435,17 @@ test('what a crew member replaced before it was sent stays in view with both, an
   assert.equal(w.thread.length, 1)
   assert.match(w.thread[0], /Bigger$/)
 })
+test('an answer to a question asked in place of an answered one is told under the question they answered', async () => {
+  const w = world()
+  w.known = false; await w.press('answer', 'Not yet')
+  w.record('ve_n', 'decision', { question: 'Go ahead on Monday?', options: ['Monday', 'Never'], status: 'requested', waiting_on: 'owner' }, { supersedes: w.entries().at(-1).id })
+  w.record('ve_m', 'decision', { question: 'Go ahead on Monday?', status: 'resolved', resolution: 'Monday' }, { caller: 'person:owner', supersedes: 've_n' })
+  w.mine.add('ve_m'); w.known = true; w.start(); await w.poll()
+  assert.deepEqual(w.thread, ['I answered a question.\n\nVoyage: Reminders\nQuestion: Go ahead on Monday?\n\nMy answer:\nMonday'])
+  assert.equal(w.rulings.beside({}).told[0].name, 'Go ahead on Monday?')
+  // It is known by the first question still, so one already given isn't given again.
+  assert.deepEqual(Object.keys(w.kept), ['ve_ask:ve_m'])
+})
 test('after the first update to a build that tells First mate, what was pressed before it isn’t listed', async () => {
   const w = world({ since: new Date(Date.now() + 5000).toISOString() })
   w.build(); await w.press('return', 'Again')

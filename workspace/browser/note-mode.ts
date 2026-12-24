@@ -1,4 +1,4 @@
-import { node, type Sent } from './reports'
+import { going, node, type Sent } from './reports'
 import { areaNow, sceneAt, type Area } from './things'
 
 // What a note is on: the element that is outlined, what to call it, and the area he dragged across, if he did.
@@ -177,9 +177,9 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
         draw()
         return
       }
-      field.value = rest
+      const left = going(field, words, rest)
       const how = kept.state === 'saved' ? `Note ${kept.number} saved${kept.before || kept.picture ? '' : ' without a picture'}.` : kept.state === 'waiting' && kept.page ? 'Note kept. It goes once this Page is saved.' : 'Marlotte can’t reach the Engine. Your note is kept, and goes when it’s back.'
-      if (rest && !then) {
+      if (left && !then) {
         at = next
         field.dataset.noteWords = port.id(at)
         delete hint.dataset.failed
