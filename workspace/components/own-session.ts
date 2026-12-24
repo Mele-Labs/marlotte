@@ -21,8 +21,9 @@ export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
   | OwnTool)
 export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; finished?: boolean; error?: boolean; did?: 'no' | 'unsure'; parent?: string
-  // `begun` is only started and left running, until its end is told in `came`. `exit` is a code the session gave.
-  begun?: true; came?: 'completed' | 'failed' | 'stopped'; exit?: number
+  // `begun` is only started and left running, until its end is told in `came`, where `ended` is one
+  // that doesn’t say how. `exit` is a code the session gave.
+  begun?: true; came?: 'completed' | 'failed' | 'stopped' | 'ended'; exit?: number
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; card?: OwnCard }
 type Step = PlanStep & { status?: string }
 // The Voyage one call was about, as it stands now. `reading` is one the app hasn't seen listed yet, `gone` one that was
@@ -122,7 +123,7 @@ const chores = new Set(['ToolSearch', 'TaskList', 'TaskGet'])
 // What a program it left running printed. Reading that works even when the program failed, so the session gives its
 // exit code too (`exit`). The program's own words are no verdict.
 const printed = new Set(['TaskOutput', 'BashOutput'])
-const left = (i: OwnTool) => !i.came && !i.error && (!!i.begun || i.input.run_in_background === true)
+const left = (i: OwnTool) => !i.error && (i.came === 'ended' || !i.came && (!!i.begun || i.input.run_in_background === true))
 const broke = (i: OwnTool) => !!i.error || !!i.exit || i.came === 'failed'
 const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
 
@@ -454,7 +455,8 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       const line = toolLine(i, page, named(i) ?? i.card?.title), failed = broke(i), delta = changes[i.name] && !i.error && !refused(i) ? changed(i) : ''
       const summary = `${icon(failed ? 'refused' : line.icon)}<span>${lineHTML(line)}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
-        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.did === 'no' && !changes[i.name] ? '<small>Didn’t go ahead</small>' : failed ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : i.came === 'stopped' ? '<small>Stopped</small>' : '')
+        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.did === 'no' && !changes[i.name] ? '<small>Didn’t go ahead</small>' : failed ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : '')
+        + (i.came === 'stopped' ? '<small>Stopped</small>' : i.came === 'ended' ? '<small>Ended. Marlotte can’t tell how it went.</small>' : '')
         + (cutOff(i) && !refused(i) ? '<small>Cut off</small>' : '')
       const nested = inner.map(x => ownItemHTML(x, page, isOpen(x.id), [], isOpen, all, named)).join('')
       if (!waiting && mine(i) && !i.error) return li('tool', `<p data-own-line>${summary}</p>`, i.running ? ' data-running' : '')

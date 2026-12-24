@@ -469,7 +469,9 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         }
         await page.waitForTimeout(400)
         const card = await text(page.locator(what === 'plan' ? '[data-own-plan]' : '[data-own-quiz]').last())
-        check(`${name}: the press records nothing, and says so`, given() === 0 && (what === 'plan' ? card.includes('This changed. Look again.') : card.includes(`First mate took back this question: “${quiz[0].question}”`) && card.includes(quiz[0].choices[0].choice)), [given(), card])
+        check(`${name}: the press records nothing, and says so`, given() === 0 && (what === 'plan' ? card.includes('The plan changed first, so nothing was approved.') && !card.includes('Look again') : card.includes(`First mate took back this question: “${quiz[0].question}”`) && card.includes(quiz[0].choices[0].choice)), [given(), card])
+        if (what === 'question') check(`${name}: why, and his words, are in view`, await page.locator('[data-own-quiz] [data-kept-words]').evaluate(k => [...k.children].every(x => { const r = x.getBoundingClientRect(); return [r.top + 1, r.bottom - 1].every(y => k.contains(document.elementFromPoint(r.left + 4, y))) })))
+        if (what === 'question') check(`${name}: and Next is in view for the one after it`, await page.locator('[data-own-quiz] [data-quiz-answer]').evaluate(b => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b }))
         await s.shot(`replaced-${what}-${width}`)
         check(`${name}: no errors`, !s.errors.length, s.errors)
       } finally { await s.close() }
@@ -597,8 +599,11 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.j.put([...s.j.entries(), { ...one, id: 've_other', seq: 90, key: 'other', caller: 'agent:first-mate@marlotte', supersedes: one.id, body: { ...one.body, status: 'withdrawn', waiting_on: undefined } }])
         await s.show()
         check(`half written, page ${width}: taken back, the words are there with why`, /took back this question[^]*hadn’t sent this:[^]*Only on Mondays/.test(await text(own)) && Object.values(s.kept()).includes('Only on Mondays'), await text(own))
+        const line = await own.locator('[data-kept-words]').first().evaluate(k => { const q = k.querySelector('blockquote').getBoundingClientRect(), b = k.querySelector('button').getBoundingClientRect(); return b.left >= q.right && b.top < q.bottom && q.top < b.bottom })
+        check(`half written, page ${width}: Remove ends the line with his words`, line)
         const [words, asks] = await Promise.all(['[data-kept-words]', '#quiz-title'].map(x => own.locator(x).boundingBox()))
         check(`half written, page ${width}: above the next question, and in view with it`, words.y + words.height <= asks.y && asks.y + asks.height <= (width < 500 ? 844 : 900), [words, asks])
+        check(`half written, page ${width}: and so is Next`, await own.locator('[data-quiz-foot] .primary').evaluate(b => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b }))
         await s.shot(`half-page-${width}`)
         await own.locator('[data-kept-remove]').click()
         check(`half written, page ${width}: Remove takes them away`, !/Only on Mondays/.test(await text(own)) && !Object.values(s.kept()).includes('Only on Mondays'), await text(own))

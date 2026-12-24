@@ -4280,6 +4280,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-quiz] h3 { color: var(--ink-2); font: var(--desk-label); }
 .development [data-own-quiz] :is([data-quiz-form], [data-quiz-foot]) { margin-top: var(--talk-space-16); }
 .development [data-own-quiz] [data-quiz-foot] { position: static; padding-bottom: 0; }
+.development [data-own-quiz]:has([data-kept-words]) [data-quiz-foot] { margin-top: var(--talk-space-8); }
 .development [data-own-plan] ol { display: grid; gap: var(--talk-space-10); counter-reset: step; }
 .development [data-own-plan] li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); counter-increment: step; overflow-wrap: anywhere; }
 .development [data-own-plan] li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -4294,9 +4295,10 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-card] [data-own-fold] > div { margin: 0; padding: var(--talk-space-12) 0 0; display: grid; gap: var(--talk-space-12); }
 .development [data-own-quiz] [data-lost] { margin-bottom: var(--talk-space-12); }
 /* Words of theirs on a question that is gone. */
-.development [data-kept-words] { display: grid; justify-items: start; gap: var(--talk-space-8); margin-block: var(--talk-space-12); overflow-wrap: anywhere; }
+.development [data-kept-words] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-items: start; gap: var(--talk-space-8); margin-block: var(--talk-space-12); overflow-wrap: anywhere; }
 .development [data-own-card] [data-kept-words] { margin: 0; }
 .development [data-kept-words] :is(p, blockquote) { margin: 0; color: var(--ink-2); }
+.development [data-kept-words] p { grid-column: 1 / -1; }
 .development [data-kept-words] blockquote { padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); color: var(--ink); white-space: pre-line; }
 .development [data-own-page] strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .development [data-own-page] small { display: block; }
