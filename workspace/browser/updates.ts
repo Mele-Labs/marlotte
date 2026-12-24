@@ -23,8 +23,9 @@ export type UpdateView = {
   previous: Build | null
   // Counted, and waiting for a yes to exactly `state`. `kept` names the data to bring back, or null for a way back to
   // `previous`. The Engine is stopped until that yes or `cancel`. With `copied`, the copy from that time goes in whole and
-  // all since is set aside. Without it, `written` is only what the older build can't hold, and the rest stays.
-  leaving: { written: Written; state: string | null; copied: string | null; kept: string | null } | null
+  // all since is set aside. Without it, `written` is only what the older build can't hold, and the rest stays. With
+  // `resends`, the older build still has messages he removed before First mate read them.
+  leaving: { written: Written; state: string | null; copied: string | null; kept: string | null; resends?: boolean } | null
   // The build `failed` didn't start, and `label` was put back. `unseen` until this window has shown it by itself.
   recovery: { kind: string; label: string; failed?: string | null; unseen?: boolean } | null
   // `label` was put back and its data wasn't, so it can't open what is here.
@@ -186,7 +187,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
       row(does('Check again', () => void act('check'), 'primary')), ...more(v)]
   }
   // A yes to exactly what was counted. Anything written since asks again with the new counts.
-  function asking(v: UpdateView, { written, state, copied, kept }: NonNullable<UpdateView['leaving']>, h: (t: string) => HTMLElement, p: (t: string) => HTMLElement, failed: HTMLElement[]): HTMLElement[] {
+  function asking(v: UpdateView, { written, state, copied, kept, resends }: NonNullable<UpdateView['leaving']>, h: (t: string) => HTMLElement, p: (t: string) => HTMLElement, failed: HTMLElement[]): HTMLElement[] {
     const lines = leftBehind(written), to = v.previous?.label, at = v.kept.find(k => k.name === kept)?.at
     return kept
       ? [h('Bring back the data set aside' + (at ? ` ${when(at)}` : '') + '?'), ...failed, ...(lines.length ? [p('This takes its place, and is set aside instead:'), bullets(lines)] : [p('Nothing you have now is missing from it.')]),
@@ -195,6 +196,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
         p(copied ? `None of your work is deleted. Your data goes back to how it was ${when(copied)}.` + (lines.length ? ' What changed since is set aside on this Mac:' : ' Nothing was written since.')
           : lines.length ? `None of your work is deleted. ${to ?? v.build.label} can’t open these, so they’re set aside on this Mac:` : 'Everything you wrote stays.'),
         ...(lines.length ? [bullets(lines)] : []), ...(lines.length && !copied ? [p('Everything else stays.')] : []),
+        ...(resends ? [p(`${to ?? 'The older version'} may send messages you removed, together with your next one.`)] : []),
         // Going back skips this build for good, and the older one can't open what is set aside.
         ...(to || lines.length ? [p([to ? `${v.build.label} won’t be offered again.` : '', lines.length ? 'What’s set aside stays on this Mac until a newer build can open it.' : ''].filter(Boolean).join(' '))] : []),
         row(does(to ? `Stay on ${v.build.label}` : 'Not now', () => void act('cancel'), 'cancel'), does(to ? 'Go back and restart' : 'Put it back and restart', () => void act('back', state), 'primary', true))]

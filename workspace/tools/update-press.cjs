@@ -1,10 +1,11 @@
 // Development only. Updates pressed in headless Chromium against a staged renderer: the row at the foot of the
-// sidebar, what it opens, and Build history. The updater is a stand-in, so nothing is downloaded or replaced.
+// sidebar, what it opens, and Build history. The updater is a stand-in at first, and then desktop/updates.cjs itself.
+// Nothing is downloaded or replaced. MARLOTTE_UPDATE names a built marlotte-update to run too, over a throwaway app.
 //
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/update-press.cjs [picture folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { execFile, execFileSync } = require('node:child_process'), { createHash } = require('node:crypto')
 const { open, pw, EXE } = require('./mission-press.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
@@ -38,6 +39,104 @@ async function unasked(browser, width, theme, folded) {
   await say({ recovery }); await say({ recovery: { ...recovery, unseen: false } }); await page.waitForTimeout(80)
   check(name + 'closed, it doesn’t come back', !await box.isVisible())
   await context.close()
+}
+// The updater itself (desktop/updates.cjs) behind the page. Its program is a script that answers with the lines
+// marlotte-update has, or the built marlotte-update.
+const RUST = path.join(__dirname, '../../crates/marlotte-delivery/src')
+async function behind(browser, program, data) {
+  const updater = args => new Promise((yes, no) => execFile(program, args, { encoding: 'utf8' }, (error, out) => {
+    const line = JSON.parse(out.trim().split('\n').at(-1) || '{}')
+    if (error) no(Object.assign(Error(line.error ?? error.message), { line })); else yes(line)
+  }))
+  let page
+  const own = require('../../desktop/updates.cjs').updates({
+    installed: { data: ['--data', data], program, launch: { launch: 'normal' }, updater, halt: async () => {}, resume: async () => {} },
+    held: async () => ({ crew: [], words: false }), quit: async () => false, relaunch() {}, say() {},
+    changed: view => void page?.evaluate(v => window.updaterSaid?.(v), view).catch(() => {}),
+  })
+  const opened = await open(browser, { prepare: async context => {
+    await context.exposeFunction('updaterAct', async (...a) => { try { return { view: await own.act(...a) } } catch (error) { return { error: error.message } } })
+    await context.exposeFunction('updaterRead', () => own.read())
+    await context.addInitScript(() => { window.development.updates = { read: () => window.updaterRead(), watch: f => { window.updaterSaid = f; return () => {} },
+      act: async (...a) => { const out = await window.updaterAct(...a); if (out.error) throw Error(out.error); return out.view } } })
+  } })
+  page = opened.page
+  const box = page.locator('[data-updates-pop]')
+  return { ...opened, box, foot: page.locator('nav [data-updates]'), words: async () => (await box.innerText()).replace(/\s+/g, ' ').trim(), press: name => box.getByRole('button', { name, exact: true }).click() }
+}
+// What each kind of failure says. The kinds are the program's own list, so a new one there needs a sentence here.
+const SAYS = {
+  offline: /couldn’t look for a newer build\. Try again later\./, interrupted: /The download stopped\. Try again to carry on from there\./,
+  noRoom: /isn’t enough room on this Mac\. Free up about .* and try again\./, damaged: /Build 1533 arrived damaged, so it wasn’t installed\. Try again\./,
+  notMarlotte: /Build 1533 couldn’t be confirmed as Marlotte, so it wasn’t installed\./, noEarlier: /There’s no earlier build to go back to\./,
+  writtenSince: /Something was written since you looked, so look again\./, underWay: /Another update is under way\./,
+  engineBusy: /Your data is still in use, so nothing was changed\. Try again in a moment\./, engineStopped: /Engine didn’t start again\. Nothing was changed\. Restart Marlotte to go on\./,
+  unknown: /That didn’t work\. You’re still on Build 1531\./,
+}
+const RAW = 'raw words of the program at /somewhere: 0x01ab'
+async function failures(browser) {
+  const kinds = [...fs.readFileSync(path.join(RUST, 'error.rs'), 'utf8').matchAll(/=> "(\w+)",/g)].map(m => m[1])
+  check('updater: every kind its program can send has a sentence', JSON.stringify([...new Set(kinds)].sort()) === JSON.stringify(Object.keys(SAYS).sort()), kinds)
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updater-'))), answers = path.join(dir, 'answers.json'), program = path.join(dir, 'marlotte-update')
+  fs.writeFileSync(program, `#!${process.execPath}\nconst line = JSON.parse(require('fs').readFileSync(${JSON.stringify(answers)}))[process.argv[2]] ?? {}\nconsole.log(JSON.stringify(line)); process.exitCode = line.error ? 1 : 0\n`, { mode: 0o755 })
+  const offer = { tag: 'local-1533-abcdef0', label: 'Build 1533', commit: 'abcdef0', builtAt: '2026-12-24T08:10:00Z', size: 9, changes: [] }
+  const status = { build: 'local-1531-1234567', label: 'Build 1531', offer, builds: [offer], problem: null, previous: { tag: 'local-1528-7654321', label: 'Build 1528' }, dataGoesBack: true, recovery: null, kept: [], history: [] }
+  const pages = n => ({ written: { ...none, pages: n }, state: 's' + n, copied: null }), put = more => fs.writeFileSync(answers, JSON.stringify({ status, count: pages(1), ...more }))
+  let at
+  try {
+    put({})
+    at = await behind(browser, program, dir)
+    await at.foot.click()
+    for (const kind of kinds) {
+      const line = { error: RAW, kind, ...(kind === 'noRoom' ? { needed: 9e8, free: 1e8 } : {}) }, since = kind === 'writtenSince'
+      put(since ? { back: { ...line, ...pages(2) } } : { apply: line })
+      if (since) { await at.press('Go back to Build 1528'); await at.press('Go back and restart') } else await at.press('Update and restart')
+      await at.box.getByText(SAYS[kind]).waitFor({ timeout: 3000 }).catch(() => {})
+      const seen = await at.words()
+      check(`updater: ${kind} reaches the popover as its own sentence`, SAYS[kind].test(seen) && !seen.includes(RAW) && (!since || /2 Pages/.test(seen)), seen)
+      if (since) await at.press('Stay on Build 1531')
+      else { await at.box.locator('summary').click(); check(`updater: ${kind} keeps the program’s words under Details`, (await at.words()).includes(RAW)) }
+    }
+  } catch (error) { check('updater: could not go on', false, error.message.split('\n')[0]) } finally { await at?.context.close(); fs.rmSync(dir, { recursive: true, force: true }) }
+}
+// The built program over a throwaway app and data: a build that didn't start, then offers it finds something wrong with.
+async function built(browser, program) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updater-'))), app = path.join(dir, 'Marlotte.app'), data = path.join(dir, 'data'), own = path.join(app, 'Contents/MacOS/marlotte-update')
+  const put = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, Buffer.isBuffer(value) ? value : JSON.stringify(value)) }, read = file => JSON.parse(fs.readFileSync(file, 'utf8'))
+  const paths = fs.readFileSync(path.join(RUST, 'paths.rs'), 'utf8'), pin = pattern => pattern.exec(paths)[1]
+  const tag = 'local-1533-abcdef0', commit = 'abcdef0'.padEnd(40, '0'), info = path.join(app, 'Contents/Resources/build.json'), recovered = path.join(data, 'Updates/recovered.json')
+  const name = `Marlotte-${tag}.zip`, offered = (more, zip = Buffer.from('zip')) => {
+    put(path.join(data, 'Updates/offers', tag, name), zip)
+    put(path.join(data, 'Updates/offers', tag, 'manifest.json'), { schema: 1, build: tag, channels: ['local'], commit, built_at: '2026-12-24T08:10:00Z', zip: name, sha256: createHash('sha256').update(zip).digest('hex'), size: zip.length,
+      bundle_id: pin(/DESKTOP_ID: &str = "([^"]+)"/), signer_sha1: pin(/None => "([0-9a-f]{40})"/), checked: { commit, commands: ['scripts/check-guidance'], at: '2026-12-24T08:00:00Z' }, ...more })
+  }
+  let at
+  try {
+    put(info, { build: 'local-1531-1234567' })
+    put(own, fs.readFileSync(program)); fs.chmodSync(own, 0o755)
+    put(recovered, { failed: 'local-1532-abcdef0', channel: 'local', restored: 'local-1531-1234567', time: '2026-12-24T08:00:00Z' })
+    at = await behind(browser, own, data)
+    await at.box.waitFor({ timeout: 5000 }).catch(() => {})
+    check('built updater: a build that didn’t start opens the popover by itself, named', /^Build 1532 didn’t start Your work is safe\. You’re on Build 1531 again\. Build 1532 won’t be offered again\./.test(await at.words()), await at.words())
+    for (let n = 0; n < 50 && !read(recovered).seen; n++) await at.page.waitForTimeout(100)
+    check('built updater: and writes down that it did', read(recovered).seen === true)
+    await at.context.close()
+    at = await behind(browser, own, data)
+    await at.page.waitForTimeout(1000)
+    check('built updater: when the app opens again it stays closed, and the row still says it', !await at.box.isVisible() && /Back on Build 1531/.test(await at.foot.innerText()), await at.foot.innerText())
+    offered()
+    await at.foot.click(); await at.press('OK')
+    const made = path.join(dir, 'made/Marlotte.app'), zip = path.join(dir, 'made.zip')
+    put(path.join(made, 'Contents/Resources/build.json'), { build: tag, commit }); execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', made, zip])
+    await at.box.waitFor({ state: 'hidden' }); await at.foot.click()
+    for (const [kind, ...offer] of [['damaged', { sha256: '0'.repeat(64) }], ['noRoom', { size: 1e15 }], ['notMarlotte', {}, fs.readFileSync(zip)]]) {
+      offered(...offer)
+      await at.press('Update and restart')
+      await at.box.getByText(SAYS[kind]).waitFor({ timeout: 15000 }).catch(() => {})
+      check(`built updater: ${kind}, found by the program itself, says its own sentence`, SAYS[kind].test(await at.words()), await at.words())
+    }
+    check('built updater: the app was not replaced', read(info).build === 'local-1531-1234567')
+  } catch (error) { check('built updater: could not go on', false, error.message.split('\n').slice(0, 3).join(' ') + (at && await at.words())) } finally { await at?.context.close(); fs.rmSync(dir, { recursive: true, force: true }) }
 }
 async function run(browser, width, height, theme) {
   const { page, context } = await open(browser, { width, height, theme, updates: { ...calm } })
@@ -148,11 +247,15 @@ async function run(browser, width, height, theme) {
     is('anything written since asks again with the new counts', /Something was written since you looked.*3 Pages/.test(await words(box)), await words(box))
     is('and where the whole copy goes in, it says from when', /Your data goes back to how it was .+\. What changed since is set aside on this Mac: 3 Pages/.test(await words(box)) && !/Everything else stays/.test(await words(box)), await words(box))
     await shoot('goback-copy')
+    is('nothing is said of removed messages', !/messages you removed/.test(await words(box)))
     await escape()
     is('closed without a yes, it is cancelled, so the Engine starts again', await acts() === '[["cancel"]]')
     await answer({ leaving: null, problem: null })
     await say({ leaving: { written: none, state: null, copied: null, kept: null } }); await button('Stay on Build 1531').waitFor()
     is('with nothing to leave it says that', /Everything you wrote stays\. Build 1531 won’t be offered again\. Stay/.test(await words(box)), await words(box))
+    await button('Stay on Build 1531').click(); await acts(); await answer({ leaving: null }); await escape()
+    await say({ leaving: { written: none, state: null, copied: null, kept: null, resends: true } }); await button('Stay on Build 1531').waitFor()
+    is('removed messages the older build may send are said, though nothing is left', /Everything you wrote stays\. Build 1528 may send messages you removed, together with your next one\. Build 1531 won’t be offered again\./.test(await words(box)), await words(box))
     await button('Stay on Build 1531').click(); await acts(); await answer({ leaving: null }); await escape()
 
     const kept = [{ name: 'k1', at: '2026-12-22T09:30:00Z', back: false }, { name: 'k2', at: '2026-12-23T19:00:00Z', back: true }]
@@ -220,7 +323,9 @@ async function run(browser, width, height, theme) {
 }
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
-  try { await run(browser, 1440, 900, 'midnight'); await run(browser, 390, 844, 'fieldnotes'); await unasked(browser, 1440, 'fieldnotes'); await unasked(browser, 1440, 'midnight', true); await unasked(browser, 390, 'fieldnotes') } finally { await browser.close() }
+  try { await run(browser, 1440, 900, 'midnight'); await run(browser, 390, 844, 'fieldnotes'); await unasked(browser, 1440, 'fieldnotes'); await unasked(browser, 1440, 'midnight', true); await unasked(browser, 390, 'fieldnotes')
+    await failures(browser)
+    if (process.env.MARLOTTE_UPDATE) await built(browser, process.env.MARLOTTE_UPDATE); else console.log('Not run: the built updater, as MARLOTTE_UPDATE names none') } finally { await browser.close() }
   const failed = results.filter(ok => !ok).length
   console.log(`${results.length - failed}/${results.length} passed`)
   process.exitCode = failed ? 1 : 0
