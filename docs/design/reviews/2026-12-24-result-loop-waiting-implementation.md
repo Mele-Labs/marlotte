@@ -59,8 +59,8 @@ Pictures were taken from the staged pages in a hidden browser and from the real 
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A01 | pass | Not kept | 1440, 390 | Both | Home | The row and its button share the columns of the others. |  |
-| DC-A04 | fail | Not kept | 1440, 390 | Both | Home | The page moves when the line goes. | Finding 1 |
+| DC-A01 | not tested | Not kept | 1440, 390 | Both | Home | Not looked at on its own. |  |
+| DC-A04 | not tested | Not kept | 1440, 390 | Both | Home | Not looked at on its own. |  |
 | DC-A02 | not tested | Not kept | 1440, 390 | Both | Home | Not looked at on its own. |  |
 | DC-A03 | not tested | Not kept | 1440, 390 | Both | Home | Not looked at on its own. |  |
 | DC-A05 | not tested | Not kept | 1440, 390 | Both | Home | Not looked at on its own. |  |
@@ -68,8 +68,10 @@ Pictures were taken from the staged pages in a hidden browser and from the real 
 | DC-A07 | not tested | Not kept | 1440, 390 | Both | Home | Not looked at on its own. |  |
 | DC-A08 | not tested | Not kept | 1440, 390 | Both | Home | Not looked at on its own. |  |
 | DC-A09 | not tested | Not kept | 1440, 390 | Both | Home | Not looked at on its own. |  |
-| DC-A10 | not tested | Not kept | 1440, 390 | Both | Home | Not looked at on its own. |  |
-| DC-A11 | not tested | Not kept | 1440, 390 | Both | Home | Not looked at on its own. |  |
+| DC-A10 | fail | Not kept | 1440, 390 | Both | Home | The page moves when the line goes. | Finding 1 |
+| DC-A11 | this review | Not kept | 1440, 390 | Both | Home |  |  |
+
+Corrected 2026-12-24. DC-A01 held a remark about alignment, but it checks for decorative capitals and code type. DC-A04 held a remark about the page moving, which is DC-A10. DC-A04 checks questions and long answers. DC-A11 said not tested, though this review is that check. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 

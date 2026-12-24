@@ -119,17 +119,19 @@ Pictures were taken from the app in a hidden window at 1440 by 900, 1024 by 768 
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A01 | pass | Not kept | 1440, 390 | Both | Result | Result, files, checks and buttons share one edge. |  |
-| DC-A03 | fail | Not kept | 1440, 390 | Both | Result | The newest result leads, but an older one has the same button. | Finding 1 |
-| DC-A04 | fail | Not kept | 1440, 390 | Both | Result | Send back goes under the foot at 390. | Finding 6 |
+| DC-A01 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
+| DC-A03 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
+| DC-A04 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
 | DC-A02 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
-| DC-A05 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
-| DC-A06 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
+| DC-A05 | fail | Not kept | 1440, 390 | Both | Result | Send back goes under the foot at 390. | Finding 6 |
+| DC-A06 | fail | Not kept | 1440, 390 | Both | Result | The newest result leads, but an older one has the same button. | Finding 1 |
 | DC-A07 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
 | DC-A08 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
 | DC-A09 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
 | DC-A10 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
-| DC-A11 | not tested | Not kept | 1440, 390 | Both | Result | Not looked at on its own. |  |
+| DC-A11 | this review | Not kept | 1440, 390 | Both | Result |  |  |
+
+Corrected 2026-12-24. DC-A01 held a remark about alignment, but it checks for decorative capitals and code type. DC-A03 held a remark about what is read first, which is DC-A06. DC-A03 checks crew portraits and status. DC-A04 held a remark about what fits at 390, which is DC-A05. DC-A04 checks questions and long answers. DC-A11 said not tested, though this review is that check. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 

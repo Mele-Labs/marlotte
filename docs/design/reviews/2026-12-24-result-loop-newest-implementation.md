@@ -74,17 +74,19 @@ Pictures were taken from the app in a hidden window at 1440 by 900, 1280 by 800 
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A01 | fail | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Ask First mate for a plan is set in from the sentence above. | Finding 3 |
-| DC-A03 | fail | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | History comes before the result he is judging. | Finding 1 |
-| DC-A04 | pass | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Home's row with long names wraps at 390 and keeps Dismiss in view. |  |
+| DC-A01 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
+| DC-A03 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
+| DC-A04 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
 | DC-A02 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
-| DC-A05 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
-| DC-A06 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
+| DC-A05 | pass | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Home's row with long names wraps at 390 and keeps Dismiss in view. |  |
+| DC-A06 | fail | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | History comes before the result he is judging. | Finding 1 |
 | DC-A07 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
 | DC-A08 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
 | DC-A09 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
 | DC-A10 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
-| DC-A11 | not tested | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home | Not looked at on its own. |  |
+| DC-A11 | this review | Not kept | 1440, 1280, 390 | Both | Step page, Voyage, Home |  |  |
+
+Corrected 2026-12-24. DC-A01 held a remark about alignment, but it checks for decorative capitals and code type. Finding 3 stands, outside this table. DC-A03 held a remark about what is read first, which is DC-A06. DC-A03 checks crew portraits and status. DC-A04 held a remark about what fits at 390, which is DC-A05. DC-A04 checks questions and long answers. DC-A11 said not tested, though this review is that check. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 

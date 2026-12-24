@@ -28,7 +28,7 @@ Changes required
 | Surface | Voyage, Home, sidebar |
 | Issue | After the go-ahead First mate stops to ask permission to write a file. The Voyage says "In progress" and, to a screen reader, "Nothing needs you in this Voyage." Home's card and the sidebar's mark say "Not started". Only First mate's own row and Home's line under the Ship's name say "Waiting on you", and at 390 the sidebar is closed. The same happens after he sends a result back. |
 | Evidence | Voyage, Home and sidebar text and renders right after "Start", and again after Send back |
-| Authority | docs/design/principles.md; app contract, true state; DC-A03 |
+| Authority | docs/design/principles.md; app contract, true state; DC-A09 |
 | User impact | He gave the go-ahead and leaves. Nothing moves until he happens to open the conversation. |
 | Correction | Count First mate's open permission under Needs you on Home and on the Voyage it belongs to, with a button that opens it. Give the card and the sidebar the step's state. |
 | Acceptance criteria | With a permission open, the Voyage, Home and the sidebar all say it needs him, at 1440, 1024 and 390, and none says Not started. |
@@ -73,7 +73,7 @@ Changes required
 | Surface | Result page |
 | Issue | Five status phrases stand above the result, among them "Assignment reported by First mate" and "Awaiting verification · Awaiting acceptance". The result is one line of body text with a native triangle under it. Accept and Send back are two small outlined buttons, equal and 5 px apart. Two sentences explain them. The Voyage's picture is gone, and "Overview" is marked although this is a result. The Review tab calls the same step "In progress" while this page says "In review". After Accept his words are headed "Your reason". |
 | Evidence | Result page in both themes at 1440, 1024 and 390; Review tab |
-| Authority | Editorial restraint amendment; docs/design/product-terminology.md; DC-A01, DC-A06 |
+| Authority | Editorial restraint amendment; docs/design/product-terminology.md; DC-A06 |
 | User impact | This is the page he judges the work on, and it reads like a form. It is the shallow part he has complained of. |
 | Correction | Lead with the result, large, then what was checked. Fold the asked-for outcome and status into one line. Make Accept the main button. Label the box "What should change". Use one state name everywhere. |
 | Acceptance criteria | The result is the first thing read under the title, one button leads, and no line repeats another. |
@@ -163,7 +163,7 @@ Changes required
 | Surface | Step page at 390 |
 | Issue | The way back is wider than the title it replaces, so Settings ends at 390 of 390. On the Voyage it has its usual margin. |
 | Evidence | Header buttons measured at 390 |
-| Authority | DC-A02 |
+| Authority | `docs/design/ux-review.md`, I, visual composition |
 | User impact | The bar looks broken. |
 | Correction | Let the Voyage's name shorten before the buttons move. |
 | Acceptance criteria | Settings keeps the same place on the Voyage and on its steps. |
@@ -198,17 +198,19 @@ Pictures were taken from the running app at 1440 by 800, 1024 by 800 and 390 by 
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
-| DC-A01 | Fail | Result page | All | Both | Status lines | 4 | One line, plain words |
-| DC-A02 | Fail | Sidebar, step header | 1440, 390 | Both | Sidebar row, header | 9, 10 | Stable rows and margins |
-| DC-A03 | Fail | Voyage, Home | All | Both | Status | 1, 2 | True state |
+| DC-A01 | Not tested | | | | | | |
+| DC-A02 | Fail | Sidebar | 1440, 390 | Both | Sidebar row | 9 | Stable rows |
+| DC-A03 | Not tested | | | | | | |
 | DC-A04 | Not tested | Quizzes were left out of this review | | | | | |
 | DC-A05 | Not tested | The sample's titles are short | | | | | |
 | DC-A06 | Fail | Voyage, result page | All | Both | Order | 4, 8 | Content first |
 | DC-A07 | Not tested | No workspace panes here | | | | | |
 | DC-A08 | Not tested | No consultation here | | | | | |
-| DC-A09 | Fail | Second result | All | Both | Result page | 5 | Recall his words |
+| DC-A09 | Fail | Voyage, Home; second result | All | Both | Status, result page | 1, 2, 5 | True state. Recall his words |
 | DC-A10 | Fail | Focus after Start and Send | 1440 | Midnight | Conversation, Voyage | 6, 7 | Keep the keyboard's place |
 | DC-A11 | This review | | | | | | |
+
+Corrected 2026-12-24. DC-A01 failed for the number of status lines, but it checks for decorative capitals and code type. Finding 4 stands under DC-A06. DC-A02 also held finding 10, about a margin in the step header. It checks navigation, so that finding stands outside this table. DC-A03 held a Voyage's state, but it checks the status of crew. Two places that disagree are DC-A09. Findings 1, 4 and 10 cited a wrong check as authority, now corrected. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 
