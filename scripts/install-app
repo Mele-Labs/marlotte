@@ -1,0 +1,65 @@
+#!/bin/sh
+# Puts a packaged Marlotte.app in place by hand, the first time, and puts what was there back. Later builds install
+# themselves from inside the app. It opens no data, starts nothing and stops nothing.
+#
+#     scripts/install-app <Marlotte.app> <folder>     <folder>/Marlotte.app becomes this one
+#     scripts/install-app --back <folder>             what was there before comes back
+#
+# What was there is kept in <folder>/.Marlotte-before/Marlotte.app. The new one is copied into <folder>/.Marlotte-new and
+# checked there first. Wherever it is cut off, running the same command again finishes it:
+#
+#     while it copies or checks     what was there is still in place, untouched
+#     between the two moves         nothing is at <folder>/Marlotte.app for a moment. Both apps are whole, beside it
+#     after the second              it is done
+set -eu
+fail() { echo "install-app: $* Nothing was changed." >&2; exit 1; }
+usage() { sed -n '5,6p' "$0" >&2; exit 64; }
+[ $# -eq 2 ] || usage
+identifier() { /usr/bin/plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist"; }
+ours=com.melelabs.marlotte.desktop
+dir=$(cd "$2" && pwd -P)
+app="$dir/Marlotte.app" new="$dir/.Marlotte-new" before="$dir/.Marlotte-before"
+[ -w "$dir" ] || fail "$dir can't be written to."
+# A link, or a folder that isn't an app, is not what this moves.
+for each in "$app" "$new" "$before"; do [ ! -L "$each" ] || fail "$each is a link."; done
+if ps -axo args= | awk -v at="$app/" 'index($0, at) == 1 { found = 1 } END { exit !found }'; then fail "Marlotte is open. Quit it first."; fi
+# Stops here when a test asks for it.
+step() { [ "${INSTALL_STOP:-}" != "$1" ] || kill -9 $$; }
+
+if [ "$1" = --back ]; then
+    [ -d "$before/Marlotte.app" ] || fail "There is no earlier app in $before."
+    # The app that goes is kept too, so this can be undone by installing it again.
+    away="$dir/.Marlotte-replaced"
+    [ ! -L "$away" ] || fail "$away is a link."
+    if [ -d "$app" ]; then
+        mkdir -p "$away"
+        mv "$app" "$away/Marlotte.app.$(date +%Y%m%dT%H%M%S)"
+    fi
+    step moved
+    mv "$before/Marlotte.app" "$app"
+    rmdir "$before"
+    echo "install-app: the earlier app is back at $app. The other one is in $away."
+    exit 0
+fi
+
+from=$(cd "$1" && pwd -P)
+[ "$(identifier "$from")" = "$ours" ] || fail "$from isn't the desktop app."
+/usr/bin/codesign --verify --deep --strict "$from" || fail "$from isn't as it was made."
+if [ -d "$app" ] && [ "$(identifier "$app")" = "$ours" ]; then fail "$app is the desktop app already. It updates itself."; fi
+[ ! -e "$app" ] || [ ! -e "$before/Marlotte.app" ] || fail "$before already holds an app."
+rm -rf "$new"
+mkdir "$new"
+step copying
+/usr/bin/ditto "$from" "$new/Marlotte.app"
+/usr/bin/codesign --verify --deep --strict "$new/Marlotte.app"
+diff -rq "$from" "$new/Marlotte.app" > /dev/null
+step copied
+if [ -d "$app" ]; then
+    mkdir -p "$before"
+    mv "$app" "$before/Marlotte.app"
+fi
+step moved
+mv "$new/Marlotte.app" "$app"
+step placed
+rmdir "$new"
+echo "install-app: $app is build $(/usr/bin/plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist"). What was there is in $before."

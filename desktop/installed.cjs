@@ -61,7 +61,9 @@ function updater(program, args) {
   }))
 }
 
+const GONE = 'The part of Marlotte that keeps your writing stopped'
 const ask = (op, input) => new Promise((resolve, reject) => {
+  if (!keeper) return reject(Error(GONE))
   waiting.set(++last, { resolve, reject })
   keeper.postMessage({ id: last, op, input })
 })
@@ -88,37 +90,43 @@ async function open(pkg, { fork, say, tell, gone }) {
   })
   let ending = false
   keeper.on('exit', code => {
-    for (const { reject } of waiting.values()) reject(Error('The part of Marlotte that keeps your writing stopped'))
+    for (const { reject } of waiting.values()) reject(Error(GONE))
     waiting.clear()
+    keeper = undefined
     if (ending) return
     say('The keeper stopped, ' + code)
     tell({ title: 'Marlotte has stopped saving', message: 'The window stays open: copy anything newer out of it, then quit it. Open Marlotte again and it goes on from there.' })
     gone()
   })
-  const kept = await ask('open', { base: it.base, home: it.home, profile: it.profile, ship: it.ship, copies: path.join(it.base, 'Copies'), engine: own.engine, every: it.every ?? 60_000 })
-  const crew = setup.crew(it, require('./crew-state.cjs'))
-  const journal = { cli: own.cli, cliHash: it.pins.cli, home: path.join(it.base, it.home), repo: it.repo, state: crew.state,
-    crew: { claude: own.launcher, ship: it.ship, ...crew, own: it.own, path: `${path.dirname(own.launcher)}:/usr/bin:/bin` } }
-  pkg.buildPlan = { version: 1, journal }
-  return {
-    pins: { bridgeDigest: it.pins.bridge, launcherDigest: it.pins.launcher, journalDigest: createHash('sha256').update(JSON.stringify(journal)).digest('hex') },
-    note: kept.note, launch, data, program: own.update,
-    updater: args => updater(own.update, args),
-    /** The window is up: the build works, and copies begin. */
-    async up() {
-      await ask('start')
-      if (launch.launch === 'pending') await updater(own.update, ['confirm', ...data])
-    },
-    halt: () => ask('halt'),
-    resume: () => ask('resume'),
-    /** False when something may be in no copy. */
-    async stop() {
-      if (ending) return true
-      const whole = await ask('stop').catch(error => { say(error.message); return false })
-      ending = true
-      keeper.kill()
-      return whole
-    },
+  // False when something may be in no copy.
+  const stop = async () => {
+    if (ending) return true
+    const whole = await ask('stop').catch(error => { say(error.message); return false })
+    ending = true
+    keeper?.kill()
+    return whole
+  }
+  // Whatever stops it here, the Engine doesn't stay behind.
+  try { return await opened() } catch (error) { await stop(); throw error }
+  async function opened() {
+    const kept = await ask('open', { base: it.base, home: it.home, profile: it.profile, ship: it.ship, copies: path.join(it.base, 'Copies'), engine: own.engine, aside: (await updater(own.update, ['status', ...data])).kept.map(({ name }) => name), every: it.every ?? 60_000 })
+    const crew = setup.crew(it, require('./crew-state.cjs'))
+    const journal = { cli: own.cli, cliHash: it.pins.cli, home: path.join(it.base, it.home), repo: it.repo, state: crew.state,
+      crew: { claude: own.launcher, ship: it.ship, ...crew, own: it.own, path: `${path.dirname(own.launcher)}:/usr/bin:/bin` } }
+    pkg.buildPlan = { version: 1, journal }
+    return {
+      pins: { bridgeDigest: it.pins.bridge, launcherDigest: it.pins.launcher, journalDigest: createHash('sha256').update(JSON.stringify(journal)).digest('hex') },
+      note: kept.note, launch, data, program: own.update,
+      updater: args => updater(own.update, args),
+      /** The window is up: the build works, and copies begin. */
+      async up() {
+        await ask('start')
+        if (launch.launch === 'pending') await updater(own.update, ['confirm', ...data])
+      },
+      halt: () => ask('halt'),
+      resume: () => ask('resume'),
+      stop,
+    }
   }
 }
 

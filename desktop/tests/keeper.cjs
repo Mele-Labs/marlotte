@@ -1,0 +1,58 @@
+'use strict'
+const assert = require('node:assert/strict')
+const { test } = require('node:test')
+const { keeper } = require('../keeper.cjs')
+const { moved } = keeper({ base: '/none', home: 'fixture', profile: 'test', ship: 'marlotte', copies: '/none/Copies' })
+
+test('a store that somebody went back to is not an older one that came from nowhere', () => {
+  const copy = 'copy-000012-2026-12-24T02-03-04-500Z'
+  assert.equal(moved(copy, []), false)
+  assert.equal(moved(copy, ['20261224T020304.499Z-build-61']), false, 'set aside before that copy, which has what came after')
+  assert.equal(moved(copy, ['20261224T020304.501Z-build-61']), true)
+  assert.equal(moved(copy, ['20261201T000000.000Z-local-7-abcdef0', '20261225T000000.000Z-local-9-abcdef0']), true, 'a number in its label is not part of its time')
+  assert.equal(moved(undefined, ['20261224T020304.501Z-build-61']), false)
+})
+
+const fs = require('node:fs'), path = require('node:path')
+const { DatabaseSync } = require('node:sqlite')
+// An Engine that does what `how` says: a program, as the real one is.
+function engine(t, how) {
+  const base = fs.realpathSync(fs.mkdtempSync('/private/tmp/d21-keep-')), home = path.join(base, 'fixture'), file = path.join(base, 'engine')
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }))
+  fs.mkdirSync(home)
+  fs.writeFileSync(file, `#!${process.execPath}\nconst fs = require('node:fs'), http = require('node:http'); process.on('SIGTERM', () => process.exit(0))\nconst serve = () => http.createServer((q, s) => s.end('{}')).listen(${JSON.stringify(path.join(home, 'fleet.sock'))})\nfs.appendFileSync(${JSON.stringify(base + '/ran')}, 'x')\n${how}`, { mode: 0o700 })
+  const said = [], keep = keeper({ base, home: 'fixture', profile: 'test', ship: 'marlotte', copies: path.join(base, 'Copies') })
+  return { base, home, said, keep, ran: () => fs.readFileSync(base + '/ran', 'utf8').length, start: more => keep.supervise({ engine: file, env: {}, say: line => said.push(line), tell() {}, gone() {}, by: 'this', ...more }) }
+}
+
+test('an Engine that is slow to start is waited for, and one that crashed once is started again', async t => {
+  const slow = engine(t, 'setTimeout(serve, 1500)')
+  const up = await slow.start()
+  assert.ok(await slow.keep.answers())
+  await up.halt()
+  const crash = engine(t, `fs.existsSync(__filename + '.once') ? serve() : (fs.writeFileSync(__filename + '.once', ''), process.exit(1))`)
+  await (await crash.start()).halt()
+  assert.equal(crash.ran(), 2)
+})
+
+test('one that refuses its store is not started again, and what it said is passed on', async t => {
+  const at = engine(t, `console.error('this store is from a newer Marlotte'); process.exitCode = 0`)
+  await assert.rejects(at.start(), /stopped as it started[^]*newer Marlotte/)
+  assert.equal(at.ran(), 1)
+})
+
+test('one that never answers is stopped, but not while it changes the store', async t => {
+  const at = engine(t, `setInterval(() => {}, 1000)`)
+  const db = new DatabaseSync(path.join(at.home, 'fleet.sqlite'))
+  db.exec('CREATE TABLE a (b)')
+  db.exec('BEGIN IMMEDIATE')
+  assert.ok(at.keep.writing())
+  let over = false
+  const starting = at.start({ patience: 300 }).finally(() => { over = true })
+  starting.catch(() => {})
+  await new Promise(go => setTimeout(go, 1500))
+  assert.equal(over, false)
+  db.exec('ROLLBACK')
+  await assert.rejects(starting, /doesn’t answer/)
+  db.close()
+})

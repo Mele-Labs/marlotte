@@ -8,6 +8,8 @@ const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
 const { randomUUID, createHash } = require('node:crypto')
 const root = path.join(__dirname, '../../..'), out = path.resolve(process.argv[2]), name = 'inst' + process.pid
+// The stand-in for Claude Code that the test puts there.
+const own = `/private/tmp/d21-apps-${name}/claude`
 fs.mkdirSync(out, { recursive: true, mode: 0o700 })
 const keys = fs.mkdtempSync(path.join(fs.realpathSync(out), '.keys-')), keychain = path.join(keys, 'throwaway.keychain-db'), password = randomUUID()
 const run = (file, ...args) => execFileSync(file, args, { cwd: keys, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
@@ -27,11 +29,11 @@ try {
     const checked = path.join(keys, 'checked.json'), changes = path.join(keys, 'changes.json')
     fs.writeFileSync(checked, JSON.stringify({ commit, commands: ['a stand-in for the checks'], at: '2026-12-24T00:00:00Z' }))
     fs.writeFileSync(changes, JSON.stringify(Array.from({ length: number }, (_, i) => ({ commit: String(i + 1).repeat(40).slice(0, 40), subject: 'Change ' + (i + 1) })).reverse()))
-    execFileSync(path.join(root, 'scripts/package-app'), [at], { cwd: root, stdio: 'inherit', env: { ...process.env, MARLOTTE_APP_HOME: name, MARLOTTE_BUILD: tag, MARLOTTE_COMMIT: commit, MARLOTTE_CHECKED: checked, MARLOTTE_CHANGES: changes,
+    execFileSync(path.join(root, 'scripts/package-app'), [at], { cwd: root, stdio: 'inherit', env: { ...process.env, MARLOTTE_APP_HOME: name, MARLOTTE_APP_OWN: own, MARLOTTE_BUILD: tag, MARLOTTE_COMMIT: commit, MARLOTTE_CHECKED: checked, MARLOTTE_CHANGES: changes,
       MARLOTTE_SIGN_IDENTITY: signer, MARLOTTE_SIGN_KEYCHAIN: keychain, MARLOTTE_APP_DRIVEN: number === 3 ? 'broken' : '1' } })
     made.push({ tag })
   }
-  fs.writeFileSync(path.join(out, 'builds.json'), JSON.stringify({ name, signer, builds: made }))
+  fs.writeFileSync(path.join(out, 'builds.json'), JSON.stringify({ name, own, signer, builds: made }))
 } finally {
   try { run('/usr/bin/security', 'delete-keychain', keychain) } catch { /* it was never made */ }
   fs.rmSync(keys, { recursive: true, force: true })

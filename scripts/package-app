@@ -18,6 +18,7 @@
 #     MARLOTTE_SIGN_KEYCHAIN          the keychain that holds it, when it isn't in the usual ones
 #     MARLOTTE_CHECKED, _CHANGES      files that scripts/offer-build writes: the checks that passed, and what is new
 #     MARLOTTE_APP_DRIVEN=1           for tests: never shows a window, and is driven from outside
+#     MARLOTTE_APP_OWN                for tests: the stand-in for Claude Code. Without one, no conversation starts
 #     D3_INPUTS                       the verified offline packaging inputs (scripts/d3-c2/README.md)
 set -eu
 [ $# -eq 1 ] || { sed -n '2,6p' "$0" >&2; exit 64; }
@@ -49,7 +50,8 @@ desktop)
     feature=disposable-desktop kind=debug release=
     # With no certificate it takes no update at all.
     export MARLOTTE_THROWAWAY_SIGNER="${signer:-0000000000000000000000000000000000000000}"
-    own=${MARLOTTE_APP_OWN:-claude} ;;
+    # Never the Claude Code of the person whose Mac this is.
+    own=${MARLOTTE_APP_OWN:-/usr/bin/false} ;;
 esac
 to="$root/target/package-app"
 cargo build --quiet --offline --locked $release --target-dir "$to" --manifest-path "$root/Cargo.toml" -p marlotte-engined -p marlotte-cli

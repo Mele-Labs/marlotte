@@ -11,18 +11,20 @@ const { spawn } = require('node:child_process')
 
 const NEXT = 1000 // between looks at whether the crew has finished
 
-function updates({ installed, held, quit, changed, say, spawn: start = spawn }) {
+function updates({ installed, held, quit, relaunch, changed, say, spawn: start = spawn }) {
   const { data, program, launch } = installed
   const label = tag => /^(?:local|build)-(\d+)-/.exec(tag ?? '') ? 'Build ' + /-(\d+)-/.exec(tag)[1] : tag
-  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, timer
+  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, after, timer, counting, dropped
   // A new build's first launch.
   const finished = launch.launch === 'pending'
 
   const view = () => ({
     state, problem: problem ?? status?.problem ?? null, progress, held: waits, leaving,
     build: { tag: status.build, label: status.label }, offer: status.offer ?? null, builds: status.builds, previous: status.previous ?? null,
+    // The update went back already, and its data still has to.
+    returns: !status.previous && !!status.dataGoesBack,
     finished: finished ? { label: label(status.build) } : null,
-    recovery: status.recovery ? { message: status.recovery, label: status.restored, aside: status.aside ?? null } : null,
+    recovery: status.recovery ? { message: status.recovery, label: status.restored } : null,
     // Outlives `recovery`: a way back to that data, until it is taken.
     aside: status.aside ?? null, kept: status.kept, history: status.history,
   })
@@ -96,8 +98,12 @@ function updates({ installed, held, quit, changed, say, spawn: start = spawn }) 
     if (!await quit() && ready) timer = setTimeout(() => void leave(), NEXT)
   }
 
-  async function count(name) {
+  function count(name) {
     busy()
+    dropped = false
+    return counting = counted(name).finally(() => { counting = undefined })
+  }
+  async function counted(name) {
     problem = null
     set('counting')
     try {
@@ -105,6 +111,7 @@ function updates({ installed, held, quit, changed, say, spawn: start = spawn }) 
       if (!name && !status.previous && !status.dataGoesBack) throw Error('There is no earlier build to go back to')
       if (name || status.dataGoesBack) await halt()
       const found = await installed.updater(['count', ...data, ...(name ? ['--name', name] : [])])
+      if (dropped) return await resume()
       leaving = { written: found.written, state: found.state, copied: found.copied ?? null, kept: name ?? null }
     } catch (error) { await resume(); throw error } finally { set('idle') }
   }
@@ -119,9 +126,11 @@ function updates({ installed, held, quit, changed, say, spawn: start = spawn }) 
       await replace(['apply', '--tag', tag])
     },
     async cancel() {
+      // A count under way is stopping the Engine or reading. It ends first, starts the Engine again, and its answer is dropped.
+      if (counting) { dropped = true; return counting.catch(() => {}) }
       // Its input ends without `go`, and that changes nothing.
       const mine = child
-      child = undefined
+      child = after = undefined
       ready = false
       clearTimeout(timer)
       mine?.stdin.end()
@@ -140,13 +149,14 @@ function updates({ installed, held, quit, changed, say, spawn: start = spawn }) 
         set('preparing')
         return replace(['back', ...(agreed ? ['--agreed', agreed] : [])])
       }
-      // The update already went back, and only its data has not.
-      set('preparing')
-      try {
-        await installed.updater(['return', ...data, '--agreed', agreed])
-        leaving = null
-        await look()
-      } finally { await resume(); set('idle') }
+      // The update already went back, and only its data has not. It is put back once nothing here has the data open, and
+      // then the app opens again on it. Refused, it changes nothing, and the offer to do it is still there.
+      after = async () => {
+        await installed.updater(['return', ...data, '--agreed', agreed]).catch(error => say('The data was not put back: ' + error.message))
+        relaunch()
+      }
+      ready = true
+      await leave()
     },
     countKept: name => count(name),
     async bringBack({ name, state: agreed } = {}) {
@@ -168,7 +178,8 @@ function updates({ installed, held, quit, changed, say, spawn: start = spawn }) 
     },
     /** The app's last act. The updater takes over once this process is gone. */
     go() {
-      if (!ready || !child) return Promise.resolve()
+      if (!ready) return Promise.resolve()
+      if (after) return after()
       return new Promise(resolve => { child.stdin.write('go\n', () => { child.unref(); resolve() }) })
     },
   }

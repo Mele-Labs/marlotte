@@ -394,7 +394,7 @@ async function start(root) {
   let up
   const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).some(Boolean)
   const update = mine && require('./updates.cjs').updates({ installed: mine, say: note, changed: (view) => broadcast('updates-changed', view),
-    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: await unkept([...views]) }), quit: () => closing.close([...views], true) })
+    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: await unkept([...views]) }), quit: () => closing.close([...views], true), relaunch: () => app.relaunch() })
   if (update) {
     handle('updates-read', () => update.read())
     handle('updates-act', (_, verb, argument) => update.act(verb, argument))
