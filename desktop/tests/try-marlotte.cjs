@@ -1118,7 +1118,14 @@ async function plainly(app, body) {
     for (const stream of [child.stdout, child.stderr]) stream.on('data', part => { said += part })
     return { code: await new Promise(go => child.once('close', go)), said }
   }
-  try { await body(command) } finally { delete env.TRY_PATIENCE; sweep() }
+  // Without its packaging, no real app can be made in place of the stand-in. It is stopped before its folder goes,
+  // as the alert about that would be shown.
+  fs.renameSync(path.join(kept, 'packaging'), path.join(kept, 'away'))
+  try { await body(command) } finally {
+    delete env.TRY_PATIENCE
+    fs.renameSync(path.join(kept, 'away'), path.join(kept, 'packaging'))
+    await command('stop')
+  }
 }
 it('5. open says Marlotte is open only once its window is there', async () => {
   await plainly(`exec -a "$0" /bin/sleep 1000`, async command => {
