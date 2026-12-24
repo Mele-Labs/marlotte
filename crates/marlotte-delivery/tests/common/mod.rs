@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use marlotte_delivery::{offer_here, Config, Disk, Engine, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLED_ENGINED, BUNDLE_ID, SIGNER_SHA1};
+use marlotte_delivery::{offer_here, Checked, Config, Disk, Engine, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLED_ENGINED, BUNDLE_ID, SIGNER_SHA1};
 use sha2::{Digest, Sha256};
 
 pub const FEED: &str = "https://feed.test/releases";
@@ -261,6 +261,18 @@ impl World {
         manifest
     }
 
+    /// Hands build `number` of `main` to this Mac, its commit having passed its checks.
+    pub fn offer_local(&self, number: u64) -> Manifest {
+        let tag = format!("local-{number}-abcdef0");
+        let from = self.dir.path().join("build").join(&tag);
+        let zip = make_zip(&from, &tag);
+        let mut manifest = manifest(&tag, &["local"], &zip);
+        manifest.checked = Some(Checked { commit: manifest.commit.clone(), commands: vec!["scripts/check-guidance".into()], at: manifest.built_at.clone() });
+        fs::write(from.join(&manifest.zip), zip).unwrap();
+        offer_here(&self.data(), &from, &manifest).unwrap();
+        manifest
+    }
+
     pub fn zip_url(&self, tag: &str) -> String {
         format!("https://dl.test/{tag}/Marlotte-{tag}.zip")
     }
@@ -281,6 +293,7 @@ pub fn manifest(tag: &str, channels: &[&str], zip: &[u8]) -> Manifest {
         session: None,
         session_title: None,
         name: None,
+        checked: None,
     }
 }
 

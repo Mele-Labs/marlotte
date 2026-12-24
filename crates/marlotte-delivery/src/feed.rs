@@ -27,6 +27,9 @@ pub enum Channel {
     /// A preview build, offered to try before it merges: `marlotte build offer` publishes it or hands it to this Mac.
     /// The person reads it as a preview build, with provenance in details.
     Preview,
+    /// Builds of `main` made on this Mac and handed over by `offer_here`. Their numbers count commits, so they order
+    /// among themselves and against no other channel's.
+    Local,
 }
 
 impl Channel {
@@ -37,6 +40,7 @@ impl Channel {
             Self::Beta => "beta",
             Self::Stable => "stable",
             Self::Preview => "preview",
+            Self::Local => "local",
         }
     }
 
@@ -47,6 +51,7 @@ impl Channel {
             Self::Beta => "Beta",
             Self::Stable => "Stable",
             Self::Preview => "Preview builds",
+            Self::Local => "This Mac",
         }
     }
 }
@@ -75,18 +80,31 @@ pub struct Manifest {
     /// A preview's short display name, 1 to 4 words, which the person reads in place of a run number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The checks its commit passed, on the Local channel only. A local build without them is not offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<Checked>,
+}
+
+/// The checks a local build's commit passed before it was offered, as the command that offered it ran them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checked {
+    pub commit: String,
+    /// Each command that passed.
+    pub commands: Vec<String>,
+    /// UTC, RFC 3339.
+    pub at: String,
 }
 
 /// A build ready to install from the channel it was offered on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Build {
-    /// The release tag, such as `build-61-a681ef3`.
+    /// The release tag, such as `build-61-a681ef3`, or `local-1532-a681ef3` for one made on this Mac.
     pub tag: String,
-    /// The run number in the tag, which orders builds. 0 for a preview, whose tag has none.
+    /// The number in the tag, which orders builds. 0 for a preview, whose tag has none.
     pub run: u64,
     pub channel: Channel,
     pub manifest: Manifest,
-    /// Where the zip downloads from: a `file://` URL for a preview offered on this Mac.
+    /// Where the zip downloads from: a `file://` URL for one offered on this Mac.
     pub zip_url: String,
 }
 
@@ -95,6 +113,7 @@ impl Build {
     pub fn label(&self) -> String {
         match self.channel {
             Channel::Preview => self.manifest.name.clone().unwrap_or_else(|| self.tag.clone()),
+            Channel::Local => format!("Build {}", self.run),
             _ => format!("{} {}", self.channel.label(), self.run),
         }
     }
@@ -127,7 +146,16 @@ impl Check {
 
 /// The run number in a release tag: 61 for `build-61-a681ef3`. None for any other tag, and for a dev build's `dev`.
 pub fn run_number(tag: &str) -> Option<u64> {
-    let (run, suffix) = tag.strip_prefix("build-")?.split_once('-')?;
+    number(tag, "build-")
+}
+
+/// The commit count in the tag of a build made on this Mac: 1532 for `local-1532-a681ef3`. None for any other tag.
+pub fn local_number(tag: &str) -> Option<u64> {
+    number(tag, "local-")
+}
+
+fn number(tag: &str, prefix: &str) -> Option<u64> {
+    let (run, suffix) = tag.strip_prefix(prefix)?.split_once('-')?;
     if suffix.is_empty() || !run.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -246,10 +274,21 @@ pub(crate) fn previews(http: &dyn Http, feed: &str, running: &str, passed: &[Str
     Ok(found)
 }
 
-/// The previews handed to this Mac, each in its own `<tag>/` in `dir`, other than `running` and those `skipped`. An
-/// offer whose manifest is missing, malformed or not ours is rejected, as a release's would be.
-pub(crate) fn local_offers(dir: &Path, running: &str, skipped: &[String]) -> Check {
-    let mut found = Check { channel: Channel::Preview, builds: Vec::new(), rejected: Vec::new() };
+/// The builds of `main` handed to this Mac that are newer than the running one and not `skipped`, oldest first. A
+/// running build from anywhere else has no number to compare, so it is offered none.
+pub(crate) fn local_builds(dir: &Path, running: &str, skipped: &[String]) -> Check {
+    let mut found = local_offers(dir, Channel::Local, running, skipped);
+    let running = local_number(running);
+    found.builds.retain(|build| running.is_some_and(|running| build.run > running));
+    found.builds.sort_by_key(|build| build.run);
+    found
+}
+
+/// The builds on `channel`, Preview or Local, handed to this Mac, each in its own `<tag>/` in `dir`, other than
+/// `running` and those `skipped`. An offer whose manifest is missing, malformed or not ours is rejected, as a release's
+/// would be.
+pub(crate) fn local_offers(dir: &Path, channel: Channel, running: &str, skipped: &[String]) -> Check {
+    let mut found = Check { channel, builds: Vec::new(), rejected: Vec::new() };
     let Ok(entries) = fs::read_dir(dir) else { return found };
     for entry in entries.flatten() {
         let tag = entry.file_name().to_string_lossy().into_owned();
@@ -257,7 +296,7 @@ pub(crate) fn local_offers(dir: &Path, running: &str, skipped: &[String]) -> Che
         if tag.starts_with('.') || !entry.path().is_dir() || tag == running || skipped.contains(&tag) {
             continue;
         }
-        match local_offer(&entry.path(), &tag) {
+        match local_offer(&entry.path(), &tag, channel) {
             Ok(Some(build)) => found.builds.push(build),
             Ok(None) => {}
             Err(reason) => found.rejected.push(Rejected { tag, reason }),
@@ -266,8 +305,8 @@ pub(crate) fn local_offers(dir: &Path, running: &str, skipped: &[String]) -> Che
     found
 }
 
-/// The build in one offer folder, if it is ours and on Preview.
-fn local_offer(dir: &Path, tag: &str) -> Result<Option<Build>, String> {
+/// The build in one offer folder, if it is ours and on `channel`.
+fn local_offer(dir: &Path, tag: &str, channel: Channel) -> Result<Option<Build>, String> {
     let body = fs::read(dir.join("manifest.json")).map_err(|_| "the offer has no manifest.json".to_string())?;
     let manifest: Manifest = serde_json::from_slice(&body).map_err(|error| format!("manifest.json is malformed: {error}"))?;
     ours(&manifest, tag)?;
@@ -275,17 +314,37 @@ fn local_offer(dir: &Path, tag: &str) -> Result<Option<Build>, String> {
     if !zip.is_file() {
         return Err(format!("the offer has no {}", manifest.zip));
     }
-    if !manifest.channels.iter().any(|name| name == Channel::Preview.name()) {
+    if !manifest.channels.iter().any(|name| name == channel.name()) {
         return Ok(None);
     }
-    Ok(Some(Build { tag: tag.to_string(), run: 0, channel: Channel::Preview, zip_url: format!("file://{}", zip.display()), manifest }))
+    let run = if channel == Channel::Local { passed(&manifest)? } else { 0 };
+    Ok(Some(Build { tag: tag.to_string(), run, channel, zip_url: format!("file://{}", zip.display()), manifest }))
 }
 
-/// Hands a preview to this Mac's app: copies `manifest.zip` from the folder `from` and writes `manifest` into
-/// `offers/<build>/` in `data_dir`, where the Preview channel lists it. The offer appears whole or not at all, and
-/// replaces an earlier one of the same build. Returns its folder.
+/// The number of a local build whose own commit passed its checks.
+fn passed(manifest: &Manifest) -> Result<u64, String> {
+    let run = local_number(&manifest.build).ok_or_else(|| format!("{} is not a local build's name", manifest.build))?;
+    match &manifest.checked {
+        Some(checked) if checked.commit == manifest.commit && !checked.commands.is_empty() => Ok(run),
+        Some(checked) if checked.commit != manifest.commit => Err(format!("its checks passed on {}, not {}", checked.commit, manifest.commit)),
+        _ => Err("no checks passed on its commit".into()),
+    }
+}
+
+/// Local builds kept on this Mac. Each is a whole app, and only the newest is offered; the one before it may be
+/// downloading.
+const LOCAL_KEPT: usize = 2;
+
+/// Hands a build to this Mac's app: copies `manifest.zip` from the folder `from` and writes `manifest` into
+/// `offers/<build>/` in `data_dir`, where the Preview or Local channel lists it. The offer appears whole or not at all,
+/// and replaces an earlier one of the same build. A local build has to have passed its checks, and removes the local
+/// builds older than the newest two. Returns its folder.
 pub fn offer_here(data_dir: &Path, from: &Path, manifest: &Manifest) -> io::Result<PathBuf> {
     ours(manifest, &manifest.build).map_err(io::Error::other)?;
+    let local = manifest.channels.iter().any(|name| name == Channel::Local.name());
+    if local {
+        passed(manifest).map_err(io::Error::other)?;
+    }
     let offers = offers_dir(data_dir);
     let dir = offers.join(&manifest.build);
     let writing = offers.join(format!(".{}", manifest.build));
@@ -299,6 +358,16 @@ pub fn offer_here(data_dir: &Path, from: &Path, manifest: &Manifest) -> io::Resu
         fs::remove_dir_all(&dir)?;
     }
     fs::rename(&writing, &dir)?;
+    if local {
+        let mut kept: Vec<(u64, PathBuf)> = fs::read_dir(&offers)?
+            .flatten()
+            .filter_map(|entry| Some((local_number(entry.file_name().to_str()?)?, entry.path())))
+            .collect();
+        kept.sort();
+        for (_, old) in &kept[..kept.len().saturating_sub(LOCAL_KEPT)] {
+            fs::remove_dir_all(old)?;
+        }
+    }
     Ok(dir)
 }
 
@@ -373,6 +442,7 @@ mod tests {
             session: None,
             session_title: None,
             name: None,
+            checked: None,
         }
     }
 

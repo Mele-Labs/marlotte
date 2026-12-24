@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::feed::{run_number, Channel};
+use crate::feed::{local_number, run_number, Channel};
 use crate::log::{Op, Outcome, Record};
 
 /// One open window, as the app describes it. Both strings are the app's own and opaque here.
@@ -45,8 +45,9 @@ pub struct Recovery {
 impl Recovery {
     /// `Nightly 61 didn't start`, or `Build 60 didn't start` with no channel.
     pub fn message(&self) -> String {
-        let run = run_number(&self.failed).map_or_else(|| self.failed.clone(), |run| run.to_string());
-        format!("{} {run} didn't start", self.channel.map_or("Build", Channel::label))
+        let run = run_number(&self.failed).or_else(|| local_number(&self.failed)).map_or_else(|| self.failed.clone(), |run| run.to_string());
+        let channel = self.channel.filter(|channel| *channel != Channel::Local);
+        format!("{} {run} didn't start", channel.map_or("Build", Channel::label))
     }
 }
 
@@ -213,6 +214,8 @@ mod tests {
         assert_eq!(recovery.message(), "Nightly 61 didn't start");
         recovery.channel = None;
         assert_eq!(recovery.message(), "Build 61 didn't start");
+        (recovery.failed, recovery.channel) = ("local-1532-abcdef0".into(), Some(Channel::Local));
+        assert_eq!(recovery.message(), "Build 1532 didn't start");
     }
 
     #[test]

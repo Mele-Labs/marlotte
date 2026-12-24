@@ -25,7 +25,7 @@ use std::time::SystemTime;
 
 pub use cli_link::{install_cli_link, CliLink};
 pub use error::UpdateError;
-pub use feed::{offer_here, run_number, Build, Channel, Check, Http, Manifest, Rejected, Ureq};
+pub use feed::{local_number, offer_here, run_number, Build, Channel, Check, Checked, Http, Manifest, Rejected, Ureq};
 pub use engine::{Engine, EngineRestart, BUNDLED_ENGINED};
 pub use install::{Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
@@ -99,10 +99,11 @@ impl Updater {
     /// The ready builds on `channel` that pass the running build and are not skipped. A channel change offers
     /// nothing until the new channel passes the running build, so it never downgrades. A dev build is offered nothing.
     /// Preview has no order to pass: it offers every preview build other than the running one, those handed to this Mac
-    /// and those published.
+    /// and those published. Local reads only this Mac, and compares only builds made on it.
     pub fn check(&self, channel: Channel) -> Result<Check, UpdateError> {
         let result = match run_number(&self.running) {
             _ if channel == Channel::Preview && self.running != "dev" => self.previews(),
+            _ if channel == Channel::Local => Ok(feed::local_builds(&self.layout.offers(), &self.running, &self.state().skipped)),
             Some(running) => feed::check(&*self.parts.http, &self.config.feed, channel, running, &self.state().skipped),
             None => Ok(Check { channel, builds: Vec::new(), rejected: Vec::new() }),
         };
@@ -303,7 +304,7 @@ impl Updater {
     /// cannot be read, the ones on this Mac are still offered and the failure is logged; with none, it is the error.
     fn previews(&self) -> Result<Check, UpdateError> {
         let skipped = self.state().skipped;
-        let mut found = feed::local_offers(&self.layout.offers(), &self.running, &skipped);
+        let mut found = feed::local_offers(&self.layout.offers(), Channel::Preview, &self.running, &skipped);
         let passed: Vec<String> = skipped.into_iter().chain(found.builds.iter().map(|build| build.tag.clone())).collect();
         match feed::previews(&*self.parts.http, &self.config.feed, &self.running, &passed) {
             Ok(published) => {

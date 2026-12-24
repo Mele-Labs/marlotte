@@ -160,7 +160,7 @@ pub(crate) fn download(layout: &Layout, http: &dyn Http, disk: &dyn Disk, build:
 fn offered_here(layout: &Layout, build: &Build) -> Option<PathBuf> {
     let path = Path::new(build.zip_url.strip_prefix("file://")?);
     let climbs = path.components().any(|part| part == Component::ParentDir);
-    (build.channel == Channel::Preview && path.starts_with(layout.offers()) && !climbs).then(|| path.to_path_buf())
+    (matches!(build.channel, Channel::Preview | Channel::Local) && path.starts_with(layout.offers()) && !climbs).then(|| path.to_path_buf())
 }
 
 /// Copies an offer's zip into the downloads dir, as a download would leave it. `stage` checks it all the same.
