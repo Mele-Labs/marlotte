@@ -171,7 +171,7 @@ test('its helpers stand on one row, whoever needs the owner first', () => {
   const l = { now: Date.parse(at(n)) + 1000 }, crew = crewOf(s, all, drawn([], i => by.get(all.find(x => x.id === i.id)) ?? []), l)
   assert.deepEqual(crew.map(h => plain(h.does)), ['Job 5', 'Job 4', 'Job 1', 'Job 2', 'Job 3'])
   assert.match(text(crewHTML(crew, { room: 1, tight: false, wide: true }, l.now)), /^Job 5 Waiting on you, 1 s 4 more, 1 failed$/)
-  assert.match(text(crewHTML(crew, { room: 5, tight: true, wide: false }, l.now)), /Job 5 Waiting on you$/)
+  assert.match(text(crewHTML(crew, { room: 5, tight: true, wide: false }, l.now)), /, 5 s Waiting on you: Job 5$/)
   assert.deepEqual([fitOf(5, 900, 13), fitOf(5, 330, 12), fitOf(9, 180, 13)].map(f => [f.room, f.tight]), [[5, false], [2, false], [1, true]])
   assert.equal(crewOf(s, all, drawn(), { now: l.now + QUIET }).every(h => h.rank === 2), true)
 })
