@@ -428,6 +428,28 @@ fn an_unreachable_engine_exits_2_and_a_failed_start_leaves_out_the_install_hint(
     );
 }
 
+#[test]
+fn a_slow_start_says_it_is_starting_the_engine_on_stderr_and_not_under_json() {
+    // The binary beside a stand-in for marlotte-fleetd that takes 5 seconds and then fails.
+    let dir = short_dir();
+    let beside = dir.path().join("marlotte");
+    std::fs::copy(MARLOTTE, &beside).unwrap();
+    let engined = dir.path().join("marlotte-fleetd");
+    std::fs::write(&engined, "#!/bin/sh\n/bin/sleep 5\nexit 1\n").unwrap();
+    std::fs::set_permissions(&engined, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let home = dir.path().join("h");
+
+    let output = marlotte_at(&beside, &home, &["reports", "list"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let said = text(&output.stderr);
+    assert!(said.starts_with("Starting the Engine…\nThe Engine isn't running and can't start: "), "{said}");
+
+    let json = marlotte_at(&beside, &home, &["--json", "reports", "list"]).output().unwrap();
+    assert_eq!(json.status.code(), Some(2));
+    assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
+}
+
 /// The first stderr line a follow prints once it is stopped, read after it exits.
 fn stderr_of(child: &mut Child) -> String {
     let mut text = String::new();

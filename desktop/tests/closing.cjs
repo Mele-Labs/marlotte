@@ -32,9 +32,18 @@ function app({ windows = ['a'], busy = [], ready = () => true, voyage } = {}) {
     return v
   })
   const a = { exit: (code) => log.push(`exit ${code}`) }
-  const c = closer({ app: a, views, windowOf: (v) => v.window, crew, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') } })
+  const c = closer({ app: a, views, windowOf: (v) => views.has(v) ? v.window : null, crew, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') } })
   return { c, log, views, crew, made }
 }
+
+test('a page that says it is ready after its window closed is ignored', async () => {
+  const { c, log, made } = app(), seen = []
+  c.shown(made[0], (win) => seen.push(win))
+  assert.deepEqual(seen, [made[0].window])
+  assert.equal(await c.close([...made], true), true)
+  c.shown(made[0], (win) => win.destroy())
+  assert.deepEqual(log, ['prepare a', 'crew.close', 'destroy a', 'chat.close', 'exit 0'])
+})
 
 test('closing one window of several leaves the crew running and asks nothing', async () => {
   const { c, log, made } = app({ windows: ['a', 'b'], busy: ['architecture'] })

@@ -10,6 +10,7 @@
 //
 // A result that is malformed or belongs to another Voyage is refused whole, with
 // an error that carries none of it.
+const { split, readAnswer, optionsOf } = require('./decision-text.cjs')
 const PAGE = 500, MAX_ENTRIES = 5000, MAX_VOYAGES = 1024
 const SLUG = /^[a-z0-9-]{1,64}$/, SCOPE = /^(?:ship|mission:([a-z0-9-]{1,64}))$/, ID = /^ve_[0-9A-Za-z_-]{1,64}$/
 const STATUSES = ['open', 'held', 'done', 'archived'], LEVELS = ['external', 'recorded', 'supervised']
@@ -257,7 +258,7 @@ function detail(slug, { summary: listed, brief, pages }) {
   const current = byId.get(planned), handoff = live('handoff').at(-1)
   const unresolved = [
     ...live('acceptance').flatMap(e => e.body.residual.map(text => ({ what: 'residual', text, ...at(e) }))),
-    ...live('decision').filter(e => e.body.status === 'requested').map(e => ({ what: 'decision', text: e.body.question, ...at(e) })),
+    ...live('decision').filter(e => e.body.status === 'requested').map(e => ({ what: 'decision', text: split(e.body.question)[0], ...at(e) })),
     ...live('assignment').filter(a => !accepted(a)).map(e => ({ what: 'assignment', text: e.body.step, ...at(e) })),
     ...(current?.kind === 'plan' ? current.body.steps.filter(s => s.status !== 'done')
       .map(s => ({ what: 'step', text: s.title, status: s.status, ...at(current) })) : []),
@@ -317,7 +318,9 @@ function history(detail) {
     if (e.kind === 'plan') for (const s of e.body.steps) steps.set(s.id, s.title)
     if (e.kind === 'assignment') assigned.set(e.entry, e.body)
   }
-  const rows = detail.entries.map(({ seq, kind, body: b, refs, replaced_by, recorded }) => {
+  const decisions = new Map(detail.entries.filter(e => e.kind === 'decision').map(e => [e.entry, e]))
+  const rows = detail.entries.map(entry => {
+    const { seq, kind, body: b, refs, replaced_by, recorded } = entry
     const task = kind === 'assignment' ? b : assigned.get(b?.assignment), step = task && steps.get(task.step)
     const on = said => step ? said + ' · ' + step : said
     let title = 'Journal entry', lines = [], facts = []
@@ -327,9 +330,13 @@ function history(detail) {
       case 'assignment': title = step ?? 'Work assigned'; lines = ['Assigned to ' + b.holder.role.replace(/-/g, ' ')]
         if (!step) facts = ['Step ' + b.step]
         break
-      case 'decision': title = b.question
-        lines = [b.resolution ? 'Answer: ' + b.resolution : b.status === 'requested' ? 'No answer in this record' : '',
-          b.recommendation && 'Recommended: ' + b.recommendation, b.options.length && 'Options: ' + b.options.join(' · ')]; break
+      case 'decision': {
+        // Each part on its own line, so a choice is never run into what is said about it.
+        const [question, why] = split(b.question), asked = optionsOf(entry, e => decisions.get(e.replaces)), { choice, words } = readAnswer(asked, b.resolution), [best, reason] = split(b.recommendation), options = b.options.map(split)
+        title = question
+        lines = [why, b.resolution ? (choice ? 'Chose: ' + choice : (asked ? 'Own words: ' : 'Answer: ') + words) : b.status === 'requested' ? 'No answer in this record' : '', choice && words && 'Note: ' + words,
+          best && 'Recommended: ' + best, reason, options.length && 'Options: ' + options.map(([o]) => o).join(' · '), ...options.map(([o, about]) => about && o + ': ' + about)]; break
+      }
       case 'verification': title = on(b.exit_code === 0 ? 'Check passed' : 'Check failed'); lines = [b.command]
         facts = ['Exit code ' + b.exit_code, 'Candidate ' + b.candidate]; break
       case 'handback': title = on('Work returned'); lines = [b.outcome, ...b.claims]; break

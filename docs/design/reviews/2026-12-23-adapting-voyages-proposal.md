@@ -58,7 +58,7 @@ Changes required at b93a3dc0. At 9f221923: approved with findings 7 and 8, both 
 | Surface | Home and sidebar |
 | Issue | While swaps are off and the release step is on hold, Home's card for Class swaps says "Running", and the sidebar has the running mark. After "Not yet" it says the same with nothing going on. |
 | Evidence | Home and sidebar at Swaps start failing, and after Not yet |
-| Authority | True state in AGENTS.md; DC-A03 |
+| Authority | True state in AGENTS.md; DC-A09 |
 | User impact | The rescue card says stopped and the card below says running. |
 | Correction | Say "Held for a rescue" on the card and in the sidebar, or name the follow-up that carries on. |
 | Acceptance criteria | During a rescue no screen says the held Voyage is running, except for work that really is. |
@@ -124,16 +124,18 @@ Pictures were taken from the prototype in a hidden browser at 1440 by 800, 1024 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
 | DC-A01 | Pass | Home, Voyage | 1440 | Both | Labels, counts | None | None |
-| DC-A03 | Fail | Home, sidebar during a rescue | All | Both | Status | 3 | Say held |
+| DC-A03 | Not tested | | | | | | |
 | DC-A05 | Fail | Follow-up heading | 390 | Midnight | Heading | 6 | Don't break the word |
 | DC-A06 | Fail | Class swaps, rescue | 1024, 390 | Both | Order | 4 | Same order as the wide page |
-| DC-A09 | Fail | Rescue after closing | 1440 | Fieldnotes | Linked Voyage | 6 | True state |
+| DC-A09 | Fail | Home and sidebar during a rescue; rescue after closing | All | Both | Status, linked Voyage | 3, 6 | Say held. True state |
 | DC-A10 | Pass | Answering by key | 1440 | Midnight | Focus lands on the outcome | None | None |
 | DC-A02 | Not tested | | | | | | |
 | DC-A04 | Not tested | | | | | | |
 | DC-A07 | Not tested | | | | | | |
 | DC-A08 | Not tested | | | | | | |
 | DC-A11 | This review | | | | | | |
+
+Corrected 2026-12-24. DC-A03 held a Voyage's state, but it checks the status of crew. Two places that disagree are DC-A09. Finding 3 cited a wrong check as authority, now corrected. No finding's severity and no verdict changed.
 
 ## Shared component assessment
 

@@ -39,5 +39,13 @@ function readAnswer(options, resolution) {
   const [first, rest] = split(resolution), pick = first ? (options ?? []).findIndex(o => split(o)[0] === first) : -1
   return pick < 0 ? { words: String(resolution ?? '').trim() } : { pick, choice: first, words: rest }
 }
+// The options an answer was given to. An answer leaves them out, so they are on the question it
+// replaced, or on the one before that when the answer was changed. `replaced` finds a decision's
+// earlier one. Undefined when no options are found.
+function optionsOf(d, replaced) {
+  const seen = new Set()
+  while (d?.body && !d.body.options?.length && !seen.has(d)) { seen.add(d); d = replaced(d) }
+  return d?.body?.options?.length ? d.body.options : undefined
+}
 
-module.exports = { split, write, read, answer, readAnswer }
+module.exports = { split, write, read, answer, readAnswer, optionsOf }

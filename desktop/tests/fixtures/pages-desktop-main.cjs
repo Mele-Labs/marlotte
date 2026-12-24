@@ -29,6 +29,7 @@ dialog.showMessageBox = async (...args) => {
   return { response: answer === 'last' ? buttons.length - 1 : answer }
 }
 let folder
+const tools = {}
 dialog.showOpenDialog = async () => ({ canceled: !folder, filePaths: folder ? [folder] : [] })
 // A menu that main would pop up is held here, as it would draw over whatever is on the screen.
 let popped
@@ -68,6 +69,8 @@ app.once('browser-window-created', (_, win) => {
     size([width, height]) { win.setSize(width, height) },
     // One item of the app's own menu bar, by its words. A hidden window is never in front, so it stands in for the one that is.
     menu([top, label]) { BrowserWindow.getFocusedWindow = () => win; Menu.getApplicationMenu().items.find(m => m.label === top || m.role === top).submenu.items.find(i => i.label === label).click() },
+    // Messages to Marlotte's tools, all at once, under the binding a session would hold.
+    tools: ([binding, ...messages]) => { const t = tools[binding] ??= require('./tools-main.cjs').session(journal, binding); return Promise.all(messages.map(m => t.answer(m))) },
     quit() { app.quit() },
     questions: () => questions,
     answer(n) { answer = n },
