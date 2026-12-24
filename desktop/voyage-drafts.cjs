@@ -19,7 +19,8 @@ const voyages = { folder: 'voyage-drafts-v1', none: { fields: {}, talk: {} }, va
 // By crew member, one record of the message box: what is in it, and in `sent` each press of Send that Claude Code
 // hasn't had yet. A press takes the words and pictures out of the box and into `sent` in one write, so they are
 // never in both or in neither. `asked` is set while the Engine may have it, `kept` is the Engine's id for it once
-// it does. A picture is named here and its file is below; one without a file couldn't be kept.
+// it does. `held` is one pressed while a hosted role was busy, which only crew-host.cjs sends: `went` is the session
+// it may have gone to. A picture is named here and its file is below; one without a file couldn't be kept.
 const ROLE = /^[a-z][a-z0-9-]{0,63}$/, FILE = /^[0-9a-f]{64}$/, ID = /^[0-9a-f-]{36}$/
 const words = d => plain(d) && typeof d.text === 'string' && (d.about === undefined || (plain(d.about) && ['kind', 'id', 'name'].every(k => typeof d.about[k] === 'string'))) &&
   (d.pictures === undefined || (Array.isArray(d.pictures) && d.pictures.length <= 20 && d.pictures.every(p => plain(p) && typeof p.name === 'string' && (p.file === undefined || FILE.test(p.file)))))

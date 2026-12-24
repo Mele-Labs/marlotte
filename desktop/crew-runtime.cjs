@@ -448,7 +448,7 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
   const pagesChanged = page => { if (runtime?.pages) broadcast('pages-changed', page) }
   // The owner's own sessions, when the packager turned them on. They need the enrolled Engine.
   const own = runtime?.own && require('./own-session.cjs').serve(journal, handle, broadcast, { ...runtime.own, pagesChanged })
-  const crew = require('./crew-host.cjs').serve(journal, own?.handle ?? handle, broadcast, quit, runtime?.hosting, pinMessage)
+  const crew = require('./crew-host.cjs').serve(journal, own?.handle ?? handle, broadcast, quit, runtime?.hosting, pinMessage, !own)
   const host = !own ? crew : { ...crew, hasOwn: true, busy: () => [...crew.busy(), ...own.busy()],
     close: () => Promise.all([crew.close(), own.close()]), quit: () => Promise.all([crew.quit(), own.close()]) }
   if (!runtime) return host

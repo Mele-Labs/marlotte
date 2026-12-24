@@ -41,8 +41,9 @@ export function deliveryLabel(d: unknown): string {
   return typeof d === 'string' && Object.hasOwn(deliveryWords, d) ? deliveryWords[d as Delivery] : ''
 }
 export type CrewItem =
-  // `held` was pressed while the role was busy and waits its turn, numbered so it can be taken back.
-  | { kind: 'role' | 'you'; text: string; at?: string; held?: number; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
+  // `held` was pressed while the role was busy and waits its turn, by its key. `stuck` is one that nothing
+  // will send by itself: the app was closed, or the role stopped. `unsure` may have gone.
+  | { kind: 'role' | 'you'; text: string; at?: string; held?: string; stuck?: 'not-sent' | 'unsure'; to?: string; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
       corrected?: boolean; correctionOf?: number }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }
@@ -73,6 +74,8 @@ export type CrewRole = {
   measures?: { turns: number; failed: number; interrupted: number; permissions: number; incomplete: boolean
     input?: number; output?: number; cacheRead?: number; cacheWrite?: number }
   usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; contextUsed?: number; contextLimit?: number }
+  // Pressed and not gone, as main wrote them down.
+  unsent?: { id: string; text: string; at: string; to: string; unsure?: true }[]
   thread: CrewItem[]
 }
 export type CrewView = { state: 'loading' | 'ready' | 'none' | 'unreachable' | 'unavailable'; login?: string; roles: CrewRole[] }
@@ -451,7 +454,7 @@ function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Correct
   const time = `<time>${e(when(i.at, now))}</time>`
   switch (i.kind) {
     case 'you': return i.held === undefined ? `<li data-crew-message="you"><p data-crew-who><strong>You</strong>${time}</p>${body(i)}</li>`
-      : `<li data-crew-message="you"><p data-crew-who><strong>You</strong></p>${body(i)}<p data-crew-held>${role.composer === 'starting' ? `Sends when ${e(role.title)} is ready` : 'Sends when this turn ends'}<button type="button" data-crew-take="${i.held}">Take back</button></p></li>`
+      : `<li data-crew-message="you"><p data-crew-who><strong>You</strong></p>${body(i)}<p data-crew-held>${waits(i, role)}</p></li>`
     case 'review': return `<li data-crew-message="role"><p data-crew-who>${roleFace('engineer', monogram('Engineer', 'thread'), ' data-size="thread"')}<strong>Engineer review</strong>${time}</p><div data-crew-body>${e(i.text)}</div>${reviewContact(i)}</li>`
     case 'role': return `<li data-crew-message="role"><p data-crew-who>${face(role, 'thread')}<strong>${e(messageAuthor(role,i.previousSession))}</strong>${time}</p>${body(i)}</li>`
     case 'tool': return `<li data-crew-tool${i.running ? '="running"' : ''}>${icon(i.running ? 'running' : 'terminal')}`
@@ -491,6 +494,13 @@ export function crewTarget(role: CrewRole): string {
   return localTarget(role) ? `local:${role.generation ?? ''}` : 'role'
 }
 
+// Where a pressed message stands, and what can be done about it. One that may have gone can't be taken back.
+function waits(i: Extract<CrewItem, { kind: 'role' | 'you' }>, role: CrewRole): string {
+  const does = (action: string, name: string) => `<button type="button" data-crew-action="${action}" data-crew-role="${e(role.name)}" data-crew-id="${e(i.held!)}">${name}</button>`
+  if (!i.stuck) return (role.composer === 'starting' ? `Sends when ${e(role.title)} is ready` : 'Sends when this turn ends') + does('take-back', 'Take back')
+  const can = !role.providerBlocked && (!role.composer || holdsMessage(role)) && i.to === crewTarget(role)
+  return (i.stuck === 'unsure' ? 'May not have been sent' : 'Not sent') + (can ? does('resend', 'Send') : '') + (i.stuck === 'unsure' ? '' : does('take-back', 'Take back'))
+}
 // It can't take a message this moment and will on its own, so one sent now is held for it.
 export const holdsMessage = (role: CrewRole) => !role.providerBlocked && !role.messagingOnly && (role.composer === 'starting' || role.composer === 'busy' && !!role.running)
 

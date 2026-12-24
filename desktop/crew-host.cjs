@@ -13,12 +13,17 @@
 // last CLI session id (for Resume), an Interrupted marker written at quit,
 // and the per-turn record (H7): outcome, usage and state changes as compact
 // lines. No transcript is copied; the thread shown is held in memory only.
+// A message pressed while a role was busy is kept in the message box's record
+// (voyage-drafts.cjs) until Claude Code's own record has it.
 const fs = require('node:fs')
+const os = require('node:os')
 const { join, isAbsolute, dirname } = require('node:path')
-const { createHash } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { execFile, execFileSync } = require('node:child_process')
 const { isDeepStrictEqual } = require('node:util')
 const sup = require('./first-mate-supervisor.cjs')
+const drafts = require('./voyage-drafts.cjs')
+const { transcript } = require('./own-transcript.cjs')
 
 const POLL = 2500
 const DOUBLE_PRESS = 500
@@ -339,6 +344,59 @@ function open(cfg, options = {}) {
     changed()
   }
 
+  // ---- Messages pressed while a role was busy ----
+  // Each is written down before the box is emptied, under a key of its own, and goes once, when the
+  // owner's kept press or a new one names that key. `went` is written just before it goes, with the session
+  // it goes to. After that only Claude Code's record of the session says whether it arrived.
+  // Off while the owner's own sessions run: they keep the same file themselves (own-session.cjs).
+  const store = o.keeps ? drafts.open(cfg.hostDir, drafts.conversations) : undefined
+  let boxes = {}, shut = !store
+  if (store) try { boxes = store.read() } catch { shut = !store.aside() }
+  // Who each was for, for as long as this host runs, and the ones Claude Code was given in the turn under way.
+  const aims = new Map(), flying = new Set()
+  const pressed = name => (boxes[name]?.sent ?? []).filter(p => p.held)
+  function keepBox(name, sent) {
+    const box = boxes[name] ?? { text: '' }, all = { ...boxes, [name]: { ...box, sent } }
+    if (shut || !store.keep(all)) return false
+    boxes = all
+    return true
+  }
+  const amend = (name, id, fn) => keepBox(name, (boxes[name]?.sent ?? []).flatMap(p => p.id === id ? fn(p) ?? [] : [p]))
+  function forget(name, id) {
+    if (!amend(name, id, () => undefined)) return false
+    aims.delete(id)
+    flying.delete(id)
+    return true
+  }
+  const arrived = (r, p) => {
+    const session = typeof p.went === 'string' ? p.went : r.session
+    return !!session && transcript(join(o.userHome ?? os.homedir(), '.claude'), session).rows.some(row => row.uuid === p.id)
+  }
+  // The turn is over, or this host has just opened: any that Claude Code has is done with.
+  function settleSent(r) {
+    for (const p of pressed(r.name)) {
+      if (!p.went) continue
+      flying.delete(p.id)
+      if (arrived(r, p)) forget(r.name, p.id)
+    }
+  }
+  // The session a first message went to is known once it answers.
+  function named(r, session) {
+    for (const p of pressed(r.name)) if (flying.has(p.id) && p.went === true) amend(r.name, p.id, x => ({ ...x, went: session }))
+  }
+  function hold(r, request) {
+    need(text(request.text, 32 * 1024) && request.text.trim() && request.text.isWellFormed() && !request.text.includes('\0'))
+    if (shut || request.workKey !== undefined) return { refused: shut ? 'unsaved' : 'work' }
+    const local = request.local === true, id = randomUUID()
+    if (!keepBox(r.name, [...(boxes[r.name]?.sent ?? []), { id, at: iso(), text: request.text, held: true, ...(local ? { local } : {}) }])) return { refused: 'unsaved' }
+    aims.set(id, { ...(local ? { generation: request.generation } : {}), ...(request.conversation !== undefined ? { conversation: request.conversation } : {}) })
+    changed()
+    return { ok: true, id }
+  }
+  // As the window sees them. One in the turn under way is in the thread already.
+  const unsent = name => pressed(name).filter(p => !flying.has(p.id)).map(p => ({ id: p.id, text: p.text, at: p.at,
+    to: p.local ? `local:${aims.get(p.id)?.generation ?? ''}` : 'role', ...(p.went ? { unsure: true } : {}) }))
+
   function role(name) {
     let r = roles.get(name)
     if (!r) {
@@ -356,6 +414,7 @@ function open(cfg, options = {}) {
       if (r.interrupted) r.since = r.interrupted.at
       else if (r.earlier) r.since = undefined
       roles.set(name, r)
+      settleSent(r)
     }
     return r
   }
@@ -629,10 +688,12 @@ function open(cfg, options = {}) {
             const h = r.hosted
             need(!h.session || h.session === e.session)
             h.session = e.session
+            named(r, e.session)
             remember(r, h)
           } catch { abortStart(r, r.sup) }
         } else if (e.mode === 'default' && (!r.resume || e.session === r.resume) && r.session !== e.session) {
           r.session = e.session
+          named(r, e.session)
           writeJson(file(r.name, 'session.json'), { session: e.session })
         }
         break
@@ -689,6 +750,8 @@ function open(cfg, options = {}) {
         }
         break
       case 'result':
+        // The turn it began is answered, so it arrived.
+        for (const p of pressed(r.name)) if (flying.has(p.id)) forget(r.name, p.id)
         tally(r, e)
         for (const i of r.thread) if (i.kind === 'tool') i.running = false
         // The turn ended without the allowed use's own result.
@@ -712,6 +775,7 @@ function open(cfg, options = {}) {
         invalidate(r)
         if (e.may_still_be_running === false) void finish(r)
         r.ended = { how: e.how, at: now }
+        settleSent(r)
         for (const c of cards(r)) {
           if (c.state === 'waiting' || c.state === 'allowing' || c.state === 'denying') c.state = 'withdrawn'
           if (c.state === 'sent') c.state = 'unknown'
@@ -954,10 +1018,12 @@ function open(cfg, options = {}) {
     need(roster.list.some(x => x.name === request.role) || roles.has(request.role))
     const r = role(request.role)
     if (request.action === 'stop') return stop(r)
+    // Written down in the press itself, whatever the role is doing.
+    if (request.action === 'hold') return hold(r, request)
     // Reads only, so it neither waits for a turn nor holds one up.
     if (request.action === 'check-review') return checkReply(r, request.id, sender)
     if (request.action === 'show-reviews' || request.action === 'hide-reviews') return reviews(r, request)
-    if (hosted && ['send', 'answer'].includes(request.action) && !r.hosted?.active) return { refused: 'state' }
+    if (hosted && ['send', 'resend', 'answer'].includes(request.action) && !r.hosted?.active) return { refused: 'state' }
     const epoch = r.epoch
     const p = (r.queue ?? Promise.resolve()).then(() =>
       hosted && r.epoch !== epoch ? { refused: 'stopped' } : perform(r, request))
@@ -1097,7 +1163,8 @@ function open(cfg, options = {}) {
     if (closed) return { refused: 'closed' }
     const s = r.sup
     if (hosted && request.action !== 'stop-again' && (r.unavailable || r.hosted?.invalid)) return { refused: 'hosting-unavailable' }
-    if (hosted && ['send', 'answer'].includes(request.action) && !r.hosted?.active) return { refused: 'state' }
+    if (hosted && ['send', 'resend', 'answer'].includes(request.action) && !r.hosted?.active) return { refused: 'state' }
+    let written
     switch (request.action) {
       case 'start': return start(r)
       case 'resume': need(r.session); return start(r, r.session, false, false, true)
@@ -1122,6 +1189,29 @@ function open(cfg, options = {}) {
         if (!live(s)) return start(r, r.session)
         return { ok: true }
       case 'stop-again': { const out = stopAgain(r); await r.hosted?.ending; changed(); return out }
+      case 'take-back': {
+        const p = pressed(r.name).find(p => p.id === request.id)
+        // One that Claude Code may have can't be taken back.
+        if (!p || p.went) return { refused: 'state' }
+        const out = forget(r.name, p.id) ? { ok: true } : { refused: 'unsaved' }
+        changed()
+        return out
+      }
+      case 'resend': {
+        const p = pressed(r.name).find(p => p.id === request.id)
+        if (!p || flying.has(p.id)) return { refused: 'state' }
+        // It went before the app closed. Its key says so, and it doesn't go twice.
+        if (p.went && arrived(r, p)) { forget(r.name, p.id); changed(); return { ok: true } }
+        // The session on this Mac that it was written for is gone.
+        if (p.local && !aims.has(p.id)) return { refused: 'recipient' }
+        request = { text: p.text, ...(p.local ? { local: true } : {}), ...aims.get(p.id) }
+        written = { id: p.id, going() {
+          if (!amend(r.name, p.id, x => ({ ...x, went: r.hosted?.session ?? r.session ?? true }))) return false
+          flying.add(p.id)
+          return true
+        } }
+      }
+      // falls through
       case 'send': {
         need(text(request.text, 32 * 1024) && request.text.trim() && request.text.isWellFormed() && !request.text.includes('\0'))
         if (!s) return { refused: 'state' }
@@ -1156,7 +1246,9 @@ function open(cfg, options = {}) {
         if (pin && !seatCurrent()) return { refused: 'identity' }
         const topic = scoped ? Object.freeze({workKey:request.workKey, conversation:request.conversation}) : undefined
         const out = await s.send(request.text, pin ? current : undefined, undefined,
-          identity => r.sup === s && (identity === 'bound') === !local && same(now()), scoped ? verifyWork : undefined, topic)
+          identity => r.sup === s && (identity === 'bound') === !local && same(now()), scoped ? verifyWork : undefined, topic, written)
+        // Nothing was written to Claude Code.
+        if (!out.ok && written && flying.delete(written.id)) amend(r.name, written.id, ({ went, ...x }) => x)
         if (out.ok) push(r, { kind: 'you', text: request.text, ...(topic ? {topic} : {}) })
         changed()
         return out
@@ -1313,6 +1405,7 @@ function open(cfg, options = {}) {
           ...(providerBlocked ? { providerBlocked: true } : {}),
           ...(r.resumeBlocked ? { resumeBlocked: true } : {}), ...(r.interrupted ? { interruptedAt: r.interrupted.at } : {}), resumable: !!r.session,
           ...(p.running ? { generation: r.generation } : {}),
+          ...(store && unsent(name).length ? { unsent: unsent(name) } : {}),
           ...(r.earlier ? { earlier: true } : {}), ...(crew ? { reviews: crew } : {}),
           ...(r.usage ? { usage: { ...r.usage } } : {}),
           ...(r.measures ? { measures: { ...r.measures } } : {}),
@@ -1395,14 +1488,14 @@ function open(cfg, options = {}) {
 // from a trusted press of its own control. Stop crew and quit asks the app to
 // quit, which readies every window before host.quit marks the busy roles
 // Interrupted and stops every role.
-function serve(journal, handle, broadcast, quit, hosting, pinMessage) {
+function serve(journal, handle, broadcast, quit, hosting, pinMessage, keeps = true) {
   // Missing main-process wiring must never select the standalone CLI path.
   // Neither the stage configuration nor an IPC request can opt out.
   // Never let an unpinned package start a native session.
   if (journal.state !== undefined || hosting !== undefined) need(typeof journal.crew.crewStorageId === 'string')
   const host = open({ ...journal.crew, state: journal.state, cli: journal.cli, cliHash: journal.cliHash,
     home: journal.home, repo: journal.repo, requiresHosted: true },
-    { hosting, pinMessage, changed: () => broadcast('crew-changed') })
+    { hosting, pinMessage, keeps, changed: () => broadcast('crew-changed') })
   handle('crew-read', () => host.view())
   handle('crew-cancel-check', (sender, id) => host.cancelCheck(id, sender))
   handle('crew-act', (sender, request) => host.act(request, sender))

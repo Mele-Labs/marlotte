@@ -3520,6 +3520,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .pages button:is([data-new-page],[data-again],[data-use-saved]) { color:var(--primary); }
 /* Save and Discard are there when wanted, and quiet beside the text. */
 .development .pages :is([data-draft-does] > button,[role=status]:not([data-long])) { font:var(--desk-label); font-weight:400; }
+.development .pages button.primary { padding-inline:var(--talk-space-16); color:var(--on-primary); background:var(--primary); font-weight:600; }
 .development .pages button[aria-disabled=true] { color:var(--ink-2); background:transparent; }
 .development .pages [role=status] { color:var(--ink-2); }
 .development .pages [role=status]:is([data-note],[data-unsaved]) { color:var(--ink); }
@@ -3606,7 +3607,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-block-ghost] { position:absolute; z-index:2; max-width:min(24em,70%); margin:var(--talk-space-8) 0 0 var(--talk-space-12); padding:var(--talk-space-6) var(--talk-space-12); border-radius:var(--r-md); background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); box-shadow:var(--desk-shadow); pointer-events:none; }
 .development [data-block-ghost] p { margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .development [data-block-ghost] small { color:var(--ink-2); }
-.development [data-block-menu][role=listbox] { width:19em; }
 .development [data-block-menu] { position:absolute; z-index:3; width:16em; max-width:100%; overflow:auto; overscroll-behavior:contain; padding:var(--talk-space-6); background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--control-border); border-radius:var(--talk-space-12); box-shadow:var(--desk-shadow); outline:none; }
 .development :is(.pages, [data-own]) [data-block-menu] button { display:flex; align-items:center; justify-content:space-between; gap:var(--talk-space-10); width:100%; min-height:var(--desk-row); padding-inline:var(--talk-space-10); text-align:left; color:var(--ink); background:transparent; }
 .development :is(.pages, [data-own]) [data-block-menu] button[data-at] { background:var(--selection); }
@@ -3614,9 +3614,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-block-menu] small { color:var(--muted); }
 .development [data-block-menu] svg { flex:none; width:var(--desk-glyph); height:var(--desk-glyph); color:var(--ink-2); }
 .development [data-block-menu] button > span { flex:1; min-width:0; }
-.development [data-block-menu] button > span > small { display:block; }
-.development .pages [data-block-menu][role=listbox] button { padding-block:var(--talk-space-6); }
 .development [data-block-menu][role=listbox] button > small { font-family:var(--mono); }
+.development [data-block-menu] [aria-haspopup]::after { content:'›' / ''; color:var(--ink-2); }
 .development [data-block-menu] [aria-checked=true]::after { content:'✓' / ''; color:var(--primary); }
 .development [data-block-menu] strong { display:block; font:var(--desk-label); color:var(--ink-2); padding:var(--talk-space-6) var(--talk-space-10); }
 .development [data-block-menu] strong:empty { height:var(--talk-rule); padding:0; margin:var(--talk-space-6) var(--talk-space-10); background:var(--divider); }
@@ -3632,8 +3631,16 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development .pages [data-format-bar]:has([data-href]) input { width:9em; }
   .development .pages [data-format-bar] button[data-href]:first-child { max-width:13em; }
 }
-.development [data-page-versions] > div { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 16em), 1fr)); gap:var(--talk-space-24); margin-top:var(--talk-space-24); }
-.development [data-page-versions] [data-choices] { display:grid; gap:var(--talk-space-12); list-style:none; margin:0; padding:0; }
+/* Each choice heads the column of its own text. One under the other, each text says again whose it is. */
+.development [data-page-versions] > :is(div,[data-choices]) { display:grid; grid-template-columns:1fr 1fr; gap:var(--talk-space-24); margin:var(--talk-space-24) 0 0; }
+.development [data-page-versions] [data-choices] { list-style:none; padding:0; }
+.development [data-page-versions] [data-choices] small { color:var(--ink-2); }
+.development .pages [data-choices] button { margin-top:var(--talk-space-8); }
+.development [data-page-versions] article > h2 { display:none; }
+@container (max-width: 36em) {
+  .development [data-page-versions] > :is(div,[data-choices]) { grid-template-columns:1fr; }
+  .development [data-page-versions] article > h2 { display:block; }
+}
 .development [data-page-versions] [data-choices] li { display:flex; flex-direction:column; align-items:flex-start; gap:var(--talk-space-4); }
 .development .pages [data-choices] button { padding-inline:var(--talk-space-12); border:var(--talk-rule) solid var(--control-border); color:var(--ink); font-size:1em; }
 .development [data-page-versions] [data-choices] p { margin:0; color:var(--ink-2); }

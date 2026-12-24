@@ -43,7 +43,7 @@ UNCHECKED = {"marlotte-delivery"}
 # check and has not been judged against the rule; the check only stops it growing.
 WRITES = re.compile(r"\b(?:writeJson|writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|writeSync)\(|\bDatabaseSync\b|\blocalStorage\b|\bindexedDB\b")
 APP_WRITES = {
-    "desktop/pages-main.cjs": (4, "a Page draft the Engine has not accepted yet, and where that new Page goes once it is saved"),
+    "desktop/pages-main.cjs": (5, "a Page draft the Engine has not accepted yet, whether his typing lets it out, and where that new Page goes once it is saved"),
     "desktop/report-store.cjs": (3, "a note or report the Engine has not confirmed yet"),
     "desktop/main.cjs": (1, "writes to stderr why the app closed, and keeps nothing"),
     "desktop/tools-main.cjs": (1, "answers the nudge below; deleted once read"),
