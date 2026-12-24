@@ -3,9 +3,10 @@
 //
 // `launch(options)` starts nothing. Options are { env, home, dir, keep, git, copy, folder, programs, session, instructions, tools, mode, model, thinking }
 // and each agent uses what it needs. It gives { args, env, ignored, forget }: `forget` takes away what it wrote to start.
+// Paths can be given through a link or in other letters.
 // `connect(options)` is given the same, with write(text), on(event) and `launched`, which is what `launch` gave. It says nothing to the program before `open`.
 //   open()                      { session?, folder?, can } or { refused, said, programs }. For `asks-first` the person is asked about
-//                               each program, and it is started again with `programs`: true or false by its id
+//                               each program ({ id, name, words, changes }: what it does, and what of it Marlotte would notice), and it is started again with `programs`: true or false by its id
 //   send({ id, text, pictures }) { ok }, { unsure } when nobody can tell whether it has it, or { refused, said, resets }: nothing was given.
 //                               `stopping`: it can be given once the turn has ended. `waiting`: nobody can tell yet whether one is under way
 //   stop()                      { ok }, or { refused: 'state' } when nothing is under way

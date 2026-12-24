@@ -24,8 +24,8 @@ function place(path) {
   return SPECIAL[v.kind] + (v.subpath ? ` in ${v.subpath}` : '')
 }
 // No answer opens a folder that is kept shut, or one that it is in. macOS takes a path in any case, and a path can lead
-// somewhere else. Of a pattern only what comes before it is known.
-const real = path => { try { return fs.realpathSync(path) } catch { return dirname(path) === path ? path : join(real(dirname(path)), basename(path)) } }
+// somewhere else, so `real` gives it as the disk spells it. Of a pattern only what comes before it is known.
+const real = path => { try { return fs.realpathSync.native(path) } catch { return dirname(path) === path ? path : join(real(dirname(path)), basename(path)) } }
 const folder = path => { const p = path.toLowerCase(); return p.endsWith(sep) ? p : p + sep }
 function shut(path, keep) {
   const plain = resolve(/[*?[{]/.test(path) ? path.slice(0, path.search(/[*?[{]/)).replace(/[^/]*$/, '') : path)
@@ -125,4 +125,4 @@ function ask(method, params, keep = []) {
   return { ...made, no, card: { use: params.itemId, ...made.card, ...(why ? { why } : {}) } }
 }
 
-module.exports = { ask, line }
+module.exports = { ask, real }

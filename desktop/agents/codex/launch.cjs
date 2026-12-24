@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const { dirname, join, isAbsolute } = require('node:path')
 const { randomBytes } = require('node:crypto')
 const { kept } = require('../keep.cjs')
+const { real } = require('./asks.cjs')
 
 // The owner's rule is their subscription and nothing billed apart from it. Each of these is another way to pay or to
 // sign in, or sends the sign-in somewhere else, so none is given to it. The account is checked as well (account.cjs).
@@ -32,10 +33,11 @@ function commits({ git, copy, folder }) {
 // is what they were set to: `open` starts nothing unless Codex gives them back the same.
 // No project is trusted for this session, whatever the person's settings say. A trusted one's settings are used over these,
 // and can open what is kept shut or start programs. Codex goes by the folder, those above it, and the project of a copy.
+// It knows each by its real path, whatever link or letters it was opened by.
 // Full access isn't offered, as nothing can be kept from that.
-function launch({ env, keep, git, copy, folder }) {
-  const extra = commits({ git, copy, folder })
-  if (!isAbsolute(folder ?? '') || !extra.every(([path]) => isAbsolute(path))) throw Error('Unavailable')
+function launch({ env, keep, ...at }) {
+  if (!isAbsolute(at.folder ?? '') || ![at.git, at.copy].every(path => !path || isAbsolute(path))) throw Error('Unavailable')
+  const [folder, git, copy] = [at.folder, at.git, at.copy].map(path => path && real(path)), extra = commits({ git, copy, folder })
   const tag = randomBytes(8).toString('hex'), read = `marlotte-read-${tag}`, work = `marlotte-work-${tag}`
   const shut = kept(keep).map(path => [path, 'deny'])
   const profiles = { [read]: { extends: ':read-only', filesystem: Object.fromEntries(shut) }, [work]: { extends: ':workspace', filesystem: Object.fromEntries([...shut, ...extra]) } }
@@ -49,6 +51,8 @@ function launch({ env, keep, git, copy, folder }) {
     model_provider: '"openai"',
     // Without it Codex can ask the person something only in plan mode.
     'features.default_mode_request_user_input': 'true',
+    // A skill in the project can name a server, and Codex would install it. Skills load where no project is trusted too.
+    'features.skill_mcp_dependency_install': 'false',
     suppress_unstable_features_warning: 'true',
   }
   const plan = { ...env }

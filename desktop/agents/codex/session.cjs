@@ -8,10 +8,10 @@
 // that is `began`. It runs one sent twice twice, so nothing here sends a message again by itself.
 const { wire } = require('./wire.cjs')
 const { guidance } = require('./guidance.cjs')
-const { programs } = require('./programs.cjs')
+const { programs, clean } = require('./programs.cjs')
 const { wrong, ours, limits } = require('./account.cjs')
 const { action, idOf } = require('./actions.cjs')
-const { ask } = require('./asks.cjs')
+const { ask, real } = require('./asks.cjs')
 const { shown, settings } = require('./modes.cjs')
 const { toolbox } = require('./toolbox.cjs')
 const past = require('./record.cjs')
@@ -23,7 +23,7 @@ const input = ({ text, pictures = [] }) => [...pictures.map(url => ({ type: 'ima
 
 class Conversation {
   constructor({ write, on, folder, session, instructions, tools, mode, model, thinking, wait, pause = 500, keep = [], git, programs: allowed = {}, launched }) {
-    Object.assign(this, { on, folder, session, instructions, thread: session, pause, keep, project: git ?? folder, allowed, permissions: launched.permissions })
+    Object.assign(this, { on, folder: real(folder), session, instructions, thread: session, pause, keep, project: real(git ?? folder), allowed, permissions: launched.permissions })
     this.wire = wire({ write, says: (...m) => this.says(...m), asks: (...m) => this.asks(...m), wait, pause })
     this.call = this.wire.call
     this.plan = limits()
@@ -68,11 +68,12 @@ class Conversation {
     if (!ours(settings, this.permissions)) return { refused: 'limits-differ', said: 'Codex would use other limits here than the ones Marlotte sets, so it wasn’t started.' }
     const { all, unread } = programs(settings, this.project, folder), unasked = all.filter(p => typeof this.allowed[p.id] !== 'boolean')
     if (unasked.length) return { refused: 'asks-first', programs: unasked.map(({ server, ...p }) => p) }
-    for (const name of unread) this.on({ kind: 'note', said: `didn’t start “${name}”, which this project names, as Marlotte can’t show what it would do.` })
+    for (const name of unread) this.on({ kind: 'note', said: `didn’t start “${clean(name)}”, which this project names, as Marlotte can’t show what it would do.` })
     const rules = guidance(folder, settings.config.project_doc_max_bytes)
-    if (rules) this.on({ kind: 'note', said: `was given this project’s own rules: ${rules.files.join(', ')}.${rules.cut ? ' They were too long, so the end was left out.' : ''}` })
+    if (rules) this.on({ kind: 'note', said: `was given this project’s own rules: ${rules.files.map(clean).join(', ')}.${rules.cut ? ' They were too long, so the end was left out.' : ''}` })
     this.models = (await call('model/list')).data.filter(m => !m.hidden)
-    const told = [this.instructions, rules?.text, await this.ours.instructions()].filter(Boolean).join('\n\n')
+    // Marlotte's own words come after the project's.
+    const told = [rules?.text, this.instructions, await this.ours.instructions()].filter(Boolean).join('\n\n')
     const how = { cwd: folder, config: { mcp_servers: Object.fromEntries(all.filter(p => this.allowed[p.id]).map(p => [p.name, p.server])) } }
     // It isn't told its permissions here. Started with one that may write, Codex marks the project as trusted in the
     // person's own settings.

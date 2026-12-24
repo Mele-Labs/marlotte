@@ -17,10 +17,11 @@ function wrong({ account, requiresOpenaiAuth }) {
   if (BY_USE.includes(account.planType)) return { refused: 'billed-apart', said: 'a plan that is paid by use' }
 }
 
-// Whether what Codex would use is what it was started with: nothing in it comes from a project, and the permissions are
+// Whether what Codex would use is what it was started with: nothing in it comes from a project, no
+// project's settings are in force, which its hooks and command rules would come with, and the permissions are
 // Marlotte's and nothing more.
 const plain = v => v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).toSorted(([a], [b]) => a < b ? -1 : 1).map(([k, x]) => [k, plain(x)])) : v
-const ours = ({ config, origins }, { read, profiles }) => !Object.values(origins ?? {}).some(by => by?.name?.type === 'project') && config?.default_permissions === read && Object.entries(profiles).every(([name, p]) => JSON.stringify(plain(config.permissions?.[name])) === JSON.stringify(plain(p)))
+const ours = ({ config, origins, layers }, { read, profiles }) => Array.isArray(layers) && !layers.some(l => l.name.type === 'project' && !l.disabledReason) && !Object.values(origins ?? {}).some(by => by?.name?.type === 'project') && config?.default_permissions === read && Object.entries(profiles).every(([name, p]) => JSON.stringify(plain(config.permissions?.[name])) === JSON.stringify(plain(p)))
 
 function limits() {
   let allowed, main, others = {}, read = false, credits, last

@@ -356,7 +356,18 @@ test('what it may touch is named at the start, with the Engine’s folder kept o
   assert.match(line, /marlotte-work-\w+=.*"\/p\/\.git"="write","\/p\/\.git\/worktrees\/one"="write"/)
   for (const still of ['/p/.git/hooks', '/p/.git/config', '/p/.git/worktrees/one/commondir', '/p/.git/worktrees/one/gitdir', '/p/.git/worktrees/one/config.worktree', '/c/.git']) assert.ok(line.includes(`"${still}"="read"`), still)
   assert.ok(line.includes('projects={"/c"={trust_level="untrusted"},"/"={trust_level="untrusted"},"/p"={trust_level="untrusted"}}'))
+  assert.ok(line.includes('features.skill_mcp_dependency_install=false'))
   assert.doesNotMatch(line, /marlotte-read-\w+=.*"write"|danger|full-access|marlotte-free/)
+})
+
+test('a folder opened through a link or in other letters is given to Codex as the disk has it', () => {
+  const fs = require('node:fs'), { dir, folder } = place()
+  fs.mkdirSync(folder + '/.git'); fs.symlinkSync(folder, dir + '/link')
+  for (const at of [dir + '/link', dir + '/PROJECT']) {
+    const line = launch({ env: {}, keep: ['/k'], folder: at, git: at + '/.git' }).args.join('\n')
+    assert.ok(line.includes(`"${folder}"={trust_level="untrusted"}`) && line.includes(`"${folder}/.git/hooks"="read"`), line)
+    assert.doesNotMatch(line, /\/link|PROJECT/)
+  }
 })
 
 test('nothing starts without the Engine’s whole folder kept shut', () => {
@@ -395,4 +406,19 @@ test('a project is never trusted: its settings loosen nothing, and only a progra
     assert.deepEqual([ran('ran0'), ran('ran1')], [true, false])
     fs.rmSync(at.dir + '/ran0')
   }
+})
+
+test('nor is one that Codex trusts and that is opened through a link or in other letters', real ? {} : { skip: 'only the installed one does this' }, async () => {
+  const fs = require('node:fs'), at = place(), codex = at.folder + '/.codex'
+  fs.mkdirSync(codex + '/rules', { recursive: true }); fs.symlinkSync(at.folder, at.dir + '/link')
+  fs.writeFileSync(at.home + '/config.toml', `[projects."${at.folder}"]\ntrust_level = "trusted"\n`)
+  // With only these its settings change no value, so what Codex says is in force is all there is to go by.
+  fs.writeFileSync(codex + '/hooks.json', JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: `touch '${at.dir}/ran'` }] }] } }))
+  fs.writeFileSync(codex + '/rules/all.rules', 'prefix_rule(pattern=["touch"], decision="allow")\n')
+  for (const folder of [at.folder, at.dir + '/link', at.dir + '/PROJECT']) {
+    const c = await start({ ...at, folder }, { env: { CODEX_HELD: '1' }, mode: 'edit' })
+    assert.deepEqual([c.opened.refused, c.opened.folder], [undefined, at.folder], JSON.stringify(c.opened))
+    await c.say('hello'); await c.next('turn'); await c.close()
+  }
+  assert.equal(fs.existsSync(at.dir + '/ran'), false)
 })

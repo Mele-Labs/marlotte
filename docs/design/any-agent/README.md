@@ -90,12 +90,13 @@ A fifth mode, "Work anywhere", was built and is **out**. Its security review got
 
 - The rest of the copy can be changed, as that is the work. If the project keeps its hooks in its own files, as some tools do, a crew member can edit those. Marlotte's own Git calls have to turn hooks off, through the app's one shared setting for Git (`AS_NAMED` in `desktop/work.cjs`, on its way in another branch). Its own `git` has them off already. `own-session.cjs` calls Git by itself, with them on, until that is changed. The merge into the project keeps them, as the project's own hook is meant to run there.
 
-**No project is trusted.** Codex uses a trusted project's own settings over Marlotte's. They could open the Engine's key or the network, start programs outside the sandbox and turn features on (run, the first by the review). So for each session Marlotte tells Codex that the project isn't trusted, whatever the person's settings say, and changes nothing in those (run, also in a subfolder and in a copy). Then:
+**No project is trusted.** Codex uses a trusted project's own settings over Marlotte's. They could open the Engine's key or the network, start programs outside the sandbox and turn features on (run, the first by the review). So for each session Marlotte tells Codex that the project isn't trusted, whatever the person's settings say, and changes nothing in those (run, also in a subfolder, in a copy, and through a link or in other letters). Codex goes by a folder's real path, so that is what it is given. Then:
 
-- Before a session begins, Codex has to give back exactly the limits it was given, with nothing in force from a project. Otherwise it isn't started, and a sentence says so. The two permissions also have new names at each start.
-- **The project's own programs** are still listed by Codex. The host asks the person about each, once in each project, with its name, its command or address, where it runs, what it is given and which of the person's secrets go to it, by name. One they allow is given to Codex for that session as it was shown. Nothing else starts (run). One that can't be put in words doesn't start, and the person gets a line about it.
-- A yes covers the project's files that the command names, as they are then. When one changes it is asked again. What those files load isn't looked at, and the card has to say so.
-- **The project's rules** in `AGENTS.md` aren't read by Codex then (run), so Marlotte reads and passes them on, with Codex's own limit: 32 KiB, or what the person's settings say. A line in the session names the files that were read, and says when the end was left out.
+- Before a session begins, Codex has to give back exactly the limits it was given, and say that no project's settings are in force. Otherwise it isn't started, and a sentence says so. The two permissions also have new names at each start.
+- **The project's own programs** are still listed by Codex. The host asks the person about each, once in each project, with its name, its command or address, where it runs, what it is given and which of the person's secrets go to it, by name. One they allow is given to Codex for that session as it was shown. Nothing else starts (run). One that can't be put in words doesn't start, and the person gets a line about it. Values stand in quotes, characters that can't be seen are written out, and a sign-in in an address is hidden.
+- A yes covers the project's files that the program names, also inside an option, a shell command or a setting, as they are then. When one changes it is asked again. What those files load, and what is in a folder, isn't looked at. The card shows a sentence with which files are watched, and that a change in any other can't be noticed (`changes`).
+- **Skills** still load from a project that isn't trusted. Codex's setting that installs a server a skill asks for is off at every start. Whether a turn would have installed one isn't known.
+- **The project's rules** in `AGENTS.md` aren't read by Codex then (run), so Marlotte reads and passes them on, with Codex's own limit: 32 KiB, or what the person's settings say. A line in the session names the files that were read, and says when the end was left out. The rules stand between marks made for that start (`desktop/marks.cjs`), and Marlotte's own words come after them.
 - **What this costs.** In Marlotte, Codex doesn't use a project's own Codex model, hooks or command rules, even ones the person approved. That sentence stands where Codex is chosen for a crew member (`about.without`, shown from slice 6).
 
 Every session is also started read-only, and the wider permission goes with each turn. Started with one that may write, Codex marks the project as trusted in the person's own settings (run).
@@ -106,7 +107,7 @@ Every session is also started read-only, and the wider permission goes with each
 
 | | |
 |---|---|
-| Started by one of the agent's own commands | Ended |
+| Started by one of the agent's own commands | Ended, and named |
 | Started through a server, or the server itself | Named. Nobody can tell whose it is: the person may have started it there |
 | Has a terminal, detached before it was seen, or only works in the agent's folder | Named |
 
