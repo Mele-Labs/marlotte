@@ -383,8 +383,10 @@ function open(cfg, o) {
         for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult)
         const by = row.toolUseResult?.agentId
         if (by) for (const x of helper(by)) each(x, blocks[0].tool_use_id)
-      } else if (row.type === 'user' && row.origin?.kind === 'task-notification') {
-        for (const [use, status] of notices(words)) came(tools.get(use), status)
+      } else if ((row.origin ?? row.attachment?.origin)?.kind === 'task-notification') {
+        // One that came while it worked is kept beside the conversation, and not as a message in it.
+        const text = row.attachment ? row.attachment.prompt : words
+        if (typeof text === 'string') for (const x of notices(text, Array.isArray(row.joinedNoticeLengths) ? row.joinedNoticeLengths : [])) came(leftBy([...tools.values()], x.task, x.use), x)
       } else if (row.type === 'user' && !parent && !row.isMeta && !row.origin) {
         if (/^\[Request interrupted/.test(words)) {
           // The reply it cut short is only in the Engine.
@@ -669,8 +671,12 @@ function open(cfg, o) {
       r.modes = [...new Set([...(r.modes ?? MODES), r.mode])]
       state(r, r.state)
     } else if (row.subtype === 'task_notification') {
-      const i = toolItem(r, row.tool_use_id)
-      if (came(i, row.status)) touch(r, i)
+      const i = leftBy(r.thread, row.task_id, row.tool_use_id)
+      if (came(i, { status: row.status, summary: row.summary, waits: row.waiting_on_agents || row.no_report_note })) touch(r, i)
+    } else if (row.subtype === 'task_started' || (row.subtype === 'task_updated' && row.patch?.status === 'killed')) {
+      // One that ended can be sent on again, and a stop can come as this alone.
+      const i = leftBy(r.thread, row.task_id), again = row.subtype === 'task_started'
+      if (i && (again ? i.came : i.begun) && came(i, again ? { waits: true } : { status: 'killed' })) touch(r, i)
     } else if (row.subtype === 'compact_boundary') event(r, 'compacted')
   }
   const toolItem = (r, id) => id && r.thread.findLast(i => i.kind === 'tool' && i.use === id)
@@ -741,21 +747,42 @@ function open(cfg, o) {
     // only started. How that ends is said later (`came`).
     const exit = more?.exitCode ?? more?.task?.exitCode
     if (['TaskOutput', 'BashOutput'].includes(i.name) && Number.isInteger(exit)) i.exit = exit
-    if (!i.error && (more ? more.backgroundTaskId || more.isAsync === true || more.status === 'async_launched' : i.input?.run_in_background === true)) i.begun = true
+    const task = more?.backgroundTaskId ?? more?.agentId
+    if (task) i.task = task
+    if (i.error || !(more ? more.backgroundTaskId || more.isAsync === true || more.status === 'async_launched' : i.input?.run_in_background === true)) delete i.came
+    else if (!i.came) i.begun = true
     if (i.name === 'AskUserQuestion' && more?.answers) i.answers = more.answers
     if (i.name === 'TaskCreate' && more?.task?.id) r.tasks.set(String(more.task.id), i.input.subject)
     if (i.name === 'TaskUpdate') i.about = r.tasks.get(String(i.input.taskId))
   }
-  // What it left running came to an end, as Claude Code says itself.
-  const STATUS = ['completed', 'failed', 'stopped', 'killed']
-  function came(i, status) {
-    if (!i || !STATUS.includes(status)) return false
+  // What became of something it left running, as Claude Code says itself (2.1.351). `completed` is also said of a helper
+  // that only waits for work of its own, and of one that ran out of turns. The last one said replaces those before it.
+  // Every other call tells how it ended in its own result.
+  function came(i, { status, summary = '', waits }) {
+    if (!i || !(i.running || i.begun || i.came)) return false
+    const goes = waits || (status === 'completed' ? /" is waiting on its own background work$/.test(summary) : status === undefined && /" is working again: /.test(summary))
+    if (goes) { delete i.came; i.begun = true; return true }
+    if (typeof status !== 'string') return false
     delete i.begun
-    i.came = status === 'killed' ? 'stopped' : status
+    i.came = status === 'killed' || (status === 'completed' && /" stopped at its \S+-turn limit(?: \(partial result\))?$/.test(summary)) ? 'stopped' : ['completed', 'failed', 'stopped'].includes(status) ? status : 'ended'
     return true
   }
-  // The same in its own record: a message of its own with one of these for each.
-  const notices = text => [...text.matchAll(/<task-notification>\s*<task-id>[^<]*<\/task-id>\s*<tool-use-id>([^<]*)<\/tool-use-id>\s*(?:<output-file>[^<]*<\/output-file>\s*)?<status>(\w+)<\/status>/g)].map(([, use, status]) => [use, status])
+  // Its call has one id and the work another, and only the work's is always told.
+  const leftBy = (items, task, use) => items.findLast(i => i.kind === 'tool' && task && i.task === task) ?? items.findLast(i => i.kind === 'tool' && use && i.use === use)
+  // The same in its own record. Only the head of each is Claude Code's: a helper's own words come after it, and may
+  // look like another one. Where several came as one message, it says how long each is.
+  const HEAD = /^<task-notification>\n<task-id>([^<]*)<\/task-id>(?:\n<tool-use-id>([^<]*)<\/tool-use-id>)?(?:\n<task-type>[^<]*<\/task-type>)?(?:\n<output-file>[^<]*<\/output-file>)?(?:\n<status>([^<]*)<\/status>)?(?:\n<summary>([\s\S]*?)<\/summary>)?/
+  function notices(text, sizes) {
+    const out = []
+    for (let n = 0, at = 0; n < Math.max(1, sizes.length); n++) {
+      at = text.indexOf('<task-notification>', at)
+      const [, task, use, status, summary] = at < 0 ? [] : HEAD.exec(text.slice(at)) ?? []
+      if (task === undefined) break
+      out.push({ task, use, status, summary })
+      at += sizes[n] ?? 0
+    }
+    return out
+  }
   function finished(r, row) {
     const cutting = r.cutting, failed = row.is_error || (row.subtype && row.subtype !== 'success')
     settle(r)

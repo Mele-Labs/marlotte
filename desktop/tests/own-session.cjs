@@ -1155,6 +1155,12 @@ test('what a tool did is one plain line, and never Marlotte’s own field names 
   assert.match(said('Agent', { description: 'Check the tides', run_in_background: true }, { came: 'completed' }), /^A helper finished: Check the tides/)
   assert.match(said('Agent', { description: 'Check the tides' }, { came: 'failed' }), /Didn’t work/)
   assert.match(said('Agent', { description: 'Check the tides' }, { came: 'stopped' }), /stopped/i)
+  // One that ended without saying how is not called done, nor failed.
+  for (const [name, input] of [['Bash', { command: 'npm test' }], ['Bash', { command: 'npm test', description: 'Run the tests' }], ['Agent', { description: 'Check the tides' }]]) for (const more of [{}, { run_in_background: true }]) {
+    const line = said(name, { ...input, ...more }, { came: 'ended' })
+    assert.match(line, /^Started.*Ended, not known how/, line)
+    assert.doesNotMatch(line, /finished|Ran |Didn’t work/, line)
+  }
   for (const name of ['Bash', 'Grep', 'Task', 'mcp__tracker__run']) assert.doesNotMatch(said(name, {}, { output: 'FAIL: 3 tests failed' }), /Didn’t work|Error/, name)
   assert.match(said('Bash', { command: 'git log', description: 'Read the three latest commits' }), /^Read the three latest commits/)
   const other = said('mcp__tracker__add', { team_name: '<b>Boats</b>', labels: ['a', 'b'] }, { output: '{"ok":true}' })
@@ -1270,6 +1276,21 @@ test('a command left running is only started until its end is told, also after a
   me = await session('left')
   await me.read()
   assert.deepEqual(stands(), [[false, 'failed'], [true, undefined]])
+})
+
+// The shapes are those of 2.1.351 and 2.1.355: its own words on each field, and notices in real records.
+test('a helper left running is done only when Claude Code says so, also after a restart', { timeout: 60_000, skip: real && 'the fake’s own words' }, async () => {
+  let me = await session('helpers')
+  await me.act('project')
+  await me.say('leave helpers running')
+  await me.idle()
+  const stands = () => Object.fromEntries(me.page().items.filter(i => i.name === 'Agent').map(i => [i.input.description, i.begun ? 'running' : i.came]))
+  const expected = { done: 'completed', waiting: 'running', 'waiting then done': 'completed', 'on others': 'running', 'out of turns': 'stopped', killed: 'stopped', blocked: 'ended', again: 'running', 'stopped alone': 'stopped', 'no call named': 'failed', 'quotes one': 'completed' }
+  assert.deepEqual(stands(), expected)
+  await me.s.close()
+  me = await session('helpers')
+  await me.read()
+  assert.deepEqual(stands(), expected)
 })
 
 test('the file tools can’t read the Engine’s owner key, or the session’s settings', { timeout: 60_000, skip: !real && 'needs the real program' }, async () => {
