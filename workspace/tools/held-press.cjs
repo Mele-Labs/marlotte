@@ -7,7 +7,7 @@
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { chosen, ended } = require('./ending.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
-const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
+const { open, showing, v, crewRole, pw, EXE, stays } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const { reportsEngine } = require('../../desktop/tests/fakes/reports-engine.cjs'), { reports, history } = require('../../desktop/reports.cjs'), { reportStore } = require('../../desktop/report-store.cjs')
 const { deck } = require('../../desktop/deck.cjs'), below = require('../../desktop/tests/fixtures/deck.cjs'), { joinDraft } = require('../model/page-join.ts')
@@ -69,6 +69,29 @@ const parts = {
     check('a choice in the quiz, with news between the release and the click: it is made', order === 'news,click' && await choice.nth(1).isChecked(), order)
     check('a choice in the quiz, with news between the release and the click: and the news is there', (await s.page.locator('[data-quiz-count] >> visible=true').innerText()).includes('1 of 3'))
     await s.close()
+  },
+  // Drawn again, a field is another element. The keyboard, the words and the caret are put back before anything else can run.
+  async 'the keyboard while they write'({ visit }) {
+    const ask = n => ({ entry: 've_q' + n, question: 'Which coast is charted ' + n + '?', choices: [{ choice: 'The north', recommended: true }, { choice: 'The south', recommended: false }] })
+    const quiz = (...ns) => ({ quiz: { id: 'quiz', questions: ns.map(ask), answers: ns.map(() => null) } }), said = [{ id: 'i1', at: by.at, rev: 1, kind: 'role', text: 'Ready.' }]
+    const tab = async s => { await s.voyage(); await s.page.locator('[data-voyage-views] [data-view=questions]').click(); await s.page.waitForTimeout(400) }
+    for (const [name, more, there, sel, mark, news] of [
+      ['an answer to a decision', {}, tab, 'textarea[id="answer-ve_11-text"]', 'Which chart comes 3?', { decisions: [asks(3), asks(1), asks(2)] }],
+      ['their own words in the quiz', { journal: journal(quiz(1, 2)) }, tab, '[data-quiz] textarea', '1 of 3', quiz(1, 2, 3)],
+      ['the message box', { own: said, crew: { state: 'ready', login: 'shared', roles: [{ ...crewRole('first-mate', 'First mate', 'idle', { running: true }), own: true }] } }, async s => { await s.page.evaluate(() => document.querySelector('[data-place=conversations], [data-link=conversations]').click()); const row = s.page.locator('[data-own-open=first-mate] >> visible=true'); if (await row.count()) await row.click(); await s.page.locator('[data-own-thread] >> visible=true').waitFor() }, '[data-own-box] textarea', 'And one more.', [...said, { id: 'i2', at: by.at, rev: 2, kind: 'role', text: 'And one more.' }]],
+    ]) for (const when of ['as they press in it', 'between the release and the click', 'straight after the click']) {
+      const s = await visit(more), { page } = s, field = page.locator(sel).locator('visible=true').first()
+      await there(s); await field.click(); await page.keyboard.type('Still writing'); await page.waitForTimeout(500)
+      await page.evaluate(news => { const p = window.__press; window.__news = () => Array.isArray(news) ? p.say(news) : p.change({ ...p.journal, revision: 1, ...news }) }, news)
+      const r = await field.boundingBox(); await page.mouse.move(r.x + 40, r.y + r.height / 2)
+      if (when.startsWith('between')) await page.evaluate(() => window.addEventListener('pointerup', () => window.__news(), { capture: true, once: true }))
+      await page.mouse.down(); const looks = await stays(page)
+      if (when.startsWith('as')) { await page.evaluate(() => window.__news()); await page.waitForTimeout(150) }
+      await page.mouse.up(); if (when.startsWith('straight')) await page.evaluate(() => window.__news())
+      const came = await page.waitForFunction(mark => document.body.innerText.includes(mark), mark, { timeout: 3000 }).then(() => true, () => false); await page.waitForTimeout(100)
+      const seen = await looks.end()
+      check(`${name}, with news ${when}: the keyboard, the words and the caret stay`, came && seen.ok && /\|Still writing\|/.test(seen.was), [came, seen]); await s.close()
+    }
   },
   async 'a button held for good'({ visit }) {
     const s = await visit(), on = await s.page.locator('[data-home-brief] [data-kind=missions] button').first().boundingBox()
