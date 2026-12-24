@@ -147,6 +147,12 @@ async function whole(browser) {
   await s.show(); await page.waitForTimeout(300); check('whole: also when the page is drawn again', !await page.locator('.journey [data-approve-yes]').isVisible(), await text(dock))
   await dock.getByRole('button', { name: 'Show every step' }).click(); await page.waitForTimeout(200)
   check('whole: Show every step brings all of them back, and Approve', await search.inputValue() === '' && await page.locator('.journey [data-approve-yes]').isVisible() && !/hidden/.test(await text(dock)) && await page.locator('.journey [data-plan] > article[data-step]').evaluateAll(all => all.every(x => x.checkVisibility())), await text(dock))
+  // The end of the long plan on a phone, whole and searched.
+  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(400); const side = page.locator('[data-beside-switch] [data-side=page]'); if (await side.isVisible()) await side.click()
+  const yes = page.locator('.journey [data-approve-yes]'), wide = () => page.evaluate(() => document.documentElement.scrollWidth); await yes.scrollIntoViewIfNeeded(); await page.waitForTimeout(700); await s.shot('whole-end-390')
+  check('whole: at 390 Approve is there, after the last step', await yes.isVisible() && await wide() === 390, await wide())
+  await search.fill('Draw three'); await page.waitForTimeout(200); const back = dock.getByRole('button', { name: 'Show every step' }); await back.scrollIntoViewIfNeeded(); await s.shot('whole-search-390')
+  check('whole: and searched, the way back is big enough to press', (await back.boundingBox()).height >= 44 && !await yes.isVisible() && await wide() === 390, await back.boundingBox())
   check('whole: no errors', !s.errors.length, s.errors); await s.close()
 }
 

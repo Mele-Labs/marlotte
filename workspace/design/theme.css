@@ -3228,6 +3228,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
   justify-self:end; border:0; color:var(--primary); background:transparent; min-height:var(--desk-target);
 }
 .development [data-plan-tools] [data-plan-result] { color:var(--ink-2); }
+.development [data-journal] [data-plan-unseen]:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; column-gap:var(--talk-space-12); }
+.development [data-journal] [data-plan-unseen] button { min-height:var(--desk-target); padding:0; color:var(--primary); }
 .development [data-plan] [hidden] { display:none !important; }
 
 /* The Ship rail keeps history and diagnostics outside today's work. */

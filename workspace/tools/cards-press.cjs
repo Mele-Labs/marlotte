@@ -144,7 +144,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await s.shot(file + '-2-chosen')
         await page.keyboard.press('Meta+Enter')
         // The next question is there at once, and the answer is saved a moment later.
-        await title(page, quiz[1].question); await page.waitForTimeout(300)
+        await title(page, quiz[1].question); await page.waitForFunction(() => /Everyone with a class\s*Change/.test([...document.querySelectorAll('[data-own-quiz]')].at(-1)?.innerText)).catch(() => {})
         const given = () => s.j.entries().filter(x => x.body.status === 'resolved')
         check(`${name}: ⌘↵ records the choice on that Voyage, as the Voyage’s own page does`, given().length === 1 && given()[0].voyage === NEW && given()[0].caller === 'person:owner' && given()[0].body.resolution === 'Everyone with a class', given())
         check(`${name}: and the keyboard is on the next question`, await page.evaluate(() => /quiz-title$/.test(document.activeElement.id)), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 100)))
