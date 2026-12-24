@@ -208,6 +208,10 @@ if (journaling) {
     }
     for (const id of ['page', 'page-join', 'page-text']) emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
     for (const name of ['crew-host', 'own-session', 'own-stopped', 'own-calls', 'own-hooks', 'own-engine', 'own-role', 'own-transcript', 'own-messages', 'own-box', 'command-run', 'own-runs', 'recall', 'comments', 'tools-main', 'tools-server', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'report-store', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol', 'layouts-main']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+    for (const dir of ['agents', ...fs.readdirSync(desktop + '/agents', { withFileTypes: true }).filter(at => at.isDirectory()).map(at => 'agents/' + at.name)]) {
+      fs.mkdirSync(stage + '/' + dir)
+      for (const name of fs.readdirSync(desktop + '/' + dir).filter(name => name.endsWith('.cjs'))) emit(dir + '/' + name, read(desktop + '/' + dir + '/' + name))
+    }
   } else {
     buildPlan.journal.state = path.join(out, 'sitting')
     fs.mkdirSync(buildPlan.journal.state, {mode: 0o700})

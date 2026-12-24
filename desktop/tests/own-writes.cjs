@@ -17,7 +17,7 @@ const KNOWN = {
   // No conversation's: pictures, what isn't sent on a Voyage, settings, the Ship's folder, his proofs and a Git index.
   'voyage-drafts.cjs writeJson(at(file), src)': 'other',
   'voyage-drafts.cjs writeJson(file, { at: Date.now(), ...earlier(), ...kept })': 'other',
-  'own-session.cjs records.saveJson(settings, { apiKeyHelper': 'other',
+  'agents/claude/launch.cjs records.saveJson(settings, { apiKeyHelper': 'other',
   'own-session.cjs records.writeJson(shared, { project: real })': 'other',
   "sitting.cjs records.append(proofs, '')": 'other',
   'sitting.cjs records.append(proofs, line)': 'other',
@@ -35,10 +35,10 @@ test('a conversation’s records are written only through its queue', () => {
       const known = [...left].find(k => { const [file, ...call] = k.split(' '), at = line.indexOf(call.join(' ')); return file === name && at >= 0 && at <= index && index < at + call.join(' ').length })
       if (known) left.delete(known); else found.push(`${name}: ${line.trim().slice(0, 160)}`)
     }
-    for (const [, next] of source.matchAll(/require\('\.\/([a-z-]+\.cjs)'\)/g)) read(next)
+    for (const [, next] of source.matchAll(/require\('(\.{1,2}\/[a-z./-]+\.cjs)'\)/g)) read(path.join(path.dirname(name), next))
   }
   read('own-session.cjs')
-  assert.ok(seen.has('own-messages.cjs') && seen.has('own-box.cjs') && seen.has('comments.cjs'), 'it followed what the sessions load')
+  assert.ok(seen.has('own-messages.cjs') && seen.has('own-box.cjs') && seen.has('comments.cjs') && seen.has('agents/claude/launch.cjs'), 'it followed what the sessions load')
   assert.deepEqual(found, [], 'these write beside the queue. A conversation’s record goes through disk.change, disk.ask or save; anything else is named above')
   assert.deepEqual([...left], [], 'these are named above and are gone')
 })
