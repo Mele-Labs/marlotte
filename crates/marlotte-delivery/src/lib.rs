@@ -567,6 +567,14 @@ impl Updater {
         read_json(&self.layout.recovery())
     }
 
+    /// The window has opened for this recovery by itself. It is told until it is dismissed, and the next one starts anew.
+    pub fn recovery_seen(&self) -> Result<(), UpdateError> {
+        match self.recovery() {
+            Some(recovery) if !recovery.seen => Ok(write_json(&self.layout.recovery(), &Recovery { seen: true, ..recovery })?),
+            _ => Ok(()),
+        }
+    }
+
     pub fn dismiss_recovery(&self) -> Result<(), UpdateError> {
         Ok(remove(&self.layout.recovery())?)
     }
@@ -711,10 +719,10 @@ impl Updater {
         };
         unchanged()?;
         if let Ok(pid) = engine.pid() {
-            engine.stop(pid).map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("stopping Engine {pid}: {cause}") })?;
+            engine.stop(pid).map_err(|cause| UpdateError::EngineBusy { cause: format!("stopping Engine {pid}: {cause}") })?;
         }
         // One that did not answer may still be there, and nothing is started beside it.
-        let lock = store::lock(&live)?;
+        let lock = store::lock(&live).map_err(|error| UpdateError::EngineBusy { cause: error.to_string() })?;
         // Something may have been written up to the moment it stopped.
         let result = unchanged().and_then(|()| then(lock));
         if result.is_err() {

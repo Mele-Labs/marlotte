@@ -111,8 +111,9 @@ fn going_back_is_one_step_when_nothing_would_be_left_behind() {
     *world.launches.0.borrow_mut() = Default::default();
     run(&world, &["launch"]);
     run(&world, &["confirm"]);
-    let (none, _) = run_on(&world, Some(0), "go\n", &["back", "--app-pid", "42"]);
+    let (none, said) = run_on(&world, Some(0), "go\n", &["back", "--app-pid", "42"]);
     assert_eq!(none.unwrap_err(), "no previous build is kept");
+    assert_eq!(said, [json!({ "error": "no previous build is kept", "kind": "noEarlier" })]);
 }
 
 #[test]
@@ -131,6 +132,7 @@ fn going_back_over_an_upgrade_asks_with_numbers_first_while_the_app_is_open() {
     let (result, said) = run_on(&world, Some(0), "go\n", &["back", "--app-pid", "42"]);
     assert!(result.is_err());
     assert_eq!(said.len(), 1, "it was never ready");
+    assert_eq!(said[0]["kind"], "writtenSince");
     let written = said[0]["written"].clone();
     assert_eq!(written, json!({ "pages": 2, "voyages": 0, "messages": 0, "reports": 0, "decisions": 0, "rules": 0, "more": false }));
     let count = run(&world, &["count"]);
@@ -186,6 +188,11 @@ fn a_build_that_did_not_start_is_in_the_history_and_is_told_until_it_is_dismisse
     assert_eq!(world.installed(), "local-9-abcdef0");
     let status = run(&world, &["status"]);
     assert_eq!((&status["recovery"], &status["restored"]), (&json!("Build 10 didn't start"), &json!("Build 9")));
+    assert_eq!((&status["failed"], &status["unseen"], &status["builds"]), (&json!("Build 10"), &json!(true), &json!([])), "it is not offered again");
+    run(&world, &["seen"]);
+    run(&world, &["launch"]);
+    let status = run(&world, &["status"]);
+    assert_eq!((&status["recovery"], &status["unseen"]), (&json!("Build 10 didn't start"), &json!(false)), "shown once, and still told");
     let history: Vec<Value> = status["history"].as_array().unwrap().iter().map(|entry| json!([entry["op"], entry["label"], entry["outcome"]])).collect();
     assert_eq!(history, [json!(["recovered", "Build 9", "ok"]), json!(["failed", "Build 10", "failed"]), json!(["install", "Build 10", "ok"])]);
     assert_eq!(run(&world, &["dismiss"]), json!({ "dismissed": true }));

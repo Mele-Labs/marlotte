@@ -6,25 +6,33 @@
 // never gets that far, nothing was changed.
 //
 // Going back can leave something behind. So the Engine is stopped first, what would be left is counted, and only the
-// answer to exactly that count is acted on. The Engine starts again on `cancel`.
+// answer to exactly that count is acted on. The Engine starts again on `cancel`. It is never stopped under a crew member
+// that is working: the count waits for them, as an update does.
+//
+// What went wrong is `{ kind, details }`. The window has a sentence of its own for each kind that the updater names
+// (UpdateError::kind), and `details` is never one of them.
 const { spawn } = require('node:child_process')
 
 const NEXT = 1000 // between looks at whether the crew has finished
 
+const trouble = ({ kind, error, needed, free }) => ({ kind: kind ?? 'unknown', details: error, ...(kind === 'noRoom' ? { needed, free } : {}) })
+const as = kind => error => { throw Object.assign(error, { line: { kind } }) }
+
 function updates({ installed, held, quit, relaunch, changed, say, spawn: start = spawn }) {
   const { data, program, launch } = installed
   const label = tag => /^(?:local|build)-(\d+)-/.exec(tag ?? '') ? 'Build ' + /-(\d+)-/.exec(tag)[1] : tag
-  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, after, timer, counting, dropped
+  let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, ready, after, timer, counting, dropped, wake
   // A new build's first launch.
   const finished = launch.launch === 'pending'
 
   const view = () => ({
     state, problem: problem ?? status?.problem ?? null, progress, held: waits, leaving,
+    waitingFor: state === 'waiting' ? counting ? 'count' : 'restart' : null,
     build: { tag: status.build, label: status.label }, offer: status.offer ?? null, builds: status.builds, previous: status.previous ?? null,
     // The update went back already, and its data still has to.
     returns: !status.previous && !!status.dataGoesBack,
     finished: finished ? { label: label(status.build) } : null,
-    recovery: status.recovery ? { message: status.recovery, label: status.restored } : null,
+    recovery: status.recovery ? { kind: 'didNotStart', failed: status.failed, unseen: status.unseen, message: status.recovery, label: status.restored } : null,
     // Outlives `recovery`: a way back to that data, until it is taken.
     aside: status.aside ?? null, kept: status.kept, history: status.history,
   })
@@ -35,15 +43,23 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
 
   async function halt() {
     if (halted) return
-    const { crew } = await held()
-    if (crew.length) throw Error('Wait until your crew has finished, then try again')
+    for (let was; ;) {
+      const { crew } = await held()
+      if (dropped) return
+      if (!crew.length) break
+      if (JSON.stringify(crew) !== was) set('waiting', { held: { crew, words: false } })
+      was = JSON.stringify(crew)
+      await new Promise(go => { wake = go; setTimeout(go, NEXT) })
+    }
+    if (state === 'waiting') set('counting')
     halted = true
-    await installed.halt()
+    await installed.halt().catch(as('engineBusy'))
   }
   async function resume() {
     if (!halted) return
+    // Nothing was changed, and Marlotte has no Engine. Another press, or opening Marlotte again, starts it.
+    await installed.resume().catch(as('engineStopped'))
     halted = false
-    await installed.resume()
   }
 
   /** Gets a replacement ready, then waits for a moment to close. Resolves once it is ready or has failed. */
@@ -64,7 +80,7 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
           if (said.error) failed = said
         }
       })
-      child.on('error', error => { failed = { error: error.message } })
+      child.on('error', error => { failed = { error: error.message, kind: 'unknown' } })
       child.on('close', () => {
         if (child !== mine) return done()
         child = undefined
@@ -72,7 +88,7 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
         clearTimeout(timer)
         if (failed) {
           say('An update did not go on: ' + failed.error)
-          problem = failed.error
+          problem = trouble(failed)
           // Something was written since the count. It is shown anew, to answer again.
           if (failed.state && leaving) leaving = { ...leaving, written: failed.written, state: failed.state, copied: failed.copied ?? null }
         }
@@ -110,6 +126,7 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
       await look()
       if (!name && !status.previous && !status.dataGoesBack) throw Error('There is no earlier build to go back to')
       if (name || status.dataGoesBack) await halt()
+      if (dropped) return await resume()
       const found = await installed.updater(['count', ...data, ...(name ? ['--name', name] : [])])
       if (dropped) return await resume()
       leaving = { written: found.written, state: found.state, copied: found.copied ?? null, kept: name ?? null }
@@ -127,7 +144,7 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
     },
     async cancel() {
       // A count under way is stopping the Engine or reading. It ends first, starts the Engine again, and its answer is dropped.
-      if (counting) { dropped = true; return counting.catch(() => {}) }
+      if (counting) { dropped = true; wake?.(); return counting.catch(() => {}) }
       // Its input ends without `go`, and that changes nothing.
       const mine = child
       child = after = undefined
@@ -166,6 +183,7 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
       set('preparing')
       await replace(['kept', '--name', name, '--agreed', agreed])
     },
+    async seen() { await installed.updater(['seen', ...data]); await look(); tell() },
     async dismiss() { await installed.updater(['dismiss', ...data]); await look(); tell() },
   }
   return {
@@ -173,7 +191,11 @@ function updates({ installed, held, quit, relaunch, changed, say, spawn: start =
     async act(verb, argument) {
       if (!Object.hasOwn(verbs, verb)) throw Error('Unavailable')
       if (!status) await look()
-      await verbs[verb](argument)
+      try { await verbs[verb](argument) } catch (error) {
+        // While something else goes on, its own state is what there is to say.
+        if (state === 'idle') { problem = trouble({ ...error.line, error: error.message }); tell() }
+        throw error
+      }
       return view()
     },
     /** The app's last act. The updater takes over once this process is gone. */

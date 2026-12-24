@@ -42,6 +42,9 @@ pub struct Recovery {
     /// The build put back.
     pub restored: String,
     pub time: String,
+    /// The window has shown it by itself once, and does not again.
+    #[serde(default)]
+    pub seen: bool,
 }
 
 /// Data set aside so that earlier data could take its place.
@@ -127,7 +130,7 @@ impl Pending {
     }
 
     pub fn recovery(&self, time: String) -> Recovery {
-        Recovery { failed: self.build.clone(), channel: self.channel, restored: self.previous.clone(), time }
+        Recovery { failed: self.build.clone(), channel: self.channel, restored: self.previous.clone(), time, seen: false }
     }
 
     /// The log records of a rollback: `build` failed, `previous` recovered.
@@ -261,7 +264,7 @@ mod tests {
     #[test]
     fn a_recovery_names_the_channel_and_run() {
         let mut recovery =
-            Recovery { failed: "build-61-abcdef0".into(), channel: Some(Channel::Nightly), restored: "build-60-abcdef0".into(), time: String::new() };
+            Recovery { failed: "build-61-abcdef0".into(), channel: Some(Channel::Nightly), restored: "build-60-abcdef0".into(), time: String::new(), seen: false };
         assert_eq!(recovery.message(), "Nightly 61 didn't start");
         recovery.channel = None;
         assert_eq!(recovery.message(), "Build 61 didn't start");

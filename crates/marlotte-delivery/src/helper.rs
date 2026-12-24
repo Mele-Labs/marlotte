@@ -5,6 +5,7 @@
 //!     marlotte-update confirm --data <dir>                  once its window is up
 //!     marlotte-update engine  --data <dir> --pid <pid>      each time the app has started its Engine
 //!     marlotte-update status  --data <dir> [--channel local]
+//!     marlotte-update seen    --data <dir>                  the window has opened for `recovery` by itself
 //!     marlotte-update dismiss --data <dir>                  the person has read `recovery`
 //!     marlotte-update count   --data <dir> [--name <name>]   with the Engine stopped: what going back would leave
 //!     marlotte-update return  --data <dir> --agreed <state>  before the Engine starts, after a failed upgrade
@@ -12,6 +13,8 @@
 //! `count` answers with `written`, the counts for the person to read, `copied` when the copy from before the update goes in
 //! whole, and `state`, which is what they agree to. That is the data's exact state, so when anything has changed since, the
 //! answer is an error with all three anew, to ask again. `status` only says with `dataGoesBack` whether to count.
+//!
+//! Every error has a `kind`, which the window has its own sentence for: see [`UpdateError::kind`]. `error` is the detail.
 //!
 //! `aside` names data that a failed way back left aside, for the person to bring back with `kept`. `launch` and `status`
 //! both have it until then, whether or not `message` was dismissed.
@@ -134,14 +137,19 @@ fn parse(args: &[String]) -> Result<Args, String> {
 pub fn run(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<(), String> {
     let result = command(args, app, build, host, input, out);
     if let Err(error) = &result {
-        say(out, &match error {
-            Failure::Update(UpdateError::WrittenSince(since)) => {
-                let mut line = leaving(Some(since));
-                line["error"] = Value::from(error.to_string());
-                line
+        let mut line = match error {
+            Failure::Update(UpdateError::WrittenSince(since)) => leaving(Some(since)),
+            _ => json!({}),
+        };
+        line["error"] = Value::from(error.to_string());
+        line["kind"] = Value::from("unknown");
+        if let Failure::Update(error) = error {
+            line["kind"] = Value::from(error.kind());
+            if let UpdateError::NotEnoughSpace { needed, free, .. } = error {
+                (line["needed"], line["free"]) = (Value::from(*needed), Value::from(*free));
             }
-            _ => json!({ "error": error.to_string() }),
-        });
+        }
+        say(out, &line);
     }
     result.map_err(|error| error.to_string())
 }
@@ -209,7 +217,7 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             // What is on this Mac is worth showing even when a channel cannot be read.
             let (builds, problem) = match updater.check(args.channel) {
                 Ok(check) => (check.builds, None),
-                Err(error) => (Vec::new(), Some(error.to_string())),
+                Err(error) => (Vec::new(), Some(json!({ "kind": error.kind(), "details": error.to_string() }))),
             };
             let had = changes_in(&app);
             let builds: Vec<Value> = builds.iter().rev().map(|build| offered(build, &had)).collect();
@@ -224,6 +232,8 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
                 "previous": updater.previous_build().map(|tag| json!({ "tag": tag, "label": label(&tag) })),
                 "dataGoesBack": updater.data_goes_back()?,
                 "recovery": recovery.as_ref().map(|recovery| recovery.message()),
+                "failed": recovery.as_ref().map(|recovery| label(&recovery.failed)),
+                "unseen": recovery.as_ref().is_some_and(|recovery| !recovery.seen),
                 "restored": recovery.as_ref().map(|recovery| label(&recovery.restored)),
                 "aside": updater.aside(),
                 "kept": kept,
@@ -249,6 +259,10 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             says_the_same(&app, &manifest)?;
             let offer = offer_here(&args.data, &from, &manifest).map_err(|error| error.to_string())?;
             say(out, &json!({ "offered": manifest.build, "label": label(build), "offer": offer }));
+        }
+        "seen" => {
+            updater.recovery_seen()?;
+            say(out, &json!({ "seen": true }));
         }
         "dismiss" => {
             updater.dismiss_recovery()?;
