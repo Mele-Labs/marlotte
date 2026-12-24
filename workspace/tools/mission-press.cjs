@@ -49,6 +49,8 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
+// A Ship that keeps no conversation on its Voyages: there, a Voyage has the way to ask First mate instead.
+const noTalk = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7], ['plan', 0, 1, 7], ['crew', 1, 0, 5]].map(([kind, column, order, width], i) => ({ id: 'q' + i, kind, shows: {}, column, order, width, height: 0 })) } }] } : { state: 'unavailable' }
 async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false, unsent } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
@@ -1569,9 +1571,9 @@ if (require.main === module) (async () => {
       const link = page.locator('[data-read-thread][data-selected-discussion]')
       const said = (await link.innerText()).replace(/\s+/g, ' ').trim()
       check(at_ + 'the selected discussion is named, attributed and never called latest or active', said === 'Selected discussion Example discussion First mate and Engineer', said)
-      // Two columns read the left one down and then the right. One column reads by what stands higher.
-      check(at_ + (width < 1200 ? 'the selected discussion comes before held work, then the plan' : 'the plan comes first, then the selected discussion before held work'), await before('[data-selected-discussion]', '[data-held-list]') &&
-        await (width < 1200 ? before('[data-held-list]', '[data-plan] [data-step]') : before('[data-plan] [data-step]', '[data-selected-discussion]')) &&
+      // Two columns read the left one down and then the right. One column has the conversation above the plan, and the crew after it.
+      check(at_ + 'the plan comes first, then the selected discussion before held work', await before('[data-selected-discussion]', '[data-held-list]') &&
+        await before('[data-plan] [data-step]', '[data-selected-discussion]') && (width >= 1200 || await before('[data-kind=conversation]', '[data-plan]')) &&
         await page.locator('[data-plan] [data-step]').count() === 8)
       check(at_ + 'no empty Nothing needs you, and no extra toggle or card', await page.locator('section.journey[data-journal] [data-needs-you]').count() === 0 && !(await journalText()).includes('Nothing needs you') &&
         await page.locator('[data-columns] > details, [data-briefing] [data-plan-summary] details, [data-columns] > [data-review-thread]').count() === 0)
@@ -2526,10 +2528,9 @@ if (require.main === module) (async () => {
       check(`New Voyage starts one in that Mission ${at}`, await goal.inputValue() === 'New Voyage: ' && (await about()).startsWith('Mission '), await about())
       await goal.fill('')
       await toVoyage()
-      await page.locator('[data-ask-voyage]').click()
       await page.waitForSelector('[data-own=first-mate] [data-about] >> visible=true')
       const v = await sent('What is left?')
-      check(`a Voyage's own way to ask carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
+      check(`a Voyage's own box is on its page, and carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
       await page.locator('[data-own-act=more]').click()
       await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation' }).click()
       check(`New conversation is in the menu ${at}`, (await pressed(page)).acts.some(r => r.action === 'new'), (await pressed(page)).acts)
@@ -2541,7 +2542,7 @@ if (require.main === module) (async () => {
       const voyages = [v('harbor', 'Harbor charts', 'ship', { started: true }), v('tides', 'Tide alerts', 'ship', { started: true })], read = '2026-12-16T21:30:00Z'
       const journal = { state: 'ready', read, voyages, voyage: { slug: 'harbor', title: 'Harbor charts', status: 'open', recorded: read, goal: 'Charts.' }, revision: 4, omitted: 0, partial: false, sitting: {}, steps: [], decisions: [], decided: [] }
       const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
-      const { page, context } = await open(browser, { width: 1440, height: 900, journal, crew: theirs, own: true })
+      const { page, context } = await open(browser, { width: 1440, height: 900, journal, crew: theirs, own: true, layouts: noTalk })
       const side = page.locator('[data-beside]'), field = side.locator('textarea'), rest = () => page.waitForTimeout(300)
       const about = async () => (await side.locator('[data-own-about]').innerText()).replace(/\s+/g, ' ').trim()
       const go = async name => { await page.locator('nav button, nav a', { hasText: name }).first().click(); await page.locator('#journal-title', { hasText: name }).waitFor(); await rest() }
@@ -2576,7 +2577,7 @@ if (require.main === module) (async () => {
     // The first message asks where to work. The folder picker is main's, and here it closes when told to.
     part('The first message, with no project yet', async () => {
       const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
-      const { page, context } = await open(browser, { width: 1440, height: 900, crew: theirs, own: { project: null } }), field = page.locator('[data-own=first-mate] textarea >> visible=true'), rest = () => page.waitForTimeout(300)
+      const { page, context } = await open(browser, { width: 1440, height: 900, crew: theirs, own: { project: null }, layouts: noTalk }), field = page.locator('[data-own=first-mate] textarea >> visible=true'), rest = () => page.waitForTimeout(300)
       await page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act, held = []
         window.__pick = (ok = true) => held.shift()?.(ok)
         own.act = async r => { if (r.action !== 'project') return act(r); await act(r); const ok = await new Promise(f => held.push(f)); return ok ? { ok: true } : { refused: 'cancelled' } } })

@@ -15,6 +15,6 @@ export const kinds: readonly Kind[] = [page, conversation, plan, needsYou, crew,
 const b = (id: string, kind: Kind) => ({ id, kind: kind.kind, shows: {}, height: 0, place: 0 })
 // What a Voyage shows until he arranges it.
 export const usual: Arrangement = [[
-  { width: 0, blocks: [b('needs', needsYou), b('plan', plan), b('update', update), b('decided', decided)] },
-  { width: 0, blocks: [b('crew', crew), b('pages', pages)] },
+  { width: 7, blocks: [b('needs', needsYou), b('plan', plan), b('update', update), b('decided', decided)] },
+  { width: 5, blocks: [{ ...b('talk', conversation), height: conversation.height.first }, b('crew', crew), b('pages', pages)] },
 ]]
