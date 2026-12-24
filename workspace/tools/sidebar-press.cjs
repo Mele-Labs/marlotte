@@ -64,21 +64,22 @@ const parts = {
   async 'hidden'({ visit, check, shoot }) {
     const s = await visit(); await s.choose('pages', 'Hide'); check('it goes', await s.order() === 'missions,voyages,other,crew', await s.order()); check('and says so', (await s.toast().innerText()).includes('Hid “Pages”'))
     await s.choose('missions', 'Hide'); await shoot(s, 'waits'); check('a Mission that needs him still shows, alone', (await s.order()).includes('missions') && await s.rows('missions') === 1, [await s.order(), await s.rows('missions')])
-    await s.grip('crew').click(); check('any heading’s menu brings one back', await s.menu().getByRole('button', { name: 'Show Pages' }).count() === 1 && await s.menu().getByRole('button', { name: 'Show Missions' }).count() === 1); await shoot(s, 'back')
-    await s.menu().getByRole('button', { name: 'Show Pages' }).click(); await s.rest(); check('where it was', (await s.order()).endsWith('crew,pages'), await s.order())
+    await s.grip('crew').click(); check('any heading’s menu brings one back', await s.menu().getByRole('menuitem', { name: 'Show Pages' }).count() === 1 && await s.menu().getByRole('menuitem', { name: 'Show Missions' }).count() === 1); await shoot(s, 'back')
+    await s.menu().getByRole('menuitem', { name: 'Show Pages' }).click(); await s.rest(); check('where it was', (await s.order()).endsWith('crew,pages'), await s.order())
     await s.choose('crew', 'Put the sidebar back'); check('and all of it goes back', await s.order() === usual && await s.rows('missions') === 2, await s.order())
     const t = await visit({ side: s.side({ hidden: ['voyages', 'other', 'crew', 'pages', 'missions'] }) }); check('Home and Search are always there', await t.page.locator('nav [data-place=home]').isVisible()); await t.close()
     await s.close()
   },
   async 'pinned'({ visit, check, shoot }) {
-    const s = await visit(); const page = s.page.locator('nav [data-rail-page]:not([data-pin])').first(); await page.click({ button: 'right' }); await shoot(s, 'pin-page'); await s.menu().getByRole('button', { name: 'Pin to sidebar' }).click(); await s.rest()
+    const s = await visit(); const page = s.page.locator('nav [data-rail-page]:not([data-pin])').first(); await page.click({ button: 'right' }); await shoot(s, 'pin-page'); await s.menu().getByRole('menuitem', { name: 'Pin to sidebar' }).click(); await s.rest()
     check('a Page is pinned from its menu', await s.pins() === 'Harbor notes' && await s.order() === 'pinned,' + usual, [await s.pins(), await s.order()]); check('and keeps its own place', await page.isVisible())
     await s.page.locator('nav button[data-voyage-row]:visible').first().click({ button: 'right' }); await shoot(s, 'pin-voyage'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Pin to sidebar' }).click(); await s.rest(); const two = await s.pins(); check('a Voyage from its own', two.split('|').length === 2, two); await shoot(s, 'pinned')
-    await s.page.locator('nav [data-pin] [data-voyage-row]').click(); await s.page.waitForTimeout(600); check('it opens the Voyage', await s.page.locator('nav [data-pin] [data-here]').count() === 1 && await s.page.locator('.journey[data-journal]').isVisible())
-    await s.page.locator('nav [data-pin^=page]').click(); await s.page.waitForTimeout(600); check('and the Page', await s.page.locator('main > .pages').isVisible() && await s.page.locator('nav [data-pin^=page][data-here]').count() === 1)
+    await s.page.locator('nav [data-pin] [data-voyage-row]').click(); await s.page.waitForTimeout(600); check('it opens the Voyage, and one row lights up, in its usual place', await s.page.locator('nav [data-here]').count() === 0 && await s.page.locator('nav [aria-current]:visible').count() === 1 && await s.page.locator('.journey[data-journal]').isVisible())
+    await s.page.locator('nav [data-pin^=page]').click(); await s.page.waitForTimeout(600); check('and the Page', await s.page.locator('main > .pages').isVisible() && await s.page.locator('nav [data-here]').count() === 0 && await s.page.locator('nav [data-rail-page][aria-current]:visible').count() === 1)
+    await s.choose('pages', 'Hide'); check('with its section hidden, the pin lights up instead', await s.page.locator('nav [data-pin^=page][data-here]').count() === 1); await s.page.keyboard.press('Meta+z'); await s.rest()
     await s.page.locator('nav [data-pin^=page]').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest(); check('Option-Down moves it, and stays on it', await s.pins() === two.split('|').reverse().join('|') && await s.page.evaluate(() => document.activeElement.dataset.pin?.startsWith('page:')), await s.pins())
     const again = await visit({ side: await s.kept() }); check('kept on this Mac', railed(await s.kept()) && (await again.pins()).split('|').length >= 1, await again.pins()); await again.close()
-    await s.page.locator('nav [data-pin^=page]').click({ button: 'right' }); await s.menu().getByRole('button', { name: 'Unpin' }).click(); await s.rest(); check('Unpin takes it away', (await s.pins()).split('|').length === 1 && await page.isVisible(), await s.pins()); await s.page.keyboard.press('Meta+z'); await s.rest(); check('and ⌘Z brings it back', (await s.pins()).split('|').length === 2, await s.pins())
+    await s.page.locator('nav [data-pin^=page]').click({ button: 'right' }); await s.menu().getByRole('menuitem', { name: 'Unpin' }).click(); await s.rest(); check('Unpin takes it away', (await s.pins()).split('|').length === 1 && await page.isVisible(), await s.pins()); await s.page.keyboard.press('Meta+z'); await s.rest(); check('and ⌘Z brings it back', (await s.pins()).split('|').length === 2, await s.pins())
     await s.close()
   },
   async 'dragged to Pinned'({ visit, check, shoot }) {
@@ -96,7 +97,7 @@ const parts = {
     const s = await visit({ width: 390, height: 844 }); await s.page.locator('[data-rail-toggle]').click(); await s.rest(); await shoot(s, 'narrow')
     const sizes = await s.page.evaluate(() => [...document.querySelectorAll('nav [data-rail-grip]')].filter(x => x.checkVisibility()).map(x => { const r = x.getBoundingClientRect(), add = x.parentElement.querySelector('[data-rail-add]')?.getBoundingClientRect(); return { w: r.width, h: r.height, before: !add?.width || r.right <= add.left + 1 } }))
     check('the handles are there, 44 wide, just before +', sizes.length >= 4 && sizes.every(x => x.w >= 44 && x.h >= 44 && x.before), sizes)
-    await s.grip('pages').click(); await s.menu().getByRole('button', { name: 'Move', exact: true }).click(); await s.menu().getByRole('button', { name: 'Up', exact: true }).click(); await s.rest(); check('and the menu moves it', (await s.order()).endsWith('pages,crew'), await s.order())
+    await s.grip('pages').click(); await s.menu().getByRole('menuitem', { name: 'Move', exact: true }).click(); await s.menu().getByRole('menuitem', { name: 'Up', exact: true }).click(); await s.rest(); check('and the menu moves it', (await s.order()).endsWith('pages,crew'), await s.order())
     check('no wider than the window', await s.page.evaluate(() => document.documentElement.scrollWidth) === 390)
     await s.close()
   },
@@ -105,7 +106,7 @@ const parts = {
     check('one note at a time says what was done', await s.toast().count() === 1); const home = () => s.page.locator('.home-brief [data-kind=pages]').isVisible()
     await s.page.keyboard.press('Meta+z'); await s.rest(); check('⌘Z takes back the sidebar’s, which was last', (await s.order()).endsWith('pages') && !await home(), await s.order()); await s.page.locator('.home-brief [data-kind=missions] [data-board-handle]').focus(); await s.page.keyboard.press('Meta+z'); await s.rest(); check('and then Home’s', await home())
     await s.page.locator('nav [data-rail-label]:visible').first().click({ button: 'right' }); check('a right-click on a heading says what can be done', await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Customize sidebar' }).count() === 1); await s.page.keyboard.press('Escape')
-    await s.page.locator('nav [data-ship-find]').click(); await s.page.keyboard.type('customize sidebar'); await s.rest(); await s.page.keyboard.press('Enter'); await s.rest(); check('and Search has it', await s.menu().getByRole('button', { name: 'Put the sidebar back' }).count() === 1)
+    await s.page.locator('nav [data-ship-find]').click(); await s.page.keyboard.type('customize sidebar'); await s.rest(); await s.page.keyboard.press('Enter'); await s.rest(); check('and Search has it', await s.menu().getByRole('menuitem', { name: 'Put the sidebar back' }).count() === 1)
     await s.close()
   },
   async 'what stays in sight'({ visit, check, shoot }) {
@@ -137,8 +138,18 @@ const parts = {
     }
     const k = await visit(); await k.page.locator('nav [data-slug=ship-one]').focus(); await k.page.keyboard.press('Tab'); check('Tab goes from a row to its button', await k.page.evaluate(() => document.activeElement.matches('[data-rail-do]') && document.activeElement.parentElement.querySelector('[data-slug]').dataset.slug === 'ship-one'))
     await k.page.keyboard.press('ArrowLeft'); check('Left goes back to the row', await k.page.evaluate(() => document.activeElement.dataset.slug === 'ship-one')); await k.page.keyboard.press('Tab'); await k.page.keyboard.press('Enter'); await k.rest()
-    check('Return opens the menu with its first item chosen, and not the Voyage', await k.menu().count() === 1 && await k.page.evaluate(() => !!document.activeElement.closest('[data-module-menu]')) && await k.page.locator('.journey').isHidden())
+    check('Return opens the menu with its first item chosen, and not the Voyage', await k.menu().count() === 1 && await k.page.evaluate(() => !!document.activeElement.closest('[data-module-menu]')) && await k.page.locator('.journey:visible').count() === 0)
     await k.page.keyboard.press('Escape'); check('Escape goes back to the button', await k.page.evaluate(() => document.activeElement.matches('[data-rail-do]'))); await k.close()
+  },
+  async 'one Escape at 390'({ visit, check }) {
+    const s = await visit({ width: 390 }), open = () => s.page.locator('.development[data-rail-open]').count(), only = async (what, rail) => { check(what + ' opens its menu', await s.menu().count() === 1); await s.page.keyboard.press('Escape'); await s.rest(); check(what + ': one Escape closes the menu and nothing else', await s.menu().count() === 0 && await open() === rail, [await s.menu().count(), await open()]) }
+    await s.page.locator('.home-brief [data-kind=missions] [data-board-handle]').click(); await only('a block on Home', 0)
+    await s.page.locator('[data-rail-toggle]').click(); await s.rest()
+    await s.page.locator('nav [data-slug=ship-one]').first().click({ button: 'right' }); await only('a Voyage in the sidebar', 1)
+    await s.grip('voyages').click(); await only('a heading', 1)
+    await s.page.locator('nav [data-rail-do]:visible').first().click(); await only('a row’s button', 1)
+    await s.page.keyboard.press('Escape'); await s.rest(); check('and the next closes the sidebar', await open() === 0)
+    await s.close()
   },
   async 'nothing left to point at'({ visit, check, shoot }) {
     for (const width of [1440, 390]) {
@@ -175,7 +186,7 @@ const parts = {
         on: () => page.evaluate(() => document.activeElement.closest('[data-rail-label]')?.firstElementChild.id.slice(5)), said: () => page.locator('nav > [role=status]').textContent(),
         kept: () => page.evaluate(() => window.__press.side), rest: () => page.waitForTimeout(350), toast: () => page.locator('[data-board-toast]'), menu: () => page.locator('[data-module-menu]'), lit: id => s.grip(id).evaluate(el => getComputedStyle(el).opacity === '1'),
         side: arranged,
-        choose: async (id, ...names) => { await s.grip(id).focus(); await page.keyboard.press('Enter'); for (const name of names) { await s.menu().getByRole('button', { name, exact: true }).click(); await page.waitForTimeout(100) } await s.rest() },
+        choose: async (id, ...names) => { await s.grip(id).focus(); await page.keyboard.press('Enter'); for (const name of names) { await s.menu().locator('button', { hasText: new RegExp('^\\s*' + name + '\\s*$') }).click(); await page.waitForTimeout(100) } await s.rest() },
         drag: async (id, y, up = true) => { await s.head(id).hover(); const g = await s.grip(id).boundingBox(); await page.mouse.move(g.x + 10, g.y + 12); await page.mouse.down(); await page.mouse.move(g.x + 12, g.y + 18, { steps: 3 }); await page.mouse.move(g.x + 12, y, { steps: 10 }); await page.waitForTimeout(150); if (up) { await page.mouse.up(); await s.rest() } },
         close: async () => { const errors = await page.evaluate(() => window.__press.errors); check('no errors in the window', !errors.length, errors); await context.close() } }
       await page.locator('nav [data-rail-page]').first().waitFor({ state: 'attached' }).catch(() => {}); await page.waitForTimeout(400)

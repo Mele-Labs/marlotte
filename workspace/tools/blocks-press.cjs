@@ -271,7 +271,7 @@ const parts = {
     }
     const s = await visit({ height: 1100, own: [] }), high = () => s.block('conversation').locator('[data-board-body]').evaluate(el => el.offsetHeight), empty = await high()
     await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('changing something else leaves it as it was', await high() === empty, [empty, await high()])
-    await s.grip('conversation').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Size', exact: true }).click(); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Tall height', exact: true }).click(); await s.rest(); check('a height he sets wins, with nothing said', await high() === 440, await high())
+    await s.grip('conversation').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Size', exact: true }).click(); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Tall height', exact: true }).click(); await s.rest(); check('a height he sets wins, with nothing said', await high() === 440, await high())
     await s.page.evaluate(x => window.__press.say(x), say(30)); await s.rest(); check('and with a lot said', await high() === 440, await high())
     await s.page.keyboard.press('Meta+z'); await s.rest(); await s.grip('conversation').focus(); await s.page.keyboard.press('Delete'); await s.rest(); await s.page.evaluate(() => window.__press.say([])); await s.add('First mate conversation'); await s.page.waitForTimeout(400)
     check('one he adds himself grows too', s.engine.saved.at(-1).layout.blocks.find(b => b.kind === 'conversation').width > 100, s.engine.saved.at(-1).layout.blocks); await s.close()
@@ -298,7 +298,7 @@ const parts = {
     await close('plan', 'foot'); check('near its foot, its bottom edge', await seen(edge('plan')) === '1' && await seen(split('plan')) === '0'); await close('plan', 'right'); check('near its side, its column’s', await seen(split('plan')) === '1')
     await close('conversation', 'left'); check('and in the last column, the one it shares', await seen(split('plan')) === '1')
     await s.page.mouse.move(2, 790); await s.grip('plan').focus(); await s.page.keyboard.press('Shift'); check('so does the keyboard on it', await seen(edge('plan')) === '1' && await seen(split('plan')) === '1')
-    const wide = kind => s.block(kind).evaluate(el => el.offsetWidth), pick = async (kind, name) => { await s.grip(kind).focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Size', exact: true }).click(); await s.page.locator('[data-module-menu]').getByRole('button', { name, exact: true }).click(); await s.rest() }, on = kind => s.grip(kind).evaluate(el => el === document.activeElement)
+    const wide = kind => s.block(kind).evaluate(el => el.offsetWidth), pick = async (kind, name) => { await s.grip(kind).focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Size', exact: true }).click(); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name, exact: true }).click(); await s.rest() }, on = kind => s.grip(kind).evaluate(el => el === document.activeElement)
     const was = await wide('plan'); await pick('plan', 'Narrower'); const now = await wide('plan'); check('Narrower is in its menu, and the block keeps the keyboard', now < was && await on('plan') && /Width \d+ of 12/.test(await s.said()), [was, now, await s.said()])
     await s.page.keyboard.press('Meta+z'); await s.rest(); check('in one step of undo', await wide('plan') === was)
     const side = await wide('conversation'); await pick('conversation', 'Wider'); check('Wider in the last column takes from the one before it', await wide('conversation') > side && await wide('plan') < was && await s.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), [side, await wide('conversation')])
@@ -601,6 +601,15 @@ const parts = {
     }
     const s = await visit({ engine: 'later', words: ['', ''], shows }); check('an empty Page says so', (await s.block('page').innerText()).includes('Nothing is written here yet.'), await s.block('page').innerText()); await s.close()
   },
+  async 'one Escape at 390'({ visit, check }) {
+    const s = await visit({ width: 390, height: 844 }), menu = s.page.locator('[data-module-menu]'), rail = s.page.locator('.development[data-rail-open]'), was = await s.order()
+    for (const how of ['dots', 'right-click']) {
+      if (how === 'dots') await s.grip('plan').click(); else await s.block('plan').locator('h2').first().click({ button: 'right' })
+      await menu.waitFor(); await s.page.keyboard.press('Escape'); await s.rest()
+      check(`from ${how}, it closes the menu and nothing else`, !await menu.count() && !await rail.count() && await s.order() === was, await s.order())
+    }
+    await s.close()
+  },
   async 'a narrower window'({ visit, check }) {
     for (const [width, height] of [[1100, 800], [390, 844]]) {
       const s = await visit({ width, height }), at = ' at ' + width, usual = await s.order(), over = () => s.page.evaluate(() => document.documentElement.scrollWidth)
@@ -643,7 +652,7 @@ const only = process.argv[2]
         centred: () => page.evaluate(() => { const t = document.querySelector('[data-board-toast]').getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect()
           return t.width > 40 && t.left >= m.left && t.right <= m.right && Math.abs(t.left + t.right - m.left - m.right) < 3 && m.bottom - t.bottom >= 8 && m.bottom - t.bottom <= 40 }),
         drag: async (kind, x, y, up = true) => { const g = await s.grip(kind).boundingBox(), from = [g.x + g.width / 2, g.y + g.height / 2]; await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] + 3, from[1] + 6); await page.mouse.move(x, y, { steps: 6 }); await page.waitForTimeout(60); if (up) { await page.mouse.up(); await s.rest() } },
-        add: async name => { await page.locator('[data-journal] [data-board-add]').click(); await page.locator('[data-module-menu]').getByRole('button', { name, exact: true }).click() },
+        add: async name => { await page.locator('[data-journal] [data-board-add]').click(); await page.locator('[data-module-menu]').getByRole('menuitem', { name, exact: true }).click() },
         close: async quiet => { const errors = await page.evaluate(() => window.__press.errors); if (!quiet || errors.length) check('no errors in the window', !errors.length, errors); await context.close() } }
       return s
     }

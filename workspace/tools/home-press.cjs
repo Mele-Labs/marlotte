@@ -34,7 +34,7 @@ const parts = {
         await more.click(); await s.rest(); await list.evaluate(el => el.scrollIntoView({ block: 'end' })); await s.page.waitForTimeout(150); const e = await list.locator('[data-board-edge]').boundingBox()
         await s.page.mouse.move(e.x + e.width / 2, e.y + 4); await s.page.mouse.down(); await s.page.mouse.move(e.x + e.width / 2, e.y - 60, { steps: 6 }); await s.page.waitForTimeout(60); const mid = await seen(); await s.page.mouse.up(); await s.rest()
         const end = await seen(); check('its edge goes by whole rows too', mid.shown < mid.all && !mid.cut && end.shown === mid.shown, [mid, end])
-        const menu = name => s.page.locator('[data-module-menu]').getByRole('button', { name, exact: true }).click()
+        const menu = name => s.page.locator('[data-module-menu]').getByRole('menuitem', { name, exact: true }).click()
         await grip.focus(); await s.page.keyboard.press('Enter'); await menu('Size'); await menu('All rows'); await s.rest(); check('and its menu brings them all back', (await seen()).shown === first.shown, await seen())
       }
       await s.close()
@@ -101,12 +101,12 @@ const parts = {
     const next = await visit({ blocks: await s.kept() }); await next.page.locator(next.board + '[data-board-add]').click(); await shoot(next, 'add')
     const list = await next.page.locator('[data-module-menu] button').allInnerTexts()
     check('Add a block lists it, and only what Home can show', list.join() === 'Missions,Page,Put Home back,Point at a block to move, size or hide it.', list)
-    await next.page.getByRole('button', { name: 'Missions', exact: true }).click(); await next.rest()
+    await next.page.getByRole('menuitem', { name: 'Missions', exact: true }).click(); await next.rest()
     check('it goes back where it was, after a restart too', await next.order() === usual, await next.order())
     await next.choose('needs', undefined); const words = await next.page.locator('[data-module-menu] button').allInnerTexts(); await shoot(next, 'menu')
     check('Needs you can’t be hidden', words.includes('Stays while something needs you') && !words.includes('Hide'), words)
     await next.page.keyboard.press('Escape'); await next.grip('needs').focus(); await next.page.keyboard.press('Delete'); await next.rest(); check('nor by a key', await next.order() === usual)
-    await next.choose('pages', 'Hide'); await next.choose('missions', 'Hide'); await next.page.locator(next.board + '[data-board-add]').click(); await next.page.getByRole('button', { name: 'Put Home back' }).click(); await next.rest()
+    await next.choose('pages', 'Hide'); await next.choose('missions', 'Hide'); await next.page.locator(next.board + '[data-board-add]').click(); await next.page.getByRole('menuitem', { name: 'Put Home back' }).click(); await next.rest()
     check('Put Home back brings all of it', await next.order() === usual, await next.order())
     await next.close(); await s.close()
   },
@@ -127,10 +127,10 @@ const parts = {
   async 'by keyboard'({ visit, check }) {
     const s = await visit(), press = async (...keys) => { for (const k of keys) await s.page.keyboard.press(k) }
     await s.grip('pages').focus(); await press('Space', 'ArrowUp', 'Escape'); await s.rest(); check('Escape cancels', await s.order() === usual, await s.order())
-    await s.grip('pages').focus(); await press('Enter'); await s.page.locator('[data-module-menu] button', { hasText: 'Move' }).press('Enter'); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Up', exact: true }).press('Enter'); await s.rest()
+    await s.grip('pages').focus(); await press('Enter'); await s.page.locator('[data-module-menu] button', { hasText: 'Move' }).press('Enter'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Up', exact: true }).press('Enter'); await s.rest()
     check('Move, Up passes the block above', await s.order() === 'needs/pages/missions' && await s.grip('pages').evaluate(el => el === document.activeElement), await s.order())
-    await s.choose('needs', 'Move'); check('the first can’t go further up', await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Up', exact: true }).isDisabled()); await press('Escape')
-    await s.choose('missions', 'Size'); await s.page.getByRole('button', { name: 'Narrower' }).press('Enter'); await s.rest(); check('Size makes it narrower', await s.block('missions').evaluate(el => el.parentElement.offsetWidth < el.closest('[data-board-row]').offsetWidth - 40))
+    await s.choose('needs', 'Move'); check('the first can’t go further up', await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Up', exact: true }).isDisabled()); await press('Escape')
+    await s.choose('missions', 'Size'); await s.page.getByRole('menuitem', { name: 'Narrower' }).press('Enter'); await s.rest(); check('Size makes it narrower', await s.block('missions').evaluate(el => el.parentElement.offsetWidth < el.closest('[data-board-row]').offsetWidth - 40))
     await s.close()
   },
   async 'what he had chosen'({ visit, check }) {
@@ -143,7 +143,7 @@ const parts = {
       const s = await visit({ sections: old(home) }); check(`${name} holds from the Customize before`, await s.order() === want, await s.order())
       check('and nothing is written until he changes something', await s.kept() === undefined, await s.kept())
       if (name === 'both, with sizes') {
-        await s.page.locator(s.board + '[data-board-add]').click(); await s.page.getByRole('button', { name: 'Missions', exact: true }).click(); await s.rest(); check('one hidden then comes back in its place', await s.order() === 'pages/needs/missions', await s.order())
+        await s.page.locator(s.board + '[data-board-add]').click(); await s.page.getByRole('menuitem', { name: 'Missions', exact: true }).click(); await s.rest(); check('one hidden then comes back in its place', await s.order() === 'pages/needs/missions', await s.order())
         await s.page.locator(s.board + '[data-board-add]').click(); await s.page.getByRole('button', { name: 'Put Home back' }).click(); await s.rest()
         const t = await visit({ sections: old(home), blocks: await s.kept() }); check('Put Home back is for good', await t.order() === usual, await t.order()); await t.close()
       }
@@ -154,7 +154,7 @@ const parts = {
   async 'what he is writing'({ visit, check }) {
     const s = await visit(), box = s.page.locator('[data-home-ask] [data-own-field], [data-home-ask] textarea, [data-home-ask] [contenteditable]').first()
     await box.click(); await s.page.keyboard.type('Half a thought'); const text = () => box.evaluate(el => el.value ?? el.textContent)
-    await s.choose('pages', 'Move'); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Up', exact: true }).click(); await s.rest(); await s.choose('missions', 'Size'); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Fewer rows' }).click(); await s.rest()
+    await s.choose('pages', 'Move'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Up', exact: true }).click(); await s.rest(); await s.choose('missions', 'Size'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Fewer rows' }).click(); await s.rest()
     check('a move and a resize keep his words', (await text()).includes('Half a thought'), await text())
     await box.click(); await s.page.evaluate(() => { const j = structuredClone(window.__press.journal); j.voyage.title += ' again'; window.__press.change(j) }); await s.rest()
     check('and a redraw leaves the caret there', await box.evaluate(el => el === document.activeElement || el.contains(document.activeElement)))
@@ -177,7 +177,7 @@ const parts = {
     check('handles are always there', await s.lit('needs') && await s.lit('missions')); await shoot(s, 'narrow')
     const touch = await s.page.evaluate(() => [...document.querySelectorAll('.home-brief [data-board-block]:not([data-unseen])')].flatMap(b => { const h = b.querySelector('[data-board-handle]').getBoundingClientRect(); return [...(h.width >= 44 && h.height >= 44 ? [] : [[b.dataset.kind, h.width, h.height]]), ...[...b.querySelectorAll('button:not([data-board-handle])')].map(x => [x.innerText, x.getBoundingClientRect()]).filter(([, r]) => r.width && r.right > h.left + 1 && r.bottom > h.top + 1 && r.top < h.bottom - 1).map(([t, r]) => [t, r.right - h.left, r.bottom - h.top, h.bottom - r.top])] }))
     check('clear of what is on the heading’s line, and big enough', !touch.length, touch)
-    await s.choose('pages', 'Move'); await s.page.locator('[data-module-menu]').getByRole('button', { name: 'Up', exact: true }).click(); await s.rest(); check('Move works from the menu', await s.order() === 'needs,pages,missions', await s.order())
+    await s.choose('pages', 'Move'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Up', exact: true }).click(); await s.rest(); check('Move works from the menu', await s.order() === 'needs,pages,missions', await s.order())
     check('no wider than the window', await s.page.evaluate(() => document.documentElement.scrollWidth) === 390)
     await s.close()
   },
@@ -206,7 +206,7 @@ const parts = {
         order: () => page.evaluate(() => [...document.querySelectorAll('.home-brief [data-board-row]')].map(r => [...r.children].map(c => [...c.querySelectorAll('[data-board-block]:not([data-unseen])')].map(b => b.dataset.kind).join()).filter(Boolean).join('|')).filter(Boolean).join('/')),
         kept: () => page.evaluate(() => window.__press.kept), rest: () => page.waitForTimeout(350), toast: () => page.locator('[data-board-toast]'),
         lit: kind => s.grip(kind).evaluate(el => getComputedStyle(el).opacity === '1'),
-        choose: async (kind, name) => { await s.grip(kind).focus(); await page.keyboard.press('Enter'); await page.locator('[data-module-menu]').waitFor(); if (name) { await page.locator('[data-module-menu]').getByRole('button', { name, exact: true }).click(); await s.rest() } },
+        choose: async (kind, name) => { await s.grip(kind).focus(); await page.keyboard.press('Enter'); await page.locator('[data-module-menu]').waitFor(); if (name) { await page.locator('[data-module-menu]').getByRole('menuitem', { name, exact: true }).click(); await s.rest() } },
         drag: async (kind, x, y, up = true) => { await s.block(kind).hover({ position: { x: 40, y: 40 } }); const g = await s.grip(kind).boundingBox(), from = [g.x + g.width / 2, g.y + g.height / 2]; await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] + 3, from[1] + 6); await page.mouse.move(x, y, { steps: 6 }); await page.waitForTimeout(80); if (up) { await page.mouse.up(); await s.rest() } },
         close: async () => { const errors = await page.evaluate(() => window.__press.errors); check('no errors in the window', !errors.length, errors); await context.close() } }
       await s.block('pages').waitFor({ state: 'attached' }).catch(() => {}); await page.waitForTimeout(400)

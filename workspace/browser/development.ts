@@ -10,7 +10,8 @@ import { homePlace, homeUsual } from '../blocks/home'
 import { onThisMac, placesHere, type KeptPort } from '../blocks/here'
 import { overview as voyagePlace } from '../blocks/kinds'
 import { sidebar } from '../blocks/sidebar'
-import { menuUnder, openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
+import { menuUnder, type MenuItem } from './menu'
+import { openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
@@ -86,6 +87,8 @@ let crew: ReturnType<typeof attachCrew>
 let pages: ReturnType<typeof attachPages> | undefined
 let blocks: ReturnType<typeof board> | undefined, homeBlocks: typeof blocks
 let placing: ReturnType<typeof pagePlaces> | undefined
+// What can be done with a Page or a draft, wherever it is.
+let pageItems: ((r: { draft?: string; page?: string }, row?: HTMLElement) => MenuItem[][]) | undefined
 // The sidebar's rows for the Pages filed in a Mission or a Voyage.
 let filed: ReturnType<typeof railPages>['filed'] | undefined
 let side: ReturnType<typeof sidebar> | undefined
@@ -1345,13 +1348,16 @@ async function start() {
     filed = listing.filed
     relisting = listing.paint
     journey?.relist()
-    pageMenu(root, {
-      open: r => void openRow(own, r),
-      rename: r => void Promise.resolve(openRow(own, r)).then(() => root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select()),
-      // The draft opens, and its own Discard draft asks first.
-      places: (r, row) => { const pin = r.page && side?.pin('page:' + r.page); return [...placing!.menu(r, row), ...(pin ? [pin] : [])] },
-      discard: id => void own.openDraft(id).then(() => root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click()),
-    })
+    const rename = (r: { draft?: string; page?: string }) => void Promise.resolve(openRow(own, r)).then(() => root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select())
+    // The draft opens, and its own Discard draft asks first.
+    const discard = (id: string) => void own.openDraft(id).then(() => root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click())
+    const items = pageItems = (r: { draft?: string; page?: string }, row?: HTMLElement): MenuItem[][] => {
+      const at = root.querySelector<HTMLElement>('.pages:not([hidden]) [data-page-editor]'), shown = !row && !!at && [r.page, r.draft].includes(at.dataset.pageOf || at.dataset.pageEditor)
+      return [[...(shown ? [] : [{ icon: 'open' as const, name: 'Open', run: () => void openRow(own, r) }]), ...(r.page && (row ?? at) ? actions?.ask((row ?? at)!) ?? [] : [])],
+        [{ icon: 'pen', name: 'Rename', run: () => shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.select() : rename(r) }], [...placing!.menu(r, row), ...(r.page ? side?.pin('page:' + r.page) ?? [] : [])],
+        r.draft ? [{ icon: 'trash', name: 'Discard draft', risk: true, run: () => discard(r.draft!) }] : []]
+    }
+    pageMenu(root, { items, rest: row => [actions?.on(row) ?? []] })
   }
   const kept = window.development.sidebar
   if (kept && host?.journal) {
@@ -1492,7 +1498,7 @@ async function start() {
   scrim.onclick = () => drawer(false)
   narrow.addEventListener('change', () => drawer(false, false))
   // Closed before the pick is handled, so main is no longer inert when the page focuses its h1.
-  tree.addEventListener('click', ev => { const at = ev.target as Element; if (at.closest('[role=treeitem],[data-rail-add],[data-crew-chart]') && !at.closest('[data-rail-fold]')) drawer(false, false) }, true)
+  tree.addEventListener('click', ev => { const at = ev.target as Element; if (at.closest('[role=treeitem],[data-rail-add],[data-crew-chart]') && !at.closest('[data-rail-fold], [data-rail-do], [data-page-actions], [data-rail-more], [data-rail-all]')) drawer(false, false) }, true)
   finder = host?.journal ? attachFinder(root, host, store, toggleSidebar, () => drawer(false, false)) : undefined
   root.addEventListener('click', ev => {
     const button = (ev.target as Element).closest<HTMLElement>('[data-new-voyage],[data-start-mate],[data-rail-add]')
@@ -2714,14 +2720,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
         blocks: hit => side?.at(hit) ?? homeBlocks?.at(hit) ?? blocks?.at(hit),
-        sidebar: () => side?.customize(), pin: key => side?.pin(key),
+        sidebar: () => side?.customize(), adds: (_, thing) => /^(voyage|mission):/.test(thing.key) ? side?.pin(thing.key) ?? [] : [],
         crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)),
         // Every Page and draft by id, or nothing when the Engine can't say.
         pages: port.pages && (async () => {
           const all = await port.pages!.list()
           return all.pages && new Map([...all.pages.map(p => [p.page, p.title] as const), ...all.drafts.map(d => [d.id, d.title] as const)])
         }),
-        go: goTo })
+        go: goTo, ask: (role, about) => void startConversation(role, { about }), items: id => pageItems?.(id.startsWith('pg_') ? { page: id } : { draft: id }) ?? [] })
     }
     // Only a reason for the transition, never a copy of the previous source.
     let reassigned: { voyage: string; step: string; entry: string } | undefined
