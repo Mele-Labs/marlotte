@@ -20,6 +20,14 @@ test('words in a Page can be taken to First mate, under the spelling and Look Up
   menu[4].click()
   assert.equal(asked, 1)
 })
+test('on a Page’s text it has a note and Below Deck, after the spelling and before Cut', () => {
+  const did = [], on = Object.fromEntries(['note', 'deck'].map(k => [k, () => did.push(k)])), wrong = { editFlags: flags, misspelledWord: 'harbr', dictionarySuggestions: ['harbor'], selectionText: '' }
+  const menu = editMenu(wrong, [['heading', 'Heading', false]], on)
+  assert.deepEqual(names(menu).slice(0, 6), ['harbor', 'separator', 'Add a Note', 'Below Deck', 'separator', 'cut'])
+  menu[2].click(); menu[3].click(); assert.deepEqual(did, ['note', 'deck'])
+  assert.ok(!names(editMenu(wrong, [], on)).includes('Below Deck'), 'not in a message box')
+  assert.ok(!names(editMenu(wrong, [['heading', 'Heading', false]], { deck: on.deck })).includes('Add a Note'))
+})
 test('with nothing selected there is nothing to look up, and outside a Page nothing to turn', () => {
   const menu = editMenu({ editFlags: { ...flags, canCut: false, canCopy: false }, misspelledWord: '', dictionarySuggestions: [], selectionText: ' ' }, [], {})
   assert.deepEqual(menu.map(x => [x.role, x.enabled]), [['cut', false], ['copy', false], ['paste', true], ['pasteAndMatchStyle', true]])

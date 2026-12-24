@@ -202,31 +202,41 @@ async function run(browser,width,theme){
     assert.equal(await page.locator('[data-note-marks] button:visible[title*="In settings"]').count(),0)
     log(width,'Notes go on an open dialog, and leave no marker behind it')
 
-    // Below Deck: the same thing as the Engine keeps it, beside the screen, which stays usable.
-    const side=page.locator('[data-deck]'), on=side.locator('[data-deck-on]')
+    // Below Deck: a panel tied to one thing, with what the Engine keeps of it and what it is joined to.
+    const side=page.locator('[data-deck]'), called=side.locator('h2'), act=name=>side.locator(`[data-deck-act=${name}]`), tie=page.locator('[data-deck-tie] rect')
+    const around=async()=>{ const [r,t]=await Promise.all([tie.boundingBox(),step().first().boundingBox()]); return Math.abs(r.x-t.x)<8 && Math.abs(r.y-t.y)<8 }
     await overview()
     await step().getByText('Resume after restart').click({button:'right'})
     await menu.getByRole('menuitem',{name:/Below Deck/}).click()
-    await side.getByText('Exit 1').waitFor()
-    assert.equal(await on.innerText(),'Resume after restart')
+    await side.getByText('Why it was sent back').waitFor()
+    assert.equal(await called.innerText(),'Resume after restart')
+    assert.ok(await called.evaluate(el=>document.activeElement===el))
+    assert.ok(await around(),'the ring is round the step')
+    const inside=async()=>{ await side.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished))); const [p,r]=await Promise.all([side.boundingBox(),tie.boundingBox()]); assert.ok(p.x>=0 && p.x+p.width<=width+1 && p.y+p.height<=801,'in the window'); assert.ok(p.x>=r.x+r.width-1 || p.x+p.width<=r.x+1 || p.y>=r.y+r.height-1 || p.y+p.height<=r.y+1,'it does not cover its own thing') }
+    await inside()
+    // Whoever has the step is among its facts, and what it is joined to is only what a record names.
+    const joined=n=>side.locator('[data-deck-map] > :nth-child('+n+')')
+    assert.match(await side.locator('dl').first().innerText(),/Given to\s+Engineer/)
+    assert.doesNotMatch(await side.locator('[data-deck-map]').innerText(),/Engineer/)
+    assert.equal(await joined(1).innerText(),'Nothing recorded before it')
+    assert.match(await joined(3).innerText(),/Result of step 1\s+Sent back[\s\S]*Independent review\s+Waits for it/)
+    assert.doesNotMatch(await side.innerText(),/agent:|\bve_|first-mate/,'raw names only in the raw records')
     await shoot('deck-step')
-    await side.getByRole('button',{name:/Handback/}).last().click()
-    assert.match(await side.innerText(),/Written by[\s\S]*\bEngineer\b[\s\S]*Not recorded[\s\S]*claims[\s\S]*Points to[\s\S]*Assignment[\s\S]*Pointed to by[\s\S]*Sent back[\s\S]*Raw entry/)
-    assert.doesNotMatch(await side.evaluate(el=>[...el.querySelectorAll('p,dd,button,h3')].map(x=>x.textContent).join('\n')),/agent:|\bve_|first-mate/,'raw names only in the raw entry')
-    assert.match(await side.locator('pre').innerText(),/agent:engineer/)
+    await joined(3).getByRole('button',{name:/Result of step 1/}).click()
+    await side.getByText('Work on Resume after restart').waitFor()
+    assert.match(await side.innerText(),/Result[\s\S]*Engineer handed it back[\s\S]*Work by\s+Engineer/)
+    await act('raw').click()
+    await side.locator('[data-record] > summary').last().click()
+    assert.match(await side.locator('[data-record] pre').innerText(),/agent:engineer/)
     await shoot('deck-entry')
-    await page.keyboard.press('Enter')
-    assert.ok(await side.getByRole('button',{name:/Handback/}).last().evaluate(el=>document.activeElement===el),'back is on the record it left')
-    // The highlight is on the open tab as soon as it is open, by a press or by the keys.
-    const lit=()=>side.locator('[role=tab]').evaluateAll(all=>all.filter(b=>getComputedStyle(b).backgroundColor!=='rgba(0, 0, 0, 0)').map(b=>b.textContent+b.getAttribute('aria-selected')).join())
-    assert.equal(await lit(),'Recordstrue')
-    await side.getByRole('tab',{name:'Session'}).click()
-    assert.equal(await lit(),'Sessiontrue')
-    await page.keyboard.press('ArrowLeft')
-    assert.equal(await lit(),'Recordstrue','not where the pointer is')
-    await side.getByRole('tab',{name:'Session'}).click()
+    await act('back').click()
+    await page.waitForFunction(()=>document.querySelector('[data-deck] h2').textContent==='Resume after restart')
+    assert.equal(await act('back').count(),0)
+    // A crew member's session, as it happens, is among the raw records.
+    await side.locator('dl').getByRole('button',{name:'Engineer'}).click()
+    await side.getByText('A member of your crew.').waitFor()
+    await act('raw').click()
     await side.getByText('It read only the first').waitFor()
-    assert.equal(await side.locator('select').inputValue(),'engineer','whoever holds the step')
     await shoot('deck-session')
     fs.appendFileSync(held.file,below.uses(20,'t4','Bash',{command:'cargo test restart'}))
     await side.locator('li[data-running]').waitFor()
@@ -240,14 +250,52 @@ async function run(browser,width,theme){
     await shoot('deck-tool')
     await side.getByRole('button',{name:'Files'}).click()
     await side.getByText('changed 1×').waitFor()
-    await side.getByRole('tab',{name:'Session'}).focus()
-    await page.keyboard.press('ArrowRight')
-    await side.getByText('Connected').waitFor()
-    assert.match(await side.innerText(),/Running for[\s\S]*1 h 30 min[\s\S]*Storage format/)
-    await shoot('deck-engine')
+    // A press beside it closes it, and still does what it does. Kept open, it stays.
     await page.keyboard.press('Escape')
     await side.waitFor({state:'detached'})
-    log(width,'Below Deck shows the records, the links between them, the session as it happens and the Engine')
+    assert.equal(await tie.count(),0)
+    const layers=page.locator('[data-deck-start]')
+    await layers.click()
+    await side.waitFor()
+    assert.equal(await layers.getAttribute('aria-pressed'),'true')
+    await act('keep').click()
+    await page.locator('header').first().click({position:{x:2,y:2}})
+    assert.equal(await side.count(),1)
+    await act('keep').click()
+    await page.locator('header').first().click({position:{x:2,y:2}})
+    await side.waitFor({state:'detached'})
+    assert.equal(await layers.getAttribute('aria-pressed'),'false')
+    // Pick another: the press goes to the panel and not to the app.
+    await layers.click()
+    await side.waitFor()
+    await act('pick').click()
+    if (width>700) {
+      const target=page.locator('nav').getByText('Chart the harbor').first()
+      await target.hover()
+      assert.equal(await page.locator('[data-deck-aim]').innerText(),'Chart the harbor')
+      await target.click()
+      await page.waitForFunction(()=>document.querySelector('[data-deck] h2').textContent==='Chart the harbor')
+      assert.equal(await page.locator('nav [aria-current=page],nav [aria-selected=true]').getByText('Chart the harbor').count(),0,'the Voyage was not opened')
+    } else await page.keyboard.press('Escape')
+    assert.equal(await act('pick').getAttribute('aria-pressed'),'false')
+    await page.keyboard.press('Escape')
+    await side.waitFor({state:'detached'})
+    // Home itself has no records, so there it is about the Engine.
+    if (width>700) {
+      await page.locator('nav').getByText('Home',{exact:true}).click()
+      await page.waitForFunction(()=>document.querySelector('[data-duty-role=engineer]')?.checkVisibility())
+      await layers.click()
+      await side.getByText('It keeps the records of everything in this Ship').waitFor()
+      assert.equal(await tie.count(),0)
+      await act('raw').click()
+      await side.getByText('Connected',{exact:true}).waitFor()
+      assert.match(await side.innerText(),/Running for[\s\S]*1 h 30 min[\s\S]*Storage format/)
+      await shoot('deck-engine')
+      await page.keyboard.press('Escape')
+      await side.waitFor({state:'detached'})
+      await overview()
+    }
+    log(width,'Below Deck shows one thing: who made it, what a record joins it to, what changed it, and the records')
 
     // A marker is in its thing, after a redraw and a restart too, and says what changed and what was answered.
     const near=async()=>{ const a=await page.locator('[data-note-marks] button:visible[aria-label*="Resume after restart"]').first().boundingBox(), b=await step().boundingBox(); return a.x<b.x+b.width && a.y<b.y+b.height && a.x+a.width>b.x && a.y+a.height>b.y }
@@ -472,6 +520,16 @@ async function menus(browser,width,theme){
         await find(words); assert.deepEqual(await names(),[...first,'Add a note','Below Deck','Report an issue'],words); await shoot('search-page'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
       }
     })
+    await part('The handle of a block has Below Deck, and it opens on that block',async()=>{
+      await find('Harbor pilots'); await item('Open').click(); await settle()
+      const line=page.locator('.pages [data-page-block]:visible').first(), grip=page.locator('.pages [data-block-grip]:visible').first(), names=()=>box().locator('[role=menuitem] > span:not([data-face])').allInnerTexts()
+      await line.hover(); await grip.click(); await box().waitFor()
+      assert.deepEqual((await names()).slice(-4),['Delete','Add a note','Below Deck','Report an issue']); assert.equal((await names())[0],'Discuss with First mate')
+      await shoot('handle-menu')
+      await item(/^Below Deck/).click()
+      const side=page.locator('[data-deck]'); await side.getByText('Each one carries a lantern.').first().waitFor()
+      assert.equal(await held(),'deck'); await shoot('handle-deck')
+    })
     await part('A note and a report stay over Search',async()=>{
       await find('Chart the harbor'); await item(/^Report an issue/).click(); await page.locator('dialog[data-panel]').waitFor()
       assert.equal(await searching(),1)
@@ -488,13 +546,32 @@ async function menus(browser,width,theme){
         await page.keyboard.press('Escape'); await settle()
         assert.equal(await searching(),0); assert.equal(await held(),'sidebar button')
       })
-      await part('Below Deck is flat, with the corners of the report panel',async()=>{
+      await part('Below Deck is lifted off the work, and other panels are flat',async()=>{
         await voyage()
-        const look=async(name,sel)=>{ await page.locator('main h1:visible').first().click({button:'right'}); await item(name).click(); await page.locator(sel).waitFor(); await settle(); return page.locator(sel).evaluate(el=>{ const c=getComputedStyle(el); return [c.borderTopLeftRadius,c.borderTopRightRadius,c.borderBottomLeftRadius,c.boxShadow].join() }) }
+        const look=async(name,sel)=>{ await page.locator('main h1:visible').first().click({button:'right'}); await item(name).click(); await page.locator(sel).waitFor(); await settle(); return page.locator(sel).evaluate(el=>{ const c=getComputedStyle(el); return [c.borderTopLeftRadius,c.borderTopRightRadius,c.borderBottomLeftRadius,c.boxShadow==='none' ? 'flat' : 'lifted'].join() }) }
         const deck=await look(/^Below Deck/,'[data-deck]'); await shoot('deck'); await page.keyboard.press('Escape')
-        assert.equal(deck,await look(/^Report an issue/,'dialog[data-panel]')); assert.match(deck,/,none$/)
+        assert.equal(deck,'14px,14px,0px,lifted'); assert.match(await look(/^Report an issue/,'dialog[data-panel]'),/,flat$/)
       })
     }
+    await part('What needs him on Home has the menu it has in its Voyage',async()=>{
+      await page.evaluate(()=>{ const p=window.__press, by={by:'engineer',at:'2026-12-23T10:00:00Z'}; p.change({...p.journal,sitting:{},steps:[{...p.journal.steps[0],status:'running',assignment:{...by,entry:'w1',step:'wake',holder:{role:'engineer'},checks:[],handback:{...by,seq:3,entry:'h1',outcome:'It resumes',claims:[],commits:[],refs:[]}}}]}) })
+      const names=box().locator('[role=menuitem] > span:not([data-face])'), rows=page.locator('[data-home-needs] li:visible')
+      await rows.first().waitFor(); if (await page.locator('[data-needs-all]:visible').count()) await page.locator('[data-needs-all]').click()
+      for (const [words,head] of [['Which tide table?','Which tide table?'],['Review step 1','Work on Resume after restart']]) {
+        const row=rows.filter({hasText:words})
+        await row.locator('p').first().click({button:'right'}); await box().waitFor()
+        assert.deepEqual(await names.allInnerTexts(),['Open','Discuss with First mate','Add a note','Below Deck','Report an issue'],words)
+        assert.ok((await box().innerText()).startsWith(head),words); await shoot('home-'+words.slice(0,6).trim())
+        await item(/^Below Deck/).click(); await page.waitForFunction(h=>document.querySelector('[data-deck] h2')?.textContent===h,head); await settle(); await shoot('home-deck-'+words.slice(0,6).trim())
+        // The ring is around the whole row.
+        const [ring,at]=[await page.locator('[data-deck-tie] rect').boundingBox(),await row.boundingBox()]; assert.ok(Math.abs(ring.width-at.width)<=10,JSON.stringify([ring,at]))
+        await page.keyboard.press('Escape')
+      }
+    })
+    await part('A step’s menu discusses it with its Voyage',async()=>{
+      await voyage(); await page.locator('main [data-open-step=wake]:visible, main article[data-step=wake]:visible').first().click({button:'right'}); await item('Discuss with First mate').click(); await settle()
+      assert.match(await page.locator('[data-own-box] [data-about] >> visible=true').innerText(),/Voyage\s+Deliver messages/)
+    })
     await part('The Voyage’s menu: discussing it, what needs him, then the last three, in one line',async()=>{
       await voyage()
       const title=page.locator('main h1:visible').first(), sub=box().locator('[data-sub-menu]'), now=()=>page.evaluate(()=>document.activeElement.querySelector('span:not([data-face])').textContent)
@@ -636,9 +713,8 @@ async function placing(browser,width,theme){
     await page.locator('main h1:visible').first().click({button:'right'})
     await page.getByRole('menuitem',{name:/Below Deck/}).click()
     const side=page.locator('[data-deck]')
-    await side.locator('[data-entry]').first().waitFor()
-    assert.match(await side.innerText(),/Status\s+Open/)
-    assert.doesNotMatch(await side.innerText(),/Nothing is recorded/)
+    await side.getByText('First mate started it').waitFor()
+    assert.match(await side.innerText(),/Voyage[\s\S]*No message is lost over a restart[\s\S]*0 of 2 steps accepted[\s\S]*Resume after restart[\s\S]*Show all 7/)
     await shoot('deck-voyage')
     await page.keyboard.press('Escape')
     // With every button of the top bar and an answer, all of them still fit.
