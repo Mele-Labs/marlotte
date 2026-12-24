@@ -248,7 +248,7 @@ test('the merge of a later step reverted takes nothing of the earlier one out th
     if (!edited) { assert.deepEqual([w.hand().hand.state, w.hand().hand.placed, text('a.txt'), row()], ['accepted', true, 'one\nwork\n', undefined]); continue }
     // Its commit is in the history, so putting it in would do nothing. First mate can undo the revert.
     const gone = git(project, 'rev-parse', 'HEAD')
-    assert.deepEqual([row().apart.why, row().press, row().apart.bring, !!row().apart.leave, row().apart.discuss], ['reverted', 'there', undefined, true, `The merge that brought “Send the reminder” into the project was reverted in ${gone.slice(0, 12)}. Is its work still there? If not, can you bring it back?`])
+    assert.deepEqual([row().apart.why, row().press, row().apart.bring, !!row().apart.leave, row().apart.discuss], ['reverted', 'there', undefined, true, `The merge that brought “Send the reminder” into the project was reverted by commit ${gone.slice(0, 7)}. Is its work still there? If not, can you bring it back?`])
     assert.ok((await about()).reverted.includes(gone))
     assert.equal(w.h.act('there', row().apart.there), true); await w.until(() => w.hand().hand?.state === 'there'); commit(project, { 'z.txt': 'z\n' }); await w.rest(); assert.deepEqual([w.hand().hand.state, row()], ['there', undefined])
   }
