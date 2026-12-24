@@ -2397,6 +2397,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         void go({ view: 'step', step: step.id }).then(() => focusHandback(entry))
         return
       }
+      const tell = (event.target as Element).closest<HTMLButtonElement>('button[data-tell-ruling]')
+      if (tell && lastView?.state === 'ready') {
+        void port.quiz?.({ action: 'ruling', voyage: lastView.voyage.slug, question: tell.dataset.quizOn }).catch(() => false).then(ok => {
+          if (ok !== true) say('Not sent. Try again.', { failed: true })
+          return observe()
+        })
+        return
+      }
       const rerun = (event.target as Element).closest<HTMLButtonElement>('button[data-recheck]')
       if (rerun && port.journal) {
         rerun.disabled = true

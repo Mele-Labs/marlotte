@@ -622,6 +622,9 @@ async function open(pkg, handle, broadcast, options = {}) {
 
   const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { view, all: journals.get(view.steps) } : undefined })
+  const rulings = Sitting && require('./rulings.cjs').open({ changed: () => { if (!closed) broadcast('voyage-changed') },
+    now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
+    read: async voyage => { const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
 
   // Main-only selection lifetime. This pins what was observed, never grants
   // an Engine capability or substitutes for the host's workspace lease.
@@ -864,7 +867,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (changed || replayChanged || withdrawn) broadcast('voyage-changed')
     sitting?.keep()
     // Once the Engine answers, held and unknown answers go again, each looked up first.
-    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow() }
+    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow(); rulings.follow(); void rulings.sweep(rows) }
     if (quiz && changed) quiz.moved()
     timer = setTimeout(refresh, poll)
     if (!next.lost && next.state === 'ready') void peek()
@@ -1005,7 +1008,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     revalidate()
     if (!view) return view
     let journal = sitting && view.state === 'ready'
-      ? { ...view, sitting: sitting.view(view), quiz: quiz.view(view.voyage.slug) } : view
+      ? { ...view, ...rulings.beside(sitting.view(view)), quiz: quiz.view(view.voyage.slug) } : view
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1077,6 +1080,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     need(view?.state === 'ready' && request && request.voyage === view.voyage.slug)
     if (request.action === 'ask') return quiz.startQuiz(request.voyage)
     if (request.action === 'tell') return quiz.send(request.voyage)
+    if (request.action === 'ruling') return rulings.send(request.question)
     try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
@@ -1160,7 +1164,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     refresh: () => refresh(true),
     sitting,
     // First mate's conversation joins it with connect(). See quiz.cjs.
-    quiz,
+    quiz, rulings,
     // Pending journal work finished, the journal still open: a quit can be cancelled.
     idle: () => sitting?.idle(),
     async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },

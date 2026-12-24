@@ -359,7 +359,77 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await linkTo('decision/posters/' + poster.id)
   await me.until(`document.querySelector('.journey[data-view=sitting]')?.getClientRects().length && document.querySelector('main').innerText.includes('Which paper should the posters use?')`, 'the decision, in the Sitting')
   await me.shot('16-decision')
+  // An ordinary decision is answered there, and First mate hears it in the owner's own words.
+  await me.click('form[data-answer] label')
+  await me.click('button[data-sitting-action=answer]')
   await back()
+  await me.says('My answer in “Print the posters”:')
+  await idle()
+
+  // From a goal to a result the owner accepted. Every record is the Engine's and every file is really written.
+  const N = 'count-the-notes', mineSaid = async words => (await page()).items.filter(i => i.kind === 'you' && i.text.includes(words)).length
+  const notes = () => marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: N })).entries
+  const counted = () => fs.readFileSync(path.join(folder, 'count.txt'), 'utf8')
+  const journey = words => me.until(`document.querySelector('.journey')?.getClientRects().length && document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, words)
+  const result = async words => { // what First mate reported, on the step
+    await me.until(`document.querySelector('[role=treeitem][data-slug="${N}"]')?.getClientRects().length`, 'the Voyage in the sidebar')
+    await me.click(`[role=treeitem][data-slug="${N}"]`)
+    await me.click('[data-needs] [data-open-handback]')
+    await journey(words)
+  }
+  await say('My goal: I want to know how many notes I have.')
+  await me.says('Here is the plan.')
+  await idle()
+  await linkTo('voyage/' + N)
+  await journey('Count them')
+  await me.shot('17-goal-plan')
+  await me.click('[data-plan] [data-in-app^="marlotte:page/"]')
+  await me.says('Count the notes') // the way back to the Voyage
+  await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'How I’d count them'`, 'the Page behind the plan')
+  await me.click('.pages [data-back]')
+  await me.click('#open-quiz')
+  await heading('Shall I start?')
+  await me.click('[data-quiz-choice]')
+  await me.click('[data-quiz-answer]')
+  await me.says('First mate has them')
+  assert.equal(fs.existsSync(path.join(folder, 'count.txt')), false) // nothing before the go-ahead
+  await back()
+  await me.click('[data-own-act=allow]')
+  await me.says('It’s ready for you to look at.')
+  await idle()
+  const plain = counted()
+  assert.match(plain, /^\d+$/)
+  await result(`count.txt now says “${plain}”.`)
+  await me.shot('18-first-result')
+  await me.write('[data-accept] textarea', 'Say it in a sentence')
+  await me.click('button[data-sitting-action=return]')
+  await me.says('Recorded. First mate has it.')
+  await me.shot('19-sent-back')
+  assert.equal(counted(), plain) // it waits for its own permission
+  await back()
+  await me.says('What should change:')
+  await me.click('[data-own-act=allow]')
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'idle' && p.items.filter(i => i.text === 'It’s ready for you to look at.').length === 2)`, 'the second result')
+  assert.equal(counted(), `There are ${plain} notes.`)
+  // The app closes before the second result is judged. Nothing already said is said again.
+  await me.quit()
+  me = await open('own')
+  await result(`count.txt now says “There are ${plain} notes.”.`)
+  await me.shot('20-second-result')
+  await me.write('[data-accept] textarea', 'That is what I wanted')
+  await me.click('button[data-sitting-action=accept]')
+  await me.says('Recorded. First mate has it.')
+  await back()
+  await me.says('Then that’s done.')
+  await idle()
+  await me.shot('21-accepted')
+  for (const words of ['I sent back the result of “Count them”', 'I accepted the result of “Count them”', 'My answers for “Count the notes”', 'My answer in “Print the posters”']) assert.equal(await mineSaid(words), 1, words)
+  const made = notes(), of = kind => made.filter(x => x.kind === kind)
+  assert.deepEqual([of('handback').length, of('return').map(x => [x.caller, x.body.reason]), of('acceptance').map(x => [x.caller, x.body.judgment])],
+    [2, [['person:owner', 'Say it in a sentence']], [['person:owner', 'That is what I wanted']]])
+  assert.equal(of('return')[0].body.handback, of('handback')[0].id)
+  assert.equal(of('plan').at(-1).body.steps[0].status, 'done')
+  assert.match(of('plan').at(-1).refs[0].id, /^marlotte:page\//)
 
   // Its program ends while the Engine is away, so nobody records it. With the Engine back, the next words go.
   engine.kill('SIGKILL')

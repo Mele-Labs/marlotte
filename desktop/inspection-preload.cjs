@@ -79,7 +79,7 @@ if (process.argv.includes('--operator-view')) {
     }, true)
     actions.quiz = request => {
       const { action, voyage, question, pick, words } = request ?? {}
-      const ok = quizPress !== undefined && quizPress === JSON.stringify(action === 'answer' ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, action === 'skip' ? question : voyage])
+      const ok = quizPress !== undefined && quizPress === JSON.stringify(action === 'answer' ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, ['skip', 'ruling'].includes(action) ? question : voyage])
       quizPress = undefined
       return ok ? ipc.invoke('quiz-act', request) : Promise.resolve(false)
     }

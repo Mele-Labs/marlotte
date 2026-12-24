@@ -90,6 +90,17 @@ async function edit() {
     return ['Updated', { filePath: file, structuredPatch: [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 3, lines: [' one', '-two', '+TWO', ' three'] }] }]
   } })
 }
+// From a goal to an accepted result, all through Marlotte's own tools: a Voyage, the Page behind its plan and a
+// go-ahead, then the work in its copy of the project, reported, done over when it is sent back, and closed.
+const use = async (name, input) => JSON.parse(await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }))
+async function count(voyage, content) {
+  const file = resolve('count.txt')
+  await use('voyage_step', { voyage, step: 's1', state: 'running' })
+  if (!await tool('Write', { file_path: file, content }, { suggestions: EDITS, run: () => { fs.writeFileSync(file, content); return ['Written', { type: 'create', filePath: file, content, structuredPatch: [] }] } })) return
+  await use('voyage_report', { voyage, step: 's1', result: `count.txt now says “${content}”.`, checked: ['I counted the lines in notes.txt.'] })
+  await words('It’s ready for you to look at.')
+}
+const lines = () => fs.readFileSync(resolve('notes.txt'), 'utf8').trim().split('\n').length
 async function turn(content) {
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content
   let t = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -124,6 +135,17 @@ async function turn(content) {
   } else if (/^look at the Voyages/.test(t)) {
     await tool('mcp__marlotte__voyages', {}, { free: () => true, run: async () => [await marlotte('voyages', {})] })
     await words('Those are the Voyages.')
+  } else if (/^My goal: /.test(t)) {
+    const { voyage } = await use('voyage_create', { title: 'Count the notes', brief: t.slice(9), steps: [{ title: 'Count them', outcome: 'count.txt has the number.' }] })
+    const { page } = await use('page_make', { title: 'How I’d count them', paragraphs: ['One line is one note.'] })
+    await use('voyage_plan', { voyage, page })
+    await use('quiz_ask', { voyage, questions: [{ question: 'Shall I start?', choices: [{ choice: 'Start' }, { choice: 'Not yet' }] }] })
+    await words(`Here is [the plan](marlotte:voyage/${voyage}).`)
+  } else if (/My answers for “Count the notes”/.test(t)) await count(voyageIn(t), String(lines()))
+  else if (/I sent back the result of “Count them”[\s\S]*in a sentence/.test(t)) await count(voyageIn(t), `There are ${lines()} notes.`)
+  else if (/I accepted the result of “Count them”/.test(t)) {
+    await use('voyage_step', { voyage: voyageIn(t), step: 's1', state: 'done' })
+    await words('Then that’s done.')
   } else if (/Quiz me on/.test(t)) {
     // The questions are the test's own.
     const input = { voyage: voyageIn(t), questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) }

@@ -48,10 +48,15 @@ type Decision = Source & { entry: string; seq?: number; question: string; recomm
 // `changed` is when the plan that replaced it was recorded.
 type AskedPlan = { entry: string; revision?: number; missing?: boolean; current: boolean; changed?: string }
 // One of the owner's answers, as the host holds it. `said` is the owner's own words.
+// What the owner decided outside the quiz, and where it stands with First mate (desktop/rulings.cjs).
+export type Told = { key: string; kind: Sitting['kind']; target: string; name: string
+  how: 'unknown' | 'no' | 'dropped' | 'sending' | 'waiting' | 'held' | 'sent' | 'not-sent' | 'unsure' }
 export type Sitting = {
   state: 'sending' | 'held' | 'unknown' | 'unchecked' | 'recorded' | 'refused' | 'stale'
   kind: 'decision' | 'acceptance' | 'return'
   said: string
+  // Once recorded, where it stands with First mate.
+  told?: Told
   // For an accept or a send-back: the handback the owner was shown.
   handback?: string
   question?: string
@@ -92,6 +97,7 @@ export type JournalView =
       // `planNote` is First mate's short, human briefing on the plan, set by the host.
       voyage: { slug: string; title: string; goal?: string; planNote?: string; status: string; recorded: string }
       revision?: number
+      told?: Told[]
       // The Page its plan names.
       page?: string
       steps: Step[]
@@ -785,6 +791,16 @@ function overtaken(v: Ready, entry: string, p?: Sitting): Over | undefined {
     : '<strong>Your earlier answer was recorded,</strong> but it can’t be read here. This one wasn’t.' }
 }
 
+const standsWithMate: Record<Told['how'], string> = { unknown: 'Checking whether First mate has it…', no: 'First mate doesn’t have it yet.', dropped: 'First mate doesn’t have it yet.',
+  sending: 'Sending it to First mate…', waiting: 'First mate gets it when it finishes what it’s writing.', held: 'First mate gets it with your next message.', sent: 'First mate has it.',
+  'not-sent': 'It wasn’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has it. Sending again won’t repeat it.' }
+const tellButton = (t: Told) => ['no', 'dropped', 'not-sent', 'unsure'].includes(t.how)
+  ? `<button type="button" data-quiz-press="ruling" data-quiz-on="${e(t.key)}" data-tell-ruling aria-label="Send to First mate: ${e(t.name)}">Send to First mate</button>` : ''
+// Anything First mate still hasn't been given, wherever the owner decided it. One they took back isn't listed.
+const ruled: Record<Sitting['kind'], (name: string) => string> = { acceptance: n => `You accepted “${n}”`, return: n => `You sent back “${n}”`, decision: n => `You answered “${n}”` }
+const untold = (v: Ready) => (v.told ?? []).filter(t => ['no', 'not-sent', 'unsure'].includes(t.how)).map(t =>
+  `<section data-quiz-line data-untold><div><p><strong>${ruled[t.kind](e(t.name))}</strong></p><p class="journey-note" role="status">${standsWithMate[t.how]}</p></div>${tellButton(t)}</section>`).join('')
+
 // What became of an answer. Recorded is all it ever says: a record starts,
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
 // `newer` is an accept or send-back pressed for a handback that a newer one has replaced.
@@ -800,7 +816,7 @@ function outcome(p: Sitting, key: string, quote = true, newer = false, again = f
     held: '<strong>Not recorded yet.</strong> It will be sent when the connection is back.',
     unchecked: p.final ? '<strong>Not recorded.</strong> The journal is too long to check that it’s still open. Copy your answer and give it to the crew another way.'
       : '<strong>Not recorded yet.</strong> ' + (p.reason === 'unsaved' ? 'This Mac couldn’t save your answer. Marlotte will try again.' : 'Couldn’t check that it’s still open. It will be tried again.'),
-    recorded: '<strong>Recorded.</strong>' + (back ? ' This doesn’t start the work again.' : ''),
+    recorded: '<strong>Recorded.</strong>' + (p.told ? ' ' + standsWithMate[p.told.how] : back ? ' This doesn’t start the work again.' : ''),
     // Cut off by a stop and not in the journal. The Engine may have refused it, so only the owner sends it again.
     refused: p.reason === 'interrupted' ? '<strong>Not recorded.</strong> Marlotte closed before this finished. Try again if you still mean it.'
       : '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '. Try again if you still mean it.'),
@@ -808,7 +824,7 @@ function outcome(p: Sitting, key: string, quote = true, newer = false, again = f
       : again ? accept ? 'Accept it again if you still mean it.' : p.reason === 'plan_missing' ? 'Its plan is back in this journal. You can answer again.' : 'The plan changed, then changed back. You can answer again.'
       : (accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.')),
   }[p.state]
-  return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${over?.text ?? text}</p>
+  return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${over?.text ?? text}</p>${p.told && p.state === 'recorded' && !over ? tellButton(p.told) : ''}
     ${quote && over?.more ? over.more : ''}${quote && p.kind === 'decision' && p.state === 'stale' ? unsent : ''}${quote ? quoted((p.state !== 'recorded' ? '' : accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p.said, key) : ''}`
 }
 
@@ -1779,7 +1795,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
     <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
-    ${v.voyage.status === 'open' ? quizLine(v.quiz, v.voyage.slug, asking) : ''}
+    ${v.voyage.status === 'open' ? quizLine(v.quiz, v.voyage.slug, asking) + untold(v) : ''}
     <div data-columns>
       <div data-lead>${open.length && !inline ? requests : ''}
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>

@@ -107,9 +107,11 @@ function open(cfg, o) {
   const shared = join(cfg.dir, 'own-project.json')
   // First mate's quiz (quiz.cjs), once the journal has joined.
   let quiz
+  // What the owner decided elsewhere in the Voyage (rulings.cjs), joined with it.
+  let rulings
   let env, closed = false, revision = 0, painting
 
-  function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look() } }, 50) }
+  function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look(); rulings?.look() } }, 50) }
   const touch = (r, i) => { i.rev = r.rev = ++revision; changed(); return i }
 
   // ---- What was said and done ----
@@ -166,6 +168,8 @@ function open(cfg, o) {
   if (!store.spoiled) shots.sweep(named(boxes))
   const box = r => boxes[r.name] ?? { text: '' }
   const sent = r => box(r).sent ?? []
+  // All the record holds that isn't in the message box itself.
+  const beyond = r => { const { text, pictures, about, ...rest } = box(r); return rest }
   // Presses the Engine isn't known to have.
   const owing = r => sent(r).filter(p => !p.kept)
   // True once it is on disk. What has happened since a press is true whether or not it could be written: the
@@ -732,7 +736,7 @@ function open(cfg, o) {
     if (!r.project) return { refused: 'project' }
     const press = { id: randomUUID(), at: now().toISOString(), ...words, ...(repeats ? { repeats } : {}) }
     const all = [...carried(r).filter(a => !keys.includes(a.key)), ...keys.map(key => ({ key, press: press.id }))]
-    if (!put(r, { ...(apart ? box(r) : { text: '' }), sent: [...sent(r), press], ...(all.length ? { carried: all } : {}) })) return { refused: 'unsaved' }
+    if (!put(r, { ...(apart ? box(r) : { text: '', ...beyond(r) }), sent: [...sent(r), press], ...(all.length ? { carried: all } : {}) })) return { refused: 'unsaved' }
     // One that couldn't be kept is still here to send until the app closes.
     const images = pictures.map(p => p.src ?? shots.read(p.file)), here = images.filter(Boolean)
     push(r, { ...line(press), sending: true, ...(here.length ? { images: here } : {}), ...(here.length < images.length ? { missing: pictures.filter((_, n) => !images[n]).map(p => p.name) } : {}) })
@@ -975,13 +979,17 @@ function open(cfg, o) {
       await Promise.race([r.line, wait(3000)])
     }))
   }
-  function joinQuiz(given) {
+  function joinQuiz(given, decided) {
     quiz = given
+    rulings = decided
     const mate = role('first-mate')
-    quiz?.connect({
+    // When this record began. Lost, or written by a build without it, it begins again.
+    if (!box(mate).since) put(mate, { ...box(mate), since: now().toISOString() })
+    const conversation = {
       thread: () => mate.thread,
       asks: () => !!mate.tools?.includes(TOOL),
       delivered: () => delivered(mate),
+      since: () => box(mate).since,
       // Apart from the message box, whose words are the owner's own.
       write: async (text, about, keys) => { const out = await send(mate, { text, about, keys, apart: true }); return out.ok === true },
       // The press that carries this answer, once more under its own key.
@@ -989,7 +997,9 @@ function open(cfg, o) {
       // One that couldn't be read yet, tried again.
       load: () => { if (!mate.whole && !mate.loading) mate.loading = gather(mate).finally(() => { mate.loading = undefined }) },
       changed: () => { for (const i of mate.thread) if (quiz.card(i)) touch(mate, i) },
-    })
+    }
+    quiz?.connect(conversation)
+    rulings?.connect(conversation)
   }
   // The message box as it was left, and as it is now. True once it is on disk.
   const typed = {
@@ -1001,8 +1011,8 @@ function open(cfg, o) {
     },
     keep(name, { text, about, pictures = [] }) {
       need(NAME.test(name))
-      const r = role(name), { sent: was, carried: had } = box(r)
-      return put(r, { ...written(text, pictures, about), ...(was ? { sent: was } : {}), ...(had ? { carried: had } : {}) })
+      const r = role(name)
+      return put(r, { ...beyond(r), ...written(text, pictures, about) })
     },
     picture: src => shots.keep(src),
   }
