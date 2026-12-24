@@ -7,7 +7,7 @@ import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTM
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
 // is sent; then what was said takes the space above it and `then` tells the host. In the `beside` view it
-// stands next to what the owner has open, and `then` closes it.
+// stands next to what the owner has open, and `then` closes it. In the `block` view it is part of a Voyage's page.
 export function ownConversation(port: OwnPort, name: string) {
   const el = document.createElement('article')
   el.dataset.own = name
@@ -20,7 +20,8 @@ export function ownConversation(port: OwnPort, name: string) {
   let then: (() => void) | undefined
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, open: OwnAbout | undefined, removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
+  // `given` is the Voyage whose block `about` was given in, if it was given in one.
+  let page: OwnPage | undefined, about: OwnAbout | undefined, open: OwnAbout | undefined, given = '', removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
   // The page follows its newest line until the owner scrolls away from it.
@@ -98,7 +99,7 @@ export function ownConversation(port: OwnPort, name: string) {
   }
   // ---- The message box ----
   // Main keeps it as it is written, words and pictures, and only main knows what was sent. This shows it.
-  let kept = '', had = false, keeping = false, unkept = false, pressing = false, pressed = false
+  let kept = '', had = false, keeping = false, unkept = false, pressing = false, pressed: { about?: OwnAbout } | undefined
   const draft = (): OwnDraft => ({ text: field.value, ...(about ? { about } : {}), ...(images.length ? { pictures: images.filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
   async function keep() {
     if (keeping || !had) return
@@ -149,13 +150,15 @@ export function ownConversation(port: OwnPort, name: string) {
     for (const x of parts) x.disabled = true
     if (!await act(request)) for (const x of parts) x.disabled = false
   }
-  async function send() {
+  // It is about what it was pressed in, wherever the conversation has gone by the time it is sent.
+  const send = () => deliver(tagged())
+  async function deliver(beside?: OwnAbout) {
     if ((!field.value.trim() && !images.length) || (onlyVoyageWords(field.value) && !images.length) || !page) return
     // Pressed again before main has answered the last one: it goes next.
-    if (pressing) { pressed = true; return }
+    if (pressing) { pressed = { about: beside }; return }
     // Sending is reason enough to ask where. The words wait in the box.
     if (!page.project && !await act({ action: 'project' })) return
-    const text = field.value, sent = images, beside = tagged()
+    const text = field.value, sent = images
     pressing = true
     const ok = await act({ action: 'send', text, pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}) })
     pressing = false
@@ -173,9 +176,9 @@ export function ownConversation(port: OwnPort, name: string) {
       offer()
     }
     controls()
-    const next = pressed && ok
-    pressed = false
-    if (next) void send()
+    const next = ok ? pressed as { about?: OwnAbout } | undefined : undefined
+    pressed = undefined
+    if (next) void deliver(next.about)
   }
 
   // ---- The menus under the box ----
@@ -375,12 +378,16 @@ export function ownConversation(port: OwnPort, name: string) {
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnAbout) => `${a.kind} ${a.id}`
-  const tagged = () => about ?? (el.dataset.view === 'beside' && open && key(open) !== removed ? open : undefined)
+  // In a Voyage's block that Voyage is what it is about, whatever was asked about before it came here.
+  const tagged = () => {
+    const view = el.dataset.view, here = ['beside', 'block'].includes(view!) && open && key(open) !== removed ? open : undefined
+    return view === 'block' && !(open && given === key(open)) ? here : about ?? here
+  }
   function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
-  function say(next?: OwnAbout) { about = next; tags(); void keep() }
+  function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
     el,
-    place(host: HTMLElement, view: 'whole' | 'box' | 'beside' = 'whole', next?: () => void) {
+    place(host: HTMLElement, view: 'whole' | 'box' | 'beside' | 'block' = 'whole', next?: () => void) {
       then = next
       el.dataset.view = view
       tags()
@@ -389,7 +396,7 @@ export function ownConversation(port: OwnPort, name: string) {
       last = 0
       void show()
     },
-    // What the owner has open beside it. Another one brings the tag back.
+    // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnAbout) {
       if (next && open && key(next) !== key(open)) removed = ''
       open = next
@@ -397,7 +404,7 @@ export function ownConversation(port: OwnPort, name: string) {
     },
     // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
     start({ text, about }: { text?: string; about?: OwnAbout } = {}) {
-      if (about) say(about)
+      if (about) say(about, open && el.dataset.view === 'block' ? key(open) : '')
       if (text) field.value = [text, field.value].filter(Boolean).join('\n')
       controls()
       field.focus()

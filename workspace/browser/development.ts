@@ -3014,7 +3014,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (crew?.own(name)) {
           // Open beside the Voyage, it stays there until it is closed.
           if (root.querySelector('[data-beside]:not([hidden])')) return 'beside'
-          if (!pane.hidden) crew.place(name, el)
+          if (!pane.hidden) crew.place(name, el, 'block', undefined, open())
           return 'here'
         }
         const { state } = crew?.snapshot() ?? { state: 'none' }
@@ -4785,7 +4785,12 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     offer()
   }
-  const place = (name: string, host: HTMLElement, sized?: 'whole' | 'box', started?: () => void) => ownRole(name) && (talk(name).place(host, sized, started), true)
+  const place = (name: string, host: HTMLElement, sized?: 'whole' | 'box' | 'block', started?: () => void, about?: OwnAbout) => {
+    if (!ownRole(name)) return false
+    if (sized === 'block') talk(name).beside(about)
+    talk(name).place(host, sized, started)
+    return true
+  }
   async function start(name = firstMate, given: { text?: string; about?: OwnAbout } = {}) {
     if (!ownRole(name)) return void await visit(name)
     if (!talk(name).el.getClientRects().length) await visit(name)

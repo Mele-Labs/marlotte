@@ -49,7 +49,7 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false, unsent } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -61,6 +61,8 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   if (pages) await context.exposeFunction('pagesHost', pages)
   if (layouts) await context.exposeFunction('layoutsHost', layouts)
   if (feedback) await context.exposeFunction('feedbackHost', feedback)
+  // What is in First mate's box, kept where every window can read it.
+  if (unsent) await context.exposeFunction('unsentHost', (what, now) => what === 'read' ? { pictures: [], ...unsent.now } : (unsent.now = now, true))
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
   await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, kept, own }) => {
     // The real preload stands between the page and the fake host, so a press here
@@ -114,7 +116,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     // First mate's own session, idle, with one reply already in it, or the lines given.
     if (own) {
       const now = new Date().toISOString(), items = own === true ? [{ id: 'i1', at: now, rev: 1, kind: 'role', text: 'Ready when you are.' }] : own
-      window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, changed: () => () => {}, files: async () => [], act: async r => { p.acts.push(r); return { ok: true } },
+      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, now) => window.unsentHost?.('keep', now) ?? true, picture: async () => false }, changed: () => () => {}, files: async () => [], act: async r => { p.acts.push(r); return { ok: true } },
         page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(i => i.id), items }) }
     }
