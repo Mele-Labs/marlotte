@@ -19,6 +19,8 @@ export type Layout = { v: 1; blocks: { id: string; kind: string; shows: Shows; c
 export const MOST = 32
 export const TWELFTHS = 12
 const COLUMNS = 3
+// A later version may mean something else by the same numbers, or hold what this one would drop.
+export const readable = (l: Layout | null | undefined) => !l || (l.v as number) === 1
 
 export const all = (a: Arrangement) => a.flat().flatMap(c => c.blocks)
 export const find = (a: Arrangement, id: string) => all(a).find(b => b.id === id)
@@ -94,8 +96,26 @@ export function home(a: Arrangement, id: string): Spot {
 export function move(a: Arrangement, id: string, spot: Spot, least: Narrowest): Arrangement {
   return same(spot, home(a, id)) ? a : put(remove(a, id), { ...find(a, id)!, place: 0 }, spot, least)
 }
-// A kept arrangement, with every column as wide as its blocks need now.
-export const settled = (a: Arrangement, least: Narrowest): Arrangement => a.map(row => row.length > 1 && row.every(c => c.width) ? settle(row, widths(row), least) : row)
+// A kept arrangement, whoever wrote it, with no block smaller than it can be made here. What a row has
+// no room for goes to a row of its own under it.
+export function settled(a: Arrangement, least: Narrowest, shortest: (kind: string) => number): Arrangement {
+  const tallEnough = a.map(row => row.map(c => ({ ...c, blocks: c.blocks.map(b => b.height ? { ...b, height: Math.max(shortest(b.kind), b.height) } : b) })))
+  return tallEnough.flatMap(row => {
+    const under: Arrangement = []
+    let kept = row
+    while (kept.length > 1 && (kept.length > COLUMNS || kept.reduce((sum, c) => sum + narrow(c, least), 0) > TWELFTHS)) {
+      under.unshift([{ ...kept.at(-1)!, width: 0 }])
+      kept = kept.slice(0, -1)
+    }
+    if (kept.length === 1) kept = [{ ...kept[0], width: kept[0].width && kept[0].width < TWELFTHS && kept.length === row.length ? Math.max(narrow(kept[0], least), kept[0].width) : 0 }]
+    // The design's own widths stay the design's while every block fits them.
+    else if (kept.some(c => c.width) || kept.some((c, i) => widths(kept)[i] < narrow(c, least)) || kept.length < row.length) {
+      const was = kept.map(c => c.width), whole = was.every(Boolean) && was.reduce((x, y) => x + y, 0) === TWELFTHS
+      kept = settle(kept, whole ? was : kept.map(() => TWELFTHS / kept.length), least)
+    }
+    return [kept, ...under]
+  })
+}
 // Whether a column has room for one more kind, with what the others in its row need.
 export const roomIn = (row: Column[], n: number, kind: string, least: Narrowest) => row.reduce((sum, c, i) => sum + Math.max(narrow(c, least), i === n ? least(kind) : 0), 0) <= TWELFTHS
 // Whether a new column fits beside a row.

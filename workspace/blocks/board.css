@@ -36,6 +36,8 @@
 .development [data-board] [data-board-inner] > div > section > h2, .development [data-board] [data-board-inner] > section > h2, .development [data-board-inner] > h2 { margin-block: var(--talk-space-24) var(--talk-space-8); }
 .development [data-board] [data-needs-you=none]:has(> [data-nothing]:only-child):not(:focus-within) { position: absolute; clip-path: inset(50%); }
 
+.development [data-board-note] { margin: var(--talk-space-16) 0 0; color: var(--ink-2); }
+
 /* The handle, in the gutter beside its block and level with its heading. */
 .development [data-journal] [data-board-handle] {
   position: absolute; z-index: 2; top: var(--talk-space-24); inset-inline-start: calc(-1 * var(--board-gutter) - var(--talk-space-4)); margin-inline: var(--talk-space-2);
