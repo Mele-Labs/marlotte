@@ -1003,7 +1003,7 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   else {
     await me.say('what have I said')
     await me.idle()
-    assert.match(me.last(), /earlier message again/); assert.match(part(me.last(), 'done'), /^- Read /)
+    assert.match(me.last(), /earlier message again[^\]]*may have begun something that isn’t listed here, so check/); assert.match(part(me.last(), 'done'), /^- Read /)
   }
   assert.deepEqual([box(me).sent, fs.readdirSync(path.join(me.dir, 'own-pictures-v1'))], [[], []])
   // One the owner stopped was their own doing.

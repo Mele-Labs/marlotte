@@ -2,8 +2,8 @@
 // Whose words are whose in what the owner's own Claude Code is given, against fakes/own-claude.cjs. The other tests of
 // it are in own-session.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
-const fs = require('node:fs'), path = require('node:path')
-const world = require('./fakes/own-world.cjs'), { real, home, signIn, session, waits, killed, part, lines } = world
+const fs = require('node:fs'), path = require('node:path'), { randomUUID } = require('node:crypto')
+const world = require('./fakes/own-world.cjs'), { real, home, project, signIn, session, waits, killed, part, lines } = world
 
 test('what the crew said in a message the app put together never becomes the owner’s when it goes again', { timeout: 90_000, skip: real && 'reads what the stand-in was given' }, async () => {
   const { cite } = require('../marks.cjs'), log = path.join(home, 'handed'), out = path.join(home, 'signed-out'), keys = ['ve_1:ve_4']
@@ -147,6 +147,30 @@ test('words that start with “/” keep what the owner picked, also before Clau
   const back = await session('slash'); await back.read()
   assert.equal(back.page().state, 'off')
   assert.deepEqual(back.page().commands.map(c => c.name), ['compact', 'context'])
+})
+
+// Before `retell`, `anew` alone said that a session was handed nothing yet, so it was told what came before it.
+test('a session that was handed nothing before the update is told what was said before it, once', { timeout: 60_000, skip: real && 'reads what the stand-in was given' }, async () => {
+  const file = me => path.join(me.dir, 'first-mate.own.json'), saved = me => JSON.parse(fs.readFileSync(file(me)))
+  fs.writeFileSync(path.join(home, 'handed'), '')
+  try {
+    let me = await session('told-after-update')
+    await me.act('project'); await me.say('The buoys are red'); await me.idle(); await me.settled()
+    const { session: old } = saved(me)
+    await me.close(); fs.rmSync(path.join(home, '.claude', `fake-${old}.json`))
+    me = await session('told-after-update'); await me.read(); await me.act('retry'); await me.until('it to start', p => p.state === 'idle'); await me.close()
+    // As the build before this one leaves it: the same file without `retell`, with the new session's id already known.
+    const { retell, ...before } = saved(me), id = randomUUID()
+    assert.ok(retell && before.anew && !before.session)
+    fs.writeFileSync(path.join(home, '.claude', `fake-${id}.json`), '[]'); fs.writeFileSync(file(me), JSON.stringify({ ...before, session: id, folder: project }))
+    me = await session('told-after-update'); await me.read()
+    await me.say('Which colour?'); await me.idle(); await me.settled()
+    assert.match(part(lines('handed').at(-1).text, 'earlier'), /The buoys are red/)
+    assert.deepEqual([saved(me).session, saved(me).anew, saved(me).retell], [id, false, false])
+    await me.close(); me = await session('told-after-update'); await me.read()
+    await me.say('And now?'); await me.idle(); assert.doesNotMatch(lines('handed').at(-1).text, /<earlier-/)
+    await me.close()
+  } finally { fs.rmSync(path.join(home, 'handed'), { force: true }) }
 })
 
 test('a new session that has only had a command is still told what was said before, once, also after the app closes', { timeout: 60_000, skip: real && 'reads what the stand-in was given' }, async () => {
