@@ -45,7 +45,7 @@ say(true, { result: { id: 'e' + seq } })
     worker.on('error', fail)
     // The app answers at once that nothing was pressed.
     worker.on('message', m => m.n === 1 ? go(m.reply) : m.ask && worker.postMessage({ said: m.ask, ok: true, result: {} }))
-    worker.postMessage({ n: 1, message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: { voyage: 'tides', ...input } } } })
+    worker.postMessage({ n: 1, message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: tool === 'voyage_create' ? input : { voyage: 'tides', ...input } } } })
   })
   const now = JSON.parse(fs.readFileSync(file, 'utf8')), plans = now.filter(x => x.kind === 'plan')
   return { failed: !!reply.result.isError, text: reply.result.content[0].text, added: now.length - all.length, now: Object.fromEntries(plans.at(-1).body.steps.map(s => [s.id, s.status])) }
