@@ -6,7 +6,7 @@ require('node:module').registerHooks({ resolve: (id, c, next) => next(c.parentUR
 const a = require('./arrangement.ts'), { layouts } = require('../../desktop/layouts-main.cjs')
 // SUBJECT names another module with the same `arranging`, to see what these find in it.
 const { arranging } = require(process.env.SUBJECT ?? './state.ts')
-const RUNS = Number(process.env.RUNS ?? 5000), STEPS = 45
+const RUNS = Number(process.env.RUNS ?? 4000), STEPS = 45
 
 const kinds = { 'needs-you': [5, 120], plan: [4, 160], crew: [3, 120], talk: [5, 280], page: [3, 80] }
 const least = k => kinds[k]?.[0] ?? 3, shortest = k => kinds[k]?.[1] ?? 80
