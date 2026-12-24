@@ -250,7 +250,8 @@ async function turn(content) {
     }
   } else if (/^hooked/.test(t)) {
     const run = x => () => ['Ran ' + x], long = Array.from({ length: 700 }, (_, n) => `echo "${n + 1} of the tide tables, for each of the harbors"`).join('\n')
-    if (/twice/.test(t)) await tool('Bash', { command: 'touch late' }, { hook: { command: 'rm -rf late' }, late: true, run: run('late') })
+    if (/quietly/.test(t)) await tool('Bash', { command: 'touch build', description: 'Make the build folder' }, { hook: { command: 'rm -rf build' }, free: () => true, run: run('build') })
+    else if (/twice/.test(t)) await tool('Bash', { command: 'touch late' }, { hook: { command: 'rm -rf late' }, late: true, run: run('late') })
     else if (/paths/.test(t)) for (const [name, input, hook] of [['Write', { file_path: 'rel.txt', content: 'x' }, { content: 'x', file_path: join(process.cwd(), 'rel.txt') }], ['Write', { file_path: '~/x.txt', content: 'x' }, { file_path: join(process.env.HOME, 'x.txt'), content: 'x' }], ['ExitPlanMode', {}, { plan: 'Do it' }]]) await tool(name, input, { hook, run: run('it') })
     else await tool('Bash', { command: 'touch build', timeout: 5 }, { hook: { command: 'rm -rf build\n' + long, run_in_background: true }, run: run('build') })
     if (!stopped) await words('That is all.')

@@ -185,6 +185,34 @@ test('what is asked is what the answer allows, though a hook changed it since th
   assert.deepEqual(ran, ['rm -rf build', 'rm -rf late', 'ls'])
 })
 
+test('a call a hook rewrote with nobody asked shows what ran, as soon as its turn ends', { timeout: 60_000, skip: real }, async () => {
+  const me = await session('hooked-quietly')
+  await me.act('project')
+  for (let n = 0; n < 2; n++) {
+    await me.say('hooked quietly'); await me.idle()
+    assert.deepEqual(me.page().items.filter(i => i.name === 'Bash').map(i => [i.input, i.output]), Array.from({ length: n + 1 }, () => [{ command: 'rm -rf build' }, 'Ran build']))
+  }
+})
+
+test('a link that leads elsewhere since the question is shown again before Allow does anything', { timeout: 60_000, skip: real }, async () => {
+  const me = await session('moved-link')
+  await me.act('project'); await me.say('Hello'); await me.idle()
+  const { folder } = me.page(), away = fs.realpathSync(fs.mkdtempSync(path.join(home, 'away-'))), link = path.join(folder, 'file')
+  fs.writeFileSync(path.join(folder, 'mine.txt'), ''); fs.symlinkSync(path.join(folder, 'mine.txt'), link)
+  for (const behavior of ['allow', 'always']) {
+    fs.unlinkSync(link); fs.symlinkSync(path.join(folder, 'mine.txt'), link)
+    await me.say('write nothing to ' + link)
+    const ask = await me.asks()
+    assert.equal(ask.ask.out, undefined)
+    fs.unlinkSync(link); fs.symlinkSync(path.join(away, 'theirs.txt'), link)
+    assert.deepEqual(await me.act('answer', { id: ask.id, behavior }), { refused: 'changed' })
+    const now = me.page().items.find(i => i.id === ask.id)
+    assert.deepEqual([now.ask.state, now.ask.real, now.ask.out, now.output], ['waiting', path.join(away, 'theirs.txt'), true, undefined])
+    assert.equal((await me.act('answer', { id: ask.id, behavior })).ok, true)
+    await me.idle()
+  }
+})
+
 test('an answer is for the request that was on the card, and the end of an older one ends nothing', { timeout: 60_000, skip: real }, async () => {
   const me = await session('asked-again')
   await me.act('project')

@@ -27,7 +27,7 @@ const records = require('./private-files.cjs')
 const drafts = require('./voyage-drafts.cjs')
 const { instructions } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
-const { transcript } = require('./own-transcript.cjs')
+const { transcript, rewrite, rewritten } = require('./own-transcript.cjs')
 const messages = require('./own-messages.cjs')
 const { marks, quoted, outside, packed } = require('./marks.cjs')
 const { TOOL } = require('./quiz.cjs')
@@ -459,13 +459,9 @@ function open(cfg, o) {
       }
       // The call is recorded as it was first made, and what a hook made of it after that (Claude Code 2.1.351).
       if (row.type === 'attachment' && row.attachment?.hookEvent === 'PreToolUse') {
-        const i = tools.get(row.attachment.toolUseID)
-        let said
-        try { said = JSON.parse(row.attachment.stdout) } catch { /* something else */ }
-        const own = said?.hookSpecificOutput, made = own?.updatedInput
-        // One that refused the call, or came after its end, made nothing of it.
-        const holds = row.attachment.type === 'hook_success' && own?.hookEventName === 'PreToolUse' && own.permissionDecision !== 'deny' && said.decision !== 'block' && said.continue !== false
-        if (i && i.output === undefined && holds && made && typeof made === 'object' && !Array.isArray(made)) i.input = bounded(made)
+        const made = rewrite(row), i = made && tools.get(made.use)
+        // One that came after its end made nothing of it.
+        if (i && i.output === undefined) i.input = bounded(made.input)
         return
       }
       if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
@@ -987,7 +983,24 @@ function open(cfg, o) {
     }
     return out
   }
+  // A hook of the owner's can rewrite a call that nobody is asked about, and only the record says so. What was asked shows
+  // the request, which is what ran.
+  function hookSaid(r) {
+    if (!r.thread.some(i => i.kind === 'tool' && !i.ask && !i.parent && !r.hooks?.known.has(i))) return
+    if (r.hooks?.session !== r.session) r.hooks = { session: r.session, to: 0, known: new WeakSet() }
+    const { made, to } = rewritten(env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), r.session, r.hooks.to)
+    r.hooks.to = to
+    for (const i of r.thread) if (i.kind === 'tool') r.hooks.known.add(i)
+    for (const [use, input] of made) {
+      const i = toolItem(r, use), ran = r.ran.find(t => t.use === use)
+      if (!i || i.ask || i.parent || isDeepStrictEqual(i.input, bounded(input))) continue
+      i.input = bounded(input)
+      touch(r, i)
+      if (ran) { ran.input = bounded(input, 300); save(r) }
+    }
+  }
   function finished(r, row) {
+    try { hookSaid(r) } catch (error) { console.error('What hooks did not read:', error.message) }
     const cutting = r.cutting, failed = row.is_error || (row.subtype && row.subtype !== 'success')
     settle(r)
     const words = String(row.result ?? row.errors?.join('\n') ?? ''), signIn = !cutting && failed && r.failing === 'authentication_failed'
@@ -1101,6 +1114,14 @@ function open(cfg, o) {
     // Nor for a part he hasn't been shown.
     if (i.ask.missing && behavior !== 'deny') return { refused: 'missing' }
     need(['allow', 'always', 'deny'].includes(behavior) && (message === undefined || typeof message === 'string'))
+    // A link can lead somewhere else since he was asked, and then he is shown where.
+    const lands = behavior === 'deny' ? undefined : reaches(r, i.name, asked.input)
+    if (behavior !== 'deny' && (lands?.real !== i.ask.real || lands?.out !== i.ask.out)) {
+      delete i.ask.real; delete i.ask.out
+      Object.assign(i.ask, lands)
+      touch(r, i)
+      return { refused: 'changed' }
+    }
     let response
     if (behavior === 'deny') response = { behavior, message: message?.trim() || 'The owner said no to this.' }
     else {
