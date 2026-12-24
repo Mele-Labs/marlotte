@@ -13,6 +13,11 @@ use crate::{Channel, Launch, Updater};
 
 thread_local!(static LEFT: Cell<Option<u32>> = const { Cell::new(None) });
 
+/// Has this process end after `steps` more, or not.
+pub(crate) fn after(steps: Option<u32>) {
+    LEFT.set(steps);
+}
+
 /// Ends this process, if it was told to end after this many steps.
 pub(crate) fn step() {
     let Some(left) = LEFT.get() else { return };

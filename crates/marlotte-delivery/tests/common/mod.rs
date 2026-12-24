@@ -301,6 +301,18 @@ impl World {
     }
 }
 
+impl marlotte_delivery::helper::Host for World {
+    fn parts(&self) -> Parts {
+        Parts { http: Box::new(self.net.clone()), disk: Box::new(FakeDisk(1 << 40)), verify: Box::new(AcceptAll), relaunch: Box::new(self.launches.clone()) }
+    }
+
+    fn running(&self, _pid: u32) -> bool {
+        false
+    }
+
+    fn sleep(&self, _time: std::time::Duration) {}
+}
+
 pub fn manifest(tag: &str, channels: &[&str], zip: &[u8]) -> Manifest {
     Manifest {
         schema: 1,
@@ -317,6 +329,7 @@ pub fn manifest(tag: &str, channels: &[&str], zip: &[u8]) -> Manifest {
         session_title: None,
         name: None,
         checked: None,
+        changes: Vec::new(),
     }
 }
 

@@ -40,7 +40,7 @@ use std::time::SystemTime;
 
 pub use cli_link::{install_cli_link, CliLink};
 pub use error::UpdateError;
-pub use feed::{local_number, offer_here, run_number, Build, Channel, Check, Checked, Http, Manifest, Rejected, Ureq};
+pub use feed::{local_number, offer_here, run_number, Build, Change, Channel, Check, Checked, Http, Manifest, Rejected, Ureq};
 pub use engine::{Engine, EngineRestart, BUNDLED_ENGINED};
 pub use install::{Aside, Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
@@ -240,7 +240,7 @@ impl Updater {
             write_json(&self.layout.pending(), &pending)?;
             return Ok(Launch::Pending);
         }
-        let result = self.roll_back(&pending);
+        let result = self.roll_back(&pending.previous);
         if let Err(error) = &result {
             self.note::<()>(Op::Recovered, Some(&pending.previous), &Err(error.clone()));
         }
@@ -252,6 +252,7 @@ impl Updater {
     /// The running build has started and is healthy: clears its launch-pending marker, after a revert removes the
     /// build reverted from, and leaves [`restart_engine`](Self::restart_engine) to act when the switch changed Engine.
     pub fn confirm_healthy(&self) -> Result<(), UpdateError> {
+        let _settling = self.settling()?;
         let Some(pending) = read_json::<Pending>(&self.layout.pending()).filter(|pending| pending.build == self.running) else {
             return Ok(());
         };
@@ -287,6 +288,21 @@ impl Updater {
             _ => self.note(Op::Engine, Some(&self.running), &result),
         }
         result
+    }
+
+    /// What the watchdog runs, from the previous build's own bundle, once a new build has stopped without confirming that it
+    /// started: puts the previous build, which is this one, back and opens it. Nothing when that was settled meanwhile.
+    pub fn roll_back_unconfirmed(&self) -> Result<Option<Recovery>, UpdateError> {
+        if read_json::<Pending>(&self.layout.pending()).is_none_or(|pending| pending.previous != self.running) {
+            return Ok(None);
+        }
+        let result = self.roll_back(&self.running);
+        if let Err(error) = &result {
+            self.note::<()>(Op::Recovered, Some(&self.running), &Err(error.clone()));
+        }
+        let recovery = result?;
+        self.restart(Op::Recovered, &self.running, false)?;
+        Ok(Some(recovery))
     }
 
     /// The windows to reopen, once: reading it removes it.
@@ -358,6 +374,7 @@ impl Updater {
             revert: false,
             engined_changed: engine::engined_changed(&layout.app, &staged.app),
             aside: None,
+            bundle: install::inode(&staged.app),
         };
         write_json(&layout.pending(), &pending)?;
         // True on both sides of the step below: until then the previous build is the running one, which is none.
@@ -497,6 +514,7 @@ impl Updater {
             revert: true,
             engined_changed: engine::engined_changed(&layout.app, &layout.previous()),
             aside,
+            bundle: install::inode(&layout.previous()),
         };
         write_json(&layout.pending(), &pending)?;
         if let Err(error) = install::exchange(&layout.app, &layout.previous()) {
@@ -517,14 +535,35 @@ impl Updater {
         Ok(write_json(&self.layout.state(), &state)?)
     }
 
-    fn roll_back(&self, pending: &Pending) -> Result<Recovery, UpdateError> {
+    /// Puts `previous` back, whoever asks first: the watchdog and the new build's next launch can both.
+    fn roll_back(&self, previous: &str) -> Result<Recovery, UpdateError> {
         let layout = &self.layout;
-        if !layout.previous().is_dir() {
+        let _settling = self.settling()?;
+        let Some(mut pending) = read_json::<Pending>(&layout.pending()).filter(|pending| pending.previous == previous) else {
+            // The other one has done it, or the new build confirmed after all.
+            return self.recovery().filter(|recovery| recovery.restored == previous).ok_or(UpdateError::NoPreviousBuild);
+        };
+        let installed = pending.installed(&layout.app);
+        if installed && !layout.previous().is_dir() {
             remove(&layout.pending())?;
             return Err(UpdateError::NoPreviousBuild);
         }
-        install::exchange(&layout.app, &layout.previous())?;
-        self.rolled_back(pending)
+        if pending.launches == 0 {
+            // Seen by the build put back, if this is cut short: see `on_launch`.
+            pending.launches = 1;
+            write_json(&layout.pending(), &pending)?;
+        }
+        if installed {
+            install::exchange(&layout.app, &layout.previous())?;
+        }
+        self.rolled_back(&pending)
+    }
+
+    fn settling(&self) -> Result<fs::File, UpdateError> {
+        fs::create_dir_all(&self.layout.updates)?;
+        let lock = fs::OpenOptions::new().create(true).truncate(false).write(true).open(self.layout.settling())?;
+        lock.lock()?;
+        Ok(lock)
     }
 
     /// What follows once the builds have changed places.
@@ -534,8 +573,8 @@ impl Updater {
         let now = log::utc(SystemTime::now());
         let recovery = pending.recovery(now.clone());
         write_json(&layout.recovery(), &recovery)?;
-        remove(&layout.pending())?;
         let _ = fs::remove_dir_all(layout.previous());
+        remove(&layout.pending())?;
         for record in pending.rollback_records(&now) {
             self.append(record);
         }
@@ -563,10 +602,7 @@ impl Updater {
     /// Writes the watchdog for the launch-pending marker and starts it.
     fn watch(&self) -> io::Result<()> {
         let layout = &self.layout;
-        let pending: Pending = read_json(&layout.pending()).ok_or_else(|| io::Error::other("no launch-pending marker"))?;
-        let rolled_back = pending.rolled_back(self.state());
-        let relaunch = watchdog::open_new(&layout.app);
-        let script = watchdog::script(layout, &pending, &rolled_back, std::process::id(), watchdog::LIMIT_SECS, &relaunch)?;
+        let script = watchdog::script(layout, std::process::id(), watchdog::LIMIT_SECS);
         fs::write(layout.watchdog(), script)?;
         self.parts.relaunch.watch(&layout.watchdog())
     }

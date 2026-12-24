@@ -111,9 +111,9 @@ impl Layout {
         self.beside.join("previous/Marlotte.app")
     }
 
-    /// Where the watchdog puts the build being left for the moment between its two renames.
-    pub fn leaving(&self) -> PathBuf {
-        self.beside.join("leaving/Marlotte.app")
+    /// Held while a rollback, or the confirming that rules one out, is under way.
+    pub fn settling(&self) -> PathBuf {
+        self.updates.join("settling.lock")
     }
 
     /// The watchdog script a switch or revert leaves running.

@@ -4,22 +4,20 @@
 //! The script finds the new build's process by its main executable: any process other than the old one whose first
 //! argument is `<app>/Contents/MacOS/Marlotte`, from `ps -axo pid=,args=`. Only that one counts, so a helper run from
 //! the bundle, such as a voyage's keeper that outlives the app, never passes for a build that started. Its decision
-//! table is generated from
-//! [`verdict`], so the script and the tested function cannot disagree.
+//! table is generated from [`verdict`], so the script and the tested function cannot disagree.
+//!
+//! It moves nothing itself, as a shell cannot make two bundles change places in one step. The previous build carries
+//! `marlotte-update`, which rolls back as the next launch would. One without it is left to that launch.
 
-use std::io;
 use std::path::Path;
 
-use serde::Serialize;
-
-use crate::install::{Pending, State};
 use crate::paths::Layout;
 
 /// How long the watchdog waits for the new build to confirm it started.
 pub(crate) const LIMIT_SECS: u32 = 90;
 
-/// Stands in for the time in the records the script writes; it prints the real one in its place.
-const TIME: &str = "@@TIME@@";
+/// The updater's own program in a bundle that carries it.
+const HELPER: &str = "Contents/MacOS/marlotte-update";
 
 /// What the watchdog does after one look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,42 +44,20 @@ pub(crate) fn verdict(confirmed: bool, running: bool, seen_running: bool, timed_
     }
 }
 
-/// `open -n <app>`, the relaunch the real watchdog runs after a rollback.
-pub(crate) fn open_new(app: &Path) -> String {
-    format!("open -n {}", quote(&app.to_string_lossy()))
-}
-
-/// The script that watches `pending`. `rolled_back` is the state to write if it rolls back, `old_pid` the process
-/// that is exiting, and `relaunch` the shell command run after a rollback.
-pub(crate) fn script(layout: &Layout, pending: &Pending, rolled_back: &State, old_pid: u32, limit: u32, relaunch: &str) -> io::Result<String> {
+/// The script that watches for the launch-pending marker to go. `old_pid` is the process that is exiting.
+pub(crate) fn script(layout: &Layout, old_pid: u32, limit: u32) -> String {
     let path = |path: &Path| quote(&path.to_string_lossy());
-    let state = serde_json::to_string(rolled_back).map_err(io::Error::other)?;
-    let (recovery_before, recovery_after) = around_time(&pending.recovery(TIME.to_string()))?;
-    let [failed, recovered] = pending.rollback_records(TIME);
-    let (failed_before, failed_after) = around_time(&failed)?;
-    let (recovered_before, recovered_after) = around_time(&recovered)?;
-    let exe = format!("{}/Contents/MacOS/Marlotte", layout.app.to_string_lossy());
-    Ok(format!(
+    format!(
         r#"#!/bin/sh
 # Marlotte's update watchdog, written by the build that switched. It waits for the new build to confirm it started,
-# and if it never does and is not running, puts the previous build back, as the next launch would.
+# and if it never does and is not running, has the previous build put itself back, as the next launch would.
 APP={app}
 EXE={exe}
-PREVIOUS={previous}
-LEAVING={leaving}
+HELPER={helper}
+DATA={data}
 PENDING={pending}
-STATE={state_path}
-RECOVERY={recovery}
-LOG={log}
 OLD_PID={old_pid}
 LIMIT={limit}
-STATE_JSON={state}
-RECOVERY_BEFORE={recovery_before}
-RECOVERY_AFTER={recovery_after}
-FAILED_BEFORE={failed_before}
-FAILED_AFTER={failed_after}
-RECOVERED_BEFORE={recovered_before}
-RECOVERED_AFTER={recovered_after}
 
 # A process other than the one exiting, running the app's main executable.
 running() {{
@@ -106,37 +82,16 @@ while :; do
   waited=$((waited + 1))
 done
 
-[ -d "$PREVIOUS" ] || exit 0
-now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-rm -rf "$LEAVING"
-mkdir -p "${{LEAVING%/*}}"
-mv "$APP" "$LEAVING" || exit 1
-if ! mv "$PREVIOUS" "$APP"; then mv "$LEAVING" "$APP"; exit 1; fi
-rm -rf "$LEAVING"
-printf '%s\n' "$STATE_JSON" > "$STATE.new" && mv "$STATE.new" "$STATE"
-printf '%s%s%s\n' "$RECOVERY_BEFORE" "$now" "$RECOVERY_AFTER" > "$RECOVERY.new" && mv "$RECOVERY.new" "$RECOVERY"
-rm -f "$PENDING"
-printf '%s%s%s\n' "$FAILED_BEFORE" "$now" "$FAILED_AFTER" >> "$LOG"
-printf '%s%s%s\n' "$RECOVERED_BEFORE" "$now" "$RECOVERED_AFTER" >> "$LOG"
-{relaunch}
+[ -x "$HELPER" ] || exit 0
+exec "$HELPER" rollback --data "$DATA" --app "$APP"
 "#,
         app = path(&layout.app),
-        exe = quote(&exe),
-        previous = path(&layout.previous()),
-        leaving = path(&layout.leaving()),
+        exe = path(&layout.app.join("Contents/MacOS/Marlotte")),
+        helper = path(&layout.previous().join(HELPER)),
+        data = path(&layout.data),
         pending = path(&layout.pending()),
-        state_path = path(&layout.state()),
-        recovery = path(&layout.recovery()),
-        log = path(&layout.log()),
-        state = quote(&state),
-        recovery_before = quote(&recovery_before),
-        recovery_after = quote(&recovery_after),
-        failed_before = quote(&failed_before),
-        failed_after = quote(&failed_after),
-        recovered_before = quote(&recovered_before),
-        recovered_after = quote(&recovered_after),
         arms = arms(),
-    ))
+    )
 }
 
 /// One `case` arm per verdict that ends the loop, matching `<confirmed><running><seen><late>` as four 0/1 digits.
@@ -155,13 +110,6 @@ fn arms() -> String {
     arms
 }
 
-/// `value` as one JSON line, split around its time.
-fn around_time<T: Serialize>(value: &T) -> io::Result<(String, String)> {
-    let json = serde_json::to_string(value).map_err(io::Error::other)?;
-    let (before, after) = json.split_once(TIME).ok_or_else(|| io::Error::other("no time to fill in"))?;
-    Ok((before.to_string(), after.to_string()))
-}
-
 /// Single-quoted for the shell.
 fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
@@ -171,7 +119,8 @@ fn quote(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::feed::Channel;
-    use crate::install::{read_json, write_json, Recovery};
+    use crate::common::{Dir, World};
+    use crate::install::{inode, read_json, write_json, Pending, Recovery, State};
     use crate::log::{self, Op, Outcome};
     use std::fs;
     use std::path::PathBuf;
@@ -208,19 +157,23 @@ mod tests {
 
     /// Build 61 installed with 60 kept as previous, a pending marker for 61, and the watchdog script for it.
     struct Switched {
-        _dir: tempfile::TempDir,
+        world: World,
         layout: Layout,
         script: PathBuf,
     }
 
     impl Switched {
         fn new(limit: u32) -> Self {
-            let dir = tempfile::tempdir().unwrap();
-            let layout = Layout::new(&dir.path().join("data"), &dir.path().join("Applications/Marlotte.app"));
-            for (app, tag) in [(layout.app.clone(), "build-61-abcdef0"), (layout.previous(), "build-60-abcdef0")] {
-                fs::create_dir_all(&app).unwrap();
-                fs::write(app.join("tag"), tag).unwrap();
-            }
+            let world = World::new("build-61-abcdef0");
+            let layout = Layout::new(&world.data(), &world.app());
+            // As a real bundle has it, but for running the test below in place of `marlotte-update`.
+            let helper = layout.previous().join(HELPER);
+            fs::create_dir_all(helper.parent().unwrap()).unwrap();
+            fs::create_dir_all(layout.previous().join("Contents/Resources")).unwrap();
+            fs::write(layout.previous().join("Contents/Resources/which"), "build-60-abcdef0").unwrap();
+            let stand_in = "#!/bin/sh\nMARLOTTE_HELPER=\"$1|$2|$3|$4|$5\" exec '@' --exact watchdog::tests::helper --nocapture\n";
+            fs::write(&helper, stand_in.replace('@', &std::env::current_exe().unwrap().to_string_lossy())).unwrap();
+            fs::set_permissions(&helper, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
             let pending = Pending {
                 build: "build-61-abcdef0".into(),
                 channel: Some(Channel::Nightly),
@@ -228,15 +181,15 @@ mod tests {
                 launches: 1,
                 revert: false,
                 engined_changed: false,
+                bundle: inode(&layout.app),
                 aside: Some(crate::Aside { kept: "newer".into(), state: "as left".into() }),
             };
             write_json(&layout.pending(), &pending).unwrap();
             let state = State { previous: Some("build-60-abcdef0".into()), skipped: vec!["build-59-abcdef0".into()], before: Some("before-61".into()) };
             write_json(&layout.state(), &state).unwrap();
-            let text = script(&layout, &pending, &pending.rolled_back(state), std::process::id(), limit, "true").unwrap();
             let script = layout.updates.join("watchdog.sh");
-            fs::write(&script, text).unwrap();
-            Self { _dir: dir, layout, script }
+            fs::write(&script, super::script(&layout, std::process::id(), limit)).unwrap();
+            Self { world, layout, script }
         }
 
         /// Runs `program` as the app's executable, as `open` starts it: its first argument is the executable's path.
@@ -265,22 +218,27 @@ mod tests {
         }
 
         fn installed(&self) -> String {
-            fs::read_to_string(self.layout.app.join("tag")).unwrap()
+            self.world.installed()
         }
     }
 
     fn assert_rolled_back(switched: &Switched) {
         let layout = &switched.layout;
         assert_eq!(switched.installed(), "build-60-abcdef0");
-        assert!(!layout.previous().exists() && !layout.leaving().exists());
+        assert!(!layout.previous().exists());
         assert!(!layout.pending().exists());
         let state: State = read_json(&layout.state()).unwrap();
         assert_eq!(state, State { previous: None, skipped: vec!["build-59-abcdef0".into(), "build-61-abcdef0".into()], before: Some("before-61".into()) });
         let recovery: Recovery = read_json(&layout.recovery()).expect("recovered.json, as on_launch writes it");
         assert_eq!(recovery.message(), "Nightly 61 didn't start");
         assert_eq!(recovery.restored, "build-60-abcdef0");
-        assert_eq!(recovery.aside.unwrap().kept, "newer", "the build put back learns which data was its own");
         assert_eq!(recovery.time.len(), "2026-12-10T22:02:50Z".len());
+    }
+
+    /// The same, and it is in the log.
+    fn assert_rolled_back_and_logged(switched: &Switched) {
+        assert_rolled_back(switched);
+        let layout = &switched.layout;
         let records: Vec<_> = log::read(&layout.log()).into_iter().map(|r| (r.op, r.outcome, r.build, r.time.len())).collect();
         assert_eq!(
             records,
@@ -297,17 +255,28 @@ mod tests {
         assert!(switched.start_app("/usr/bin/true", &[]).wait().unwrap().success());
         let took = switched.watch();
         assert!(took >= Duration::from_secs(2), "waited the limit for it to start: {took:?}");
-        assert_rolled_back(&switched);
+        let recovery: Recovery = read_json(&switched.layout.recovery()).unwrap();
+        assert_eq!(recovery.aside.unwrap().kept, "newer", "the build put back learns which data was its own");
+        assert_rolled_back_and_logged(&switched);
     }
 
     #[test]
     fn a_new_build_that_ran_then_stopped_unconfirmed_is_rolled_back_before_the_limit() {
-        let switched = Switched::new(30);
-        let mut app = switched.start_app("/bin/sleep", &["1"]);
-        let took = switched.watch();
+        let switched = Switched::new(300);
+        let mut app = switched.start_app("/bin/sleep", &["600"]);
+        // Traced, since how long a look takes is up to how busy the Mac is.
+        let trace = switched.layout.updates.join("trace");
+        let mut watchdog = Command::new("/bin/sh").arg("-x").arg(&switched.script).stdout(std::process::Stdio::null()).stderr(fs::File::create(&trace).unwrap()).spawn().unwrap();
+        let traced = |line: &str| fs::read_to_string(&trace).unwrap().lines().any(|found| found == line);
+        while !traced("+ seen=1") {
+            assert!(watchdog.try_wait().unwrap().is_none(), "ended before it saw the app");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        app.kill().unwrap();
         app.wait().unwrap();
-        assert!(took < Duration::from_secs(10), "rolled back once it stopped: {took:?}");
-        assert_rolled_back(&switched);
+        assert!(watchdog.wait().unwrap().success());
+        assert!(!traced("+ late=1"), "it did not wait for the limit");
+        assert_rolled_back_and_logged(&switched);
     }
 
     #[test]
@@ -334,15 +303,78 @@ mod tests {
             child.kill().unwrap();
             child.wait().unwrap();
         }
-        assert_rolled_back(&switched);
+        assert_rolled_back_and_logged(&switched);
     }
 
     #[test]
     fn a_confirmed_build_ends_the_watch_at_once() {
         let switched = Switched::new(30);
         fs::remove_file(switched.layout.pending()).unwrap();
-        assert!(switched.watch() < Duration::from_secs(5));
+        // Traced, since how long a look takes is up to how busy the Mac is.
+        let out = Command::new("/bin/sh").arg("-x").arg(&switched.script).output().unwrap();
+        assert!(out.status.success());
+        let trace = String::from_utf8(out.stderr).unwrap();
+        assert!(trace.contains("+ case") && !trace.contains("+ sleep"), "ended at the first look: {trace}");
         assert_eq!(switched.installed(), "build-61-abcdef0");
         assert!(switched.layout.previous().exists());
+    }
+
+    /// What the stand-in for `marlotte-update` runs. It does nothing unless a watchdog above starts it.
+    #[test]
+    fn helper() {
+        let Ok(asked) = std::env::var("MARLOTTE_HELPER") else { return };
+        let args: Vec<String> = asked.split('|').map(str::to_string).collect();
+        let data = PathBuf::from(&args[2]);
+        let world = World::at(Dir::Given(data.ancestors().nth(2).unwrap().to_path_buf()));
+        // Read before anything moves, as the real one's bundle is.
+        let build = fs::read_to_string(world.app().parent().unwrap().join(".Marlotte-updates/previous/Marlotte.app/Contents/Resources/which")).unwrap();
+        crate::kill::after(std::env::var("MARLOTTE_KILL_AFTER").ok().map(|steps| steps.parse().unwrap()));
+        crate::helper::run(&args, PathBuf::from("/nowhere/Marlotte.app"), &build, &world, &mut &b""[..], &mut std::io::stdout()).unwrap();
+        crate::kill::after(None);
+        assert_eq!(world.launches.0.borrow().relaunched, [world.app()], "opened, through the fake");
+    }
+
+    #[test]
+    fn a_watchdog_killed_anywhere_leaves_marlotte_installed_and_the_next_launch_settles_it() {
+        for steps in 1.. {
+            let switched = Switched::new(0);
+            let status = Command::new("/bin/sh").arg(&switched.script).env("MARLOTTE_KILL_AFTER", steps.to_string()).stdout(std::process::Stdio::null()).status().unwrap();
+            let ended = status.success();
+            // Whichever build is there, it is whole, and opening it once or twice ends with the previous one.
+            for _ in 0..2 {
+                let build = switched.installed();
+                switched.world.updater(&build).on_launch().unwrap();
+            }
+            assert_rolled_back(&switched);
+            if ended {
+                assert!(steps > 4, "there was nothing to kill");
+                return;
+            }
+        }
+    }
+
+    #[test]
+    fn a_launch_and_the_watchdog_at_once_roll_back_once() {
+        let switched = Switched::new(0);
+        let settling = fs::File::create(switched.layout.settling()).unwrap();
+        settling.lock().unwrap();
+        let mut watchdog = Command::new("/bin/sh").arg(&switched.script).stdout(std::process::Stdio::null()).spawn().unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        settling.unlock().unwrap();
+        let launch = switched.world.updater("build-61-abcdef0").on_launch();
+        watchdog.wait().unwrap();
+        assert!(matches!(launch, Ok(crate::Launch::RolledBack(_))), "{launch:?}");
+        assert_rolled_back_and_logged(&switched);
+    }
+
+    #[test]
+    fn a_build_that_carries_no_helper_is_left_to_the_next_launch() {
+        let switched = Switched::new(0);
+        fs::remove_file(switched.layout.previous().join(HELPER)).unwrap();
+        switched.watch();
+        assert_eq!(switched.installed(), "build-61-abcdef0");
+        assert!(switched.layout.pending().exists());
+        assert!(matches!(switched.world.updater("build-61-abcdef0").on_launch(), Ok(crate::Launch::RolledBack(_))));
+        assert_rolled_back(&switched);
     }
 }

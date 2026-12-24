@@ -4,6 +4,7 @@
 //!     marlotte-update launch  --data <dir>                  first, before the app opens anything
 //!     marlotte-update confirm --data <dir>                  once its window is up
 //!     marlotte-update status  --data <dir> [--channel local]
+//!     marlotte-update dismiss --data <dir>                  the person has read `recovery`
 //!     marlotte-update return  --data <dir> --agreed <state>  before the Engine starts, after a failed upgrade
 //!
 //! `<state>` is the `state` that came with `written`, the counts the person read. It is the data's exact state, so when
@@ -11,6 +12,9 @@
 //! that a failed way back left aside, for the person to bring back with `kept`.
 //!
 //! `launch` that ends well and says nothing has put the previous build back and opened it, so the app quits at once.
+//!
+//!     marlotte-update rollback --data <dir> --app <bundle>  what the watchdog runs, from the previous build's bundle
+//!     marlotte-update offer --data <dir> --from <dir>       what scripts/offer-build runs, from the build it made
 //!
 //! These take the app's place, so each gets ready while the app is open, says `{"ready":true}` and waits for the line
 //! `go` on standard input. Standard input that ends without it changes nothing. After `go` the app stops its Engine and
@@ -28,7 +32,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::{local_number, run_number, Build, Channel, Config, Engine, Launch, Parts, UpdateError, Updater};
+use crate::{local_number, offer_here, run_number, Build, Change, Channel, Config, Engine, Launch, Manifest, Op, Parts, UpdateError, Updater};
 
 /// What the helper asks of the Mac beside [`Parts`]. `System` is the real one; tests pass their own.
 pub trait Host {
@@ -75,10 +79,14 @@ impl Engine for AppsOwn {
 }
 
 const QUIT_WAIT: Duration = Duration::from_secs(60);
+/// More than a person reads through.
+const HISTORY: usize = 100;
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
 struct Args {
     data: PathBuf,
+    app: Option<PathBuf>,
+    from: Option<PathBuf>,
     channel: Channel,
     app_pid: Option<u32>,
     tag: Option<String>,
@@ -87,13 +95,15 @@ struct Args {
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
-    let mut parsed = Args { data: PathBuf::new(), channel: Channel::Local, app_pid: None, tag: None, name: None, agreed: None };
+    let mut parsed = Args { data: PathBuf::new(), app: None, from: None, channel: Channel::Local, app_pid: None, tag: None, name: None, agreed: None };
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
         let value = rest.next().ok_or_else(|| format!("{flag} needs a value"))?;
         let bad = |error: serde_json::Error| format!("{flag}: {error}");
         match flag.as_str() {
             "--data" => parsed.data = PathBuf::from(value),
+            "--app" => parsed.app = Some(PathBuf::from(value)),
+            "--from" => parsed.from = Some(PathBuf::from(value)),
             "--channel" => parsed.channel = serde_json::from_value(Value::from(value.as_str())).map_err(bad)?,
             "--app-pid" => parsed.app_pid = Some(value.parse().ok().filter(|pid| *pid > 1).ok_or("--app-pid is not a process")?),
             "--tag" => parsed.tag = Some(value.clone()),
@@ -150,6 +160,12 @@ impl From<String> for Failure {
 fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<(), Failure> {
     let (command, rest) = args.split_first().ok_or_else(|| "no command".to_string())?;
     let args = parse(rest)?;
+    // The build a rollback puts back is not where it is to be.
+    let app = match args.app {
+        None => app,
+        Some(app) if command == "rollback" && app.is_absolute() => app,
+        Some(_) => return Err(Failure::Usage("--app is only for rollback, and a full path".into())),
+    };
     let updater = Updater::new(Config::new(args.data.clone(), app.clone()), build, host.parts());
     let needs = |what: &str| format!("{command} needs {what}");
     match command.as_str() {
@@ -161,22 +177,29 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             };
             say(out, &json!({ "launch": launch, "message": message }));
         }
+        "rollback" => {
+            let recovery = updater.roll_back_unconfirmed()?;
+            say(out, &json!({ "rolledBack": recovery.map(|recovery| recovery.message()) }));
+        }
         "confirm" => {
             updater.confirm_healthy()?;
             say(out, &json!({ "confirmed": true }));
         }
         "status" => {
             // What is on this Mac is worth showing even when a channel cannot be read.
-            let (offer, problem) = match updater.check(args.channel) {
-                Ok(check) => (check.offer().map(offered), None),
-                Err(error) => (None, Some(error.to_string())),
+            let (builds, problem) = match updater.check(args.channel) {
+                Ok(check) => (check.builds, None),
+                Err(error) => (Vec::new(), Some(error.to_string())),
             };
+            let had = changes_in(&app);
+            let builds: Vec<Value> = builds.iter().rev().map(|build| offered(build, &had)).collect();
             let back = updater.going_back()?;
             let recovery = updater.recovery();
             say(out, &json!({
                 "build": build,
                 "label": label(build),
-                "offer": offer,
+                "offer": builds.first(),
+                "builds": builds,
                 "problem": problem,
                 "previous": back.build.map(|tag| json!({ "tag": tag, "label": label(&tag) })),
                 "written": back.since.as_ref().map(|since| since.written),
@@ -184,7 +207,24 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
                 "recovery": recovery.as_ref().map(|recovery| recovery.message()),
                 "aside": recovery.and_then(|recovery| recovery.aside).map(|aside| aside.kept),
                 "kept": updater.kept_data(),
+                "history": history(&updater),
             }));
+        }
+        "offer" => {
+            let from = args.from.ok_or_else(|| needs("--from"))?;
+            let read = |why: String| format!("manifest.json: {why}");
+            let body = std::fs::read(from.join("manifest.json")).map_err(|error| read(error.to_string()))?;
+            let manifest: Manifest = serde_json::from_slice(&body).map_err(|error| read(error.to_string()))?;
+            // It is offered by the build it offers, so a folder left over from another is refused.
+            if manifest.build != build {
+                return Err(Failure::Usage(format!("{} is in {}, not {build}", manifest.build, from.display())));
+            }
+            let offer = offer_here(&args.data, &from, &manifest).map_err(|error| error.to_string())?;
+            say(out, &json!({ "offered": manifest.build, "label": label(build), "offer": offer }));
+        }
+        "dismiss" => {
+            updater.dismiss_recovery()?;
+            say(out, &json!({ "dismissed": true }));
         }
         "return" => {
             updater.return_data(&AppsOwn, &args.agreed.ok_or_else(|| needs("--agreed"))?)?;
@@ -261,8 +301,21 @@ fn reopening(host: &dyn Host, app: &std::path::Path, result: Result<(), UpdateEr
     result
 }
 
-fn offered(build: &Build) -> Value {
-    json!({ "tag": build.tag, "label": build.label(), "commit": build.manifest.commit, "builtAt": build.manifest.built_at, "size": build.manifest.size })
+/// `had` is what the running build has already.
+fn offered(build: &Build, had: &[Change]) -> Value {
+    let changes: Vec<&str> = build.manifest.changes.iter().filter(|change| !had.iter().any(|old| old.commit == change.commit)).map(|change| change.subject.as_str()).collect();
+    json!({ "tag": build.tag, "label": build.label(), "commit": build.manifest.commit, "builtAt": build.manifest.built_at, "size": build.manifest.size, "changes": changes })
+}
+
+/// The commits the bundle at `app` was built with. A build made without the list says it had none.
+fn changes_in(app: &std::path::Path) -> Vec<Change> {
+    std::fs::read(app.join("Contents/Resources/changes.json")).ok().and_then(|body| serde_json::from_slice(&body).ok()).unwrap_or_default()
+}
+
+/// Every time this app was replaced, or a build of it failed to start, newest first.
+fn history(updater: &Updater) -> Vec<Value> {
+    let records = updater.records().into_iter().rev().filter(|record| matches!(record.op, Op::Install | Op::Revert | Op::Recovered | Op::Failed));
+    records.map(|record| json!({ "op": record.op, "build": record.build, "label": record.build.as_deref().map(label), "time": record.time, "outcome": record.outcome, "cause": record.cause })).take(HISTORY).collect()
 }
 
 /// `Build 1532` for one made on this Mac or published, else the tag.

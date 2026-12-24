@@ -35,7 +35,7 @@ fn a_switch_snapshots_saves_the_session_swaps_and_relaunches() {
     assert!(script.contains(&format!("EXE='{}/Contents/MacOS/Marlotte'", world.app().display())));
     assert!(script.contains(&format!("OLD_PID={}", std::process::id())));
     assert!(script.contains("LIMIT=90"));
-    assert!(script.contains(&format!("open -n '{}'", world.app().display())));
+    assert!(script.contains(&format!("DATA='{}'", world.data().display())));
     drop(launches);
 
     let updater = world.updater("build-61-abcdef0");

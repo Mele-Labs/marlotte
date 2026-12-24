@@ -98,6 +98,10 @@ pub(crate) struct Pending {
     /// The data a revert sets aside, written before either changes place. It ends with this marker, in one step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aside: Option<Aside>,
+    /// `build`'s bundle, by its inode, which moves with it. A rollback puts the previous build back only while this one is
+    /// installed: done twice, it would undo itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle: Option<u64>,
 }
 
 impl Pending {
@@ -110,6 +114,11 @@ impl Pending {
 
     pub fn recovery(&self, time: String) -> Recovery {
         Recovery { failed: self.build.clone(), channel: self.channel, restored: self.previous.clone(), time, aside: self.aside.clone() }
+    }
+
+    /// Whether `build` is the one installed at `app`.
+    pub fn installed(&self, app: &Path) -> bool {
+        self.bundle.is_none() || self.bundle == inode(app)
     }
 
     /// The log records of a rollback: `build` failed, `previous` recovered.
@@ -189,6 +198,11 @@ pub(crate) fn exchange(one: &Path, other: &Path) -> io::Result<()> {
     renameat_with(CWD, one, CWD, other, RenameFlags::EXCHANGE)?;
     crate::step();
     Ok(())
+}
+
+/// Which folder `app` is, wherever it is moved on its volume.
+pub(crate) fn inode(app: &Path) -> Option<u64> {
+    fs::metadata(app).ok().map(|dir| std::os::unix::fs::MetadataExt::ino(&dir))
 }
 
 pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {

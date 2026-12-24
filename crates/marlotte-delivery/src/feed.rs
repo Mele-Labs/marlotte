@@ -83,6 +83,17 @@ pub struct Manifest {
     /// The checks its commit passed, on the Local channel only. A local build without them is not offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked: Option<Checked>,
+    /// What went into the app lately, newest first, on the Local channel only. The build's own bundle holds the same
+    /// list, so what is new in another build is what its list has beyond the running one's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<Change>,
+}
+
+/// A commit that changed the app, by the subject its author gave it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    pub commit: String,
+    pub subject: String,
 }
 
 /// The checks a local build's commit passed before it was offered, as the command that offered it ran them.
@@ -443,6 +454,7 @@ mod tests {
             session_title: None,
             name: None,
             checked: None,
+            changes: Vec::new(),
         }
     }
 

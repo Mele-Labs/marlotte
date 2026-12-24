@@ -7,7 +7,7 @@ use std::fs;
 use std::time::Duration;
 
 use common::{AcceptAll, FakeDisk, World};
-use marlotte_delivery::{helper, Parts};
+use marlotte_delivery::{helper, Change, Parts};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -144,4 +144,63 @@ fn what_it_does_not_know_is_refused() {
     }
     assert!(helper::run(&["status".into(), "--data".into(), "here".into()], world.app(), "x", &Mac { world: &world, quits_after: None, looks: Cell::new(0) }, &mut &b""[..], &mut Vec::new()).is_err());
     assert_eq!(world.installed(), "local-9-abcdef0");
+}
+
+#[test]
+fn what_is_new_in_a_build_is_what_the_running_one_was_not_made_with() {
+    let world = world();
+    let change = |commit: &str, subject: &str| Change { commit: commit.into(), subject: subject.into() };
+    // The oldest is on both, and the newest came in with a merge that put it beside work the running build has.
+    let had = [change("c2", "Keep the sidebar's width"), change("c1", "Open a Page")];
+    for (number, changes) in [(10, vec![change("c3", "Name each reviewer")]), (11, vec![change("c4", "Copy a link"), change("c3", "Name each reviewer")])] {
+        let mut manifest = world.offer_local(number);
+        manifest.changes = changes.into_iter().chain(had.clone()).collect();
+        let offer = world.data().join("Updates/offers").join(&manifest.build).join("manifest.json");
+        assert!(offer.is_file());
+        fs::write(offer, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    }
+    let new = |status: &Value| -> Vec<Value> { status["builds"].as_array().unwrap().iter().map(|build| json!([build["label"], build["changes"]])).collect() };
+    let all = json!(["Copy a link", "Name each reviewer", "Keep the sidebar's width", "Open a Page"]);
+    assert_eq!(new(&run(&world, &["status"]))[0], json!(["Build 11", all]), "the running build has no list");
+    fs::write(world.app().join("Contents/Resources/changes.json"), serde_json::to_vec(&had).unwrap()).unwrap();
+    let status = run(&world, &["status"]);
+    assert_eq!(new(&status), [json!(["Build 11", ["Copy a link", "Name each reviewer"]]), json!(["Build 10", ["Name each reviewer"]])]);
+    assert_eq!(status["offer"], status["builds"][0]);
+}
+
+#[test]
+fn a_build_that_did_not_start_is_in_the_history_and_is_told_until_it_is_dismissed() {
+    let world = world();
+    run(&world, &APPLY);
+    assert_eq!(run(&world, &["launch"])["launch"], "pending");
+    run(&world, &["launch"]);
+    assert_eq!(world.installed(), "local-9-abcdef0");
+    let status = run(&world, &["status"]);
+    assert_eq!(status["recovery"], "Build 10 didn't start");
+    let history: Vec<Value> = status["history"].as_array().unwrap().iter().map(|entry| json!([entry["op"], entry["label"], entry["outcome"]])).collect();
+    assert_eq!(history, [json!(["recovered", "Build 9", "ok"]), json!(["failed", "Build 10", "failed"]), json!(["install", "Build 10", "ok"])]);
+    assert_eq!(run(&world, &["dismiss"]), json!({ "dismissed": true }));
+    let status = run(&world, &["status"]);
+    assert_eq!((&status["recovery"], &status["history"][1]["label"]), (&Value::Null, &json!("Build 10")));
+}
+
+#[test]
+fn only_a_checked_build_offers_itself() {
+    let world = World::new("local-9-abcdef0");
+    let from = world.data().parent().unwrap().join("made");
+    fs::create_dir_all(&from).unwrap();
+    let mut manifest = World::new("local-8-abcdef0").offer_local(9);
+    fs::write(from.join(&manifest.zip), "zip").unwrap();
+    let offer = |manifest: &marlotte_delivery::Manifest| {
+        fs::write(from.join("manifest.json"), serde_json::to_vec(manifest).unwrap()).unwrap();
+        run_on(&world, None, "", &["offer", "--from", from.to_str().unwrap()]).0
+    };
+    let checked = manifest.checked.take();
+    assert!(offer(&manifest).unwrap_err().contains("no checks passed"));
+    manifest.checked = checked;
+    let other = World::new("local-8-abcdef0").offer_local(10);
+    assert!(offer(&other).unwrap_err().contains("local-10-abcdef0 is in"));
+    assert!(!world.data().join("Updates/offers/local-9-abcdef0").exists() && !world.data().join("Updates/offers/local-10-abcdef0").exists());
+    offer(&manifest).unwrap();
+    assert!(world.data().join("Updates/offers/local-9-abcdef0/manifest.json").is_file());
 }
