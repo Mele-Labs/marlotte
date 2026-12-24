@@ -1506,7 +1506,7 @@ async function start() {
     port.beside.changed(shows)
     void port.beside.read().then(shows, () => {})
   }
-  attachCutNames(root)
+  attachCutNames(root, to => shipThings().find(x => x.href === to.replace(/^marlotte:(?:decision|result)\/([^/]+).*/, 'marlotte:voyage/$1'))?.name)
   const toggleSidebar = () => {
     if (narrow.matches) return drawer(!root.hasAttribute('data-rail-open'))
     if (tree.closest('nav')!.contains(document.activeElement)) toggle.focus()
@@ -1614,6 +1614,8 @@ type Port = {
   evidence?(ticket: string): Promise<Evidence | null>
   recheck?(ticket: string): Promise<boolean>
   choose?(slug: string): Promise<boolean>
+  // Keep the Voyage on show, whatever is still opening.
+  stay?(): Promise<unknown>
   // Every Voyage's records, for Search.
   records?(): Promise<ShipRecords>
   // The Voyages whose plan names a Page.
@@ -2090,7 +2092,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     player?.close()
   }
   let forgetReading: (() => void) | undefined
-  const going = goings()
+  const going = goings(() => void port.stay?.())
   function leave() {
     going.to(true)
     forgetReading?.()

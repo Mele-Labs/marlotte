@@ -209,7 +209,10 @@ function diff(text: string): string {
   return `<pre data-own-diff tabindex="0">${text.replace(/^@@.*\n/, '').split('\n').map(l => l.startsWith('@@') ? '<span data-at>⋯</span>' : `<span${l.startsWith('+') ? ' data-add' : l.startsWith('-') ? ' data-del' : ''}>${e(l) || ' '}</span>`).join('')}</pre>`
 }
 const pre = (text: string, label: string) => text ? `<p>${label}</p><pre tabindex="0">${e(text)}</pre>` : ''
-function body(i: OwnTool, inner: string): string {
+// A link to a Voyage opens only from a message (desktop/link-press.cjs), so in what a tool or another agent gave back
+// it is its words alone.
+const body = (i: OwnTool, inner: string) => drawn(i, inner).replace(/<button type="button" data-in-app="marlotte:(?:voyage|decision|result)\/[^"]*">([^<]*)<\/button>/g, '$1')
+function drawn(i: OwnTool, inner: string): string {
   if (changes[i.name]) return diff(changed(i)) + (i.error ? pre(i.output ?? '', 'Why not') : '')
   if (i.name === 'Bash') return pre(str(i.input.command), 'Command') + pre(i.output ?? '', i.error ? 'Error' : 'Output')
   if (i.name === 'ExitPlanMode') return `<div class="rich-body">${messageBody(str(i.input.plan) || 'The plan is in the reply above.')}</div>`

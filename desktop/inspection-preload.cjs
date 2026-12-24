@@ -64,7 +64,9 @@ if (process.argv.includes('--operator-view')) {
     actions.records = () => ipc.invoke('journal-records')
     actions.planOf = page => ipc.invoke('journal-plan-of', page)
     actions.naming = page => ipc.invoke('journal-naming', page)
-    actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
+    actions.choose = slug => consume('choose:' + slug) || linkPress.consume(slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
+    // The owner went on in the Voyage on show while another was opening. It names nothing: main keeps the one it has.
+    actions.stay = () => navigator.userActivation.isActive ? ipc.invoke('journal-stay') : Promise.resolve(false)
     actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target + (request.handback ? ':' + request.handback : ''))
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
     // A quiz answer goes out from a trusted press of its button, or ⌘↵ in the quiz, once. The permit is what
