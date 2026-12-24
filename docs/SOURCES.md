@@ -84,6 +84,7 @@ Some design specs cite code, assets and review records under `crates/marlotte/` 
 | [scripts/check-packed-files](../scripts/check-packed-files) | Checks that the desktop app packs every file it can load. `scripts/check-engine-deps` runs it. Its header lists what it cannot see |
 | [scripts/check-limits](../scripts/check-limits) | Holds files and functions to [limits.json](../limits.json). Its header lists what it cannot see |
 | [scripts/heavy](../scripts/heavy) | Runs one heavy command at a time across the worktrees on a Mac |
+| [scripts/lane](../scripts/lane) | Gives a build the heavy turn, and a walk of the app a place beside it |
 
 ## Code provenance
 
