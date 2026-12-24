@@ -194,6 +194,13 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
     await page.waitForTimeout(700); await s.shot(`write-on-${at}-${width}-there-and-back`)
     check(`${name}: what is for a screen reader isn’t shown`, await page.locator('[data-quiz-form] legend').evaluateAll(all => all.length > 0 && all.every(x => !x.getClientRects().length || getComputedStyle(x).clipPath !== 'none')))
   })
+  // “Saving…” goes and the buttons move up. Back answers nothing, so a press on it then isn't lost.
+  await using(1, async (s, page) => {
+    const back = s.box.locator('[data-quiz-back]'), done = s.hold(); await press(page); await s.said(quiz[2].question); await s.box.getByText('Saving your last answer').waitFor()
+    const { y } = await back.boundingBox(); done(); await page.waitForFunction(() => ![...document.querySelectorAll('[id$=quiz-said]')].some(x => x.textContent))
+    await back.click({ force: true }); await page.waitForTimeout(200)
+    check(`${name}: with the answer just saved, Back takes a press at once`, await on(s) === quiz[1].question, [y, await about(s)])
+  })
   // A change begun and never sent, with the rest answered: it isn't settled while that is there.
   if (own) await using(2, async (s, page) => {
     s.slow(0); await s.box.locator('[data-quiz-go="1"]').click(); await s.said(quiz[1].question); await s.field.fill('Only on Mondays'); await page.waitForTimeout(300)

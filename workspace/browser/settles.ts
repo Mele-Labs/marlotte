@@ -1,8 +1,8 @@
 // A press meant for what stood there before must not answer for the owner, nor play a command. So nothing that does takes a
 // press in the first moment after it is drawn, or after it moved by anything but their own scrolling. The one rule
 // for all of it: a new button that answers or runs something is added here. One that only tries again has `data-again`, and it
-// takes every press, as does one that only opens the plan.
-const ANSWERS = 'button:is([data-quiz-press]:not([data-again]), [data-sitting-action], [data-crew-action=answer], [data-own-act=allow], [data-own-act=always], [data-own-act=deny], [data-own-act=answers], [data-own-act=instead], [data-own-act=run]), :is([data-quiz-foot], [data-approve-foot]) button:not([data-to-plan], [data-quiz-open])'
+// takes every press, as does one that only opens the plan or goes back a question.
+const ANSWERS = 'button:is([data-quiz-press]:not([data-again]), [data-sitting-action], [data-crew-action=answer], [data-own-act=allow], [data-own-act=always], [data-own-act=deny], [data-own-act=answers], [data-own-act=instead], [data-own-act=run]), :is([data-quiz-foot], [data-approve-foot]) button:not([data-to-plan], [data-quiz-open], [data-quiz-back])'
 export const MOMENT = 600
 const NEAR = 8
 // Each by its own markup. One that he turned on by choosing or writing is the same one.
