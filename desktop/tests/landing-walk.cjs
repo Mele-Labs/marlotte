@@ -35,6 +35,7 @@ const both = async name => {
     await wait(200); await me.shot(name + '-' + value); await wait(200); await me.shot(name + '-' + value)
   }
 }
+const bothOf = async (id, name) => { await me.evaluate(`document.querySelector('article[data-step=${id}]').scrollIntoView({ block: 'center' })`); await wait(1200); await both(name) }
 const accept = async id => { await tab('plan'); await me.click(`button[data-open-step=${id}]`); await me.one('button[data-sitting-action=accept]') }
 const isIn = async id => { await tab('plan'); await row(id, 'The work is in the project, on '); assert.ok(there(id)) }
 
@@ -140,7 +141,7 @@ async function leftOut() {
   fs.writeFileSync(path.join(work, 'notes.txt'), 'one\n9:15\nthree\n')
   await accept('s4'); await tab('overview'); await pressAll('Home, one held up', homeAll, '[data-quiz-press=leave]')
   await tab('overview'); await me.click('[data-needs] [data-quiz-press=leave]')
-  await tab('plan'); await row('s4', 'You said to leave this out.', 'Put it in'); await both('5-left-out')
+  await tab('plan'); await row('s4', 'You said to leave this out.', 'Put it in'); await bothOf('s4', '5-left-out')
   git('commit', '-qam', 'Mine again'); await wait(6000); assert.ok(!there('s4'), 'it stays out')
   await tab('plan'); await me.click('article[data-step=s4] [data-quiz-press=bring]'); await isIn('s4')
 }
@@ -148,12 +149,12 @@ async function rewritten() {
   // His own squash drops the merge from the history, so he is asked.
   git('reset', '-q', '--soft', 'HEAD^'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`); await both('6-rewritten')
   await me.click('[data-needs] [data-quiz-press=bring]'); await tab('plan'); await row('s4', 'The work is in the project')
-  git('mv', 's4.txt', 'moved.txt'); git('commit', '-qm', 'Moved'); await row('s4', 'Its files have changed since.'); await both('7-changed')
+  git('mv', 's4.txt', 'moved.txt'); git('commit', '-qm', 'Moved'); await row('s4', 'Its files have changed since.'); await bothOf('s4', '7-changed')
 }
 async function takenOut() {
   await accept('s5'); await isIn('s5')
   git('reset', '-q', '--hard', 'HEAD^'); await tab('plan')
-  await row('s5', 'and has been taken out since.'); await both('4-taken-out')
+  await row('s5', 'and has been taken out since.'); await bothOf('s5', '4-taken-out')
   await wait(6000); assert.ok(!there('s5'), 'it isn’t put back')
 }
 // All five are accepted, so this is the Voyage once its work is finished.
