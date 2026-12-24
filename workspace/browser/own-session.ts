@@ -1,5 +1,5 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { menuUnder } from './page-list'
+import { menuUnder } from './menu'
 import { sends } from '../application/preferences'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, ownFolderHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
