@@ -40,7 +40,9 @@ process.umask(0o077)
 const fail = message => { console.error(message); process.exit(1) }
 const usage = () => { console.error('usage: scripts/try-marlotte prepare | open | stop | copies | restore <copy>'); process.exit(64) }
 let given
-try { given = parseArgs({ allowPositionals: true, options: { name: { type: 'string', default: 'marlotte' }, hidden: { type: 'boolean', default: false } } }) } catch { usage() }
+// Loaded by a test, it runs nothing.
+const running = require.main === module
+try { given = parseArgs({ ...(running ? {} : { args: ['copies'] }), allowPositionals: true, options: { name: { type: 'string', default: 'marlotte' }, hidden: { type: 'boolean', default: false } } }) } catch { usage() }
 const { values: { name, hidden }, positionals: [command, which, ...extra] } = given
 if (extra.length || !/^[a-z][a-z0-9]{0,20}$/.test(name) || (which !== undefined) !== (command === 'restore')) usage()
 
@@ -619,6 +621,7 @@ const commands = {
     return keep()
   },
 }
+if (!running) { module.exports = { words }; return }
 if (!Object.hasOwn(commands, command)) usage()
 void (async () => commands[command]())().catch(async error => {
   // It owned the Engine and the window, so neither is left behind it.
