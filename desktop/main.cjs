@@ -12,8 +12,8 @@ const { reports, history } = require('./reports.cjs')
 const { deck } = require('./deck.cjs')
 const { silent, codex } = pkg
 // Opened from the Dock, with a folder, an Engine and updates of its own. `mine` is what that gave once it is open.
-const installed = pkg.installed ? require('./installed.cjs') : undefined
-let mine, logFile
+let installed, mine, logFile
+if (pkg.installed) installed = require('./installed.cjs')
 const build = !!installed || Object.hasOwn(pkg,'buildPlan')
 const rehearsal = pkg.main === 'journey-test.cjs'
 const journey = build || rehearsal
