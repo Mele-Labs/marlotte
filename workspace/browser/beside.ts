@@ -39,6 +39,7 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
     // Its own width, which it still has while it is folded away.
     if (nav.offsetWidth && !root.hasAttribute('data-rail-drawer')) rail = nav.offsetWidth
     o.tuck(shows && shown === 'both' && !one && !root.hasAttribute('data-rail-collapsed') && !bothFit(whole - rail))
+    root.toggleAttribute('data-beside-on', shows)
     root.toggleAttribute('data-beside-only', shows && (one || shown === 'talk'))
     if (can) {
       sides.querySelector<HTMLElement>('[data-side=both]')!.hidden = one

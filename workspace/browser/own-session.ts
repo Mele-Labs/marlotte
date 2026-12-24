@@ -2,6 +2,7 @@
 import { menuUnder, noteUnder } from './page-list'
 import { ownCards, type CardHost } from './own-cards'
 import { cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
+import { type Waits, workLineHTML, workOn, working as atWork } from '../components/at-work'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMayHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
@@ -125,7 +126,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         if (menu) { picker(menu.what)?.setAttribute('aria-expanded', 'true'); fill() }
         // The keyboard stays with the box when what it was on goes.
         const on2 = get('[data-own-now]').contains(document.activeElement) || get('[data-own-later]').contains(document.activeElement)
-        put(get('[data-own-now]'), ownNowHTML(next, all, stops()))
+        nowLine(next, all)
         lists(all)
         if (on2 && document.activeElement === document.body) field.focus({ preventScroll: true })
         asks(all)
@@ -136,6 +137,19 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         controls()
         follow()
       } while (again)
+  }
+  // What it is on, by the name of what the owner waits for when that is a Voyage's plan.
+  let nowKey = ''
+  function nowLine(p: OwnPage, all: readonly OwnItem[]) {
+    const now = get('[data-own-now]'), w = workOn(p, all, 'any'), you = all.find(i => i.kind === 'you' && p.on?.includes(i.id)) ?? [...all].reverse().find(i => i.kind === 'you' && (i.queued || i.sending)), about = you?.kind === 'you' ? you.about : undefined
+    const made = about?.kind === 'New Voyage' ? [...all].reverse().find((i): i is OwnTool => i.kind === 'tool' && i.name === 'mcp__marlotte__voyage_create' && i.at >= you!.at && !!i.card)?.card!.voyage : undefined
+    const waits: Waits | undefined = p.name !== 'first-mate' ? undefined : about?.kind === 'New Voyage' && !made ? 'goal' : made ?? (about?.kind === 'Voyage' ? about.id : undefined) ? host()?.waits?.((made ?? about!.id), atWork(w) && !!w.plan) : undefined
+    const line = atWork(w) ? workLineHTML(w, waits, p.title, Date.now()) : `<span>${p.state === 'starting' ? 'Starting' : 'Working'}</span>`
+    // The clock and the quiet line move by themselves (browser/at-work.ts).
+    const html = ownNowHTML(p, all, line, stops()), key = html.replace(/>\d+(:\d\d)+</g, '><').replace(/Nothing new for [^<]+/, '')
+    if (key === nowKey) return
+    nowKey = key
+    put(now, html)
   }
   // Where the conversation can be put away, Escape does that. Elsewhere it stops the work, and Stop says so.
   const stops = () => !['beside', 'here'].includes(el.dataset.view!)
@@ -661,7 +675,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   const within = () => !!open && el.dataset.view === 'beside'
   // Beside a page, that is what it is about, whatever was asked about before he opened it.
   const tagged = (): OwnOpen | undefined => !within() || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
-  const hint = () => { if (page) field.placeholder = tagged()?.kind === 'New Voyage' ? 'What do you want to get done?' : `Message ${page.title}` }
+  const hint = () => { if (page) field.placeholder = working() ? 'Add to what it’s doing' : tagged()?.kind === 'New Voyage' && !host()?.awaited?.() ? 'What do you want to get done?' : `Message ${page.title}` }
   function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : ''); hint() }
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
@@ -670,7 +684,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
       then = next
       el.dataset.view = view
       tags()
-      if (page) { put(get('[data-own-now]'), ownNowHTML(page, page.order.flatMap(id => items.get(id) ?? []), stops())); const i = askedItem(); if (i) drawAsked(i, page.order.filter(id => ownAsks(items.get(id))).length - 1) }
+      if (page) { nowLine(page, page.order.flatMap(id => items.get(id) ?? [])); const i = askedItem(); if (i) drawAsked(i, page.order.filter(id => ownAsks(items.get(id))).length - 1) }
       if (el.parentElement === host) return
       looked()
       // Moved with the keyboard in it, it keeps it.

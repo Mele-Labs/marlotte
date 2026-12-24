@@ -261,8 +261,11 @@ function open(cfg, o) {
   }
   // One given that hasn't been answered.
   function count(r, i) { r.open.push(i.id); r.when[i.id] = i.at }
-  function over(r, answered) {
-    const next = r.open.filter(id => r.thread.find(i => i.id === id)?.queued)
+  // `how` a turn ended, and which messages it was on. What a read of the record finds has no turn of its own.
+  function over(r, answered, how) {
+    const next = r.open.filter(id => r.thread.find(i => i.id === id)?.queued), on = r.open.filter(id => !next.includes(id))
+    r.making = undefined
+    if (how && on.length) r.lastTurn = { on, how, at: now().toISOString(), ...(r.began ? { began: r.began } : {}) }
     if (!answered) for (const id of r.open) if (!next.includes(id)) mark(r, id, 'no')
     r.open = next
     r.ran = r.ran.filter(t => next.includes(t.of) || r.unanswered[t.of])
@@ -448,7 +451,12 @@ function open(cfg, o) {
 
   // ---- The program ----
   const working = r => ['working', 'waiting'].includes(r.state)
-  function state(r, next) { if (r.state !== next) { r.state = next; r.since = now().toISOString() } r.rev = ++revision; changed() }
+  function state(r, next) {
+    if (next === 'working' && !working(r)) r.began = r.heard = now().toISOString()
+    if (r.state !== next) { r.state = next; r.since = now().toISOString() }
+    r.rev = ++revision
+    changed()
+  }
   function write(r, row) { r.child.stdin.write(JSON.stringify(row) + '\n') }
   function control(r, request) {
     const id = randomUUID()
@@ -581,7 +589,7 @@ function open(cfg, o) {
     settle(r)
     // What it hadn't read yet goes with the next message.
     r.open = r.open.filter(id => !r.thread.find(i => i.id === id)?.queued)
-    over(r, cutting)
+    over(r, cutting, cutting ? 'cut' : 'closed')
     for (const i of r.thread) if (i.queued) { delete i.queued; delete i.missed; i.unsent = true; touch(r, i) }
     if (r.paying) {
       r.trouble = { why: 'no-plan', said: r.paying }
@@ -620,7 +628,23 @@ function open(cfg, o) {
   }
 
   // ---- What it says ----
+  // What it is on now, as its own stream says before the call or the words are whole: thinking, or the input of
+  // one tool. A plan's steps are named as each title is finished.
+  function making(r, e) {
+    const was = JSON.stringify(r.making)
+    if (e?.type === 'content_block_start') {
+      const { type, name } = e.content_block ?? {}
+      r.making = type === 'thinking' ? { thinking: true } : type === 'tool_use' ? { tool: name } : undefined
+      r.input = ''
+    } else if (e?.type === 'content_block_delta' && e.delta?.type === 'input_json_delta' && r.making?.tool === 'mcp__marlotte__voyage_plan') {
+      r.input += e.delta.partial_json ?? ''
+      const steps = [...r.input.matchAll(/"title"\s*:\s*("(?:[^"\\]|\\.)*")/g)].flatMap(([, x]) => { try { return [JSON.parse(x).slice(0, 200)] } catch { return [] } })
+      if (steps.length !== (r.making.steps?.length ?? 0)) r.making = { ...r.making, steps }
+    } else if (e?.type === 'content_block_stop' || e?.type === 'message_stop') { r.making = undefined; r.input = '' }
+    if (JSON.stringify(r.making) !== was) { r.rev = ++revision; changed() }
+  }
   function read(r, row) {
+    r.heard = now().toISOString()
     switch (row.type) {
       case 'control_response': {
         const { request_id, subtype, response, error } = row.response ?? {}
@@ -640,6 +664,7 @@ function open(cfg, o) {
       case 'command_lifecycle': return void (row.state === 'started' && taken(r, row.command_uuid))
       case 'stream_event': {
         const e = row.event
+        if (!row.parent_tool_use_id) making(r, e)
         if (row.parent_tool_use_id || e?.type !== 'content_block_delta' || e.delta?.type !== 'text_delta') return
         const last = r.thread.findLast(i => i.writing)
         if (last) { last.text += e.delta.text; touch(r, last) }
@@ -748,7 +773,7 @@ function open(cfg, o) {
     const words = String(row.result ?? row.errors?.join('\n') ?? ''), signIn = !cutting && failed && r.failing === 'authentication_failed'
     if (signIn) refused(r, words)
     // The line about signing in says how to go on.
-    over(r, cutting || !failed || signIn)
+    over(r, cutting || !failed || signIn, cutting ? 'cut' : failed ? 'failed' : 'done')
     if (cutting) event(r, 'cut')
     else if (failed) {
       if (!signIn) event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
@@ -1134,7 +1159,8 @@ function open(cfg, o) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
     const lines = i => { const { missed, last, seq, keys, given, as, ended, ...shown } = i, card = quiz?.card(i); return card ? { ...shown, card } : shown }
-    return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
+    return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting,
+      ...(working(r) ? { began: r.began, heard: r.heard, on: r.open.filter(id => !r.thread.find(i => i.id === id)?.queued), ...(r.making ? { making: r.making } : {}) } : {}), ...(r.lastTurn ? { ended: r.lastTurn } : {}), sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], effort: r.effort, real: r.real, version: r.version, commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
   }

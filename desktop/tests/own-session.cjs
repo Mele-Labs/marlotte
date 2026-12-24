@@ -283,6 +283,46 @@ test('a turn that failed sends nothing that waited for it', { timeout: 60_000, s
   await me.say('Hello'); await me.idle(); await wait(100)
   assert.deepEqual(me.order().filter(i => i.later).map(i => i.text), ['Then this'])
 })
+test('a turn says what its own stream says: since when, on what, each step as it is written, and how it ended', { timeout: 90_000 }, async () => {
+  const me = await session('at-work', project, () => ({ mcpServers: { marlotte: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, 'fakes/page-tools.cjs')] } } }))
+  await me.act('project')
+  assert.deepEqual([me.page().began, me.page().on, me.page().ended], [undefined, undefined, undefined])
+  const seen = [], plan = async () => {
+    await me.say('plan slowly')
+    let p
+    for (let i = 0; i < 1500; i++) {
+      p = me.page()
+      const now = JSON.stringify(p.making ?? null)
+      if (p.making && seen.at(-1) !== now) seen.push(now)
+      if (p.state === 'waiting') await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
+      if (p.state === 'idle' && p.ended && !p.items.some(i => i.queued || i.sending)) break
+      if (p.state === 'working' && p.on.length) {
+        assert.equal(p.items.find(i => i.id === p.on[0]).text, 'plan slowly')
+        assert.ok(p.began <= p.heard && p.heard <= new Date().toISOString())
+      }
+      await wait(10)
+    }
+    return p
+  }
+  const done = await plan(), first = done.order[0]
+  const plans = seen.map(JSON.parse).filter(x => x.tool === 'mcp__marlotte__voyage_plan').map(x => x.steps ?? [])
+  assert.ok(seen.some(x => JSON.parse(x).thinking), JSON.stringify(seen))
+  assert.deepEqual(plans, [[], ['Draw “three” versions'], ['Draw “three” versions', 'Build the one you pick']])
+  assert.deepEqual([done.ended.how, done.ended.on, done.began, done.making, done.on], ['done', [first], undefined, undefined, undefined])
+  assert.ok(done.ended.began < done.ended.at)
+  await me.say('take your time')
+  await me.until('it to start', p => p.state === 'working' && p.items.some(i => i.writing) && p)
+  await me.act('stop')
+  const cut = await me.idle()
+  assert.deepEqual([cut.ended.how, cut.ended.on.length], ['cut', 1])
+  if (real) return
+  await me.say('reach the limit')
+  assert.equal((await me.idle()).ended.how, 'failed')
+  await me.say('crash')
+  const gone = await me.until('it to end', p => p.state === 'off' && p)
+  assert.deepEqual([gone.ended.how, gone.items.find(i => i.id === gone.ended.on[0]).text], ['closed', 'crash'])
+})
+
 test('what stands apart from the words is kept with the words in the box', async () => {
   const me = await session('pasted')
   assert.equal(me.s.typed.keep('first-mate', { text: 'Look at this', pieces: [{ kind: 'text', text: 'one\ntwo', name: 'Pasted text' }] }), true)

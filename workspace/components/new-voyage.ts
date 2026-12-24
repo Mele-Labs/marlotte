@@ -27,5 +27,5 @@ export function newVoyageSays(v: NewVoyage, mate: 'working' | 'waiting' | 'other
 export const newVoyageHTML = (v: NewVoyage) => `<section class="journey" data-journal="ready" data-view="new" data-starting tabindex="-1" aria-label="New Voyage">
     ${v.mission ? `<button type="button" data-back data-mission="${e(v.mission.id)}">${icon('back')}<span>${e(v.mission.name)}</span></button>` : ''}
     <textarea rows="1" maxlength="200" aria-label="Voyage title" placeholder="New Voyage" data-new-title>${e(v.title)}</textarea>
-    <p data-new-says role="status"></p>
+    <div data-work-at="goal"></div><p data-new-says data-work-else></p>
   </section>`

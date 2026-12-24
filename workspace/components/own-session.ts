@@ -34,6 +34,10 @@ export type OwnPage = {
   project?: string; name_of_project?: string; folder?: string; git?: boolean; direct: boolean; copy: boolean; session: boolean; reading: boolean; unheard: boolean; trouble?: { why: string; said?: string }
   mode?: string; modes: string[]; model: string; models: OwnModel[]; effort?: string; real?: string; version?: string; commands: Array<{ name: string; about?: string; hint?: string }>
   order: string[]; items: OwnItem[]
+  // The turn it is on: when it began, when the session last said anything, the messages it is on, and what its
+  // stream says it is making before that is whole. `ended` is the last one that ended while the app was open.
+  began?: string; heard?: string; on?: string[]; making?: { thinking?: true; tool?: string; steps?: string[] }
+  ended?: { on: string[]; how: 'done' | 'cut' | 'failed' | 'closed'; at: string; began?: string }
 }
 // What the owner has open beside the conversation. First mate is told its name and id.
 // A Voyage not recorded yet is a 'New Voyage': its id is the Mission it goes in, or 'ship', and its name the owner's own or UNNAMED.
@@ -111,7 +115,7 @@ const ours: Record<string, [Icon, (x: Input, name: string | undefined, i: OwnToo
 }
 const mine = (i: OwnTool) => /^mcp__marlotte__(.+)$/.exec(i.name)?.[1]
 // What a session does for itself, which says nothing to the owner.
-const chores = new Set(['ToolSearch', 'TaskList', 'TaskGet', 'TaskOutput', 'BashOutput'])
+export const chores = new Set(['ToolSearch', 'TaskList', 'TaskGet', 'TaskOutput', 'BashOutput'])
 const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
 
 // One line that says what it did, or is doing.
@@ -400,11 +404,10 @@ export function ownBarHTML(p: OwnPage): string {
     + pick('mode', mode.name, '⌥P', icon(mode.icon) + (p.mode === 'bypassPermissions' ? `<span>${e(mode.name)}</span>` : ''))
 }
 // What it is doing, on top of the box, and the way to stop it. While it asks, the question says it and has Stop.
-export function ownNowHTML(p: OwnPage, items: readonly OwnItem[], esc = true): string {
+// `line` is what it is doing and for how long (components/at-work.ts).
+export function ownNowHTML(p: OwnPage, items: readonly OwnItem[], line: string, esc = true): string {
   if (!['starting', 'working'].includes(p.state) && !(p.state === 'waiting' && !items.some(ownAsks))) return ''
-  const doing = items.filter((i): i is OwnTool => i.kind === 'tool' && !!i.running).at(-1), line = doing && toolLine(doing, p)
-  const words = p.stopping ? 'Stopping' : p.state === 'starting' ? `Starting ${p.title}` : line ? [line.verb, line.subject].filter(Boolean).join(' ') : items.some(i => i.kind === 'role' && i.writing) ? 'Writing' : 'Thinking'
-  return `<span data-own-dot aria-hidden="true"></span><span>${e(words)}</span>${stopHTML(esc)}`
+  return line + stopHTML(esc)
 }
 // Messages that aren't in the conversation yet. The first ones wait until it's done and then go by themselves. The
 // others were held back by Stop, a failure, a restart or a new conversation, and only the owner sends them.

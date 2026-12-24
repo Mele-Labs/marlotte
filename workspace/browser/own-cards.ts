@@ -2,6 +2,7 @@
 // around it, so an answer half written, and the keyboard, stay where they are.
 import { ownCardHTML, type CardPart } from '../components/own-cards'
 import type { OwnTool } from '../components/own-session'
+import type { Waits } from '../components/at-work'
 import { attachQuiz } from './quiz'
 
 // What the Voyage pane has, once there is one.
@@ -15,6 +16,8 @@ export type CardHost = {
   began?(): void
   awaited?(): boolean
   made?(slug: string, at: string): void
+  // What the owner waits for of this Voyage, while First mate is on it. `plan` says it is writing one now.
+  waits?(slug: string, plan: boolean): Waits | undefined
   // The owner's unsent words, the same here as on the Voyage's own page.
   words: { capture(from: HTMLElement): void; restore(to: HTMLElement): void; typed(from: HTMLElement, field: HTMLElement): void; pressed(target: Element): boolean; drop(entries: string[]): void }
 }

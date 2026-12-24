@@ -1064,7 +1064,7 @@ export function oldestFirst<T extends { seq?: number; at?: string }>(list: T[]):
 // again. A handback is open while the Engine shows it waiting and its form is offered; once
 // pressed, it stays listed with how its press stands until that is recorded, as an answer does.
 // Read only, everything waiting is open.
-type Ready = Extract<JournalView, { state: 'ready' }>
+export type Ready = Extract<JournalView, { state: 'ready' }>
 type Need = { seq?: number; at?: string } & ({ decision: Decision } | { step: Step; n: number; a: Assignment; mine?: Sitting; earlier: boolean })
 function needs(v: Ready): { open: Need[]; settled: Need[] } {
   const isOpen = (d: Decision) => !outrun(v, d) && (!v.sitting?.[d.entry] || reopened(v, d, v.sitting[d.entry]))
@@ -1655,15 +1655,17 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
 }
 
 // The way on from a Voyage with no plan, where First mate can be asked for one.
+export const askPlan = (quiet = false) => `<button type="button"${quiet ? '' : ' class="primary"'} data-ask-plan data-ask-mate>Plan it with First mate</button>`
 // With no plan: what First mate is doing about one, or the way to start it.
 function noPlan(v: Ready, attrs = ''): string {
   const say = (words: string, button = '') => `<p${attrs}>${words}</p>${button}`
   if (v.partial || v.voyage.status !== 'open') return say('No plan recorded.')
-  if (!v.lost && v.quiz?.working === 'plan') return say('First mate is writing the plan now.')
+  // What First mate is doing about it takes this one's place while there is anything (browser/development.ts).
+  const at = (html: string) => `<div data-work-at="plan"></div><div data-work-else>${html}</div>`
   if (quizOpen(v.quiz)) { const left = v.quiz!.answers!.filter(a => !a || 'skipped' in a).length
-    return say('First mate has questions for you before it plans.', `<div data-unplanned><button type="button" data-open-quiz>Answer ${left === 1 ? 'the question' : left + ' questions'}</button></div>`) }
-  if (!v.lost && v.quiz?.working) return say(v.quiz.working === 'answers' ? 'First mate is reading your answers. The plan comes next.' : 'There’s no plan yet. First mate is working on this Voyage now.')
-  return say('There’s no plan yet.', `<button type="button"${quizWaits(v.quiz) ? '' : ' class="primary"'} data-ask-plan data-ask-mate>Plan it with First mate</button>`)
+    return at(say('First mate has questions for you before it plans.', `<div data-unplanned><button type="button" data-open-quiz>Answer ${left === 1 ? 'the question' : left + ' questions'}</button></div>`)) }
+  if (!v.lost && v.quiz?.working) return at(say('There’s no plan yet. First mate is working on this Voyage now.'))
+  return at(say('There’s no plan yet.', askPlan(quizWaits(v.quiz))))
 }
 
 // The Review: every step's evidence and receipts, as the journal records them, each step
@@ -1831,6 +1833,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
             (s === paused ? '<p data-plan-pause>' + e(v.holdNote!) + '</p>' : '') +
             row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open), now(s))).join('') : noPlan(v)}
           ${v.voyage.status === 'open' && complete ? approvalHTML(v.quiz?.approval, v.steps, v.voyage.slug, approving) : ''}
+          ${v.voyage.status === 'open' && steps ? '<div data-work-at="changes"></div>' : ''}
         </section>
         ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
       </div>`

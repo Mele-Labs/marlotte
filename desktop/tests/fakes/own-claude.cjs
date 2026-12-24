@@ -208,6 +208,19 @@ async function turn(content) {
     const input = { page, revision, paragraphs: [...paragraphs.map(({ id, text }) => ({ id, text })), { text: 'Ten minutes before is enough.' }] }
     await tool('mcp__marlotte__page_save', input, { free: () => true, run: async () => [await marlotte('page_save', input)] })
     await words('I added a line.')
+  } else if (/^plan slowly/.test(t)) {
+    // As the real one sends it with fakes/provider.cjs behind it: each block opens, comes in pieces and closes before
+    // the row that has it whole.
+    const event = event => say(row({ type: 'stream_event', parent_tool_use_id: null, event })), input = require('./provider.cjs').PLAN, name = 'mcp__marlotte__voyage_plan'
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } })
+    await sleep(300)
+    event({ type: 'content_block_stop', index: 0 })
+    await tool('Read', { file_path: resolve('notes.txt') }, { free: () => true, run: () => [fs.readFileSync(resolve('notes.txt'), 'utf8')] })
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_plan', name, input: {} } })
+    for (const partial_json of JSON.stringify(input).match(/[\s\S]{1,24}/g)) { if (stopped) break; event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } }); await sleep(60) }
+    event({ type: 'content_block_stop', index: 0 })
+    if (!stopped) await tool(name, input, { free: () => true, run: async () => [await marlotte('voyage_plan', input)] })
+    if (!stopped) await words('The plan has two steps.')
   } else if (/^list the work/.test(t)) {
     await tool('TodoWrite', { todos: [{ content: 'Read the notes', status: 'completed' }, { content: 'Change them', status: 'in_progress' }, { content: 'Check the result', status: 'pending' }] }, { free: () => true, run: () => ['ok'] })
     await words('That is the list.')

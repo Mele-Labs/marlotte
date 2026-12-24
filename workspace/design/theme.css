@@ -4352,8 +4352,39 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 /* What it is doing, and what waits until it's done, on top of the box. */
 .development :is([data-own-now], [data-own-later]):empty { display: none; }
 .development [data-own-now] { display: flex; align-items: center; gap: var(--talk-space-8); padding: var(--talk-space-4) var(--talk-space-6) var(--talk-space-4) var(--talk-space-14); border-bottom: var(--talk-rule) solid var(--divider); }
-.development [data-own-now] > span:not([data-own-dot]) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.development [data-own-dot] { flex: none; width: var(--talk-space-8); height: var(--talk-space-8); border-radius: 50%; background: var(--primary); }
+.development [data-own-now] > span:not([data-signal], [data-work-time]) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-own-now] > span:not([data-signal], [data-work-time]) { display: grid; }
+.development [data-own-now] :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-own-now] strong { font-weight: 600; }
+.development [data-own-now] small { color: var(--ink-2); }
+.development [data-work-time] { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* First mate at work on what is waited for, where it will appear (components/at-work.ts). */
+.development [data-work-at]:not(:empty) + [data-work-else] { display: none; }
+.development [data-work] { display: flex; align-items: flex-start; gap: var(--talk-space-14); margin-block: var(--talk-space-8) var(--talk-space-16); padding: var(--talk-space-16); border-radius: var(--r-lg); background: var(--selection); }
+.development [data-work] > [data-signal] { flex: none; height: 1.5em; }
+.development [data-work] > div { flex: 1; min-width: 0; }
+.development [data-work] strong { font-weight: 600; }
+.development [data-work] strong + small { color: var(--ink-2); }
+.development [data-work] p { margin: var(--talk-space-4) 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.development [data-work] p:empty { display: none; }
+.development [data-work] :is(ul, ol) { display: grid; gap: var(--talk-space-4); margin: var(--talk-space-10) 0 0; padding: 0; list-style-position: inside; }
+.development [data-work-did] { list-style: none; color: var(--ink-2); }
+.development [data-work-did] li { display: flex; align-items: center; gap: var(--talk-space-8); overflow-wrap: anywhere; }
+.development [data-work=over] { background: none; border: var(--talk-rule) solid var(--divider); align-items: center; }
+.development [data-work] > button { flex: none; }
+.development [data-work]:not([data-work=over]) > button { margin-block: calc(-1 * var(--talk-space-6)); }
+.development > [data-work-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); }
+/* With First mate beside it, a Voyage's page leaves the talking to the conversation. */
+.development[data-beside-on] .journey :is([data-voyage-ask], [data-quiz-line]) { display: none; }
+.development[data-beside-on] .journey [data-columns] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+.development[data-beside-on] .journey [data-columns] > :is(*, [data-side]) { grid-column: auto; grid-row: auto; }
+.development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }
+.development [data-now] { display: inline-flex; align-items: center; gap: var(--talk-space-6); }
+.development :has(> [data-now]) > :is([data-rail-work], [data-home-report], [data-voyage-state]):not([data-now]) { display: none; }
+@media (max-width: 47.99em) {
+  .development [data-work] { flex-wrap: wrap; }
+  .development [data-work] > div { flex-basis: 60%; }
+}
 .development [data-own-later] { padding: var(--talk-space-8) var(--talk-space-6) var(--talk-space-4) var(--talk-space-14); border-bottom: var(--talk-rule) solid var(--divider); }
 .development [data-own-later] ul { list-style: none; margin: 0; padding: 0; }
 .development [data-own-later] li { display: flex; align-items: start; gap: var(--talk-space-4); min-width: 0; }
