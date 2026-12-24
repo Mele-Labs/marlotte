@@ -33,7 +33,7 @@ const both = async name => {
     await wait(200); await me.shot(name + '-' + value); await wait(200); await me.shot(name + '-' + value)
   }
 }
-const accept = async id => { await tab('plan'); await me.click(`button[data-open-step=${id}]`); await me.click('button[data-sitting-action=accept]') }
+const accept = async id => { await tab('plan'); await me.click(`button[data-open-step=${id}]`); await me.one('button[data-sitting-action=accept]') }
 const isIn = async id => { await tab('plan'); await row(id, 'The work is in the project, on '); assert.ok(there(id)) }
 
 // Every button in the place `go` opens, pressed once with the mouse. One that changes nothing on screen is a dead button.
@@ -104,6 +104,10 @@ async function byCommand() {
   await home_(); await stub()
   await me.click('[data-home-needs] [data-copy-command]'); await me.until(`window.copied?.startsWith('git merge --no-ff ')`, 'the command to be copied')
   await pressAll('Home, one to merge', home_, '[data-quiz-press=leave]')
+  // Where each leads, pressed as it stands when Home opens, with nothing over it.
+  const bare = async id => assert.equal(await me.evaluate(`(() => { const b = document.getElementById('${id}'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(top) ? '' : top?.outerHTML.slice(0, 200) ?? 'nothing there' })()`), '')
+  await home_(); await bare('home-new-voyage'); await me.click('#home-new-voyage'); await me.until(`document.activeElement.matches('textarea[data-crew-composer]') && document.activeElement.value.startsWith('New Voyage')`, 'First mate’s box to begin a Voyage')
+  await home_(); await bare('home-new-page'); await me.click('#home-new-page'); await me.until(`[...document.querySelectorAll('[data-page-editor]')].some(p => p.getClientRects().length)`, 'a new Page to write in')
   await tab('overview')
   const command = await me.evaluate(`document.querySelector('[data-needs] [data-merge-command] code').textContent`)
   assert.match(command, /^git merge --no-ff [0-9a-f]{12}$/)
@@ -123,15 +127,19 @@ async function half() {
     await both('2-half-done')
   } finally { fs.chmodSync(work, 0o700) }
   await tab('overview'); await me.click('[data-needs] [data-quiz-press=bring]'); await isIn('s3')
-  assert.equal(git('status', '--porcelain'), '')
+  assert.equal(git('status', '--porcelain', '--untracked-files=no'), '')
 }
 async function leftOut() {
   fs.writeFileSync(path.join(work, 'notes.txt'), 'one\n9:15\nthree\n')
   await accept('s4'); await tab('overview'); await pressAll('Home, one held up', home_, '[data-quiz-press=leave]')
   await tab('overview'); await me.click('[data-needs] [data-quiz-press=leave]')
-  await tab('plan'); await row('s4', 'You left this work out of the project.', 'Put it in'); await both('5-left-out')
+  await tab('plan'); await row('s4', 'You said to leave this out.', 'Put it in'); await both('5-left-out')
   git('commit', '-qam', 'Mine again'); await wait(6000); assert.ok(!there('s4'), 'it stays out')
   await tab('plan'); await me.click('article[data-step=s4] [data-quiz-press=bring]'); await isIn('s4')
+  // His own squash drops the merge from the history, so he is asked.
+  git('reset', '-q', '--soft', 'HEAD^'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`); await both('6-rewritten')
+  await me.click('[data-needs] [data-quiz-press=bring]'); await tab('plan'); await row('s4', 'The work is in the project')
+  git('mv', 's4.txt', 'moved.txt'); git('commit', '-qm', 'Moved'); await row('s4', 'Its files have changed since.'); await both('7-changed')
 }
 async function takenOut() {
   await accept('s5'); await isIn('s5')

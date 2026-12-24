@@ -58,6 +58,8 @@ module.exports = ({ electron, fleetd, base, shots, env, home }) => {
       run, evaluate, until,
       async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await still(selector); await run('click', selector) },
       still,
+      // The only one there is to see. With two on show, which of them they would press is anyone's guess.
+      async one(selector) { await until(seen(selector), selector); const n = await evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter(e => e.getClientRects().length).length`); if (n !== 1) throw Error(n + ' on show: ' + selector); await me.click(selector) },
       says: words => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words)),
       async write(selector, words) { await until(seen(selector), selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`); await run('type', words) },
       shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) },

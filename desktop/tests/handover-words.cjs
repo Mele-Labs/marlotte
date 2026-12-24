@@ -49,7 +49,7 @@ test('a step that stands still says why and needs the owner, and one that goes o
     [{ state: 'under', status: 'done', placed: false, why: 'half', of: ['“Old”'] }, /This waits for “Old”, which is only partly in the project\./, false],
     [{ state: 'apart', status: 'done', placed: false, why: 'attributes', on: '.gitattributes', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' }, /changes \.gitattributes, .* yours to merge\. On main, run this in the project: Engineer git merge --no-ff 0123456789ab Copy Leave it out/, true],
     [{ state: 'apart', status: 'done', placed: false, why: 'gone', leave: 've_1' }, /can’t find the accepted work any more/, true],
-    [{ state: 'left', status: 'done', placed: false, bring: 've_1' }, /You left this work out of the project\. Engineer Put it in/, false],
+    [{ state: 'left', status: 'done', placed: false, bring: 've_1' }, /You said to leave this out\. Engineer Put it in/, false],
     [{ state: 'taken', status: 'done', placed: false, branch: 'main' }, /The work was in main, and has been taken out since\./, false],
     [{ state: 'accepted', status: 'done', placed: true, branch: 'main', skipped: '.husky/post-merge' }, /on main\. Git’s post-merge hook wasn’t run: \.husky\/post-merge/, false],
     [{ state: 'coming', status: 'done', placed: false }, /Marlotte is putting the work into the project\./, false],
@@ -123,6 +123,6 @@ test('Now and the folded plan say who is on a step, only while their session say
 })
 test('accepted work of a step the plan dropped has a place on the Voyage, with its press', () => {
   const html = journalHTML({ ...view({}), dropped: [{ id: 's9', title: 'Pick <b>sounds</b>', hand: { role: 'engineer', state: 'left', bring: 've_9' } }] })
-  assert.match(plain(html), /No longer in the plan Pick &lt;b&gt;sounds&lt;\/b&gt; You left this work out of the project\. Put it in/)
+  assert.match(plain(html), /No longer in the plan Pick &lt;b&gt;sounds&lt;\/b&gt; You said to leave this out\. Put it in/)
   assert.match(html, /data-quiz-press="bring" data-quiz-on="ve_9"/)
 })

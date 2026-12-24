@@ -215,7 +215,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       if (back) needs.push(`- ${back.slice(0, 12)}, the result the owner sent back, which ${crew.member(who(s.back.caller))?.title ?? 'someone else'} made`)
       out.push('', BUILT, `- ${head}, the project as it is committed now`, ...needs, 'Merge what it lacks, in your copy only. If that conflicts, put the step on hold and say so.')
       const not = (step.needs ?? []).map(id => v.steps.find(x => x.step.id === id)).filter(x => x?.accepted && landing.keptOut(x))
-      if (not.length) out.push('', 'The owner accepted these, and then kept or took their work out of the project. Don’t build on it or bring it back. If this step can’t be done without it, put it on hold and say so.', ...not.map(x => `- “${name(x.step.title)}”`))
+      if (not.length) out.push('', 'The owner accepted these, and their work was left out of the project or taken out since. Don’t build on it or bring it back. If this step can’t be done without it, put it on hold and say so.', ...not.map(x => `- “${name(x.step.title)}”`))
       dirty = !!await uncommitted(dir)
       const branch = log && !log.on(v.slug) && await branchOf(dir)
       if (branch) log.goes(v.slug, branch)
@@ -290,9 +290,9 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     // What the owner did is said to First mate, or it would set the step going again.
     if (s.wanted && (how === 'dropped' || how === 'sent' && halted(m, v))) void tell(v, keyOf('owner', k), how === 'dropped' ? `The owner took “${name(s.step.title)}” back from ${m.title}` : `The owner stopped ${m.title} on “${name(s.step.title)}”`,
       `Leave the step as it is. Don’t put it on hold, set it waiting or give it to someone else. The owner lets it go on in the app, or tells you what they want instead.`)
-    // What they were told to build on and the owner has since kept or taken out. They are at work, so First mate decides what that means.
+    // What they were told to build on and was left out or taken out since. They are at work, so First mate decides what that means.
     if (s.wanted && how === 'sent') for (const x of v.steps.filter(x => (s.step.needs ?? []).includes(x.step.id) && x.accepted && landing.keptOut(x) && m.told(k)?.includes(`- ${workOf(x.back.refs).slice(0, 12)}, the accepted work`)))
-      void tell(v, keyOf('without', k, x.word.id), `The owner doesn’t have “${name(x.step.title)}” in the project any more`,
+      void tell(v, keyOf('without', k, x.word.id), `“${name(x.step.title)}” was left out of the project or taken out since`,
         `${m.title} was told to build “${name(s.step.title)}” on it, and is on that step now. Don’t bring it back. If the step has to be done without it, put the step on hold with voyage_step and then set it waiting: Marlotte gives it to ${m.title} again, and says to leave that work out. If it makes no difference, do nothing.`)
     if (!s.bare && (!k || !m.delivered()?.[k])) return
     if (s.reported && !s.accepted && !s.returned) return who(s.reported.caller) === MATE ? undefined : reported(v, s, m, k)
