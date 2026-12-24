@@ -9,6 +9,9 @@ export const railOverview = () => icon('overview') + '<span>Overview</span>'
 export const railHeadHTML = (id: string, name: string, add = '', says = '') =>
   `<span id="${id}" aria-hidden="true">${name}</span>${add ? `<button type="button" data-rail-add="${add}" aria-label="${says}" title="${says}">${icon('plus')}</button>` : ''}`
 
+// Beside the crew's own add button, so it isn't taken for one of the crew.
+export const railChartHTML = `<button type="button" data-crew-chart aria-label="Org chart" title="Org chart">${icon('org')}</button>`
+
 // A visible row as the keys see it: its parent's index among the visible rows (-1 at the
 // top), and whether it can expand (undefined), is expanded (true) or collapsed (false).
 export type RailRow = { parent: number; expanded?: boolean }
@@ -103,15 +106,6 @@ export function railKey(from: number, key: string, b: RailBounds): number | null
     case 'End': return b.max
   }
   return null
-}
-
-// The label a rail row cuts off, if any: the row's visible text that overflows its box.
-// The full title then shows on hover and focus; a label that fits needs nothing more.
-export function railCut(row: HTMLElement): HTMLElement | undefined {
-  const line = row.matches('[role=treeitem][aria-expanded]') ? row.querySelector<HTMLElement>(':scope > [data-row]') : row
-  for (const span of line?.querySelectorAll<HTMLElement>(':scope > span:not(.visually-hidden):not([data-diamond])') ?? [])
-    if (span.scrollWidth > span.clientWidth) return span
-  return undefined
 }
 
 // Where the expansion tip goes: over its own row, its text on the cut-off title's x and

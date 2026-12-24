@@ -58,7 +58,6 @@ export interface Ship {
   archive?: Binding[]
   branchConfirmed?: boolean
   name: string
-  profile: string
   crew: Person[]
   resources: Resource[]
   standard: string

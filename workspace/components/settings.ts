@@ -31,13 +31,13 @@ const shown: readonly Word[] = [
   'home', 'conversations', 'settings', 'message', 'appearance', 'labels', 'motion', 'keys', 'art', 'scale', 'focus',
   'reduce', 'feedback', 'press', 'answer', 'identity', 'open', 'larger', 'smaller', 'normal', 'midnight', 'fieldnotes', 'portraits',
   'initials', 'standard', 'strong', 'system', 'on', 'off', 'application', 'device', 'factory', 'reset', 'inherited', 'effective',
-  'save', 'cancel', 'rename', 'previous', 'filter', 'scopeName', 'profile', 'saved', 'none', 'label', 'renameHint', 'done', 'pin',
+  'save', 'cancel', 'rename', 'previous', 'filter', 'scopeName', 'saved', 'none', 'label', 'renameHint', 'done', 'pin',
   'shadow', 'after', 'live', 'editLabel',
 ]
 const withCrew: readonly Word[] = [
   'title', 'scope', 'send', 'behavior', 'evidence', 'next',
 ]
-export function settings(root: HTMLElement, p: Preferences, profile: string, draft: () => void) {
+export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   const w = p.word,
     text = (id: Word) => e(w(id))
   const box = () => root.querySelector<HTMLDialogElement>('dialog.prefs')!
@@ -145,15 +145,14 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
       ? `<p>${e(english[catalog[editing].label])}</p><p data-current>${text('previous')} · ${e(String(p.get(editing)))}</p>
       <label>${text('label')}<input data-alias maxlength="120" value="${e(String(p.get(editing)))}"></label>
       <div class="tools">${button('cancel', 'cancel')}<button class="primary" data-cfg="save">${text('save')}</button></div>`
-      : `<small>${text('profile')} · ${e(profile)}</small><input type="search" data-filter aria-label="${text('filter')}" placeholder="${text('filter')}">
+      : `<input type="search" data-filter aria-label="${text('filter')}" placeholder="${text('filter')}">
       <div data-list>${list()}</div>
       ${button('back', 'back')}`
     if (desktop && !editing) {
       const previous = el.querySelector('[data-list]')?.scrollTop ?? 0
       el.innerHTML = `<aside><h2 id="pref-title">${text('settings')}</h2>
         <input type="search" data-filter aria-label="${text('filter')}" placeholder="${text('filter')}">
-        ${offered().map(id => `<button data-section="${id}" ${id === section && !query ? 'aria-current="true"' : ''}>${icon(symbols[groups.indexOf(id)])}<span>${text(id)}</span></button>`).join('')}
-        <small>${text('profile')} · ${text('application')}</small></aside>
+        ${offered().map(id => `<button data-section="${id}" ${id === section && !query ? 'aria-current="true"' : ''}>${icon(symbols[groups.indexOf(id)])}<span>${text(id)}</span></button>`).join('')}</aside>
         <div data-list>${list()}</div>
         <button data-cfg="close" aria-label="${text('close')}">${icon('close')}</button>
         <div role="status"></div>`
