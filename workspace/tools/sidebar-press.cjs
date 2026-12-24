@@ -122,6 +122,16 @@ const parts = {
     await s.choose('voyages', 'Hide'); check('hidden, what needs him still shows', await names(s) === 'paper,asked' && (await s.order()).includes('voyages'), await names(s)); await shoot(s, 'stays-hidden')
     await s.close()
   },
+  async 'one order for every Undo'({ visit, check }) {
+    const s = await visit(), at = async () => [await s.order(), await s.page.evaluate(() => [...document.querySelectorAll('.home-brief [data-board-block]')].filter(b => b.checkVisibility()).map(b => b.dataset.kind).join())].join(' / ')
+    const press = async key => { await s.page.keyboard.press(key); await s.rest(); return at() }, steps = [await at()]
+    await s.choose('pages', 'Hide'); steps.push(await at())
+    await s.page.locator('.home-brief [data-kind=missions] [data-board-handle]').focus(); await s.page.keyboard.press('Delete'); await s.rest(); steps.push(await at())
+    await s.choose('crew', 'Hide'); steps.push(await at()); check('three changes, in both places', new Set(steps).size === 4, steps)
+    const back = [await press('Meta+z'), await press('Meta+z'), await press('Meta+z')]; check('⌘Z takes them back last first, wherever each was', back.join('|') === [steps[2], steps[1], steps[0]].join('|'), [steps, back])
+    const again = [await press('Shift+Meta+z'), await press('Shift+Meta+z'), await press('Shift+Meta+z')]; check('⇧⌘Z does them again in the order they were made', again.join('|') === steps.slice(1).join('|'), [steps, again])
+    await press('Meta+z'); await press('Meta+z'); await s.choose('voyages', 'Hide'); const now = await at(); check('after a new change there is nothing to do again, in either', await press('Shift+Meta+z') === now, now); await s.close()
+  },
   async 'pinning from a button'({ visit, check, shoot }) {
     for (const width of [1440, 390]) {
       const s = await visit({ width }), on = width + ': ', pins = () => s.page.evaluate(() => [...document.querySelectorAll('nav [data-pin]')].map(x => x.dataset.pin).join())

@@ -144,7 +144,7 @@ const parts = {
       check('and nothing is written until he changes something', await s.kept() === undefined, await s.kept())
       if (name === 'both, with sizes') {
         await s.page.locator(s.board + '[data-board-add]').click(); await s.page.getByRole('menuitem', { name: 'Missions', exact: true }).click(); await s.rest(); check('one hidden then comes back in its place', await s.order() === 'pages/needs/missions', await s.order())
-        await s.page.locator(s.board + '[data-board-add]').click(); await s.page.getByRole('button', { name: 'Put Home back' }).click(); await s.rest()
+        await s.page.locator(s.board + '[data-board-add]').click(); await s.page.getByRole('menuitem', { name: 'Put Home back' }).click(); await s.rest()
         const t = await visit({ sections: old(home), blocks: await s.kept() }); check('Put Home back is for good', await t.order() === usual, await t.order()); await t.close()
       }
       await s.close()
@@ -168,9 +168,15 @@ const parts = {
   async 'when it can’t be kept'({ visit, check }) {
     const s = await visit(); await s.page.evaluate(() => { window.__press.unkept = true }); await s.choose('pages', 'Hide'); await s.rest()
     check('it says so, and keeps what he did on screen', /couldn’t be saved on this Mac/.test(await s.toast().innerText()) && await s.order() === 'needs/missions', [await s.toast().innerText(), await s.order()])
-    check('and the window says it is unsaved', await s.page.evaluate(() => window.unkept()) === 'arrangement')
+    check('and the window says it is unsaved', await s.page.evaluate(() => window.unkept()) + '' === 'Home')
     await s.page.evaluate(() => { window.__press.unkept = false }); await s.toast().getByRole('button', { name: 'Try again' }).click(); await s.rest(); check('Try again keeps it', !await s.toast().count() && blocked(await s.kept()) && !await s.page.evaluate(() => window.unkept()))
     await s.close()
+  },
+  async 'a file that can’t be read'({ visit, check, shoot }) {
+    const s = await visit({ unread: true }), home = s.page.getByText('Marlotte couldn’t read how you arranged Home, so it is as it was made.'), rail = s.page.getByText('Marlotte couldn’t read how you arranged the sidebar, so it is as it was made.')
+    check('Home and the sidebar each say so in a line', await home.isVisible() && await rail.isVisible() && await s.order() === usual, await s.order()); await shoot(s, 'unread')
+    await s.choose('pages', 'Hide'); check('Home’s goes once it is arranged again, and the sidebar’s stays', !await home.isVisible() && await rail.isVisible())
+    await s.page.locator('nav [data-rail-grip]:visible').first().focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('and then the sidebar’s', !await rail.count()); await s.close()
   },
   async 'a narrow window'({ visit, check, shoot }) {
     const s = await visit({ width: 390, height: 844 })
@@ -195,13 +201,13 @@ const parts = {
   let failed = 0
   for (const theme of ['midnight', 'fieldnotes']) for (const [name, part] of Object.entries(parts).filter(([name]) => name.includes(only))) {
     const lines = [], check = (what, ok, seen) => { if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
-    const visit = async ({ width = 1440, height = 900, sections, blocks, layouts } = {}) => {
+    const visit = async ({ width = 1440, height = 900, sections, blocks, layouts, unread } = {}) => {
       const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'home-press-'))), engine = pagesEngine(), sender = {}
       dirs.push(dir)
       for (const title of ['Offline charts', 'Tide tables', 'Harbor notes']) engine.write(title, 'First line', 'Second line')
       const h = host({ native: engine.native, ship: 'demo', hostDir: dir, submit: write => write(), check() {}, stopped: () => false, join: joinDraft })
       const names = { list: h.list, latest: h.latest, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: () => true }
-      const { page, context } = await open(browser, { width, height, theme, sections, blocks, layouts, own: true, crew: { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
+      const { page, context } = await open(browser, { width, height, theme, sections, blocks, layouts, unread, own: true, crew: { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
       const board = '.home-brief ', s = { page, board, block: kind => page.locator(`${board}[data-board-block][data-kind=${kind}]`), grip: kind => s.block(kind).locator('[data-board-handle]'),
         order: () => page.evaluate(() => [...document.querySelectorAll('.home-brief [data-board-row]')].map(r => [...r.children].map(c => [...c.querySelectorAll('[data-board-block]:not([data-unseen])')].map(b => b.dataset.kind).join()).filter(Boolean).join('|')).filter(Boolean).join('/')),
         kept: () => page.evaluate(() => window.__press.kept), rest: () => page.waitForTimeout(350), toast: () => page.locator('[data-board-toast]'),

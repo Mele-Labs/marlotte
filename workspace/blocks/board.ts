@@ -5,7 +5,8 @@ import type { Host, Kind } from './block'
 import { drag, type Drag } from './drag'
 import { overview, type Place } from './kinds'
 import { arranging, type LayoutsPort } from './state'
-import { last as recent, toaster } from './toast'
+import { latest } from './latest'
+import { toaster } from './toast'
 
 // A page as blocks he can move, size, add and remove: the Voyage's overview, and Home. It knows no kind by name: what a
 // block shows is its own folder's, and what there is on which page is the `Place` it is given. `pane` holds the overview, and is redrawn whenever the Voyage is read
@@ -23,7 +24,7 @@ type Row = MenuRow | MenuItem
 type At = { x: number; y: number }
 type Item = { el: HTMLElement; body: HTMLElement; inner: HTMLElement; handle: HTMLButtonElement; given: string; shows: ReturnType<Kind['show']> }
 
-export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again' | 'approve'> & { dress(): void }, port?: LayoutsPort, { kinds, usual, words, cover, was: stood, left }: Place = overview) {
+export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again' | 'approve'> & { dress(): void }, port?: LayoutsPort, { kinds, usual, words, cover, was: stood, left, unread }: Place = overview) {
   const kindOf = (name: string) => kinds.find(k => k.kind === name)
   const least = (name: string) => kindOf(name)?.width ?? 3
   const shortest = (name: string) => kindOf(name)?.height.least ?? 80
@@ -55,7 +56,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   const say = (words: string) => { said.textContent = words }
   // What a newer version arranged is shown as the default, and isn't arranged from here.
   const newer = () => core.newer() ? 'A newer version of Marlotte arranged this page. Update Marlotte to see it that way, or to change it.'
-    : core.shipNewer() && !core.own() ? 'A newer version of Marlotte arranged this Ship’s default. Update Marlotte to see it, or to change this page.' : ''
+    : core.shipNewer() && !core.own() ? 'A newer version of Marlotte arranged this Ship’s default. Update Marlotte to see it, or to change this page.' : unread?.() ? words.unread! : ''
   const { can } = core
 
   // A block with nothing to show takes no room, and has no handle.
@@ -219,10 +220,30 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     items.set(id, made)
     return made
   }
+  // What it shows. One that fails says so in its own place, and the rest of the page goes on. It is made again when the
+  // page is next drawn.
+  function sound(inner: HTMLElement, { kind: name, shows }: Placed): Item['shows'] {
+    const kind = kindOf(name)
+    if (!kind) return { draw() { inner.innerHTML = '<p role="status">This version of Marlotte can’t show this block.</p>' } }
+    let on: Item['shows'] | undefined
+    const safely = (run: () => void) => { try { run(); return true } catch (e) { console.error(e); return false } }
+    return {
+      draw() {
+        if (safely(() => { if (!on) inner.replaceChildren(); on ??= kind.show(inner, host, shows); on.draw() })) return
+        const broken = on, failed = make('div', 'boardBroken', '<h2></h2><p role="status">Marlotte can’t show this right now.</p>')
+        on = undefined
+        safely(() => broken?.close?.())
+        failed.firstElementChild!.textContent = nameOf(name)
+        inner.replaceChildren(failed)
+      },
+      away: () => void safely(() => on?.away?.()),
+      close: () => void safely(() => on?.close?.()),
+    }
+  }
   function fill(it: Omit<Item, 'given' | 'shows'>, block: Placed): Item {
     const { inner } = it
     seen.observe(inner)
-    return Object.assign(it, { given: JSON.stringify(block.shows), shows: kindOf(block.kind)?.show(inner, host, block.shows) ?? { draw() { inner.innerHTML = '<p role="status">This version of Marlotte can’t show this block.</p>' } } })
+    return Object.assign(it, { given: JSON.stringify(block.shows), shows: sound(inner, block) })
   }
   // Another part chosen for it. The block stays, with new insides.
   function refill(it: Item, block: Placed) {
@@ -321,7 +342,6 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       return toast.show('This page can’t hold any more. Remove a block first.', [])
     }
     run = { id: more.run ?? '', at: performance.now() }
-    recent.changed = pane
     slide(() => void place(), more.from)
     say(words)
     if (more.undo) toast.show(more.undo, [['Undo', () => undo(false), '⌘Z']])
@@ -785,10 +805,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
 
   narrow.addEventListener('change', () => { held?.cancel(); place() })
   window.addEventListener('focus', () => { if (grid.isConnected) void core.look() })
-  document.addEventListener('keydown', ev => {
-    if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || ev.key.toLowerCase() !== 'z' || ev.defaultPrevented) return
-    if (undo(ev.shiftKey)) ev.preventDefault()
-  })
+  latest.add({ turn: again => grid.getClientRects().length ? core.turn(again) : 0, take: undo })
   // Home and other places can take the conversation while this is out of sight.
   new MutationObserver(() => {
     if (!grid.isConnected) return
@@ -810,7 +827,6 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   }
 
   return {
-    undo,
     // Another window changed what is kept.
     look: () => void core.look(),
     // For the right-click menu: the block under it, if it is on this page, and what can be done there.
@@ -845,6 +861,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       }
       parts = [...columns.children]
       came = html
+      if (core.waits()) void core.look()
       const now = grid.parentElement
       if (now && grid.isConnected && slug === voyage) {
         // The blocks never leave the page, so a caret in one stays.

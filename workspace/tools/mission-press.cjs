@@ -53,7 +53,7 @@ const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch
 
 // A Ship that keeps no conversation on its Voyages: there, a Voyage has the way to ask First mate instead.
 const noTalk = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7], ['plan', 0, 1, 7], ['crew', 1, 0, 5]].map(([kind, column, order, width], i) => ({ id: 'q' + i, kind, shows: {}, column, order, width, height: 0 })) } }] } : { state: 'unavailable' }
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, blocks, side, away, kept, own = false, unsent, naming } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, blocks, side, away, kept, own = false, unread, unsent, naming } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -69,7 +69,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   // What is in First mate's box, kept where every window can read it.
   if (unsent) await context.exposeFunction('unsentHost', (what, now) => what === 'read' ? { pictures: [], ...unsent.now } : (unsent.now = now, true))
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, blocks, side, away, kept, own }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, blocks, side, away, kept, own, unread }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
@@ -93,8 +93,8 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     window.development = {
       read: async () => ({ profile }), commit: async () => ({ profile: structuredClone(profile) }), subscribe: sub('changed'),
       sections: { read: async () => sections ?? '' },
-      blocks: { read: async () => p.kept ?? blocks ?? '', save: async text => { if (p.unkept) return false; p.kept = text; return true }, changed: sub('blocks-changed') },
-      sidebar: { read: async () => p.side ?? side ?? '', save: async text => { if (p.unkept) return false; p.side = text; return true }, changed: sub('sidebar-changed') },
+      blocks: { unread: async () => !!unread && !p.kept, read: async () => p.kept ?? blocks ?? '', save: async text => { if (p.unkept) return false; p.kept = text; return true }, changed: sub('blocks-changed') },
+      sidebar: { unread: async () => !!unread && !p.side, read: async () => p.side ?? side ?? '', save: async text => { if (p.unkept) return false; p.side = text; return true }, changed: sub('sidebar-changed') },
       away: { read: async () => p.away ?? away ?? '', save: async text => { if (p.unkept) return false; p.away = text; return true }, changed: sub('away-changed') },
       draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
       follow: sub('saved'), menu: sub('menu'),
@@ -135,7 +135,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
         page: async () => ({ rev, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
     }
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, blocks, side, away, kept, own })
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, blocks, side, away, kept, own, unread })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')

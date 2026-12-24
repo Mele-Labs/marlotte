@@ -113,6 +113,16 @@ test('an Engine that isn’t answering leaves the change unsaved, and closing sa
   of.change(tall(of.now(), 'p', 100)); await sets[0].go({ state: 'unavailable' })
   assert.equal(of.standing(), 'unsaved'); assert.equal(await of.close(), false); of.mine('voyage'); assert.equal(sets[1].x.base, 0); await saves(1, 1); assert.equal(await of.close(), true)
 })
+test('what the Engine wasn’t there for goes again when it answers, and is never taken for another’s', async () => {
+  const { of, lists, sets, saves } = await opened()
+  of.change(tall(of.now(), 'p', 100)); await sets[0].go({ state: 'unavailable' }); assert.ok(of.waits())
+  void of.look(); await lists.at(-1).go({ state: 'unavailable' }); assert.equal(sets.length, 1, 'not while it still isn’t answering')
+  // The first did arrive, and only its answer was lost.
+  void of.look(); await lists.at(-1).go(listed(row('v', 1, sets[0].x.layout))); assert.deepEqual([sets.length, sets[1].x.base], [2, 0])
+  await sets[1].go({ state: 'conflict', saved: row('v', 1, sets[0].x.layout) }); assert.deepEqual([of.standing(), of.waits(), of.settled()], ['kept', false, true])
+  of.change(tall(of.now(), 'p', 200)); assert.equal(sets[2].x.base, 1); await saves(2, 2)
+  of.change(tall(of.now(), 'p', 300)); await sets[3].go({ state: 'refused' }); void of.look(); assert.equal(sets.length, 4, 'one it refused waits for him')
+})
 test('Undo takes back his own change and leaves what someone else did since', async () => {
   const { of, sets, saves, reads } = await opened(row('v', 5, L(start)))
   of.change(tall(of.now(), 'p', 100)); await saves(0, 6)

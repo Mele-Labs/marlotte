@@ -68,10 +68,18 @@ test('the sidebar is kept in a file of its own, and only as something it can dra
   const open = fn => { const port = desktop(root, model); try { return fn(port) } finally { port.close() } }
   open(port => { assert.equal(port.sidebar.read(), ''); assert.equal(port.sidebar.save(good), true) })
   open(port => {
-    for (const bad of ['{', '[]', 7, side({ more: 1 }), side({ order: ['pages'] }), side({ hidden: ['pinned'] }), side({ hidden: ['home'] }), side({ counts: { pages: -1 } }), side({ pins: ['page:a', 'page:a'] }), side({ pins: ['role:first-mate'] }), side({ pins: Array.from({ length: 65 }, (_, i) => 'page:' + i) })])
+    for (const bad of ['{', '[]', 7, side({ more: 1 }), side({ hidden: ['pinned'] }), side({ hidden: ['Home page'] }), side({ counts: { pages: -1 } }), side({ pins: ['page:a', 'page:a'] }), side({ pins: ['role:first-mate'] }), side({ pins: Array.from({ length: 65 }, (_, i) => 'page:' + i) })])
       assert.equal(port.sidebar.save(bad), false, String(bad).slice(0, 120))
-    assert.equal(port.sidebar.read(), good); assert.equal(port.blocks.read(), '')
+    assert.equal(port.sidebar.read(), good); assert.equal(port.blocks.read(), ''); assert.deepEqual([port.sidebar.unread(), port.blocks.unread()], [false, false])
   })
+  // A section from a later version keeps its place, and one the file doesn't name goes to the end.
+  const later = side({ order: ['pinned', 'reefs', 'pages', 'missions', 'voyages', 'other'], hidden: ['reefs'], counts: { reefs: 3 } })
+  open(port => assert.equal(port.sidebar.save(later), true))
+  open(port => assert.deepEqual(model.sidebars(port.sidebar.read()).demo, { order: ['pinned', 'reefs', 'pages', 'missions', 'voyages', 'other', 'crew'], hidden: ['reefs'], counts: { reefs: 3 }, pins: [] }))
+  // Damaged, it says so until something is kept, and the damaged one is set aside whole.
+  const file = path.join(root, 'records', 'sidebar'); fs.writeFileSync(file, '{')
+  open(port => { assert.deepEqual([port.sidebar.read(), port.sidebar.unread(), port.blocks.unread()], ['', true, false]); assert.equal(port.sidebar.save(good), true); assert.equal(port.sidebar.unread(), false) })
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).filter(f => f.startsWith('sidebar-unread')).map(f => fs.readFileSync(path.join(path.dirname(file), f), 'utf8')), ['{'])
   const { order } = usualRail
   assert.deepEqual(moved(order, 'pages', 'missions', 'crew'), ['pinned', 'pages', 'missions', 'voyages', 'other', 'crew'])
   assert.deepEqual(moved(order, 'missions', undefined, 'crew'), ['pinned', 'voyages', 'other', 'crew', 'missions', 'pages'])

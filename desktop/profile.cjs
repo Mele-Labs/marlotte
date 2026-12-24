@@ -461,6 +461,8 @@ function apart(dir, name, none, fits) {
   }
   return {
     read: () => value,
+    // There is a file, and it is damaged or from a later version.
+    unread: () => aside,
     save(next) {
       if (!fits(next)) return false
       try {

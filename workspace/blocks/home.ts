@@ -1,4 +1,5 @@
 import type { Arrangement } from './arrangement'
+import type { Here } from './here'
 import type { Place } from './kinds'
 import { part, type Host, type Kind } from './block'
 import { page } from './page/block'
@@ -18,8 +19,8 @@ const duties = section('home-duties', { kind: 'duties', name: 'Crew', icon: 'per
 
 const kinds: readonly Kind[] = [focus, needs, waits, missions, pages, duties, page]
 const usual: Arrangement = [focus, needs, waits, missions, pages, duties].map(k => [{ width: 0, blocks: [{ id: k.kind, kind: k.kind, shows: {}, height: 0, place: 0 }] }])
-export const homePlace = (was: Place['was']): Place => ({
-  kinds, usual, was, cover: '[data-home-ask]',
-  words: { customize: 'Customize Home', reset: 'Put Home back', wasReset: 'Home is back as it was', stays: 'Stays while something needs you', unsaved: 'This arrangement couldn’t be saved on this Mac.' },
+export const homePlace = (here?: Here): Place => ({
+  kinds, usual, was: here?.was, unread: here?.unread, cover: '[data-home-ask]',
+  words: { customize: 'Customize Home', reset: 'Put Home back', wasReset: 'Home is back as it was', stays: 'Stays while something needs you', unread: 'Marlotte couldn’t read how you arranged Home, so it is as it was made.', unsaved: 'This arrangement couldn’t be saved on this Mac.' },
 })
 export { usual as homeUsual }

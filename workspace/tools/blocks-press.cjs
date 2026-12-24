@@ -601,6 +601,20 @@ const parts = {
     }
     const s = await visit({ engine: 'later', words: ['', ''], shows }); check('an empty Page says so', (await s.block('page').innerText()).includes('Nothing is written here yet.'), await s.block('page').innerText()); await s.close()
   },
+  async 'a block that fails'({ visit, check }) {
+    const s = await visit(), said = s.block('decided').getByText('Marlotte can’t show this right now.'), again = async n => { await s.page.evaluate(n => { const p = window.__press; p.change({ ...p.journal, revision: n }) }, n); await s.rest() }
+    await s.page.evaluate(() => { const own = Element.prototype.replaceChildren; Element.prototype.replaceChildren = function (...to) { if (window.__fails && to.length && to[0].dataset?.boardBroken === undefined && this.closest('[data-kind=decided]')) throw Error('drawn badly'); return own.apply(this, to) } ; window.__fails = true })
+    await again(91); check('it says so where it stands, and Needs you and the rest are there', await said.isVisible() && await s.block('needs-you').getByText('Download on its own?').isVisible() && await s.block('plan').getByText('Keep the tiles').isVisible(), await s.order())
+    check('under its own name', (await s.block('decided').locator('h2').innerText()) === 'Decided', await s.block('decided').innerText())
+    await s.page.evaluate(() => { window.__fails = false }); await again(92); check('once it can be drawn, it is back', !await said.count() && await s.block('decided').getByText('Thirty days.').count() > 0, await s.block('decided').innerText())
+    await s.page.evaluate(() => { window.__fails = true }); await again(93); await s.grip('decided').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Remove' }).or(s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Hide' })).click(); await s.rest()
+    check('and he can take it off', !await s.block('decided').count() && await s.block('needs-you').isVisible(), await s.order()); await s.close()
+  },
+  async 'the Engine comes back'({ visit, check }) {
+    const s = await visit(); s.engine.off = true; await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('away, it says it isn’t saved', /isn’t answering/.test(await s.toast().innerText()) && String(await s.page.evaluate(() => window.unkept())) === 'this Voyage')
+    s.engine.off = false; await s.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: 94 }) }); await s.rest()
+    check('when the Voyage is read again it is saved, and nothing says otherwise', !await s.toast().count() && !await s.page.evaluate(() => window.unkept()) && !s.engine.saved.at(-1).layout.blocks.some(b => b.kind === 'decided'), await s.toast().allInnerTexts()); await s.close()
+  },
   async 'one Escape at 390'({ visit, check }) {
     const s = await visit({ width: 390, height: 844 }), menu = s.page.locator('[data-module-menu]'), rail = s.page.locator('.development[data-rail-open]'), was = await s.order()
     for (const how of ['dots', 'right-click']) {

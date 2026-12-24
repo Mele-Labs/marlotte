@@ -1,8 +1,6 @@
 // The one line that says what was just done and takes it back, at the bottom centre of the workspace
 // (the owner's ruling, voyage-slice-rulings-2026-12-10). It goes after five seconds, and stays while the
 // pointer or the keyboard is on it. Trouble stays until it is over.
-// What he changed last, the sidebar's tree or a page of blocks, for ⌘Z to know which to take back.
-export const last: { changed?: HTMLElement } = {}
 
 type Act = [name: string, run: () => void, key?: string]
 // `back` takes the keyboard when the button it was on goes.

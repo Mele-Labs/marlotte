@@ -9,6 +9,7 @@ import type { LayoutsPort } from '../blocks/state'
 import { homePlace, homeUsual } from '../blocks/home'
 import { onThisMac, placesHere, type KeptPort } from '../blocks/here'
 import { overview as voyagePlace } from '../blocks/kinds'
+import { latest } from '../blocks/latest'
 import { sidebar } from '../blocks/sidebar'
 import { menuUnder, type MenuItem } from './menu'
 import { openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
@@ -76,7 +77,7 @@ declare global {
       beside?: { read(): Promise<number | undefined>; save(width: number): Promise<boolean>; changed(fn: (width: number) => void): () => void }
     }
     prepareClose(): Promise<boolean>
-    unkept(): boolean | 'arrangement'
+    unkept(): boolean | ('Home' | 'this Voyage' | 'the sidebar')[]
     turnsInto(): [string, string, boolean][]
   }
 }
@@ -1134,8 +1135,8 @@ function capture() {
   save()
 }
 // Whether there are words, in the composer, a Page, a note or a report, that this Mac could not keep,
-// or only how he arranged a Voyage.
-window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false) || ((!!blocks?.unkept() || !!homeBlocks?.unkept()) && 'arrangement')
+// or only how he arranged what this names.
+window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false) || (at => at.length > 0 && at)([...(homeBlocks?.unkept() ? ['Home' as const] : []), ...(blocks?.unkept() ? ['this Voyage' as const] : []), ...(side?.unkept() ? ['the sidebar' as const] : [])])
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
 window.prepareClose = async () => {
@@ -1147,7 +1148,7 @@ window.prepareClose = async () => {
   editor.readOnly = true
   await Promise.allSettled([saving, committing, publishing])
   if (saving) await saving
-  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true, notes = await actions?.close() ?? true, arranged = (await Promise.all([blocks?.close() ?? true, homeBlocks?.close() ?? true])).every(Boolean)
+  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true, notes = await actions?.close() ?? true, arranged = (await Promise.all([blocks?.close() ?? true, homeBlocks?.close() ?? true])).every(Boolean) && !side?.unkept()
   return !dirty && kept && words && notes && arranged
 }
 let finder: ReturnType<typeof attachFinder> | undefined
@@ -1951,7 +1952,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   })
   let paintBrief = () => {}
   // Takes back his last change to the overview's blocks. False when there is none to take back.
-  let undo = (again: boolean) => side?.undo(again) || (homeBlocks?.undo(again) ?? false)
+  const undo = (again: boolean) => latest.take(again)
   let crewSeen = () => {}
   tree.append(railLabel, rail)
   if (port.journal) {
@@ -2867,7 +2868,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (port.journal) {
       brief.append(homeNote)
       const kept = window.development.blocks, here = kept && onThisMac(kept, window.development.sections, homeUsual, () => homeBlocks?.look())
-      homeBlocks = board(root, home, { conversation: () => 'none', ...(store ? { pages: pageBlocks(store) } : {}), dress() {} }, here, homePlace(here?.was))
+      homeBlocks = board(root, home, { conversation: () => 'none', ...(store ? { pages: pageBlocks(store) } : {}), dress() {} }, here, homePlace(here))
     }
     paintBrief = () => {
       const html = homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot()))
@@ -3112,7 +3113,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       ...(store ? { pages: pageBlocks(store) } : {}),
       dress: () => dress(lastView),
     }, port.layouts, window.development.away && { ...voyagePlace, ...placesHere(window.development.away, () => shipId) })
-    undo = again => side?.undo(again) || overview.undo(again) || (homeBlocks?.undo(again) ?? false)
     crewSeen = overview.refresh
     blocks = overview
     const quiz = attachQuiz(pane, port, {

@@ -23,11 +23,13 @@ export const usual: Arrangement = [[
 export type Place = {
   kinds: readonly Kind[]
   usual: Arrangement
-  words: { customize: string; reset: string; wasReset: string; everywhere?: string; stays: string; unsaved: string }
+  words: { customize: string; reset: string; wasReset: string; everywhere?: string; stays: string; unsaved: string; unread?: string }
   // What stands over the foot of the page.
   cover?: string
   // How the page stood when a block he hid was hidden.
   was?(id: string, kind: string): Arrangement | undefined
+  // Whether how he arranged it is there and can't be read. `words.unread` says so.
+  unread?(): boolean
   // Told as one is taken off, by a page whose port doesn't keep that itself.
   left?(id: string, kind: string, stood: Arrangement): void
 }

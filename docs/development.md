@@ -347,6 +347,8 @@ Home is made of blocks, as a Voyage's overview is (`workspace/blocks`). Point at
 
 The sidebar is arranged the same way (`workspace/blocks/sidebar.ts`). Point at a heading for its handle: drag it to move the section, or press it to move it, hide it or choose how many rows show. The edge under a section does the last one too. A Page, Voyage or Mission is pinned from the “…” button on its row, from its right-click menu or by dragging its row to Pinned, and Option-Up and Option-Down move it there. Whatever needs him, is open or is being worked on shows however few rows he chose, and in a hidden section what needs him still shows. With every section hidden, one Customize sidebar row is left. Each part of the app draws its own rows under its own heading, and `sidebar.ts` only orders, limits and repeats them. The choices are kept for each Ship on this Mac, in a `sidebar` file of their own. `workspace/tools/sidebar-press.cjs` presses all of it.
 
+⌘Z takes back the last change wherever it was, by one order the sidebar, Home and the Voyage share (`workspace/blocks/latest.ts`). A block that fails says so in its own place and leaves the rest of the page. A `blocks` or `sidebar` file that can't be read is said in one line and set aside whole at the next change. How Voyages were arranged in the Customize before this one is not carried over, and its file is left as it is.
+
 Every menu here is the shared one (`workspace/browser/menu.ts`). A page of blocks or the sidebar gives the right-click menu its own items through `adds`.
 
 ## Speeds

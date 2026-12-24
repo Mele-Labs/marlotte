@@ -5,21 +5,24 @@ import { arrangements, awayKept, awayWith, blocksKept, type Arrangement as Secti
 
 // An arrangement kept on this Mac, for each Ship, behind the same port a Voyage's has. Nothing here goes to the
 // Engine. `was` is how the page stood when a block was hidden, so that it can go back where it was.
-export type KeptPort = { read(): Promise<string>; save(value: string): Promise<boolean>; changed(run: (value: string) => void): () => void }
-export type Here = LayoutsPort & { was(ship: string, id: string): Arrangement | undefined; hidden(ship: string): string[] }
+// `unread`: there is a file, and it is damaged or from a later version. The next save sets it aside whole.
+export type KeptPort = { read(): Promise<string>; unread?(): Promise<boolean>; save(value: string): Promise<boolean>; changed(run: (value: string) => void): () => void }
+export type Here = LayoutsPort & { was(ship: string, id: string): Arrangement | undefined; hidden(ship: string): string[]; unread(): boolean }
 
 export function onThisMac(kept: KeptPort, sections: Pick<KeptPort, 'read'> | undefined, usual: Arrangement, told: () => void): Here {
-  let now: BlocksKept = {}, before: Record<string, Sections> = {}
-  const first = Promise.all([kept.read(), sections?.read() ?? '']).then(([blocks, old]) => {
+  let now: BlocksKept = {}, before: Record<string, Sections> = {}, lost = false
+  const first = Promise.all([kept.read(), sections?.read() ?? '', kept.unread?.() ?? false]).then(([blocks, old, gone]) => {
     now = blocksKept(blocks)
+    lost = gone
     for (const [ship, screens] of Object.entries(arrangements(old))) if (screens.home) before[ship] = screens.home
   })
-  kept.changed(value => { now = blocksKept(value); told() })
+  kept.changed(value => { now = blocksKept(value); lost = false; told() })
   // What he chose in the Customize before this one holds until he changes something here. It is only read.
   const at = (ship: string) => now[ship]?.home ?? (before[ship] ? { number: 0, ...carried(before[ship], usual) } : { number: 0, layout: null, away: {} })
   return {
     was: (ship, id) => { const layout = at(ship).away[id]; return layout && fromLayout(layout) },
     hidden: ship => Object.keys(at(ship).away),
+    unread: () => lost,
     async list(ship) {
       if (!ship) return { state: 'unavailable' }
       await first
@@ -36,6 +39,7 @@ export function onThisMac(kept: KeptPort, sections: Pick<KeptPort, 'read'> | und
       const next = { ...now, [ship]: { home: { number: base + 1, layout, away } } }
       if (!await kept.save(JSON.stringify(next))) return { state: 'unavailable' }
       now = next
+      lost = false
       return { state: 'saved', saved: { voyage: ship, number: base + 1, layout } }
     },
   }
@@ -52,7 +56,8 @@ export function placesHere(kept: KeptPort, ship: () => string): Pick<Place, 'was
   }
 }
 
-// The order the old Customize drew Home in, and what he hid. Its sizes in percent and its spacing are left behind.
+// The order the old Customize drew Home in, and what he hid. Its sizes in percent and its spacing are left behind, and so
+// on purpose is how it arranged Voyages, whose pages now start as they were made. Its file stays where it is, unchanged.
 const listed = ['focus', 'needs', 'waits', 'missions', 'duties', 'pages'], always = ['needs', 'waits']
 export function carried({ order, parts }: Sections, usual: Arrangement): { layout: Layout | null; away: Record<string, Layout> } {
   const hidden = listed.filter(id => parts[id]?.hide && !always.includes(id))

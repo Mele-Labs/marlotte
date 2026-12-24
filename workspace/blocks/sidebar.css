@@ -49,6 +49,7 @@
 .development nav li:not([data-rail-mission]):is(:hover, :focus-within, :focus-visible) > :is([data-voyage-row], [data-row]):has(~ [data-rail-do]) { padding-inline-end: calc(var(--talk-space-24) + var(--talk-space-10)); }
 .development nav [data-rail-mission] > [data-row]:hover [data-rail-fold], .development nav [data-rail-mission]:has(> [data-rail-do]:is(:hover, :focus-visible)) > [data-row] [data-rail-fold], .development nav [data-rail-mission]:focus-visible > [data-row] [data-rail-fold] { margin-inline-start: var(--talk-space-24); }
 .development nav [data-pin]:has(> [data-rail-do]):not(:has(> [data-voyage-row])):is(:hover, :focus-within, :focus-visible) { padding-inline-end: calc(var(--talk-space-24) + var(--talk-space-10)); }
+.development nav [data-rail-note] { margin: var(--talk-space-10) var(--talk-space-8); color: var(--ink-2); }
 .development nav [data-rail-all] { color: var(--ink-2); }
 @media (hover: none), (max-width: 47.99em) {
   .development nav [data-rail-do][data-rail-do] { --door: var(--rail-touch); --beside: 0; inset-block-start: var(--top, 0); opacity: 1; }

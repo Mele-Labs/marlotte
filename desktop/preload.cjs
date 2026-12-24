@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('development', {
   sections: { read: () => ipc.invoke('sections') },
   blocks: {
     read: () => ipc.invoke('blocks'),
+    unread: () => ipc.invoke('blocks-unread'),
     save: text => ipc.invoke('blocks-save', text),
     changed: fn => subscribe('blocks-changed', fn),
   },
@@ -81,6 +82,7 @@ contextBridge.exposeInMainWorld('development', {
   // How the sidebar stands on each Ship, kept on this Mac.
   sidebar: {
     read: () => ipc.invoke('sidebar'),
+    unread: () => ipc.invoke('sidebar-unread'),
     save: text => ipc.invoke('sidebar-save', text),
     changed: fn => subscribe('sidebar-changed', fn),
   },

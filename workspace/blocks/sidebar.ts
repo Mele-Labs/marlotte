@@ -4,7 +4,8 @@ import { rove } from '../components/rail'
 import { icon } from '../design/ui'
 import { FEW, moved, sidebars, usualRail, type Rail, type Sidebars } from '../application/preferences'
 import type { KeptPort } from './here'
-import { last, toaster } from './toast'
+import { latest } from './latest'
+import { toaster } from './toast'
 
 // The sidebar arranged where it stands, with the same handle, keys, menus and Undo as the blocks beside it. Each
 // part of the app still draws its own rows under its own heading. This puts the headings in his order, says how many
@@ -27,7 +28,8 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
 }) {
   const nav = tree.closest<HTMLElement>('nav')!
   let all: Sidebars = {}, ship = '', opened = new Set<string>(), pointed = '', trying: { id: string; count: number } | undefined
-  let undone: Rail[] = [], done: Rail[] = [], run = { id: '', at: 0 }, busy = false, held: { id: string; to: number; stop(): void } | undefined
+  type Was = { rail: Rail; n: number }
+  let undone: Was[] = [], done: Was[] = [], unkept = false, run = { id: '', at: 0 }, busy = false, held: { id: string; to: number; stop(): void } | undefined
   let dragging = '', drop: number | undefined
   const now = () => all[ship] ?? usualRail
   const line = document.createElement('li'), said = document.createElement('p'), hint = document.createElement('li')
@@ -49,6 +51,13 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   none.hidden = true
   none.onclick = () => customize(none)
   const say = (words: string) => { said.textContent = words }
+  // Until he arranges it again, it says why it stands as it was made.
+  const note = document.createElement('li')
+  note.setAttribute('role', 'none')
+  note.dataset.railNote = ''
+  note.textContent = 'Marlotte couldn’t read how you arranged the sidebar, so it is as it was made.'
+  let lost = false
+  const news = () => { if (lost) heads()[0].before(note); else note.remove() }
   const pins = railHead('rail-pinned', 'Pinned')
   tree.querySelector('[data-rail-label]')!.before(pins)
   pins.after(hint)
@@ -253,17 +262,19 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   async function keep(next: Rail) {
     const more = { ...all, [ship]: next }
     all = more
-    if (!await kept.save(JSON.stringify(more)).catch(() => false)) toast.show('The sidebar couldn’t be kept on this Mac.', [['Try again', () => void keep(now())]], 'trouble')
+    unkept = !await kept.save(JSON.stringify(more)).catch(() => false)
+    if (!unkept) lost = false
+    if (all === more) news()
+    if (unkept) toast.show('The sidebar couldn’t be kept on this Mac.', [['Try again', () => void keep(now())]], 'trouble')
     else toast.hide('trouble')
   }
   // One change is one step of undo. A run of the same key on one heading is one change.
   function change(next: Rail, words: string, undo?: string, key = '') {
     const was = now()
     if (!ship || JSON.stringify(next) === JSON.stringify(was)) return
-    if (!key || run.id !== key || performance.now() - run.at > 1000) done.push(was)
+    if (!key || run.id !== key || performance.now() - run.at > 1000 || !latest.last(done.at(-1)?.n ?? 0)) done.push({ rail: was, n: latest.change() })
     run = { id: key, at: performance.now() }
     undone = []
-    last.changed = tree
     slide(() => { void keep(next); port.relist(); paint() })
     say(words)
     if (undo) toast.show(undo, [['Undo', () => back(false), '⌘Z']])
@@ -274,9 +285,9 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
     if (document.querySelector('dialog[open]') || field?.matches('input, textarea, [contenteditable]')) return false
     const next = (again ? undone : done).pop()
     if (!next) return false
-    ;(again ? done : undone).push(now())
+    ;(again ? done : undone).push({ rail: now(), n: latest.turned() })
     run = { id: '', at: 0 }
-    slide(() => { void keep(next); port.relist(); paint() })
+    slide(() => { void keep(next.rail); port.relist(); paint() })
     toast.hide()
     say(again ? 'Done again' : 'Undone')
     return true
@@ -440,7 +451,13 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   function pin(key: string, at = now().pins.length) {
     const name = port.thing(key)?.name ?? 'It', had = now().pins.includes(key)
     const rest = now().pins.filter(x => x !== key)
-    if (rest.length >= 64) return say('Pinned can’t hold any more')
+    // One for something that is gone makes room.
+    if (rest.length >= 64) {
+      const gone = rest.findIndex(x => !port.thing(x))
+      if (gone < 0) return say('Pinned can’t hold any more')
+      rest.splice(gone, 1)
+      if (gone < at) at--
+    }
     change({ ...now(), pins: [...rest.slice(0, at), key, ...rest.slice(at)] }, had ? `${name} moved` : `${name} pinned`, had ? `Moved “${name}”` : `Pinned “${name}”`)
   }
   function unpin(key: string) {
@@ -491,6 +508,8 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
     pin(key, over ? rest.indexOf(over) : rest.length)
   })
   root.addEventListener('dragend', () => { settle(); if (dragging) { dragging = ''; paint() } })
+  // A row that goes while it is dragged never says that the drag ended. The pointer only moves again once it has.
+  root.addEventListener('pointermove', () => { if (dragging) { settle(); dragging = ''; paint() } })
   root.addEventListener('dragleave', ev => { if (dragging && !tree.contains(ev.relatedTarget as Node)) settle() })
 
   tree.addEventListener('keydown', ev => {
@@ -511,20 +530,17 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   })
   tree.addEventListener('pointerleave', () => { if (pointed) { pointed = ''; paint() } })
   tree.addEventListener('focusin', ev => { const on = ev.target as Element; if (on.matches('[data-rail-grip]')) paint(); else stops(on.closest('[role=treeitem]')) })
-  // The change he made last is the one ⌘Z takes back, here or on the page beside it.
-  document.addEventListener('keydown', ev => {
-    if (last.changed !== tree || !(ev.metaKey || ev.ctrlKey) || ev.altKey || ev.key.toLowerCase() !== 'z' || ev.defaultPrevented) return
-    if (back(ev.shiftKey)) ev.preventDefault()
-  }, true)
+  latest.add({ turn: again => { const n = (again ? undone : done).at(-1)?.n ?? 0; return !again || latest.standing(n) ? n : 0 }, take: back })
 
-  void kept.read().then(value => { all = sidebars(value); port.relist(); paint() })
-  kept.changed(value => { all = sidebars(value); undone = []; done = []; port.relist(); paint() })
+  void Promise.all([kept.read(), kept.unread?.() ?? false]).then(([value, gone]) => { all = sidebars(value); lost = gone; news(); port.relist(); paint() })
+  kept.changed(value => { all = sidebars(value); lost = false; news(); undone = []; done = []; port.relist(); paint() })
   watching()
   return {
     // The Ship that is open, and the Voyage it shows.
     on(id: string, voyage: () => string) { shown = () => voyage() && 'voyage:' + voyage(); if (id !== ship) { ship = id; opened = new Set(); done = []; undone = []; port.relist() } paint() },
     few: (): number => count('pages') || Infinity,
-    undo: (again: boolean) => last.changed === tree && back(again),
+    // Whether this Mac doesn't have something he arranged here yet.
+    unkept: () => unkept,
     look: paint,
     // From a command, which can be given while the sidebar is away.
     customize() { if (!tree.checkVisibility()) root.querySelector<HTMLElement>('[data-rail-toggle]')?.click(); customize() },

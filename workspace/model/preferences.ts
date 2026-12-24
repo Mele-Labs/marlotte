@@ -252,7 +252,9 @@ export function moved(order: string[], id: string, before: string | undefined, e
   return [...rest.slice(0, at), id, ...rest.slice(at)]
 }
 export function sidebars(value: unknown): Sidebars {
-  return typeof value === 'string' && value && railed(value) ? JSON.parse(value) : {}
+  if (typeof value !== 'string' || !value || !railed(value)) return {}
+  // A section this version doesn't have keeps its place, and one the file doesn't name goes to the end.
+  return Object.fromEntries(Object.entries(JSON.parse(value) as Sidebars).map(([ship, x]) => [ship, { ...x, order: [...x.order, ...railParts.filter(id => !x.order.includes(id))] }]))
 }
 export function railed(value: unknown): boolean {
   if (value === '') return true
@@ -260,10 +262,10 @@ export function railed(value: unknown): boolean {
   let all: unknown
   try { all = JSON.parse(value) } catch { return false }
   const once = (v: unknown, fits: (x: unknown) => boolean, most: number): v is string[] => Array.isArray(v) && v.length <= most && new Set(v).size === v.length && v.every(fits)
-  const part = (x: unknown) => railParts.includes(x as string)
+  const part = (x: unknown) => typeof x === 'string' && /^[a-z][a-z-]{0,31}$/.test(x)
   return plain(all) && Object.entries(all).every(([ship, x]) => /^[\w-]{1,64}$/.test(ship) && plain(x) && Object.keys(x).sort().join() === 'counts,hidden,order,pins' &&
-    once(x.order, part, railParts.length) && x.order.length === railParts.length && once(x.hidden, part, railParts.length) && !x.hidden.includes('pinned') &&
-    plain(x.counts) && Object.entries(x.counts).every(([k, n]) => part(k) && Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 9999) &&
+    once(x.order, part, 64) && once(x.hidden, part, 64) && !x.hidden.includes('pinned') &&
+    plain(x.counts) && Object.keys(x.counts).length <= 64 && Object.entries(x.counts).every(([k, n]) => part(k) && Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 9999) &&
     once(x.pins, p => typeof p === 'string' && /^(voyage|mission|page):\S.{0,199}$/.test(p), 64))
 }
 export function valid(d: Definition, v: unknown) {

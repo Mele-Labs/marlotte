@@ -78,8 +78,8 @@
   .development [data-board-block]::before { display: none; }
   .development [data-kind=page] h2, .development [data-journal] [data-kind=conversation] [data-own-head] { padding-inline-end: var(--board-gutter); }
 }
-.development [data-board-empty] h2 { margin-block: var(--talk-space-24) var(--talk-space-8); }
-.development [data-board-empty] p { margin: 0; color: var(--ink-2); }
+.development :is([data-board-empty], [data-board-broken]) h2 { margin-block: var(--talk-space-24) var(--talk-space-8); }
+.development :is([data-board-empty], [data-board-broken]) p { margin: 0; color: var(--ink-2); }
 
 /* Edges to size by: under a block for its height, after a column for its width. */
 .development [data-board-edge] { position: absolute; z-index: 1; inset-inline: 0; bottom: calc(-1 * var(--board-hit)); height: var(--board-hit); cursor: ns-resize; touch-action: none; }
