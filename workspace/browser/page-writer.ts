@@ -103,6 +103,8 @@ const press = (label: string, act: (e: MouseEvent) => void) => {
   b.onclick = act
   return b
 }
+// A menu, or a comment on what is picked: he comes back to it, and it is still picked.
+const ASIDE = '[data-module-menu],[data-comment-box]'
 // `more` is what the app offers on any part of the window.
 export type Asks = { discuss?: Discuss; comment?: Discuss; more?(line: HTMLElement): MenuItem[] }
 export type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
@@ -959,7 +961,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     tint(undefined)
     overWords()
   }
-  const elsewhere = (e: MouseEvent) => { if (!body.contains(e.target as Node) && !tools.contains(e.target as Node) && !(e.target as Element).closest('[data-module-menu]')) unpick() }
+  const elsewhere = (e: MouseEvent) => { if (!body.contains(e.target as Node) && !tools.contains(e.target as Node) && !(e.target as Element).closest(ASIDE)) unpick() }
   // What an act takes: the whole of the blocks selected, or else the words.
   function taken(): Place | undefined {
     const range = pickedRange(), { blocks } = now()
@@ -1204,7 +1206,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     grip.ariaExpanded = 'true'
     choices(picked.length > 1 ? picked.length + ' blocks' : 'Block', groups(
       [...(asks.discuss?.can() && says(all) ? [{ edits: 'kept' as const, name: DISCUSS, icon: 'conversation' as const, keys: '⇧⌘J', run: its((all) => ask(all)) }] : []),
-        ...(asks.comment?.can() && says(all) ? [{ name: 'Comment', icon: 'note' as const, keys: '⇧⌘M', run: its((all) => ask(all, asks.comment)) }] : [])],
+        ...(asks.comment?.can() && says(all) ? [{ name: 'Comment', icon: 'comment' as const, keys: '⇧⌘M', run: its((all) => ask(all, asks.comment)) }] : [])],
       [
         // Where there is no room for "+", it is here.
         ...(plus.getClientRects().length ? [] : [{ edits: true, name: 'Add below', icon: 'plus' as const, run: () => add(key) }]),
@@ -1234,7 +1236,8 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     const [i, j] = range ?? (words ? [index(now(), from!.key), index(now(), to!.key)] : family(now(), [index(now(), at!.focus.key), index(now(), at!.focus.key)]))
     const all = blocks.slice(i, j + 1), text = words ? all.map((b, n) => b.text.slice(n ? 0 : from!.at, i + n === j ? to!.at : undefined)).join('\n') : pageParts({ ...now(), blocks: all }).map((x) => x.text).join('\n')
     if (!text.trim()) return
-    unpick()
+    // What he only comments on stays picked.
+    if (by !== asks.comment) unpick()
     hideBar()
     // Where he comes back to.
     if (at) select(at, true)
@@ -2008,7 +2011,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     free = false
     if (slash) shut()
     if (!bar.contains(e.relatedTarget as Node | null)) hideBar()
-    if (e.relatedTarget && !(e.relatedTarget as Element).closest('[data-module-menu]') && !tools.contains(e.relatedTarget as Node)) unpick()
+    if (e.relatedTarget && !(e.relatedTarget as Element).closest(ASIDE) && !tools.contains(e.relatedTarget as Node)) unpick()
   })
   function focus(n = 0, still = false) {
     const { blocks } = now(), b = blocks.at(n) ?? blocks[0]
