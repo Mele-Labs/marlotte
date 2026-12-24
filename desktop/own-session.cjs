@@ -1605,6 +1605,8 @@ function open(cfg, o) {
     // Records a step as someone's to do. First mate's right, so it is First mate's act, whether or not it is running.
     async assign(step) { const { held } = role('first-mate'); return held ? o.engine.assign(held.claim, step) : 'ended' },
     project: () => project,
+    // Where the owner's own programs are, as in a terminal.
+    path: async () => (env ??= await terminalEnv({ ...process.env, HOME: home })).PATH,
   }
   function joinQuiz(given, decided, steps) {
     quiz = given

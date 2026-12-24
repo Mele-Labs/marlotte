@@ -79,23 +79,26 @@ test('handing', { timeout: 300_000 }, async t => {
   await both('3-reported')
   await me.click('[data-needs] [data-open-handback]')
   await me.click('button[data-sitting-action=accept]')
-  await said('first-mate', 'It waits until your changes are committed.')
+  await said('first-mate', 'Marlotte puts it in.')
   await voyage()
-  await row('s1', ['Accepted', 'waits until your own changes in the project are committed']); await row('s2', ['In progress'])
+  await row('s1', ['Accepted', 'The project has changes that aren’t committed. Commit them first.', 'Try again']); await row('s2', ['In progress'])
   assert.deepEqual((await got('engineer')).at(-1), 'To do: Add snooze')
   assert.match(await me.evaluate(`window.offlineVoyage.crew.own.page('engineer').then(p => p.items.findLast(i => i.from).text)`), /- [0-9a-f]{12}, the accepted work on “Send the reminder”/)
   await both('4-accepted')
   assert.deepEqual([fs.existsSync(path.join(work, 's1.txt')), fs.readFileSync(path.join(work, 'notes.txt'), 'utf8')], [false, 'one\n8:30\nthree\n'])
-  git('commit', '-qam', 'Earlier')
-  await talk('first-mate'); await say('first-mate', 'bring it in'); await said('first-mate', 'It isn’t in.')
-  assert.equal(fs.existsSync(path.join(work, 's1.txt')), false)
-  // Nobody can bring it in, so that is what the owner reads, where they look.
-  await wait(31_000) // how long a step may stand before he is asked
+  // Told where the owner looks, and one press puts it in once their changes are committed. The app does it, not First mate.
   await goHome(); await me.until(`document.querySelector('[data-home-needs]')?.innerText.includes('“Send the reminder” isn’t in the project yet')`, 'Home says it isn’t in')
   await both('5-not-in')
+  git('commit', '-qam', 'Earlier')
+  // A script's press on it does nothing.
+  await me.evaluate(`document.querySelector('[data-home-needs] [data-quiz-press=bring]').click()`); await wait(6000)
+  assert.equal(fs.existsSync(path.join(work, 's1.txt')), false)
+  await goHome(); await me.click('[data-home-needs] [data-quiz-press=bring]')
+  await me.until(`!document.querySelector('[data-home-needs]')?.innerText.includes('isn’t in the project')`, 'it to go in')
   const kept = all('handback')[0].refs.find(r => r.id.startsWith('marlotte:work/')).id.slice(14)
-  git('merge', '-q', '--no-ff', '-m', 'In', kept)
+  for (let i = 0; i < 100 && !fs.existsSync(path.join(work, 's1.txt')); i++) await wait(100)
   assert.equal(fs.readFileSync(path.join(work, 's1.txt'), 'utf8'), 'Done: s1')
+  assert.deepEqual([git('log', '-1', '--format=%s|%an').trim(), git('rev-parse', 'HEAD^2').trim(), fs.readFileSync(path.join(work, 'notes.txt'), 'utf8')], ['Merge “Send the reminder” from the Voyage “Tide reminders”|Marlotte', kept, 'one\n8:30\nthree\n'])
   await voyage(); await row('s1', ['The work is in the project, on '])
 
   // The app gone while Engineer is on it. It isn't said to be running, nor given it again, and the owner is told.
@@ -129,9 +132,9 @@ test('handing', { timeout: 300_000 }, async t => {
   await old(); await row('s1', ['Ready to start'])
   await both('9-old-plan')
   // A script's press on it starts nothing.
-  await me.evaluate(`document.querySelector('[data-quiz-press=start]').click()`); await wait(500)
+  await me.evaluate(`document.querySelector('article[data-step=s1] [data-quiz-press=start]').click()`); await wait(500)
   assert.ok(!fs.readFileSync(at, 'utf8').includes(',"s1",'))
-  await old(); await me.click('[data-quiz-press=start]')
+  await old(); await me.click('article[data-step=s1] [data-quiz-press=start]')
   await row('s1', ['Queued'])
   assert.match(fs.readFileSync(at, 'utf8').trimEnd().split('\n').at(-1), /^\["go",.*,"s1","[^"]+"\]$/)
   await both('10-started')

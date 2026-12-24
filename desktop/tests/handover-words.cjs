@@ -33,8 +33,14 @@ test('a step that stands still says why and needs the owner, and one that goes o
     [{ state: 'no-mate' }, /once First mate has started/, true],
     [{ state: 'working', status: 'running', behind: true }, /Engineer started without your uncommitted changes\./, false],
     [{ state: 'accepted', status: 'done', placed: true, branch: 'main' }, /The work is in the project, on main\./, false],
-    [{ state: 'apart', status: 'done', placed: false }, /The work isn’t in the project yet\. Ask First mate about it\./, true],
-    [{ state: 'accepted', status: 'done', placed: false, waits: true }, /The work waits until your own changes in the project are committed\./, false],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1' }, /The work isn’t in the project yet\. Engineer Put it in/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'dirty' }, /changes that aren’t committed\. Commit them first\. Engineer Try again/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'way', on: 'a.txt' }, /Your own a\.txt is in its way/, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'branch', on: 'spike', to: 'main' }, /The project is on spike, and this goes into main\. Switch back first\./, true],
+    [{ state: 'apart', status: 'done', placed: false, bring: 've_1', why: 'refused', on: 'Lint failed\nmore' }, /own checks stopped it: Lint failed/, true],
+    [{ state: 'apart', status: 'done', placed: false, why: 'under', of: ['“Old”'] }, /also bring in “Old”, which you haven’t accepted\. Ask First mate/, true],
+    [{ state: 'coming', status: 'done', placed: false }, /Marlotte is putting the work into the project\./, false],
+    [{ state: 'under', status: 'done', placed: false, of: ['“Old”'] }, /once you’ve accepted “Old” too\./, false],
   ]) {
     const said = row(hand)
     assert.match(said, words); assert.equal(/Needs you/.test(said), needs, said)
@@ -61,7 +67,9 @@ test('each thing that stands still is named under Needs you with the one press t
     [ask('nobody'), /Nobody has started “Send it”/, /data-open-asker="first-mate"[^>]*>Open</],
     [ask('unheard'), /First mate hasn’t heard that “Send it” is on hold/, /data-open-asker="first-mate"/],
     [ask('unheard', { bare: true }), /First mate hasn’t heard that “Send it” has no result/, /data-open-asker="first-mate"/],
-    [ask('apart'), /“Send it” isn’t in the project yet/, /data-open-asker="first-mate"/],
+    [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'dirty' } }), /“Send it” isn’t in the project yet ?The project has changes that aren’t committed/, /data-quiz-press="bring" data-quiz-on="ve_1"[^>]*>Try again</],
+    [ask('apart', { press: 'bring', on: 've_1', apart: {} }), /“Send it” isn’t in the project yet/, /data-quiz-press="bring"[^>]*>Put it in</],
+    [ask('clash'), /“Send it” clashes with the project, and First mate hasn’t settled it/, /data-open-asker="first-mate"/],
     [ask('cannot'), /Marlotte can’t start Engineer for “Send it”/, /data-open-asker="first-mate"/],
   ]) for (const html of [homeHTML(view({}, [a])), journalHTML(view({}, [a]))]) { assert.match(plain(html), words); assert.match(html, button) }
 })

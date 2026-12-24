@@ -177,7 +177,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     // On the Voyage's own line too.
     if (d.quizTell !== undefined) return void port.quiz?.({ action: 'tell', voyage: host.now()?.slug }).catch(() => false).then(() => host.read())
     // On a step that waits for the owner to let it start, or to try again. It names the step, whichever Voyage is shown.
-    if (d.quizPress === 'start' || d.quizPress === 'retry') return void go(b)
+    if (['start', 'retry', 'bring'].includes(d.quizPress ?? '')) return void go(b)
     if (d.quizTalk !== undefined) return host.converse()
     if (b.closest('[data-approve]')) {
       const at = planPlace()

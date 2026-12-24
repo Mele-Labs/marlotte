@@ -67,10 +67,13 @@ type Earlier = { title: string; step?: string; retired: boolean; assignment: Ass
 // the step they have now, `in` and `at` its Voyage's title and id when that is another one, and `stuck` says it waits for the owner.
 // `said` is what stopped them in their own words, `why` what keeps their conversation from running, `behind` says the project had
 // changes their copy lacks, and `waits` that its changes keep accepted work out.
-type Hand = { role: string; start?: string; state: 'ready' | 'giving' | 'queued' | 'working' | 'back' | 'accepted' | 'bare' | Stands; after?: string; in?: string; at?: string; stuck?: true; said?: string; why?: string; cut?: true; signedOut?: true; behind?: true; placed?: boolean; branch?: string; waits?: true; bare?: true }
+type Hand = { role: string; start?: string; state: 'ready' | 'giving' | 'queued' | 'working' | 'back' | 'accepted' | 'coming' | 'under' | 'bare' | Stands; after?: string; in?: string; at?: string; stuck?: true; said?: string; why?: string; cut?: true; signedOut?: true; behind?: true; placed?: boolean; branch?: string; bare?: true } & Apart
+// Why accepted work isn't in the project: `on` is the file or branch it is about, `to` the branch it goes to, `of` what
+// lies under it that wasn't accepted, and `bring` what a press to try again is about.
+type Apart = { why?: string; on?: string; to?: string; of?: string[]; bring?: string }
 // Why a step stands still until the owner does something.
 // `bare` is one marked done with no result.
-type Stands = 'stopped' | 'not-sent' | 'no-start' | 'unsure' | 'cannot' | 'no-mate' | 'nobody' | 'unheard' | 'still' | 'halted' | 'apart'
+type Stands = 'stopped' | 'not-sent' | 'no-start' | 'unsure' | 'cannot' | 'no-mate' | 'nobody' | 'unheard' | 'still' | 'halted' | 'apart' | 'clash'
 // `lacks` is what a result was made without: the accepted steps by title, or what was committed in the project when there are none.
 type Step = Source & { lacks?: { of: string[]; told: boolean }; hand?: Hand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; requires?: string[]; hold?: string; again?: true }
 // `seq` is the decision entry's place in the journal, when the host read the entry.
@@ -82,7 +85,7 @@ type AskedPlan = { entry: string; revision?: number; missing?: boolean; current:
 // What a crew member has asked the owner in its conversation, with the Voyage and step it was on when it asked.
 // The other kinds are of a step that stands still until the owner does something, `of` is who has it, and `role` whose conversation says so.
 // `press` and `on` are the button that moves it on, where that is one press.
-export type Ask = { role: string; kind: 'question' | 'permission' | 'ready' | Stands; voyage?: string; step?: string; of?: string; title?: string; failed?: true; bare?: true; press?: 'start' | 'retry'; on?: string }
+export type Ask = { role: string; kind: 'question' | 'permission' | 'ready' | Stands; voyage?: string; step?: string; of?: string; title?: string; failed?: true; bare?: true; press?: 'start' | 'retry' | 'bring'; on?: string; apart?: Apart }
 // What the owner decided outside the quiz, and where it stands with First mate (desktop/rulings.cjs).
 // `outside` is the words of one recorded under the owner's name that this app has no press for: another program's, or
 // theirs from a build that kept no proof. It never says which.
@@ -396,11 +399,23 @@ function status(s: Step): { text: string; tone: string } {
 }
 
 // What the row says of whoever does the step, beside its state.
-const stillOwners = (s: Step) => ['ready', 'halted', 'stopped', 'not-sent', 'no-start', 'unsure', 'cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart'].includes(s.hand?.state ?? '')
+const stillOwners = (s: Step) => ['ready', 'halted', 'stopped', 'not-sent', 'no-start', 'unsure', 'cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(s.hand?.state ?? '')
 // What keeps a crew member's conversation from running, in a sentence. Their own page has the rest.
 const TROUBLE: Record<string, string> = { 'signed-out': 'Claude Code couldn’t sign in.', 'no-claude': 'Claude Code isn’t installed on this Mac.', 'no-plan': 'Claude Code isn’t using your subscription.', 'didnt-start': 'Claude Code didn’t start.', ended: 'Claude Code stopped.',
   'no-project': 'This Ship’s folder isn’t there.', folder: 'This Ship has no folder yet.', 'still-running': 'Its last session is still closing.', lost: 'Its role was given up here.', role: 'The Engine didn’t confirm its role.', declined: 'Its start was cancelled.',
   engine: 'Marlotte’s Engine didn’t take it.', unread: 'Marlotte couldn’t read its conversation.', other: 'Marlotte couldn’t read what else it has to do.' }
+function apartWords({ why, on, to, of }: Apart): string {
+  switch (why) {
+    case 'dirty': return 'The project has changes that aren’t committed. Commit them first.'
+    case 'way': return `Your own ${on} is in its way in the project. Move it first.`
+    case 'branch': return on ? `The project is on ${on}, and this goes into ${to}. Switch back first.` : 'The project isn’t on a branch. Switch to one first.'
+    case 'busy': return 'Something else is changing the project, such as a merge that isn’t finished. Finish that first.'
+    case 'refused': return `One of the project’s own checks stopped it${on ? `: ${firstLine(on)}` : '.'}`
+    case 'under': return `It would also bring in ${new Intl.ListFormat('en').format(of ?? [])}, which you haven’t accepted. Ask First mate about it.`
+    case 'other': return 'Marlotte couldn’t put it there. The project is as it was.'
+  }
+  return ''
+}
 function handWords(h: Hand): string {
   const who = person(h.role), why = TROUBLE[h.why ?? '']
   if (h.bare) return `${who} marked this done without reporting a result.${h.state === 'unheard' ? ' First mate hasn’t heard.' : ''}`
@@ -417,8 +432,11 @@ function handWords(h: Hand): string {
     case 'halted': return `You stopped ${who}.`
     case 'cannot': return `Marlotte can’t start ${who}. Ask First mate to give this to someone else.`
     case 'no-mate': return `${who} gets this once First mate has started.`
-    case 'apart': return h.waits ? 'The work waits until your own changes in the project are committed.' : 'The work isn’t in the project yet. Ask First mate about it.'
-    case 'accepted': return h.placed ? `The work is in the project${h.branch ? `, on ${h.branch}` : ''}.` : h.waits ? 'The work waits until your own changes in the project are committed.' : `The work is still in ${who}’s copy.`
+    case 'apart': return ['The work isn’t in the project yet.', apartWords(h)].filter(Boolean).join(' ')
+    case 'coming': return 'Marlotte is putting the work into the project.'
+    case 'under': return `The work goes into the project once you’ve accepted ${new Intl.ListFormat('en').format(h.of ?? [])} too.`
+    case 'clash': return 'The work clashes with what’s in the project. First mate settles that, and you see it before it goes in.'
+    case 'accepted': return h.placed ? `The work is in the project${h.branch ? `, on ${h.branch}` : ''}.` : `The work is still in ${who}’s copy.`
   }
   return ''
 }
@@ -429,6 +447,7 @@ const handHTML = (s: Step) => !s.hand ? '' : [handWords(s.hand), s.hand.behind ?
 function moveHTML(s: Step, last: boolean, on?: string): string {
   const h = s.hand
   return h?.start ? `<p data-hand="ready"><button type="button" data-quiz-press="start" data-quiz-on="${e(h.start)}" aria-label="${h.state === 'halted' ? 'Carry on with' : 'Start'} ${e(s.title)}">${h.state === 'halted' ? 'Carry on' : 'Start'}</button></p>${last || h.state !== 'ready' ? '' : '<p data-hand="ready">The steps after it start when it’s their turn.</p>'}`
+    : h?.bring ? `<p data-hand="ready"><button type="button" data-quiz-press="bring" data-quiz-on="${e(h.bring)}" aria-label="${h.why ? 'Try again to put' : 'Put'} ${e(s.title)} into the project">${h.why ? 'Try again' : 'Put it in'}</button></p>`
     : on ? `<p data-hand="ready"><button type="button" data-quiz-press="retry" data-quiz-on="${e(on)}" aria-label="Try again to start ${e(s.title)}">Try again</button></p>`
     : h?.stuck && h.at ? `<p data-hand="ready"><button type="button" data-voyage-row data-slug="${e(h.at)}" aria-label="Open ${e(h.in ?? '')}">Open</button></p>` : ''
 }
@@ -1203,8 +1222,8 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
 export const diamond = '<span data-diamond>' + icon('diamond') + '</span>'
 // `to` is what Open opens, when that isn't the entry itself.
 // What the button of one the crew can't move on without the owner says.
-const pressWord = (press?: Ask['press'], kind?: Ask['kind']) => press === 'start' ? kind === 'halted' ? 'Carry on' : 'Start' : press === 'retry' ? 'Try again' : 'Open'
-type Card = { entry: string; to?: string; press?: Ask['press']; kind?: Ask['kind']; question: string; note: string; open: string; subject?: Subject }
+const pressWord = (press?: Ask['press'], kind?: Ask['kind'], apart?: Apart) => press === 'bring' ? apart?.why ? 'Try again' : 'Put it in' : press === 'start' ? kind === 'halted' ? 'Carry on' : 'Start' : press === 'retry' ? 'Try again' : 'Open'
+type Card = { entry: string; to?: string; press?: Ask['press']; kind?: Ask['kind']; apart?: Apart; question: string; note: string; open: string; subject?: Subject }
 // A settled row opens its card only when its question has left the Sitting's list, the one other way to it.
 // Each open row also offers Discuss and Dismiss. A dismissed row stays listed
 // and counted, with its Open and Reopen; the primary Open moves to the first row not dismissed.
@@ -1230,7 +1249,7 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
       const note = collapsed ? (viewOnly ? 'Dismissed for now.' : 'Dismissed for now. Still waiting on you.') : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
       return `<li data-need="${e(c.entry)}"${collapsed ? ' data-dismissed' : ''}>${diamond}
       <div><p id="${e(said)}">${e(firstLine(c.question))}</p>${aside(c.question)}${note ? `<p class="journey-note">${note}</p>` : ''}</div>
-      <button type="button" id="open-${e(c.entry)}" ${c.press ? `data-quiz-press="${c.press}" data-quiz-on` : c.open}="${e(c.to ?? c.entry)}"${!viewOnly && i === lead && !collapsed ? ' class="primary"' : ''}${i || viewOnly ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">${pressWord(c.press, c.kind)}</button>
+      <button type="button" id="open-${e(c.entry)}" ${c.press ? `data-quiz-press="${c.press}" data-quiz-on` : c.open}="${e(c.to ?? c.entry)}"${!viewOnly && i === lead && !collapsed ? ' class="primary"' : ''}${i || viewOnly ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">${pressWord(c.press, c.kind, c.apart)}</button>
       ${!c.subject ? '' : collapsed ? talkCollapsed(c.subject, said) : talkActions(c.subject, said)}
     </li>`
     }).join('')}</ul>
@@ -2018,7 +2037,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   const asked = (x: Need): Card => ({ ...card(x), subject: subject(x, v.voyage.slug) })
   // What the crew has asked in its conversations comes first: that work stands still until it is answered.
   const asks = asksIn(v, v.voyage.slug)
-  const owed = [...askers(asks).map((a): Card => ({ entry: a.title ? a.role + '-' + a.step : a.role, to: a.on ?? a.role, press: a.press, kind: a.kind, question: askedFor(a), note: '', open: 'data-open-asker' })), ...open.map(asked)]
+  const owed = [...askers(asks).map((a): Card => ({ entry: a.title ? a.role + '-' + a.step : a.role, to: a.on ?? a.role, press: a.press, kind: a.kind, apart: a.apart, question: askedFor(a), note: a.apart ? e(apartWords(a.apart)) : '', open: 'data-open-asker' })), ...open.map(asked)]
   const lost = lostLine(v), done = acceptedHTML(v)
   const steps = v.steps.length
   const active = v.steps.filter(s => underway(s))
@@ -2191,6 +2210,7 @@ const askedFor = (a: Ask) => {
     case 'nobody': return `Nobody has started ${what}`
     case 'unheard': return `First mate hasn’t heard that ${what} ${a.bare ? 'has no result' : a.failed ? 'failed' : 'is on hold'}`
     case 'apart': return `${what} isn’t in the project yet`
+    case 'clash': return `${what} clashes with the project, and First mate hasn’t settled it`
     case 'still': return a.bare ? `${what} was marked done with no result` : `Nobody is working on ${what}`
     case 'not-sent': return `${who} hasn’t started ${what}`
     case 'unsure': return `Marlotte can’t tell whether ${who} has ${what}`
@@ -2340,8 +2360,8 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
   const crew = ownerActions ? askers(v.asking ?? []) : []
   const crewAsks = crew.map((a, i) => {
     const at = v.voyages?.find(r => r.slug === a.voyage), id = `home-ask-${e(a.role)}-${i}`
-    return `<li>${diamond}<div><p id="${id}">${e(askedFor(a))}</p>${at ? `<p data-home-note>${e(named(at))}</p>` : ''}</div>
-      <button type="button" id="open-${id}" ${a.press ? `data-quiz-press="${a.press}" data-quiz-on="${e(a.on ?? '')}"` : `data-open-asker="${e(a.role)}"`}${i ? '' : ' class="primary"'} aria-describedby="${id}">${pressWord(a.press, a.kind)}</button></li>`
+    return `<li>${diamond}<div><p id="${id}">${e(askedFor(a))}</p>${a.apart?.why ? `<p data-home-note>${e(apartWords(a.apart))}</p>` : ''}${at ? `<p data-home-note>${e(named(at))}</p>` : ''}</div>
+      <button type="button" id="open-${id}" ${a.press ? `data-quiz-press="${a.press}" data-quiz-on="${e(a.on ?? '')}"` : `data-open-asker="${e(a.role)}"`}${i ? '' : ' class="primary"'} aria-describedby="${id}">${pressWord(a.press, a.kind, a.apart)}</button></li>`
   }).join('')
   const late = ownerActions ? v.unsent ?? [] : []
   const unsent = late.map((t, i) => {

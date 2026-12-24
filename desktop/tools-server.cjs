@@ -355,7 +355,7 @@ const tools = [
       return { voyage, step, recorded: true, waiting_on: 'owner' }
     } },
   { name: 'work_ready', reads: true, input: O({ voyage: VOYAGE, step: S('The step’s id.') }, ['voyage', 'step']),
-    description: 'Whether a crew member’s accepted result is in the project: which commit holds exactly what the owner accepted, which branch the project is on, and whether anything would stand in its way. It only looks, and brings nothing in.',
+    description: 'Whether an accepted result is in the project, and what it waits for if it isn’t. Marlotte puts accepted work in by itself, so this only looks.',
     async call({ voyage, step }) { return app({ op: 'bring', voyage, step }, 60_000) } },
   { name: 'voyage_handoff', input: O({ voyage: VOYAGE, next: S('What should happen next.'), underway: L(S('One thing.'), 'What is unfinished.'), questions: L(S('One question.'), 'What is still unanswered.') }, ['voyage', 'next']),
     description: 'Leave a short note on where a Voyage stands for whoever continues it, which may be you with no memory of this. Do it before you stop with work unfinished. 1 KB at most.',

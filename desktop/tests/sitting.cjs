@@ -2200,6 +2200,17 @@ const reworded = r => ({ ...r, ...(r.answer ? { answer: 'Other words' } : r.judg
 const wordsOf = r => r.answer ?? r.judgment ?? r.reason
 const closedBefore = /<strong>Not recorded\.<\/strong> Marlotte closed before this finished\. Try again if you still mean it\./
 
+test('only the press on Accept lets its work into the project, and it still does when the app opens again', async () => {
+  for (const [n, request] of presses.entries()) {
+    const s = setup(), h = await host(s), file = require('../presses.cjs').fileIn(s.state)
+    await h.act(request(s)); await h.settle()
+    const book = require('../presses.cjs').parse(fs.readFileSync(file, 'utf8')), kept = recordedIn(s)
+    assert.equal(kept.length, 1)
+    const at = book.ins({ key: fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).find(l => l[0] === 'in')?.[1] })
+    assert.equal(!!Date.parse(at), n === 1)
+  }
+})
+
 test('a press said not to be saved is never sent by itself, even when it couldn\'t be taken back', async () => {
   for (const request of presses) {
     const s = setup(), h = await host(s), r = request(s)

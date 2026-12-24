@@ -681,7 +681,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
     read: async voyage => { need(!closed); const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
   // Who does each approved step, and what they were given (handover.cjs).
-  const handover = rulings && require('./handover.cjs').open({ every: rulings.every, closed: rulings.closed, unread: rulings.unread, pressed: sitting.pressed, saw: sitting.saw, goes: sitting.goes, go: sitting.go, changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
+  const handover = rulings && require('./handover.cjs').open({ every: rulings.every, closed: rulings.closed, unread: rulings.unread, pressed: sitting.pressed, saw: sitting.saw, goes: sitting.goes, go: sitting.go, ins: sitting.ins, letIn: sitting.bring, log: require('./merge.cjs').log(cfg.crew?.hostDir ?? cfg.state), changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
   // Reads those that are new here or changed, one at a time and never in the way of the one on screen. The ones
   // the conversation names go first, open or not. One that couldn't be read waits for the next recheck.
   let looking = false
@@ -1182,6 +1182,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (request.action === 'records-seen') return rulings.seenGone()
     if (request.action === 'start') return handover.start(request.question)
     if (request.action === 'retry') return handover.retry(request.question)
+    if (request.action === 'bring') return handover.again(request.question)
     try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'

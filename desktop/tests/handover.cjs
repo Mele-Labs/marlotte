@@ -8,6 +8,7 @@ const fs = require('node:fs'), { tmpdir } = require('node:os'), { join } = requi
 const { open } = require('../handover.cjs')
 const { QUESTION } = require('../plan-approval.cjs')
 const { keep, refTo } = require('../work.cjs')
+const { log } = require('../merge.cjs')
 const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'handover-')))
 after(() => fs.rmSync(base, { recursive: true, force: true }))
 const git = (dir, ...args) => execFileSync('/usr/bin/git', ['-C', dir, '-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
@@ -18,7 +19,7 @@ let n = 0
 
 // One Voyage with its journal, and the crew. `mark` changes one step as `caller` would.
 function world({ steps = [ONE], project } = {}) {
-  const w = { skip: 0, now: () => Date.now() + w.skip, unread: new Set(), assigned: [], answers: 'ok', assigns: 0, all: { tides: [] }, crew: {}, gone: new Set(), going: {} }
+  const w = { skip: 0, now: () => Date.now() + w.skip, unread: new Set(), assigned: [], answers: 'ok', assigns: 0, all: { tides: [] }, crew: {}, gone: new Set(), going: {}, ins: {}, folder: fs.mkdtempSync(join(base, 'kept-')) }
   const put = (slug, caller, kind, body, more) => {
     const all = w.all[slug], x = { id: 've_' + ++n, seq: all.length + 1, voyage: slug, kind, caller, body, recorded_at: new Date(w.now()).toISOString(), ...more }
     w.all[slug] = [...all, x]
@@ -37,7 +38,12 @@ function world({ steps = [ONE], project } = {}) {
       return w.plan(planOf(slug).body.steps.map(s => s.id === id ? { ...s, status } : s), caller, slug, why ? [{ kind: 'url', id: `marlotte:hold/${id}/${encodeURIComponent(why)}` }] : undefined)
     },
     report(id = 's1', slug = 'tides', refs) { const work = w.all[slug].findLast(x => x.kind === 'assignment' && x.body.step === id); return put(slug, ENGINEER, 'handback', { assignment: work.id, outcome: 'It arrived.' }, refs ? { refs } : {}) },
-    accept(id = 's1', slug = 'tides') { const work = w.all[slug].findLast(x => x.kind === 'assignment' && x.body.step === id); return put(slug, OWNER, 'acceptance', { assignment: work.id, accepted_by: OWNER, judgment: 'Accepted.' }, { mine: true }) },
+    // `old` is one accepted before the app put work into the project.
+    accept(id = 's1', slug = 'tides', old) {
+      const work = w.all[slug].findLast(x => x.kind === 'assignment' && x.body.step === id), said = put(slug, OWNER, 'acceptance', { assignment: work.id, accepted_by: OWNER, judgment: 'Accepted.' }, { mine: true, key: 'press-' + ++n })
+      if (!old) w.ins[said.key] = [new Date(w.now() + ++n).toISOString()]
+      return said
+    },
     back(reason, slug = 'tides') { return put(slug, OWNER, 'return', { handback: w.all[slug].findLast(x => x.kind === 'handback').id, assignment: w.all[slug].findLast(x => x.kind === 'assignment').id, reason }, { mine: true }) } })
   // A conversation: `how` is where a message stands, by key, and it outlives a restart.
   const member = (name, title) => {
@@ -56,7 +62,7 @@ function world({ steps = [ONE], project } = {}) {
   member('first-mate', 'First mate'); member('engineer', 'Engineer')
   w.crew['first-mate'].busy = false
   w.start = () => {
-    w.h = open({ every: () => Object.entries(w.all).filter(([slug]) => !w.gone.has(slug) && !w.unread.has(slug)).map(([slug, all]) => ({ slug, title: slug === 'tides' ? 'Tide reminders' : slug, all })), closed: slug => w.gone.has(slug) && w.all[slug].length, now: w.now, pressed: x => !!x.mine, saw: () => [], goes: x => w.going[x.key] ?? [], go: (key, step, again) => { (w.going[key] ??= []).push({ step, at: new Date(w.now()).toISOString(), ...(again ? { again } : {}) }) }, changed() {}, later: 0 })
+    w.h = open({ every: () => Object.entries(w.all).filter(([slug]) => !w.gone.has(slug) && !w.unread.has(slug)).map(([slug, all]) => ({ slug, title: slug === 'tides' ? 'Tide reminders' : slug, all })), closed: slug => w.gone.has(slug) && w.all[slug].length, now: w.now, pressed: x => !!x.mine, saw: () => [], goes: x => w.going[x.key] ?? [], ins: x => w.ins[x.key]?.at(-1), letIn: key => (w.ins[key] ??= []).push(new Date(w.now() + ++n).toISOString()), log: log(w.folder), go: (key, step, again) => { (w.going[key] ??= []).push({ step, at: new Date(w.now()).toISOString(), ...(again ? { again } : {}) }) }, changed() {}, later: 0 })
     w.h.connect({ names: ['engineer'], member: name => w.crew[name]?.api, project: () => project,
       async assign({ voyage, step, role, key }) { w.assigns++; if (w.answers !== 'ok') return w.answers; if (!w.assigned.includes(key)) { w.assigned.push(key); put(voyage, MATE, 'assignment', { step, holder: { role } }) } return 'ok' } })
   }
@@ -287,18 +293,20 @@ test('uncommitted changes are said to both and on the step, and accepted work is
   w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(second)])
   await assert.rejects(ask('s2'), /hasn’t accepted/)
   w.accept('s2')
-  assert.match((await ask('s2')).wait, /hasn’t accepted: “Send the reminder”/)
-  w.accept('s1')
-  const dirty = await ask('s1')
-  assert.deepEqual([dirty.uncommitted_files, dirty.branch, dirty.commit], [1, 'main', first])
-  assert.match(dirty.wait, /aren’t committed/)
-  await w.go(); await w.h.follow(); for (let i = 0; i < 100 && !w.hand('s1').hand; i++) await new Promise(go => setTimeout(go, 20))
-  assert.deepEqual([w.hand('s1').hand.state, w.hand('s1').hand.placed], ['accepted', false])
-  git(project, 'commit', '-qam', 'Earlier')
-  assert.equal((await ask('s1')).ready, true)
+  const look = async test => { for (let i = 0; i < 200 && !test(); i++) { w.h.follow(); await new Promise(go => setTimeout(go, 20)) } assert.ok(test(), JSON.stringify([w.hand('s1'), w.hand('s2')])) }
+  await look(() => w.hand('s2').hand?.state === 'under')
+  assert.match((await ask('s2')).wait, /hasn’t accepted: “Send the reminder”/); assert.deepEqual(w.asks(), [], 'their result to accept says it')
+  // Both were tried as soon as the first was accepted, and both wait for the same thing, which is asked once.
+  w.accept('s1'); await look(() => ['s1', 's2'].every(id => w.hand(id).hand?.why === 'dirty'))
+  assert.deepEqual(w.asks(), [['apart', 'first-mate', 'Send the reminder', 'bring']])
+  assert.deepEqual([(await ask('s1')).why, fs.readFileSync(join(project, 'a.txt'), 'utf8'), fs.existsSync(join(project, 'b.txt'))], ['dirty', '8:30\n', false])
+  git(project, 'commit', '-qam', 'Earlier'); await w.go(); await new Promise(go => setTimeout(go, 200))
+  assert.ok(!fs.existsSync(join(project, 'b.txt')), 'it waits for the press')
+  assert.equal(w.h.again(w.h.asking()[0].on), true)
+  await look(() => ['s1', 's2'].every(id => w.hand(id).hand?.placed))
+  assert.deepEqual([fs.readFileSync(join(project, 'a.txt'), 'utf8'), fs.existsSync(join(project, 'b.txt')), fs.existsSync(join(project, 'c.txt')), git(project, 'status', '--porcelain', '--', ':(exclude).claude'), w.asks()], ['8:30\n', true, true, '', []])
   assert.ok(!w.crew['first-mate'].thread.some(i => i.text.includes('aren’t in it')), 'both had what they were to be built on')
-  git(project, 'merge', '-q', '--no-ff', '-m', 'Bring it in', first)
-  assert.deepEqual([await ask('s1'), w.hand('s1').hand.placed, (await ask('s2')).in_the_project], [{ in_the_project: true, branch: 'main' }, true, false])
+  assert.deepEqual(await ask('s1'), { in_the_project: true, branch: 'main' })
 })
 
 // ---- Nothing stands still unsaid ----
@@ -491,7 +499,7 @@ const repo = name => {
 const until = async test => { for (let i = 0; i < 200 && !test(); i++) await new Promise(go => setTimeout(go, 20)); assert.ok(test()) }
 test('a second result that has all it was to be built on is said to have it, and shows only their own changes', async () => {
   const { project, copy, make } = repo('second'), w = world({ steps: [ONE, TWO], project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
-  make('b.txt'); const one = await keep(copy, project); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(one)]); w.mark('s1', 'done'); w.accept(); git(project, 'merge', '-q', '--no-ff', '-m', 'in', one)
+  make('b.txt'); const one = await keep(copy, project); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(one)]); w.mark('s1', 'done'); w.accept('s1', 'tides', true); git(project, 'merge', '-q', '--no-ff', '-m', 'in', one)
   fs.writeFileSync(join(project, 'a.txt'), 'owner\n'); git(project, 'commit', '-qam', 'owner'); w.crew.engineer.state = 'idle'; await w.go(); await until(() => w.told('engineer').length > 1)
   git(copy, 'merge', '-q', '-m', 'up', 'main'); make('c.txt'); const two = await keep(copy, project)
   assert.equal(git(project, 'diff', '--name-only', two + '^1', two), 'c.txt')
@@ -507,21 +515,25 @@ test('work he never accepted that lies under an accepted result keeps it out, an
     make('bad.txt'); const bad = await keep(copy, project); if (how !== 'unknown') w.report('s1', 'tides', [refTo(bad)]); if (how === 'sent back') w.back('No.')
     if (how === 'voyage closed') { w.all.shut = w.all.tides; w.all.tides = w.all.tides.map(x => x.kind === 'handback' ? { ...x, refs: [] } : x); w.gone.add('shut') }
     make('c.txt'); const two = await keep(copy, project); w.put('tides', MATE, 'assignment', { step: 's2', holder: { role: 'engineer' } }); w.report('s2', 'tides', [refTo(two)]); w.mark('s2', 'done'); w.accept('s2')
+    await until(() => { w.h.follow(); return ['under', 'apart'].includes(w.hand('s2').hand?.state) })
     assert.match((await w.h.bring({ voyage: 'tides', step: 's2' })).wait, how === 'sent back' ? /“Send the reminder”/ : /isn’t in any open Voyage/, how)
+    assert.ok(!fs.existsSync(join(project, 'c.txt')))
+    // Nobody can accept what isn't in any open Voyage, so then it is asked about, and there is no press for it.
+    if (how !== 'sent back') assert.deepEqual(w.asks().filter(a => a[0] === 'apart'), [['apart', 'first-mate', 'Add snooze', undefined]], how)
     if (how !== 'sent back') continue
     // Put right and accepted, it takes the place of what was sent back, with everything under it.
     fs.rmSync(join(copy, 'bad.txt')); const good = await keep(copy, project); w.report('s1', 'tides', [refTo(good)]); w.mark('s1', 'done'); w.accept('s1')
-    const now = await w.h.bring({ voyage: 'tides', step: 's1' }); assert.equal(now.ready, true, JSON.stringify(now))
+    await until(() => { w.h.follow(); return w.hand('s1').hand?.placed && w.hand('s2').hand?.placed }); assert.ok(fs.existsSync(join(project, 'c.txt')) && !fs.existsSync(join(project, 'bad.txt')))
   }
 })
-test('whether it is in the project follows the branch the project is on', async () => {
+test('it goes to the branch the project was on when the work was given out, and waits while the project is on another', async () => {
   const { project, copy, make } = repo('branches'), w = world({ project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
-  make('b.txt'); const sha = await keep(copy, project); w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done'); w.accept()
-  git(project, 'checkout', '-q', '-b', 'spike'); git(project, 'merge', '-q', '--no-ff', '-m', 'in', sha)
-  assert.deepEqual(await w.h.bring({ voyage: 'tides', step: 's1' }), { in_the_project: true, branch: 'spike' })
-  git(project, 'checkout', '-q', 'main'); w.h.follow(); await until(() => { w.h.follow(); return w.hand().hand?.placed === false })
-  fs.writeFileSync(join(project, 'a.txt'), 'mine\n'); await until(() => { w.h.follow(); return w.hand().hand?.waits })
-  assert.equal(w.hand().hand.branch, 'main')
+  make('b.txt'); const sha = await keep(copy, project); w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done')
+  git(project, 'checkout', '-q', '-b', 'spike'); w.accept(); const see = test => until(() => { w.h.follow(); return test(w.hand().hand) })
+  await see(h => h?.why === 'branch'); assert.deepEqual([w.hand().hand.on, w.hand().hand.to, w.asks()], ['spike', 'main', [['apart', 'first-mate', 'Send the reminder', 'bring']]])
+  git(project, 'merge', '-q', '--no-ff', '-m', 'in', sha); await see(h => h?.placed); assert.equal(w.hand().hand.branch, 'spike')
+  git(project, 'checkout', '-q', 'main'); await see(h => h?.placed === false); w.h.again(w.h.asking()[0].on)
+  await see(h => h?.placed); assert.deepEqual([w.hand().hand.branch, fs.existsSync(join(project, 'b.txt'))], ['main', true])
 })
 test('a result with no files kept says so to First mate, and one made without his accepted work says so to him', async () => {
   const { project, make, copy } = repo('lacks'), w = world({ steps: [ONE, { ...TWO, needs: ['s1'] }], project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
@@ -536,15 +548,48 @@ test('a result with no files kept says so to First mate, and one made without hi
   const mate = y.crew['first-mate']; await until(() => y.told('first-mate').some(t => t.includes('Add snooze'))); for (const k in mate.how) mate.how[k] = 'sent'
   assert.equal(y.hand('s2').lacks.told, true)
 })
-test('accepted work that First mate couldn’t bring in is asked about, and not once it is there', async () => {
-  const { project, copy, make } = repo('apart'), w = world({ project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
-  make('b.txt'); const sha = await keep(copy, project); w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done'); w.accept(); w.crew.engineer.state = 'idle'
-  // The crew's copies stand untracked in the project, and are no changes of the owner's.
+test('accepted work goes in by itself, once, with First mate gone and the crew’s copies untracked there, and not again when the owner takes it out', async () => {
+  const { project, copy, make } = repo('alone'), w = world({ project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
+  make('b.txt'); const sha = await keep(copy, project); w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done'); w.crew.engineer.state = 'idle'
   assert.match(git(project, 'status', '--short'), /\.claude\//)
-  const mate = w.crew['first-mate']; mate.state = 'working'; await until(() => { w.h.follow(); return w.hand().hand?.placed === false })
-  assert.equal(w.hand().hand.waits, undefined); w.skip += 31_000; assert.deepEqual(w.asks(), [], 'it is at it')
-  mate.state = 'idle'; mate.thread.push({ kind: 'role', id: 'r', text: 'The session refused.', at: new Date(w.now()).toISOString() }); assert.deepEqual(w.asks(), [])
-  w.skip += 31_000; assert.deepEqual([w.asks(), w.state()], [[['apart', 'first-mate', 'Send the reminder', undefined]], ['done', 'apart']])
-  git(project, 'merge', '-q', '--no-ff', '-m', 'in', sha); await until(() => { w.h.follow(); return w.hand().hand?.placed })
-  assert.deepEqual([w.asks(), w.hand().hand.state], [[], 'accepted'])
+  for (let i = 0; i < 10; i++) { w.h.follow(); await new Promise(go => setTimeout(go, 20)) } assert.ok(!fs.existsSync(join(project, 'b.txt')), 'not before it is accepted')
+  w.accept(); await until(() => { w.h.follow(); return w.hand().hand?.placed })
+  assert.deepEqual([git(project, 'log', '-1', '--format=%s'), git(project, 'rev-parse', 'HEAD^2'), w.asks(), w.told('first-mate').filter(t => /clash/.test(t))], ['Merge “Send the reminder” from the Voyage “Tide reminders”', sha, [], []])
+  git(project, 'reset', '-q', '--hard', 'HEAD^1'); const tip = git(project, 'rev-parse', 'HEAD'); w.start()
+  await until(() => { w.h.follow(); return w.hand().hand?.state === 'apart' }); await new Promise(go => setTimeout(go, 300)); w.h.follow(); await new Promise(go => setTimeout(go, 300))
+  assert.deepEqual([git(project, 'rev-parse', 'HEAD'), w.asks()], [tip, [['apart', 'first-mate', 'Send the reminder', 'bring']]])
+})
+test('work accepted before the app put any in waits for a press', async () => {
+  const { project, copy, make } = repo('before'), w = world({ project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
+  make('b.txt'); w.report('s1', 'tides', [refTo(await keep(copy, project))]); w.mark('s1', 'done'); w.accept('s1', 'tides', true)
+  await until(() => { w.h.follow(); return w.hand().hand?.state === 'apart' }); assert.ok(!fs.existsSync(join(project, 'b.txt')))
+  assert.equal(w.h.again('another'), false); assert.equal(w.h.again(w.h.asking()[0].on), true); await until(() => { w.h.follow(); return w.hand().hand?.placed })
+})
+test('a clash leaves the project as it was, First mate is told once, and what it settled goes in once the owner accepts that', async () => {
+  const { project, copy, make } = repo('clash'), w = world({ project }), mate = w.crew['first-mate']; w.approve(); await w.go(); await until(() => w.told('engineer').length)
+  fs.writeFileSync(join(copy, 'a.txt'), 'theirs\n'); make('b.txt'); const sha = await keep(copy, project); w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done'); w.crew.engineer.state = 'idle'
+  fs.writeFileSync(join(project, 'a.txt'), 'mine\n'); git(project, 'commit', '-qam', 'Mine'); const tip = git(project, 'rev-parse', 'HEAD')
+  mate.busy = undefined; w.accept(); await until(() => { w.h.follow(); return w.told('first-mate').some(t => t.includes('clashes')) })
+  const told = mate.thread.at(-1).text; assert.ok(told.includes(tip) && told.includes(sha) && told.includes('> a.txt') && told.includes('never in the project'), told)
+  assert.deepEqual([git(project, 'rev-parse', 'HEAD'), fs.readFileSync(join(project, 'a.txt'), 'utf8'), fs.existsSync(join(project, 'b.txt')), w.hand().hand.state, w.asks()], [tip, 'mine\n', false, 'clash', []])
+  w.start(); await w.go(); await until(() => { w.h.follow(); return w.hand().hand?.state === 'clash' }); assert.equal(w.told('first-mate').filter(t => t.includes('clashes')).length, 1)
+  // It ends its turn without settling it, and the owner is told.
+  mate.state = 'idle'; w.skip += 31_000; await w.go(); w.skip += 11_000; assert.deepEqual(w.asks(), [['clash', 'first-mate', 'Send the reminder', undefined]])
+  const own = join(project, '.claude/worktrees/first-mate'); git(project, 'worktree', 'add', '-q', '-b', 'first-mate', own, tip)
+  assert.throws(() => git(own, 'merge', '-q', sha)); fs.writeFileSync(join(own, 'a.txt'), 'mine and theirs\n'); git(own, 'commit', '-qam', 'Settled'); const settled = await keep(own, project), before = w.told('first-mate').length
+  const given = w.put('tides', MATE, 'assignment', { step: 's1', holder: { role: 'first-mate' } }); w.put('tides', MATE, 'handback', { assignment: given.id, outcome: 'I kept both.' }, { refs: [refTo(settled)] }); await w.go()
+  for (let i = 0; i < 10; i++) { w.h.follow(); await new Promise(go => setTimeout(go, 20)) }
+  assert.deepEqual([git(project, 'rev-parse', 'HEAD'), w.asks(), w.told('first-mate').length], [tip, [], before], 'the owner has it to accept, and First mate isn’t told of its own report')
+  w.accept(); await until(() => { w.h.follow(); return w.hand().hand?.placed })
+  assert.deepEqual([fs.readFileSync(join(project, 'a.txt'), 'utf8'), fs.existsSync(join(project, 'b.txt')), git(project, 'rev-parse', 'HEAD^2')], ['mine and theirs\n', true, settled])
+})
+test('two steps accepted right after each other go in one after the other', async () => {
+  const { project } = repo('two'), w = world({ steps: [ONE, { ...TWO, role: 'engineer' }], project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
+  const made = []
+  for (const [step, file] of [['s1', 'x.txt'], ['s2', 'y.txt']]) {
+    const at = join(project, '.claude/worktrees', step); git(project, 'worktree', 'add', '-q', '-b', step, at, 'main'); fs.writeFileSync(join(at, file), file); if (step === 's2') w.put('tides', MATE, 'assignment', { step, holder: { role: 'engineer' } })
+    made.push(await keep(at, project)); w.report(step, 'tides', [refTo(made.at(-1))]); w.mark(step, 'done')
+  }
+  w.accept('s1'); w.accept('s2'); await until(() => { w.h.follow(); return w.hand('s1').hand?.placed && w.hand('s2').hand?.placed })
+  assert.deepEqual(git(project, 'log', '--first-parent', '--format=%P', 'main').split('\n').slice(0, 2).map(p => p.split(' ')[1]), made.toReversed())
 })

@@ -139,7 +139,7 @@ async function handed(t) {
   const [, voyage] = /^Voyage: .*, id (\S+)$/m.exec(t), step = /^Step: \d+, id (\S+)$/m.exec(t)?.[1], { ask, busy } = JSON.parse(fs.readFileSync(HANDING, 'utf8'))
   if (/\nTo do: /.test(t)) {
     await use('voyage_step', { voyage, step, state: 'running' })
-    if (step === ask && !/First mate’s note/.test(t)) {
+    if (step === ask && !/First mate’s note/i.test(t)) {
       await use('voyage_step', { voyage, step, state: 'held', why: 'Which phone should it reach?' })
       return words('I asked First mate which phone.')
     }
@@ -155,14 +155,6 @@ async function handed(t) {
     return words('I answered Engineer.')
   }
   await words(/reported/.test(t) ? 'There is a file for you to read.' : 'All right.')
-}
-// What the owner accepted, tried as the real one tried it: from its own copy, where it is refused.
-async function bring() {
-  const { voyages_without_a_mission: [{ voyage }] } = JSON.parse(await marlotte('voyages', {})), ready = await use('work_ready', { voyage, step: 's1' })
-  if (ready.wait || ready.in_the_project) return words(ready.wait ? 'It waits until your changes are committed.' : 'It’s in already.')
-  const command = `git -C ${ready.project} -c user.name=F -c user.email=f@example.invalid merge -q --no-ff ${ready.commit}`
-  await tool('Bash', { command, description: 'Bring it in' }, { free: () => true, run: () => { execFileSync('/bin/sh', ['-c', command]); return ['', { stdout: '' }] } })
-  await words((await use('work_ready', { voyage, step: 's1' })).in_the_project ? 'It’s in the project now.' : 'It isn’t in.')
 }
 const lines = () => fs.readFileSync(resolve('notes.txt'), 'utf8').trim().split('\n').length
 async function turn(content) {
@@ -315,7 +307,7 @@ async function turn(content) {
     await tool('mcp__marlotte__voyages', {}, { free: () => true, run: async () => [await marlotte('voyages', {})] })
     await words('Those are the Voyages.')
   } else if (/^\[From Marlotte, not the owner\.\]\n/.test(t) && fs.existsSync(HANDING)) await handed(t)
-  else if (/^I accepted a result\./m.test(t) && fs.existsSync(HANDING) || /^bring it in/m.test(t)) await bring(t)
+  else if (/^I accepted a result\./m.test(t) && fs.existsSync(HANDING)) await words('Marlotte puts it in.')
   else if (/^My goal: /.test(t)) {
     const { voyage } = await use('voyage_create', { title: 'Count the notes', brief: t.slice(9), steps: [{ title: 'Count them', outcome: 'count.txt has the number.', role: 'first-mate' }] })
     const { page } = await use('page_make', { title: 'How I’d count them', paragraphs: ['One line is one note.'] })
