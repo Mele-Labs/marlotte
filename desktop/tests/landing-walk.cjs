@@ -42,7 +42,8 @@ const isIn = async id => { await tab('plan'); await row(id, 'The work is in the 
 // Every button in the place `go` opens, pressed once with the mouse. One that changes nothing on screen is a dead button.
 // `stub` keeps what Copy copies off the clipboard of whoever's Mac this is.
 const LISTED = `[...document.querySelectorAll('main button:enabled')].filter(b => b.checkVisibility({ visibilityProperty: true }) && b.getClientRects().length && !b.closest('[data-own],[data-own-box],[inert]') && !b.matches('[aria-current],[aria-selected=true],[aria-pressed=true]'))`
-const NAME = `(b => (b.getAttribute('aria-label') || b.innerText).trim().replace(/[\\s]+/g, ' '))`
+// Copy says Copied until its row is drawn again.
+const NAME = `(b => (b.getAttribute('aria-label') || b.innerText).trim().replace(/[\\s]+/g, ' ').replace(/^Copied$/, 'Copy'))`
 const stub = () => me.evaluate(`document.execCommand = () => { window.copied = document.activeElement.value; return true }, 1`)
 // What went wrong. The walk goes on to the parts after it, so that one run shows it all.
 const wrong = []
