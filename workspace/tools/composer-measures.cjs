@@ -3,7 +3,9 @@
 const low = page => page.evaluate(() => {
   const box = [...document.querySelectorAll('[data-own-box]')].find(b => b.checkVisibility()), seen = q => [...box.querySelectorAll(q)].filter(b => b.checkVisibility()), at = b => b.getBoundingClientRect()
   const all = seen('button').filter(b => !b.closest('[data-block-menu], [data-own-levels]')), touch = []
-  for (const [n, a] of all.entries()) for (const b of all.slice(n + 1)) { const x = at(a), y = at(b); if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > -1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > -1) touch.push([a, b].map(z => z.ariaLabel || z.innerText.trim().slice(0, 30))) }
+  // Only the part in view of one that scrolls among those that wait takes a press.
+  const pressed = b => { const r = at(b), l = b.closest('[data-own-later]') && at(b.closest('[data-own-later]')); return l ? { left: r.left, right: r.right, top: Math.max(r.top, l.top), bottom: Math.min(r.bottom, l.bottom) } : r }
+  for (const [n, a] of all.entries()) for (const b of all.slice(n + 1)) { const x = pressed(a), y = pressed(b); if (x.top >= x.bottom || y.top >= y.bottom) continue; if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > -1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > -1) touch.push([a, b].map(z => z.ariaLabel || z.innerText.trim().slice(0, 30))) }
   const ink = b => { const draws = [...b.querySelectorAll('svg :is(path, rect, circle, line, polyline)')].filter(x => at(x).width); if (b.querySelector('svg') && b.firstElementChild?.matches('svg')) return Math.min(...draws.map(x => at(x).left)); const g = document.createRange(); g.selectNodeContents(b); return g.getBoundingClientRect().left }
   const words = box.querySelector('[data-own-frame]'), start = at(words).left + 1 + 14, first = seen('[data-own-picks] button')[0]
   const bar = at(seen('[data-own-bar]')[0]).height, off = first ? ink(first) - start : 0, square = seen('[data-own-icon]').every(b => Math.abs(at(b).width - at(b).height) < 1)
