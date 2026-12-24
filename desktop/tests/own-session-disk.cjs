@@ -3,7 +3,7 @@
 // fakes/own-claude.cjs. The other tests of it are in own-session.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
-const { hooks, real, base, home, project, git, signIn, session, wait, waits, bookOf, saved, became, killed, lines, inside, exact } = require('./fakes/own-world.cjs')
+const { hooks, real, base, home, project, git, signIn, session, wait, waits, bookOf, saved, became, killed, lines, inside, exact, unlost } = require('./fakes/own-world.cjs')
 const one = (me, text) => me.order().find(i => i.text === text).id
 
 // Holds the next save that has this in it, until it is let go or made to fail.
@@ -300,4 +300,39 @@ test('killed between that and the start, it isn’t said to have run, and it doe
     assert.match(me.last(), /Marlotte closed while it ran, or just before\./)
     assert.equal(fs.readFileSync(played, 'utf8'), '', 'nor after that')
   } finally { fs.rmSync(played, { force: true }); await me.close() }
+})
+
+// The state that a random order called lost: asked again three times, the first two copies removed, and never past the
+// sign-in. Each copy is named by itself, and what he gets is one message, once.
+test('one asked again three times, with two copies removed, waits and then goes once', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out'), log = path.join(home, 'acted'), did = () => lines('acted').flatMap(inside)
+  let me = await session('three-copies')
+  try {
+    await me.act('project'); await me.say('Hello'); await me.idle()
+    const mine = () => me.order().filter(i => /^M7x/.test(i.text)), rest = async () => { await me.idle(); await me.settled() }
+    // Claude Code had it, and was gone before it did anything about it.
+    await me.say('M7x stay busy'); await me.until('it to be read', () => waits(me).some(x => /^M7x.* read$/.test(x)))
+    await killed(me); await me.settled()
+    fs.writeFileSync(log, ''); fs.writeFileSync(out, '')
+    const [first] = mine()
+    assert.equal(first.unanswered, 'no')
+    for (let n = 1; n <= 3; n++) {
+      await me.act('repeat', { id: first.id }); await rest()
+      if (n < 3) await me.act('drop', { id: mine().at(-1).id })
+    }
+    for (const again of [false, true]) {
+      if (again) { await me.close(); me = await session('three-copies'); await me.read(); await me.settled() }
+      const now = mine(), { messages } = saved(bookOf(me))
+      assert.deepEqual(now.map(i => i.unanswered ?? (i.unsent ? 'waits' : 'read')), ['asked', 'removed', 'removed', 'waits'])
+      assert.deepEqual(now.slice(1).map(i => [messages[i.id].repeats, !!messages[i.id].removed]), [[first.id, true], [first.id, true], [first.id, false]], 'and the disk says the same')
+      assert.deepEqual(did(), [], 'Claude Code has done nothing about it')
+      for (const i of now.filter(i => i.unanswered)) {
+        assert.ok(unlost(me, i, now), `${i.unanswered} isn’t lost`)
+        assert.ok(!unlost(me, i, now.slice(0, 3)), `${i.unanswered} is, without the copy that waits`)
+      }
+    }
+    fs.rmSync(out)
+    await me.act('again', { id: mine().at(-1).id }); await rest()
+    assert.deepEqual(did(), ['M7x'])
+  } finally { fs.rmSync(out, { force: true }); fs.rmSync(log, { force: true }); await me.close() }
 })

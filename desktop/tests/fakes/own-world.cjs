@@ -136,5 +136,23 @@ async function askTwice({ me, mine, word, act, tell, settle, ask, left, out, bus
   await settle(); await act('undo', { id: copy.id })
   return true
 }
+// The last id it went under, and how that ended.
+const lately = e => Object.entries(e?.ids ?? {}).findLast(([, how]) => !['never', 'refused'].includes(how)) ?? []
+const noAnswer = (me, i) => fs.existsSync(bookOf(me)) && lately(saved(bookOf(me)).messages[i.id])[1] === 'unanswered'
+// What became of a message that was read and that nothing was done about: it says it had no answer, or it went along
+// with one that does and goes again with that. One asked again is there a second time, and once that copy went, what
+// went along with the first went with it too.
+function unlost(me, i, now) {
+  const { messages } = saved(bookOf(me)), sent = JSON.parse(fs.readFileSync(path.join(me.dir, 'own-drafts-v1/drafts.json'), 'utf8'))
+  const [at] = lately(messages[i.id])
+  const copies = id => now.filter(x => messages[x.id]?.repeats === id && x.unanswered !== 'removed'), pressed = id => JSON.stringify(sent).includes(`"repeats":"${id}"`)
+  const went = x => Object.values(messages[x.id].ids).some(how => !['never', 'refused'].includes(how))
+  // A copy he removed was never read. What it repeats was asked again since, and that is what has to be there.
+  if (i.unanswered === 'removed') { const of = now.find(x => x.id === messages[i.id]?.repeats); return of?.unanswered === 'asked' && unlost(me, of, now) }
+  if (!noAnswer(me, i)) return false
+  if (i.unanswered === 'asked') return pressed(i.id) || copies(i.id).length === 1
+  const x = now.find(x => x !== i && messages[x.id]?.ids[at] && !messages[x.id].went?.includes(at))
+  return x?.unanswered === 'no' || x?.unanswered === 'asked' && (pressed(x.id) || copies(x.id).some(x => !went(x)))
+}
 const hooks = { set onSaved(fn) { onSaved = fn }, set beforeSaved(fn) { beforeSaved = fn }, get beforeSaved() { return beforeSaved } }
-module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, comments, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, get provider() { return provider } }
+module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, comments, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, get provider() { return provider } }

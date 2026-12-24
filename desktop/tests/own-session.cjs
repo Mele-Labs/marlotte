@@ -5,7 +5,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const world = require('./fakes/own-world.cjs'), { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice } = world
+const world = require('./fakes/own-world.cjs'), { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost } = world
 const { uuidOf } = require('../own-messages.cjs')
 const { drawing, plain } = require('./fixtures/drawn.cjs')
 
@@ -1991,22 +1991,6 @@ async function asked(me, mine, i, act) {
   for (let { id } = i; id; id = messages[id]?.repeats) ids.push(...Object.keys(messages[id]?.ids ?? {}))
   const goes = mine.filter(x => { const [uuid, how] = Object.entries(messages[x.id]?.ids ?? {}).at(-1) ?? []; return x.id === i.id || how === 'unanswered' && messages[x.id].went?.includes(uuid) && ids.includes(uuid) })
   return (await act('repeat', { id: i.id })).ok && goes
-}
-// The last id it went under, and how that ended.
-const lately = e => Object.entries(e?.ids ?? {}).findLast(([, how]) => !['never', 'refused'].includes(how)) ?? []
-const noAnswer = (me, i) => fs.existsSync(bookOf(me)) && lately(saved(bookOf(me)).messages[i.id])[1] === 'unanswered'
-// What became of a message that was read and that nothing was done about: it says it had no answer, or it went along
-// with one that does and goes again with that. One asked again is there a second time, and once that copy went, what
-// went along with the first went with it too.
-function unlost(me, i, now) {
-  const { messages } = saved(bookOf(me)), sent = JSON.parse(fs.readFileSync(path.join(me.dir, 'own-drafts-v1/drafts.json'), 'utf8'))
-  const [at] = lately(messages[i.id])
-  const copies = id => now.filter(x => messages[x.id]?.repeats === id && x.unanswered !== 'removed'), pressed = id => JSON.stringify(sent).includes(`"repeats":"${id}"`)
-  const went = x => Object.values(messages[x.id].ids).some(how => !['never', 'refused'].includes(how))
-  if (!noAnswer(me, i)) return false
-  if (i.unanswered === 'asked') return pressed(i.id) || copies(i.id).length === 1
-  const x = now.find(x => x !== i && messages[x.id]?.ids[at] && !messages[x.id].went?.includes(at))
-  return x?.unanswered === 'no' || x?.unanswered === 'asked' && (pressed(x.id) || copies(x.id).some(x => !went(x)))
 }
 // He plays the command that leaves a mark each time it runs. Killed in that very press, it may have run.
 async function playMark(me) {
