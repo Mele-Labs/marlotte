@@ -8,6 +8,9 @@ exports.typing = async ({ part, start, check, text, title, quiz, NEW }, browser)
       await box.locator('input').first().check(); await page.keyboard.press('Meta+Enter'); await title(page, quiz[1].question); await page.waitForTimeout(300)
       await page.waitForFunction(() => /quiz-title$/.test(document.activeElement.id))
       await page.keyboard.press('Space'); await page.keyboard.press('Enter')
+      // The next question is there before the answer is saved.
+      for (let i = 0; i < 100 && !given(); i++) await page.waitForTimeout(100)
+      await page.waitForTimeout(300)
       check(`${name}: Space and Return on the question do nothing`, await page.evaluate(() => /quiz-title$/.test(document.activeElement.id)) && given() === 1 && await box.locator('textarea').inputValue() === '', given())
       const SAID = 'Only on days with a class, please, 1 a day'
       await page.keyboard.type(SAID)
@@ -276,14 +279,14 @@ exports.writingOn = async (tools, browser) => {
   })
 }
 // Its plan isn't in the conversation, so reading it opens the Voyage it is in.
-exports.apart = async ({ part, start, check, title, steps, quiz, NEW }, browser) => {
+exports.apart = async ({ part, start, check, title, into, steps, quiz, NEW }, browser) => {
   for (const [width, theme] of [[1440, 'fieldnotes'], [1440, 'midnight'], [390, 'midnight']]) await part(`plan apart ${width} ${theme}`, async () => {
     const s = await start(browser, { width, theme }), { page } = s, name = `plan apart ${width} ${theme}`, box = page.locator('[data-own-quiz]'), go = box.locator('[data-to-plan]')
     try {
       await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show()
       for (let i = 0; i < 3; i++) { await box.locator('[data-quiz-choice]').first().click(); await box.locator('[data-quiz-answer]').click(); if (i < 2) await title(page, quiz[i + 1].question) }
       await title(page, 'That’s settled').catch(() => {}); s.t.working = true; s.app.host.look(); await s.show()
-      s.t.working = false; s.j.plan(NEW, steps); await s.show(); await go.waitFor(); await go.scrollIntoViewIfNeeded(); await s.shot(`plan-apart-${width}-${theme}`)
+      s.t.working = false; s.j.plan(NEW, steps); await s.show(); await go.waitFor(); await into(go); await s.shot(`plan-apart-${width}-${theme}`)
       const at = await go.evaluate(b => ({ high: b.getBoundingClientRect().height, display: getComputedStyle(b).display }))
       check(`${name}: Read the plan is a button, not a row`, at.display !== 'grid' && at.high < 60, at)
       await go.click(); await page.waitForTimeout(200)

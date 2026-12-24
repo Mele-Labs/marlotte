@@ -11,22 +11,31 @@ const reach = async (page, b, way) => {
   return { by, went: await scroller.evaluate(x => x.scrollTop) - was }
 }
 const press = async (page, b, gap) => { await page.waitForTimeout(gap); const r = await b.boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); await page.waitForTimeout(400) }
+// A moment later it takes a press, however busy this Mac is.
+const later = async (page, b, done) => {
+  await page.waitForTimeout(700); await b.and(page.locator(':not([data-settling])')).waitFor(); await press(page, b, 0)
+  for (let i = 0; i < 20 && !await done(); i++) await page.waitForTimeout(100)
+  return done()
+}
 const asked = async ({ NEW, quiz }, s) => { await s.page.setViewportSize({ width: s.page.viewportSize().width, height: HEIGHT }); await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show(); await s.page.waitForTimeout(900) }
 async function against(tools, browser) {
   const { part, start, check, steps, HERE } = tools
   // The other way round. What comes in while they scroll moves the button, or brings it.
   for (const width of [390, 1440]) for (const way of Object.keys(ways)) {
     const at = `${way} ${width}`, given = s => s.j.entries().filter(x => x.body.status === 'resolved').length
-    for (const [what, comes] of [['a line comes in above it', page => page.evaluate(() => { const d = document.createElement('div'); d.style.height = '60px'; document.querySelector('[data-own-quiz] [data-quiz-foot]').before(d) })],
+    for (const [what, step] of [['a line comes in above it', 60], ['a line grows above it, a little at a time', 4]]) await part(`scrolling as ${what}, ${at}`, async () => {
+      const s = await start(browser, { width }), { page } = s, yes = page.locator('[data-own-plan] [data-approve-yes]')
       // Less than counts as moving, each time.
-      ['a line grows above it, a little at a time', page => page.evaluate(() => { const d = document.createElement('div'); let n = 0; document.querySelector('[data-own-quiz] [data-quiz-foot]').before(d); const grow = () => { d.style.height = (n += 4) + 'px'; if (n < 60) requestAnimationFrame(grow) }; grow() })]]) await part(`scrolling as ${what}, ${at}`, async () => {
-      const s = await start(browser, { width }), { page } = s, next = page.locator('[data-own-quiz] [data-quiz-answer]')
+      const comes = () => page.evaluate(step => { const d = document.createElement('div'); let n = 0; d.style.flex = 'none'; document.querySelector('[data-own-plan]').closest('[data-own-thread] > *').before(d); const grow = () => { d.style.height = (n += step) + 'px'; if (n < 60) requestAnimationFrame(grow) }; grow() }, step)
       try {
-        await asked(tools, s); await page.locator('[data-own-quiz] input').first().check(); await page.locator('[data-own-quiz] input').first().evaluate(x => x.closest('label, li, div').scrollIntoView({ block: 'center' })); await page.waitForTimeout(900)
-        const size = page.viewportSize(); await page.mouse.move(size.width / 2, HEIGHT / 2)
-        const box = await next.boundingBox(), by = box.y - HEIGHT * .5; await ways[way](page, by / 2); const going = ways[way](page, by / 2); await comes(page); await going; await press(page, next, 0)
-        check(`scrolling as ${what}, ${at}: a press then answers nothing`, given(s) === 0, given(s))
-        await page.waitForTimeout(700); await press(page, next, 0); check(`scrolling as ${what}, ${at}: and a moment later it does`, given(s) === 1, given(s))
+        await page.setViewportSize({ width, height: 700 }); await s.talk(); s.j.plan(HERE, steps); s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 1 }); for (let n = 0; n < 6; n++) s.add({ kind: 'role', text: 'A line that First mate wrote. '.repeat(12) }); await s.show(); await page.waitForTimeout(900)
+        const plan = page.locator('[data-own-plan]'), scroller = page.locator('[data-own-scroll]'), top = () => scroller.evaluate(x => x.scrollTop), y = async () => (await yes.boundingBox()).y
+        // Its row has come off the foot of the conversation, where it would stay whatever came in above it.
+        const foot = at => plan.evaluate((x, at) => { const s = x.closest('[data-own-scroll]'); s.scrollTop += x.getBoundingClientRect().bottom - s.getBoundingClientRect().bottom + at }, at)
+        await foot(30); await page.waitForTimeout(900); await page.mouse.move(width / 2, 350); const was = await y() + await top()
+        const going = ways[way](page, 90); await comes(); await going; await page.waitForTimeout(60); const by = await y() + await top() - was; await press(page, yes, 0)
+        check(`scrolling as ${what}, ${at}: a press then approves nothing`, by > 20 && given(s) === 0, [by, given(s)])
+        check(`scrolling as ${what}, ${at}: and a moment later it does`, await later(page, yes, () => given(s) === 1))
       } finally { await s.close() }
     })
     await part(`scrolling as First mate writes on, ${at}`, async () => {
@@ -49,7 +58,7 @@ async function against(tools, browser) {
         await page.evaluate(() => { window.__changed(); window.__own() }); await yes.waitFor(); go = false; await going
         await yes.evaluate(x => { const r = x.getBoundingClientRect(); if (r.bottom > innerHeight - 90 || r.top < 60) x.scrollIntoView({ block: 'center' }) }); await press(page, yes, 0)
         check(`scrolling as Approve arrives, ${at}: a press then approves nothing`, given(s) === 0, given(s))
-        await page.waitForTimeout(700); await press(page, yes, 0); check(`scrolling as Approve arrives, ${at}: and a moment later it does`, given(s) === 1, given(s))
+        check(`scrolling as Approve arrives, ${at}: and a moment later it does`, await later(page, yes, () => given(s) === 1))
       } finally { await s.close() }
     })
   }
@@ -77,7 +86,7 @@ async function finishing(tools, browser) {
         const was = await y(); await page.mouse.wheel(0, by); await page.waitForTimeout(after); s.t.working = false; await s.show(); await page.waitForTimeout(40)
         const now = await y(); await press(page, b, 0)
         check(`${name}: a press then does nothing`, Math.abs(now - was) > 20 && !await done(), [was, now])
-        await page.waitForTimeout(700); await press(page, b, 0); check(`${name}: and a moment later it does`, await done())
+        check(`${name}: and a moment later it does`, await later(page, b, done))
       } finally { await s.close() }
     })
   }
@@ -92,7 +101,7 @@ async function finishing(tools, browser) {
         const was = await y(); await page.mouse.wheel(0, by); await page.waitForTimeout(after); await page.evaluate(() => document.querySelector('#goes').remove()); await page.waitForTimeout(40)
         const now = await y(), open = await b.evaluate(x => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }); await press(page, b, 0)
         check(`${name}: a press then does nothing`, open && Math.abs(now - was) > 20 && await sent() === 0, [open, was, now, await sent()])
-        await page.waitForTimeout(700); await press(page, b, 0); check(`${name}: and a moment later it does`, await sent() === 1, await sent())
+        check(`${name}: and a moment later it does`, await later(page, b, async () => await sent() === 1))
       } finally { await context.close() }
     })
   }
@@ -107,7 +116,7 @@ async function onward(tools, browser) {
       await page.mouse.move(width / 2, 300); await page.mouse.wheel(0, 3000); await page.waitForTimeout(900); const end = await y(); await page.mouse.wheel(0, -60); await page.waitForTimeout(900)
       const was = await y(); await page.mouse.wheel(0, 40); await page.waitForTimeout(after); await s.show(); await page.waitForTimeout(40); const now = await y(); await press(page, yes, 0)
       check(`${name}: a press then approves nothing`, was - now > 48 && Math.abs(now - end) < 2 && given(s) === 0, [end, was, now, given(s)])
-      await page.waitForTimeout(700); await press(page, yes, 0); check(`${name}: and a moment later it does`, given(s) === 1, given(s))
+      check(`${name}: and a moment later it does`, await later(page, yes, () => given(s) === 1))
     } finally { await s.close() }
   })
 }
