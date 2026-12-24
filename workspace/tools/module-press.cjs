@@ -514,7 +514,7 @@ async function menus(browser,width,theme){
         else assert.match(await page.locator('[data-deck]').innerText(),/Harbor pilots/)
         if (name==='Rename') assert.equal(await page.evaluate(()=>{ const a=document.activeElement; return a.value?.slice(a.selectionStart,a.selectionEnd) }),'Harbor pilots')
       })
-    await part('A Page in Search has the menu it has in the sidebar, and a draft too',async()=>{
+    await part('A Page in Search has a Page’s menu, and a draft its own',async()=>{
       const names=()=>box().locator('[role=menuitem] > span:not([data-face])').allInnerTexts()
       for (const [words,first] of [['Harbor pilots',['Open','Discuss with First mate','Rename']],['lantern',['Open','Discuss with First mate','Rename']],['Night ideas',['Open','Rename','Discard draft']]]) {
         await find(words); assert.deepEqual(await names(),[...first,'Add a note','Below Deck','Report an issue'],words); await shoot('search-page'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
