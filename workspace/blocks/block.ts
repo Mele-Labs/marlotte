@@ -104,3 +104,12 @@ export const part = (name: string, fit?: (copy: HTMLElement) => void): Kind['sho
     if (now ? now.parentElement !== el : el.firstChild) el.replaceChildren(...(now ? [now] : []))
   } }
 }
+// What a block with nothing in it says. The section in it may know better than its kind why that is.
+export function nothing(inner: Element, was: Element | null, name: string, words: string): Element {
+  const says = inner.querySelector<HTMLElement>('[data-idle]')?.dataset.idle ?? words
+  if (was?.lastChild?.textContent === says) return was
+  const el = document.createElement('div')
+  el.dataset.boardEmpty = ''
+  el.innerHTML = `<h2>${name}</h2><p>${says}</p>`
+  return el
+}

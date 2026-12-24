@@ -4,7 +4,7 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/latest-press.cjs [new folder for pictures]
 //
 // Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path')
+const fs = require('node:fs'), path = require('node:path'), { ended } = require('./ending.cjs')
 const { open, showing, crewRole, v, pw, EXE } = require('./mission-press.cjs')
 const shots = process.argv[2]
 const results = [], check = (what, ok, saw) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' — ' + JSON.stringify(saw))) }
@@ -162,6 +162,5 @@ async function slow(theme) {
     for (const call of ['choose', 'observe']) { await elsewhere(call); await another(call); await between(call); await stays(call) }
     for (const theme of ['fieldnotes', 'midnight']) { await part('slow', () => slow(theme)); await links(theme) }
   } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  if (results.some(r => !r)) process.exitCode = 1
+  ended(results.length, results.filter(ok => !ok).length)
 })()

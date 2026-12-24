@@ -1,3 +1,4 @@
+import { attention } from '../application/attention'
 import type { CrewView } from '../components/crew-conversation'
 import { discussed, face, waitingRows, type JournalView } from '../components/journal'
 import type { OwnAbout } from '../components/own-session'
@@ -33,9 +34,11 @@ export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): 
     return [[...opens, ...(asked ? ask(asked.about) : [])]]
   }
   if (kind !== 'voyage') return []
-  const waits = open ? waitingRows(open) : []
+  // The one list where the app has it, in its order.
+  const waits = !open ? [] : attention.now() ? attention.needs(a).map(n => ({ name: n.title, end: n.kind === 'review' ? 'Result' : n.kind === 'question' ? 'Question' : '', key: 'need:' + n.id }))
+    : waitingRows(open).map(s => ({ name: s.name, end: s.result ? 'Result' : 'Question', key: `${s.result ? 'handback' : 'decision'}:${a}:${s.entry}` }))
   return [[...opens, ...ask({ kind: 'Voyage', id: a, name: thing.name })],
     [...(waits.length ? [{ icon: 'diamond' as const, name: 'Needs you', end: String(waits.length), more: (): MenuItem[] => waits.map(s => ({
-      icon: s.result ? 'review' : 'sitting', name: s.name, wrap: true, end: s.result ? 'Result' : 'Question', run: go(`${s.result ? 'handback' : 'decision'}:${a}:${s.entry}`),
+      icon: s.end === 'Result' ? 'review' : 'sitting', name: s.name, wrap: true, ...(s.end ? { end: s.end } : {}), run: go(s.key),
     })) }] : [])]]
 }

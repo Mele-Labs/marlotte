@@ -105,6 +105,7 @@ export const english = {
   returnKey: 'Return',
   commandReturn: '⌘Return',
   changed: 'What I’ve changed',
+  notices: 'Notifications',
   notes: 'Notes',
   notesAge: 'Keep resolved notes and reports',
   notesRoom: 'Space for note pictures and logs',

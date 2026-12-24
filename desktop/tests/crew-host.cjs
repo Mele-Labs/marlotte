@@ -457,8 +457,7 @@ test('a role that fails before it is ready is Didn’t start, and Try again star
 })
 
 test('the package carries every module the crew app requires', () => {
-  const desktop = join(__dirname, '..')
-  const pkg = fs.readFileSync(join(desktop, 'package.mjs'), 'utf8')
+  const desktop = join(__dirname, '..'), pkg = fs.readFileSync(join(desktop, 'package.mjs'), 'utf8')
   // The crew list, and what the journal path emits beside it.
   const list = pkg.match(/for \(const name of (\[[^\]]*'crew-host'[^\]]*\])\) emit/)
   assert.ok(list, 'package.mjs names the crew modules in one list')
@@ -469,6 +468,7 @@ test('the package carries every module the crew app requires', () => {
     for (const [, need] of fs.readFileSync(join(desktop, name), 'utf8').matchAll(/^const .*require\('\.\/([\w-]+)\.cjs'\)/gm)) assert.ok(!packed.has(need + '.cjs') || pkg.includes(`emit('${need}.cjs'`), `${name} needs ${need}`)
     packed.add(name)
   }
+  for (const [, id] of pkg.match(/for \(const id of \[('main'[^\]]*)\]\)\n  emit\(id \+ '\.cjs'/)[1].matchAll(/'([\w-]+)'/g)) packed.add(id + '.cjs') // What every window has.
   const seen = new Set(), queue = ['crew-runtime.cjs'] // Where main.cjs starts a crew app.
   while (queue.length) {
     const name = queue.pop()
