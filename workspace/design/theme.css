@@ -4022,7 +4022,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development .private.home-brief [data-home-needs][data-home-needs] > h2 { font: 600 calc(var(--home-heading) * var(--scale))/1.4 var(--font-display); display: flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); margin-bottom: var(--talk-space-8); }
 /* A Voyage's name over the foot of its scene, then its tabs, which stay at the top as its page goes under them. */
 /* The place of what waits is kept while nothing does, so the title never wraps anew when that comes or goes. */
-.development [data-voyage-head] { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(8em, auto); align-items: center; gap: var(--talk-space-12); min-height: var(--desk-target); }
+.development [data-voyage-head] { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(11em, auto); align-items: center; gap: var(--talk-space-12); min-height: var(--desk-target); }
 .development .journey [data-voyage-head] h1 { min-width: 0; margin: 0; font-size: 1.85em; line-height: 1.3; overflow-wrap: anywhere; }
 .development [data-voyage-head] button { justify-self: end; display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--attention); border-radius: var(--r-md); background: var(--canvas); color: var(--ink); font-weight: 600; }
 .development [data-voyage-head] button:hover { background: var(--selection); }
@@ -4046,7 +4046,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-voyage-views][data-cut~=start]::before, .development [data-voyage-views][data-cut~=end]::after { content: ''; position: sticky; z-index: 1; flex: none; width: var(--talk-space-24); margin-inline: 0 calc(-1 * (var(--talk-space-24) + var(--talk-space-4))); inset-inline: 0 auto; background: linear-gradient(to right, var(--canvas), transparent); pointer-events: none; }
 .development [data-voyage-views][data-cut~=end]::after { margin-inline: calc(-1 * (var(--talk-space-24) + var(--talk-space-4))) 0; inset-inline: auto 0; background: linear-gradient(to left, var(--canvas), transparent); }
 .development [data-voyage-views] [aria-current]::after { content: ''; position: absolute; inset: auto var(--talk-space-8) 0; height: var(--talk-space-2); border-radius: var(--talk-space-2) var(--talk-space-2) 0 0; background: var(--primary); }
-@media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development [data-voyage-head] { flex-wrap: wrap; } .development .journey [data-voyage-head] h1 { flex: 1 1 auto; font-size: 1.6em; }
+@media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development .journey [data-voyage-head] h1 { font-size: 1.6em; }
   /* A long name has the row to itself, and takes two lines. The Overview has all of it. */
   .development .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
 .development [data-pick] { position: relative; display: grid; }

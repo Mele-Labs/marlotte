@@ -1075,7 +1075,7 @@ test('a turn that ended without an answer says so, and is asked again as a new m
 })
 
 test('one the owner stopped says so, and is asked again where it was first said', { timeout: 90_000, skip: real && 'reads what the stand-in was told' }, async () => {
-  const me = await session('stopped'), marks = () => me.order().filter(i => i.kind === 'you').map(i => [i.text, i.unanswered]), last = text => me.order().findLast(i => i.kind === 'you' && i.text === text)
+  const me = await session('stopped-asked'), marks = () => me.order().filter(i => i.kind === 'you').map(i => [i.text, i.unanswered]), last = text => me.order().findLast(i => i.kind === 'you' && i.text === text)
   await me.act('project')
   await me.say('take your time')
   await me.until('it to begin', p => p.items.some(i => i.writing))

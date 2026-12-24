@@ -92,10 +92,10 @@ async function counted(scene, at) {
     const id = s.lines.find(i => i.kind === 'you').id
     await says([need('stopped:' + id, 'role:first-mate', 'First mate stopped before answering you', { kind: 'stopped', stuck: ['First mate'], inConversation: true })])
     const once = await home(); check(at + 'and only once when the list has it', /stopped before answering you/.test(once) && !/without starting a Voyage/.test(once), once)
-    await says([]); s.add({ kind: 'you', text: 'Go on', about: { kind: 'New Voyage', id: 'ship', name: COOL } }); await s.mate('working'); await create()
+    await says([]); s.add({ kind: 'you', text: 'Go on', press: 'later' }); await s.mate('working'); await create()
     s.j.plan(NEW, steps); await s.mate('idle'); await s.show(); await says([need('plan:' + NEW, 'voyage:' + NEW, 'Approve First mate’s plan', { voyage: NEW, name: COOL })])
-    await s.mate('working'); const row = await page.locator('nav [role=treeitem]', { hasText: COOL }).first().textContent()
-    check(at + 'the sidebar keeps the list’s count while First mate is at work', /1 needs you/.test(row) && !/on it|Being planned/.test(row), row)
+    await s.mate('working'); const row = (await page.locator('nav [role=treeitem]', { hasText: COOL }).allTextContents()).join(' | ')
+    check(at + 'the sidebar keeps the list’s count while First mate is at work', /1 needs you/.test(row) && !/on it|Being planned|No Voyage yet/.test(row), row)
   }, { list })
 }
 
