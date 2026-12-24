@@ -362,13 +362,13 @@ const parts = {
   async 'the conversation beside is about what is open'({ visit, check }) {
     const s = await visit({ engine: quiet() }), side = s.page.locator('[data-beside]'), tag = () => side.locator('[data-own-about]').innerText().then(x => x.replace(/\s+/g, ' ').trim()), rest = () => s.page.waitForTimeout(400)
     const go = async name => { await s.page.locator('nav button, nav a', { hasText: name }).first().click(); await s.page.locator('#journal-title', { hasText: name }).waitFor(); await rest() }
-    const sent = async words => { await side.locator('textarea').fill(words); await side.locator('textarea').press('Enter'); await rest(); const x = (await s.page.evaluate(() => window.__press.acts)).filter(a => a.action === 'send').at(-1); return [x?.text, x?.about?.kind, x?.about?.id].join() }
+    const sent = async words => { await side.locator('textarea').fill(words); await side.locator('textarea').press('Enter'); await rest(); const x = (await s.page.evaluate(() => window.__press.own)).filter(a => a.action === 'send').at(-1); return [x?.text, x?.about?.kind, x?.about?.id].join() }
     await go('Tide alerts'); await s.page.locator('[data-voyage-ask] button').click(); await rest(); await go('Harbor charts'); await s.page.keyboard.press('Meta+j'); await rest()
     check('beside a Voyage it names that one, after he asked about another', await tag() === 'Voyage Harbor charts', await tag())
     await side.locator('textarea').fill('Half a'); await go('Tide alerts'); check('and the next one he opens, with his words', await tag() === 'Voyage Tide alerts' && await side.locator('textarea').inputValue() === 'Half a', await tag())
     const said = await sent('Half a thought'); check('First mate is told that one', said === 'Half a thought,Voyage,tides', said)
     await go('Harbor charts'); await s.page.locator('[data-talk=discuss]').first().click(); await rest(); check('a question he asks about there is what it is about', (await tag()).startsWith('Decision Download on its own?'), await tag())
-    const asked = await sent('Which?'), full = (await s.page.evaluate(() => window.__press.acts)).at(-1).about; check('and First mate is told its Voyage too', asked === 'Which?,Decision,ve_7' && full.voyage === 'harbor', full)
+    const asked = await sent('Which?'), full = (await s.page.evaluate(() => window.__press.own)).at(-1).about; check('and First mate is told its Voyage too', asked === 'Which?,Decision,ve_7 in Voyage harbor', full)
     await s.page.locator('[data-talk=discuss]').first().click(); await rest(); await go('Tide alerts'); check('until he opens something else', await tag() === 'Voyage Tide alerts', await tag())
     await s.page.locator('[data-voyage-ask] button').click(); await rest(); await s.page.locator('nav [data-rail-page]', { hasText: 'Offline' }).click(); await rest(); check('a Page as well', (await tag()) === 'Page Offline', await tag())
     await side.locator('[data-own-act=about]').click(); check('and it can be taken off', await tag() === '', await tag()); await s.close()
@@ -382,7 +382,7 @@ const parts = {
   async 'the conversation is about its own Voyage'({ visit, check }) {
     const go = async (s, name) => { await s.page.locator('nav button, nav a', { hasText: name }).first().click(); await s.page.locator('#journal-title', { hasText: name }).waitFor(); await s.page.waitForTimeout(500) }
     const box = s => s.page.locator('[data-kind=conversation] textarea'), tag = s => s.page.locator('[data-kind=conversation] [data-own-about]').innerText().then(x => x.replace(/\s+/g, ' ').trim())
-    const sent = async s => { await box(s).press('Enter'); await s.page.waitForTimeout(200); const x = (await s.page.evaluate(() => window.__press.acts)).filter(a => a.action === 'send').at(-1); return [x?.text, x?.about?.kind, x?.about?.id].join() }
+    const sent = async s => { await box(s).press('Enter'); await s.page.waitForTimeout(200); const x = (await s.page.evaluate(() => window.__press.own)).filter(a => a.action === 'send').at(-1); return [x?.text, x?.about?.kind, x?.about?.id].join() }
     const talks = B('c', 'conversation', 1, 0, 5, 440), both = () => keeping([{ number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), talks]) }, { voyage: 'tides', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('w', 'crew', 0, 1, 7)]) }])
     {
       const s = await visit({ engine: both() }); check('its box names the Voyage', await tag(s) === 'Voyage Harbor charts', await tag(s))
@@ -399,7 +399,7 @@ const parts = {
       // Sent while the last is still on its way, then he goes elsewhere: it is still about where he pressed.
       await s.page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act; own.act = async r => { const x = await act(r); if (r.action === 'send') await new Promise(go => { window.letGo = go }); return x } })
       await box(s).fill('First'); await box(s).press('Enter'); await box(s).fill('Second'); await box(s).press('Enter'); await go(s, 'Harbor charts'); await s.page.evaluate(() => window.letGo()); await s.page.waitForTimeout(300)
-      const late = (await s.page.evaluate(() => window.__press.acts)).filter(a => a.action === 'send').slice(-2).map(a => [a.text, a.about?.id].join()); check('one pressed before he left is about where he pressed', late.join('|') === 'First,tides|Second,tides', late); await s.close()
+      const late = (await s.page.evaluate(() => window.__press.own)).filter(a => a.action === 'send').slice(-2).map(a => [a.text, a.about?.id].join()); check('one pressed before he left is about where he pressed', late.join('|') === 'First,tides|Second,tides', late); await s.close()
     }
     {
       // Another window, on another Voyage, keeps the same box.
