@@ -450,7 +450,7 @@ it('0. a file that nothing here knows stops a new build before anything is chang
   await does('prepare'); await does('prepare')
   assert.ok(aside().some(entry => fs.existsSync(path.join(trials, entry, 'fixture.crew-hosts/marlotte/made-up-v1/words.json'))))
 })
-it('0. an answer that has not reached the Engine stops a new build before anything is changed, until it has', async () => {
+it('0. an answer that has not reached the Engine comes through a new build and going back, and is then recorded', async () => {
   let me = await open(); await me.list()
   record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
   const asked = record('agent:first-mate', { kind: 'decision', body: { question: 'Who?', options: ['Everyone', 'Nobody'], status: 'requested', waiting_on: 'owner' } })
@@ -460,25 +460,27 @@ it('0. an answer that has not reached the Engine stops a new build before anythi
   const input = { voyage: 'reminders', kind: 'decision', level: 'recorded', supersedes: asked.entry ?? asked.id, body: { question: 'Who?', resolution: 'Everyone', status: 'resolved', source: 'owner in the desktop' } }
   const leave = state => fs.writeFileSync(file, JSON.stringify({ version: 1, actions: [{ key: 'desktop-' + key(), target: input.supersedes, input, state, at: new Date().toISOString() }] }))
   leave('held')
-  const was = changes(base), all = good()
-  for (const command of [['prepare'], ['restore', all[0]]]) {
-    const { code, said } = await run(...command)
-    assert.notEqual(code, 0); assert.match(said, /An answer you gave has not reached.*Nothing was changed.*Open Marlotte.*try-marlotte open/s)
-    assert.equal(changes(base), was); assert.deepEqual([good(), aside()], [all, []])
+  await does('stop')
+  const at = () => { const here = names(crew).filter(name => name.startsWith('sitting-')); assert.equal(here.length, 1); return path.join(crew, here[0], 'pending.json') }
+  const sound = fs.readFileSync(file), early = good().at(-1)
+  for (const command of [['prepare'], ['restore', early]]) {
+    const before = at(); await does(...command)
+    assert.notEqual(at(), before); assert.deepEqual(fs.readFileSync(at()), sound)
   }
+  const file2 = at(), all = good(), kept = aside()
   // One that can't be read is named, and moving it is enough.
-  const sound = fs.readFileSync(file), away = path.join(HOME, 'pending.json')
+  const away = path.join(HOME, 'pending.json')
   for (const bytes of ['', '{"version":1,', '{"version":1}']) {
-    fs.writeFileSync(file, bytes)
+    fs.writeFileSync(file2, bytes)
     const { code, said } = await run('prepare')
-    assert.notEqual(code, 0); assert.ok(said.includes(`mv '${file}' `), said); assert.match(said, /can’t be read.*Nothing was changed/s)
-    assert.equal(fs.readFileSync(file, 'utf8'), bytes); assert.deepEqual([good(), aside()], [all, []])
+    assert.notEqual(code, 0); assert.ok(said.includes(`mv '${file2}' `), said); assert.match(said, /can’t be read.*Nothing was changed/s)
+    assert.equal(fs.readFileSync(file2, 'utf8'), bytes); assert.deepEqual([good(), aside()], [all, kept])
   }
-  fs.renameSync(file, away)
+  fs.renameSync(file2, away)
   me = await open(); await me.list(); assert.equal(await me.quit(), 0)
-  fs.writeFileSync(file, sound)
+  fs.writeFileSync(file2, sound)
   me = await open()
-  await until('it is recorded', () => JSON.parse(fs.readFileSync(file)).actions.every(a => a.state === 'recorded'))
+  await until('it is recorded', () => JSON.parse(fs.readFileSync(file2)).actions.every(a => a.state === 'recorded'))
   assert.ok(held(store, ENTRIES).some(body => body.includes('Everyone') && body.includes('resolved')))
   await me.list(); assert.equal(await me.quit(), 0)
   await does('prepare')

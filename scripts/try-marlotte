@@ -86,7 +86,6 @@ const LEFT = [
   /(?:^|\/)(?:pending|\.writing-[0-9a-f]{64}|[^/]+\.[0-9a-f-]{36}\.tmp)$/, // half of a file, that a stopped app left
   ...[
     'desktop-roots-v2', // which folders these are, made again with each new live folder
-    'sitting-[A-Za-z0-9]{6}/pending\\.json', // answers not sent yet, in a folder each build names for itself: see unsent()
     'tools/.+', // questions from a running tool, emptied at each start
     '[a-z0-9-]+\\.lock', // held by a running session
     // Of a session the app hosts itself. The launcher here starts none, and the Engine has what was said.
@@ -166,21 +165,21 @@ function lost(was, now, wanted = name => name !== 'crew_owner') {
   } finally { from.close(); to.close() }
 }
 // The files beside a store: those listed above, and what its reports attach.
-const words = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file)).flatMap(file => {
+const words = from => Object.fromEntries([...WRITING, ...sittings(from)].flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file)).flatMap(file => {
   // One that the app removes meanwhile is gone.
   try { return [[path.join(dir, file), fs.readFileSync(path.join(from, dir, file))]] } catch (error) { if (error.code === 'ENOENT') return []; throw error }
 })))
-// Answers the owner gave that the Engine hasn't recorded. A new build has a folder of its own for them.
-const unsent = from => {
-  const crew = path.join(from, `fixture.crew-hosts/${SHIP}`)
-  return names(crew).filter(name => /^sitting-[A-Za-z0-9]{6}$/.test(name)).map(name => path.join(crew, name, 'pending.json')).filter(file => fs.existsSync(file))
-    .flatMap(file => { try { return JSON.parse(text(file)).actions.map(({ state, final }) => ({ state, final })) } catch { return [{ damaged: file }] } }).filter(({ state }) => !['recorded', 'stale'].includes(state))
+// Answers the owner gave that the Engine hasn't recorded, in a folder that each build names for itself.
+function sittings(from) {
+  const crew = `fixture.crew-hosts/${SHIP}`
+  return names(path.join(from, crew)).filter(name => /^sitting-[A-Za-z0-9]{6}$/.test(name)).map(name => [path.join(crew, name), /^pending\.json$/])
 }
+const reads = file => { try { return Array.isArray(JSON.parse(text(file)).actions) } catch { return false } }
 // Files in those folders that nothing here knows.
 const unknown = from => [`fixture.crew-hosts/${SHIP}`, 'test/records'].flatMap(top => {
   const at = path.join(from, top)
   return fs.existsSync(at) ? fs.readdirSync(at, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => path.relative(from, path.join(entry.parentPath, entry.name))) : []
-}).filter(file => !WRITING.some(([dir, wanted]) => path.dirname(file) === dir && wanted.test(path.basename(file))) && !LEFT.some(name => name.test(file))).sort()
+}).filter(file => ![...WRITING, ...sittings(from)].some(([dir, wanted]) => path.dirname(file) === dir && wanted.test(path.basename(file))) && !LEFT.some(name => name.test(file))).sort()
 // The Engine records what a report attaches, with its size, only once the whole file is on disk. So each
 // is looked for by the record of the store at `file`, in the first place that has it whole. One that is
 // still being written has no record yet, and is left for the next copy.
@@ -331,7 +330,7 @@ const aside = () => names(trials).filter(entry => /^-(?:old|kept)-\d+$/.test(ent
 async function lay(copy) {
   // One that was never finished holds nothing that its copy does not.
   if (!fs.existsSync(ready)) fs.rmSync(base, { recursive: true, force: true })
-  const had = fs.existsSync(base)
+  const had = fs.existsSync(base), waiting = copy ? Object.keys(listed(copy)).filter(file => file.endsWith('/pending.json')) : []
   const old = `${base}-old-${Date.now()}`, empty = !names(home).some(file => file.startsWith('fleet.sqlite')) && !Object.keys(words(base)).length && !unknown(base).length
   if (had) fs.renameSync(base, old)
   try {
@@ -353,6 +352,11 @@ async function lay(copy) {
     await tied(process.execPath, ['desktop/package.mjs', base, 'real', 'test', 'journal', path.join(base, 'marlotte'), home, path.join(base, 'project')],
       { ...env, CREW_CLAUDE: path.join(base, 'launch/claude'), CREW_OWN: 'claude', CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
     if (hidden) await tied(process.execPath, ['desktop/tests/fixtures/hidden-bundle.mjs', base], env)
+    // Answers not sent yet go where this build looks for them. One that can't be read would stop it opening.
+    const [mine] = sittings(base).map(([dir]) => path.join(base, dir)).filter(dir => !waiting.some(file => path.dirname(path.join(base, file)) === dir))
+    for (const file of waiting.map(file => path.join(base, file))) if (reads(file)) {
+      fs.renameSync(file, path.join(mine, 'pending.json')); fs.rmdirSync(path.dirname(file)); sync(mine)
+    }
     write(ready, '')
     sync(base)
   } catch (error) {
@@ -381,12 +385,9 @@ function interrupted() {
 // Before anything is changed: a new live folder holds only what is known here.
 function known() {
   const from = interrupted() ?? base, found = unknown(from)
-  const waiting = unsent(from), bad = waiting.find(({ damaged }) => damaged)?.damaged
+  const bad = sittings(from).map(([dir]) => path.join(from, dir, 'pending.json')).find(file => fs.existsSync(file) && !reads(file))
   if (bad) fail(`The list of your answers that were not sent yet can’t be read, and Marlotte doesn’t open with it there. Nothing was changed.\n  ${bad}\n`
     + `Move that file somewhere safe, then run this again: mv '${bad}' ~/Desktop/\nAn answer that was in it may have to be given again.`)
-  // One that was refused, or can't be checked, is never sent by itself. The folder that holds it stays.
-  if (waiting.some(({ state, final }) => state !== 'refused' && !final)) fail('An answer you gave has not reached Marlotte’s Engine yet, and the new build would not show it. Nothing was changed.\n'
-    + 'Open Marlotte, wait until that answer shows as recorded, quit, then run this again. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
   if (found.length) fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed, and Marlotte still opens as before.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in scripts/try-marlotte, in WRITING if it is to be kept or in LEFT if it isn’t.`)
 }
 // The signature can cover an archive that was already short when it was signed, so its files are read too.
