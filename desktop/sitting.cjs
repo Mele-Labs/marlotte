@@ -436,9 +436,8 @@ function open(binding, { read, changed }) {
         // Given out again since the page was drawn, or handed back again.
         const replaced = !a && view.earlier?.some(x => x.assignment?.entry === r.target && x.assignment.replaced)
         if (replaced || (a?.handback && r.handback !== a.handback.entry)) throw new Moved()
-          need(a?.handback)
         // Only the owner's own press closes a result to them.
-        need(!a.accepted?.own && !a.handback.returned && !(r.action === 'return' && a.final))
+        need(a?.handback && !a.accepted?.own && !a.handback.returned && !(r.action === 'return' && a.final))
         if (r.action === 'accept' && row?.title) step = acceptance.asks(row)
         // The handback shown, kept here for an accept too, though its record names only the assignment.
         handback = a.handback.entry
