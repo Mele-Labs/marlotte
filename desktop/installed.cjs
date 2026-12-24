@@ -141,6 +141,7 @@ async function open(pkg, { fork, say, tell, gone }) {
     const kept = await ask('open', { base: it.base, home: it.home, profile: it.profile, ship: it.ship, copies: path.join(it.base, 'Copies'), engine: own.engine, update: own.update, aside: (await updater(own.update, ['status', ...data])).kept.map(({ name }) => name), every: it.every ?? 60_000 })
     const crew = setup.crew(it, require('./crew-state.cjs'))
     const journal = { cli: own.cli, cliHash: it.pins.cli, home: path.join(it.base, it.home), repo: it.repo, state: crew.state,
+    setup.project(it)
       crew: { claude: own.launcher, ship: it.ship, ...crew, own: it.own, path: `${path.dirname(own.launcher)}:/usr/bin:/bin` } }
     pkg.buildPlan = { version: 1, journal }
     return {

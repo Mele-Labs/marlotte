@@ -164,12 +164,10 @@ test('an update that is offered is installed with one press, and keeps everythin
   assert.equal(view.offer.tag, second.tag)
   assert.equal(view.build.tag, first.tag)
   await write(me, 'Half written', 'Not saved yet.', false)
-  // A conversation with First mate, and the next message half written.
-  await me.step('folder', path.join(folder, 'work'))
+  // A conversation with First mate, who asks for no project, and the next message half written.
   await me.step('answer', 1)
   await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
   await me.click('[data-own-open=first-mate]')
-  await me.click('[data-own-notice] [data-own-act=project]')
   await talking(me).say(box, 'Before the update')
   // An update waits for crew that is working. After it, First mate also has the answer below to read, so nothing waits for that.
   await until('First mate is done', async () => (await talking(me).page()).state === 'idle')

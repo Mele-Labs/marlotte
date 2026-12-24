@@ -180,6 +180,12 @@ function prepare(spec, enrolment, lock, step = () => {}) {
   return at
 }
 
+/** The crew works in this Ship's own project until the owner chooses another, so nobody is asked for it (own-session.cjs). */
+function project(spec) {
+  const file = path.join(parts(spec).host, 'own-project.json')
+  if (!there(file)) record(file, { project: spec.repo })
+}
+
 /** The one folder for answers not sent yet, which every build of the app then uses, so an update leaves none behind. */
 function crew(spec, { stage, pin }) {
   const at = parts(spec), file = path.join(spec.base, 'crew.json')
@@ -198,4 +204,4 @@ function crew(spec, { stage, pin }) {
 /** Whether the folder was ever set up to the end. */
 const done = base => known(base)?.done === true
 
-module.exports = { take, prepare, crew, done, Refused }
+module.exports = { take, prepare, project, crew, done, Refused }

@@ -174,6 +174,16 @@ test('the folder for answers not sent yet is chosen once, and only by a name in 
   }
 })
 
+test('the crew works in this Ship’s own project, until the owner chooses another', t => {
+  const at = place(t), file = path.join(at.base, 'Fleet.crew-hosts/marlotte/own-project.json')
+  open(at)
+  setup.project(at.spec)
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { project: at.spec.repo })
+  fs.writeFileSync(file, JSON.stringify({ project: '/another' }))
+  setup.project(at.spec)
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { project: '/another' })
+})
+
 test('what Finder left in a half-made folder goes with it', t => {
   for (const dir of ['Fleet', 'Fleet.crew-hosts', 'Fleet.crew-worktrees/marlotte']) {
     const at = place(t)
