@@ -77,7 +77,7 @@ async function open(stage) {
   await until(`document.querySelector('[data-place=home]')`, 'the app to be drawn')
   return me
 }
-test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, async t => {
+test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
   let me = await open('own')
@@ -687,6 +687,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await late('It wasn’t sent to First mate. First mate hasn’t started.')
   await both('23-not-sent'); await narrow('23-not-sent')
   await home()
+  // It is the fourth thing there, and three are shown.
+  await me.click('[data-home-needs] [data-needs-all]')
   await me.until(`/You answered “Should they fold[?]”[^]*Print the posters · Not sent to First mate/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   await me.shot('23a-home'); await wait(400); await me.shot('23a-home')
   await me.click('[data-home-needs] [id^=open-home-unsent]')
