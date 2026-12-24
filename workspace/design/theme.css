@@ -1308,7 +1308,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   box-shadow: var(--desk-shadow); overflow-wrap: anywhere; pointer-events: none;
 }
 /* Every panel that floats over the window: flat, a raised fill, a thin edge and the large corner. Set here alone. */
-.development :where([role=menu], [data-own-menu], dialog[data-module-menu], [data-sub-menu], dialog[data-panel], [data-notices-panel], [data-palette], [data-page-library], [data-format-bar], [data-block-menu], [data-note-pop], [data-note-write], [data-note-bar], [data-page-told]) { background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); box-shadow: none; }
+.development :where([role=menu], [data-own-menu], dialog[data-module-menu], [data-sub-menu], dialog[data-panel], [data-notices-panel], [data-palette], [data-page-library], [data-format-bar], [data-block-menu], [data-note-pop], [data-note-write], [data-note-bar], [data-comment-box], [data-page-told]) { background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); box-shadow: none; }
 .development [role=menu] {
   position: fixed;
   top: var(--desk-path);
@@ -3684,14 +3684,11 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-note-write] textarea { display:block; width:100%; min-height:1lh; max-height:12lh; margin:0; padding:0; border:0; outline:none; resize:none; field-sizing:content; background:none; color:var(--ink); font:inherit; cursor:text !important; }
 .development [data-note-mode] [data-note-write] > small { margin:0; padding:0; max-width:none; color:var(--ink-2); font-size:var(--desk-min-type); }
 .development [data-note-mode] [data-note-write] > small[data-failed] { color:var(--failure); }
-.development :is([data-note-pop],[data-report-list]) [data-reply] { display:grid; margin:var(--talk-space-6) 0; padding-left:var(--talk-space-8); border-left:var(--pref-ring) solid var(--primary); overflow-wrap:anywhere; }
+.development :is([data-note-pop],[data-report-list],[data-comment-box]) [data-reply] { display:grid; margin:var(--talk-space-6) 0; padding-left:var(--talk-space-8); border-left:var(--pref-ring) solid var(--primary); overflow-wrap:anywhere; }
 .development [data-reply] small { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
 .development [data-note-words] { white-space:pre-wrap; overflow-wrap:anywhere; }
 .development [data-note-marks] button[data-answered]:not([data-changed]) { background:var(--elevated); color:var(--primary); box-shadow:inset 0 0 0 var(--talk-rule) var(--primary); }
 /* A comment beside its line in a Page: there to be found, and quiet while he writes. First mate's answer lights it. */
-.development [data-note-marks] button[data-beside-line] { padding:0; background:none; color:var(--ink-2); box-shadow:none; }
-.development [data-note-marks] button[data-beside-line][data-answered] { color:var(--primary); }
-.development [data-note-marks] button[data-beside-line]:is(:hover,:focus-visible) { background:var(--selection); filter:none; color:var(--ink); }
 
 /* First mate's quiz on a Voyage (goal-to-result, the quiz step), and its line on the overview. */
 .development [data-quiz-step] { min-width: 0; }

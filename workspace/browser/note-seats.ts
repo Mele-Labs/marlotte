@@ -1,5 +1,5 @@
 import { boxOf } from './note-mode'
-import { linesOf, shown } from './things'
+import { shown } from './things'
 
 // Where the markers of notes go: on the corner of their thing, or beside the line of a Page. `layer` holds them.
 export function seats(root: HTMLElement, layer: HTMLElement) {
@@ -64,14 +64,5 @@ export function seats(root: HTMLElement, layer: HTMLElement) {
     for (let x = b.right + 2 * GAP; x < right - w; x += GAP) beyond.push(put(x, mid))
     return spots.find(clear(0)) ?? spots.find(clear(5)) ?? beyond.find(clear(0)) ?? spots[0]
   }
-  // The end of the first of its lines, out of the text's way.
-  function edge(n: { blocks?: string[] }): DOMRect | undefined {
-    const [line] = linesOf(n.blocks, root), page = line?.closest('main')?.getBoundingClientRect()
-    if (!line || !page) return
-    const r = line.getBoundingClientRect(), x = Math.min(r.right + GAP, page.right - SIZE - 2), y = r.top + (Math.min(r.height, 1.5 * SIZE) - SIZE) / 2
-    if (y < page.top || y + SIZE > page.bottom) return
-    const over = document.elementsFromPoint(r.left + 1, r.top + 1).find(e => !layer.contains(e))
-    return over && line.closest('main')!.contains(over) ? new DOMRect(Math.round(x), Math.round(y), SIZE, SIZE) : undefined
-  }
-  return { SIZE, WIDE, GAP, drawn, seat, edge }
+  return { SIZE, WIDE, drawn, seat }
 }

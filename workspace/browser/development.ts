@@ -37,6 +37,7 @@ import { planToApprove, shortIn, type Ready, asksIn, freshRead, voyageWide, unse
 import { keptHTML, quizHTML, quizUnsettled, quizWaits } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { guardAnswers } from './settles'
+import { commentReader } from './comment-threads'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachCutNames } from './cut-names'
 import { attachRail, expand, railChartHTML, railOpen, rove, trail } from '../components/rail'
@@ -2748,7 +2749,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
         blocks: hit => side?.at(hit) ?? homeBlocks?.at(hit) ?? blocks?.at(hit),
         sidebar: () => side?.customize(), adds: (_, thing) => /^(voyage|mission):/.test(thing.key) ? side?.pin(thing.key) ?? [] : [],
-        crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)), latest: port.pages && (() => port.pages!.latest()), listed: () => pages?.listed(), ship: () => shipId,
+        crew: () => crew?.snapshot(), mate: () => crew?.mate(), page: port.pages && ((id, at) => port.pages!.read(id, at)), latest: port.pages && (() => port.pages!.latest()), listed: () => pages?.listed(), ship: () => shipId,
         paragraph: key => pages?.paragraph(key), line: id => pages?.line(id), message: (role, id) => crew?.message(role, id),
         naming: port.naming && (async page => await port.naming!(page) ?? undefined),
         // Every Page and draft by id, or nothing when the Engine can't say.
@@ -5092,8 +5093,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   })
   // Closed, it goes back to its block on the Voyage.
   if (side) {
-    let was = side.host.hidden
-    new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
+    let was = side.host.hidden; new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
   }
   // Beside what is open, ready to write in. `text` goes in an empty box only.
   function write(text = '', still = false) {
@@ -5103,7 +5103,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (still && text && field && !field.value.trim()) talk(firstMate).start({ text })
   }
   const unsaid = (slug: string) => ownRole(firstMate) ? talk(firstMate).unsaid(slug) : undefined
-  return { message: (role: string, id: string) => talks.get(role)?.message(id), write, work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
+  const reader = port.own && commentReader(port.own, firstMate, (about, text) => side?.discuss(about, text))
+  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), write, work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

@@ -5,7 +5,7 @@
 import { beside } from '../application/preferences'
 import type { OwnAbout, OwnOpen } from '../components/own-session'
 
-type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(given?: { about?: OwnAbout }): void }
+type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(given?: { text?: string; about?: OwnAbout }): void }
 // Which of the two the window shows. A narrow one has room for one, so there `both` is the conversation.
 type Shows = 'talk' | 'both' | 'page'
 // The least of each side, and how far the line can always be moved where both are offered.
@@ -78,10 +78,10 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
     o.talk()!.start()
   }
   // With something he picked in what is open, ready to be asked about.
-  function discuss(about: OwnOpen) {
+  function discuss(about: OwnOpen, text?: string) {
     if (!o.open() || !o.talk()) return
     if (shown === 'page') show('both')
-    o.talk()!.start({ about })
+    o.talk()!.start({ text, about })
   }
   const toggle = () => shown !== 'page' && !host.hidden ? close() : open()
   button.onclick = toggle

@@ -5,6 +5,7 @@ import { ownPlays } from './own-plays'
 import { released } from './released'
 import { sends } from '../application/preferences'
 import { quietHints } from './hints'
+import { longQuotes } from './long-quotes'
 import { MOMENT, renew, settled } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
@@ -12,7 +13,8 @@ import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWor
 import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import type { Message } from '../components/about'
-import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
+import { ownAboutHTML } from '../components/own-said'
+import { ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
 // What was sent leaves the box, and nothing else: what he wrote after it stays, with the caret where it was in it.
 export function sentFrom(field: HTMLTextAreaElement, sent: number) {
@@ -203,7 +205,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const above = (i?: OwnItem) => i?.kind === 'tool' && i.parent && i.ask?.state !== 'waiting' ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
   // In the message box, not in the conversation: what is asked of the owner now, and what waits its turn.
   const elsewhere = (i?: OwnItem) => ownInBox(i) || i?.kind === 'you' && !!i.later
-  const plays = ownPlays({ el, items, rows, opened, shown, watch, act: request => act(request) })
+  const quotes = longQuotes(el), plays = ownPlays({ el, items, rows, opened, shown, watch, act: request => act(request) })
   // The button that comes in place of the one just pressed with the keyboard.
   let turned: { id: string; act: string } | undefined
   // Where the keyboard goes when its button has gone. Never into something half written, which a second Return would
@@ -238,7 +240,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     const held = old?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined, whole = !!held && held === old, onBlock = held?.closest<HTMLElement>('[data-own-block]')?.dataset.ownBlock
     if (old) old.replaceWith(next)
     rows.set(id, next)
-    plays.drawn(id, next)
+    plays.drawn(id, next); quotes.drawn(next)
     // Remove and Undo take each other's place, and so does the keyboard. A line drawn again keeps it on the same button.
     const button = (act?: string) => act ? next.querySelector<HTMLElement>(`[data-own-act="${act}"]`) : null, other = turned?.id === id ? button(turned.act) : null
     const same = onBlock === undefined ? undefined : next.querySelector<HTMLElement>(`[data-own-block="${onBlock}"]`)
@@ -969,10 +971,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     const summary = target.closest('summary'), row = target.closest<HTMLElement>('[data-id]')
     if (summary && row && !summary.closest('[data-own-card]')) {
       ev.preventDefault()
-      const id = row.dataset.id!, i = items.get(id)
-      opened.has(id) ? opened.delete(id) : opened.add(id)
+      const id = row.dataset.id!, i = items.get(id), n = summary.closest<HTMLElement>('[data-own-quote]')?.dataset.ownQuote, key = n ? id + ' ' + n : id
+      opened.has(key) ? opened.delete(key) : opened.add(key)
       draw(above(i)?.id ?? id)
-      return el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] summary`)?.focus({ preventScroll: true })
+      return el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] ${n ? `[data-own-quote="${n}"] ` : ''}summary`)?.focus({ preventScroll: true })
     }
     const what = target.closest<HTMLElement>('button[data-own-pick]:enabled')?.dataset.ownPick
     if (what) return choose(what as 'mode' | 'model')

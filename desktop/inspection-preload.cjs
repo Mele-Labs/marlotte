@@ -163,12 +163,12 @@ if (process.argv.includes('--operator-view')) {
     }
     const named = action => ['again', 'repeat'].includes(action)
     const runOf = block => block && JSON.stringify(['run', block.closest('[data-own]')?.dataset.own, block.closest('[data-id]')?.dataset.id, Number(block.dataset.ownBlock), block.dataset.ownWorks]) // the message, its place there and the folder shown
-    const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, named(action) ? at.closest('[data-id]')?.dataset.id : undefined])
+    const startOf = (action, at) => JSON.stringify([action, at.dataset.ownFor ?? at.closest('[data-own]')?.dataset.own, named(action) ? at.closest('[data-id]')?.dataset.id : undefined])
     // An answer names the request it is for, as the page does (its item and which of its requests), and what it says. The second press of a double-click is for no one.
     const answerOf = (at, says) => { const ask = at.closest('[data-own-ask]'); return ask?.dataset.request && JSON.stringify(['answer', at.closest('[data-own]')?.dataset.own, ask.dataset.request, says]) }
     const ANSWERS = { allow: 'allow', always: 'always', deny: 'deny', instead: 'deny', answers: 'allow' }
     window.addEventListener('click', event => starts(event, at => {
-      const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=repeat], [data-own-act=retry]):enabled')
+      const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=repeat], [data-own-act=retry]):enabled, button[data-own-for][data-own-act=send]:enabled')
       if (b) return startOf(b.dataset.ownAct, b)
       const says = !(event.detail > 1) && at.closest?.('[data-own-ask] button[data-own-act]:enabled')
       return runOf(!(event.detail > 1) && at.closest?.('button[data-own-act=run]:enabled')?.closest('[data-own-block]')) || says && ANSWERS[says.dataset.ownAct] && answerOf(says, ANSWERS[says.dataset.ownAct])
