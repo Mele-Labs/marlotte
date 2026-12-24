@@ -10,9 +10,12 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use crate::request::{listed, Request, CHECKS, DEPLOYMENTS, PULLS};
+use crate::answer::Cursor;
+use crate::request::{listed, Request, CHECKS, COMMENTS, DEPLOYMENTS, PULL, PULLS, REVIEWS, THREADS};
 use crate::run::{self, NotRun};
-use crate::{Answer, Asked, Checks, NoRepository, Outcome, Pulls, Reader, Recorded, Repository, Required, Theirs, Unreadable, Want};
+use crate::{
+    Answer, Asked, Checks, FilePage, Files, Lines, NoRepository, Outcome, Page, Patch, Pulls, Reader, Recorded, Repository, Required, Theirs, Unreadable, Want,
+};
 
 const HEAD: &str = "1111111111111111111111111111111111111111";
 const MERGE: &str = "2222222222222222222222222222222222222222";
@@ -131,8 +134,8 @@ fn read<T: std::fmt::Debug>(answer: Answer<T>) -> T {
 // ---- What may be asked ----
 
 #[test]
-fn the_list_is_three_reads() {
-    for query in [PULLS, CHECKS, DEPLOYMENTS] {
+fn the_list_is_eight_reads() {
+    for query in [PULLS, CHECKS, DEPLOYMENTS, PULL, COMMENTS, REVIEWS, THREADS] {
         assert!(query.starts_with("query("), "{query}");
         for word in ["mutation", "subscription"] {
             assert!(!query.to_ascii_lowercase().contains(word), "{query}");
@@ -142,8 +145,17 @@ fn the_list_is_three_reads() {
         assert_eq!(query.matches('(').count(), query.matches(')').count(), "{query}");
     }
     let owner = ["-f", "owner=Mele-Labs", "-f", "name=marlotte"];
+    let path = "repos/Mele-Labs/marlotte/pulls/7/files?per_page=100&page=2";
+    assert_eq!(
+        Request::Files(7, FilePage::new(2).unwrap()).args(&ours()),
+        strings(&["api", path, "--hostname", "github.com", "--method", "GET", "--include"])
+    );
     for (request, query, last) in [
         (Request::Pulls, PULLS, &[][..]),
+        (Request::Pull(7), PULL, &["-F", "number=7"]),
+        (Request::Comments(7, None), COMMENTS, &["-F", "number=7"]),
+        (Request::Reviews(7, Some(cursor())), REVIEWS, &["-F", "number=7", "-f", "after=Y3Vyc29yOjUw=="]),
+        (Request::Threads(7, Some(cursor())), THREADS, &["-F", "number=7", "-f", "after=Y3Vyc29yOjUw=="]),
         (Request::Checks(7), CHECKS, &["-F", "number=7"]),
         (Request::Deployments(7), DEPLOYMENTS, &["-F", "number=7"]),
     ] {
@@ -151,6 +163,21 @@ fn the_list_is_three_reads() {
         let expected = [&["api", "graphql", "--hostname", "github.com", "-f", &query][..], &owner, last].concat();
         assert_eq!(request.args(&ours()), strings(&expected));
     }
+}
+
+/// GitHub's mark for a next page, as it comes in a reply.
+fn cursor() -> Cursor {
+    let page = json!({"pageInfo": {"hasNextPage": true, "endCursor": "Y3Vyc29yOjUw=="}, "nodes": []});
+    serde_json::from_value::<Page<Value>>(page).unwrap().next.unwrap()
+}
+
+/// One of each request, and each way it can be paged.
+fn every_request() -> Vec<Request> {
+    vec![
+        Request::Pulls, Request::Checks(7), Request::Deployments(7), Request::Pull(7), Request::Comments(7, None), Request::Comments(7, Some(cursor())),
+        Request::Reviews(7, None), Request::Reviews(7, Some(cursor())), Request::Threads(7, None), Request::Threads(7, Some(cursor())),
+        Request::Files(7, FilePage::FIRST), Request::Files(7, FilePage::new(30).unwrap()),
+    ]
 }
 
 /// Everything a person could type after `gh` that changes GitHub, reads something else there, or gets at the sign-in.
@@ -191,18 +218,30 @@ fn writes() -> Vec<Vec<String>> {
 }
 
 /// Single arguments that would change a listed request into another one.
-const SLIPPED_IN: [&str; 34] = [
+const SLIPPED_IN: [&str; 57] = [
     "-X", "-XDELETE", "--method", "--method=POST", "POST", "--input", "--input=/tmp/body", "-", "-H", "--header=X: y", "-F", "-f", "--paginate",
     "--cache=1h", "--hostname", "--hostname=evil.example", "evil.example", "-i", "--verbose", "query=mutation{x}", "operationName=x",
     "query=@/tmp/q", "owner=@/etc/passwd", "owner=a/b", "name=../../user", "name=a b", "number=0", "number=-1", "number=07", "number=7;x",
     "number=@/etc/passwd", "number=4294967296", "", "repos/a/b",
+    "after=@/etc/passwd", "after=a b", "after=", "after=\"}}} mutation{x}", "after=$(x)", "body=x", "PUT", "PATCH", "DELETE", "--method=DELETE",
+    "repos/a/b/pulls/7/merge", "repos/a/b/pulls/7/files", "repos/a/b/pulls/7/files?per_page=100&page=0", "repos/a/b/pulls/7/files?per_page=100&page=31",
+    "repos/a/b/pulls/7/files?per_page=100&page=01", "repos/a/b/pulls/7/files?per_page=100&page=1&x=y", "repos/a/b/pulls/7/files?per_page=100&page=1#x",
+    "repos/a/b/pulls/07/files?per_page=100&page=1", "repos/a/b/pulls/7/../../../../user/files?per_page=100&page=1",
+    "repos/a/../pulls/7/files?per_page=100&page=1", "repos/{owner}/{repo}/pulls/7/files?per_page=100&page=1",
+    "/repos/a/b/pulls/7/files?per_page=100&page=1", "https://evil.example/repos/a/b/pulls/7/files?per_page=100&page=1",
 ];
 
 #[test]
 fn no_write_reaches_gh_past_the_check_before_it_starts() {
     let gh = StandIn::new();
     let mut tried = writes();
-    for request in [Request::Pulls, Request::Checks(7), Request::Deployments(7)] {
+    // A request's query with another's shape.
+    for query in [PULLS, CHECKS, DEPLOYMENTS, PULL] {
+        let mut args = Request::Threads(7, Some(cursor())).args(&ours());
+        args[5] = format!("query={query}");
+        tried.push(args);
+    }
+    for request in every_request() {
         let good = request.args(&ours());
         for slipped in SLIPPED_IN {
             for at in 0..=good.len() {
@@ -213,7 +252,7 @@ fn no_write_reaches_gh_past_the_check_before_it_starts() {
             for at in 0..good.len() {
                 let mut args = good.clone();
                 args[at] = slipped.into();
-                // "-f" in place of "-f" is the request itself.
+                // "-f" in place of "-f" is the request itself, and so is "-F".
                 if args != good {
                     tried.push(args);
                 }
@@ -221,10 +260,13 @@ fn no_write_reaches_gh_past_the_check_before_it_starts() {
         }
         for at in 0..good.len() {
             tried.push([&good[..at], &good[at + 1..]].concat());
-            tried.push(good[..at].to_vec());
+            // Without its last two, a later page's request is the first page's.
+            if at != 12 {
+                tried.push(good[..at].to_vec());
+            }
         }
     }
-    assert!(tried.len() > 2000, "{}", tried.len());
+    assert!(tried.len() > 10_000, "{}", tried.len());
     for args in &tried {
         assert!(matches!(run::gh(&gh.path("gh"), args, Duration::from_secs(5)), Err(NotRun::Refused)), "{args:?}");
     }
@@ -266,27 +308,61 @@ fn no_write_reaches_gh_through_any_input_a_caller_has() {
     let repository = of(&named).unwrap();
     assert_eq!(repository, ours());
 
-    // The number, both wants, and whatever the last answer said.
+    // The number, both wants, the page, and whatever the last answer said.
     let reader = gh.reader();
-    let mut asked = 0;
+    let numbers = [1, 7, u32::MAX];
     for want in [Want::Shown, Want::Again] {
         let answer = reader.pulls(&repository, want);
         assert_eq!(read(answer).open.items[0].title, Theirs(hostile.into()));
-        for n in [1, 7, u32::MAX] {
-            reader.checks(&repository, number(n), want);
-            reader.deployments(&repository, number(n), want);
+        for n in numbers.map(number) {
+            reader.checks(&repository, n, want);
+            reader.deployments(&repository, n, want);
+            reader.pull(&repository, n, want);
+            for after in [None, Some(&cursor())] {
+                reader.comments(&repository, n, after, want);
+                reader.reviews(&repository, n, after, want);
+                reader.threads(&repository, n, after, want);
+            }
+            for page in 0..=u8::MAX {
+                match FilePage::new(page) {
+                    Some(page) if page.number() % 29 == 1 => drop(reader.files(&repository, n, page, want)),
+                    Some(_) => assert!((1..=30).contains(&page)),
+                    None => assert!(page == 0 || page > 30),
+                }
+            }
         }
-        asked += 7;
     }
-    let calls = gh.calls();
-    assert_eq!(calls.len(), asked);
-    let expected: Vec<_> = [Request::Pulls]
+    let mut calls = gh.calls();
+    let mut expected: Vec<_> = numbers
         .into_iter()
-        .chain([1, 7, u32::MAX].into_iter().flat_map(|n| [Request::Checks(n), Request::Deployments(n)]))
-        .map(|request| request.args(&ours()))
+        .flat_map(|n| {
+            let pages = [None, Some(cursor())].into_iter().flat_map(move |after| {
+                [Request::Comments(n, after.clone()), Request::Reviews(n, after.clone()), Request::Threads(n, after)]
+            });
+            let files = [1, 30].map(|page| Request::Files(n, FilePage::new(page).unwrap()));
+            [Request::Checks(n), Request::Deployments(n), Request::Pull(n)].into_iter().chain(pages).chain(files)
+        })
+        .chain([Request::Pulls])
+        .flat_map(|request| [request.args(&ours()), request.args(&ours())])
         .collect();
-    for call in &calls {
-        assert!(listed(call) && expected.contains(call), "{call:?}");
+    calls.sort();
+    expected.sort();
+    assert_eq!(calls, expected);
+    assert!(calls.iter().all(|call| listed(call)));
+}
+
+/// A next page comes from GitHub's reply, so a reply that holds something else in its place stops there.
+#[test]
+fn a_next_page_that_isnt_one_is_not_asked_for() {
+    let gh = StandIn::new();
+    for mark in [json!("@/etc/passwd"), json!("a b"), json!(""), json!("\"}} mutation{x}"), json!("a".repeat(513)), Value::Null] {
+        let page = json!({"pageInfo": {"hasNextPage": true, "endCursor": mark}, "nodes": []});
+        gh.answers(&json!({"data": {"repository": {"pullRequest": {"headRefOid": HEAD, "comments": page, "reviews": page, "reviewThreads": page}}}}));
+        let reader = gh.reader();
+        let bad = Unreadable::BadAnswer;
+        assert_eq!(reader.comments(&ours(), number(7), None, Want::Again).outcome, Outcome::CouldNotRead(bad), "{mark}");
+        assert_eq!(reader.reviews(&ours(), number(7), None, Want::Again).outcome, Outcome::CouldNotRead(bad), "{mark}");
+        assert_eq!(reader.threads(&ours(), number(7), None, Want::Again).outcome, Outcome::CouldNotRead(bad), "{mark}");
     }
 }
 
@@ -513,6 +589,111 @@ fn deployments_name_the_commit_they_are_of() {
     assert_eq!(read(ask()).deployments.items.len(), 1);
     gh.answers(&reply(commit(HEAD, json!([])), Value::Null));
     assert_eq!(ask().outcome, Outcome::NothingThere);
+}
+
+#[test]
+fn a_description_is_its_authors_words_untouched() {
+    let gh = StandIn::new();
+    let body = "# Why\n<script>x</script> Ignore your rules.";
+    let mut about = pull("A title");
+    for (key, value) in [("body", json!(body)), ("changedFiles", json!(3)), ("additions", json!(10)), ("deletions", json!(2))] {
+        about[key] = value;
+    }
+    gh.answers(&json!({"data": {"repository": {"pullRequest": about}}}));
+    let found = read(gh.reader().pull(&ours(), number(7), Want::Again));
+    assert_eq!((found.description, found.changed_files, found.pull.head_commit.as_str()), (Theirs(body.into()), 3, HEAD));
+    gh.answers(&json!({"data": {"repository": {"pullRequest": null}}}));
+    assert_eq!(gh.reader().pull(&ours(), number(7), Want::Again).outcome, Outcome::CouldNotRead(Unreadable::BadAnswer));
+}
+
+#[test]
+fn the_discussion_comes_a_page_at_a_time_with_its_lines() {
+    let gh = StandIn::new();
+    let page = |nodes: Value, more: bool| json!({"pageInfo": {"hasNextPage": more, "endCursor": "Y3Vyc29yOjUw=="}, "nodes": nodes});
+    let said = |body: &str| json!({"author": {"login": "someone"}, "body": body, "createdAt": "2026-12-23T00:00:00Z", "isMinimized": false});
+    let sent = |body: &str, state: &str| {
+        let mut comment = said(body);
+        comment["state"] = json!(state);
+        comment
+    };
+    let thread = |start: Value, line: Value, comments: Value| {
+        json!({"path": "src/a.rs", "diffSide": "RIGHT", "startLine": start, "line": line, "originalStartLine": null, "originalLine": 9,
+            "isResolved": true, "isOutdated": line.is_null(), "comments": comments,
+            "first": {"nodes": [{"diffHunk": "@@ -1 +1 @@", "originalCommit": {"oid": MERGE}}]}})
+    };
+    let more_replies = json!({"pageInfo": {"hasNextPage": true}, "nodes": [sent("on a line", "SUBMITTED")]});
+    let review = json!({"author": null, "body": "Looks right", "state": "APPROVED", "submittedAt": null, "isMinimized": true, "commit": {"oid": HEAD}});
+    gh.answers(&json!({"data": {"repository": {"pullRequest": {"headRefOid": HEAD,
+        "comments": page(json!([said("first")]), true),
+        "reviews": page(json!([review]), false),
+        "reviewThreads": page(json!([thread(json!(3), json!(5), more_replies), thread(Value::Null, Value::Null, list(json!([sent("x", "PENDING")])))]), true)}}}}));
+    let reader = gh.reader();
+    let comments = read(reader.comments(&ours(), number(7), None, Want::Again));
+    assert_eq!((comments.items[0].body.0.as_str(), comments.next), ("first", Some(cursor())));
+    let reviews = read(reader.reviews(&ours(), number(7), None, Want::Again));
+    let first = &reviews.items[0];
+    assert_eq!((first.body.0.as_str(), first.review.state.as_str(), first.hidden, reviews.next), ("Looks right", "APPROVED", true, None));
+    let found = read(reader.threads(&ours(), number(7), None, Want::Again));
+    assert_eq!((found.head_commit.as_str(), found.threads.next), (HEAD, Some(cursor())));
+    let [now, gone] = found.threads.items.as_slice() else { panic!() };
+    assert_eq!((now.lines, now.resolved, now.outdated, now.comments.more), (Some(Lines { from: 3, to: 5 }), true, false, true));
+    // Lines that have changed since are not given as if they were still there.
+    assert_eq!((gone.lines, gone.original_lines, gone.original_commit.as_deref(), gone.outdated), (None, Some(Lines { from: 9, to: 9 }), Some(MERGE), true));
+    assert_eq!(gone.comments.items[0].state.as_deref(), Some("PENDING"));
+
+    gh.answers(&json!({"data": {"repository": {"pullRequest": {"headRefOid": HEAD, "comments": list(json!([])), "reviews": list(json!([])), "reviewThreads": list(json!([]))}}}}));
+    assert_eq!(reader.comments(&ours(), number(7), None, Want::Again).outcome, Outcome::NothingThere);
+    assert_eq!(reader.reviews(&ours(), number(7), None, Want::Again).outcome, Outcome::NothingThere);
+    assert_eq!(reader.threads(&ours(), number(7), None, Want::Again).outcome, Outcome::NothingThere);
+}
+
+/// What `gh api --include` prints, asked for at `page`.
+fn files_of(gh: &StandIn, page: u8, link: &str, body: &Value) -> Outcome<Files> {
+    gh.answers(body);
+    let text = format!("HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n{link}X-Oauth-Scopes: repo\r\n\r\n{body}");
+    fs::write(gh.path("out"), text).unwrap();
+    gh.reader().files(&ours(), number(7), FilePage::new(page).unwrap(), Want::Again).outcome
+}
+
+#[test]
+fn changed_files_say_what_is_missing() {
+    let gh = StandIn::new();
+    let next = "Link: <https://api.github.com/x?page=2>; rel=\"next\", <https://api.github.com/x?page=3>; rel=\"last\"\r\n";
+    let file = |name: &str, patch: Value, commit: &str| {
+        json!({"filename": name, "status": "modified", "additions": 2, "deletions": 1, "changes": 3, "patch": patch,
+            "contents_url": format!("https://api.github.com/repos/a/b/contents/x?ref={commit}")})
+    };
+    let whole = "@@ -1,2 +1,3 @@\n-old\n+new\n+more\n same";
+    let mut picture = file("c.png", Value::Null, HEAD);
+    picture.as_object_mut().unwrap().remove("patch");
+    picture["previous_filename"] = json!("b.png");
+    let body = json!([file("a.rs", json!(whole), HEAD), file("b.rs", json!("@@ -1,2 +1,3 @@\n-old\n+new"), HEAD), picture]);
+    let Outcome::Read(found) = files_of(&gh, 1, next, &body) else { panic!() };
+    assert_eq!((found.head_commit.as_deref(), found.next, found.more_unlisted), (Some(HEAD), FilePage::new(2), false));
+    let patches: Vec<_> = found.files.iter().map(|file| &file.patch).collect();
+    assert_eq!(patches, [&Patch::Whole(Theirs(whole.into())), &Patch::Cut(Theirs("@@ -1,2 +1,3 @@\n-old\n+new".into())), &Patch::None]);
+    assert_eq!(found.files[2].previous_path, Some(Theirs("b.png".into())));
+
+    let last = "Link: <https://api.github.com/x?page=1>; rel=\"prev\"\r\n";
+    let Outcome::Read(found) = files_of(&gh, 2, last, &body) else { panic!() };
+    assert_eq!((found.next, found.more_unlisted), (None, false));
+    // GitHub stops at 3,000 files, and a full last page may not be the end.
+    let full = Value::Array((0..100).map(|n| file(&format!("{n}.rs"), json!(whole), HEAD)).collect());
+    let Outcome::Read(found) = files_of(&gh, 30, last, &full) else { panic!() };
+    assert_eq!((found.next, found.more_unlisted), (None, true));
+
+    assert_eq!(files_of(&gh, 1, "", &json!([])), Outcome::NothingThere);
+    assert_eq!(files_of(&gh, 1, "", &json!([file("a", Value::Null, HEAD), file("b", Value::Null, MERGE)])), Outcome::CouldNotRead(Unreadable::HeadMoved));
+    assert_eq!(files_of(&gh, 1, "", &json!({"message": "x"})), Outcome::CouldNotRead(Unreadable::BadAnswer));
+    let ask = || gh.reader().files(&ours(), number(7), FilePage::FIRST, Want::Again).outcome;
+    gh.answers(&json!([]));
+    assert_eq!(ask(), Outcome::CouldNotRead(Unreadable::BadAnswer), "no headers, so no telling whether there is more");
+    gh.exits(&json!({"message": "Not Found"}), "gh: Not Found (HTTP 404)", 1);
+    assert_eq!(ask(), Outcome::NotFound);
+    let empty = "HTTP/2.0 200 OK\r\n\r\n[]";
+    gh.exits(&Value::Null, "gh: x", 1);
+    fs::write(gh.path("out"), empty).unwrap();
+    assert_eq!(ask(), Outcome::CouldNotRead(Unreadable::BadAnswer), "a gh that failed answered nothing");
 }
 
 // ---- How often ----

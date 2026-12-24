@@ -1,5 +1,6 @@
 //! Reads a repository's pull requests from GitHub, for real, and prints the answers. With a number, also that pull
-//! request's checks and deployments. The checkout's `origin` has to be the repository named.
+//! request's description, checks and deployments, and the first page of its discussion and changed files. The
+//! checkout's `origin` has to be the repository named.
 //!
 //!     cargo run -p marlotte-github --features by-hand --example read -- CHECKOUT OWNER/NAME [NUMBER]
 
@@ -7,7 +8,7 @@ use std::num::NonZeroU32;
 use std::path::Path;
 use std::process::ExitCode;
 
-use marlotte_github::{Reader, Recorded, Repository, Want};
+use marlotte_github::{FilePage, Reader, Recorded, Repository, Want};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -33,6 +34,11 @@ fn main() -> ExitCode {
     let reader = Reader::new();
     show(&reader.pulls(&repository, Want::Again));
     if let Some(number) = number {
+        show(&reader.pull(&repository, number, Want::Again));
+        show(&reader.comments(&repository, number, None, Want::Again));
+        show(&reader.reviews(&repository, number, None, Want::Again));
+        show(&reader.threads(&repository, number, None, Want::Again));
+        show(&reader.files(&repository, number, FilePage::FIRST, Want::Again));
         show(&reader.checks(&repository, number, Want::Again));
         show(&reader.deployments(&repository, number, Want::Again));
     }

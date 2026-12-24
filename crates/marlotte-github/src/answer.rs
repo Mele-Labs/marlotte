@@ -23,9 +23,9 @@ pub struct Answer<T> {
 pub struct Source {
     /// Such as `github.com/Mele-Labs/marlotte`.
     pub repository: String,
-    /// `pull requests`, `checks` or `deployments`.
+    /// What was asked for, such as `checks`.
     pub request: &'static str,
-    /// The pull request it is about, for its checks and deployments.
+    /// The pull request it is about. None for the list of them.
     pub number: Option<u32>,
 }
 
@@ -63,6 +63,150 @@ pub enum Unreadable {
 pub struct List<T> {
     pub items: Vec<T>,
     pub more: bool,
+}
+
+/// One page of a list. `next` is there when GitHub has more, and reads it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Paged<T>", bound(deserialize = "T: Deserialize<'de>"))]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub next: Option<Cursor>,
+}
+
+/// GitHub's own mark for where a page ended. Only an answer holds one.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct Cursor(String);
+
+impl Cursor {
+    pub(crate) fn text(&self) -> &str {
+        &self.0
+    }
+
+    pub(crate) fn is_one(text: &str) -> bool {
+        (1..=512).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'-' | b'_'))
+    }
+}
+
+/// Which page of changed files. GitHub lists 3,000 files at most, on 30 pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct FilePage(u8);
+
+impl FilePage {
+    pub const FIRST: Self = Self(1);
+    pub(crate) const HOLDS: usize = 100;
+
+    pub fn new(number: u8) -> Option<Self> {
+        (1..=30).contains(&number).then_some(Self(number))
+    }
+
+    pub fn number(self) -> u8 {
+        self.0
+    }
+}
+
+/// One pull request with its author's description.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Described {
+    #[serde(flatten)]
+    pub pull: PullRequest,
+    /// Markdown as its author wrote it, which can hold HTML. Empty when they wrote none.
+    #[serde(rename(deserialize = "body"))]
+    pub description: Theirs,
+    #[serde(rename(deserialize = "changedFiles"))]
+    pub changed_files: u32,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all(deserialize = "camelCase"))]
+pub struct Comment {
+    #[serde(deserialize_with = "login")]
+    pub author: Option<Theirs>,
+    /// Markdown as they wrote it, which can hold HTML.
+    pub body: Theirs,
+    pub created_at: String,
+    /// Somebody hid it on GitHub, as spam or as outdated.
+    #[serde(rename(deserialize = "isMinimized"))]
+    pub hidden: bool,
+    /// Only a review comment has one. `PENDING` is one the owner of the sign-in hasn't sent, and nobody else sees.
+    pub state: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WrittenReview {
+    #[serde(flatten)]
+    pub review: Review,
+    /// Markdown as they wrote it. Empty when they only commented on lines, or only approved.
+    pub body: Theirs,
+    #[serde(rename(deserialize = "isMinimized"))]
+    pub hidden: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Threads {
+    /// The commit `lines` count in.
+    pub head_commit: String,
+    pub threads: Page<Thread>,
+}
+
+/// Review comments on the same lines, in the order they were written.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "ReviewThread")]
+pub struct Thread {
+    pub path: Theirs,
+    /// `RIGHT` for the new text and `LEFT` for the old.
+    pub side: String,
+    /// Where the lines are now. None when they have changed since, or the comment is on the whole file.
+    pub lines: Option<Lines>,
+    /// Where they were in `original_commit`, when the comment was written.
+    pub original_lines: Option<Lines>,
+    pub original_commit: Option<String>,
+    /// The piece of the patch the first comment was written on.
+    pub hunk: Option<Theirs>,
+    pub resolved: bool,
+    pub outdated: bool,
+    pub comments: List<Comment>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Lines {
+    pub from: u32,
+    pub to: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Files {
+    /// The commit these are the changes up to. None when GitHub didn't say.
+    pub head_commit: Option<String>,
+    pub files: Vec<File>,
+    pub next: Option<FilePage>,
+    /// The change has more files than GitHub will list anywhere but its own page.
+    pub more_unlisted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct File {
+    pub path: Theirs,
+    /// What it was called before, when it was renamed.
+    pub previous_path: Option<Theirs>,
+    /// GitHub's word, such as `added`, `modified`, `removed` or `renamed`.
+    pub status: String,
+    pub additions: u32,
+    pub deletions: u32,
+    pub patch: Patch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "patch", content = "text", rename_all = "snake_case")]
+pub enum Patch {
+    Whole(Theirs),
+    /// GitHub sent fewer changed lines than it counts.
+    Cut(Theirs),
+    /// GitHub sent none, as for a picture, a very large change, or a file that was only renamed.
+    None,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,6 +339,34 @@ impl<T> From<Connection<T>> for List<T> {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Paged<T> {
+    page_info: PageEnd,
+    nodes: Vec<T>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PageEnd {
+    has_next_page: bool,
+    end_cursor: Option<String>,
+}
+
+impl<T> TryFrom<Paged<T>> for Page<T> {
+    type Error = &'static str;
+
+    fn try_from(from: Paged<T>) -> Result<Self, Self::Error> {
+        let next = match (from.page_info.has_next_page, from.page_info.end_cursor) {
+            (false, _) => None,
+            (true, Some(cursor)) if Cursor::is_one(&cursor) => Some(Cursor(cursor)),
+            // Leaving it out would say the list ends here.
+            (true, _) => return Err("there is a next page and no way to ask for it"),
+        };
+        Ok(Self { items: from.nodes, next })
+    }
+}
+
 fn login<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Theirs>, D::Error> {
     #[derive(Deserialize)]
     struct Actor {
@@ -231,6 +403,104 @@ impl From<ReviewRequest> for Asked {
             _ => Self::Unknown,
         }
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewThread {
+    path: Theirs,
+    diff_side: String,
+    start_line: Option<u32>,
+    line: Option<u32>,
+    original_start_line: Option<u32>,
+    original_line: Option<u32>,
+    is_resolved: bool,
+    is_outdated: bool,
+    first: First,
+    comments: List<Comment>,
+}
+
+#[derive(Deserialize)]
+struct First {
+    nodes: Vec<Written>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Written {
+    diff_hunk: Theirs,
+    #[serde(deserialize_with = "oid")]
+    original_commit: Option<String>,
+}
+
+impl From<ReviewThread> for Thread {
+    fn from(from: ReviewThread) -> Self {
+        let lines = |start: Option<u32>, end: Option<u32>| end.map(|to| Lines { from: start.unwrap_or(to), to });
+        let (hunk, original_commit) = from.first.nodes.into_iter().next().map_or((None, None), |first| (Some(first.diff_hunk), first.original_commit));
+        Self {
+            path: from.path,
+            side: from.diff_side,
+            lines: lines(from.start_line, from.line),
+            original_lines: lines(from.original_start_line, from.original_line),
+            original_commit,
+            hunk,
+            resolved: from.is_resolved,
+            outdated: from.is_outdated,
+            comments: from.comments,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ChangedFile {
+    filename: Theirs,
+    previous_filename: Option<Theirs>,
+    status: String,
+    additions: u32,
+    deletions: u32,
+    patch: Option<Theirs>,
+    contents_url: Option<String>,
+}
+
+impl ChangedFile {
+    /// GitHub names the commit only in the address of the file at it.
+    fn commit(&self) -> Option<String> {
+        let (_, commit) = self.contents_url.as_deref()?.rsplit_once("?ref=")?;
+        (commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit())).then(|| commit.into())
+    }
+}
+
+impl From<ChangedFile> for File {
+    fn from(from: ChangedFile) -> Self {
+        let patch = match from.patch {
+            None => Patch::None,
+            Some(patch) => {
+                let changed = |sign: char| patch.0.split('\n').filter(|line| line.starts_with(sign)).count();
+                if changed('+') < from.additions as usize || changed('-') < from.deletions as usize { Patch::Cut(patch) } else { Patch::Whole(patch) }
+            }
+        };
+        Self { path: from.filename, previous_path: from.previous_filename, status: from.status, additions: from.additions, deletions: from.deletions, patch }
+    }
+}
+
+/// The reply to `--include`: the headers, a blank line, then the files. Nothing but the `link` header is looked at.
+pub(crate) fn files(stdout: &[u8], page: FilePage) -> Outcome<Files> {
+    let bad = Outcome::CouldNotRead(Unreadable::BadAnswer);
+    let Some(end) = stdout.windows(4).position(|bytes| bytes == b"\r\n\r\n") else { return bad };
+    let headers = String::from_utf8_lossy(&stdout[..end]);
+    let another = headers.lines().filter_map(|line| line.split_once(':')).any(|(name, value)| name.eq_ignore_ascii_case("link") && value.contains("rel=\"next\""));
+    let Ok(found) = serde_json::from_slice::<Vec<ChangedFile>>(&stdout[end + 4..]) else { return bad };
+    let next = another.then(|| FilePage::new(page.0 + 1)).flatten();
+    let more_unlisted = next.is_none() && (another || page.0 == 30 && found.len() == FilePage::HOLDS);
+    if found.is_empty() && !another {
+        return Outcome::NothingThere;
+    }
+    let mut commits = found.iter().filter_map(ChangedFile::commit);
+    let head_commit = commits.next();
+    if commits.any(|commit| Some(commit) != head_commit) {
+        return Outcome::CouldNotRead(Unreadable::HeadMoved);
+    }
+    Outcome::Read(Files { head_commit, files: found.into_iter().map(File::from).collect(), next, more_unlisted })
 }
 
 #[derive(Deserialize)]
@@ -395,6 +665,37 @@ impl Reply {
         }
     }
 
+    pub(crate) fn pull(mut self) -> Outcome<Described> {
+        serde_json::from_value(self.pull_request()).map_or(Outcome::CouldNotRead(Unreadable::BadAnswer), Outcome::Read)
+    }
+
+    pub(crate) fn comments(self) -> Outcome<Page<Comment>> {
+        self.page("comments").map_or_else(Outcome::CouldNotRead, listed)
+    }
+
+    pub(crate) fn reviews(self) -> Outcome<Page<WrittenReview>> {
+        self.page("reviews").map_or_else(Outcome::CouldNotRead, listed)
+    }
+
+    pub(crate) fn threads(mut self) -> Outcome<Threads> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Pull {
+            head_ref_oid: String,
+            review_threads: Page<Thread>,
+        }
+        match serde_json::from_value::<Pull>(self.pull_request()) {
+            Err(_) => Outcome::CouldNotRead(Unreadable::BadAnswer),
+            Ok(pull) if pull.review_threads.items.is_empty() && pull.review_threads.next.is_none() => Outcome::NothingThere,
+            Ok(pull) => Outcome::Read(Threads { head_commit: pull.head_ref_oid, threads: pull.review_threads }),
+        }
+    }
+
+    fn page<T: serde::de::DeserializeOwned>(mut self, name: &str) -> Result<Page<T>, Unreadable> {
+        let page = self.pull_request().get_mut(name).map(Value::take).unwrap_or_default();
+        serde_json::from_value(page).map_err(|_| Unreadable::BadAnswer)
+    }
+
     pub(crate) fn checks(mut self) -> Outcome<Checks> {
         let administers = self.repository["viewerPermission"] == "ADMIN";
         let Ok(pull) = serde_json::from_value::<ChecksPull>(self.pull_request()) else {
@@ -442,6 +743,10 @@ impl Reply {
         }
         Outcome::Read(Deployments { head_commit: pull.head_ref_oid, deployments: found })
     }
+}
+
+fn listed<T>(page: Page<T>) -> Outcome<Page<T>> {
+    if page.items.is_empty() && page.next.is_none() { Outcome::NothingThere } else { Outcome::Read(page) }
 }
 
 fn at_head<T>(commits: Commits<T>, is_head: impl Fn(&T) -> bool) -> Result<T, Unreadable> {

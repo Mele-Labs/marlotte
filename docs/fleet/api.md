@@ -87,11 +87,11 @@ These are requirements and validation goals. K3 remains open. An acknowledged re
 | `marlotte-engine-client` | Calls and the event stream over the socket, and starting the Engine when it is missing | `marlotte-engine-api`, tokio, hyper |
 | `marlotte-engined` | The service: listeners, the hourly sweep, the login item | `marlotte-engine`, tokio, axum |
 | `marlotte-cli` | The `marlotte` command | `marlotte-engine-api`, `marlotte-engine-client`, clap |
-| `marlotte-github` | Three fixed reads through the Mac's own `gh`: pull requests, one pull request's checks, and its deployments. No operation uses it yet | serde |
+| `marlotte-github` | Eight fixed reads through the Mac's own `gh`: the pull requests, and for one of them its description, comments, reviews, review comments, changed files, checks and deployments. No operation uses it yet | serde |
 
 The app may reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. The daemon package produces the installed executable `marlotte-fleetd`.
 
-`marlotte-github` is the only code that uses the owner's GitHub sign-in, and [his approval](../DECISIONS.md) covers those three reads. A new request there needs his approval first. A crew session can rewrite a checkout's `origin`, so a read also needs the repository the Engine recorded for the Ship, and refuses a checkout that belongs to another. The Engine does not keep that record yet, so no operation can offer these reads: the value they need has no constructor. The record needs a schema change, and [K10](../SOURCES.md#open-conflicts) is open on how a Ship binds its roots.
+`marlotte-github` is the only code that uses the owner's GitHub sign-in, and [his approval](../DECISIONS.md) covers reading pull requests, their checks and their deployments. A request for anything else there needs his approval first. A crew session can rewrite a checkout's `origin`, so a read also needs the repository the Engine recorded for the Ship, and refuses a checkout that belongs to another. The Engine does not keep that record yet, so no operation can offer these reads: the value they need has no constructor. The record needs a schema change, and [K10](../SOURCES.md#open-conflicts) is open on how a Ship binds its roots.
 
 <a id="where-fleet-lives"></a>
 
