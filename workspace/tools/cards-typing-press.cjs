@@ -198,8 +198,8 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
   if (own) await using(2, async (s, page) => {
     s.slow(0); await s.box.locator('[data-quiz-go="1"]').click(); await s.said(quiz[1].question); await s.field.fill('Only on Mondays'); await page.waitForTimeout(300)
     await page.reload(); await page.waitForTimeout(700); await s.talk(); await s.said(quiz[2].question)
-    await s.box.locator('input').first().focus(); await page.waitForTimeout(700); await press(page); await s.said('You answered 3 questions')
-    check(`${name}: with a change they never sent it isn’t called settled`, (await about(s)).includes('You hadn’t sent this change') && !/That’s settled/.test(await about(s)), await about(s))
+    await s.box.locator('input').first().focus(); await page.waitForTimeout(700); await press(page); await s.said('Your answers')
+    check(`${name}: with a change they never sent it isn’t called settled`, (await about(s)).includes('You hadn’t sent this change') && (await about(s)).includes('Only on Mondays') && !/That’s settled|You answered/.test(await about(s)), await about(s))
     await page.waitForTimeout(900); await s.shot(`write-on-${at}-${width}-begun`)
     await s.box.locator('[data-kept-remove]').click(); await settled(s, own)
     check(`${name}: and with it removed, it is`, !/hadn’t sent/.test(await about(s)), await about(s))
@@ -289,6 +289,11 @@ exports.apart = async ({ part, start, check, title, into, steps, quiz, NEW }, br
       s.t.working = false; s.j.plan(NEW, steps); await s.show(); await go.waitFor(); await into(go); await s.shot(`plan-apart-${width}-${theme}`)
       const at = await go.evaluate(b => ({ high: b.getBoundingClientRect().height, display: getComputedStyle(b).display }))
       check(`${name}: Read the plan is a button, not a row`, at.display !== 'grid' && at.high < 60, at)
+      // They begin a change, and the app is opened again before it is sent.
+      await box.locator('[data-own-fold] > summary').click(); await box.locator('[data-quiz-go="1"]').click(); await title(page, quiz[1].question); await box.locator('textarea').fill('Only on Mondays'); await page.waitForTimeout(300)
+      await page.reload(); await page.waitForTimeout(700); await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme); await s.talk(); await title(page, 'Your answers'); await into(go); await page.waitForTimeout(900); await s.shot(`plan-apart-${width}-${theme}-begun`)
+      const now = (await box.innerText()).replace(/\s+/g, ' ')
+      check(`${name}: with a change not sent it stays open, says so, and still has the way to the plan`, /You hadn’t sent this change/.test(now) && /Only on Mondays/.test(now) && !/You answered|That’s settled/.test(now) && await go.count() === 1, now)
       await go.click(); await page.waitForTimeout(200)
       check(`${name}: and opens its Voyage`, s.calls.some(([c, x]) => c === 'journal-choose' && x === NEW), s.calls.map(c => c[0]))
     } finally { await s.close() }
