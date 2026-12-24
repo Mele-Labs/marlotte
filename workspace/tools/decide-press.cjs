@@ -44,6 +44,7 @@ async function open(browser, journal, { dir = folder(), width = 1180, theme = 'm
   const channels = {
     'operator-read': () => ({ journal: s.journal }),
     'sitting-act': r => { s.sent.push(r); return refuse ?? true },
+    'journal-evidence': ticket => s.evidence?.(ticket) ?? null,
     'voyage-drafts-read': () => drafts?.read(),
     'voyage-drafts-keep': kept => s.failing ? false : drafts?.keep(kept),
   }
@@ -76,7 +77,7 @@ async function open(browser, journal, { dir = folder(), width = 1180, theme = 'm
   await page.waitForSelector('[data-journal=ready] >> visible=true')
   s.push = async next => { s.journal = next; await page.evaluate(() => window.__changed()); await page.waitForTimeout(120) }
   s.step = async id => { await page.locator(`button[data-open-step=${id}] >> visible=true`).click(); await page.waitForSelector('[data-view=step] [data-accept]') }
-  s.back = async () => { await page.locator('nav [data-view=overview] >> visible=true').first().click(); await page.waitForSelector('[data-view=overview] >> visible=true') }
+  s.back = async () => { await page.locator('[data-voyage-views] [data-view=overview]').click(); await page.waitForSelector('[data-journal=ready]:not([data-view]) >> visible=true') }
   s.sitting = async () => { await page.locator('[data-voyage-views] [data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
   s.words = sel => page.locator(sel).inputValue()
   s.close = async () => { check('no error on the page', !s.errors.length, s.errors); await context.close() }
@@ -126,7 +127,7 @@ const complaint = 'Ask a second pilot.'
       if (own) await s.page.locator(answer).fill('Two, by tide'); else await s.page.locator('#answer-ve_7-0').check()
       await s.page.keyboard.press('Meta+Enter')
       await s.page.waitForTimeout(120)
-      check(name + ' records the answer once', JSON.stringify(s.sent) === JSON.stringify([{ action: 'answer', target: 've_7', answer: own ? 'Two, by tide' : 'Keep it' }]), s.sent)
+      check(name + ' records the answer once', JSON.stringify(s.sent) === JSON.stringify([{ action: 'answer', target: 've_7', answer: own ? 'Two, by tide' : '', pick: own ? null : 0 }]), s.sent)
       check(name + ' reports no failure', !(await s.page.locator('[data-sitting-card]').innerText()).includes('Not recorded'))
       await s.close()
     })
@@ -156,26 +157,36 @@ const complaint = 'Ask a second pilot.'
     for (const [width, theme] of [[1180, 'midnight'], [390, 'fieldnotes']]) await part('an option and words ' + width, async () => {
       const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]), { width, theme })
       await s.sitting()
-      const option = s.page.locator('#answer-ve_7-0'), said = () => s.page.locator('[data-replaced]').innerText()
+      const option = s.page.locator('#answer-ve_7-0'), said = () => s.page.locator('[data-both]').innerText()
       const shot = async name => { if (shots) await s.page.screenshot({ path: path.join(shots, name + '-' + width + '.png') }) }
+      const together = 'Your words are added as a note.'
       await option.check()
+      check(width + ' an option alone says nothing more', await said() === '')
       await s.page.locator(answer).pressSequentially('but by tide')
-      check(width + ' writing says the words replace the choice', !await option.isChecked() && await said() === 'Your words replace the choice.', await said())
-      await shot('words-replace')
+      check(width + ' a note keeps the option, and says the words are added', await option.isChecked() && (await said()).startsWith(together), await said())
       await s.push({ ...s.journal, read: '2026-12-16T21:31:00Z' })
-      check(width + ' and still says so after a refresh', await said() === 'Your words replace the choice.', await said())
-      await option.check()
-      check(width + ' choosing says the choice replaces the words', await s.words(answer) === '' && (await said()).startsWith('Your choice replaces your words.'), await said())
-      await shot('choice-replaces')
-      const fits = await s.page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, high: document.querySelector('[data-replaced] button').getBoundingClientRect().height }))
+      check(width + ' also after a refresh', await option.isChecked() && await s.words(answer) === 'but by tide' && (await said()).startsWith(together), await said())
+      await s.page.locator('#answer-ve_7-1').check(); await option.check()
+      check(width + ' choosing again keeps the note', await s.words(answer) === 'but by tide')
+      await shot('both')
+      const fits = await s.page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, high: document.querySelector('[data-both] button').getBoundingClientRect().height }))
       check(width + ' it fits, with a full-size target', fits.over <= 0 && fits.high >= (width < 768 ? 44 : 24), fits)
-      await s.push({ ...s.journal, read: '2026-12-16T21:32:00Z' })
-      await s.page.locator('[data-use-words]').click()
-      check(width + ' and gives them back', await s.words(answer) === 'but by tide' && !await option.isChecked() && await said() === 'Your words replace the choice.' &&
-        await s.page.evaluate(() => document.activeElement.matches('[data-answer] textarea')), [await s.words(answer), await said()])
+      await s.page.locator('[data-words-only]').click()
+      check(width + ' the option can be left out', !await option.isChecked() && await s.words(answer) === 'but by tide' && await said() === '' &&
+        await s.page.evaluate(() => document.activeElement.matches('[data-answer] textarea')), await said())
+      await option.check()
       await s.page.locator(record).click()
       await s.page.waitForTimeout(80)
-      check(width + ' what is recorded is what is shown', s.sent[0]?.answer === 'but by tide', s.sent)
+      check(width + ' both are sent, the option apart from the words', s.sent[0]?.answer === 'but by tide' && s.sent[0].pick === 0, s.sent)
+      const d = s.journal.decisions[0], mine = state => view([], [d], { ve_7: { state, kind: 'decision', said: 'Keep it\nbut by tide', question: d.question, decision: d, reason: state === 'refused' ? 'conflict' : undefined } })
+      await s.push(mine('recorded'))
+      const card = await s.page.locator('[data-sitting-card]').innerText()
+      check(width + ' the card shows the option chosen and the words', await s.page.locator('[data-sitting-card] input:checked').inputValue() === 'Keep it' && card.includes('“but by tide”'), card)
+      await shot('both-recorded')
+      await s.push(view([], [], {}))
+      await s.push({ ...view([]), decided: [{ ...by, by: 'owner', agent: false, question: d.question, resolution: 'Keep it\nbut by tide', asked: 've_7' }] })
+      await s.back()
+      check(width + ' and so does the Voyage', await s.page.locator('[data-resolution]').innerText() === 'Keep it\nbut by tide', await s.page.locator('[data-resolution]').innerText())
       await s.close()
     })
     // Quit and opened again.
@@ -186,8 +197,6 @@ const complaint = 'Ask a second pilot.'
       await s.sitting()
       await s.page.locator('[data-choose=ve_7]').click(); await s.page.locator(answer).pressSequentially('Two, by tide')
       await s.page.locator('[data-choose=ve_8]').click(); await s.page.locator('#answer-ve_8-1').check()
-      await s.page.locator('[data-talk=discuss]').click()
-      await s.page.locator('[data-talk-field]').pressSequentially('Which light?')
       const dir = s.dir
       // As a quit does, right after the last key.
       check('a quit waits for the last word', await s.page.evaluate(() => window.prepareClose()))
@@ -200,14 +209,50 @@ const complaint = 'Ask a second pilot.'
       check('the answer is still there', await s.words(answer) === 'Two, by tide', await s.words(answer))
       await s.page.locator('[data-choose=ve_8]').click()
       check('the choice is still there', await s.page.locator('#answer-ve_8-1').isChecked())
-      await s.page.locator('[data-talk=discuss]').click()
-      check('the Discuss words are still there', await s.words('[data-talk-field]') === 'Which light?', await s.words('[data-talk-field]'))
       // Recorded, its draft goes, also from this Mac.
       await s.page.locator('[data-choose=ve_7]').click(); await s.page.locator(record).click()
       await s.push(view(journal.steps, [ask('ve_8', 'Keep the light?')], { ve_7: { state: 'recorded', kind: 'decision', said: 'Two, by tide', question: 'One chart or two?', decision: ask('ve_7', 'One chart or two?') } }))
       await s.page.waitForTimeout(80)
       const kept = fs.readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.json')).map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join()
-      check('a recorded answer is no longer kept as a draft, and the rest are', !kept.includes('Two, by tide') && kept.includes(complaint) && kept.includes('Which light?'), kept)
+      check('a recorded answer is no longer kept as a draft, and the rest are', !kept.includes('Two, by tide') && kept.includes(complaint), kept)
+      await s.close()
+    })
+    // A name in the evidence opens what it names, or it doesn't look as if it would.
+    for (const width of [1180, 390]) await part('evidence ' + width, async () => {
+      const commit = 'c0ffee1c0ffee1c0ffee1c0ffee1c0ffee1c0ffe', opens = { ['commit ' + commit]: 'commit ' + commit, 'branch work/tide': 'branch work/tide', 'file /ship/run.log': 'file /ship/run.log' }
+      const row = step('d1', 've_3', { ...handback('ve_4', 'Moved the buoy.'), commits: [commit, 'dead'], refs: [{ kind: 'file', id: '/ship/run.log', label: 'run.log' }, { kind: 'file', id: '/away/x.log' }] })
+      Object.assign(row.assignment, { branch: 'work/tide', opens })
+      const s = await open(browser, view([row]), { width, theme: width < 768 ? 'daylight' : 'midnight' })
+      const long = 'x'.repeat(300)
+      s.asked = []
+      s.evidence = ticket => { s.asked.push(ticket); return ticket.startsWith('file') ? { title: 'run.log', text: '<b>ok 1</b>\n' + long }
+        : ticket.startsWith('commit') ? { title: 'Move the buoy', sha: commit, at, message: 'Move the buoy\n\nBy the tide.', cut: false, files: [{ path: 'chart.txt', added: 1, deleted: 1, lines: ['@@ -1 +1 @@', '-a', '+' + long] }] } : null }
+      await s.step('d1')
+      await s.page.locator('details[data-checks] > summary').click()
+      const name = t => s.page.locator(`[data-checks] [data-open-evidence="${t}"]`), sheet = s.page.locator('dialog[data-evidence-view]')
+      check(width + ' only what opens is a button', await s.page.locator('[data-checks] [data-open-evidence]').count() === 3, await s.page.locator('[data-checks]').innerHTML())
+      const fits = async what => { const r = await s.page.evaluate(() => { const d = document.querySelector('dialog[data-evidence-view]'); return [document.documentElement.scrollWidth - innerWidth, d.scrollWidth - d.clientWidth] }); check(width + ' ' + what + ' fits', r.every(n => n <= 0), r) }
+      await name('commit ' + commit).click(); await sheet.waitFor()
+      const shown = await sheet.innerText()
+      check(width + ' a commit shows what it changed', ['Move the buoy', 'c0ffee1', 'By the tide.', 'chart.txt', '1 changed file', '-a'].every(x => shown.includes(x)), shown)
+      await fits('a commit')
+      if (shots) await s.page.screenshot({ path: path.join(shots, 'commit-' + width + '.png') })
+      await s.push({ ...s.journal, read: '2026-12-16T21:32:00Z' })
+      check(width + ' it stays through a refresh', await sheet.isVisible())
+      await s.page.keyboard.press('Escape'); await s.page.waitForTimeout(50)
+      check(width + ' Escape goes back to the name pressed', !await sheet.count() && await s.page.evaluate(() => document.activeElement.dataset.openEvidence) === 'commit ' + commit)
+      await name('file /ship/run.log').click(); await sheet.waitFor()
+      check(width + ' a file shows its text, not its markup', (await sheet.locator('pre').innerText()).startsWith('<b>ok 1</b>'))
+      await fits('a file')
+      if (shots) await s.page.screenshot({ path: path.join(shots, 'file-' + width + '.png') })
+      await sheet.getByRole('button', { name: 'Close' }).click()
+      await name('branch work/tide').click(); await sheet.waitFor()
+      check(width + ' what can’t be read says so', (await sheet.innerText()).includes('It can’t be read.'))
+      await s.page.keyboard.press('Escape')
+      check(width + ' each press asked once', s.asked.length === 3, s.asked)
+      await s.page.evaluate(() => document.querySelector('[data-open-evidence]').click()); await s.page.waitForTimeout(80)
+      check(width + ' a script opens nothing', s.asked.length === 3, s.asked)
+      if (shots) { await s.page.keyboard.press('Escape'); await s.page.locator('[data-checks]').screenshot({ path: path.join(shots, 'evidence-' + width + '.png') }) }
       await s.close()
     })
     await part('words that can’t be kept', async () => {
