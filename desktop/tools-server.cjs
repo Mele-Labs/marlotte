@@ -208,7 +208,7 @@ const L = (items, description) => ({ type: 'array', items, description })
 const O = (properties, required = [], description) => ({ type: 'object', ...(description ? { description } : {}), properties, required, additionalProperties: false })
 const VOYAGE = S('The Voyage’s id, from voyages.')
 const STEP = O({ id: S('Keep the id of a step that is already in the plan. For a new one leave it out, or give one that no step has had when you drop another step.'), title: S('Short and plain.'), outcome: S('What the owner will be able to see or try when it is done, in a sentence. Every step needs one.'),
-  role: S(`Who does it: ${Object.keys(CREW).join(' or ')}. They see this before they approve.`), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }) }, ['title'])
+  role: S(`Who does it: ${Object.keys(CREW).join(' or ')}. They see this before they approve.`), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }), why: S('For a step that is on hold in this version: why it still waits, now that the plan is as it is.') }, ['title'])
 
 const PAGE = S('The Page’s id, from pages.')
 const BLOCK = 'One paragraph. Start it with ## for a heading, - for a bullet, 1. for a number, - [ ] for a to-do or > for a quote. **bold**, *italic*, ~~struck~~, `code` and [links](https://…) work in it.'
@@ -307,7 +307,10 @@ const tools = [
       const now = steps ? outline(steps, v.plan?.body.steps, v.all.filter(x => x.kind === 'plan')) : v.plan.body.steps, before = new Map(v.plan?.body.steps.map(s => [s.id, s]))
       const early = now.find(s => approval.begun(s) && s.status !== before.get(s.id)?.status), stopped = now.filter(s => reworded(before.get(s.id), s)).map(s => s.title)
       if (early) throw new Said(`Use voyage_step to start “${early.title}”, once the owner has approved the plan. Nothing was recorded.`)
-      return { ...await plan(v, now, { page }), page: page ?? planPage(v.plan), ...(stopped.length ? { stopped, stop: 'These had started. Their words changed, so they wait for the owner again. Stop any work on them.' } : {}) }
+      // A new version answers for its holds itself, so a reason it has settled doesn't stay beside it.
+      const reasons = steps && Object.fromEntries(now.filter(s => s.status === 'held').map(s => [s.id, steps.find(x => x.id === s.id)?.why?.trim()])), mute = now.find(s => reasons && s.id in reasons && !reasons[s.id])
+      if (mute) throw new Said(`“${mute.title}” is still on hold in this version. Give why it waits now, or set its state to waiting. Nothing was recorded.`)
+      return { ...await plan(v, now, { page, reasons }), page: page ?? planPage(v.plan), ...(stopped.length ? { stopped, stop: 'These had started. Their words changed, so they wait for the owner again. Stop any work on them.' } : {}) }
     } },
   { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }), why: S('For held: why it waits and what would let it go on, in a sentence the owner reads on the step.') }, ['voyage', 'step', 'state']),
     description: 'Mark where one step stands. It starts only once the owner pressed Approve on it as it is worded. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on.',
@@ -325,9 +328,12 @@ const tools = [
       const { steps: _, ...said } = await plan(v, steps.map(s => s === now ? { ...s, status: state } : s), held ? { reasons: { [step]: why } } : {})
       return { ...said, step, state, ...(held ? { why: why.trim() } : {}) }
     } },
-  { name: 'voyage_report', input: O({ voyage: VOYAGE, step: S('The step’s id.'), result: S('What happened, in plain language the owner can judge.'), checked: L(S('One thing you checked, and what you saw.'), 'Only what you really checked.'), commits: L(S('A commit.'), 'Commits that hold the work.') }, ['voyage', 'step', 'result']),
+  { name: 'voyage_report', input: O({ voyage: VOYAGE, step: S('The step’s id.'), result: S('What they can now see or do, in two or three short sentences of plain language. The rest goes in more.'), more: L(S('One thing, in a sentence or two.'), 'What else they need to judge it, a few short parts: what you left out, what you decided, what to look at.'), checked: L(S('One thing you checked, and what you saw.'), 'Only what you really checked.'), commits: L(S('A commit.'), 'Commits that hold the work.') }, ['voyage', 'step', 'result']),
     description: 'Record the result of a step you worked on. It goes to the owner to accept or send back. The files you changed in your copy since your last result are shown with it, and pictures among them are shown as pictures. Report failures too.',
-    async call({ voyage, step, result, checked, commits }) {
+    async call({ voyage, step, result: short, more = [], checked, commits }) {
+      if (short.length > 600) throw new Said('That is too long to read at a glance. Give the result in two or three short sentences, and the rest as short parts in more. Nothing was recorded.')
+      // The first paragraph is what they read first, and each other thing is one of its own.
+      const result = [short, ...more].map(t => t.trim()).filter(Boolean).join('\n\n')
       const v = await read(voyage)
       const now = v.plan?.body.steps.find(s => s.id === step)
       if (!now) throw new Said(`The plan has no step ${step}. Nothing was recorded.`)
@@ -349,7 +355,7 @@ const tools = [
       return { voyage, step, recorded: true, waiting_on: 'owner' }
     } },
   { name: 'work_ready', reads: true, input: O({ voyage: VOYAGE, step: S('The step’s id.') }, ['voyage', 'step']),
-    description: 'Before you bring a crew member’s accepted result into the project: which commit holds exactly what the owner accepted, where the project is and which branch it is on, and whether anything stands in the way. Call it again afterwards to see that it’s in.',
+    description: 'Whether a crew member’s accepted result is in the project: which commit holds exactly what the owner accepted, which branch the project is on, and whether anything would stand in its way. It only looks, and brings nothing in.',
     async call({ voyage, step }) { return app({ op: 'bring', voyage, step }, 60_000) } },
   { name: 'voyage_handoff', input: O({ voyage: VOYAGE, next: S('What should happen next.'), underway: L(S('One thing.'), 'What is unfinished.'), questions: L(S('One question.'), 'What is still unanswered.') }, ['voyage', 'next']),
     description: 'Leave a short note on where a Voyage stands for whoever continues it, which may be you with no memory of this. Do it before you stop with work unfinished. 1 KB at most.',

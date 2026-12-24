@@ -33,6 +33,7 @@ test('a step that stands still says why and needs the owner, and one that goes o
     [{ state: 'no-mate' }, /once First mate has started/, true],
     [{ state: 'working', status: 'running', behind: true }, /Engineer started without your uncommitted changes\./, false],
     [{ state: 'accepted', status: 'done', placed: true, branch: 'main' }, /The work is in the project, on main\./, false],
+    [{ state: 'apart', status: 'done', placed: false }, /The work isn’t in the project yet\. Ask First mate about it\./, true],
     [{ state: 'accepted', status: 'done', placed: false, waits: true }, /The work waits until your own changes in the project are committed\./, false],
   ]) {
     const said = row(hand)
@@ -60,6 +61,7 @@ test('each thing that stands still is named under Needs you with the one press t
     [ask('nobody'), /Nobody has started “Send it”/, /data-open-asker="first-mate"[^>]*>Open</],
     [ask('unheard'), /First mate hasn’t heard that “Send it” is on hold/, /data-open-asker="first-mate"/],
     [ask('unheard', { bare: true }), /First mate hasn’t heard that “Send it” has no result/, /data-open-asker="first-mate"/],
+    [ask('apart'), /“Send it” isn’t in the project yet/, /data-open-asker="first-mate"/],
     [ask('cannot'), /Marlotte can’t start Engineer for “Send it”/, /data-open-asker="first-mate"/],
   ]) for (const html of [homeHTML(view({}, [a])), journalHTML(view({}, [a]))]) { assert.match(plain(html), words); assert.match(html, button) }
 })
@@ -67,4 +69,9 @@ test('what a result was made without is said where it is accepted, and First mat
   const said = lacks => plain(journalHTML(view({ lacks, status: 'done' })))
   assert.match(said({ of: ['Pick a sound'], told: true }), /made without your accepted work on “Pick a sound”\. First mate has been told\./)
   assert.doesNotMatch(said({ of: ['Pick a sound'], told: false }), /has been told/)
+})
+test('a result leads with its first paragraph, and the rest stands as separate parts', () => {
+  const { stepHTML } = require(join(out, 'components/journal.js')), v = view({ status: 'done' })
+  v.steps[0].assignment = { entry: 'a', step: 's1', holder: { role: 'engineer' }, checks: [], caller: 'agent:first-mate', handback: { entry: 'h', outcome: 'It arrives.\n\nNo sound <yet>.\n\nTry it on a phone.', claims: [], commits: [], refs: [] } }
+  assert.match(stepHTML(v, 's1'), /<p data-outcome>It arrives\.<\/p><ul data-outcome-more><li>No sound &lt;yet&gt;\.<\/li><li>Try it on a phone\.<\/li><\/ul>/)
 })

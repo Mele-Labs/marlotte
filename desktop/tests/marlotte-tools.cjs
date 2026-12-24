@@ -360,6 +360,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
 
   assert.equal((await fm.use('quiz_answers', { voyage })).done, true)
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'held' }, /why it is on hold/)
+  await fm.refused('voyage_report', { voyage, step: 's1', result: 'It works. '.repeat(70) }, /two or three short sentences/)
   await fm.use('voyage_step', { voyage, step: 's1', state: 'held', why: 'Reminders go by email / now: “100%” sure' })
   const holds = async () => (await fm.use('voyage_read', { voyage })).plan.steps.map(s => s.why)
   assert.deepEqual((await holds()).filter(Boolean), ['Reminders go by email / now: “100%” sure'])

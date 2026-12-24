@@ -70,7 +70,7 @@ type Earlier = { title: string; step?: string; retired: boolean; assignment: Ass
 type Hand = { role: string; start?: string; state: 'ready' | 'giving' | 'queued' | 'working' | 'back' | 'accepted' | 'bare' | Stands; after?: string; in?: string; at?: string; stuck?: true; said?: string; why?: string; cut?: true; signedOut?: true; behind?: true; placed?: boolean; branch?: string; waits?: true; bare?: true }
 // Why a step stands still until the owner does something.
 // `bare` is one marked done with no result.
-type Stands = 'stopped' | 'not-sent' | 'no-start' | 'unsure' | 'cannot' | 'no-mate' | 'nobody' | 'unheard' | 'still' | 'halted'
+type Stands = 'stopped' | 'not-sent' | 'no-start' | 'unsure' | 'cannot' | 'no-mate' | 'nobody' | 'unheard' | 'still' | 'halted' | 'apart'
 // `lacks` is what a result was made without: the accepted steps by title, or what was committed in the project when there are none.
 type Step = Source & { lacks?: { of: string[]; told: boolean }; hand?: Hand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; requires?: string[]; hold?: string; again?: true }
 // `seq` is the decision entry's place in the journal, when the host read the entry.
@@ -396,7 +396,7 @@ function status(s: Step): { text: string; tone: string } {
 }
 
 // What the row says of whoever does the step, beside its state.
-const stillOwners = (s: Step) => ['ready', 'halted', 'stopped', 'not-sent', 'no-start', 'unsure', 'cannot', 'no-mate', 'nobody', 'unheard', 'still'].includes(s.hand?.state ?? '')
+const stillOwners = (s: Step) => ['ready', 'halted', 'stopped', 'not-sent', 'no-start', 'unsure', 'cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart'].includes(s.hand?.state ?? '')
 // What keeps a crew member's conversation from running, in a sentence. Their own page has the rest.
 const TROUBLE: Record<string, string> = { 'signed-out': 'Claude Code couldn’t sign in.', 'no-claude': 'Claude Code isn’t installed on this Mac.', 'no-plan': 'Claude Code isn’t using your subscription.', 'didnt-start': 'Claude Code didn’t start.', ended: 'Claude Code stopped.',
   'no-project': 'This Ship’s folder isn’t there.', folder: 'This Ship has no folder yet.', 'still-running': 'Its last session is still closing.', lost: 'Its role was given up here.', role: 'The Engine didn’t confirm its role.', declined: 'Its start was cancelled.',
@@ -417,7 +417,8 @@ function handWords(h: Hand): string {
     case 'halted': return `You stopped ${who}.`
     case 'cannot': return `Marlotte can’t start ${who}. Ask First mate to give this to someone else.`
     case 'no-mate': return `${who} gets this once First mate has started.`
-    case 'accepted': return h.placed ? `The work is in the project${h.branch ? `, on ${h.branch}` : ''}.` : h.waits ? 'The work waits until your own changes in the project are committed.' : `The work is still in ${who}’s copy. First mate brings it into the project.`
+    case 'apart': return h.waits ? 'The work waits until your own changes in the project are committed.' : 'The work isn’t in the project yet. Ask First mate about it.'
+    case 'accepted': return h.placed ? `The work is in the project${h.branch ? `, on ${h.branch}` : ''}.` : h.waits ? 'The work waits until your own changes in the project are committed.' : `The work is still in ${who}’s copy.`
   }
   return ''
 }
@@ -704,7 +705,9 @@ const pictures = (h: Reported) => {
   return all.length ? `<div data-result-pictures>${all.map(p => `<figure>${p.state === 'ready' ? `<div data-result-picture="${e(p.ticket)}" data-kind="${p.kind}" data-name="${e(p.name)}"></div>` : ''}<figcaption>${e(p.name)}${p.reason ? '. ' + e(p.reason) : ''}</figcaption></figure>`).join('')}</div>` : ''
 }
 // What was said of one result, and what is there to see of it.
-const said = (a: Assignment, h: Reported) => `<p data-outcome>${e(h.outcome)}</p>${changedFiles(h)}${pictures(h)}${h.claims.length
+// The first paragraph is the result, and what follows is one thing each.
+const told = (text: string) => { const [first, ...more] = text.trim().split(/\n\s*\n/); return `<p data-outcome>${e(first)}</p>${more.length ? `<ul data-outcome-more>${more.map(m => `<li>${e(m)}</li>`).join('')}</ul>` : ''}` }
+const said = (a: Assignment, h: Reported) => `${told(h.outcome)}${changedFiles(h)}${pictures(h)}${h.claims.length
   ? `<h3>What ${e(person(h.by ?? a.holder.role))} checked</h3><ul>${h.claims.map(c => '<li>' + e(c) + '</li>').join('')}</ul>` : ''}`
 
 // What an assignment's record holds: the handback, the checks, and the owner's accept or send-back.
@@ -2175,6 +2178,7 @@ const askedFor = (a: Ask) => {
     case 'halted': return `You stopped ${who} before ${what}`
     case 'nobody': return `Nobody has started ${what}`
     case 'unheard': return `First mate hasn’t heard that ${what} ${a.bare ? 'has no result' : a.failed ? 'failed' : 'is on hold'}`
+    case 'apart': return `${what} isn’t in the project yet`
     case 'still': return a.bare ? `${what} was marked done with no result` : `Nobody is working on ${what}`
     case 'not-sent': return `${who} hasn’t started ${what}`
     case 'unsure': return `Marlotte can’t tell whether ${who} has ${what}`
@@ -2284,7 +2288,7 @@ function waitsHTML(v: Ready, owed: Need[], others: Listed[], home = true, compac
     `Waiting on your ${r.waiting === 1 ? 'decision' : decisionCount(r.waiting!)} in ${e(named(r))}`)}</li>`)
   if (home) for (const d of v.decisions) if (d.waiting && !owner(d.waiting)) items.push(`<li data-wait="crew"><p><strong>${e(firstLine(d.question))}</strong><small>Waiting on ${e(person(d.waiting))}</small></p></li>`)
   const held = home && !compact ? v.steps.filter(s => s.status === 'held' && !inReview(s)) : []
-  for (const s of held.slice(0, 3)) items.push(`<li data-wait="held">${go(`data-route-step="${e(s.id)}"`, e(s.title), [heldBy(s), 'On hold'].filter(Boolean).join(' · '), e(firstLine(s.hold ?? '') || prerequisites(v, s).slice(0, 1).map(x => `Waits for “${x.title}”.`).join('')))}</li>`)
+  for (const s of held.slice(0, 3)) items.push(`<li data-wait="held">${go(`data-route-step="${e(s.id)}"`, e(s.title), [heldBy(s), 'On hold'].filter(Boolean).join(' · '), e(firstLine(s.hold ?? '') || prerequisites(v, s).slice(0, 1).map(x => `Waits for “${x.title}”.`).join('') || s.outcome || ''))}</li>`)
   if (!items.length) return ''
   const more = held.length - 3
   return `<section data-home-waits aria-labelledby="home-waits"><h2 id="home-waits">${compact && freshRead(v) ? 'From the crew' : waitsTitle(v)}</h2>

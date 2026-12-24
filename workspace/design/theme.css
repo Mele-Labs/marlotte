@@ -4413,6 +4413,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-view=step] section[data-evidence] > [data-holder] h2 { margin: 0; font-size: 1em; }
 .development [data-journal] [data-evidence] > [data-holder] small { color: var(--ink-2); }
 .development [data-view=step] section[data-evidence] > [data-outcome] { font-size: 1.16em; line-height: 1.5; margin-block: var(--talk-space-8) var(--talk-space-16); }
+.development [data-journal] [data-outcome-more] { display: grid; gap: var(--talk-space-8); margin-block: 0 var(--talk-space-16); padding-inline-start: var(--talk-space-16); color: var(--ink-2); }
 .development [data-journal] [data-evidence] h3 { margin-block: var(--talk-space-16) var(--talk-space-4); font-size: 1em; }
 .development [data-journal] [data-evidence] h3 > [data-lines] { font-weight: 400; }
 .development :is([data-past-result], [data-earlier-results]) > summary > span:first-child { flex: none; color: var(--ink); font-weight: 600; }

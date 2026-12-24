@@ -1,7 +1,7 @@
 'use strict'
 // Run by WALK=handing scripts/check-conversation: ELECTRON FLEETD BASE ENROLLMENT [SHOTS].
 // An approved step in the real desktop: Marlotte gives it to Engineer, whose question goes to First mate, whose result
-// goes to the owner, and whose accepted work First mate brings into the project. Two sessions, one real Engine, no provider.
+// goes to the owner, and whose accepted work is said not to be in the project until it is. Two sessions, one real Engine, no provider.
 const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
@@ -57,7 +57,7 @@ test('handing', { timeout: 300_000 }, async t => {
   // Engineer starts by itself, asks First mate, and is given the step again with the answer. Then it asks the owner before it writes a file.
   await said('first-mate', 'I answered Engineer.')
   await me.until(`document.querySelector('[data-needs] [data-open-asker=engineer]')`, 'Engineer to need the owner')
-  await row('s1', ['Needs you', 'changes that weren’t committed'])
+  await row('s1', ['Needs you', 'without your uncommitted changes'])
   assert.deepEqual(await me.run('questions'), [], 'the press was the agreement')
   assert.deepEqual(await got('engineer'), ['To do: Send the reminder', 'To do: Send the reminder'])
   assert.deepEqual(all('assignment').map(x => [x.caller, x.body.holder.role]), [['agent:first-mate@marlotte', 'engineer'], ['agent:first-mate@marlotte', 'engineer']])
@@ -79,16 +79,22 @@ test('handing', { timeout: 300_000 }, async t => {
   await me.click('button[data-sitting-action=accept]')
   await said('first-mate', 'It waits until your changes are committed.')
   await voyage()
-  await row('s1', ['Accepted', 'still in Engineer’s copy']); await row('s2', ['In progress'])
+  await row('s1', ['Accepted', 'waits until your own changes in the project are committed']); await row('s2', ['In progress'])
   assert.deepEqual((await got('engineer')).at(-1), 'To do: Add snooze')
   assert.match(await me.evaluate(`window.offlineVoyage.crew.own.page('engineer').then(p => p.items.findLast(i => i.from).text)`), /- [0-9a-f]{12}, the accepted work on “Send the reminder”/)
   await both('4-accepted')
   assert.deepEqual([fs.existsSync(path.join(work, 's1.txt')), fs.readFileSync(path.join(work, 'notes.txt'), 'utf8')], [false, 'one\n8:30\nthree\n'])
   git('commit', '-qam', 'Earlier')
-  await talk('first-mate'); await say('first-mate', 'bring it in'); await said('first-mate', 'It’s in the project now.')
+  await talk('first-mate'); await say('first-mate', 'bring it in'); await said('first-mate', 'It isn’t in.')
+  assert.equal(fs.existsSync(path.join(work, 's1.txt')), false)
+  // Nobody can bring it in, so that is what the owner reads, where they look.
+  await wait(31_000) // how long a step may stand before he is asked
+  await goHome(); await me.until(`document.querySelector('[data-home-needs]')?.innerText.includes('“Send the reminder” isn’t in the project yet')`, 'Home says it isn’t in')
+  await both('5-not-in')
+  const kept = all('handback')[0].refs.find(r => r.id.startsWith('marlotte:work/')).id.slice(14)
+  git('merge', '-q', '--no-ff', '-m', 'In', kept)
   assert.equal(fs.readFileSync(path.join(work, 's1.txt'), 'utf8'), 'Done: s1')
-  await both('5-first-mate')
-  await voyage(); await row('s1', ['The work is in the project.'])
+  await voyage(); await row('s1', ['The work is in the project, on '])
 
   // The app gone while Engineer is on it. It isn't said to be running, nor given it again, and the owner is told.
   await me.crash(); me = await open('own'); await me.run('size', [1280, 900])
@@ -111,7 +117,7 @@ test('handing', { timeout: 300_000 }, async t => {
   await said('first-mate', 'old-charts')
   const old = async () => { await goHome(); const row = `[...document.querySelectorAll('[role=treeitem][data-slug="old-charts"], [data-journey-row]')].find(x => x.getClientRects().length && x.innerText.includes('Old charts'))`; await me.until(row, 'the old Voyage'); await me.evaluate(row + '.click()'); await me.click('[data-voyage-views] [data-view=overview]'); await me.says('Sort the charts') }
   await old(); await me.click('[data-approve-yes]')
-  await row('s1', ['Queued', 'Engineer does “Add snooze” first.'])
+  await row('s1', ['Queued', 'Waiting for “Add snooze” in Tide reminders, which needs you.'])
   await me.crash()
   const file = fs.readdirSync(base, { recursive: true }).find(f => f.endsWith('presses-v1.jsonl')), at = path.join(base, file), lines = fs.readFileSync(at, 'utf8').split('\n')
   const last = lines.findLastIndex(l => l.startsWith('["go"'))
@@ -122,9 +128,9 @@ test('handing', { timeout: 300_000 }, async t => {
   await both('9-old-plan')
   // A script's press on it starts nothing.
   await me.evaluate(`document.querySelector('[data-quiz-press=start]').click()`); await wait(500)
-  assert.ok(!fs.readFileSync(at, 'utf8').includes('"s1"]\n'))
+  assert.ok(!fs.readFileSync(at, 'utf8').includes(',"s1",'))
   await old(); await me.click('[data-quiz-press=start]')
   await row('s1', ['Queued'])
-  assert.ok(fs.readFileSync(at, 'utf8').trimEnd().endsWith('"s1"]'))
+  assert.match(fs.readFileSync(at, 'utf8').trimEnd().split('\n').at(-1), /^\["go",.*,"s1","[^"]+"\]$/)
   await both('10-started')
 })
