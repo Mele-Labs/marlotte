@@ -48,7 +48,8 @@ const cut = s => s.length > SHOWN ? s.slice(0, SHOWN) + `\n… ${s.length - SHOW
 function runWords(i) {
   const left = i.left ? ` ${i.left === 1 ? 'One process' : i.left + ' processes'} it started couldn’t be ended and may still be running.` : ''
   // All the Engine has is that it was run: the app was ended before it could say more.
-  if (!i.running && i.code === undefined) return `In ${i.folder} the owner ran:\n${i.command}\nMarlotte closed while it ran, so what it printed was lost.`
+  if (!i.running && i.code === undefined) return `In ${i.folder} the owner ran:\n${i.command}\nMarlotte closed while it ran. What it printed was lost, and something it started may still be running.`
+  if (i.unrun) return `In ${i.folder} the owner pressed play on:\n${i.command}\nIt didn’t run: ${i.unrun === 'folder' ? 'the login shell couldn’t get to that folder' : 'the owner’s login files ended the shell first'}.`
   const how = i.running ? 'It is still running. So far it printed:' : i.closed ? `Marlotte closed while it ran.${left} It had printed:` : `${i.stopped ? 'The owner stopped it.' + left : `Exit code ${i.code}.`} It ran for ${Math.max(1, Math.round(i.ms / 1000))} s and printed:`
   return `In ${i.folder} the owner ran:\n${i.command}\n${how}\n${plain(i.output ?? '').trim() || '(nothing)'}`
 }
@@ -70,12 +71,17 @@ function recall(thread, title) {
 }
 
 // The environment a terminal would give: an app opened from the Dock has almost none of it. Kept in
-// memory and passed on, never shown or written down.
-const outside = base => Object.fromEntries(Object.entries(base).filter(([k]) => !/^(ELECTRON_|MARLOTTE_|NODE_OPTIONS$|CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|SSE_PORT)$)/.test(k)))
+// memory and passed on, never shown or written down. The name and the shell are the account's own: macOS
+// gives them to a terminal, but not to an app that a script starts. Claude Code finds its sign-in by the name.
+function outside(base) {
+  const { username, shell } = os.userInfo()
+  const start = Object.fromEntries(Object.entries(base).filter(([k]) => !/^(ELECTRON_|MARLOTTE_|NODE_OPTIONS$|CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|SSE_PORT)$)/.test(k)))
+  return Object.assign(start, { USER: username, LOGNAME: username, SHELL: start.SHELL || shell || '/bin/zsh' })
+}
 function terminalEnv(base) {
   const start = outside(base)
   return new Promise(resolve => {
-    execFile(start.SHELL || '/bin/zsh', ['-ilc', 'printf "\\0marlotte\\0"; /usr/bin/env -0'],
+    execFile(start.SHELL, ['-ilc', 'printf "\\0marlotte\\0"; /usr/bin/env -0'],
       { env: { TERM: 'dumb', ...start }, timeout: 10_000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (_, out) => {
         const found = String(out ?? '').split('\0marlotte\0')[1]
         const env = found && Object.fromEntries(found.split('\0').filter(x => x.includes('=')).map(x => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))
@@ -776,13 +782,13 @@ function open(cfg, o) {
       if (out.state !== 'posted' || closed) return { refused: 'unrecorded' }
       const item = push(r, { id: out.messages[0], last: out.messages.at(-1), seq: out.seq, kind: 'run', of, block, folder, command, output: '', running: true, unsent: true })
       const base = outside({ ...process.env, HOME: home })
-      running.set(item, runCommand({ command, folder, env: base, shell: base.SHELL || os.userInfo().shell || '/bin/zsh' }, { changed: () => touch(r, item), ended: how => over(r, item, how) }))
+      running.set(item, runCommand({ command, folder, env: base, shell: base.SHELL }, { changed: () => touch(r, item), ended: how => over(r, item, how) }))
       touch(r, item)
       return { ok: true }
     } finally { r.starts.delete(id + block) }
   }
-  function over(r, item, { code, ms, stopped, left }) {
-    const end = { code, ms, ...running.get(item).kept, ...(left ? { left } : {}), ...(stopped ? { stopped } : {}), ...(closed ? { closed } : {}) }
+  function over(r, item, { code, ms, stopped, left, unrun }) {
+    const end = { code, ms, ...running.get(item).kept, ...(left ? { left } : {}), ...(unrun && !closed ? { unrun } : {}), ...(stopped ? { stopped } : {}), ...(closed ? { closed } : {}) }
     running.delete(item)
     delete item.running
     // A message on its way has it still running, so how it ended goes with the next.

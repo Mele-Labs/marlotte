@@ -66,7 +66,7 @@ function heard(body) {
   return out
 }
 
-const done = ({ code, ms, stopped, closed, left, dropped, output }) => ({ code, ms, output: String(output), ...(dropped ? { dropped: String(dropped) } : {}), ...(left ? { left: Number(left) } : {}), ...(stopped ? { stopped: true } : {}), ...(closed ? { closed: true } : {}) })
+const done = ({ code, ms, stopped, closed, left, dropped, unrun, output }) => ({ code, ms, output: String(output), ...(dropped ? { dropped: String(dropped) } : {}), ...(left ? { left: Number(left) } : {}), ...(unrun ? { unrun: String(unrun) } : {}), ...(stopped ? { stopped: true } : {}), ...(closed ? { closed: true } : {}) })
 
 // `cli` and `home` are the packager's. Every answer has a `state`: ok or posted; offline, refused and
 // ended kept nothing; unknown may have been kept, and only the same words under the same key may follow.

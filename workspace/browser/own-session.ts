@@ -1,6 +1,6 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
-import { copyText, paintRun, time, typedKey, openRest } from './command'
+import { copyText, paintRun, time, typedKey, openRest, restOn } from './command'
 import { icon, type OwnRun } from '../components/command'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
@@ -75,13 +75,15 @@ export function ownConversation(port: OwnPort, name: string) {
     const t = document.createElement('template')
     t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x))
     const next = t.content.firstElementChild as HTMLElement, old = rows.get(id)
-    const held = old?.contains(document.activeElement)
+    const on = old?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined, onBlock = on?.closest<HTMLElement>('[data-own-block]')?.dataset.ownBlock
     if (old) old.replaceWith(next)
     rows.set(id, next)
     for (const b of next.querySelectorAll<HTMLElement>('[data-own-act=rest]')) if (opened.has(restKey(id, b))) openRest(b)
     paint(next)
     // The line answered is gone from under the keyboard, so the message box takes it.
-    if (held && !next.querySelector('[data-waiting]')) field.focus({ preventScroll: true })
+    const same = onBlock === undefined ? undefined : next.querySelector<HTMLElement>(`[data-own-block="${onBlock}"]`)
+    if (same) restOn(same)
+    else if (on && onBlock === undefined && !next.querySelector('[data-waiting]')) field.focus({ preventScroll: true })
   }
   async function refresh() {
     if (reading) { again = true; return }

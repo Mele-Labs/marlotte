@@ -23,14 +23,39 @@ test('output is what a terminal leaves on it', () => {
   assert.equal(plain('\x1b[1;31mno\x1b[0m'), 'no')
 })
 
-function go(command, onChange = () => {}) {
-  const dir = fs.realpathSync(os.tmpdir()), end = Promise.withResolvers(), h = run({ command, folder: dir, env: { HOME: dir, PATH: '/usr/bin:/bin' }, shell: '/bin/zsh' }, { changed: () => onChange(h), ended: how => end.resolve({ ...how, output: h.output }) })
+function go(command, onChange = () => {}, home, dir = fs.realpathSync(os.tmpdir())) {
+  const end = Promise.withResolvers(), h = run({ command, folder: dir, env: { HOME: home ?? dir, PATH: '/usr/bin:/bin' }, shell: '/bin/zsh' }, { changed: () => onChange(h), ended: how => end.resolve({ ...how, output: h.output }) })
   return Object.assign(h, { over: end.promise, dir })
 }
 const once = fn => { let done = false; return h => { if (!done && fn(h)) done = true } }
 test('it has a terminal, its folder and its own exit code', mac, async () => {
   const h = go('test -t 0 && test -t 1 && echo both # note\npwd; exit 7'), { output, code, stopped } = await h.over
   assert.deepEqual([output, code, stopped], ['both\n' + h.dir, 7, false])
+})
+test('it runs in the folder that was shown, whatever the login files do, or not at all', mac, async t => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'command-run-'))), made = name => { const at = path.join(base, name); fs.mkdirSync(at); return at }
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }))
+  const other = made('other'), shown = made("it's shown")
+  let n = 0
+  const under = async (rc, command = 'pwd; echo ran', dir = shown) => { const home = made('home' + ++n); fs.writeFileSync(path.join(home, '.zshrc'), rc); const { output, code, unrun } = await go(command, undefined, home, dir).over; return [output, code === 0, unrun] }
+  const right = [shown + '\nran', true, undefined]
+  // It moves, it moves and gives cd another meaning, and it prints as it goes back.
+  assert.deepEqual(await under(`cd ${other}`), right)
+  assert.deepEqual(await under(`cd ${other}; cd() { builtin cd ${other} }; alias cd=false; alias builtin=false`), right)
+  assert.deepEqual(await under(`cd ${other}; chpwd() { echo moved }`), right)
+  // Its functions and aliases are there, as in his terminal.
+  assert.deepEqual(await under(`cd ${other}; hi() { echo hello }; alias ho=hi`, 'ho'), ['hello', true, undefined])
+  // It can't be brought back.
+  for (const rc of [`builtin() { : }; cd ${other}`, `cd ${other}; chpwd() { builtin cd -q ${other} }`]) {
+    const [output, , unrun] = await under(rc, 'touch ran')
+    assert.deepEqual([output, unrun, fs.existsSync(path.join(other, 'ran')), fs.existsSync(path.join(shown, 'ran'))], ['', 'folder', false, false], rc)
+  }
+  // Another folder is put in its place while the login files run, or it is gone before they start.
+  const late = made('late')
+  assert.equal((await under(`cd ${base}; mv late was; mkdir late`, 'touch ran', late))[2], 'folder')
+  assert.deepEqual(fs.readdirSync(late), [])
+  assert.equal((await under('', 'touch ran', path.join(base, 'gone')))[2], 'folder')
+  assert.equal((await under('exit 0'))[2], 'setup')
 })
 test('it can be answered: a line, one that stays hidden, and single keys', mac, async () => {
   const line = await go('printf "Name: "; read n; echo "hi $n"', once(h => h.asks === 'line' && h.type('Sam'))).over
@@ -70,17 +95,17 @@ test('Stop ends it, one that won’t listen too, and nothing it started is left'
 })
 test('Stop ends all it started, in the background, in another group or on no terminal, and says what is left', mac, async () => {
   const alive = n => { try { return execFileSync('/usr/bin/pgrep', ['-f', `^sleep ${n}`], { encoding: 'utf8' }).trim() } catch { return '' } }
-  // Its own session, no terminal and nobody who started it. macOS shows what Apple's own programs were
-  // given to nobody, so one of those that leaves this fast can't be found.
+  // Its own session, no terminal and nobody who started it. macOS shows nobody what
+  // Apple's own programs were given, so one of those that leaves between two looks can't be found.
   const away = `/usr/bin/perl -e 'use POSIX; exit if fork; POSIX::setsid(); exit if fork; exec @ARGV' ${JSON.stringify(process.execPath)} -e 'setTimeout(() => {}, 66500)'`
   const own = go('sleep 63.5 & (sleep 64.5; :) & nohup sleep 65.5 >/dev/null 2>&1 & ' + away + '; perl -e \'use POSIX; POSIX::setsid() if !fork; exec "sleep", "67.5"\' & sleep 1.6; echo up; sleep 60', once(h => h.output.endsWith('up') && (h.stop(), true)))
   const { stopped, left } = await own.over
   assert.deepEqual([stopped, left, ...[63.5, 64.5, 65.5, 67.5].map(alive)], [true, undefined, '', '', '', ''])
   assert.throws(() => execFileSync('/usr/bin/pgrep', ['-f', '[}], 66500']))
   // One that ends by itself leaves what it started, as a terminal does.
-  await go('nohup sleep 68.5 >/dev/null 2>&1 & disown; echo ok').over
-  const pid = alive(68.5)
-  assert.ok(pid)
+  const { output } = await go('nohup sleep 68.5 >/dev/null 2>&1 & echo $!; disown').over
+  const pid = /^\d+$/m.exec(output)?.[0]
+  assert.ok(pid, output)
   process.kill(Number(pid))
 })
 test('it ends with the app, however the app ends', mac, async () => {

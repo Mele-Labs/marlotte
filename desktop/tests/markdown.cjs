@@ -102,7 +102,7 @@ messageBody(steps, (text, language, closed) => { if (/^(bash|sh|zsh|shell)$/i.te
 assert.deepEqual(drawn, ['npm test', 'a\n  b'])
 assert.deepEqual(commands(steps), drawn)
 assert.equal(commands(malformed).length, 0)
-const { shownCode, codeHTML, outputHTML } = require(path.join(temp,'components/command.js'))
+const { shownCode, codeHTML, outputHTML, runState } = require(path.join(temp,'components/command.js'))
 assert.equal(shownCode('git  status\n\tls'), 'git  status\n\tls')
 assert.equal(shownCode('caf\u00e9 \u041c\u0438\u0440'), 'caf\u00e9 \u041c\u0438\u0440')
 for (const [text, name] of [['rm\u00a0x','U+00A0'],['a\u202eb','U+202E'],['a\u200bb','U+200B'],['a\u001bb','U+001B'],['g\u0456t','U+0456'],['a\u{e0041}','U+E0041'],['\u2800','U+2800']]) assert(shownCode(text).includes(name+'</mark>'), name)
@@ -117,6 +117,8 @@ assert(sixty.includes('60 lines') && start.includes('step 0\n') && !start.slice(
 assert(codeHTML('x'.repeat(9000) + '; rm last', 'sh', play).split('data-own-act="rest"')[1]?.includes('rm last'))
 assert(!codeHTML('npm test', 'sh', play).includes('data-own-lines'))
 assert(codeHTML('gh run --dry-run', 'sh', play).includes('<span data-own-word>--dry-run</span>'))
+// Only what is known: nothing says it ended.
+assert(!/ended/i.test(runState({}).words) && /lost.*may still be running/.test(runState({}).words))
 // Words with a line break of an odd kind take no longer than others.
 for (const start of ['# ', '- ', '1. ', '- [x] ']) { const from = Date.now(); messageBody(start + ' '.repeat(100_000) + 'x\u2028', () => ''); assert(Date.now() - from < 500, start) }
 console.log('PASS commands read alike by main and the page, unseen characters shown')

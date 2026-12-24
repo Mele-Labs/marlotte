@@ -121,6 +121,10 @@ async function turn(content) {
     if (!stopped) await words('You answered ' + (out ?? 'nothing'))
   } else if (/^show me the commands/.test(t)) {
     await words('Run these:\n\n```bash\nprintf \'\\033[32mgreen\\033[0m\\n\'; pwd # a note\n```\n\n```json\n{ "a": 1 }\n```\n\n1. Then:\n   ```sh\n   echo start; for i in 1 2 3 4 5 6 7 8 9; do sleep 1; done; echo late\n   ```\n2. And:\n   ```zsh\n   printf "Name: "; read name; echo "hello $name"; seq 1 40; exit 3\n   ```\n\n```sh\necho cut')
+  } else if (/^show me the names/.test(t)) {
+    await words('Run this:\n\n```sh\necho "$USER $LOGNAME $SHELL"\n```')
+  } else if (/^show me a password/.test(t)) {
+    await words('Run these:\n\n```sh\nfor i in $(seq 1 400); do echo tick $i; sleep .2; done\n```\n\n```sh\nprintf "Password: "; read -s word; echo; sleep 1\n```\n\n```sh\nprintf "Password: "; read -s -t 3 word; printf "\\nName: "; read name\n```')
   } else if (/^show me a long command/.test(t)) {
     await words('Run this:\n\n```sh\necho first' + '\n'.repeat(41) + Array.from({ length: 30 }, (_, i) => 'echo step ' + i).join('\n') + '\necho last\n```')
   } else if (/^look at the Voyages/.test(t)) {

@@ -3,6 +3,7 @@
 // shell and its setup, in a real terminal, so colour, passwords and questions work. macOS's own `script`
 // gives the terminal. Nothing is written to disk here: what is kept is in the Engine (own-session.cjs).
 const { randomUUID } = require('node:crypto')
+const fs = require('node:fs')
 const { spawn, execFile } = require('node:child_process')
 
 // The commands in a message, as the page draws them (workspace/components/markdown.ts). The page shows a
@@ -177,29 +178,39 @@ const processes = async () => (await ps(['-A', '-o', 'pid=,ppid=,pgid=,tty=,stat
   return pid && !state.startsWith('Z') ? [{ pid: Number(pid), parent: Number(parent), group: Number(group), tty, start }] : []
 })
 
-// `o.changed()` when there is more to show; `o.ended({ code, ms, stopped, left })` once, after its last
-// output. `left` is how many processes it started are still there after Stop.
+// The last thing before the command. The login files can have moved away, given `cd` another meaning, or
+// had their own say in going back, so this looks for itself, at which folder it is and not at its name. In
+// another one it ends the shell, and the command never starts.
+const THERE = `if [ "$(/usr/bin/stat -f %d:%i .)" = "$1" ]; then printf '\\033]7770;go\\007'; else printf '\\033]7770;no\\007'; kill -KILL $PPID; fi`
+const quoted = text => `'${text.replaceAll("'", `'\\''`)}'`
+
+// `o.changed()` when there is more to show; `o.ended({ code, ms, stopped, left, unrun })` once, after its
+// last output. `left` is how many processes it started are known to be there still after Stop. `unrun` says
+// that the command never started: its `folder` couldn't be reached, or the login files ended in `setup`.
 function run({ command, folder, env, shell }, o) {
   // Handed down to everything the command starts, so what moved to another group or terminal can be found.
   const mark = 'MARLOTTE_RUN=' + randomUUID()
+  let place = ''
+  try { const { dev, ino } = fs.statSync(folder, { bigint: true }); place = `${dev}:${ino}` } catch { /* it isn't there, and nothing starts in it */ }
   const from = Date.now(), child = spawn('/bin/bash', ['-c', HOLD, 'sh', '-q', '/dev/null',
-    '/bin/sh', '-c', `stty cols ${COLS} rows ${ROWS}; printf '\\033]7770;%s\\007' "$(tty)"; exec "$@"`, 'sh', shell, '-ilc', `printf '\\033]7770;go\\007'; export ${mark}; ${command}`],
+    '/bin/sh', '-c', `stty cols ${COLS} rows ${ROWS}; printf '\\033]7770;%s\\007' "$(tty)"; exec "$@"`, 'sh', shell, '-ilc', `\\builtin cd -- ${quoted(folder)}; export ${mark}; /bin/sh -c ${quoted(THERE)} sh ${place || 'none'}; ${command}`],
   { cwd: folder, stdio: ['pipe', 'pipe', 'pipe'],
     // Nobody can turn a pager's pages here, so each prints all of it.
     env: { LANG: 'en_US.UTF-8', ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', PAGER: 'cat', GIT_PAGER: 'cat', GH_PAGER: 'cat', MANPAGER: 'cat' } })
   const seen = screen()
-  let before = '', tty, begun = false, asks, sure = false, stopped = false, over = false, looking, still, forcing, watching, sweeping, finishing, typing = Promise.resolve()
-  function begin(text) { begun = true; before = ''; seen.write(text); watching ??= setInterval(() => void find(), 1000).unref() }
+  let before = '', tty, begun = false, went = false, away = false, asks, sure = false, stopped = false, over = false, looking, still, forcing, watching, sweeping, finishing, typing = Promise.resolve()
+  function begin(text) { begun = true; seen.write(text); watching ??= setInterval(() => void find(), 1000).unref() }
   // Setup that itself asks for something, such as a key's passphrase, is shown.
   const slow = setTimeout(() => { if (!begun) { begin(before); look() } }, 8000)
   function heard(text) {
-    if (begun) seen.write(text)
-    else {
+    if (!went) {
       before += text
       tty ??= /\x1b\]7770;(\/dev\/\w+)\x07/.exec(before)?.[1]
+      away ||= before.includes(MARK + 'no\x07')
       const at = before.indexOf(MARK + 'go\x07')
-      if (at >= 0) begin(before.slice(at + MARK.length + 3))
+      if (at >= 0) { went = true; if (!begun) { begin(before.slice(at + MARK.length + 3)); text = '' } before = '' }
     }
+    if (begun) seen.write(text)
     clearTimeout(looking)
     clearTimeout(still)
     looking = setTimeout(look, QUIET)
@@ -264,12 +275,12 @@ function run({ command, folder, env, shell }, o) {
     over = true
     clearInterval(watching)
     for (const t of [slow, looking, still, forcing]) clearTimeout(t)
-    if (!begun) begin(before)
+    if (!begun && !away) begin(before)
     child.stdin.destroy()
     end.resolve()
-    o.ended({ code, ms, stopped, ...(left ? { left } : {}) })
+    o.ended({ code, ms, stopped, ...(left ? { left } : {}), ...(went || stopped ? {} : { unrun: away ? 'folder' : 'setup' }) })
   }
-  child.once('error', error => { if (!begun) begin(error.message); done(127) })
+  child.once('error', () => { away = true; void done(127) })
   child.once('close', code => done(code ?? 137))
   // What it left running can hold its output open.
   child.once('exit', code => setTimeout(() => done(code ?? 137), 500).unref())

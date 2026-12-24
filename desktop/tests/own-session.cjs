@@ -894,6 +894,18 @@ test('after a force-quit First mate is told the output was lost, and output that
   await back.act('open')
   await back.say('what have I said?')
   await back.idle()
-  assert.match(back.last(), /Marlotte closed while it ran, so what it printed was lost\./)
+  assert.match(back.last(), /Marlotte closed while it ran\. What it printed was lost, and something it started may still be running\./)
   assert.ok(!back.last().includes('(nothing)'))
+})
+test('a command has the account’s name and shell, whatever started the app', played, async () => {
+  const was = { USER: process.env.USER, LOGNAME: process.env.LOGNAME, SHELL: process.env.SHELL }, { username, shell } = os.userInfo()
+  for (const name in was) delete process.env[name]
+  try {
+    const me = await session('run-names')
+    await me.act('project')
+    await me.say('show me the names')
+    await me.idle()
+    await me.act('run', { id: me.page().items.findLast(i => i.kind === 'role').id, block: 0, folder: me.page().works })
+    assert.equal((await ended(me)).output, [username, username, shell].join(' '))
+  } finally { for (const [name, value] of Object.entries(was)) if (value !== undefined) process.env[name] = value }
 })

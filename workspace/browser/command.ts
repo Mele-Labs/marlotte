@@ -3,12 +3,63 @@ import { askWords, FOLDED, icon, leftWords, outputHTML, runIcon, runState, runTi
 
 const put = (el: HTMLElement, html: string) => { if (el.dataset.drawn === html) return false; el.dataset.drawn = html; el.innerHTML = html; return true }
 
+export const restOn = (block: HTMLElement) => block.querySelector('pre')!.focus({ preventScroll: true })
+// ---- What is typed on an answer line goes there or nowhere ----
+// Drawing the page again can take the line away as the owner types a password, in more ways than one could
+// list. So this looks at the keyboard and not at the causes: unless the owner left the line, no code moves
+// it to where it would be typed out or sent, and the keys of the next moment go nowhere.
+const ANSWER = '[data-own-type], [data-own-reason], [data-own-other]', MOMENT = 1000
+let line: HTMLInputElement | undefined, left = false, lost = false, until = 0, home: { id?: string; block?: string } = {}
+const hushed = () => performance.now() < until
+const hush = () => { until = performance.now() + MOMENT }
+// Half an answer is no use once its other half is gone.
+const lose = (from: HTMLInputElement) => { lost = true; from.value = ''; hush() }
+function enter(to: HTMLInputElement) {
+  line = to
+  left = lost = false
+  home = { id: to.closest<HTMLElement>('[data-id]')?.dataset.id, block: to.closest<HTMLElement>('[data-own-block]')?.dataset.ownBlock }
+}
+// One that goes elsewhere, and not one for the words themselves.
+const shortcut = (ev: KeyboardEvent) => ev.metaKey && !/^(Meta|Enter|[acvxz])$/i.test(ev.key)
+// Its own command takes no typing. That can have been drawn again too, or be gone.
+function calm() {
+  const block = home.block !== undefined ? [...document.querySelectorAll<HTMLElement>('[data-own-block]')].find(b => b.dataset.ownBlock === home.block && b.closest<HTMLElement>('[data-id]')?.dataset.id === home.id && b.checkVisibility()) : undefined
+  if (block) { if (document.activeElement !== block.querySelector('pre')) restOn(block) } else (document.activeElement as HTMLElement | null)?.blur()
+}
+window.addEventListener('pointerdown', ev => { if (ev.isTrusted) { left = true; until = 0 } }, true)
+window.addEventListener('focusin', ev => {
+  const to = ev.target as HTMLElement
+  if (to.matches?.(ANSWER) && !hushed()) return enter(to as HTMLInputElement)
+  if (!line) return
+  // A screen reader can move it too, so this holds for the moment and no longer.
+  if (left || lost && !hushed()) { line = undefined; return }
+  if (!lost) lose(line)
+  calm()
+}, true)
+window.addEventListener('keydown', ev => {
+  if (!ev.isTrusted) return
+  const on = document.activeElement as HTMLInputElement | null
+  if (on !== line && on?.matches(ANSWER) && !on.disabled && !hushed() && (!line || left)) enter(on)
+  if (!line) return
+  if (on === line && !line.disabled) {
+    left = ev.key === 'Tab' || ev.key === 'Escape' || shortcut(ev) || ev.key === 'Enter' && line.dataset.ownType !== 'keys'
+    return
+  }
+  if (left || shortcut(ev)) { line = undefined; until = 0; return }
+  if (!lost) lose(line)
+  if (!hushed()) { line = undefined; return }
+  hush()
+  ev.preventDefault()
+  ev.stopImmediatePropagation()
+  calm()
+}, true)
+
 export function paintRun(block: HTMLElement, run: OwnRun, { open }: { open: boolean }) {
   const get = <T extends HTMLElement>(s: string) => block.querySelector<T>(s)!
   const host = get('[data-own-run]'), out = get('[data-own-out]'), fold = get<HTMLButtonElement>('[data-own-act=fold]'), type = get<HTMLInputElement>('[data-own-type]'),
     button = get('[data-own-act=run]'), halt = get('[data-own-act=halt]'), at = document.activeElement
   // The command itself: a key pressed late does nothing there.
-  const rest = () => get('pre').focus({ preventScroll: true })
+  const rest = () => restOn(block)
   host.hidden = false
   const { state, words } = runState(run), lines = (run.output ?? '').split('\n'), long = lines.length > FOLDED
   host.dataset.state = state
@@ -31,7 +82,7 @@ export function paintRun(block: HTMLElement, run: OwnRun, { open }: { open: bool
   if (type.dataset.asked !== asked) {
     type.dataset.asked = asked
     // What was being typed was an answer to that question and no other.
-    if (at === type && was !== asks) rest()
+    if (at === type && was !== asks) { if (line === type && !left && !lost) lose(type); rest() }
     if ((was ?? '') !== (asks ?? '')) type.value = ''
     type.dataset.ownType = asks ?? ''
     type.type = asks === 'secret' ? 'password' : 'text'
@@ -41,7 +92,7 @@ export function paintRun(block: HTMLElement, run: OwnRun, { open }: { open: bool
     if (asks) type.hidden = false
     // The owner is on this command and it asks them something, so the answer is typed without reaching for it.
     // Never from Stop, nor in the middle of an answer that was to stay hidden.
-    if (asks && run.sure && here && at !== halt && was !== 'secret') type.focus({ preventScroll: true })
+    if (asks && run.sure && here && at !== halt && was !== 'secret' && !hushed()) { type.focus({ preventScroll: true }); enter(type) }
   }
   // Once it has asked, the room for an answer stays until it ends, so nothing moves.
   if (!run.running) type.hidden = true
@@ -59,7 +110,7 @@ export function openRest(button: HTMLElement) {
   if (on) first.focus({ preventScroll: true })
 }
 export function time(block: HTMLElement, run: OwnRun) {
-  const t = block.querySelector('time')!, ms = run.running ? Date.now() - Date.parse(run.at) : run.closed ? undefined : run.ms
+  const t = block.querySelector('time')!, ms = run.running ? Date.now() - Date.parse(run.at) : run.closed || run.unrun ? undefined : run.ms
   const words = ms === undefined ? '' : run.running && ms < 1000 ? '' : runTime(run.running ? Math.floor(ms / 1000) * 1000 : ms)
   if (t.textContent !== words) t.textContent = words
 }

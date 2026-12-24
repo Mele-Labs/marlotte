@@ -74,6 +74,12 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
   let me = await open('own')
+  // The sessions this app started, and nobody else's.
+  const sessions = () => {
+    const its = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' }).split('\n').map(l => l.trim().split(/\s+/)).filter(([, parent, ...command]) => Number(parent) === app.pid && command.includes('stream-json'))
+    assert.ok(its.length)
+    return its.map(([pid]) => Number(pid))
+  }
   const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
   const box = '[data-own=first-mate] textarea'
   const emptied = () => me.until(`!document.querySelector('${box}').value`, 'the box to empty')
@@ -149,7 +155,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   // However it wraps, its last line is the one in view.
   assert.equal(await me.evaluate(`(() => { const out = document.querySelector('${code(2)} [data-own-out]'); out.style.cssText = 'width: 3em; height: 5em'; const at = out.firstElementChild.getBoundingClientRect().bottom <= out.getBoundingClientRect().bottom + 1 && out.scrollHeight > out.clientHeight; out.style.cssText = ''; return at })()`), true)
   await me.click(code(2) + ' [data-own-act=fold]')
-  assert.match(await me.evaluate(`document.querySelector('${code(2)} [data-own-out]').innerText`), /^Name: Sam\nhello Sam\n1\n/)
+  await me.until(`document.querySelector('${code(2)} [data-own-out]').innerText.startsWith('Name: Sam\\nhello Sam\\n1\\n')`, 'all of it')
   // Said once, however many were played.
   assert.equal(await me.evaluate(`document.querySelector('main').innerText.split('reads what you ran').length`), 2)
   await me.shot('1e-failed')
@@ -185,7 +191,56 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   assert.equal(await me.evaluate(`[...${deep}.querySelectorAll('pre:not([data-own-out])')].every(x => x.scrollHeight <= x.clientHeight + 1)`), true)
   await me.shot('1g-long')
   await me.click('[data-own-act=rest]')
+  await me.until(`!document.querySelector('[data-own-act=rest]')`, 'the rest of it')
   assert.match(await seen(), /echo step 15/)
+
+  // What is typed on an answer line goes there or nowhere, whatever takes the line away as he types.
+  await say('show me a password')
+  await me.until(`[...document.querySelectorAll('[data-own-block]')].at(-1)?.innerText.includes('Name: ')`, 'the commands')
+  await idle()
+  const { folder: copy } = await page(), of = (await page()).items.findLast(i => i.kind === 'role').id
+  const at = n => `[data-id="${of}"] [data-own-block="${n}"]`, act = more => me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`)
+  const alive = async n => (await page()).items.findLast(i => i.kind === 'run' && i.running && i.block === n)
+  // One that keeps printing, so the page is always being drawn.
+  await me.click(at(0) + ' [data-own-act=run]')
+  await me.until(`document.querySelector('${at(0)} [data-own-act=fold]:not([hidden])')`, 'it to be as tall as it gets')
+  const causes = {
+    'its folder goes': async () => { fs.renameSync(copy, copy + '-away'); await me.until(`!document.querySelector('${at(1)} [data-own-place]').title.includes(${JSON.stringify(copy)})`, 'the folder drawn again') },
+    'the command ends': async () => { await act({ action: 'type', id: (await alive(1)).id, text: '', asks: 'secret' }); await wait(1600) },
+    'it is stopped': async () => { await act({ action: 'halt', id: (await alive(1)).id }); await me.until(`document.querySelector('${at(1)} [data-own-run]').dataset.state === 'stopped'`, 'it to stop') },
+    'a message arrives': async () => { await act({ action: 'send', text: 'hello', pictures: [] }); await me.until(`[...document.querySelectorAll('[data-own-item=you]')].at(-1).innerText === 'hello'`, 'the message') },
+    'it is moved': () => me.evaluate(`{ const row = document.querySelector('[data-id="${of}"]'); row.parentElement.insertBefore(row, null) }`),
+    'the theme changes': () => me.evaluate(`{ const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'fieldnotes' ? 'midnight' : 'fieldnotes'; const el = document.querySelector('[data-own]'), host = el.parentElement; host.replaceChildren(el) }`),
+    'something moves the keyboard to the message box': () => me.evaluate(`document.querySelector('${box}').focus()`),
+    'the session ends': async () => { sessions().forEach(pid => process.kill(pid)); await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'off')`, 'it to end') },
+    'another question comes': () => me.until(`document.querySelector('${at(2)} [data-own-type]').type === 'text'`, 'the next question'),
+  }
+  const leaks = []
+  await me.run('front')
+  assert.equal(await me.evaluate('document.hasFocus()'), true)
+  for (const [cause, make] of Object.entries(causes)) {
+    const n = cause === 'another question comes' ? 2 : 1
+    await me.click(at(n) + ' [data-own-act=run]:not([aria-disabled=true])')
+    await me.until(`document.activeElement?.dataset.ownType === 'secret'`, 'the password line, ' + cause)
+    await me.run('strike', 'hun')
+    await me.until(`document.activeElement.value === 'hun'`, 'half of it, ' + cause)
+    await make()
+    await me.run('strike', 'ter2')
+    await me.run('key', ['Return'])
+    await wait(400)
+    const [left, on] = await me.evaluate(`[[...document.querySelectorAll('textarea, input')].map(x => x.value).join('') + document.querySelector('main').innerText, document.activeElement.matches('textarea, input[type=text]')]`)
+    if (/ter2|hun/.test(left) || on || (await page()).items.some(i => /ter2/.test(JSON.stringify(i)))) leaks.push([cause, on, left.match(/.{0,60}(ter2|hun).{0,20}/)?.[0]])
+    if (cause === 'its folder goes') fs.renameSync(copy + '-away', copy)
+    for (const x of [1, 2]) { const one = await alive(x); if (one) { await act({ action: 'halt', id: one.id }); await act({ action: 'halt', id: one.id }) } }
+    await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.items.some(i => i.kind === 'run' && i.running && i.block))`, 'it to end')
+  }
+  assert.deepEqual(leaks, [])
+  await act({ action: 'halt', id: (await alive(0)).id })
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.items.some(i => i.kind === 'run' && i.running))`, 'all of it to end')
+  await me.click(box)
+  await say('what have I said?')
+  await wait(300)
+  await idle()
 
   // A change waits, shows itself, and goes ahead when allowed.
   await say('change notes')
@@ -336,7 +391,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   // Its program ends while the Engine is away, so nobody records it. With the Engine back, the next words go.
   engine.kill('SIGKILL')
   await gone(engine)
-  for (const pid of execFileSync('/usr/bin/pgrep', ['-f', path.join(base, 'own-claude')], { encoding: 'utf8' }).trim().split('\n')) try { process.kill(+pid, 'SIGTERM') } catch { /* gone */ }
+  sessions().forEach(pid => process.kill(pid))
   await me.until(`document.querySelector('[data-own=first-mate]').dataset.state === 'off'`, 'its program ended')
   await start()
   await say('Are you back?')
