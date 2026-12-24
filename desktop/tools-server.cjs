@@ -137,7 +137,7 @@ async function app(request, wait = 10_000) {
 // What the owner did, as the app's own screens decide it (acceptance.cjs). When the app doesn't say, nothing is theirs.
 async function judged(v) {
   const named = v.all.filter(x => x.caller.startsWith('person:'))
-  const theirs = named.length ? await app({ op: 'presses', entries: named.map(({ id, key, body }) => ({ id, key, body })) }, 3000).catch(() => undefined) : {}
+  const theirs = named.length ? await app({ op: 'presses', entries: named }, 3000).catch(() => undefined) : {}
   const pressed = x => !!theirs && Object.hasOwn(theirs, x.id), { by } = acceptance.people(pressed)
   return { work: acceptance.open(v.all, { pressed, saw: x => theirs?.[x.id] ?? [] }), unchecked: !theirs,
     by: x => pressed(x) || !x.caller.startsWith('person:') ? x.caller : by(x) + ', under the owner’s name' }

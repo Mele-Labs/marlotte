@@ -2222,10 +2222,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     both(text)
   }
   if (port.operator) {
-    // An earlier result is in a fold, which opens on it.
+    // An earlier result is in a fold, or in two, which open on it.
     const focusHandback = (entry: string) => {
       const at = pane.querySelector<HTMLElement>(`#evidence-${CSS.escape(entry)}`)
-      if (at instanceof HTMLDetailsElement) at.open = true
+      for (let d = at?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true
       ;(at?.querySelector<HTMLElement>('summary') ?? at)?.focus()
     }
     // Home's briefing opens the same places the Voyage's own pages do.
@@ -3024,14 +3024,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         focused: [...thread.querySelectorAll('summary')].reverse().indexOf(document.activeElement as HTMLElement),
         mark: localMark, groupIndex, offset: mark < 0 ? 0 : marks[mark].getBoundingClientRect().top - box.top }
     }
-    // What he wrote is a draft until it is recorded. Then it goes, with any he left on earlier results.
+    // What he wrote is a draft until it is recorded. Then it goes, and what he left on another result stays.
     const settled = new Set<string>()
     const settle = (view: JournalView | null) => {
       for (const [entry, p] of view?.state === 'ready' ? Object.entries(view.sitting ?? {}) : []) {
         const once = entry + ' ' + (p.handback ?? '')
         if (p.state !== 'recorded' || settled.has(once)) continue
         settled.add(once)
-        for (const k of [...drafts.keys()]) if (k.startsWith(`${p.kind === 'decision' ? 'answer' : 'accept'}-${entry}-`)) drafts.delete(k)
+        for (const k of [...drafts.keys()]) if (k.startsWith(p.kind === 'decision' ? `answer-${entry}-` : `accept-${entry}-${p.handback}-`)) drafts.delete(k)
       }
       void keep()
     }
@@ -3130,15 +3130,22 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (invalid.has(text.id) || failed.has(text.id)) explain(text)
         both(text)
         if (text.closest('[data-send-back]')) showReturn(text.form!)
-        // Words begun on an earlier result never become this one's. They stay to be read.
-        const of = text.closest<HTMLElement>('[data-accept]')?.dataset.accept
-        const earlier = of && [...drafts].reverse().find(([k, x]) => k.startsWith(`accept-${of}-`) && k !== text.id && typeof x === 'string' && x.trim())?.[1]
-        if (!earlier || (view?.state === 'ready' && view.sitting?.[of]?.said === String(earlier).trim())) continue
+      }
+      // Words begun on an earlier result never become a newer one's, even when the step was given out again.
+      // They stay to be read, with the result they were about, or under the newer one when that isn't shown.
+      for (const [k, x] of drafts) {
+        const [, of, about] = /^accept-([^-]+)-([^-]+)-text$/.exec(k) ?? []
+        if (!of || typeof x !== 'string' || !x.trim() || document.getElementById(k) || (view?.state === 'ready' && view.sitting?.[of]?.said === x.trim())) continue
+        const past = pane.querySelector(`[data-evidence="past-${CSS.escape(about)}"]`), form = past ? undefined : pane.querySelector(`[data-accept="${CSS.escape(of)}"] form`)
         const note = document.createElement('p')
         note.className = 'journey-note'
         note.dataset.earlierWords = ''
-        note.textContent = 'You wrote this about an earlier result: “' + earlier + '”'
-        text.form!.append(note)
+        note.textContent = (past ? 'You wrote this and didn’t send it: “' : 'You wrote this about an earlier result: “') + x + '”'
+        past?.after(note)
+        // Folded away with older results, its row says that it holds them.
+        const row = past?.closest('[data-earlier-results]')?.querySelector('summary > span')
+        if (row && !row.nextElementSibling?.matches('[data-unsent-words]')) row.insertAdjacentHTML('afterend', '<span data-gist data-unsent-words>With words you didn’t send</span>')
+        form?.append(note)
       }
       // The same snapshot, word for word, takes back what was open and focused in it. A
       // different one, other work, another Voyage or lost access starts as drawn.

@@ -3736,7 +3736,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-quiz-line] p { margin: 0; overflow-wrap: anywhere; }
 .development [data-quiz-line] #quiz-line { font-weight: 600; }
 .development [data-quiz-line] button { flex: none; padding-inline: var(--talk-space-12); }
-.development :is([data-quiz-line], [data-ways]) button:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
+.development :is([data-quiz-line], [data-ways]) button:not(.primary), .development [data-journal] [data-ask-plan]:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
 .development [data-ways] { display: flex; flex: 0 1 auto; flex-wrap: wrap; gap: var(--talk-space-8); }
 .development [data-ways]:empty { display: none; }
 .development [data-untold] { flex-wrap: wrap; }
@@ -4402,8 +4402,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-view=step] section[data-evidence] > [data-outcome] { font-size: 1.16em; line-height: 1.5; margin-block: var(--talk-space-8) var(--talk-space-16); }
 .development [data-journal] [data-evidence] h3 { margin-block: var(--talk-space-16) var(--talk-space-4); font-size: 1em; }
 .development [data-journal] [data-evidence] h3 > [data-lines] { font-weight: 400; }
-.development [data-past-result] > summary > span:first-child { flex: none; color: var(--ink); font-weight: 600; }
-.development [data-past-result] > summary > [data-gist] { color: var(--ink-2); }
+.development :is([data-past-result], [data-earlier-results]) > summary > span:first-child { flex: none; color: var(--ink); font-weight: 600; }
+.development :is([data-past-result], [data-earlier-results]) > summary > [data-gist] { color: var(--ink-2); }
 .development [data-no-lines] { display: flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); margin: 0; }
 .development [data-no-lines] > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .92em; }
 .development [data-no-lines] > :is(svg, small) { flex: none; color: var(--ink-2); }

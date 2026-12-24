@@ -30,8 +30,8 @@ const folders = []
 const folder = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'decide-press-')); fs.chmodSync(dir, 0o700); folders.push(dir); return dir }
 
 // One run of the app. Opened again on the same folder, it is the app started again.
-async function open(browser, journal, { dir = folder(), width = 1180, theme = 'midnight', refuse } = {}) {
-  const context = await browser.newContext({ viewport: { width, height: 820 }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
+async function open(browser, journal, { dir = folder(), width = 1180, height = 820, theme = 'midnight', refuse } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
     const type = { 'index.html': 'text/html', 'page.js': 'text/javascript', 'theme.css': 'text/css' }[name]
@@ -116,6 +116,79 @@ const complaint = 'Ask a second pilot.'
       check('its box is empty', await s.words(reason) === '', await s.words(reason))
       check('and the words written about the earlier one are still there to read', card.includes(complaint) && card.includes('earlier result'), card)
       if (shots) await s.page.screenshot({ path: path.join(shots, 'newer-result.png') })
+      await s.close()
+    })
+    // The step is given out again while a reason is being written, so its result is history.
+    for (const theme of ['midnight', 'fieldnotes']) await part('given out again while writing, ' + theme, async () => {
+      const name = theme + ': ', given = (entry, seq, back) => ({ ...step('d1', entry, back).assignment, seq }), dir = folder()
+      const old = { ...given('ve_3', 3, { ...handback('ve_4', 'First try.'), seq: 4 }), replaced: { at } }
+      const again = (back, sitting) => ({ ...view([{ ...step('d1', 've_6'), assignment: given('ve_6', 6, back) }], [], sitting), earlier: [{ step: 'd1', assignment: old }] })
+      const s = await open(browser, view([step('d1', 've_3', handback('ve_4', 'First try.'))]), { dir, theme, width: theme === 'midnight' ? 1180 : 390 })
+      await s.step('d1')
+      await s.page.locator('[data-return-open]').click()
+      await s.page.locator(reason).fill(complaint)
+      const words = s.page.locator('[data-past-result] + [data-earlier-words]'), kept = async when => check(name + 'the words are shown once, right under the result they were about, ' + when,
+        await words.count() === 1 && await s.page.locator('[data-earlier-words]').count() === 1 && await words.innerText() === `You wrote this and didn’t send it: “${complaint}”`, await s.page.locator('[data-view=step]').innerText())
+      await s.push(again()); await kept('while the new work is under way')
+      await s.push(again({ ...handback('ve_7', 'Second try.'), seq: 7 })); await kept('once there is a newer result')
+      check(name + 'the newer result’s box is empty', await s.words(reason) === '', await s.words(reason))
+      if (shots) await s.page.screenshot({ path: path.join(shots, `given-out-again-${theme}.png`), fullPage: true })
+      await s.page.locator('[data-return-open]').click()
+      await s.page.locator('[data-sitting-action=return]').click()
+      check(name + 'Send back with nothing written about it sends nothing', !s.sent.length, s.sent)
+      await s.page.locator(reason).fill('Shorter')
+      await s.page.locator('[data-sitting-action=return]').click()
+      check(name + 'and then only what was written about it', JSON.stringify(s.sent) === JSON.stringify([{ action: 'return', target: 've_6', reason: 'Shorter', handback: 've_7' }]), s.sent)
+      await s.push(again({ ...handback('ve_7', 'Second try.'), seq: 7, returned: { ...by, by: 'owner', agent: false, reason: 'Shorter' } }, { ve_6: { state: 'recorded', kind: 'return', said: 'Shorter', handback: 've_7' } }))
+      await kept('after the newer one was sent back')
+      await s.close()
+      const later = await open(browser, s.journal, { dir, theme, width: theme === 'midnight' ? 1180 : 390 })
+      await later.page.locator('button[data-open-step=d1] >> visible=true').click()
+      check(name + 'and when the app is opened again', (await later.page.locator('[data-earlier-words]').innerText()).includes(complaint), await later.page.locator('main').innerText())
+      await later.close()
+    })
+    // However many came before, the newest result and its Accept are in view when the page opens.
+    for (const [width, height, theme] of [[1440, 900, 'midnight'], [1280, 800, 'fieldnotes'], [390, 844, 'fieldnotes']]) await part('many earlier results ' + width, async () => {
+      const name = width + ': ', sent = n => ({ ...handback('ve_4' + n, `Try number ${n}.`), seq: 40 + n, returned: { ...by, by: 'owner', agent: false, reason: `Not yet, ${n}.` } })
+      const at5 = n => ({ step: 'd1', assignment: { ...step('d1', 've_2' + n, sent(n)).assignment, seq: 20 + n, replaced: { at } } })
+      const past = [1, 2, 3, 4, 5].map(at5), v = view([step('d1', 've_60', { ...handback('ve_61', 'The sixth.'), seq: 61 })])
+      v.earlier = past; v.steps[0].assignment.seq = 60
+      // First mate has what was pressed on the last one, which says nothing about the new one.
+      past[4].assignment.handback.returned = undefined
+      v.sitting = { ve_25: { state: 'recorded', kind: 'acceptance', said: 'Accepted.', handback: 've_45', told: { key: 've_25:ve_70', kind: 'acceptance', name: 'Step d1', how: 'sent' } } }
+      const dir = folder()
+      if (fs.existsSync(path.join(src, 'voyage-drafts.cjs'))) require(path.join(src, 'voyage-drafts.cjs')).open(dir).keep({ fields: { 'accept-ve_22-ve_42-text': complaint } })
+      const s = await open(browser, v, { dir, width, height, theme })
+      await s.step('d1')
+      const box = await s.page.locator('[data-sitting-action=accept]').boundingBox(), top = await s.page.locator('main').evaluate(m => m.scrollTop)
+      check(name + 'Accept is in view', top === 0 && box.y + box.height <= height, [top, box])
+      const page = () => s.page.locator('[data-view=step]').innerText()
+      check(name + 'one row holds the older four, and the last is on show', /4 earlier results\s+With words you didn’t send[^]*Previous result[^]*Try number 5\.[^]*The sixth\./.test(await page()) && !(await page()).includes('Not yet, 1.'), await page())
+      check(name + 'what First mate has is said of the result it is about', (await page()).includes('Your answer about the previous result: '), await page())
+      if (shots) await s.page.screenshot({ path: path.join(shots, `many-${width}.png`) })
+      await s.page.locator('[data-earlier-results] > summary').click()
+      await s.page.waitForTimeout(400)
+      check(name + 'opened, it lists them oldest first with what was said, and the words not sent', /First result[^]*number 1\.[^]*Not yet, 1\.[^]*number 2\.[^]*didn’t send it: “Ask a second pilot\.”[^]*number 3\.[^]*number 4\.[^]*Previous result/.test(await page()), await page())
+      if (shots) await s.page.screenshot({ path: path.join(shots, `many-open-${width}.png`) })
+      await s.push({ ...v, read: '2026-12-16T21:31:00Z' })
+      check(name + 'and it stays open when the page is drawn again', await s.page.locator('[data-earlier-results]').evaluate(d => d.open))
+      await s.close()
+    })
+    // Two results of one piece of work: a press on the newer one takes only its own words.
+    await part('words about an earlier result outlast a press on the newer one', async () => {
+      const both = (extra, sitting) => { const v = view([step('d1', 've_3', { ...handback('ve_5', 'Second try.'), seq: 5, ...extra })], [], sitting); v.steps[0].assignment.before = [{ ...handback('ve_4', 'First try.'), seq: 4 }]; return v }
+      const s = await open(browser, view([step('d1', 've_3', handback('ve_4', 'First try.'))]))
+      await s.step('d1')
+      await s.page.locator('[data-return-open]').click()
+      await s.page.locator(reason).fill(complaint)
+      await s.push(both())
+      const shown = () => s.page.locator('[data-past-result] + [data-earlier-words]').allInnerTexts()
+      check('they are under the earlier result', (await shown()).join().includes(complaint), await shown())
+      await s.page.locator('[data-sitting-action=accept]').click()
+      const v = both({}, { ve_3: { state: 'recorded', kind: 'acceptance', said: 'Accepted.', handback: 've_5' } })
+      v.steps[0].assignment.accepted = { ...by, acceptedBy: 'owner', own: true, judgment: 'Accepted.' }
+      await s.push(v)
+      check('and still there once the newer one is accepted', (await shown()).join().includes(complaint), await shown())
       await s.close()
     })
     for (const own of [true, false]) await part('⌘↵ in the Sitting', async () => {

@@ -79,7 +79,7 @@ async function accepted() {
   const choose = async slug => { await port.refresh(); return handlers['journal-choose'](null, slug) }
   // As First mate's conversation joins, with nothing given yet.
   const talk = () => port.rulings.connect({ asking: () => [], delivered: () => undefined, since: () => undefined, load() {} })
-  const w = { talk, choose, record, report, plan, state, first, work, see, press, start, call, voyage, entries: () => call('app:observer', 'voyage.entries', { voyage }).entries }
+  const w = { home, cli, talk, choose, port: () => port, act: action => handlers['sitting-act'](null, action), record, report, plan, state, first, work, see, press, start, call, voyage, entries: () => call('app:observer', 'voyage.entries', { voyage }).entries }
   assert.equal(await press('accept', { judgment: 'Accepted.', handback: first }), true)
   assert.equal(said(await see()), true)
   return w
@@ -221,7 +221,7 @@ real('one sent back is not accepted, and what is recorded as the owner without a
   const { v, step, page } = await lookAt(w)
   assert.equal(said(v), false)
   // Only the earlier result, which they did accept, is said to be theirs.
-  assert.match(step, /^Count A number This was accepted, .*First result There are 3\..*You accepted it · .*Next result There are 5\..*It was sent back · .*new result .*There are 6\./)
+  assert.match(step, /^Count A number This was accepted, .*First result There are 3\..*You accepted it · .*Previous result There are 5\..*It was sent back · .*new result .*There are 6\./)
   assert.doesNotMatch(page, /Accepted by you/)
   assert.ok(again)
 })
@@ -255,7 +255,8 @@ real('once a step is given out again, its older results are history: read, and n
     assert.deepEqual(forms(at.html), [now])
     assert.equal(at.html.match(/class="primary"/g).length, 2, 'Accept, and Send back inside its closed box')
     // One list in order, each once, and one first.
-    assert.deepEqual([...at.html.matchAll(/<span>(First|Next) result<\/span><span data-gist>([^<]+)</g)].map(m => m.slice(1)), [['First', 'It counts drafts too.'], ['Next', 'It leaves them out.']])
+    assert.deepEqual([...at.html.matchAll(/<span>(First|Previous) result<\/span><span data-gist>([^<]+)</g)].map(m => m.slice(1)), [['First', 'It counts drafts too.'], ['Previous', 'It leaves them out.']])
+    assert.match(at.step, /1 earlier result First result It counts/)
     assert.match(at.rest, /Review step 2, Tell them/); assert.doesNotMatch(at.rest, /earlier work/)
     await w.start()
   }
@@ -320,4 +321,51 @@ real('nothing a crew member records about the owner is shown as something they d
     w.record('return', { assignment: again, handback: next, reason: 'The owner wants it longer.' }, { by })
     assert.doesNotMatch((await step()).page, /[Yy]ou sent it back/)
   }
+})
+
+// First mate's own tools, as the app gives them to a session that holds the role.
+async function tools(w) {
+  const cli = (...args) => JSON.parse(execFileSync(w.cli, ['--json', ...args], { env: { MARLOTTE_FLEET_HOME: w.home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' })).result
+  const owner = async (op, input) => {
+    const data = JSON.stringify({ op, v: 1, input, idempotency_key: randomUUID() })
+    const reply = await new Promise((go, no) => require('node:http').request({ socketPath: join(w.home, 'fleet.sock'), path: '/v1/call', method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'marlotte-owner': fs.readFileSync(join(w.home, 'private/owner.token'), 'utf8').trim() } }, async res => {
+      const parts = []; for await (const part of res) parts.push(part); go(JSON.parse(Buffer.concat(parts)))
+    }).on('error', no).end(data))
+    assert.ok(reply.ok, op + ': ' + JSON.stringify(reply.error))
+  }
+  await owner('crew.register', { scope: { ship: 'harbor' }, role: 'first-mate', title: 'First mate' })
+  const { claim, code } = cli('crew', 'claim', '--ship', 'harbor', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
+  await owner('crew.bind', { claim, code })
+  const app = { cli: w.cli, home: w.home, crew: { hostDir: w.state } }, { config, serve } = require('../tools-main.cjs')
+  const { command, args, env } = config(app, join(w.home, 'bindings', claim + '.token')).mcpServers.marlotte
+  const stop = serve(app, w.port()), child = spawn(command, args, { env: { PATH: '/usr/bin:/bin', ...env }, stdio: ['pipe', 'pipe', 'inherit'] })
+  after(() => { child.kill(); stop() })
+  const lines = require('node:readline').createInterface({ input: child.stdout })
+  return async (name, input) => {
+    const said = new Promise(go => lines.once('line', go))
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } }) + '\n')
+    const { isError, content: [{ text }] } = JSON.parse(await said).result
+    assert.ok(!isError, name + ': ' + text)
+    return JSON.parse(text)
+  }
+}
+real('First mate’s tools say what the owner pressed is theirs, and what another program recorded isn’t', async () => {
+  const w = await accepted(), use = await tools(w), { voyage } = w
+  const work = async () => { const { accepted, said_to_be_accepted_by: by } = (await use('voyage_read', { voyage })).work[0]; return [accepted, by] }
+  assert.deepEqual(await work(), [true, undefined])
+  const choices = [{ choice: 'By hand' }, { choice: 'By program' }]
+  await use('quiz_ask', { voyage, questions: [{ question: 'Count how?', choices }, { question: 'Count when?', choices }] })
+  const [how, when] = w.entries().filter(x => x.kind === 'decision')
+  await w.see()
+  assert.equal(await w.act({ action: 'answer', target: how.id, answer: how.body.options[0] }), true)
+  await w.see()
+  const { waiting_on, ...asked } = when.body
+  w.record('decision', { ...asked, status: 'resolved', resolution: when.body.options[1] }, { by: OWNER, supersedes: when.id })
+  const theirs = [['By hand', OWNER], ['By program', 'someone, under the owner’s name']]
+  assert.deepEqual((await use('quiz_answers', { voyage })).answers.map(a => [a.choice, a.by]), theirs)
+  assert.deepEqual((await use('voyage_read', { voyage })).decided.map(d => [d.choice, d.by]), theirs)
+  // A newer result isn't the one they accepted.
+  w.report('There are 4.')
+  assert.equal((await work())[0], false)
 })

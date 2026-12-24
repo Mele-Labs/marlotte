@@ -581,19 +581,25 @@ function fileEvidence(a: Assignment, compact = false): string {
 }
 
 // Every earlier result of a step, oldest first and each once, whoever it was given to, with what came of it.
+// Only the last is on show, with any whose answer still has somewhere to go, so the newest keeps its place on the page.
 function earlierResults(v: Ready, s: Step): string {
   const all: { a: Assignment; h: Reported; last?: boolean }[] = []
   const add = (a: Assignment, h: Reported, last = false) => { if (!all.some(x => x.h.entry === h.entry)) all.push({ a, h, last }) }
   for (const { assignment: a } of prior(v, s.id)) { for (const h of a.before ?? []) add(a, h); add(a, a.handback!, true) }
   for (const h of s.assignment?.before ?? []) add(s.assignment!, h)
   const accepted = (h: Reported) => [s.assignment?.acceptedBefore, ...prior(v, s.id).flatMap(x => [x.assignment.acceptedBefore, x.assignment.accepted && { ...x.assignment.accepted, handback: x.assignment.handback!.entry }])].find(x => x?.handback === h.entry)
-  return all.sort((x, y) => (x.h.seq ?? 0) - (y.h.seq ?? 0)).map(({ a, h, last }, i) => {
-    const was = accepted(h), mine = last ? accept(a, s.title, v.sitting) : ''
-    return fold(`<span>${i ? 'Next' : 'First'} result</span><span data-gist>${e(firstLine(h.outcome))}</span>${h.at ? `<small>${when(h.at)}</small>` : ''}`,
+  const rows = all.sort((x, y) => (x.h.seq ?? 0) - (y.h.seq ?? 0)).map(({ a, h, last }, i) => {
+    const name = !i ? 'First result' : i === all.length - 1 ? 'Previous result' : 'Next result'
+    const was = accepted(h), mine = last ? accept(a, s.title, v.sitting, name) : '', p = last ? standing(a, v.sitting).mine : undefined
+    const html = fold(`<span>${name}</span><span data-gist>${e(firstLine(h.outcome))}</span>${h.at ? `<small>${when(h.at)}</small>` : ''}`,
       last ? `<p class="journey-note">${standsLine(a, v.sitting)}</p>${receipts(a, false, false, false)}` : said(a, h),
       { key: 'past-' + h.entry, attrs: `data-past-result${last ? ` id="evidence-${e(a.entry)}"` : ''}` }) +
       sentBack(h) + (was ? acceptedThen(was) : last && !h.returned ? `<p class="journey-note" data-came-after>${givenOut(a)}</p>` : '') + mine
-  }).join('')
+    return { html, folds: i < all.length - 1 && !(p && (p.state !== 'recorded' || p.told && waitsToGo(p.told))) }
+  })
+  const older = rows.filter(r => r.folds)
+  return (older.length ? fold(`<span>${older.length} earlier result${older.length === 1 ? '' : 's'}</span>`, older.map(r => r.html).join(''), { key: 'earlier-' + s.id, attrs: 'data-earlier-results' }) : '') +
+    rows.filter(r => !r.folds).map(r => r.html).join('')
 }
 const givenOut = (a: Assignment) => a.replaced?.at ? `The step was given out again after this, ${when(a.replaced.at)}.` : 'The step was given out again after this.'
 
@@ -711,7 +717,8 @@ function standing(a: Assignment, sitting?: Record<string, Sitting>) {
 }
 
 // Accept is one press. Send back opens the box for what should change, which the browser shows when it is pressed.
-function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>): string {
+// `past` names an earlier result, whose answer stands apart from the one waiting now.
+function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>, past = ''): string {
   const { mine, waiting, unkept, newer, open } = standing(a, sitting)
   if (!sitting || (!mine && !waiting && !open)) return ''
   // Once the journal shows the owner's words, the card doesn't repeat them.
@@ -719,7 +726,7 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>)
   // The reason is about the result shown, so its field is that result's own.
   const id = e(a.entry), field = `accept-${id}-${e(a.handback?.entry ?? '')}-text`
   return `<div data-accept="${id}">
-    ${mine ? outcome(mine, a.entry, !shown && mine.said !== PLAIN, a.replaced ? 'The step was given out again first.' : newer ? 'A newer result arrived first.' : '', unkept && waiting) : ''}
+    ${mine ? outcome(mine, a.entry, !shown && mine.said !== PLAIN, a.replaced ? 'The step was given out again first.' : newer ? 'A newer result arrived first.' : '', unkept && waiting, undefined, past && `Your answer about the ${past.toLowerCase()}: `) : ''}
     ${open ? `<form data-on="${e(a.handback!.entry)}" aria-label="Accept or send back the work for ${e(title)}">
       <div data-sitting-actions data-judge>
         <button type="button" class="primary" data-sitting="${id}" data-sitting-action="accept">Accept</button>
@@ -935,7 +942,7 @@ const untold = (v: Ready) => (v.told ?? []).filter(waitsToGo).map((t, i) =>
 // `again` is an accept never sent whose handback still waits on the owner, or an answer whose plan is back in force.
 // Only a recorded accept or send-back is labelled as one; until then the words are just quoted.
 // `over` is what overtook the answer, in place of the usual text.
-function outcome(p: Sitting, key: string, quote = true, since = '', again = false, over?: Over): string {
+function outcome(p: Sitting, key: string, quote = true, since = '', again = false, over?: Over, about = ''): string {
   const said = '“' + e(p.said.trim()) + '”'
   const accept = p.kind === 'acceptance', back = p.kind === 'return'
   const text = {
@@ -954,7 +961,7 @@ function outcome(p: Sitting, key: string, quote = true, since = '', again = fals
   }[p.state]
   // Until it is recorded, what was pressed is said first.
   const did = ['sending', 'unknown', 'held', 'unchecked'].includes(p.state) && !p.final ? accept ? 'You accepted this. ' : back ? 'You sent this back. ' : '' : ''
-  return `<p${p.told ? ` id="told-${e(p.told.key)}"` : ''} data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${over?.text ?? did + text}</p>${p.told && p.state === 'recorded' && !over && tellButton(p.told) ? `<div data-ways>${waysTo(p.told)}</div>` : ''}
+  return `<p${p.told ? ` id="told-${e(p.told.key)}"` : ''} data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${about}${over?.text ?? did + text}</p>${p.told && p.state === 'recorded' && !over && tellButton(p.told) ? `<div data-ways>${waysTo(p.told)}</div>` : ''}
     ${quote && over?.more ? over.more : ''}${quote && p.kind === 'decision' && p.state === 'stale' ? unsent : ''}${quote ? quoted((p.state !== 'recorded' ? '' : accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p.said, key) : ''}`
 }
 

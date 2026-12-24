@@ -2533,6 +2533,7 @@ if (require.main === module) (async () => {
       const at = `at ${width}`, ask = page.locator('[data-ask-plan] >> visible=true')
       await toVoyage(page, width)
       check(`a Voyage with no plan offers to ask for one ${at}`, await ask.count() === 1 && (await ask.boundingBox()).height >= (width < 768 ? 44 : 24), await ask.count())
+      check(`it has an edge, whether or not it leads ${at}`, await ask.evaluate(b => { const edge = () => parseFloat(getComputedStyle(b).borderTopWidth) > 0 || getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)', led = edge(); b.classList.remove('primary'); const quiet = parseFloat(getComputedStyle(b).borderTopWidth) > 0; b.classList.add('primary'); return led && quiet }))
       await shoot(page, `ask-plan-${width}`)
       await page.locator('[data-voyage-views] [data-view=review]').click(); await page.locator('[data-journal][data-view=review]').waitFor()
       check(`and so does its empty Review, which says there is no plan ${at}`, await ask.count() === 1 && (await page.locator('[data-no-evidence]').innerText()) === 'No plan recorded.', await ask.count())

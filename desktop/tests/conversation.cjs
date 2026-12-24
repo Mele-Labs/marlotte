@@ -524,7 +524,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await result(`count.txt now says “There are ${plain} notes.”.`)
   // Under the first result and his words, with only what changed since.
   assert.deepEqual(await files(), ['count.txt +1 −1'])
-  assert.match(await me.evaluate(`document.querySelector('section[data-evidence]').innerText`), new RegExp(`First result[^]*says “${plain}”[^]*You sent it back[^]*Say it in a sentence[^]*new result[^]*There are ${plain} notes`))
+  assert.match(await me.evaluate(`document.querySelector('[data-view=step]').innerText`), new RegExp(`First result[^]*says “${plain}”[^]*You sent it back[^]*Say it in a sentence[^]*new result[^]*There are ${plain} notes`))
   await both('20-second-result')
   await me.click('button[data-sitting-action=accept]')
   await me.says('First mate gets it when it’s free.')
