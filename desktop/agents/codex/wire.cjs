@@ -47,9 +47,9 @@ function wire({ write, says, asks, wait = WAIT, pause = 500 }) {
       no('Marlotte couldn’t read this request, so nothing was done.')
     }
   }
-  function end() {
+  function end(said) {
     over = true
-    for (const { reject, timer } of calls.values()) { clearTimeout(timer); reject(lost('Codex has ended')) }
+    for (const { reject, timer } of calls.values()) { clearTimeout(timer); reject(lost(said || 'Codex has ended')) }
     calls.clear()
   }
   return { call, line, end, tell: (method, params) => put({ method, ...(params ? { params } : {}) }), reply: (id, result) => put({ id, result }) }

@@ -1,23 +1,8 @@
 'use strict'
 // One conversation with Codex, over a program that is running already.
 //
-// `connect` is given:
-//   write(text)            to the program
-//   on(event)              told of each event below
-//   folder, session        where it works, and the session to go back to if there is one
-//   instructions           what its role is told
-//   tools                  Marlotte's own: answer(message), an MCP server's answer to one message
-//   mode, model, thinking  what was chosen before
-// and gives back:
-//   open()        { session, folder, can }, or { refused, said }: signed-out, billed-apart, sent-elsewhere, too-old, gone,
-//                 still-running or didnt-start
-//   send(message) { ok }, { unsure } when nobody can tell whether it has it, or { refused, resets }: nothing was given
-//   stop, answer, choose, record, fates, limits
-//   line(text), ended()    what the program said, and that it has gone
-//
-// Events, by `kind`: began {id}, writing {id, text}, said {id, text}, doing {action}, did {action}, asks {ask, card, action},
-// withdrawn {ask}, changed {model}, limits, compacted, trying {said}, note {said}, unread {id}, unsure {id},
-// turn {how, said}: answered, stopped, failed, signed-out, billed-apart or plan-used-up, with `did` when it had begun.
+// What it gives and says is in agents/shape.cjs. It has these as well, until every agent does:
+//   record, fates, limits    what was said and done, what became of messages, and how much of the plan is used
 //
 // Codex says it has a message before its model does. It has read one only when that comes back under Marlotte's id, and
 // that is `began`. It runs one sent twice twice, so nothing here sends a message again by itself.
@@ -260,9 +245,9 @@ class Conversation {
     if (this.given.size) void this.inLine(() => this.settle([...this.given]))
   }
   // Nothing it had been given can be told of now. Its record says, once it runs again.
-  ended() {
+  ended(said = '') {
     this.gone = true
-    this.wire.end()
+    this.wire.end(said.trim().slice(-600))
     this.withdraw(() => true)
     for (const id of this.given) this.on({ kind: 'unsure', id })
     this.given.clear()
