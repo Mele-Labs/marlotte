@@ -577,7 +577,7 @@ test('a note or a report is sent only by his own press, once, with the words its
 
 test('a command plays only from a real press of its own button, or ⌘↵ in it, once', async () => {
   const p = load(false, false, false, true), { own } = p.crew
-  const block = (id, n) => { const at = { dataset: { ownBlock: String(n), ownFolder: '/copy' }, closest: sel => sel === '[data-id]' ? { dataset: { id } } : at }; return at }
+  const block = (id, n) => { const at = { dataset: { ownBlock: String(n), ownWorks: '/copy' }, closest: sel => sel === '[data-id]' ? { dataset: { id } } : at }; return at }
   const target = (at, button) => ({ closest: sel => sel === '[data-own-block]' ? at : sel === 'button[data-own-act=run]:enabled' && button ? { closest: () => at } : null })
   const play = { action: 'run', role: 'first-mate', id: 'm1', block: 1, folder: '/copy' }
   assert.equal(await own.act(play), false, 'typing somewhere a moment ago is not a press')

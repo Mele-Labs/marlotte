@@ -388,7 +388,7 @@ export function ownConversation(port: OwnPort, name: string) {
     if (!button || button.ariaBusy === 'true' || playing(block)?.running) return
     button.ariaBusy = 'true'
     watch(block)
-    await act({ action: 'run', id: block.closest<HTMLElement>('[data-id]')!.dataset.id!, block: Number(block.dataset.ownBlock), folder: block.dataset.ownFolder })
+    await act({ action: 'run', id: block.closest<HTMLElement>('[data-id]')!.dataset.id!, block: Number(block.dataset.ownBlock), folder: block.dataset.ownWorks })
     button.ariaBusy = null
   }
 

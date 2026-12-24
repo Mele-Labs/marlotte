@@ -190,7 +190,7 @@ if (process.argv.includes('--operator-view')) {
     let played
     const play = (event, find) => {
       const block = event.isTrusted && !event.repeat && find(event.target)
-      played = block ? JSON.stringify([block.closest('[data-id]')?.dataset.id, Number(block.dataset.ownBlock), block.dataset.ownFolder]) : undefined
+      played = block ? JSON.stringify([block.closest('[data-id]')?.dataset.id, Number(block.dataset.ownBlock), block.dataset.ownWorks]) : undefined
       setTimeout(() => { played = undefined }, 0)
     }
     window.addEventListener('click', event => play(event, at => at.closest?.('button[data-own-act=run]:enabled')?.closest('[data-own-block]')), true)

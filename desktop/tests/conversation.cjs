@@ -83,7 +83,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   let me = await open('own')
   // The sessions this app started, and nobody else's.
   const sessions = () => {
-    const its = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' }).split('\n').map(l => l.trim().split(/\s+/)).filter(([, parent, ...command]) => Number(parent) === app.pid && command.includes('stream-json'))
+    const its = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').map(l => l.trim().split(/\s+/)).filter(([, parent, ...command]) => Number(parent) === app.pid && command.includes('stream-json'))
     assert.ok(its.length)
     return its.map(([pid]) => Number(pid))
   }
@@ -284,6 +284,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.run('type', 'of the secret')
   assert.deepEqual(await me.evaluate(`[document.querySelector('${box}').value, document.activeElement.matches('input, textarea')]`), ['', false])
   await idle()
+  // He presses the box to write there again. A script that moves the keyboard to it is held off.
+  await me.click(box)
   // Nor is what comes after he has said why not, however often that line is drawn again.
   await say('change notes')
   await me.click('[data-waiting] [data-own-reason]')

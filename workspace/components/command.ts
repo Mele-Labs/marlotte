@@ -53,7 +53,7 @@ function bodyHTML(text: string): string {
 
 export function codeHTML(text: string, language: string, play?: Play): string {
   const lines = text.split('\n').length
-  return `<section data-own-code${play ? ` data-own-block="${play.block}" data-own-folder="${e(play.folder)}"` : ''} aria-label="${play ? 'Command' : 'Code'}"><div data-own-code-head><span>${e(language)}</span>`
+  return `<section data-own-code${play ? ` data-own-block="${play.block}" data-own-works="${e(play.folder)}"` : ''} aria-label="${play ? 'Command' : 'Code'}"><div data-own-code-head><span>${e(language)}</span>`
     + (lines > 1 ? `<span data-own-lines>${count(lines, 'line')}</span>` : '')
     + (play ? `<span data-own-place title="Runs in ${e(play.folder)}">${icon('folder')}<span>${e(play.place)}</span></span>` : '')
     // Stop has a place of its own, so a press meant for it can't land on Run.
