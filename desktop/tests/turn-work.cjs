@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process'), fs = require('node:fs'),
 const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'turn-work-test-'))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/turn-work.ts'], { cwd: path.resolve(__dirname, '../..'), stdio: 'inherit' })
-const { groups, failures, spells, spellHTML, nowOf, saidOf, didHTML } = require(path.join(out, 'components/turn-work.js')), { briefly, plainly, toolLine, ownItemHTML } = require(path.join(out, 'components/own-session.js'))
+const { among, groups, failures, spells, spellHTML, nowOf, saidOf, didHTML } = require(path.join(out, 'components/turn-work.js')), { toolLine, ownItemHTML } = require(path.join(out, 'components/own-session.js')), { briefly, differing, plainly, script } = require(path.join(out, 'components/commands.js'))
 
 let n = 0
 const at = s => new Date(Date.parse('2026-12-20T10:00:00Z') + s * 1000).toISOString()
@@ -54,6 +54,31 @@ test('a long command goes by its first part, and what is on now by words alone',
   assert.equal(nowOf(ran(long, { running: true }), page), 'Running a command'); assert.equal(nowOf(ran('npm test', { running: true }), page), 'Running the tests')
   assert.equal(nowOf(tool('Bash', { command: long, description: 'Measure the tiles' }, { running: true }), page), 'Measure the tiles')
   assert.ok(didHTML([saidOf(ran(long), page)], 1).includes('--check a/b.json'), 'all of it when pointed at')
+})
+
+test('a program written on the spot is called a script, and commands called the same are told apart', () => {
+  for (const [c, said] of [["python3 - <<'PY'\nprint(1)\nPY", 'a Python script'], ['python3 -u -c "x"', 'a Python script'], ['node -e 1', 'a Node script'], ['for i in 1 2; do x; done', 'a shell script'],
+    ["cd /w && S=/a; export P=$HOME/x:$P; python3 - <<'PY'\n1\nPY", 'a Python script'], ['python3 tools/a.py', undefined], ['python3 -m pytest', undefined], ['node --test a.cjs', undefined], ['sh run.sh', undefined]]) assert.equal(script(c), said, c)
+  assert.equal(briefly('cd /w && A=1 make x'), 'make x'); assert.equal(briefly("bash -lc 'npm run lint'"), 'npm run lint'); assert.equal(briefly('cd /w'), 'cd /w')
+  const line = i => { const l = toolLine(i, {}); return [l.verb, l.subject, !!l.code] }
+  assert.deepEqual(line(ran("python3 - <<'PY'\nprint(1)\nPY", bad)), ['Ran', 'a Python script', false])
+  assert.equal(nowOf(ran("python3 - <<'PY'\n1\nPY", { running: true }), {}), 'Running a Python script')
+  const long = "node tools/measure.cjs --every 'tile' " + '--check a/b.json '.repeat(40), all = among([ran(long + 'one'), ran(long + 'two'), ran("python3 - <<'PY'\nimport os\nfirst()\nPY"), ran("python3 - <<'PY'\nimport os\nsecond()\nPY"), ran('make x')])
+  assert.deepEqual(all.map(i => line(i).slice(0, 2).join(' ')), ['Ran measure.cjs … one', 'Ran measure.cjs … two', 'Python script: first()', 'Python script: second()', 'Ran make x'])
+  assert.deepEqual([...differing([long + 'a/tiles.one(1)', long + 'a/tiles.one(2)']).values()], ['one(1)', 'one(2)'], 'from the start of the name')
+  assert.equal(differing([long, long]).size, 0, 'the same command twice differs in nothing')
+})
+
+test('in a list what failed stands first and is said once, and one that worked later says so', () => {
+  const py = "python3 - <<'PY'\n", all = [ran('a'), ran('b', bad), ran('c', bad), ran('d'), ran('b'), ran(py + 'one()', bad), ran(py + 'two()')]
+  assert.deepEqual(among(all).map(i => !!i.later), [false, true, false, false, false, false, false], 'another script that worked puts nothing right')
+  assert.equal(among([ran('b', bad), ran('b', { error: true, exit: 1 })]).some(i => i.later), false)
+  const draw = { open: () => true, item: i => `<li data-id="${i.id}">${i.later ? 'later' : ''}</li>` }, [s] = spells([you('a', 0), ...all], idle), html = spellHTML(s, {}, draw)
+  assert.match(html, /<p>3 failed<\/p>/)
+  assert.deepEqual([...html.matchAll(/<li data-id="(t\d+)"/g)].map(m => m[1]), [all[1], all[2], all[5], all[0], all[3], all[4], all[6]].map(i => i.id))
+  assert.ok(!spellHTML({ ...s, tools: [ran('b', bad)] }, {}, draw).includes('1 failed</p>'), 'with nothing else there it needs no name')
+  const words = more => ownItemHTML(ran('b', { ...bad, ...more }), { ...idle, title: 'First mate' })
+  assert.match(words(), /<small>Failed</); assert.match(words({ later: true }), /<small>Worked later</)
 })
 
 test('a stretch ends with his next message, or with the turn, and three things are what it takes', () => {

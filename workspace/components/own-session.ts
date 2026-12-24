@@ -3,6 +3,7 @@
 // Main holds the session (desktop/own-session.cjs). This only draws what main reports.
 import { escape as e, icon, type Icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
+import { briefly, named as program, plainly, script } from './commands'
 import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { messageBody } from './presentation'
 import { ownWords, plainWords } from './markdown'
@@ -26,6 +27,8 @@ export type OwnTool = { id: string; at: string; rev: number; ends?: true; kind: 
   // `begun` is only started and left running, until its end is told in `came`, where `ended` is one
   // that doesn’t say how. `exit` is a code the session gave.
   begun?: true; came?: 'completed' | 'failed' | 'stopped' | 'ended'; exit?: number
+  // Only among others: what its command has that one called the same hasn’t, and that the same thing worked after it.
+  part?: string; later?: true
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; card?: OwnCard
   // Of a Voyage started: the messages First mate was on then.
   turn?: string[] }
@@ -160,22 +163,10 @@ export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, 
 // Nobody can tell whether it was done, or whether it was done as it was asked.
 const past: Record<string, string> = { Ran: 'run', Read: 'read', Edited: 'edited', Wrote: 'written', Searched: 'searched', Opened: 'opened', Used: 'used', Started: 'started' }
 function maybe(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: string) {
-  const { description, ...input } = i.input, done = happened({ ...i, ...(i.name === 'Bash' ? { input } : {}), output: '', error: false }, page, name), [first] = done.verb.split(' ', 1)
+  // As it was asked for, since what ran may be another.
+  if (i.name === 'Bash') return { icon: 'terminal' as const, verb: 'May have run', subject: briefly(str(i.input.command)), code: true }
+  const done = happened({ ...i, output: '', error: false }, page, name), [first] = done.verb.split(' ', 1)
   return past[first] ? { ...done, verb: `May have ${past[first]}${done.verb.slice(first.length)}` } : happened(i, page, name)
-}
-// A command with no description, in plain words where it can only be one thing. Anything joined to it, or put in by the
-// shell, could be something else too.
-const PLAIN: Array<[RegExp, Line]> = [
-  [/^(?:(?:npm|pnpm|yarn|bun)(?: run)? test|cargo (?:test|nextest run)|go test|swift test|pytest|python3? -m pytest|node --test|npx (?:jest|vitest|playwright test)|make test)(?: |$)/, ['Running', 'Ran', 'the tests']],
-  [/^(?:(?:npm|pnpm|yarn|bun) run build|cargo build|go build|swift build|make build)(?: |$)/, ['Building it', 'Built it']],
-  [/^git (?:status|diff)(?: |$)/, ['Looking at what changed', 'Looked at what changed']], [/^git (?:log|show|blame)(?: |$)/, ['Looking at the history', 'Looked at the history']],
-  [/^git commit(?: |$)/, ['Committing', 'Committed']], [/^ls(?: |$)/, ['Looking in a folder', 'Looked in a folder']],
-]
-export function plainly(command: string): Line | undefined {
-  const one = command.trim().replace(/^cd (?:"[^"$`]*"|[^\s;&|$`]+) && /, '')
-  // What is between quotes is only words, unless the shell reads it.
-  if (/[$`\\]/.test(one) || /[;|&<>()\n]/.test(one.replace(/'[^']*'|"[^"]*"/g, ''))) return
-  return PLAIN.find(([is]) => is.test(one))?.[1]
 }
 function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: string): { icon: Icon; verb: string; subject: string; code?: boolean } {
   const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), cut = cutOff(i), on = !!i.running || i.ask?.state === 'waiting' || cut
@@ -200,19 +191,14 @@ function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: 
   return { icon: 'engine', verb: on ? 'Using' : 'Used', subject: mcp ? `${mcp[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')} · ${mcp[2].replaceAll('_', ' ')}` : words(i.name).toLowerCase() }
 }
 
-// A long command by its first part: the program, and what it was given before the first option or quote.
-const SHORT = 80
-export function briefly(command: string): string {
-  const line = first(command)
-  if (line.length <= SHORT) return line
-  const words = line.split(/\s+/), to = words.findIndex((w, n) => n > 0 && /^['"-]|[|&;<>]/.test(w)), part = words.slice(0, to < 0 ? undefined : to).join(' ')
-  return (part.length <= SHORT ? part : part.slice(0, SHORT).trimEnd()) + '…'
-}
 // Left running, or failed, it isn't yet what the plain words say of one that is done.
 function commanded(i: OwnTool, on: boolean): { icon: Icon; verb: string; subject: string; code?: boolean } {
   const plain = plainly(str(i.input.command))
   if (plain && (on || !left(i))) return { icon: 'terminal', verb: plain[on || broke(i) && !plain[2] ? 0 : 1], subject: plain[2] ?? '' }
-  return { icon: 'terminal', verb: on ? 'Running' : left(i) ? 'Started' : 'Ran', subject: briefly(str(i.input.command)), code: true }
+  const verb = on ? 'Running' : left(i) ? 'Started' : 'Ran', handed = script(str(i.input.command)), short = briefly(str(i.input.command))
+  // The part that differs needs the room more than the words that don’t.
+  if (handed) return i.part ? { icon: 'terminal', verb: verb === 'Ran' ? handed.replace(/^an? (.)/, (_, c: string) => c.toUpperCase()) + ':' : `${verb} ${handed}:`, subject: i.part, code: true } : { icon: 'terminal', verb, subject: handed }
+  return { icon: 'terminal', verb, subject: i.part ? `${program(short)} … ${i.part}` : short, code: true }
 }
 
 // A name from a program, as words: `file_path` and `filePath` are both file path.
@@ -510,7 +496,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       const summary = `${i.running && !waiting && !failed ? crewLamp(toolLamp(i.name, page.name)) : icon(failed ? 'refused' : line.icon)}<span title="${e([line.verb, i.name === 'Bash' && line.code ? str(i.input.command) : line.subject].filter(Boolean).join(' '))}">${lineHTML(line)}</span>`
         + (inner.length ? `<small>${inner.length} action${inner.length === 1 ? '' : 's'}</small>` : '')
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
-        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.did === 'no' && !changes[i.name] ? '<small>Didn’t go ahead</small>' : failed ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : '')
+        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.did === 'no' && !changes[i.name] ? '<small>Didn’t go ahead</small>' : failed ? `<small>${i.later ? 'Worked later' : 'Failed'}</small>` : i.running && !waiting ? '<small>Now</small>' : '')
         + (i.came === 'stopped' ? '<small>Stopped</small>' : i.came === 'ended' ? '<small>Ended. Marlotte can’t tell how it went.</small>' : '')
         + (cutOff(i) && !refused(i) ? '<small>Cut off</small>' : '')
       const nested = opened || waiting ? inner.map(x => ownItemHTML(x, page, isOpen(x.id), [], isOpen, all, named)).join('') : ''

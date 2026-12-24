@@ -48,7 +48,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     if (refused) { await new Promise(go => setTimeout(go, slow)); return false }
     try { host.act(r, r.voyage); await app.idle(); rev++; if (slow) await new Promise(go => setTimeout(go, slow)); return true } catch (error) { return error instanceof Moved ? 'changed' : false }
   })
-  await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+  await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, on: t.on, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], ...run, order: lines.map(x => x.id),
     items: lines.map(i => { const card = host.card(i), answers = host.given(i); return { ...i, rev, ...(answers ? { answers } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   await context.addInitScript(({ preload }) => {
@@ -62,11 +62,11 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
       ipcRenderer: { invoke: (channel, ...args) => window.__host(channel, ...args), send() {}, on: (name, fn) => { (on[name] ??= []).push(fn) }, removeListener() {} },
     }), { argv: ['--operator-view', '--journal-view', '--journal-only'] })
     const crew = { state: 'ready', login: 'shared', roles: [{ name: 'first-mate', title: 'First mate', since: '', status: 'idle', busy: false, running: true, holding: '', thread: [], own: true }] }
-    let own
+    const own = []
     window.offlineVoyage.crew = { read: async () => crew, act: async () => ({ ok: true }), hold: async () => false, release() {}, quit: async () => {}, cancelCheck: async () => {}, changed: () => () => {},
-      own: { page: () => window.__page(), files: async () => [], act: async () => ({ ok: true }), changed: fn => { own = fn; return () => {} }, draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false } } }
+      own: { page: () => window.__page(), files: async () => [], act: async () => ({ ok: true }), changed: fn => { own.push(fn); return () => {} }, draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false } } }
     window.__changed = () => on['voyage-changed']?.forEach(f => f())
-    window.__own = () => own?.()
+    window.__own = () => own.forEach(f => f())
   }, { preload: fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8') })
   page = await context.newPage()
   require('./patient.cjs')(page)
@@ -185,6 +185,8 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await s.shot(file + '-6-approved')
         // Each thing has one card.
         s.did('voyage_brief', { voyage: NEW, brief: 'More.' }, { voyage: NEW, title: COOL }); await s.show()
+        // Folded with the rest of the work, it is in there.
+        for (const what of ['[data-work-all] > summary', '[data-work-groups] summary']) for (const x of await thread.locator(what).all()) if (!await x.evaluate(x => x.parentElement.open)) await x.click()
         check(`${name}: a Voyage changed later has its card there, and a line where it started`, await card.count() === 1 && /Started the Voyage Build something really cool/.test(await text(thread)), await text(thread))
         // When First mate finishes, its lantern shows the tick here, for whoever is looking at the conversation.
         const lantern = page.locator('[data-own-head] [data-lamp] >> visible=true'), drawnBig = x => x.evaluate(x => { const r = x.getBoundingClientRect(); return r.width >= 12 && r.height >= 12 && !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-own-head]') })
@@ -268,17 +270,17 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(`no plan ${width}: it offers to plan with First mate`, /There’s no plan yet\. Plan it with First mate/.test(await text(plan)) && await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
         await s.shot(`no-plan-${width}-1-none`)
         const said = s.add({ kind: 'you', text: 'Please propose a plan for this Voyage.', about: { kind: 'Voyage', id: HERE, name: 'Remind students before class' } })
-        s.t.working = true; s.app.host.look?.(); await s.show()
-        check(`no plan ${width}: at work on it, it says so and offers nothing twice`, /First mate is working on this Voyage now/.test(await text(plan)) && !await plan.locator('button').count(), await text(plan))
+        s.t.working = true; s.t.on = [said.id]; s.app.host.look?.(); await s.show()
+        check(`no plan ${width}: at work on it, it says so and offers nothing twice`, /First mate/.test(await text(plan)) && await plan.locator('[data-work=on]').count() === 1 && !await plan.locator('[data-ask-plan]:visible').count(), await text(plan))
         const call = s.did('voyage_plan', { voyage: HERE, steps }, '', { running: true }); await s.show()
-        check(`no plan ${width}: writing it, it says that`, /First mate is writing the plan now\./.test(await text(plan)), await text(plan))
+        check(`no plan ${width}: writing it, it says that`, /The plan is being written/.test(await text(plan)), await text(plan))
         await s.shot(`no-plan-${width}-2-writing`)
         await s.away(true)
         check(`no plan ${width}: with the Engine away it claims nothing is going on`, !/now\./.test(await text(plan)), await text(plan))
         await s.away(false)
         // It stopped without one.
-        call.running = false; call.error = true; s.t.working = false; await s.show()
-        check(`no plan ${width}: stopped with none, it is offered again`, await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
+        call.running = false; call.error = true; s.t.working = false; s.t.on = undefined; await s.show()
+        check(`no plan ${width}: stopped with none, it is offered again`, await plan.locator('button:visible', { hasText: 'Plan it with First mate' }).count() === 1, await text(plan))
         s.j.plan(HERE, steps); await s.show()
         check(`no plan ${width}: with one, none of it is left`, /Draw three versions/.test(await text(plan)) && !/no plan yet/.test(await text(plan)), await text(plan))
         check(`no plan ${width}: no errors`, !s.errors.length && !!said, s.errors)
@@ -796,7 +798,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.did('voyage_plan', { voyage: HERE, steps }, 'This Voyage isn’t open. Nothing was recorded.', { error: true })
         s.did('=mcp__tracker__create_issue', { team_name: 'Studio', labels: ['one', 'two'], draft: false }, { issue: { id: 'S-1', web_url: 'https://example.com/1' }, ok: true })
         await s.show()
-        for (const x of await thread.locator('summary').all()) await x.click()
+        for (const what of ['[data-work-all] > summary', '[data-work-groups] summary', '[data-work-list] summary']) for (const x of await thread.locator(what).all()) if (!await x.evaluate(x => x.parentElement.open)) await x.click()
         const said = await text(thread)
         check('a failure says why in a sentence', /This Voyage isn’t open/.test(said) && !/Draw three versions/.test(said), said)
         check('another tool’s own words are set as a list, never JSON', /Team name Studio Labels one two Draft No/.test(said) && /Web url https:\/\/example\.com\/1 Ok Yes/.test(said) && !/[{}]/.test(said), said)

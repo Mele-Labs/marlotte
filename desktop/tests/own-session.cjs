@@ -249,8 +249,8 @@ test('it says that something ran only when a result says so', { timeout: 60_000,
   const back = await session('did')
   await back.act('open'); await back.read()
   assert.deepEqual(line(back.page()), [
-    'Ran echo fine', 'Ran exit 3 Didn’t work', 'Wanted to run hook said no Didn’t go ahead', 'Wanted to run a rule said no Didn’t go ahead', 'Wanted to run he said no Didn’t go ahead',
-    'May have run he said no in his words Didn’t work', 'Running nobody saw the end Cut off', 'May have used mail · send Didn’t work', 'Didn’t edit notes.txt Didn’t work',
+    'Ran echo fine', 'Ran exit 3 Failed', 'Wanted to run hook said no Didn’t go ahead', 'Wanted to run a rule said no Didn’t go ahead', 'Wanted to run he said no Didn’t go ahead',
+    'May have run he said no in his words Failed', 'Running nobody saw the end Cut off', 'May have used mail · send Failed', 'Didn’t edit notes.txt Failed',
     // Only what a hook made of a call, before the call's end and without refusing it, is what ran.
     'Ran made of it', 'Wanted to run refused Didn’t go ahead', 'Ran too late', 'Ran failed hook', 'Ran another event'])
 })
@@ -2450,16 +2450,16 @@ test('what a tool did is one plain line, and never Marlotte’s own field names 
   assert.match(said('ToolSearch', {}, { output: undefined }), /Cut off/)
   // Only a lookup that worked says nothing. What a program printed is always a line, and only the session says it
   // failed: its words are someone else's.
-  for (const name of ['ToolSearch', 'TaskList', 'TaskGet']) assert.match(said(name, {}, { error: true, output: 'No such tool' }), /Didn’t work.*No such tool/, name)
+  for (const name of ['ToolSearch', 'TaskList', 'TaskGet']) assert.match(said(name, {}, { error: true, output: 'No such tool' }), /Failed.*No such tool/, name)
   for (const name of ['TaskOutput', 'BashOutput']) {
     for (const output of ['all good', 'FAIL: 3 tests failed', 'FAILURE is a word in this log', 'Exit code 1: deploy failed', 'Error: Exit code 1', 'grep: <exit_code>1</exit_code>', '<exit_code>1</exit_code> is what the log says',
       '<status>completed</status>\n<exit_code>0</exit_code>\nExit code 1 is what we fixed', '<status>running</status>\n<output>\n<exit_code>1</exit_code>\n</output>', '<status>failed</status>\n<exit_code>1</exit_code>\n<output>no</output>']) for (const more of [{}, { exit: 0 }]) {
       const line = said(name, { task_id: 'b1' }, { output, ...more })
       assert.match(line, /^Read what a command printed Task id b1 Result /, name + ' ' + output)
-      assert.doesNotMatch(line, /Didn’t work/, name + ' ' + output)
+      assert.doesNotMatch(line, /Failed/, name + ' ' + output)
     }
     for (const more of [{ error: true, output: 'FAIL: 3 tests failed' }, { error: true, output: 'all good' }, { exit: 1, output: 'all good' }, { exit: -1, output: '' }])
-      assert.match(said(name, { task_id: 'b1' }, more), /^Read what a command printed Didn’t work/, name + ' ' + JSON.stringify(more))
+      assert.match(said(name, { task_id: 'b1' }, more), /^Read what a command printed Failed/, name + ' ' + JSON.stringify(more))
   }
   // Left running, it was only started. How it ended is said once that is told.
   assert.match(said('Bash', { command: 'npm test' }, { begun: true }), /^Started /)
@@ -2467,16 +2467,16 @@ test('what a tool did is one plain line, and never Marlotte’s own field names 
   assert.doesNotMatch(said('Agent', { description: 'Check the tides' }, { begun: true }), /finished/)
   assert.match(said('Bash', { command: 'npm test', run_in_background: true }), /^Started /)
   assert.match(said('Agent', { description: 'Check the tides', run_in_background: true }, { came: 'completed' }), /^A helper finished: Check the tides/)
-  assert.match(said('Agent', { description: 'Check the tides' }, { came: 'failed' }), /Didn’t work/)
+  assert.match(said('Agent', { description: 'Check the tides' }, { came: 'failed' }), /Failed/)
   assert.match(said('Agent', { description: 'Check the tides' }, { came: 'stopped' }), /stopped/i)
   // One that ended without saying how is not called done, nor failed.
   for (const [name, input] of [['Bash', { command: 'npm test' }], ['Bash', { command: 'npm test', description: 'Run the tests' }], ['Agent', { description: 'Check the tides' }]]) for (const more of [{}, { run_in_background: true }]) {
     const line = said(name, { ...input, ...more }, { came: 'ended' })
     assert.match(line, /^Started.*Ended\. Marlotte can’t tell how it went\./, line)
-    assert.doesNotMatch(line, /finished|Ran |Didn’t work/, line)
+    assert.doesNotMatch(line, /finished|Ran |Failed/, line)
     assert.match(said(name, { ...input, ...more }, { came: 'ended', ask: { state: 'allowed' } }), /can’t tell how it went/)
   }
-  for (const name of ['Bash', 'Grep', 'Task', 'mcp__tracker__run']) assert.doesNotMatch(said(name, {}, { output: 'FAIL: 3 tests failed' }), /Didn’t work|Error/, name)
+  for (const name of ['Bash', 'Grep', 'Task', 'mcp__tracker__run']) assert.doesNotMatch(said(name, {}, { output: 'FAIL: 3 tests failed' }), /Failed|Error/, name)
   assert.match(said('Bash', { command: 'git log', description: 'Read the three latest commits' }), /^Read the three latest commits/)
   const other = said('mcp__tracker__add', { team_name: '<b>Boats</b>', labels: ['a', 'b'] }, { output: '{"ok":true}' })
   assert.match(other, /^Used tracker · add Team name &lt;b&gt;Boats&lt;\/b&gt; Labels a b Result Ok Yes$/)

@@ -1991,6 +1991,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   }
   // Set where the journal is drawn; it redraws the pane and the rail for `place`.
   let sync: (() => void) | undefined
+  // Set there too: draws what First mate is doing, which is not looked up while the page is out of sight.
+  let showsWork: (() => void) | undefined
   // A field the owner is typing in that a journal Back must leave focused (see go()).
   let holding: HTMLElement | undefined
   const visit = async () => {
@@ -1998,6 +2000,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     get('.ship').setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return
     pane.hidden = false
+    showsWork?.()
     sessionActivity(pane, crew?.snapshot())
     select()
     // Every page takes focus at its title (v28 page frame), or the pane when it has none,
@@ -3250,12 +3253,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       crew?.worked()
       stays?.()
     }
+    showsWork = paintWork
     pane.addEventListener('click', event => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
       if (button.hasAttribute('data-work-stop')) { button.disabled = true; void crew?.work?.stop().then(out => { if (!out || !out.ok) button.disabled = false }) }
       else if (button.dataset.workAgain) { button.disabled = true; void crew?.work?.again(button.dataset.workAgain).then(out => { if (!out || !out.ok) button.disabled = false }) }
       else if (button.hasAttribute('data-work-talk')) crew?.write()
+      else if (button.hasAttribute('data-work-all-of')) crew?.showWork()
       else if (button.dataset.goalOpen) {
         const mine = starting
         void follow(button.dataset.goalOpen, () => starting === mine && startingHost.awaited()).then(open => { if (!open && starting === mine) say('It can’t be opened yet. Try again.', { failed: true }) })
@@ -5389,6 +5394,11 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const field = talk(firstMate).el.querySelector<HTMLTextAreaElement>('textarea[data-crew-composer]')
     if (still && text && field && !field.value.trim()) talk(firstMate).start({ text })
   }
+  // All it did in the work it is on, in the conversation, wherever that stands.
+  function showWork() {
+    if (!talk(firstMate).el.getClientRects().length) side?.open()
+    talk(firstMate).showWork()
+  }
   // Goes to what First mate asked about a Voyage, where the conversation stands beside its page.
   const answerHere = (covers: string[]) => {
     const press = side?.shows() ? [...side.host.querySelectorAll<HTMLElement>('[data-own-quiz] [data-quiz-answer]')].find(b => covers.includes(b.dataset.quizOn!)) : undefined
@@ -5399,7 +5409,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     return true
   }
   const unsaid = (slug: string) => ownRole(firstMate) ? talk(firstMate).unsaid(slug) : undefined
-  return { message: (role: string, id: string) => talks.get(role)?.message(id), write, work, answerHere, unsaid, beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { message: (role: string, id: string) => talks.get(role)?.message(id), write, showWork, work, answerHere, unsaid, beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

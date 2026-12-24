@@ -45,8 +45,8 @@ exports.long = async ({ part, start, check, text, fits, HERE }, browser) => {
       const runs = work.locator('[data-id$="/run"]'); await runs.locator('summary').first().click()
       const list = runs.locator('[data-work-list]')
       check(`${name}: a group opens to its own list, which scrolls by itself`, await list.evaluate(x => x.scrollHeight > x.clientHeight + 50 && x.clientHeight < 420))
-      const failed = list.locator(`:scope > li:has-text("measure.cjs")`).filter({ hasText: /failed|Didn/ }).last()
-      await failed.scrollIntoViewIfNeeded(); const down = await list.evaluate(x => x.scrollTop); await failed.locator('summary').first().click()
+      const failed = list.locator(`:scope > ol > li:has-text("measure.cjs")`).filter({ hasText: /Failed/ }).last()
+      await list.evaluate(x => { x.scrollTop = 20 }); const down = await list.evaluate(x => x.scrollTop); await failed.locator('summary').first().click()
       check(`${name}: one of them opens, and the list stays where it was`, down > 0 && Math.abs(await list.evaluate(x => x.scrollTop) - down) < 2 && (await list.innerText()).includes('Show all 18,000 characters'), [down, await list.evaluate(x => x.scrollTop)])
       check(`${name}: all of the command is there`, (await failed.locator('pre').first().innerText()).length > 650)
       await failed.locator('[data-own-long] summary').click(); check(`${name}: and all it printed, one press further`, await failed.locator('[data-own-long] pre').isVisible() && await failed.locator('details[open]').count() >= 1)
@@ -56,13 +56,68 @@ exports.long = async ({ part, start, check, text, fits, HERE }, browser) => {
       check(`${name}: no errors`, !s.errors.length, s.errors)
     } finally { await s.close() }
   })
+  // Opened while it works, it is his to read: nothing that comes moves it.
+  for (const width of [1440, 390]) await part(`long turn opened ${width}`, async () => {
+    const name = `long turn opened ${width}`, s = await start(browser, { width }), { page } = s, scroller = page.locator('[data-own-scroll]'), work = page.locator('[data-own-item=work]')
+    const top = l => l.evaluate(x => x.getBoundingClientRect().top), step = (i, more) => s.did('=Bash', { command: `python3 - <<'PY'\nimport tiles\ntiles.measure(${i})\nPY` }, 'ok', more), atEnd = () => scroller.evaluate(x => x.scrollHeight - x.clientHeight - x.scrollTop < 2)
+    try {
+      for (let i = 0; i < 12; i++) s.add({ kind: 'role', text: 'Said before. '.repeat(20), at: new Date(Date.now() - 9e5).toISOString() })
+      s.add({ kind: 'you', id: 'open-you', text: 'Go on', at: new Date(Date.now() - 6e5).toISOString() }); s.t.working = true; Object.assign(s.run, { on: ['open-you'], began: new Date(Date.now() - 6e5).toISOString(), heard: new Date().toISOString() }); await s.talk()
+      for (let i = 0; i < 40; i++) step(i); await s.show()
+      check(`${name}: it follows its end`, await atEnd())
+      check(`${name}: scripts are told apart in words`, (await work.locator('[data-work-did] li').allInnerTexts()).every((x, i) => x.trim().replace(/\s+/g, ' ') === `Python script: measure(${37 + i})`), await work.locator('[data-work-did] li').allInnerTexts())
+      const all = work.locator('[data-work-all] > summary'); await all.click()
+      const was = await top(all); step(40); await s.show(); step(41); await s.show()
+      check(`${name}: opened, the next action moves nothing`, Math.abs(await top(all) - was) < 1, [was, await top(all)])
+      const run = work.locator('[data-id$="/run"]'); await run.locator('summary').first().click()
+      const list = run.locator('[data-work-list]'), reading = () => list.evaluate(x => { const t = x.getBoundingClientRect().top, at = [...x.querySelectorAll(':scope > ol > li')].find(l => l.getBoundingClientRect().top >= t); return [at.dataset.id, at.getBoundingClientRect().top] }), same = async ([id, y]) => { const now = await page.locator(`[data-work-list] li[data-id="${id}"]`).evaluate(x => x.getBoundingClientRect().top); return Math.abs(now - y) < 1.5 || [y, now] }
+      check(`${name}: what it opened is in view`, await list.evaluate(x => { const r = x.getBoundingClientRect(), v = document.querySelector('[data-own-scroll]').getBoundingClientRect(); return r.bottom <= v.bottom + 1 || r.top < v.top + 140 }), await top(list))
+      const first = await reading(); step(42); await s.show(); check(`${name}: with its list open too`, await same(first) === true, await same(first))
+      await list.evaluate(x => { x.scrollTop = 200 }); const line = await reading(); step(43, { error: true, output: 'No' }); await s.show()
+      check(`${name}: a new failure joins the top, and the line being read stays`, await same(line) === true && /^1 failed/.test(await list.innerText()) && await list.locator('[data-work-bad] > li').count() === 1, [await same(line), (await list.innerText()).slice(0, 80)])
+      step(43); step(44, { error: true, output: 'No' }); await s.show()
+      check(`${name}: and so does the next, while the one that worked later says so`, await same(line) === true && /Worked later/.test(await list.locator('[data-work-bad] > li').first().innerText()) && /Failed/.test(await list.locator('[data-work-bad] > li').nth(1).innerText()), [await same(line), await list.locator('[data-work-bad]').innerText()])
+      const ids = await list.locator('ol > li[data-id]').evaluateAll(l => l.map(x => x.dataset.id)); check(`${name}: none is there twice`, new Set(ids).size === ids.length && ids.length === 46, ids.length)
+      await list.evaluate(x => { x.scrollTop = 0 }); await s.shot(`long-${width}-opened-working`)
+      await all.click(); step(46); await s.show()
+      check(`${name}: closed at its end, it follows again`, await atEnd())
+      await all.focus(); await page.keyboard.press('Enter'); const key = await top(all); step(47); await s.show()
+      check(`${name}: by the keyboard too, which stays on it`, Math.abs(await top(all) - key) < 1 && await all.evaluate(x => x === document.activeElement), [key, await top(all)])
+      check(`${name}: no errors`, !s.errors.length, s.errors)
+    } finally { await s.close() }
+  })
+  // On the Voyage it is for, what it does is said once in sight: by the page's card where that stands beside it, and
+  // otherwise here. The card's count opens all of it here.
+  for (const [width, theme] of [[1440, 'fieldnotes'], [1440, 'midnight'], [390, 'fieldnotes'], [390, 'midnight']]) await part(`long turn on its Voyage ${width} ${theme}`, async () => {
+    const name = `long turn on its Voyage ${width} ${theme}`, s = await start(browser, { width, theme }), { page } = s, card = page.locator('[data-work-at] [data-work]'), work = page.locator('[data-own-item=work]')
+    const from = new Date(Date.now() - 7e5).toISOString(), step = (i, more) => s.did('=Read', { file_path: `/example/harbor/tiles/part-${i}.ts` }, 'text', more), tall = l => l.evaluate(x => x.getBoundingClientRect().height), top = l => l.evaluate(x => x.getBoundingClientRect().top)
+    try {
+      s.add({ kind: 'you', id: 'on-you', text: 'Plan it', at: from, about: { kind: 'Voyage', id: HERE, name: 'Remind students before class' } }); s.t.working = true; Object.assign(s.run, { on: ['on-you'], began: from, heard: new Date().toISOString() }); await s.show()
+      await s.go('home'); await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders], [data-place=voyage]').first().click(); await card.waitFor()
+      for (let i = 0; i < 30; i++) step(i, i === 12 ? { error: true } : i === 29 ? { running: true, output: undefined } : {}); await s.show()
+      check(`${name}: the card says now, then the last three, then how many`, /Reading \S+part-29\.ts Read \S+part-26\.ts Read \S+part-27\.ts Read \S+part-28\.ts 30 actions$/.test(await text(card)), await text(card))
+      check(`${name}: the conversation says it too only where the card isn’t beside it`, await work.locator('[data-live-now]').count() === (width === 390 ? 1 : 0) && await work.locator('[data-work-did] li').count() === (width === 390 ? 3 : 0), await text(work))
+      if (width === 390) check(`${name}: and what it does now is in sight`, await work.locator('[data-live-now]').evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= document.querySelector('[data-own-head]').getBoundingClientRect().bottom && r.bottom < innerHeight }))
+      const was = await tall(card); delete s.lines.at(-1).running; s.lines.at(-1).output = 'ok'; await s.show()
+      check(`${name}: with nothing going on just now, neither is a line shorter`, await tall(card) === was && await card.locator('[data-work-doing]').count() === 1, [was, await tall(card)])
+      await s.shot(`long-voyage-${width}-${theme}`)
+      await card.locator('[data-work-all-of]').focus(); await page.keyboard.press('Enter'); const all = work.locator('[data-work-all] > summary')
+      check(`${name}: the count opens all of it, in sight and with the keyboard on it`, await work.locator('[data-work-groups] > li').count() === 1 && await all.evaluate(x => { const r = x.getBoundingClientRect(); return x === document.activeElement && r.top > 0 && r.bottom < innerHeight }), await text(work))
+      // The page settles for the block's new height a frame later (workspace/blocks/board.ts).
+      await page.waitForTimeout(100); const at = await top(all); step(30); await s.show()
+      check(`${name}: and there it stays`, Math.abs(await top(all) - at) < 1, [at, await top(all)])
+      await s.shot(`long-voyage-${width}-${theme}-opened`)
+      if (width === 1440) { await page.setViewportSize({ width: 800, height: 900 }); await page.waitForTimeout(400); check(`${name}: made narrow, the conversation says it`, await work.locator('[data-live-now]').count() === 1); await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(400); check(`${name}: and wide again, only the card does`, await work.locator('[data-live-now]').count() === 0) }
+      check(`${name}: nothing runs past the edge, and no errors`, await fits(page) && !s.errors.length, s.errors)
+    } finally { await s.close() }
+  })
   await part('long turn 300', async () => {
     const s = await start(browser), { page } = s, work = page.locator('[data-own-item=work]')
     try {
       s.add({ kind: 'you', id: 'many', text: 'All of it' }); for (let i = 0; i < 300; i++) s.did('=Bash', { command: `step ${i} ` + 'y'.repeat(700) }, 'o'.repeat(4000))
       s.add({ kind: 'role', text: 'Done.', ends: true }); await s.talk(); await s.show()
       const took = await page.evaluate(async () => { const from = performance.now(); document.querySelector('[data-own-item=work] summary').click(); document.querySelector('[data-id$="/run"] summary').click(); document.body.offsetHeight; const drawn = performance.now() - from; await new Promise(go => requestAnimationFrame(() => setTimeout(go))); return [drawn, performance.now() - from] })
-      check('long turn 300: opening all 300 is quick', took[0] < 150 && await work.locator('[data-work-list] > li').count() === 300, took)
+      check('long turn 300: opening all 300 is quick', took[0] < 150 && await work.locator('[data-work-list] > ol > li').count() === 300, took)
       console.log('     drawn in ms, on screen in ms:', took.map(Math.round).join(', '))
     } finally { await s.close() }
   })

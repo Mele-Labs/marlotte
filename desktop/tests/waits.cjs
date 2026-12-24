@@ -42,6 +42,13 @@ test('it counts from the owner’s press, ticks what worked, and says what faile
   assert.match(w.doing, /three\.ts/)
 })
 
+test('what it does now comes first, the count last, and the line for now is never taken away', () => {
+  const four = more => [you('a', 1), ...[1, 2, 3, 4].map(k => tool('t' + k, 1 + k, 'Read', { input: { file_path: `/x/${k}.ts` }, ...(k === 4 ? more : {}) }))]
+  const on = workHTML(workOn(page(), four({ running: true, output: undefined }), 'any'), 'reply', Date.parse(at(90))), between = workHTML(workOn(page(), four({}), 'any'), 'reply', Date.parse(at(90)))
+  for (const html of [on, between]) assert.deepEqual([...html.matchAll(/data-work-(doing|did|count)/g)].map(m => m[1]), ['doing', 'did', 'count'])
+  assert.match(on, /4\.ts/); assert.match(between, /<button type="button" data-work-all-of>4 actions/)
+})
+
 test('a message it has not begun on is not called work on it', () => {
   const next = workOn(page({ on: ['a'] }), [you('a', 1, { about: undefined }), you('b', 9, { queued: true })], mine)
   assert.equal(workTitle(next, 'plan'), 'First mate reads this next')

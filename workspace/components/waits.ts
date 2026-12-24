@@ -1,9 +1,9 @@
 // First mate at work on one thing, wherever the owner waits for it: what it is doing, since when, and how it ended.
 // Everything here is read from what its session reports (desktop/own-session.cjs). Nothing is guessed: with nothing
 // reported it says only how long that has been.
-import { escape as e, roleFace } from '../design/ui'
+import { escape as e, icon, roleFace } from '../design/ui'
 import { crewLamp, toolLamp, type Lamp } from './lamp'
-import { counted, didHTML, nowOf, saidOf, type Said } from './turn-work'
+import { actions, among, counted, didHTML, FEW, nowOf, saidOf, type Said } from './turn-work'
 import { failureWords, refused, type OwnItem, type OwnPage, type OwnTool } from './own-session'
 
 type You = Extract<OwnItem, { kind: 'you' }>
@@ -75,7 +75,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
       const doing = plans ? undefined : running ? nowOf(running, page) : making?.tool ? makes[making.tool.replace('mcp__marlotte__', '')] : making?.thinking ? 'Thinking' : all.some(i => i.kind === 'role' && i.writing) ? 'Writing to you' : undefined
       const tool = running?.name ?? making?.tool, lamp: Lamp = tool ? toolLamp(tool, page.name) : doing === 'Writing to you' ? 'write' : 'think'
       return { now: page.stopping ? 'stopping' : page.state === 'waiting' ? 'asks' : 'on', from: pressed(said, done) ?? page.began ?? page.since, heard: page.heard, ...(doing ? { doing } : {}), lamp,
-        did: done.filter(i => !i.running && !refused(i)).slice(-3).map(i => saidOf(i, page)), count: done.length, ...(making?.steps?.length ? { steps: making.steps } : {}),
+        did: among(done).filter(i => !i.running && !refused(i)).slice(-3).map(i => saidOf(i, page)), count: done.length, ...(making?.steps?.length ? { steps: making.steps } : {}),
         ...(running && PLANS.test(running.name) || making?.tool && PLANS.test(making.tool) ? { plan: true } : {}) }
     }
   }
@@ -148,9 +148,10 @@ export function workHTML(w: Work, waits: Waits, now: number, button = ''): strin
     return `<section data-work="over" aria-label="First mate">${faceOf(false)}<div><strong>${workTitle(w, waits)}</strong>${w.took !== undefined ? ` <small>after ${clock(w.took)}</small>` : ''}<p>${(why + without[waits]).trim()}</p>${w.how === 'failed' && w.said && failureWords(w.said) ? `<details data-own-why><summary>Details</summary><p>${e(w.said)}</p></details>` : ''}</div>${w.again ? `<button type="button" class="primary" data-work-again="${e(w.again)}">Ask again</button>` : button}</section>`
   }
   const steps = w.steps?.length ? `<ol data-work-steps aria-label="Steps written so far">${w.steps.map(s => `<li>${e(s)}</li>`).join('')}</ol>` : ''
-  // The lantern goes with what is being done, and with the name of the wait while nothing says what that is.
-  const doing = w.now === 'on' ? w.doing : undefined
-  return `<section data-work="${w.now}" aria-label="First mate">${faceOf(w.now === 'on')}<strong>${doing || w.now === 'asks' ? '' : lampOf(w)}<span>${workTitle(w, waits)}</span></strong>${time(w, now)}${w.now === 'on' ? '<button type="button" data-work-stop>Stop</button>' : ''}<div>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : ''}${steps || didHTML(w.did, w.did.length ? w.count ?? 0 : 0)}${doing ? `<p data-work-doing>${lampOf(w)}<span title="${e(doing)}">${e(doing)}</span></p>` : ''}
+  // What it is doing now keeps its line between two things, so nothing under it moves. The lantern goes with it, and
+  // with the name of the wait while there is none.
+  const doing = w.now === 'on' && !steps ? w.doing ?? (w.did.length ? 'Working' : undefined) : w.now === 'on' ? w.doing : undefined, count = w.did.length ? w.count ?? 0 : 0
+  return `<section data-work="${w.now}" aria-label="First mate">${faceOf(w.now === 'on')}<strong>${doing || w.now === 'asks' ? '' : lampOf(w)}<span>${workTitle(w, waits)}</span></strong>${time(w, now)}${w.now === 'on' ? '<button type="button" data-work-stop>Stop</button>' : ''}<div>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : ''}${doing ? `<p data-work-doing>${lampOf(w)}<span title="${e(doing)}">${e(doing)}</span></p>` : ''}${steps || didHTML(w.did, count)}${count && !steps ? `<p data-work-count>${count < FEW ? actions(count) : `<button type="button" data-work-all-of>${actions(count)}${icon('chev')}</button>`}</p>` : ''}
     <p data-work-quiet data-heard="${e(w.now === 'on' ? w.heard ?? '' : '')}">${w.now === 'on' ? quietWords(w.heard, now) : ''}</p>${leave[waits] && w.now !== 'asks' ? `<p data-work-leave>${leave[waits]}</p>` : ''}</div></section>`
 }
 // In the message box: what the owner waits for by name, over what First mate is doing. Stop is the box's own.

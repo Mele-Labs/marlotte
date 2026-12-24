@@ -2,6 +2,7 @@
 // few lines while it works, and one afterwards, which opens to everything in groups. Every action it was given is
 // counted once, so the groups add up to the number on the line.
 import { escape as e, icon } from '../design/ui'
+import { differing, gist, plainly } from './commands'
 import { broke, chores, cutOff, lineHTML, refused, toolLine, type OwnItem, type OwnPage, type OwnTool } from './own-session'
 
 const str = (v: unknown) => typeof v === 'string' ? v : ''
@@ -37,7 +38,7 @@ export function groups(all: readonly OwnTool[]): Group[] {
 }
 
 // What matters is said beside the count: what failed and was never done after, and the files that aren't as they were.
-const keys = (i: OwnTool): string[] => i.name === 'Bash' ? [str(i.input.command), str(i.input.description), toolLine(i, {}).code ? '' : toolLine({ ...i, input: { command: i.input.command } }, {}).subject].filter(Boolean) : [i.name + ' ' + (thing(i) || str(i.input.description) || str(i.input.voyage))]
+const keys = (i: OwnTool): string[] => i.name === 'Bash' ? [str(i.input.command), str(i.input.description), plainly(str(i.input.command))?.[2] ?? ''].filter(Boolean) : [i.name + ' ' + (thing(i) || str(i.input.description) || str(i.input.voyage))]
 const counts = (i: OwnTool) => ['run', 'file', 'page', 'voyage', 'helper'].includes(kind(i))
 export function failures(all: readonly OwnTool[]): OwnTool[] {
   const after = new Set<string>(), left: OwnTool[] = []
@@ -51,11 +52,21 @@ export function failures(all: readonly OwnTool[]): OwnTool[] {
   return left
 }
 
+// Each as it is told among the others: commands called the same by what differs, and a failure that was put right later.
+export function among(all: readonly OwnTool[]): OwnTool[] {
+  const bare = (i: OwnTool) => i.name === 'Bash' && !str(i.input.description), parts = differing(all.filter(bare).map(i => str(i.input.command))), worked = new Set<string>()
+  return [...all].reverse().map(i => {
+    const its = keys(i).map(k => kind(i) + ' ' + k), part = bare(i) ? parts.get(gist(str(i.input.command))) : undefined, later = broke(i) && !refused(i) && its.some(k => worked.has(k))
+    if (!broke(i) && !refused(i) && !i.running && !cutOff(i)) for (const k of its) worked.add(k)
+    return part || later ? { ...i, ...(part ? { part } : {}), ...(later ? { later: true as const } : {}) } : i
+  }).reverse()
+}
+
 // ---- Where one stretch of work ends ----
 // What it did itself. A look at its own lists is only told when it failed.
 export const counted = (i: OwnItem): i is OwnTool => i.kind === 'tool' && !i.parent && (!chores.has(i.name) || broke(i))
 export type Spell = { id: string; tools: OwnTool[]; folded: Set<string>; host: string; on: boolean; from: string; to: string; cut: boolean }
-const FEW = 3
+export const FEW = 3
 // `cards` are the lines drawn as something of their own. They stay, with what asks, and are counted like the rest.
 export function spells(all: readonly OwnItem[], page: Pick<OwnPage, 'state' | 'ended'>, cards: { has(id: string): boolean } = new Set<string>()): Spell[] {
   const out: Spell[] = [], busy = page.state === 'working' || page.state === 'waiting'
@@ -85,33 +96,39 @@ export function spells(all: readonly OwnItem[], page: Pick<OwnPage, 'state' | 'e
 // ---- As they are drawn ----
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)), two = (n: number) => String(n).padStart(2, '0'); return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` }
 // One thing it did, on one line however long it is. All of it is there when it is pointed at.
-export type Said = { icon: ReturnType<typeof toolLine>['icon']; verb: string; subject: string; code?: boolean; failed?: true; all?: string }
-export const saidOf = (i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>): Said => ({ ...toolLine(i, page), ...(broke(i) ? { failed: true } : {}), ...(i.name === 'Bash' && str(i.input.command) ? { all: str(i.input.command) } : {}) })
+export type Said = { icon: ReturnType<typeof toolLine>['icon']; verb: string; subject: string; code?: boolean; failed?: true; later?: true; all?: string }
+export const saidOf = (i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>): Said => ({ ...toolLine(i, page), ...(broke(i) ? { failed: true, ...(i.later ? { later: true } : {}) } : {}), ...(i.name === 'Bash' && str(i.input.command) ? { all: str(i.input.command) } : {}) })
 // What it is doing now is only ever said in words.
 export const nowOf = (i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>) => { const s = saidOf(i, page); return i.name === 'Bash' && s.code ? 'Running a command' : wordsOf(s) }
 export const wordsOf = (s: Said) => [s.verb, s.subject].filter(Boolean).join(' ')
-// Now, the last three things and how many in all. Three lines are kept for them, so nothing under it moves.
-export const didHTML = (did: readonly Said[], count: number) => count ? `<ul data-work-did aria-label="Done so far">${did.map(s => `<li>${icon(s.failed ? 'refused' : 'done')}<span title="${e(s.code && s.all ? `${s.verb} ${s.all}` : wordsOf(s))}">${lineHTML(s)}</span>${s.failed ? '<small>failed</small>' : ''}</li>`).join('')}</ul><p data-work-count>${actions(count)}</p>` : ''
+// The last three things. Three lines are kept for them, so nothing under it moves.
+export const didHTML = (did: readonly Said[], count: number) => count ? `<ul data-work-did aria-label="Done so far">${did.map(s => `<li>${icon(s.failed ? 'refused' : 'done')}<span title="${e(s.code && s.all ? `${s.verb} ${s.all}` : wordsOf(s))}">${lineHTML(s)}</span>${s.failed ? `<small>${s.later ? 'Worked later' : 'Failed'}</small>` : ''}</li>`).join('')}</ul>` : ''
 
 export type Draw = { open(id: string): boolean; item(i: OwnTool): string }
-function listed(s: Spell, d: Draw): string {
-  return `<ul data-work-groups>${groups(s.tools).map(g => {
+// What failed stands first, then the rest in order.
+function listHTML(words: string, all: readonly OwnTool[], d: Draw): string {
+  const bad = all.filter(i => broke(i) && !refused(i)), rest = bad.length ? all.filter(i => !bad.includes(i)) : all
+  const list = (its: readonly OwnTool[], more = '') => `<ol${more}>${its.map(d.item).join('')}</ol>`
+  return `<div data-work-list tabindex="0" role="group" aria-label="${words}">${bad.length && rest.length ? `<p>${bad.length} failed</p>${list(bad, ' data-work-bad aria-label="Failed"')}${list(rest)}` : list(all)}</div>`
+}
+function listed(all: readonly OwnTool[], s: Spell, d: Draw): string {
+  return `<ul data-work-groups>${groups(all).map(g => {
     const id = `${s.id}/${g.kind}`, open = d.open(id)
-    return `<li data-id="${e(id)}"><details${open ? ' open' : ''}><summary><span>${g.words}</span>${icon('chev')}</summary>${open ? `<ol data-work-list tabindex="0" aria-label="${g.words}">${g.all.map(d.item).join('')}</ol>` : ''}</details></li>`
+    return `<li data-id="${e(id)}"><details${open ? ' open' : ''}><summary><span>${g.words}</span>${icon('chev')}</summary>${open ? listHTML(g.words, g.all, d) : ''}</details></li>`
   }).join('')}</ul>`
 }
 // `now` is what it is doing, while it is at work.
 export function spellHTML(s: Spell, page: Pick<OwnPage, 'folder' | 'project'>, d: Draw, now?: string, brief = false): string {
-  const open = d.open(s.id), took = Math.max(0, Date.parse(s.to) - Date.parse(s.from))
-  const fold = (words: string) => `<details data-work-all${open ? ' open' : ''}><summary><span>${words}</span>${icon('chev')}</summary>${open ? listed(s, d) : ''}</details>`
+  const all = among(s.tools), open = d.open(s.id), took = Math.max(0, Date.parse(s.to) - Date.parse(s.from))
+  const fold = (words: string) => `<details data-work-all${open ? ' open' : ''}><summary><span>${words}</span>${icon('chev')}</summary>${open ? listed(all, s, d) : ''}</details>`
   const li = (body: string) => `<li data-own-item="work" data-id="${e(s.id)}"${s.on ? ' data-on' : ''}>${body}</li>`
   if (s.on) {
-    const done = s.tools.filter(i => !i.running && !refused(i))
-    return li(`${brief ? '' : `<p data-live-now><span title="${e(now ?? '')}">${e(now || 'Working')}</span></p>${didHTML(done.slice(-3).map(i => saidOf(i, page)), s.tools.length).replace(/<p data-work-count>.*$/, '')}`}${fold(actions(s.tools.length))}`)
+    const done = all.filter(i => !i.running && !refused(i))
+    return li(`${brief ? '' : `<p data-live-now><span title="${e(now ?? '')}">${e(now || 'Working')}</span></p>${didHTML(done.slice(-3).map(i => saidOf(i, page)), all.length)}`}${fold(actions(s.tools.length))}`)
   }
-  const bad = failures(s.tools), files = groups(s.tools.filter(i => kind(i) === 'file' && !broke(i) && !refused(i)))[0], all = `${s.id}/failed`, few = d.open(all) ? bad : bad.slice(0, 3)
+  const bad = failures(all), files = groups(all.filter(i => kind(i) === 'file' && !broke(i) && !refused(i)))[0], more = `${s.id}/failed`, few = d.open(more) ? bad : bad.slice(0, 3)
   // Opened, the groups have all of it.
-  const beside = open ? '' : (bad.length ? `<ol data-work-failed aria-label="Failed">${few.map(d.item).join('')}${bad.length > few.length ? `<li data-id="${e(all)}"><button type="button" data-work-more>${bad.length - few.length} more failed</button></li>` : ''}</ol>` : '')
-    + (files ? (id => `<div data-id="${e(id)}"><details${d.open(id) ? ' open' : ''}><summary>${icon('doc')}<span>${files.words}</span>${icon('chev')}</summary>${d.open(id) ? `<ol data-work-list tabindex="0" aria-label="${files.words}">${files.all.map(d.item).join('')}</ol>` : ''}</details></div>`)(`${s.id}/files`) : '')
+  const beside = open ? '' : (bad.length ? `<ol data-work-failed aria-label="Failed">${few.map(d.item).join('')}${bad.length > few.length ? `<li data-id="${e(more)}"><button type="button" data-work-more>${bad.length - few.length} more failed</button></li>` : ''}</ol>` : '')
+    + (files ? (id => `<div data-id="${e(id)}"><details${d.open(id) ? ' open' : ''}><summary>${icon('doc')}<span>${files.words}</span>${icon('chev')}</summary>${d.open(id) ? listHTML(files.words, files.all, d) : ''}</details></div>`)(`${s.id}/files`) : '')
   return li(fold(`${s.cut ? 'Stopped after' : 'Worked for'} ${clock(took)} · ${actions(s.tools.length)}`) + beside)
 }
