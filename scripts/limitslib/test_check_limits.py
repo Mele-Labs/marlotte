@@ -192,6 +192,23 @@ class Limits(unittest.TestCase):
         self.assert_broken("a.txt", args=("--at", "HEAD"))
         self.assertEqual(self.git("status", "--porcelain"), "D a.txt")
 
+    def test_the_hook_stops_a_push_to_main_and_no_other(self):
+        self.limits()
+        (self.root / "scripts").symlink_to(SCRIPTS)
+        self.git("config", "core.hooksPath", "scripts/hooks")
+        self.land()
+        self.write("a.txt", "x\n" * 21)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "long")
+        with self.assertRaises(subprocess.CalledProcessError) as stopped:
+            self.git("push", ".", "HEAD:main")
+        self.assertIn("a.txt  [file-lines]", stopped.exception.stderr)
+        self.git("push", ".", "HEAD:elsewhere")
+        self.write("a.txt", "x\n" * 20)
+        self.git("commit", "-qam", "shorter")
+        self.git("push", ".", "HEAD:main")
+        self.assertEqual(self.git("rev-parse", "main"), self.git("rev-parse", "HEAD"))
+
     # When it can't check, it never says that it holds
 
     def test_can_not_check(self):
