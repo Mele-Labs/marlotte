@@ -23,7 +23,7 @@ test('a command goes on when the agent is killed, and is ended', async () => {
   assert.ok(!alive(n))
 })
 
-test('one that detached unseen is ended by its mark, or told of by where it works, and nobody else’s is touched', async () => {
+test('one that detached unseen is told of, by its mark or by where it works, and left alone', async () => {
   // The one between ends at once, so nothing links the last to the agent.
   const twice = (file, args) => LOOSE(process.execPath, ['-e', LOOSE(file, args).replace("'pid'", "'last'")])
   const marked = agent(twice(process.execPath, ['-e', 'setTimeout(()=>{},25000)'])), n = await pid(marked.folder, 'last')
@@ -31,8 +31,9 @@ test('one that detached unseen is ended by its mark, or told of by where it work
   const other = spawn('/bin/sleep', ['23'], { cwd: apple.folder, stdio: 'ignore' })
   await wait(300)
   const one = await marked.clear()
-  assert.equal(one.ended.length, 1)
-  assert.ok(!alive(n) && alive(marked.child.pid))
+  assert.deepEqual([one.ended.length, one.left.length], [0, 1])
+  assert.ok(alive(n) && alive(marked.child.pid))
+  process.kill(n)
   assert.deepEqual(await apple.clear(), { ended: [], left: ['/bin/sleep 24'] })
   assert.ok(alive(m) && alive(other.pid))
   process.kill(m); other.kill(); marked.child.kill(); apple.child.kill()
@@ -47,4 +48,18 @@ test('what the person starts through something the agent left isn’t ended, nor
   const later = await pid(a.folder, 'later'), { ended, left } = await a.clear()
   assert.deepEqual([ended.length, left.length, alive(n), alive(later)], [0, 2, true, true])
   process.kill(later); process.kill(n)
+})
+
+test('nor is what someone else has a server of the agent’s start, while the agent runs', async () => {
+  const net = require('node:net'), sock = path.join(base, 's')
+  const server = `require('net').createServer(s=>{const c=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},20000)'],{detached:true,stdio:'ignore'});c.unref();s.end(String(c.pid))}).listen(${JSON.stringify(sock)});setTimeout(()=>process.exit(),22000)`
+  const a = agent(LOOSE(process.execPath, ['-e', LOOSE(process.execPath, ['-e', server]).replace("'pid'", "'last'")])), n = await pid(a.folder, 'last')
+  for (let i = 0; i < 100 && !fs.existsSync(sock); i++) await wait(50)
+  const theirs = await new Promise(go => { let out = ''; net.connect(sock).on('data', d => { out += d }).on('end', () => go(Number(out))) })
+  for (const end of [false, true]) {
+    if (end) { a.child.kill('SIGKILL'); await new Promise(go => a.child.once('close', go)) }
+    assert.deepEqual((await a.clear()).ended, [])
+    assert.ok(alive(theirs) && alive(n))
+  }
+  process.kill(theirs); process.kill(n)
 })

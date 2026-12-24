@@ -90,22 +90,23 @@ A fifth mode, "Work anywhere", was built and is **out**. Its security review got
 
 - The rest of the copy can be changed, as that is the work. If the project keeps its hooks in its own files, as some tools do, a crew member can edit those. Marlotte's own Git calls have to turn hooks off, through the app's one shared setting for Git (`AS_NAMED` in `desktop/work.cjs`, on its way in another branch). Its own `git` has them off already. `own-session.cjs` calls Git by itself, with them on, until that is changed. The merge into the project keeps them, as the project's own hook is meant to run there.
 
-**A project's own programs.** A trusted project can have Codex start programs of its own, outside the sandbox and with no question (run). `open` reads which before the session starts and gives `asks-first` with each one's name and command. The host asks the person once for each project and program, and starts again with the answers. A no switches it off for that session and changes no settings (run). One whose command or arguments changed is asked about again.
+**No project is trusted.** Codex uses a trusted project's own settings over Marlotte's. They could open the Engine's key or the network, start programs outside the sandbox and turn features on (run, the first by the review). So for each session Marlotte tells Codex that the project isn't trusted, whatever the person's settings say, and changes nothing in those (run, also in a subfolder and in a copy). Then:
 
-- The words have everything a yes gives: the command, where it runs, what it is given, and which of the person's secrets go to it, by name. Anything without words starts nothing.
-- A yes also covers the project's files that the command names, as they are then. When one changes, it is asked again. What those files load isn't looked at, and the card has to say that.
-- **Codex marks a project as trusted by itself** when a session is started with a permission that may write (run). It writes that in the person's own settings, and then starts the project's programs, which weren't listed before. So Marlotte starts every session read-only and names the wider permission with each turn. A test with the installed Codex holds this.
-- A project's hooks didn't run, trusted or not (run). Codex has the person approve those one by one itself.
+- Before a session begins, Codex has to give back exactly the limits it was given, with nothing in force from a project. Otherwise it isn't started, and a sentence says so. The two permissions also have new names at each start.
+- **The project's own programs** are still listed by Codex. The host asks the person about each, once in each project, with its name, its command or address, where it runs, what it is given and which of the person's secrets go to it, by name. One they allow is given to Codex for that session as it was shown. Nothing else starts (run). One that can't be put in words doesn't start, and the person gets a line about it.
+- A yes covers the project's files that the command names, as they are then. When one changes it is asked again. What those files load isn't looked at, and the card has to say so.
+- **The project's rules** in `AGENTS.md` aren't read by Codex then (run), so Marlotte reads and passes them on.
+- A project's model, hooks and command rules for Codex aren't used in Marlotte. A hook the person approved in Codex doesn't run here.
 
-**A project's settings can't loosen anything.** Codex adds what a trusted project says to a permission of the same name, so a project could open the Engine's key or the network (run, by the review). So:
-
-- A project may set its model, its servers and its hooks. With any other setting nothing starts, and the reason names it. A project that sets something harmless is held back too, until it is on that list.
-- The permissions have new names at each start.
-- Codex has to give back exactly the permissions it was started with before a session begins.
+Every session is also started read-only, and the wider permission goes with each turn. Started with one that may write, Codex marks the project as trusted in the person's own settings (run).
 
 **What a card says.** Everything that Allow gives: the command, its folder, what comes with it, and a lasting rule in full. A request with any part Marlotte doesn't know is told no, and the person gets a line about it. So is a request to type into a program that is running, as its card would look like a command. So is one for the Engine's folder, or a folder that it is in. One that comes outside a turn gets no card, and a number used twice is refused.
 
-**What is left running.** Codex ends its ordinary commands on a stop. One that detached itself goes on, and all of them do when Codex is killed (run, by the review). `desktop/agents/strays.cjs` starts an agent in its own process group with a mark, ends what is known to be its own, and gives the names of what goes on. macOS hides the mark of Apple's own programs, so one of those that detaches at once is told of by where it works, and isn't ended. If it works somewhere else as well, it isn't found. What the person starts through something the agent left, such as a shared terminal, isn't ended, and nor is what it runs in. The host uses this from slice 5.
+**What is left running.** Codex ends its ordinary commands on a stop. One that detached itself goes on, and all of them do when Codex is killed (run, by the review). `desktop/agents/strays.cjs` starts an agent in its own process group and looks at what runs below it. It ends what it saw there that has no terminal. The rest it can find is named to the person and left alone, as it could be theirs: they may have started it through something the agent left, such as a shared terminal (run, with plain programs).
+
+- One that detaches between two looks is named, not ended. If it is one of Apple's own programs and works outside the agent's folder, it isn't found.
+- One case is still open. If the person has a server that is still below the agent start a program with no terminal, that program was seen there too, and is ended once the agent has gone.
+- The host uses this from slice 5.
 
 ## 2. The boundary
 
@@ -126,7 +127,7 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 | | |
 |---|---|
-| `open()` | Starts or resumes. Gives the session, its folder and what it `can` do, or why not: `signed-out`, `billed-apart`, `project-settings`, `still-running`, `gone`, `too-old`, `didnt-start`, `asks-first` |
+| `open()` | Starts or resumes. Gives the session, its folder and what it `can` do, or why not: `signed-out`, `billed-apart`, `limits-differ`, `still-running`, `gone`, `too-old`, `didnt-start`, `asks-first` |
 | `send({id, text, pictures})` | Starts a turn or joins the one under way. The id is Marlotte's. `ok`, `unsure`, or `refused` when nothing was given: also `stopping` and `waiting`, when a turn is being stopped or may be under way |
 | `stop()` | Ends the turn and keeps the session |
 | `answer(ask, reply)` | Allow, always, no with a reason, or answers |
@@ -144,7 +145,7 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 **Choosing.** Each role has its own agent, so First mate can be on one and Engineer on the other in one Voyage. The model menu lists the models under each agent that is installed; picking one under the other moves the conversation there. The new one is told what was said so far, exactly as a new session is told today, and the line in the conversation names both. Going back returns to that agent's own session, and tells it what was said since.
 
-**A rule for every agent.** No session starts with a permission that can write until the person has been asked about the programs its project starts. An agent that can't list them says so, and starts read-only or not at all. Codex keeps this ([above](#what-it-may-do)). Whether Claude Code does isn't known: what it does with a project's own servers in Marlotte's sessions has to be tried before slice 3 is done.
+**A rule for every agent.** No session starts with a permission that can write until the person has been asked about the programs its project starts. An agent that can't list them says so, and starts read-only or not at all. Codex keeps this, as it trusts no project ([above](#what-it-may-do)). Whether Claude Code does isn't known: what it does with a project's own servers in Marlotte's sessions has to be tried before slice 3 is done.
 
 **A third** is one more folder and a line in the list. `desktop/agents/shape.cjs` says exactly what each gives and tells, and `desktop/tests/agents.cjs` runs one list against every folder's stand-in. Both agents pass it (stand-in).
 

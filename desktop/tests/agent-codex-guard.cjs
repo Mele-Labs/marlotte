@@ -242,7 +242,7 @@ async function open(servers, { folder = here, more = [], ...options } = {}) {
   const sent = [], notes = [], layer = mcp_servers => ({ name: { type: 'project', dotCodexFolder: folder + '/.codex' }, version: '1', config: { mcp_servers }, disabledReason: 'x' })
   let it
   const does = { initialize: { userAgent: 'x/0.174.0' }, 'account/read': { account: { type: 'chatgpt', planType: 'pro' } }, 'config/read': { config: { ...config, mcp_servers: { own: { command: 'mine' } } }, origins: {}, layers: [servers, ...more].map(layer) }, 'model/list': { data: [] }, 'thread/start': { modelProvider: 'openai', thread: { id: 'T' }, cwd: folder, model: 'm' }, 'account/rateLimits/read': limits(1, false) }
-  it = connect({ folder, launched, instructions: 'ROLE', wait: 60, on: e => notes.push(e.said), ...options, write(text) { const { id, method, params } = JSON.parse(text); sent.push({ method, params }); if (id !== undefined) setImmediate(() => it.line(JSON.stringify({ id, result: does[method] }))) } })
+  it = connect({ folder, launched, instructions: 'ROLE', wait: 2000, on: e => notes.push(e.said), ...options, write(text) { const { id, method, params } = JSON.parse(text); sent.push({ method, params }); if (id !== undefined) setImmediate(() => it.line(JSON.stringify({ id, result: does[method] }))) } })
   const out = await it.open(), started = sent.find(r => r.method === 'thread/start')?.params
   return { ...out, notes, started, given: started?.config.mcp_servers }
 }
@@ -270,7 +270,9 @@ test('a project’s own program is asked about before it can start, once for eac
 })
 
 test('a program’s words have where it runs, what it is given and which of the person’s secrets go to it', async () => {
-  const [near, far] = (await open({ near: { command: 'node', args: ['a.js'], cwd: 'sub', env: { NODE_OPTIONS: '--require ./x.js' }, env_vars: ['HOME'] }, far: { url: 'https://example.com', bearer_token_env_var: 'TOKEN', env_http_headers: { X: 'OTHER' }, http_headers: { Y: 'z' } } })).programs
+  const out = await open({ near: { command: 'node', args: ['a.js'], cwd: 'sub', env: { NODE_OPTIONS: '--require ./x.js' }, env_vars: ['HOME'] }, far: { url: 'https://example.com', bearer_token_env_var: 'TOKEN', env_http_headers: { X: 'OTHER' }, http_headers: { Y: 'z' } } })
+  assert.equal(out.refused, 'asks-first', JSON.stringify(out))
+  const [near, far] = out.programs
   assert.equal(near.words, 'node a.js, in sub, with NODE_OPTIONS=--require ./x.js, given HOME from your environment')
   assert.equal(far.words, 'https://example.com, sending Y=z, given TOKEN, OTHER from your environment')
 })

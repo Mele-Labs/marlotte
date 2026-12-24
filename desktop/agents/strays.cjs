@@ -3,12 +3,10 @@
 // agent itself is killed. The host starts the program with `start`, calls `look` as commands begin, and `clear` after a
 // stop and once the program has ended.
 //
-// One is known to be the agent's when it was seen below it, or has its mark. Those are ended. macOS hides the mark of
-// Apple's own programs, so one that detached between two looks is found only by where it works. That could be someone
-// else's, so it is told of and left alone. One that also works elsewhere isn't found.
-// The mark is handed on, so a program the agent left can pass it to one the person starts through it, as in a terminal
-// that is shared. One with only the mark isn't ended when it has a terminal or began after the agent had gone, and
-// nothing is ended that runs something which isn't.
+// Only one that was seen below the agent, has no terminal and runs nothing that wasn't, is ended. The rest are told of and
+// left alone, as they could be someone else's: one that has the agent's mark, which is handed on to whatever a program it
+// left starts for the person, and one that works in the agent's folder with nothing above it. macOS hides the mark of
+// Apple's own programs, so one of those that detached between two looks and works elsewhere isn't found.
 const { spawn, execFile } = require('node:child_process'), { randomUUID } = require('node:crypto'), fs = require('node:fs')
 
 const MARK = 'MARLOTTE_SESSION'
@@ -37,19 +35,15 @@ async function working(folder) {
 function start(program, args, { folder, env, ...options }) {
   const mark = randomUUID(), since = Date.now() - 1000, where = fs.realpathSync(folder), known = new Set()
   const child = spawn(program, args, { cwd: folder, ...options, env: { ...env, [MARK]: mark }, detached: true })
-  let gone = Infinity
-  child.once('exit', () => { gone = Date.now() })
   // Splits what runs now into what is below the program and the rest that is known to be its own.
   async function look() {
     const now = await all(mark), below = new Set(child.exitCode === null && child.signalCode === null ? [child.pid] : [])
     for (let n = -1; n !== below.size;) { n = below.size; for (const p of now) if (below.has(p.parent)) below.add(p.pid) }
-    for (const p of now) if (below.has(p.pid) || (p.group === child.pid && p.began >= since) || (p.marked && !p.tty && p.began < gone)) known.add(p.key)
-    const other = now.filter(p => p.marked && !known.has(p.key))
-    let loose = now.filter(p => known.has(p.key) && !below.has(p.pid))
+    for (const p of now) if (below.has(p.pid) || (p.group === child.pid && p.began >= since)) known.add(p.key)
+    const out = now.filter(p => !below.has(p.pid) && (known.has(p.key) || p.marked))
+    let loose = out.filter(p => known.has(p.key) && !p.tty)
     for (let n = -1; n !== loose.length;) { n = loose.length; const mine = new Set(loose.map(p => p.pid)); loose = loose.filter(p => now.every(q => q.parent !== p.pid || mine.has(q.pid))) }
-    // Known to be its own, and running something that isn't.
-    other.push(...now.filter(p => known.has(p.key) && !below.has(p.pid) && !loose.includes(p)))
-    return { now, loose, other }
+    return { now, loose, out }
   }
   // Ends what got loose. Gives the commands it ended, and those that go on.
   async function clear() {
@@ -60,7 +54,7 @@ function start(program, args, { folder, env, ...options }) {
     const still = (await look()).loose
     for (const { pid } of still) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }
     if (still.length) await wait(100)
-    const last = await look(), here = await working(where), left = last.now.filter(p => last.loose.includes(p) || last.other.includes(p) || (p.parent === 1 && p.began >= since && here.has(p.pid) && !known.has(p.key)))
+    const last = await look(), here = await working(where), left = last.now.filter(p => last.out.includes(p) || (p.parent === 1 && p.began >= since && here.has(p.pid)))
     return { ended: loose.filter(p => !left.some(l => l.key === p.key)).map(p => p.command), left: left.map(p => p.command) }
   }
   return { child, look, clear }
