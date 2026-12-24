@@ -54,12 +54,20 @@ const row = (q: Asked, i: number, mark = '', fixed = false) => {
 
 // The Voyage overview's line: the quiz while there is one, or the way to ask for one.
 export type Asking = 'asking' | 'failed' | undefined
+// What the quiz asks for now, the way to do it and, while a question is open, how many are. Nothing when all is settled.
+export type QuizAsk = { title: string; note: string; button: string; open?: true }
 export function quizLine(q: Quiz | undefined, slug: string, asking?: Asking): string {
-  const z = askedQuiz(q)
-  if (!z) return q?.ask ? `<section data-quiz-line><div><p>First mate can ask what it needs to know before it plans.</p>${asking === 'failed' ? '<p class="journey-note" role="status">Not sent. Try again.</p>' : ''}</div>
+  const x = quizAsk(q, slug)
+  if (x) return `<section data-quiz-line${x.open ? ' data-open' : ''} aria-labelledby="quiz-line"><div><p id="quiz-line">${x.title}</p><p class="journey-note">${x.note}</p></div>${x.button}</section>`
+  if (!askedQuiz(q)) return q?.ask ? `<section data-quiz-line><div><p>First mate can ask what it needs to know before it plans.</p>${asking === 'failed' ? '<p class="journey-note" role="status">Not sent. Try again.</p>' : ''}</div>
     <button type="button" data-quiz-press="ask" data-quiz-on="${e(slug)}" data-quiz-ask${asking === 'asking' ? ' aria-disabled="true"' : ''}>${asking === 'asking' ? 'Asking…' : 'Ask for a quiz'}</button></section>` : ''
+  return ''
+}
+export function quizAsk(q: Quiz | undefined, slug: string): QuizAsk | undefined {
+  const z = askedQuiz(q)
+  if (!z) return
   const n = z.questions.length, given = z.answers.filter(answered).length, skipped = z.answers.filter(a => a && !answered(a)).length, open = z.answers.includes(null)
-  const line = (title: string, note: string, button: string) => `<section data-quiz-line${open ? ' data-open' : ''} aria-labelledby="quiz-line"><div><p id="quiz-line">${title}</p><p class="journey-note">${note}</p></div>${button}</section>`
+  const line = (title: string, note: string, button: string): QuizAsk => ({ title, note, button, ...(open ? { open: true as const } : {}) })
   if (open) return line(given + skipped ? 'First mate’s quiz' : has(n), given + skipped ? `${given} of ${n} answered${skipped ? ` · ${skipped} skipped` : ''}` : e(z.questions[0].question),
     `<button type="button" id="open-quiz" data-open-quiz class="primary">${given + skipped ? 'Continue' : 'Answer'}</button>`)
   // Kept on this Mac, and never in the journal.
@@ -74,7 +82,6 @@ export function quizLine(q: Quiz | undefined, slug: string, asking?: Asking): st
   if (z.told === 'unproved') return line('Marlotte can’t tell if First mate got your answers', 'They’re recorded in this Voyage. Send them to be sure. Getting them twice does no harm.', `<button type="button" id="open-quiz" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`)
   // Finished, its answers are with the Voyage's other decisions.
   if (z.answers.some(a => answered(a) && a.state !== 'recorded')) return line('Your answers aren’t all recorded yet', 'They’re kept on this Mac.', '<button type="button" id="open-quiz" data-open-quiz>See answers</button>')
-  return ''
 }
 const has = (n: number) => `First mate has ${n === 1 ? 'a question' : n + ' questions'}`
 const lacks = (told: Quiz['told']) => told === 'changed' ? 'your change yet' : told === 'late' ? 'your new answer yet' : 'your answers yet'

@@ -342,6 +342,39 @@ test('Home, the sidebar, a card and the Voyage give the one number', () => {
   assert.equal(attention.waits('tides'), '2 need you')
 })
 
+test('with no Voyage yet, what needs the owner is on Home above the way to start one', () => {
+  attention.take({ known: true, on: true, at: 1, unchecked: [], voyages: [], gone: {}, settings: {}, mac: 'on', needs: [stuck('toolu_1', { voyage: undefined, name: undefined })] })
+  const html = page.homeHTML({ state: 'empty', read: at }, undefined, true, true, '<button>New Voyage</button>')
+  assert.match(html, /Needs you<\/span><span data-count>1<[\s\S]*First mate asks: List the files[\s\S]*Tell First mate what you want to make/)
+  attention.take({ ...attention.now(), needs: [] })
+  assert.doesNotMatch(page.homeHTML({ state: 'empty', read: at }, undefined, true, true, '<button>New Voyage</button>'), /Needs you/)
+})
+
+test('a quiz is the first row of its Voyage’s Needs you, counted there, and the Plan only says that it waits', () => {
+  const q = i => ({ entry: 'q' + i, question: `Which harbor ${i}?`, choices: [{ choice: 'A' }, { choice: 'B' }] }), brief = more => ({ left: 2, total: 2, next: 'Which harbor 1?', at, ...more })
+  const of = (quiz, b, more) => { const v = view({ quiz: { covers: ['q1', 'q2'], ...quiz }, ...more }); return { ...v, voyages: [{ ...v.voyages[0], quiz: b }] } }
+  const both = v => { shown(v); const html = page.journalHTML(v), n = attention.count('maps')
+    assert.match(html, new RegExp(`Needs you</span><span data-count>${n}<`)); assert.match(page.homeHTML(v), new RegExp(`Needs you</span><span data-count>${n}<`))
+    assert.equal((html.match(/data-need="/g) ?? []).length, n); assert.doesNotMatch(html, /data-quiz-line/); return html }
+  let v = of({ id: 'z', questions: [q(1), q(2)], answers: [null, null] }, brief(), { decisions: [ask('q1'), ask('q2'), ask('3')] })
+  let html = both(v)
+  assert.match(html, /<li data-need="quiz">[\s\S]*Which harbor 1\?[\s\S]*and 1 more question[\s\S]*data-open-quiz[\s\S]*Answer<[\s\S]*data-need="3"/)
+  assert.equal((html.match(/data-open-quiz/g) ?? []).length, 1)
+  assert.match(html, /The plan waits for your answers\./)
+  assert.equal(page.needsYouFocus(v), 'open-quiz')
+  // Alone, and even with someone stuck, it is there and first.
+  html = both(of({ id: 'z', questions: [q(1)], answers: [null] }, brief({ left: 1, total: 1 })))
+  assert.match(html, /<button[^>]*id="open-quiz"[^>]*class="primary"/)
+  // What First mate lacks is sent from the row.
+  html = both(of({ id: 'z', questions: [q(1)], answers: [{ pick: 0, words: '', state: 'recorded' }], told: 'not-sent', unsent: true }, { left: 0, total: 1, unsent: true }))
+  assert.match(html, /<li data-need="quiz">[\s\S]*First mate doesn’t have your answers yet[\s\S]*data-quiz-tell[^>]*>Send</)
+  // A plan is read and approved in the Plan. The row leads there.
+  v = of({ approval: { open: 'p1', covers: ['p1'] } }, { left: 0, total: 0, plan: 'approve' }, { decisions: [ask('p1')], steps: [{ id: 'a', title: 'Draw it', status: 'waiting', ...by }] })
+  html = both(v)
+  assert.match(html, /<li data-need="quiz">[\s\S]*Approve First mate’s plan[\s\S]*data-quiz-plan-first[^>]*>Read the plan</)
+  assert.equal(page.needsYouFocus(v), 'approve-title')
+})
+
 test('while the Engine is off no place gives a number or says that nothing waits', () => {
   const v = view({ decisions: [ask('1')], lost: 'unreachable' })
   shown(v, { on: false })
@@ -357,7 +390,8 @@ test('when the Engine can say who has stopped, every place names them with nothi
   shown(v, { needs: [need('1', { stuck: ['Engineer', 'Inspector'] })] })
   assert.match(page.homeHTML(v), /<strong>Engineer and Inspector can’t go on<\/strong>/)
   assert.match(page.journalHTML(v), /<strong>Engineer and Inspector can’t go on<\/strong>/)
-  assert.match(page.sittingHTML(v, '1'), /Engineer and Inspector can’t go on until you answer/)
+  // Its own card doesn't say it again.
+  assert.doesNotMatch(page.sittingHTML(v, '1'), /can’t go on until you answer/)
 })
 
 test('words from the crew are never markup, and a window with no list reads the journal as before', () => {

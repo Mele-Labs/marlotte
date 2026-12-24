@@ -85,11 +85,6 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.shot('1-nothing')
   await me.keys()
 
-  for (const [slug, title] of [['harbor-map', 'Harbor map'], ['tide-tables', 'Tide tables']]) record('person:owner', slug, 'voyage', { title, goal: 'A chart for a small harbor.', status: 'open' })
-  // What First mate asks is a quiz. What anyone else asks is a decision.
-  ask('engineer', 'harbor-map', 'Should depths be in feet?'); ask('first-mate', 'tide-tables', 'Which port should the tables start from?')
-  await me.until(number(2), 'both questions')
-
   // First mate asks to change a file, and holds its turn for the answer.
   await me.evaluate(`document.querySelector('[data-crew-rail=first-mate], [data-link=conversations]').click()`)
   await me.run('folder', path.join(base, 'work'))
@@ -100,7 +95,19 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.until(`document.querySelector('[data-own=first-mate]')?.dataset.state === 'idle'`, 'First mate to be ready')
   await me.evaluate(`document.querySelector('${box}').focus()`)
   await me.run('type', 'change notes'); await me.run('key', ['Return'])
-  await me.until(`document.querySelector('[data-own-item=ask] [data-held]')`, 'the request, saying who can’t go on')
+  await me.until(`document.querySelector('[data-own-item=ask] [data-own-act=allow]')`, 'the request')
+  assert.equal(await me.evaluate(`document.querySelector('[data-own=first-mate]').innerText.includes('can’t go on until')`), false)
+  await me.until(number(1), 'it to count')
+  // A Ship with no Voyage has it on Home too, above the way to start one.
+  await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
+  await me.until(`document.querySelector('[data-home-needs] [data-count]')?.innerText === '1'`, 'Home’s number with no Voyage')
+  assert.equal(await me.evaluate(`!!(document.querySelector('[data-home-needs]').compareDocumentPosition(document.querySelector('[data-empty-place]')) & 4)`), true)
+  await me.shot('2-no-voyage')
+  await me.evaluate(`document.querySelector('[data-crew-rail=first-mate]').click()`)
+
+  for (const [slug, title] of [['harbor-map', 'Harbor map'], ['tide-tables', 'Tide tables']]) record('person:owner', slug, 'voyage', { title, goal: 'A chart for a small harbor.', status: 'open' })
+  // What First mate asks is a quiz. What anyone else asks is a decision.
+  ask('engineer', 'harbor-map', 'Should depths be in feet?'); ask('first-mate', 'tide-tables', 'Which port should the tables start from?')
   await me.until(number(3), 'all three')
   await me.shot('2-conversation')
 
@@ -123,6 +130,18 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.click(`${panel} [data-notice][data-slug=harbor-map]`)
   await me.until(`document.querySelector('[data-sitting-card] h2')?.innerText === 'Should depths be in feet?'`, 'the question')
   await me.shot('5-question')
+  // The Voyage counts its quiz with the rest, first, and its Plan only says that it waits.
+  await me.click(mark); await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
+  await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz again')
+  await me.evaluate(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Overview').click()`)
+  await me.until(`document.querySelector('[data-need=quiz] #open-quiz')?.getClientRects().length`, 'the quiz’s row')
+  assert.match(await me.text('[data-waiting]'), /^Needs you 1/)
+  assert.match(await me.text('[data-plan]'), /The plan waits for your answers\./)
+  await me.shot('5-voyage'); await wait(300); await me.shot('5-voyage')
+  await me.click('#open-quiz')
+  await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz, from its row')
+  await me.click(mark); await me.click(`${panel} [data-notice][data-slug=harbor-map]`)
+  await me.until(`document.querySelector('[data-sitting-card] h2')?.innerText === 'Should depths be in feet?'`, 'the question again')
   // Answered here, it goes from every place at once.
   await me.click('[data-sitting-card] input[type=radio], [data-sitting-card] label')
   await me.click('[data-sitting-action=answer]')
@@ -157,6 +176,23 @@ test('notices', { timeout: 240_000 }, async t => {
   await me.shot('6-stayed')
   await me.run('close'); await wait(300)
   assert.equal(await me.evaluate(`window.offlineVoyage.attention.read().then(a => !!a.stayed)`), false)
+
+  // At a phone's width every button in the header stays on it, with those of the other builds there too.
+  await me.run('size', [390, 800])
+  await me.evaluate(`{ const h = document.querySelector('header'), b = h.querySelector('[data-do=settings]')
+    for (const id of ['notes', 'deck', 'talk']) { const x = b.cloneNode(true); x.removeAttribute('data-do'); x.dataset.extra = id; h.querySelector('[data-notices]').before(x) } }`)
+  const fits = async where => {
+    await wait(200); await me.shot('7-header-' + where); await wait(300); await me.shot('7-header-' + where)
+    const all = await me.evaluate(`[...document.querySelectorAll('header > button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return { name: b.className || Object.keys(b.dataset)[0], on: !!at && b.contains(at) && r.left >= 0 && r.right <= innerWidth, left: Math.round(r.left), right: Math.round(r.right) } })`)
+    assert.ok(all.length >= 7, JSON.stringify(all)); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
+  }
+  await fits('conversation')
+  await me.evaluate(`document.querySelector('[data-notices]').click()`); await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
+  await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz, narrow')
+  await fits('voyage')
+  await me.evaluate(`document.querySelector('[data-crew-rail=first-mate]').click()`)
+  await me.evaluate(`document.querySelectorAll('[data-extra]').forEach(x => x.remove())`)
 
   // A narrow window.
   await me.run('size', [700, 800]); await me.keys(); await wait(200); await me.shot('7-narrow'); await me.keys(); await me.run('size', [1280, 900])

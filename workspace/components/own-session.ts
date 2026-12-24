@@ -210,9 +210,6 @@ function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly
   return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
 }
 
-// Claude Code holds the turn until this is answered.
-const held = (page: OwnPage) => `<p data-held>${e(page.title)} can’t go on until you answer.</p>`
-
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
 // it started did, and `all` is the conversation it stands in.
 export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = [], named: (i: OwnTool) => string | undefined = () => undefined): string {
@@ -230,7 +227,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       const waiting = i.ask?.state === 'waiting'
       if (chores.has(i.name) && !waiting) return ''
       if (i.name === 'TodoWrite') return li('todos', todos(i))
-      if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${waiting ? held(page) : ''}${question(i)}</section>`)
+      if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${question(i)}</section>`)
       const line = toolLine(i, page, named(i) ?? i.card?.title), delta = changes[i.name] && !i.error ? changed(i) : ''
       const summary = `${icon(i.error ? 'refused' : line.icon)}<span>${line.verb}${line.subject ? `${line.verb && ' '}${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
@@ -238,7 +235,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       const nested = inner.map(x => ownItemHTML(x, page, isOpen(x.id), [], isOpen, all, named)).join('')
       if (!waiting && mine(i) && !i.error) return li('tool', `<p data-own-line>${summary}</p>`, i.running ? ' data-running' : '')
       return li(waiting ? 'ask' : 'tool', waiting
-        ? `<section data-waiting aria-label="${e(page.title)} needs your answer">${held(page)}<p data-own-line>${summary}</p>${body(i, nested)}${answers(i)}</section>`
+        ? `<section data-waiting aria-label="${e(page.title)} needs your answer"><p data-own-line>${summary}</p>${body(i, nested)}${answers(i)}</section>`
         : `<details${opened ? ' open' : ''}><summary>${summary}${icon('chev')}</summary><div>${opened ? body(i, nested) : ''}</div></details>`, i.running ? ' data-running' : '')
     }
   }
