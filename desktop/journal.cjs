@@ -152,7 +152,8 @@ function checker(repo) {
   return check
 }
 
-const who = caller => caller.slice(caller.indexOf(':') + 1)
+// A role's own session is named with its Ship, `agent:first-mate@marlotte`. It is still that role.
+const who = caller => caller.slice(caller.indexOf(':') + 1).replace(/@[a-z0-9-]+$/, '')
 const refs = (rs, check) => (rs ?? []).map(r => ({ kind: r.kind, id: r.id, label: check.label?.(r),
   ...(r.sha256 ? { sha256: r.sha256, hash: check(r) } : {}) }))
 
@@ -302,12 +303,12 @@ function fold(voyage, brief, journal, check) {
 }
 
 // Every Voyage, most recently recorded first, and the one to show: the one asked
-// for while it is listed, otherwise the newest.
+// for while it is listed, otherwise the newest still under way.
 async function choose(binding, slug = binding.voyage) {
   const { voyages } = await send(binding, 'voyage.list', {})
   need(Array.isArray(voyages) && voyages.length <= 1024)
   const all = voyages.map(summary)
-  return { all, chosen: all.find(v => v.slug === slug) ?? all[0] }
+  return { all, chosen: all.find(v => v.slug === slug) ?? all.find(v => v.status === 'open') ?? all[0] }
 }
 
 // `oldest` is only for a Voyage not shown; the one shown has its decisions in full.

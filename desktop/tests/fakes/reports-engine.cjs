@@ -6,8 +6,9 @@ function reportsEngine() {
   const reports = [], keys = new Map(), answers = []
   // `ship` is the one the bridge is for: it refuses a report that names only others.
   // `lose` drops the next save's 'request' or its 'reply'. `off` answers for no Engine, `refuse` refuses.
-  const engine = { reports, ship: 'demo', lose: undefined, off: false, refuse: false, asked: 0,
-    answer(report, text) { answers.push({ report, text, at: '2026-12-23T10:00:00Z', from: 'First mate' }) } }
+  const engine = { reports, resolves: true, states: new Map(), ship: 'demo', lose: undefined, off: false, refuse: false, asked: 0,
+    answer(report, text) { answers.push({ report, text, at: '2026-12-23T10:00:00Z', from: 'First mate' }) },
+    resolve(n, resolved, by) { engine.states.set(n, { state: resolved ? 'resolved' : 'open', state_by: by, state_at: '2026-12-23T10:30:00Z' }) } }
   const away = { state: 'unavailable' }
   engine.native = {
     async createReport(text, key) {
@@ -33,7 +34,7 @@ function reportsEngine() {
     async listReports(before) {
       if (engine.off) return away
       const some = reports.filter(r => !before || r.report < before).reverse(), page = some.slice(0, 2)
-      return { state: 'ok', list: { reports: page.map(({ report, expired }) => ({ report, expired })), next_before: some.length > 2 ? page.at(-1).report : null } }
+      return { state: 'ok', list: { reports: page.map(({ report, expired }) => ({ report, expired, state: engine.resolves ? 'open' : null, state_by: null, state_at: null, ...(engine.resolves && engine.states.get(report)) })), resolves: engine.resolves, next_before: some.length > 2 ? page.at(-1).report : null } }
     },
     async showReport(n) {
       if (engine.off) return away
@@ -42,6 +43,15 @@ function reportsEngine() {
       if (!found || (engine.ship && named.length && !named.some(r => r.id === engine.ship))) return { state: 'refused', code: 'not_found' }
       const { picture, ...report } = found
       return { state: 'ok', report: structuredClone(report) }
+    },
+    async resolveReport(n, resolved, key) {
+      if (engine.off) return away
+      const got = await engine.native.showReport(n), lost = engine.lose
+      engine.lose = undefined
+      if (got.state !== 'ok') return got
+      engine.keys = [...engine.keys ?? [], key]
+      if ((engine.states.get(n)?.state === 'resolved') !== resolved) engine.resolve(n, resolved, 'person:owner')
+      return lost ? { state: 'unknown' } : { state: 'ok', now: { report: n, ...engine.states.get(n) } }
     },
     async reportPicture(n) { return reports[n - 1]?.picture ?? null },
     async reportAnswers(cursor) {

@@ -121,6 +121,14 @@ test('notes and reports through trusted main and native to a disposable Engine',
     as('threads', 'post', thread, '--body', 'Report 1: Fixed in build abc.')
     assert.equal(await notes.hear(), true)
     assert.deepEqual((await notes.list()).reports.map(r => [r.report, r.answers.map(a => [a.text, a.from])]), [[3, []], [2, []], [1, [['Fixed in build abc.', 'First mate']]]])
+    // First mate resolves it, and the owner opens it again.
+    const now = async n => { const got = await notes.list(); return [got.resolves, got.reports.find(r => r.report === n).resolved] }
+    assert.deepEqual(await now(1), [true, null])
+    as('call', 'reports.resolve', '--input', '{"report":1,"resolved":true}', '--idempotency-key', randomUUID())
+    assert.match((await now(1))[1].by, /^agent:first-mate/)
+    assert.deepEqual(await notes.resolve(1, false), { state: 'ok', resolved: false })
+    assert.deepEqual(await now(1), [true, null])
+    assert.deepEqual(await notes.resolve(4, true), { state: 'refused' }, 'another Ship’s')
     // Any other role is still refused.
     const reviewer = await hold('reviewer', 'Reviewer')
     assert.match(JSON.stringify(run('call', 'reports.list', '--input', '{}', '--binding', reviewer).reply), /"forbidden"/)

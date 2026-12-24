@@ -12,10 +12,10 @@ const { pages } = require('../pages-main.cjs')
 const { pagesEngine } = require('./fakes/pages-engine.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) =>
   next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
+const { pageReader, search: find } = require('../../workspace/components/ship-search.ts')
 const { joinDraft } = require('../../workspace/model/page-join.ts')
-const { pageReader } = require('../../workspace/components/ship-search.ts')
 // Search, as the view reads it through the host.
-const searching = host => pageReader({ list: () => host.list(), read: (page, revision) => host.page(null, page, revision) })
+const searching = host => pageReader({ list: () => host.list(), read: (page, revision) => host.page(null, page, revision), draft: id => host.draft(null, id) })
 
 function setup(t, engine = pagesEngine()) {
   const hostDir = fs.mkdtempSync(join(os.tmpdir(), 'pages-main-'))
@@ -62,7 +62,7 @@ test('the list follows every cursor and refuses one that comes round', async t =
   assert.equal((await host.list()).state, 'unavailable')
 })
 
-test('a draft survives a restart, is never sent and is never searched', async t => {
+test('a draft survives a restart, is never sent, and is found by its words', async t => {
   const f = setup(t)
   const draft = write('Private thought', 'Not ready')
   assert.deepEqual(f.host().keep(null, draft), { state: 'kept' })
@@ -72,7 +72,8 @@ test('a draft survives a restart, is never sent and is never searched', async t 
   const list = await host.list()
   assert.deepEqual(list.drafts.map(d => [d.title, d.pending]), [['Private thought', false]])
   assert.deepEqual(host.draft(null, draft.id).draft, draft)
-  assert.deepEqual(await searching(host)(), { state: 'ok', unread: 0, rows: [], drafts: 1 }, 'only that there is one')
+  const found = await searching(host)()
+  assert.deepEqual([found.unread, find(found.rows, 'not ready').map(r => r.title)], [0, ['Private thought']])
   assert.deepEqual(f.saves(), [])
   assert.deepEqual(await host.discard(null, draft.id), { state: 'dropped' })
   assert.deepEqual(host.keep(null, draft), { state: 'stale' }, 'text sent before the discard brings nothing back')
@@ -585,7 +586,8 @@ test('Search reads each Page at its listed revision, once, and says which it cou
   assert.equal((await search()).rows.length, 2)
   assert.deepEqual(f.engine.calls.filter(c => c[0] === 'read'), [['read', b, 1]])
   f.engine.old = true
-  assert.deepEqual(await search(), { state: 'unsupported', drafts: 0 })
+  const old = await search()
+  assert.deepEqual([old.state, old.rows], ['unsupported', []])
   f.engine.old = false
   f.engine.calls.length = 0
   f.engine.edit(b, 'B', 'beta two')
@@ -625,6 +627,85 @@ test('a start clears only what its own interrupted writes left', async t => {
   fs.writeFileSync(join(dir, left), 'half a dra', { mode: 0o600 })
   await host.list()
   assert.ok(f.files().includes(left))
+})
+
+const TIDES = { kind: 'voyage', id: 'tides' }, HARBOR = { kind: 'mission', id: 'harbor' }
+const arranges = f => f.engine.calls.filter(c => c[0] === 'arrange')
+
+test('a Page is moved, archived and brought back, each from the number it was listed with', async t => {
+  const f = setup(t, pagesEngine('demo', 2, true)), host = f.host(), page = f.engine.write('Plan', 'x')
+  const row = async () => (await host.list()).pages[0]
+  assert.deepEqual([(await host.list()).places, (await row()).place, (await row()).number, (await row()).archived], [true, { kind: 'ship' }, 0, false])
+  assert.equal((await host.arrange(null, page, 0, { kind: 'move', place: TIDES })).state, 'arranged')
+  const put = await host.arrange(null, page, 1, { kind: 'archive' })
+  assert.deepEqual([put.arrangement.place, put.arrangement.archived], [TIDES, true])
+  assert.deepEqual([(await row()).place, (await row()).number, (await row()).archived], [TIDES, 2, true])
+  assert.equal((await host.arrange(null, page, 2, { kind: 'unarchive' })).arrangement.archived, false)
+  // From a number that has passed, nothing changes and the answer says what holds.
+  const late = await host.arrange(null, page, 1, { kind: 'move', place: HARBOR })
+  assert.deepEqual([late.state, late.arrangement.place, late.arrangement.number], ['conflict', TIDES, 3])
+})
+
+test('a lost answer to a move is asked for once more under its key, and moves once', async t => {
+  const f = setup(t, pagesEngine('demo', 2, true)), page = f.engine.write('Plan', 'x')
+  f.engine.lose = 'reply'
+  assert.equal((await f.host().arrange(null, page, 0, { kind: 'move', place: TIDES })).state, 'arranged')
+  const [first, second, ...more] = arranges(f)
+  assert.deepEqual([first, more, f.engine.where(page).number], [second, [], 1])
+  f.engine.native.arrangePage = async () => ({ state: 'unknown' })
+  assert.equal((await f.host().arrange(null, page, 1, { kind: 'archive' })).state, 'unknown')
+})
+
+test('a view names a place by its kind and slug, and nothing else reaches the Engine', async t => {
+  const f = setup(t, pagesEngine('demo', 2, true)), host = f.host(), page = f.engine.write('Plan', 'x')
+  for (const [at, base, change] of [['../x', 0, { kind: 'archive' }], [page, -1, { kind: 'archive' }], [page, 0.5, { kind: 'archive' }], [page, 0, { kind: 'delete' }], [page, 0, undefined],
+    [page, 0, { kind: 'archive', ship: 'other' }], [page, 0, { kind: 'move' }], [page, 0, { kind: 'move', place: { kind: 'ship', id: 'other' } }], [page, 0, { kind: 'move', place: { kind: 'voyage', id: '' } }],
+    [page, 0, { kind: 'move', place: { kind: 'page', id: page } }]]) assert.equal((await host.arrange(null, at, base, change)).state, 'refused')
+  assert.equal(host.place(null, '../x', TIDES).state, 'failed')
+  assert.equal(host.place(null, randomUUID(), { kind: 'voyage' }).state, 'failed')
+  f.stopped = true
+  assert.equal((await host.arrange(null, page, 0, { kind: 'archive' })).state, 'unavailable')
+  assert.deepEqual([arranges(f), f.files()], [[], []])
+})
+
+test('a Page begun in a Voyage is saved into it, through a lost answer and a restart', async t => {
+  const f = setup(t, pagesEngine('demo', 2, true)), host = f.host(), plan = write('Plan', 'One')
+  assert.equal(host.place(null, plan.id, TIDES).state, 'kept')
+  assert.equal(host.keep(null, plan).state, 'kept')
+  assert.deepEqual((await f.host().list()).drafts.map(d => d.place), [TIDES])
+  // The Page is saved, and the Engine goes before it can be moved.
+  const { arrangePage } = f.engine.native
+  f.engine.native.arrangePage = async () => ({ state: 'unavailable' })
+  const { version } = await host.save(null, plan)
+  assert.equal(f.engine.where(version.page).number, 0)
+  f.engine.native.arrangePage = arrangePage
+  const list = await f.host().list()
+  assert.deepEqual([list.pages[0].place, list.drafts, f.files()], [TIDES, [], []])
+  // Moved on by hand since, it isn't sent back.
+  f.engine.move(version.page, { kind: 'move', place: HARBOR })
+  assert.deepEqual((await f.host().list()).pages[0].place, HARBOR)
+})
+
+test('a discarded Page takes its place with it, and an orphaned place is cleared at a start', async t => {
+  const f = setup(t, pagesEngine('demo', 2, true)), host = f.host(), plan = write('Plan', 'One')
+  host.place(null, plan.id, TIDES)
+  host.keep(null, plan)
+  assert.equal(f.files().length, 2)
+  await host.discard(null, plan.id)
+  assert.deepEqual(f.files(), [])
+  host.place(null, randomUUID(), TIDES)
+  const next = f.host(), other = write('Other', 'x')
+  next.keep(null, other)
+  assert.deepEqual(f.files(), [other.id + '.json'])
+})
+
+test('an Engine without places lists as before, and moves nothing', async t => {
+  const f = setup(t), host = f.host(), page = f.engine.write('Plan', 'x')
+  const list = await host.list()
+  assert.deepEqual([list.state, 'places' in list, 'place' in list.pages[0]], ['ok', false, false])
+  assert.equal((await host.arrange(null, page, 0, { kind: 'archive' })).state, 'unsupported')
+  delete f.engine.native.arrangePage
+  assert.equal((await host.arrange(null, page, 0, { kind: 'archive' })).state, 'unsupported')
 })
 
 test('one window is all the app allows, which Pages drafts rely on', () => {
@@ -813,11 +894,11 @@ test('every Pages request goes through the trusted gate', async () => {
   assert(gate && wiring)
   const handlers = new Map(), reached = [], url = 'development://local/index.html'
   const frame = { url }, sender = { mainFrame: frame }
-  const names = ['list', 'latest', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save']
+  const names = ['list', 'latest', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save', 'arrange', 'place']
   vm.runInNewContext(gate + wiring, { Error, url, log: { traced: (_, run) => run() }, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
     crewHost: { hasPages: true }, followLink: () => reached.push('link'), runtime: { pages: Object.fromEntries(names.map(name => [name, () => reached.push(name)])) } })
-  // The eight, and the one that opens a link.
-  assert.equal(handlers.size, 9)
+  // The ten, and the one that opens a link.
+  assert.equal(handlers.size, 11)
   assert(handlers.has('page-link'))
   const stranger = { mainFrame: frame }
   for (const [key, fn] of handlers) {

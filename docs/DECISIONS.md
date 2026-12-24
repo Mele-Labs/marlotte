@@ -162,6 +162,22 @@ These are product direction. They do not change a contract, or approve installin
 
 He also showed a hovered row in the Pages list whose text touches the edges of its highlight: it "just doesn't look refined". Small finish like that counts.
 
+**The message box, and where the conversation opens.** On pictures of Home and a Voyage from `desktop/shell`: "That's much closer but the screenshots you sent need refined. Like the message first mate box. It's in a weird spot and what happens once I start messaging them". First mate's reading of it, not the owner's words:
+
+- One message box, at the foot of Home, in the same place as in the conversation. Sending leaves it there, and the conversation takes Home's place above it. Escape or Home goes back, and Home shows First mate's last words as one line that opens the conversation again.
+- The plan has a Voyage's main column. Overview, Sitting and Review are on the Voyage, not in the sidebar, so the tree is a Mission and its Voyages.
+- One column holds the box, Needs you, the Missions and Pages, on Home, in the conversation and on a Voyage. A Mission's page shows its Voyages as the same cards.
+- An idle crew member is only a name in the sidebar, and a role nobody holds isn't listed, except First mate.
+- A Voyage marks the step in progress where it stands in the plan, and its side column has the conversation with First mate. Its own Pages are under that.
+- A Page belongs to its Ship, a Mission or a Voyage. It is moved by dragging it onto one in the sidebar, or by Move to in its menu. The sidebar lists a filed Page under its Mission or Voyage, and the Ship's own under Pages. A Mission's and a Voyage's page list theirs too, and New Page there makes one that belongs there. All Pages lists every one and says where it is.
+- A Page is archived, never deleted. Archive and Move to can be undone at once, and archived Pages stay in a list under All Pages, each with Restore. Search leaves them out. An Engine that can't record a Page's place shows none of this.
+- Needs you offers Discuss, which opens First mate with the question, and Dismiss in a menu. Words already drafted in Explain or Clarify stay readable.
+- A Mission's page is built like a Voyage's: its place in the Ship, a scene, what it is for, its Voyages on the cards Home uses, New Voyage and a way to ask First mate about it. The counts line and "Start here" are gone. The sidebar marks the Mission alone.
+- A Voyage's goal no longer has a line under it for who reported it. A record that came another way still says so.
+- After an independent design review: Home's scene is lower in a lower window, so the work starts on screen, and Needs you shows three with a way to the rest. The Sitting and Review keep the Voyage's title, with its Mission in the path. A new Voyage isn't sent until the owner says what it is. Every crew member shows its own portrait wherever it appears, and initials show only for someone who chose them.
+
+The design records say what this replaces: [`home-briefing`](design/design-ledger.md#home-briefing), [`voyage-overview-briefing`](design/design-ledger.md#voyage-overview-briefing) and [`sitting-in-rail`](design/design-ledger.md#sitting-in-rail).
+
 **Every control does what its name says.** Exploring the same copy, the owner found that Annotate and Report an issue "just start a new page", Customize "takes me to settings", and Below Deck "opens a modal with so little information". "Every time im like, oh ill just explore it a bit more, its the most shallow app." A copy given to him has no stand-in controls: each one does its job in full or is left out until it does. What Report bundles was settled on 7 Dec under "Debugging from day one".
 
 **The app has the life the prototypes had.** "There is no life in the app either. [...] its lacking ambient design and life that we had in all of the prototypes. What happened to the prototype I was presented before?" The 22 Dec artwork prototype (harbor Home, Voyage scenes, ships and crew) had stayed on its own branch, partly unsaved. It extends "Crew art" of 6 Dec: scenery and crew belong on Home, in Voyages and in empty places. The ship still moves only on real progress, and Reduce Motion is honoured.

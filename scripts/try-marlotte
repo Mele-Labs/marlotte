@@ -13,8 +13,9 @@
 // WHERE THE WRITING LIVES. The live Engine is in `~/.marlotte-trial/d21-crew-<name>`, the one folder
 // outside /private/tmp that a disposable build accepts, because macOS clears /private/tmp at every
 // restart. `~/Marlotte Trial/<name>/copies` holds checked copies of it: the Engine's store, the
-// unsaved drafts, what the owner's reports attach, those not sent yet, and the app's own settings. One
-// is made when it opens, each minute that anything was written, and when it closes. The live folder is only ever built from the newest good copy, and
+// unsaved drafts, which session each crew member goes back to, words not sent yet and what they attach, and the app's own
+// settings. One is made when it opens, each minute that anything was written, and when it closes. The live folder is only
+// ever built from the newest good copy, and
 // `ready` is written into it last, so one that was half built is built again.
 //
 // One command at a time holds `lock`, from its first look at the live folder to its last, and `open`
@@ -55,10 +56,15 @@ const STOCK = '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3/
 // What is copied beside the store: a folder of the live base, and which of its files.
 const WRITING = [
   [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}\.json$/],
+  // Which session and project each crew member goes back to, what was said that the Engine hasn't confirmed yet, and
+  // conversations an earlier build kept here itself.
+  [`fixture.crew-hosts/${SHIP}`, /^(own-project\.json|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
   [`fixture.crew-hosts/${SHIP}/report-outbox-v1`, /^[0-9a-f-]{36}\.json$/],
   [`fixture.crew-hosts/${SHIP}/report-drafts-v1`, /^drafts\.json$/],
   [`fixture.crew-hosts/${SHIP}/voyage-drafts-v1`, /^drafts\.json$/],
-  ['test/records', /^(?:conversation-id|sections)$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
+  [`fixture.crew-hosts/${SHIP}/own-drafts-v1`, /^drafts(?:-unread-\d+)?\.json$/],
+  [`fixture.crew-hosts/${SHIP}/own-pictures-v1`, /^[0-9a-f]{64}\.json$/],
+  ['test/records', /^(?:conversation-id|sections|beside)$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
 ]
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const wait = ms => new Promise(go => setTimeout(go, ms))
@@ -225,7 +231,7 @@ async function lay(copy, keepOld) {
     const bridge = path.join(base, 'crew_bridge.node')
     const env = { STOCK_ZIP: path.join(seed, STOCK), PACK_TOOLS: path.join(seed, 'tools') }
     await tied(process.execPath, ['desktop/package.mjs', base, 'real', 'test', 'journal', path.join(base, 'marlotte'), home, path.join(base, 'project')],
-      { ...env, CREW_CLAUDE: path.join(base, 'launch/claude'), CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
+      { ...env, CREW_CLAUDE: path.join(base, 'launch/claude'), CREW_OWN: 'claude', CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
     if (hidden) await tied(process.execPath, ['desktop/tests/fixtures/hidden-bundle.mjs', base], env)
     write(ready, '')
     sync(base)

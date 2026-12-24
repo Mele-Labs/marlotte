@@ -30,7 +30,7 @@ Pull request A restyles the `journal` mode. The `operator`, `buildPlan` and page
 - Keep the menu's keyboard behaviour in `development.ts`: Down or Up opens it on the first or last item, the arrows cycle, Escape closes it and returns focus to the switcher, and a press outside closes it.
 - Keep the menu's items as they are. A list of Ships waits until there is more than one Ship.
 - The Voyage crumb is a button that opens the Voyage's overview. The last crumb is plain text with `aria-current="page"`.
-- Search with ⌘K opens the command palette, which is not built. Leave it out of the top row until the palette exists.
+- ⌘K opens the command palette from anywhere, also while writing. It is the Ship's one search: it goes to a Mission, Voyage, Page or conversation, runs a command, and finds words in Pages, drafts and Voyage records. The sidebar's Search row opens it too.
 
 **Rail.**
 
@@ -107,7 +107,7 @@ From top to bottom:
 
 - Each row has the number, the title, the holder's portrait and name, and the status word.
 - The status word and its tone come from `status()` in `journal.ts`, unchanged. A step the plan calls done without a passing independent check reads "Reported done", in the quiet tone.
-- A role without its own portrait shows its monogram ([`crew-role-portraits`](design-ledger.md#crew-role-portraits)). Never borrow another role's portrait.
+- Every role has its own portrait, from the crew pack or drawn from its id ([`crew-role-portraits-drawn`](design-ledger.md#crew-role-portraits-drawn)). Its monogram shows only when Crew portraits is set to Initials. Never borrow another role's portrait.
 
 **Artifacts.** Not in pull request A. `JournalView` has no artifacts, and the app has no other source for them. The section ships when the Engine gives the app a read for them. Never fill it from fixtures. See [Open](#open-dont-settle-these-in-code).
 
@@ -164,6 +164,8 @@ Every section `journalHTML` draws today keeps a place. Nothing that reports stat
 **Not in it yet**, each waiting on something real: option descriptions, pros and cons and pictures (the Engine has to record them, separate work for Architecture); "Question 1 of 3" and "Review and submit" (the Engine doesn't group decisions); the Discuss panel and each option's Discuss (a Voyage has no conversation of its own); the list's group header, such as "Consultation, revision 2" with its author and time (the Engine doesn't group decisions); "In practice" and the replay table (evidence isn't linked to options).
 
 ## Home and Voyage briefing (version 28)
+
+The message box, a Voyage's columns and where its views are chosen changed on 23 Dec 2026. The notes at the head of [`home-briefing`](design-ledger.md#home-briefing), [`voyage-overview-briefing`](design-ledger.md#voyage-overview-briefing) and [`sitting-in-rail`](design-ledger.md#sitting-in-rail) win over the text below.
 
 From [ledger version 28](design-ledger.md#the-briefing-version-28). First mate owns the narrative and the Engine owns the facts. The app never writes First mate's sentence, a recommendation or an outcome. Each part below shows only once the Engine records what it needs ([what the briefing needs](#what-the-briefing-needs-from-the-engine)). Until then, leave the part out or keep today's section in its place. Never fill a part from fixtures.
 
@@ -351,7 +353,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 | A wordmark crumb before the Ship | The path starts at the Ship |
 | "Above Deck" and "Below Deck" rail groups, and the Workspace and Engine Room views | Not part of this work |
 | "Inspect execution" | Not part of this work |
-| "Search & commands" and ⌘K | Waits for the command palette |
+| "Search & commands" and ⌘K | The command palette |
 | The eyebrow "Voyage V-04" | No eyebrow |
 | "Open conversation" and "Open workspace" buttons | The rail's views |
 | "Material" | Artifacts |
@@ -367,7 +369,6 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 
 | Thing | Why |
 |---|---|
-| The command palette | Not built, so no ⌘K search in the top row yet |
 | Portraits for roles without one | Monograms until each role's portrait exists |
 | Voyage illustrations | The slot resolves as it does today ([`voyage-illustrations`](design-ledger.md#voyage-illustrations)) |
 | Ship home's content | Until the Engine records what [Home](#home) needs |
@@ -380,7 +381,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 - Everything in [Crew conversations](#crew-conversations-version-29) until the owner approves it. The owner chose their own Claude login for the crew ("Using your Claude login") and the label "Hosted on this Mac", and asked for the review's refinements before approving; those are folded in.
 - Artifacts on the overview: the Engine needs to give the app a read for them first.
 - Ordering several decisions by the work they block: the Engine records nothing about what a decision blocks.
-- Generated portraits and animation for custom roles, and illustrations for each Voyage: [`crew-and-voyage-art-generation`](design-ledger.md#crew-and-voyage-art-generation).
+- Animated portraits, portraits made by a model, what a custom role is, and illustrations for each Voyage: [`crew-and-voyage-art-generation`](design-ledger.md#crew-and-voyage-art-generation).
 - The app-wide pack selection, until Architecture amends [runtime themes](../contracts/runtime-themes.md).
 
 If the work needs one of these, stop and ask.

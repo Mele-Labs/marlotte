@@ -8,22 +8,24 @@ type Section = { id: string; name: string; at: string; always?: true; fixed?: tr
 type Screen = { id: string; name: string; at: string; sections: Section[] }
 const screens: Screen[] = [
   { id: 'home', name: 'Home', at: 'main > .home-brief', sections: [
-    { id: 'crew', name: 'Crew', at: '[data-home-crew]', fixed: true },
-    { id: 'focus', name: 'Current Voyage', at: ':is([data-home-voyage],[data-ship-focus],[data-home-mission])' },
+    { id: 'crew', name: 'First mate', at: '[data-home-hero]', fixed: true },
+    { id: 'focus', name: 'Current Voyage', at: '[data-ship-focus]' },
     { id: 'needs', name: 'Needs you', at: '[data-home-needs]', always: true },
     { id: 'waits', name: 'From the crew', at: '[data-home-waits]', always: true },
-    { id: 'missions', name: 'Other Missions', at: '[data-home-missions]' },
+    { id: 'missions', name: 'Missions and Voyages', at: '[data-home-work]' },
     { id: 'duties', name: 'Crew', at: '[data-home-duties]' },
     { id: 'pages', name: 'Pages', at: '[data-home-pages]' },
   ] },
   { id: 'voyage', name: 'Voyages', at: 'main [data-journal=ready]:not([data-view]) > [data-columns]', sections: [
     { id: 'needs', name: 'Needs you', at: '[data-waiting]', always: true },
     { id: 'progress', name: 'In progress', at: '[data-progress-view]' },
-    { id: 'record', name: 'Past record', at: '[data-past-record]' },
-    { id: 'visuals', name: 'Visual evidence', at: '[data-visuals]' },
     { id: 'plan', name: 'Plan', at: '[data-plan-column]' },
     { id: 'update', name: 'Crew update', at: '[data-handoff]' },
     { id: 'decided', name: 'Decided', at: '[data-decided]' },
+    { id: 'ask', name: 'Message First mate', at: '[data-voyage-ask]' },
+    { id: 'pages', name: 'Pages', at: '[data-place-pages]' },
+    { id: 'record', name: 'Past record', at: '[data-past-record]' },
+    { id: 'visuals', name: 'Visual evidence', at: '[data-visuals]' },
   ] },
   { id: 'sidebar', name: 'Sidebar', at: '.shell > nav', sections: [{ id: 'sidebar', name: 'Sidebar', at: '[role=tree]', always: true, fixed: true }] },
 ]
@@ -58,14 +60,14 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
     if (row.some((el, i) => el !== [...brief.children].filter(x => row.includes(x as HTMLElement))[i])) for (const el of row) moveTo(brief, el, null)
   }
   function draw() {
-    const rules: string[] = [], tokens = getComputedStyle(document.documentElement), moved: string[] = []
+    const rules: string[] = [], tokens = getComputedStyle(root), moved: string[] = []
     for (const screen of screens) {
       const { order, parts } = mine(screen)
       if (screen.id === 'home') settle(screen, order)
       else if (order) {
         moved.push(screen.id)
         order.forEach((id, i) => { const s = screen.sections.find(x => x.id === id); if (s && !s.fixed) rules.push(`${within(screen, s)}{order:${i + 1}}`) })
-        if (screen.id === 'voyage' && order[0] === 'plan') moved.push('plan-first')
+        if (screen.id === 'voyage' && beside(screen, order[0])) moved.push('side-first')
       }
       for (const s of screen.sections) {
         const look = parts[s.id]
@@ -75,8 +77,8 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
         if (look.size) rules.push(`${at}{zoom:${look.size / 100}}`)
         if (look.space) {
           // The room around things, not the small gaps between a mark and its words.
-          const by = look.space === 'tight' ? 0.5 : 1.5, names = screen.id === 'sidebar' ? ['--desk-row'] : [8, 10, 12, 14, 16, 24].map(n => '--talk-space-' + n)
-          rules.push(`${at}{${names.map(n => `${n}:calc(${tokens.getPropertyValue(n)} * ${screen.id === 'sidebar' ? (by + 3) / 4 : by})`).join(';')}}`)
+          const by = look.space === 'tight' ? 0.5 : 1.5, names = ['--desk-row', '--home-row', ...screen.id === 'sidebar' ? [] : [8, 10, 12, 14, 16, 24].map(n => '--talk-space-' + n)]
+          rules.push(`${at}{${names.map(n => `${n}:calc(${tokens.getPropertyValue(n)} * ${n.endsWith('-row') ? (by + 3) / 4 : by})`).join(';')}}`)
         }
       }
     }
@@ -117,6 +119,8 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
     return change(screen, now)
   }
 
+  // A Voyage's sections stand in two columns. The one whose section comes first in the order is on the left.
+  const beside = (screen: Screen, id: string) => { const s = screen.sections.find(x => x.id === id); return !!s && !!element(screen, s)?.closest('[data-side]') }
   const element = (screen: Screen, s: Section) => root.querySelector<HTMLElement>(`${screen.at} ${s.at}`)
   // Those this screen has now, as they stand on it. One he hid is still here to bring back.
   function present(screen: Screen) {
@@ -128,19 +132,18 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
   function moves(screen: Screen, s: Section) {
     if (s.fixed) return []
     const row = present(screen).filter(x => !x.fixed), side = screen.id === 'voyage' && getComputedStyle(element(screen, s)!.parentElement!).gridTemplateColumns.trim().split(/\s+/).length > 1
-    if (side && s.id === 'plan') {
-      const first = row[0].id === 'plan', rest = row.filter(x => x !== s)
-      return rest.length ? [{ name: 'Move left', to: first ? undefined : [s, ...rest] }, { name: 'Move right', to: first ? [...rest, s] : undefined }] : []
-    }
-    const set = side ? row.filter(x => x.id !== 'plan') : row, i = set.indexOf(s)
-    if (set.length < 2) return []
+    const own = beside(screen, s.id), near = row.filter(x => beside(screen, x.id) === own), far = row.filter(x => !near.includes(x))
+    // The columns change places whole.
+    const left = near.includes(row[0]), across = side && far.length ? [{ name: 'Move left', to: left ? undefined : [...near, ...far] }, { name: 'Move right', to: left ? [...far, ...near] : undefined }] : []
+    const set = side ? near : row, i = set.indexOf(s)
+    if (set.length < 2) return across
     const swap = (by: number) => {
       let j = i + by
       while (set[j] && mine(screen).parts[set[j].id]?.hide) j += by
       const other = set[j]
       return other && row.map(x => x === s ? other : x === other ? s : x)
     }
-    return [{ name: 'Move up', to: swap(-1) }, { name: 'Move down', to: swap(1) }]
+    return [{ name: 'Move up', to: swap(-1) }, { name: 'Move down', to: swap(1) }, ...across]
   }
 
   // The section an element is in, on a screen that has any.

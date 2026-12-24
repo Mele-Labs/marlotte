@@ -360,6 +360,28 @@ it('damaged copies do not stop a good store from opening', async () => {
   assert.match(await does('copies'), /1 saved versions, 0 drafts/)
 })
 
+it('where First mate works outlives a prepare, a lost folder and a restore', async () => {
+  // Written here as the app keeps it. What was said is in the store, with the Pages.
+  const file = path.join(base, 'fixture.crew-hosts/marlotte/first-mate.own.json')
+  const keep = project => fs.writeFileSync(file, JSON.stringify({ version: 1, project }), { mode: 0o600 })
+  const shows = async () => {
+    const me = await open(), out = await me.evaluate(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.project ?? null)`)
+    assert.equal(await me.quit(), 0)
+    return out
+  }
+  assert.equal(await shows(), null)
+  keep('/tmp/one')
+  assert.equal(await shows(), '/tmp/one')
+  const early = good().at(-1)
+  keep('/tmp/two')
+  await does('prepare')
+  assert.equal(await shows(), '/tmp/two')
+  fs.rmSync(base, { recursive: true })
+  assert.equal(await shows(), '/tmp/two')
+  await does('restore', early)
+  assert.equal(await shows(), '/tmp/one')
+})
+
 // Zeroes one packed file where it lies, as an archive cut short reads.
 const zero = (archive, file) => {
   const bytes = fs.readFileSync(archive), { offset, size } = JSON.parse(bytes.toString('utf8', 16, 16 + bytes.readUInt32LE(12))).files[file]

@@ -2,7 +2,10 @@
 // washes with grain, a head turned a little to the right, and small plain dark eyes. A bust in a
 // 512 by 512 box, flat along y=496. Ported from docs/design/prototypes/voyage-creators/art-crew.js.
 // Same traits, same markup. `id` only keeps names unique on a page.
-import { dark, emblem, fill, hex, lite, mix, n1, oval, type Traits } from './paint'
+import { forestWardrobe } from './forest'
+import { spaceWardrobe } from './space'
+import type { Hats, WardrobeKit, Wear } from './world'
+import { dark, EMBLEM, emblem, fill, hex, lite, mix, n1, oval, type Traits } from './paint'
 
 const LINE = '#472d22', CREAM = '#fff8ea', BRASS = '#d9a441'
 const sum = (c: string) => hex(c).reduce((a, b) => a + b, 0)
@@ -249,16 +252,24 @@ function hat(kind: string, c: string, mark: string) {
     case 'goggles': return shape('M-104 -30 C-50 -52 52 -52 106 -28 L104 -2 C50 -22 -50 -22 -102 -4 Z', '#6b4735') + line('M2 -38 L8 -38', 9, '#573a2b') + [-34, 44].map((x) => bead(x, -36, 37, 31, '#b98436', 4) + bead(x, -36, 26, 21, '#5e7480', 3) + line(`M${x - 13} -32 Q${x - 9} -45 ${x + 3} -48`, 6, '#c8d8d6', soft('.6'))).join('')
     case 'headscarf': return shape('M-104 0 C-116 -78 -54 -112 4 -112 C64 -112 114 -76 106 4 C54 -26 -52 -28 -104 0 Z', c) + fill('M46 -104 C92 -88 112 -48 106 4 C92 -6 80 -12 66 -16 C78 -52 70 -84 46 -104 Z', d, soft('.42')) + [[-60, -46], [-22, -80], [-6, -40], [34, -70], [56, -36]].map(([x, y]) => oval(x, y, 8, 7, '#fbeed3', soft('.9'))).join('') + shape('M-100 -14 C-134 -22 -156 -10 -160 10 C-140 14 -118 8 -100 0 Z', l) + shape('M-100 -8 C-126 6 -136 26 -130 44 C-112 38 -98 18 -94 0 Z', c)
     case 'straw': return shape('M-74 -26 C-78 -86 -40 -104 4 -104 C50 -104 80 -84 78 -22 Z', '#e7c67c') + line('M-52 -84 C-24 -92 30 -92 56 -80', 3, '#b98f49', soft('.55')) + shape('M-76 -52 C-30 -66 34 -66 80 -48 L79 -20 C34 -36 -30 -36 -75 -24 Z', c) + shape('M-150 6 C-142 -26 -70 -38 2 -38 C80 -38 146 -22 150 10 C100 -8 50 -14 2 -14 C-52 -14 -106 -8 -150 6 Z', '#f0d697') + line('M-118 -9 C-70 -25 70 -25 120 -7', 3, '#b98f49', soft('.55'))
-    default: return ''
+    default: return HATS[kind]?.(c, mark, d, l) ?? ''
   }
 }
 
 const TORSO = 'M62 506 C64 434 112 390 184 374 L336 374 C406 390 452 434 454 506 Z'
 const NEAR = 'M62 506 C66 440 104 402 156 384 C130 416 122 456 124 506 Z', FAR = 'M454 506 C450 440 418 404 372 386 C396 416 402 456 402 506 Z'
 
+/* What Space and Forest wear, in the same paint. */
+const kit: WardrobeKit = { shape, fill, line, bead, soft, wash, dark, lite, emblem, LINE, BRASS, CREAM, TORSO, NEAR, FAR }
+const HATS: Hats = {}, WEAR: Wear = {}
+for (const w of [spaceWardrobe(kit), forestWardrobe(kit)]) {
+  Object.assign(EMBLEM, w.EMBLEM); Object.assign(TILT, w.TILT); Object.assign(HATS, w.HATS); Object.assign(WEAR, w.WEAR)
+}
+
 /** [behind the head, in front of it]. Everything runs past y=496 and is cut there, so the base has no contour. */
 function clothes(kind: string, colour: string, mark: string): [string, string] {
   const c = CLOTH[colour], d = dark(c), l = lite(c), j = JACKET[colour], jd = dark(j, 0.4), jl = lite(j, 0.2)
+  if (WEAR[kind]) return WEAR[kind](c, mark, d, l)
   const torso = TORSO
   const sides = (a: string, b: string) => fill(NEAR, a, soft('.6')) + fill(FAR, b, soft('.6'))
   const fold = (path: string, k = d, o = '.55') => line(path, 3, k, soft(o))

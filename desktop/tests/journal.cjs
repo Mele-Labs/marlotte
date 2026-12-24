@@ -210,8 +210,9 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(text(sitting), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
   // The recorder is named when it is not the verifier.
   assert.match(text(html), /data-step="r1".*Engine implementer · Claude<\/p>/s)
-  assert.match(text(html), /data-verification>Verified by Architecture reviewer at b1407f4c0ffee · reported by First mate · Accepted by First mate</)
-  assert.match(html, /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
+  // The plan names who checked and who accepted. The step's page has the commit and who reported it.
+  assert.match(text(html), /data-verification>Checked by Architecture reviewer · Accepted by First mate</)
+  assert.match(whole(v), /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
   assert.match(html, /data-step="r1"(?:(?!<article).)*<span class="phase"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Done<\/span>/s)
   const r1html = stepHTML(v, 'r1'), d1html = stepHTML(v, 'd1')
   assert.match(r1html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
@@ -249,26 +250,27 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Not started</s)
   assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
-  // Only these four local discussion controls may accompany navigation and file comparisons.
-  const localControl = /<button type="button" id="talk-(explain|discuss|clarify|dismiss)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?: aria-expanded="false")? aria-describedby="need-\3">/g
+  // Only these two local discussion controls may accompany navigation and file comparisons.
+  const localControl = /<button type="button" id="talk-(discuss|more)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?: aria-expanded="false"| aria-haspopup="menu" aria-label="More" title="More") aria-describedby="need-\3">/g
   // The Sitting describes the action by the selected question, not the Overview row.
   const cardControl = new RegExp(localControl.source.replace('need-', 'q-').replace('decision|handback','decision'), 'g')
-  assert.equal(sitting.match(cardControl)?.length, 4)
+  assert.equal(sitting.match(cardControl)?.length, 2)
   const clearFilters = '<button type="button" data-plan-clear hidden>Clear filters</button>'
-  assert.ok(html.includes(clearFilters))
+  // A plan read at a glance has nothing to search. A longer one does.
+  assert.ok(!html.includes(clearFilters))
+  assert.ok(journalHTML({ ...v, steps: Array.from({ length: 7 }, (_, n) => ({ ...v.steps[0], id: 'long-' + n })) }).includes(clearFilters))
   for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)
   assert.doesNotMatch(journalRow(v), /Open|waiting/)
 
-  // Agents reporting different parts read as the crew, said once.
+  // Who reported it is on the record itself, never under the goal.
   const crew = { ...v, steps: v.steps.map(s => s.id !== 'd1' ? s : { ...s, assignment: { ...s.assignment, handback: { ...s.assignment.handback, level: 'recorded' } } }) }
-  assert.match(text(journalHTML(crew)), /journey-note">Read only · Reported by the crew</)
+  assert.match(text(journalHTML(crew)), /journey-note">Read only</)
   assert.doesNotMatch(journalHTML(crew), /data-source>[^<]*Reported by/)
-  // One reporter for every record is named once.
   const one = { ...v, steps: v.steps.map(s => ({ ...s, assignment: undefined })), handoff: undefined }
-  assert.match(text(journalHTML(one)), /journey-note">Read only · Reported by First mate</)
+  assert.match(text(journalHTML(one)), /journey-note">Read only</)
   // A row that came another way says so on the row.
   const mixed = { ...crew, steps: crew.steps.map(s => s.id === 'nightly' ? { ...s, level: 'external' } : s) }
   assert.match(text(journalHTML(mixed)), /journey-note">Read only</)

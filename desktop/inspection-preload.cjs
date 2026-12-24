@@ -98,14 +98,43 @@ if (process.argv.includes('--operator-view')) {
       crewPressed = undefined
       return ok
     }
+    // A press of Send while the role is busy keeps its permit, for the key main wrote those words down under,
+    // once. Asked again with that key, the answer is the one the first asking got.
+    const crewHeld = new Map(), crewKey = request => JSON.stringify([request.role, request.id])
+    const crewGo = request => {
+      const out = ipc.invoke('crew-act', request)
+      if (request.action === 'resend') crewHeld.set(crewKey(request), out)
+      return out
+    }
+    const permitOf = request => JSON.stringify([request.action, request.role, request.id ?? '', request.behavior ?? '', request.action === 'send' ? [request.text, request.conversation === undefined ? null : String(request.conversation), request.local === true ? `local:${request.generation ?? ''}` : 'role', request.workKey ?? null] : null])
     actions.crew = {
       read: () => ipc.invoke('crew-read'),
       cancelCheck: id => typeof id === 'string' ? ipc.invoke('crew-cancel-check', id) : Promise.resolve(false),
-      act: request => request && typeof request === 'object' &&
-        crewConsume(JSON.stringify([request.action, request.role, request.id ?? '', request.behavior ?? '', request.action === 'send' ? [request.text, request.conversation === undefined ? null : String(request.conversation), request.local === true ? `local:${request.generation ?? ''}` : 'role', request.workKey ?? null] : null]))
-        ? ipc.invoke('crew-act', request) : Promise.resolve(false),
+      act: request => {
+        if (!request || typeof request !== 'object') return Promise.resolve(false)
+        if (crewConsume(permitOf(request))) return crewGo(request)
+        const kept = request.action === 'resend' && crewHeld.get(crewKey(request))
+        return kept === true ? crewGo(request) : kept || Promise.resolve(false)
+      },
+      // A new message is written down first. One that is already only waits again.
+      hold: async request => {
+        if (!['send', 'resend'].includes(request?.action) || !crewConsume(permitOf(request))) return false
+        const { role, id } = request, out = request.action === 'send' ? await ipc.invoke('crew-act', { ...request, action: 'hold' }) : { ok: true, id }
+        if (out?.ok) crewHeld.set(crewKey({ role, id: out.id }), true)
+        return out
+      },
+      release: request => { crewHeld.delete(crewKey(request)) },
       quit: () => crewConsume(JSON.stringify(['quit', '', '', '', null])) ? ipc.invoke('crew-quit') : Promise.resolve(false),
       changed: fn => subscribe('crew-changed', fn),
+    }
+    // The owner's own Claude Code sessions. A page can read them. Anything that acts needs a real press
+    // or keystroke in this window a moment before.
+    if (process.argv.includes('--own-sessions')) actions.crew.own = {
+      page: (role, since) => ipc.invoke('own-page', role, since),
+      files: (role, query) => ipc.invoke('own-files', role, query),
+      draft: { read: role => ipc.invoke('own-draft-read', role), keep: (role, draft) => ipc.invoke('own-draft-keep', role, draft), picture: src => ipc.invoke('own-draft-picture', src) },
+      act: request => request?.action === 'open' || navigator.userActivation.isActive ? ipc.invoke('own-act', request) : Promise.resolve(false),
+      changed: fn => subscribe('own-changed', fn),
     }
     if (process.argv.includes('--crew-structure')) {
       // Only one role, captured at the trusted press. Never forward a
@@ -309,6 +338,9 @@ if (process.argv.includes('--operator-view')) {
       if (tokens < 1) return { state: 'unsent', wait: Math.ceil((1 - tokens) * EVERY) }
       tokens--
     }
+    // A Page moves only on a real press, or where a real drag let it go.
+    let dropped = -Infinity
+    window.addEventListener('drop', event => { if (event.isTrusted) dropped = performance.now() }, true)
     // A link opens from a real press on it, or on its address over it, once, and only where it says.
     let link
     window.addEventListener('click', event => {
@@ -316,6 +348,9 @@ if (process.argv.includes('--operator-view')) {
       setTimeout(() => { link = undefined }, 0)
     }, true)
     actions.pages = {
+      arrange: (page, base, change) => navigator.userActivation.isActive || performance.now() - dropped < 1000
+        ? ipc.invoke('pages-arrange', page, base, change) : Promise.resolve({ state: 'unavailable' }),
+      place: (id, place) => ipc.invoke('pages-place', id, place),
       follow: address => {
         const pressed = link !== undefined && link === address
         link = undefined

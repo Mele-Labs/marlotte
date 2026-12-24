@@ -154,6 +154,12 @@ process.stdin.on('data', d => {
     let x
     try { x = JSON.parse(line) } catch { continue }
     if (x.type === 'user') {
+      // As Claude Code does, a message with a key goes in the session's own record under it.
+      if (x.uuid) {
+        const kept = join(process.env.HOME, '.claude', 'projects', 'p')
+        fs.mkdirSync(kept, { recursive: true })
+        fs.appendFileSync(join(kept, SESSION + '.jsonl'), JSON.stringify({ type: 'user', uuid: x.uuid, message: x.message }) + '\n')
+      }
       const t = x.message.content[0].text
       if (scenario === undefined) {
         // The last line, so a briefing notice before it is allowed.

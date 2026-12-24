@@ -129,7 +129,7 @@ async function run(browser,width,theme){
     // Note mode: outline, click, type, Return, and on to the next, over a dialog too.
     const marks=()=>page.locator('[data-note-marks] button:visible'), kept=()=>crew.reports.filter(x=>x.attached[0]?.kind==='note').map(x=>({text:x.note,at:Object.fromEntries(x.attached.map(a=>[a.kind,a]))}))
     const step=()=>page.locator('main article[data-step=wake]')
-    const overview=async()=>{ await page.evaluate(()=>document.querySelector('nav [data-view=overview]').click()); await step().waitFor() }
+    const overview=async()=>{ await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click()); await step().waitFor() }
     const start=()=>page.evaluate(()=>window.__press.menu('do:note'))
     await overview()
     await start()
@@ -254,7 +254,7 @@ async function run(browser,width,theme){
     if (!await mark.first().isVisible()) await step().scrollIntoViewIfNeeded()
     await mark.first().click()
     assert.match(await pop.innerText(),/It was “On hold” when you wrote this\. It’s “In progress” now\./)
-    assert.equal(await pop.getByRole('button').allInnerTexts().then(x=>x.join()),'Add another','no control that does nothing')
+    assert.equal(await pop.getByRole('button').allInnerTexts().then(x=>x.join()),'Resolve,Add another','no control that does nothing')
     await heard(2,'Fixed in build abc.')
     await pop.getByText('Fixed in build abc.').waitFor()
     await shoot('note')
@@ -423,7 +423,7 @@ async function placing(browser,width,theme){
   const store=reportStore({native:crew.native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false})
   const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
   const under=deck({engine:below.engine,...below.session(root,'engineer'),log:history(),app:{build:'abc',profile:'test',pid:7,runtime:'45',engineHome:null,folder:'/example'}})
-  const {page,context}=await open(browser,{width,height:800,theme,crew:null,statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
+  const {page,context}=await open(browser,{width,height:800,theme,own:true,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
     feedback:(name,...args)=>name.startsWith('deck-') ? under[name.slice(5)]({},...args.map(x=>x??undefined)) : host[name]({},...args)})
   const mode=page.locator('[data-note-mode]'), write=mode.locator('textarea'), pop=page.locator('[data-note-pop]'), marks=page.locator('[data-note-marks] button:visible')
   const shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
@@ -432,7 +432,7 @@ async function placing(browser,width,theme){
     await page.mouse.move(x,y); await page.mouse.click(x,y); await write.waitFor(); await page.keyboard.type(text); await page.keyboard.press('Enter'); await mode.locator('[data-note-bar]').getByText('saved').waitFor()
   }
   try {
-    await page.evaluate(()=>document.querySelector('nav [data-view=overview]').click())
+    await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click())
     await page.locator('#journal-plan').waitFor()
     await page.waitForFunction(()=>document.querySelector('main [data-journal=ready] [data-life=voyage] svg'))
     await page.evaluate(()=>window.__press.menu('do:note'))
@@ -441,7 +441,7 @@ async function placing(browser,width,theme){
     assert.equal(await mode.locator('[data-note-tag]').innerText(),'Deliver messages','the scene is the Voyage’s')
     await note([scene.x+scene.width*.6,scene.y+40],'More rain here')
     await note('main h1:visible','Too far from the goal')
-    await note('#plan-filter','Say what this filters')
+    await note('#journal-plan','Say what this filters')
     if (width<768) await page.locator('main article[data-step=wake]').scrollIntoViewIfNeeded()
     await note('main article[data-step=wake] [data-open-step]','Why is this held?')
     await note('[data-rail-toggle]','Smaller, please')
@@ -460,7 +460,27 @@ async function placing(browser,width,theme){
     assert.deepEqual(covers,[],'a marker covers nothing')
     // Each touches, or is a few points from, the corner of its own thing.
     const by=async(name,selector)=>{ const a=await marks.and(page.locator(`[title="${name}"]`)).boundingBox(), b=await page.locator(selector).first().boundingBox(); return a.x<=b.x+b.width+8 && a.x+a.width>=b.x-8 && a.y<=b.y+b.height+8 && a.y+a.height>=b.y-8 }
-    for (const [name,selector] of [['More rain here','main [data-journal=ready] [data-life=voyage]'],['Too far from the goal','main h1:visible'],['Smaller, please','[data-rail-toggle]'],...(width<768 ? [] : [['Say what this filters','#plan-filter'],['Why is this held?','main article[data-step=wake]']])]) assert.ok(await by(name,selector),name)
+    for (const [name,selector] of [['More rain here','main [data-journal=ready] [data-life=voyage]'],['Too far from the goal','main h1:visible'],['Smaller, please','[data-rail-toggle]'],...(width<768 ? [] : [['Say what this filters','#journal-plan'],['Why is this held?','main article[data-step=wake]']])]) assert.ok(await by(name,selector),name)
+    // In a row as wide as its column, it is by the words.
+    if (width>=768) {
+      await page.evaluate(()=>{ const b=document.querySelector('main article[data-step=wake] [data-open-step]'); b.style.width='100%'; b.style.textAlign='left'; b.style.justifyContent='flex-start'; dispatchEvent(new Event('resize')) })
+      await page.waitForTimeout(100)
+      const at=await marks.and(page.locator('[title="Why is this held?"]')).boundingBox(), end=await page.locator('main article[data-step=wake] [data-open-step]').evaluate(b=>{ const r=document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right })
+      assert.ok(Math.abs(at.x-end)<=12,`${at.x} by ${end}`)
+    }
+    // One on First mate's conversation stays with it: on its own page and beside the Voyage.
+    await page.locator('[data-beside-toggle]').click()
+    await page.locator('[data-beside] [data-own-thread]').getByText('Ready when you are.').waitFor()
+    await page.evaluate(()=>window.__press.menu('do:note'))
+    await note('[data-beside] [data-own-thread]','Too quiet')
+    await page.keyboard.press('Escape')
+    await mode.waitFor({state:'detached'})
+    assert.equal(crew.reports.at(-1).attached.find(a=>a.kind==='role')?.id,'role:first-mate')
+    await page.waitForTimeout(200)
+    await shoot('beside-note')
+    { const a=await marks.and(page.locator('[title="Too quiet"]')).boundingBox(), b=await page.locator('[data-beside]').boundingBox(); assert.ok(a.x>=b.x,'the marker is by the conversation') }
+    await page.locator('[data-beside] [data-own-act=leave]').click()
+    await page.locator('[data-beside]').waitFor({state:'hidden'})
     await marks.and(page.locator('[title="Too far from the goal"]')).click()
     assert.match(await pop.innerText(),/Too far from the goal/)
     assert.doesNotMatch(await pop.innerText(),/More rain|Example Ship/)
@@ -506,13 +526,14 @@ async function placing(browser,width,theme){
 }
 // Customize changes the section that was clicked, at once, and through every redraw.
 async function customize(browser,width,theme){
-  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'customize-press-'))), engine=pagesEngine()
+  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'customize-press-'))), engine=pagesEngine('demo',2,true)
   await engine.native.savePage(JSON.stringify({title:'Harbor',paragraphs:['Ships wait.']}),'one')
-  const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false}), calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
+  const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false}), calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save,arrange:h.arrange,place:h.place}
   const {page,context}=await open(browser,{width,height:900,theme,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
+  const shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
   const box=page.locator('dialog[data-customize]'), press=name=>box.getByRole('button',{name,exact:true})
   const on=async selector=>{ await page.locator(selector).first().click({button:'right'}); await page.getByRole('menuitem',{name:'Customize'}).click(); await box.waitFor() }
-  const order=()=>page.evaluate(()=>['voyage','needs','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n))
+  const order=()=>page.evaluate(()=>['needs','work','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n))
   const kept=()=>page.evaluate(()=>window.__press.kept===undefined ? undefined : window.__press.kept && JSON.parse(window.__press.kept))
   try {
     await page.locator('[data-home-pages] h2').waitFor()
@@ -523,46 +544,60 @@ async function customize(browser,width,theme){
     assert.equal(await press('Hide Needs you').count(),0,'what the crew waits on can’t be hidden')
     await press('Move up').focus()
     await page.keyboard.press('Enter')
-    assert.deepEqual([was,await order()],[['voyage','needs','pages'],['voyage','pages','needs']])
+    assert.deepEqual([was,await order()],[['needs','work','pages'],['needs','pages','work']])
     assert.ok(await press('Move up').evaluate(el=>document.activeElement===el),'the keys stay on it')
     // The keys go through the sections as they stand.
     await page.locator('[data-home-pages] button').last().focus()
     await page.keyboard.press('Tab')
-    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-home-needs]')),'Tab follows the new order')
+    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-home-work]')),'Tab follows the new order')
     await press('Larger').click()
+    await page.waitForTimeout(300)
+    const larger=await tall()
     await press('Roomy').click()
-    assert.ok(await tall()>before*1.2)
-    await press('Hide Current Voyage').click()
-    assert.deepEqual(await order(),['pages','needs'])
+    await page.waitForTimeout(300)
+    assert.ok(larger>before && await tall()>larger,String([before,larger,await tall()]))
+    await press('Hide Missions and Voyages').click()
+    assert.deepEqual(await order(),['needs','pages'])
     await page.evaluate(()=>{ const j=structuredClone(window.__press.journal); j.voyage.title+=' again'; window.__press.change(j) })
     await page.waitForTimeout(300)
-    assert.deepEqual(await order(),['pages','needs'],'a redraw keeps it')
-    assert.deepEqual(await kept(),{ship:{home:{order:['focus','pages','needs'],parts:{pages:{size:110,space:'roomy'},focus:{hide:true}}}}})
-    await press('Show Current Voyage').click()
+    assert.deepEqual(await order(),['needs','pages'],'a redraw keeps it')
+    assert.deepEqual(await kept(),{ship:{home:{order:['needs','pages','missions'],parts:{pages:{size:110,space:'roomy'},missions:{hide:true}}}}})
+    await press('Show Missions and Voyages').click()
     await press('Reset Home').click()
     assert.deepEqual([await order(),await kept(),await tall()],[was,'',before])
     await page.keyboard.press('Escape')
     await box.waitFor({state:'detached'})
-    await page.evaluate(()=>document.querySelector('nav [data-view=overview]').click())
+    await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click())
     await page.locator('#journal-plan').waitFor()
     await on('#journal-plan')
-    await press(width<768 ? 'Move up' : 'Move left').click()
+    await press('Move up').click()
     const [plan,needs]=await Promise.all(['[data-plan-column]','[data-waiting]'].map(s=>page.locator('main '+s).boundingBox()))
-    assert.ok(width<768 ? plan.y<needs.y : plan.x+plan.width<=needs.x)
+    assert.ok(plan.y+plan.height<=needs.y)
     await page.locator('[data-plan-column] button').last().focus()
     await page.keyboard.press('Tab')
-    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-waiting]')),'Tab follows the columns')
+    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-waiting]')),'Tab follows the new order')
+    // The two columns change places whole, where there are two.
+    if (width>=1200) {
+      const at=async()=>(await Promise.all(['[data-plan-column]','[data-waiting]','[data-place-pages]'].map(s=>page.locator('main '+s).boundingBox()))).map(b=>[Math.round(b.x),Math.round(b.width)]), before=await at()
+      assert.ok(before[0][0]===before[1][0] && before[0][0]+before[0][1]<=before[2][0],String(before))
+      await press('Move right').click()
+      await shoot('voyage-columns')
+      const [plan,needs,own]=await at()
+      assert.ok(plan[0]===needs[0] && own[0]+own[1]<=plan[0] && Math.abs(plan[1]-before[0][1])<2,String([plan,needs,own]))
+      await press('Move left').click()
+      assert.deepEqual(await at(),before)
+    }
     // Leaving the screen closes it.
     await page.evaluate(()=>document.querySelector('nav [data-place=home]').click())
     await box.waitFor({state:'detached'})
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
     assert.deepEqual(await page.evaluate(()=>window.__press.errors),[])
     // Opened again it is as he left it, and another Ship is as it was.
-    const saved={home:{order:['focus','pages','needs'],parts:{focus:{hide:true}}}}
+    const saved={home:{order:['pages','needs','missions'],parts:{missions:{hide:true}}}}
     for (const [ship,shows] of [['ship',['pages','needs']],['other',was]]) {
       const next=await open(browser,{width,height:900,theme,sections:JSON.stringify({[ship]:saved}),pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
       await next.page.locator('[data-home-pages] h2').waitFor()
-      assert.deepEqual(await next.page.evaluate(()=>['voyage','needs','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n)),shows)
+      assert.deepEqual(await next.page.evaluate(()=>['needs','work','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n)),shows)
       await next.context.close()
     }
     log(width,'Customize moves, sizes, spaces and hides the section clicked, through a redraw and a restart, for its own Ship, and resets it')
@@ -673,6 +708,34 @@ async function unsent(browser,width,theme){
     await at.field.focus(); await at.page.keyboard.press('Enter')
     await at.until(()=>at.crew.reports.length===1)
     assert.equal(at.crew.reports[0].note,'Mine')
+  })
+  await part('A note is resolved where it is, leaves its place, and is opened again from the list',async at=>{
+    const marks=()=>at.page.locator('[data-note-marks] button:visible').count(), list=at.page.locator('dialog[data-panel]')
+    await at.box(); await at.page.keyboard.type('Why twice?'); await at.page.keyboard.press('Enter')
+    await at.until(()=>at.crew.reports.length===1); await at.page.keyboard.press('Escape')
+    await at.until(async()=>await marks()===1)
+    await at.page.locator('[data-note-marks] button:visible').click()
+    const pop=at.page.locator('[data-note-pop]')
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-resolve.png`)})
+    await pop.getByRole('button',{name:'Resolve'}).click()
+    await pop.getByRole('button',{name:'Reopen'}).waitFor()
+    await at.page.keyboard.press('Escape')
+    await at.until(async()=>await marks()===0)
+    at.crew.resolve(1,true,'agent:first-mate@demo')
+    await at.page.evaluate(()=>window.__press.menu('do:feedback'))
+    await list.getByRole('heading',{name:'Resolved'}).waitFor()
+    await list.locator('summary',{hasText:'Why twice?'}).click()
+    await list.getByText('Resolved by First mate').waitFor()
+    await at.page.waitForTimeout(400)
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-resolved.png`)})
+    await list.getByRole('button',{name:'Reopen'}).click()
+    await list.getByRole('button',{name:'Resolve',exact:true}).waitFor()
+    // An Engine without the call offers neither.
+    at.crew.resolves=false
+    await at.page.evaluate(()=>window.__press.tell('reports-changed'))
+    await at.until(async()=>await list.getByRole('button',{name:/Resolve|Reopen/}).count()===0)
+    await at.page.keyboard.press('Escape')
+    await at.until(async()=>await marks()===1)
   })
   const listing=async at=>{ await at.page.evaluate(()=>window.__press.menu('do:feedback')); const list=at.page.locator('dialog[data-panel]'); await list.locator('[data-report-list]').waitFor(); return list }
   await part('A note is sent once, however the window ends while it goes',async at=>{
