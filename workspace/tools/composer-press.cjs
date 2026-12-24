@@ -316,6 +316,8 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       const rules = { ...permission, ask: { ...permission.ask, always: 'Always allow these 2', keeps: [...permission.ask.keeps, { words: 'Any command that starts with', code: 'git push', rule: 'Bash(git push *)', kept: 'folder' }] } }
       const several = await s.add(rules); await s.state('waiting'); await s.rest()
       check(`several rules are a list with bullets on Home too, ${s.at}`, await s.seen('[data-own-keeps] li') === 2 && await s.box.locator('[data-own-keeps] ul').evaluate(u => getComputedStyle(u).listStyleType) === 'disc', await s.box.locator('[data-own-keeps]').innerText()); await s.shot('several')
+      const over = await s.box.evaluate(b => { const r = b.getBoundingClientRect(), line = document.querySelector('#home-crew-first-mate').getBoundingClientRect(); return [r.top - line.bottom, r.top, innerHeight - r.bottom] })
+      check(`and what it asks covers nothing on Home and is in view, ${s.at}`, over[0] >= 0 && over[1] >= 0 && over[2] >= 0, over)
       await s.withdraw(several); await s.rest()
       await s.state('working'); await s.rest()
       check(`Stop doesn't say Escape where Escape closes, ${s.at}`, await s.box.locator('[data-own-act=stop]').getAttribute('data-tip') === 'Stop')

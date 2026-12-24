@@ -4153,6 +4153,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-home-talk] { margin-top: var(--talk-space-12); }
 .development [data-home-talk][hidden] { display: none; }
 .development [data-own][data-view=here] { height: auto; max-height: min(34em, var(--own-here)); }
+/* What it asks is as tall as it needs, so on Home what was said gives way and nothing above is covered. */
+.development [data-own][data-view=here]:has([data-asking]) { max-height: none; }
+.development [data-own][data-view=here]:has([data-asking]) [data-own-scroll] { flex: none; max-height: 8em; }
 .development [data-view=here] [data-own-head] { display: none; }
 .development [data-home-mate]:has(> [data-home-whole]) { display: flex; align-items: center; gap: var(--talk-space-4); }
 .development [data-home-mate] > button[aria-expanded] > svg:last-child { flex: none; }
@@ -4394,6 +4397,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-act=stop] svg rect { fill: currentColor; }
 .development [data-own-choices] { max-height: calc(var(--own-asked-most) + var(--own-keeps-most)); overflow: auto; display: grid; margin-inline: calc(-1 * var(--talk-space-8)); }
 .development [data-own] [data-own-choice] { display: flex; align-items: baseline; gap: var(--talk-space-10); height: auto; padding: var(--talk-space-8); border: 0; text-align: start; }
+.development [data-own] [data-own-choice]:focus-visible { outline-offset: calc(-2 * var(--talk-rule)); }
 .development [data-own] [data-own-choice][aria-checked=true] { background: var(--selection); }
 .development [data-own-choice] small { display: block; }
 .development [data-own-key] { flex: none; width: var(--talk-space-24); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-sm); text-align: center; font: var(--desk-label); line-height: 1.6; }

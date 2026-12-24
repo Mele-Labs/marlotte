@@ -399,7 +399,11 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (asked && asked.id !== had) { looked(); delete askBox.dataset.drawn; found = []; paintOffers() }
     drawAsked(i, waits.length - 1)
     // Return would have sent what he was writing, so the keyboard goes to the question and not into its field.
-    if (i && i.id !== had && (typing || here)) askBox.focus({ preventScroll: true })
+    if (i && i.id !== had && (typing || here)) {
+      askBox.focus({ preventScroll: true })
+      // On Home the box is part of a page that scrolls.
+      if (['here', 'box'].includes(el.dataset.view!)) get('[data-own-box]').scrollIntoView({ block: 'nearest' })
+    }
     // Still typing the answer: the rest of it goes after the words that moved.
     else if (!i && moved && writing) { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length) }
     // Never into something half written, which a second Return would send. Tab goes on.
