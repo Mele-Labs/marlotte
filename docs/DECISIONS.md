@@ -544,7 +544,8 @@ First mate asked both in one prompt, and Nick answered each with a press.
 Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who to talk to. Lots of probably and the teams read as prose instead of structured data." On reading who is in each GitHub team: "My organization stuff is in my work computer so no you can't read it yet from here."
 
 - Teams, people and where each review stands are shown as structured fields, in the pull request, the block and the list, and not as sentences.
-- Marlotte may not read GitHub team membership for now. The design works without it.
-- First mate's reading: "probably" goes. A person stands beside a team only where GitHub credited a review to that team or Nick matched them. Otherwise it says the team isn't matched yet. Remembering a match is stored data and is asked separately.
+- Nick, a little later: "Armada classic could detect the teams and people for reviews look at that codebase on how to do it". First mate had read the sentence about the work computer as a no. It is about this Mac: their organization can only be reached from the work computer.
+- Read in Classic's source: for each team asked to review, it reads that team's member list with the GitHub sign-in on the machine, and puts each person under the first asked team that lists them. Marlotte does the same, read only.
+- First mate's reading: "probably" goes. Someone in two asked teams is shown on both until their review says which. Where the sign-in may not read teams, the teams and the people stand unmatched and Marlotte says what is missing.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
