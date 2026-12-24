@@ -2185,12 +2185,12 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development nav [role=tree], .development nav [role=group] { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--talk-rule); }
 .development nav [role=treeitem] { cursor: default; border-radius: var(--r-sm); }
 .development nav [role=treeitem]:not([aria-expanded]):hover, .development nav [data-row]:hover { background: var(--elevated); color: var(--ink); }
-.development nav [role=treeitem][aria-current] { background: var(--selection); color: var(--ink); }
+.development nav [role=treeitem][aria-current] { background: var(--selection); color: var(--ink); font-weight: 600; }
 .development nav [role=treeitem]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
 .development nav [role=treeitem][aria-expanded] { display: block; padding: 0; }
 /* A row with rows inside it is marked and focused on its own line, never over its children. */
 .development nav [role=treeitem][aria-expanded][aria-current] { background: none; }
-.development nav [role=treeitem][aria-expanded][aria-current] > [data-row] { background: var(--selection); color: var(--ink); }
+.development nav [role=treeitem][aria-expanded][aria-current] > [data-row] { background: var(--selection); color: var(--ink); outline: var(--talk-rule) solid var(--selection-edge); outline-offset: calc(-1 * var(--talk-rule)); }
 .development nav [role=treeitem][aria-expanded]:focus-visible { outline: none; }
 .development nav [role=treeitem][aria-expanded]:focus-visible > [data-row] { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
 .development nav [data-rail-end] { display: flex; align-items: center; gap: var(--talk-space-4); }

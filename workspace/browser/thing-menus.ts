@@ -10,12 +10,12 @@ export type ThingPort = { view(): JournalView | null; step(): string | undefined
 
 const VIEWS: Record<string, Icon> = { overview: 'overview', sitting: 'sitting', quiz: 'sitting', review: 'review' }
 
-// Asking the crew about one thing.
+// Discussing one thing with the crew.
 export const asking = (at: Pick<ThingPort, 'crew' | 'ask'>) => (about: OwnAbout): MenuItem[] => {
   const crew = (at.crew()?.roles ?? []).filter(r => r.own), to = (r: (typeof crew)[number], name: string) => ({ svg: face(r.name), name, run: () => at.ask(r.name, about) })
-  return !crew.length ? [] : crew.length === 1 ? [to(crew[0], `Ask ${crew[0].title} about it`)] : [{ icon: 'conversation', name: 'Ask about it', more: () => crew.map(r => to(r, r.title)) }]
+  return !crew.length ? [] : crew.length === 1 ? [to(crew[0], `Discuss with ${crew[0].title}`)] : [{ icon: 'conversation', name: 'Discuss with', more: () => crew.map(r => to(r, r.title)) }]
 }
-// What can be done with one thing, in groups: Open and asking about it, then what is special to it. An item is here only when the app can do it.
+// What can be done with one thing, in groups: Open and discussing it, then what is special to it. An item is here only when the app can do it.
 export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): MenuItem[][] => {
   const ask = asking(at)
   const [kind, a, b] = thing.key.split(':'), v = ready(at.view()), open = v?.voyage.slug === a ? v : undefined

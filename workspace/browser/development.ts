@@ -4820,7 +4820,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // For the owner's own sessions. `place` shows one in any element; `start` opens it on their page, unless
   // it is already on screen, ready to write in.
   const ownRole = (name: string) => !!port?.own && !!role(name)?.own
-  // A Voyage's or a Mission's way to ask First mate about it, and a Mission's to start a Voyage in it.
+  // A Voyage's or a Mission's way to discuss it with First mate, and a Mission's to start a Voyage in it.
   // Offered again when the crew changes, and only while First mate can do it.
   let offer = () => {}
   const askAbout = (page: HTMLElement, about: OwnAbout) => {
