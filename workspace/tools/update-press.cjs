@@ -188,7 +188,7 @@ async function run(browser, width, height, theme) {
     is('a busy crew is named and waited for', /^Waiting to restart First mate and Architecture are still working\. Marlotte restarts when they finish\. Cancel$/.test(await words(box)), await words(box))
     await shoot('waiting')
     await say({ held: { crew: ['architecture'], words: true } })
-    is('so are words that aren’t saved', /Architecture is still working.*Some of your words aren’t saved yet\./.test(await words(box)), await words(box))
+    is('so are words that aren’t saved', /Architecture is still working.*Some of your changes aren’t saved yet\./.test(await words(box)), await words(box))
     await escape()
     is('closed, the row still says it waits', await words(foot) === 'Waiting to restart')
     is('and closing it cancels nothing', await acts() === '[]')
