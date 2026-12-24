@@ -1027,7 +1027,7 @@ test('a sign-in that fails is said once, by Marlotte, and the message goes again
     assert.ok(!me.crew.messages.some(m => /authenticate/.test(m.body)))
     assert.deepEqual(me.s.seat('first-mate').thread.at(-1).text, 'Claude Code couldn’t sign in')
     const [mine] = of('you')
-    assert.ok(mine.refused && mine.given === undefined)
+    assert.ok(mine.refused && mine.head === undefined)
     // Opened again before he has signed in, it says the same and the message goes with his next.
     const back = await session('signed-out-again')
     await back.act('project'); await back.say('Hello'); await back.idle(); await back.s.close()
@@ -1044,6 +1044,46 @@ test('a sign-in that fails is said once, by Marlotte, and the message goes again
     await later.say('And this')
     await later.idle()
     assert.match(later.last(), /earlier[\s\S]*Hello[\s\S]*And this/)
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
+test('every message a failed sign-in left unanswered says so, before and after Marlotte opens again, and goes once, in order', { timeout: 120_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out')
+  const waits = me => me.order().filter(i => i.kind === 'you').map(i => [i.text, !!i.unsent, !!i.refused])
+  const all = ['One', 'Two', 'Three'].map(text => [text, true, true]), none = all.map(([text]) => [text, false, false])
+  const count = (me, word) => me.crew.messages.filter(m => m.body.startsWith('You said')).map(m => m.body).join('\n').split(word).length - 1
+  try {
+    for (const name of ['signed-out-three', 'signed-out-one-by-one']) {
+      fs.writeFileSync(out, '')
+      const me = await session(name)
+      await me.act('project')
+      for (const text of ['One', 'Two', 'Three']) { await me.say(text); await me.idle() }
+      assert.deepEqual(waits(me), all)
+      await me.s.close()
+      // Still signed out: opened again, sent again, and opened once more, none is lost.
+      const again = await session(name)
+      await again.read()
+      assert.deepEqual(waits(again), all)
+      await again.act('again', { id: again.order().find(i => i.text === 'Two').id }); await again.idle()
+      assert.deepEqual(waits(again).map(x => x[0]).sort(), ['One', 'Three', 'Two'])
+      assert.ok(waits(again).every(([, unsent, refused]) => unsent && refused), JSON.stringify(waits(again)))
+      await again.s.close()
+      fs.rmSync(out)
+      const back = await session(name)
+      await back.read()
+      assert.deepEqual(waits(back).map(x => x.join()).sort(), all.map(x => x.join()).sort())
+      const id = text => back.order().find(i => i.text === text).id
+      for (const text of name === 'signed-out-three' ? ['Three'] : ['One', 'Two', 'Three']) { if (back.order().find(i => i.text === text).refused) { assert.deepEqual(await back.act('again', { id: id(text) }), { ok: true }); await back.idle() } }
+      assert.deepEqual(waits(back).map(x => x.join()).sort(), none.map(x => x.join()).sort())
+      for (const word of ['One', 'Two', 'Three']) assert.equal(count(back, word), 1, word)
+      const said = back.crew.messages.filter(m => m.body.startsWith('You said')).map(m => m.body).join('\n')
+      assert.ok(said.indexOf('One') < said.indexOf('Two') && said.indexOf('Two') < said.indexOf('Three'), said)
+      await back.s.close()
+      const later = await session(name)
+      await later.read()
+      assert.deepEqual(waits(later).map(x => x.join()).sort(), none.map(x => x.join()).sort())
+      await later.s.close()
+    }
   } finally { fs.rmSync(out, { force: true }) }
 })
 

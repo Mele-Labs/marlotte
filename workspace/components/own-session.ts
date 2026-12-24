@@ -146,7 +146,7 @@ function next(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnIt
   const n = all.indexOf(i), since = all.slice(n + 1), mine = all.slice(0, n).filter(x => x.kind === 'you').at(-1)
   if (since.some(x => x.kind === 'event' && x.event === 'signed-out')) return ''
   if (i.begun) return since.some(x => x.kind === 'you') ? '' : `tell ${e(title)} to carry on`
-  return mine?.kind !== 'you' || mine.sending ? '' : mine.refused ? 'send this again' : mine.unsent ? 'send your next message' : ''
+  return mine?.kind !== 'you' || mine.sending ? '' : mine.refused ? all.slice(0, n).filter(x => x.kind === 'you' && x.refused).length > 1 ? 'send these again' : 'send this again' : mine.unsent ? 'send your next message' : ''
 }
 // What was being changed when it was cut off, by title where it has one.
 const halfMade = (titles: readonly string[]) => {
@@ -179,7 +179,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   switch (i.kind) {
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
-      + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.refused ? `<div data-own-stuck>${act('again', 'Send again')}</div>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
+      + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.refused ? `<small>${e(page.title)} hasn’t read this.</small><div data-own-stuck>${act('again', 'Send again')}</div>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
       + (i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>${i.half ? `${halfMade(i.half)}, and this got no answer. Ask again, and ${e(page.title)} looks at what’s there first.` : `No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)

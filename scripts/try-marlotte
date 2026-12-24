@@ -390,7 +390,7 @@ function known() {
     + `  ${cut.kind === 'decision' ? `“${cut.body.question.split('\n')[0]}”` : 'A result you accepted or sent back'}, in the Voyage ${cut.voyage}\n`
     + `Open Marlotte and go to that Voyage. If it says Not recorded, ${cut.kind === 'decision' ? 'open the question and press Record answer again' : 'accept the result or send it back again'}. If it no longer waits for you, there is nothing to do. Then quit and run this again. To open it: ${path.join(root, 'scripts/try-marlotte')} open`)
   if (waiting.some(({ state, final }) => state !== 'refused' && !final)) fail('An answer you gave has not reached Marlotte’s Engine yet, and the new build would not show it. Nothing was changed.\n'
-    + 'Open Marlotte, wait until that answer shows as recorded, quit, then run this again. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
+    + 'Open Marlotte and wait until that answer shows as recorded. If it says Not recorded, press Record answer. Then quit and run this again. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
   if (found.length) fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed, and Marlotte still opens as before.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in scripts/try-marlotte, in WRITING if it is to be kept or in LEFT if it isn’t.`)
 }
 // Leaves the newest copy holding everything, and says whether the live base can be used as it is.
