@@ -59,7 +59,7 @@ export const say = {
   point: 'Rename something on screen', pointAbout: 'Point at a name in the app and type the new one.', choose: 'Choose it', yours: 'Yours', theirs: 'Marlotte’s', was: 'Was', newName: 'New name for', renamed: 'Renamed to',
   letter: 'A name needs a letter or a number.', elsewhere: 'This just changed somewhere else. Try again to use yours.',
   away: 'Marlotte’s Engine isn’t answering. These can’t be changed until it does.', unsaved: 'That didn’t save. Try again.', unknown: 'The Engine didn’t confirm that. This shows what it has now.',
-  sure: 'Delete', keep: (what: string) => 'Keep ' + what.replace('For', 'for'),
+  sure: 'Delete', going: 'The Engine deletes them within the hour.', keep: (what: string) => 'Keep ' + what.replace('For', 'for'),
   older: (days: string) => `Delete notes resolved more than ${days} ago? They can’t be brought back. Open notes stay. The Engine’s record of what happened before then goes too.`,
   fuller: (size: string) => `Delete the oldest pictures and logs until the rest fit in ${size}? They can’t be brought back. This includes notes that are still open. The words stay.`,
   days: (n: number) => n === 365 ? 'a year' : n + (n === 1 ? ' day' : ' days'),

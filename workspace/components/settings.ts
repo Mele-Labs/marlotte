@@ -110,6 +110,10 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   const rowOf = (id: string) => rows.find((r) => r.id === id)!
   // Less of either deletes, so it asks first.
   const deletes = (id: string, value: Scalar) => keeps(id) && Number(value) < Number(now(id) ?? 0)
+  // The Engine deletes at its next sweep, within the hour. Until then, keeping as much as before keeps them all.
+  const going = new Map<string, { from: number; until: number }>()
+  const due = (id: string) => { const x = going.get(id); return x && Date.now() < x.until ? x : undefined }
+  const leaving = (id: string) => { const x = due(id); return !!x && keeps(id) && Number(now(id) ?? x.from) < x.from }
   async function change(r: Row, value: Scalar, sure = false, back = false) {
     const was = now(r.id)
     if (typed?.id === r.id) typed = undefined
@@ -120,10 +124,11 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
       return tell(notes.get(r.id)!.say)
     }
     const issue = await set(r.id, value)
+    if (sure && now(r.id) === value) going.set(r.id, { from: Math.max(Number(was), due(r.id)?.from ?? 0), until: Date.now() + 3_600_000 })
     if (issue) notes.set(r.id, { say: issue })
     else if (back) notes.set(r.id, { say: '', acts: [['undo', say.undo]], value: was })
     else if (r.later) notes.set(r.id, { say: r.later })
-    tell(issue ?? `${w(r.word)}: ${option(r.id, value)}. ${back ? '' : r.later ?? ''}`)
+    tell(issue ?? `${w(r.word)}: ${option(r.id, value)}. ${leaving(r.id) ? say.going : back ? '' : r.later ?? ''}`)
   }
   const tell = (said: string) => { const el = get('[role=status]'); if (el) el.textContent = said }
 
@@ -146,7 +151,8 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   }
   function note(id: string, back: string): string {
     const n = notes.get(id) ?? (back ? { say: '', acts: [['back', back] as [string, string]] } : undefined)
-    return n ? `<p data-k="note" data-note${n.asks ? ' data-asks' : ''}>${n.say ? `<span>${e(n.say)}</span>` : ''}${(n.acts ?? []).map(([does, label]) => button(does, does, id, e(label), (does === 'keep' ? '' : holds(id, does === 'back' ? initial(id as Row['id']) : n.value)) + (shut(id) ? ' disabled' : ''))).join('')}</p>` : ''
+    const going = !n?.asks && leaving(id) ? `<span data-k="going">${e(say.going)}</span>` : ''
+    return n || going ? `<p data-k="note" data-note${n?.asks ? ' data-asks' : ''}>${n?.say ? `<span>${e(n.say)}</span>` : ''}${going}${(n?.acts ?? []).map(([does, label]) => button(does, does, id, e(label), (does === 'keep' ? '' : holds(id, does === 'back' ? initial(id as Row['id']) : n!.value)) + (shut(id) ? ' disabled' : ''))).join('')}</p>` : ''
   }
   // `back` is the way to how it was, for what he has changed.
   function row(r: Row, back = false): string {

@@ -159,13 +159,28 @@ test('and in a Voyage’s own conversation', async s => {
 const shown = (s, id) => s.control(id).evaluate(x => x.selectedOptions[0].textContent)
 const TIME = days => `Delete notes resolved more than ${days} ago? They can’t be brought back. Open notes stay. The Engine’s record of what happened before then goes too.`
 const ROOM = size => `Delete the oldest pictures and logs until the rest fit in ${size}? They can’t be brought back. This includes notes that are still open. The words stay.`
+const HOUR = 'The Engine deletes them within the hour.', said = s => s.q('> [role=status]').textContent()
+test('after Delete it says when they go, until he keeps as much as before', async s => {
+  await s.show(); await s.go('notes')
+  await s.pick('notesAge', 'For 30 days'); await s.does('notesAge', 'sure'); assert.equal(await s.note('notesAge'), HOUR); assert.equal((await said(s)).trim(), 'Keep resolved notes and reports: For 30 days. ' + HOUR)
+  await s.pick('notesRoom', '1 GB'); assert.equal(await s.note('notesAge'), HOUR); await s.does('notesRoom', 'sure'); assert.equal(await s.note('notesRoom'), HOUR)
+  // Longer than 30 days, though not as long as before: some still go. Then as long: none do.
+  await s.pick('notesAge', 'For 90 days'); assert.equal(await s.note('notesAge'), HOUR)
+  await s.pick('notesAge', 'For a year'); assert.equal(await s.note('notesAge'), ''); assert.doesNotMatch(await said(s), /within the hour/)
+  // He can still go back from What I’ve changed, and the line is there when he comes again.
+  await s.go('changed'); assert.equal(await s.note('notesRoom'), HOUR + ' Go back to “2 GB”')
+  await s.page.keyboard.press('Escape'); await s.show(); await s.page.waitForTimeout(80); assert.match(await s.note('notesRoom'), /within the hour/)
+  await s.does('notesRoom', 'back'); assert.equal(await s.note('notesRoom'), 'Undo'); await s.does('notesRoom', 'undo'); await s.does('notesRoom', 'sure'); assert.equal(await s.note('notesRoom'), HOUR + ' Go back to “2 GB”')
+  // An hour on, they are gone.
+  await s.page.evaluate(() => { const now = Date.now; Date.now = () => now() + 3600001 }); await s.go('notes'); assert.equal(await s.note('notesRoom'), '')
+}, { engine: { state: 'ok', age: 365, room: 2 * GB } })
 test('keeping notes for less time, or in less room, asks first, and more does not', async s => {
   await s.show(); await s.go('notes'); assert.equal(await shown(s, 'notesAge'), 'For 90 days')
   for (const id of ['notesAge', 'notesRoom']) assert.match(await s.row(id).innerText(), /For every Ship on this Engine\./)
   await s.pick('notesAge', 'For a year'); assert.deepEqual(s.host.saved, [['age', 365]]); assert.equal(await s.note('notesAge'), '')
   await s.pick('notesAge', 'For 30 days'); assert.equal(await s.note('notesAge'), TIME('30 days') + ' Keep for a year Delete'); assert.equal(await s.on(), 'notesAge keep')
   await s.does('notesAge', 'keep'); assert.equal(await shown(s, 'notesAge'), 'For a year'); assert.deepEqual(s.host.saved, [['age', 365]])
-  await s.pick('notesAge', 'For 30 days'); await s.does('notesAge', 'sure'); assert.equal(s.host.engine.age, 30); assert.equal(await s.note('notesAge'), '')
+  await s.pick('notesAge', 'For 30 days'); await s.does('notesAge', 'sure'); assert.equal(s.host.engine.age, 30); assert.equal(await s.note('notesAge'), HOUR)
   await s.pick('notesRoom', '1 GB'); assert.equal(await s.note('notesRoom'), ROOM('1 GB') + ' Keep 2 GB Delete'); await s.does('notesRoom', 'sure'); assert.equal(s.host.engine.room, GB)
   await s.go('changed'); await s.does('notesRoom', 'back'); assert.equal(s.host.engine.room, 2 * GB)
   // Undo makes it less again, so it asks as well.
