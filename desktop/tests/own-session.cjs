@@ -1263,6 +1263,18 @@ test('a command in a message runs as it is written, where the crew member works,
   assert.deepEqual(back.order().filter(i => i.kind !== 'role').map(i => i.id), order.filter(id => me.order().find(i => i.id === id).kind !== 'role'))
   assert.equal(back.page().items.find(i => i.id === was[0].of).commands.length, 3)
 })
+test('a command played before the Engine has the message it is in still belongs to that message', played, async () => {
+  const me = await session('run-early'), { answer } = me.crew.engine, hold = Promise.withResolvers()
+  me.crew.engine.answer = async (...a) => { await hold.promise; return answer(...a) }
+  await me.act('project')
+  await me.say('show me the commands')
+  const said = await me.until('its commands', () => me.page().items.findLast(i => i.kind === 'role' && i.commands?.length === 3))
+  const press = me.act('run', { id: said.id, block: 0, folder: me.page().works })
+  await new Promise(go => setTimeout(go, 50))
+  hold.resolve()
+  assert.deepEqual(await press, { ok: true })
+  assert.equal((await ended(me)).of, me.page().items.find(i => i.id === said.id).kept)
+})
 test('a command the app closed on says so, and one that was never recorded never ran', played, async () => {
   const me = await session('run-close')
   await me.act('project')

@@ -982,14 +982,17 @@ function open(cfg, o) {
     if (shown !== folder) { changed(); return { refused: typeof shown === 'string' && !fs.existsSync(shown) ? 'gone' : 'moved' } }
     ;(r.starts ??= new Set()).add(id + block)
     try {
-      const of = i.kept ?? i.id
-      if (r.thread.some(x => x.running && x.of === of && x.block === block)) return { refused: 'state' }
-      if (i.unrecorded) return { refused: 'unrecorded' }
+      let of
+      // In the line, so its message is recorded by now if it is going to be. Its block goes by the Engine's name for it.
       const out = await inLine(r, async () => {
+        of = i.kept ?? i.id
+        if (i.unrecorded) return { state: 'unrecorded' }
+        if (r.thread.some(x => x.running && x.of === of && x.block === block)) return { state: 'running' }
         const out = await o.engine.tell(r.name, randomUUID(), ran({ of, block, folder, command }))
         if (out.state === 'posted') keep(r, out)
         return out
       })
+      if (out.state === 'running') return { refused: 'state' }
       if (out.state !== 'posted' || closed) return { refused: 'unrecorded' }
       const item = push(r, { id: out.messages[0], last: out.messages.at(-1), seq: out.seq, kind: 'run', of, block, folder, command, output: '', running: true, unsent: true })
       const base = outside({ ...process.env, HOME: home })
