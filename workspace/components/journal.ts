@@ -829,10 +829,10 @@ function row(s: Step, index: number, shared: string, hold = '', actionable = tru
   const plain = shared || from === 'Reported by ' + e(person('first-mate')) || !!a && from === 'Reported by ' + e(person(a.holder.role))
   const said = [s.role && !a ? e(person(s.role)) : '', plain ? '' : a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from].filter(Boolean)
   const under = said.length > 1 ? meta(said) : said[0]
-  // What went wrong with it, or who checked it, who accepted it where its phase doesn't say Accepted, and what
+  // What went wrong with it, or who checked and accepted it, and what
   // changed since. The step's page has the rest.
   const checked = a && verified(a)
-  const state = !a || s.again ? '' : issue ? verification(a) : (checked ? icon('done') : '') + meta([checked ? 'Checked by ' + e(person(checked.ranBy)) : '', a.accepted ? passed(s) ? '' : acceptedBy(a.accepted) : a.acceptedBefore ? redone(a) : claimed(a)])
+  const state = !a || s.again ? '' : issue ? verification(a) : (checked ? icon('done') : '') + meta([checked ? 'Checked by ' + e(person(checked.ranBy)) : '', a.accepted ? acceptedBy(a.accepted) : a.acceptedBefore ? redone(a) : claimed(a)])
   return `<article data-step="${e(s.id)}" data-status="${e(s.status)}"${now === undefined ? '' : ` data-current-work data-running-role="${e(a?.holder.role ?? '')}"`}>
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${stepTitle(s)}</button>

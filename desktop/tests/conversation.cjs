@@ -590,6 +590,13 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.until(`/^Accepted\\s+count.txt now says[^]*Accepted by you/.test(document.querySelector('[data-accepted-work]')?.innerText ?? '')`, 'the accepted result on the Voyage')
   assert.equal(await me.evaluate(`/Running|In progress|Not started/.test(document.querySelector('.journey').innerText)`), false)
   await both('21a-voyage'); await narrow('21a-voyage')
+  // What he accepted says so on the tabs too, and the plan counts it.
+  for (const [tab, count] of [['plan', '1 of 1 accepted'], ['results', '']]) {
+    await me.click(`[data-voyage-views] [data-view=${tab}]`)
+    await me.until(`/Accepted by you/.test(document.querySelector('.journey [data-step=s1]')?.innerText ?? '') && document.querySelector('.journey').innerText.includes('${count}')`, 'what he accepted, in ' + tab)
+    await both('21b-' + tab); await narrow('21b-' + tab)
+  }
+  await me.click('[data-voyage-views] [data-view=overview]')
   await me.click('[data-open-step=s1]')
   await me.says('First mate has it.')
   await both('21-accepted')
