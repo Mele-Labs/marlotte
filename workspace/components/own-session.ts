@@ -144,6 +144,8 @@ export const cutOff = (i: OwnTool) => i.output === undefined && !i.finished && !
 // "Making the Page" as what it wanted: "Wanted to make the Page".
 const infinitive: Record<string, string> = { Making: 'make', Writing: 'write', Changing: 'change', Putting: 'put', Updating: 'update', Starting: 'start', Marking: 'mark', Asking: 'ask', Reading: 'read', Looking: 'look', Reporting: 'report', Replying: 'reply', Editing: 'edit', Running: 'run', Searching: 'search', Opening: 'open', Using: 'use', Working: 'work' }
 const wanted = (doing: string) => { const [first] = doing.split(' ', 1); return infinitive[first] ? `Wanted to ${infinitive[first]}${doing.slice(first.length)}` : `Didn’t go ahead: ${doing}` }
+// The same while it waits for his yes: it hasn't begun.
+export const yetTo = (doing: string) => wanted(doing).replace(/^Wanted to/, 'Wants to').replace(/^Didn’t go ahead: /, '')
 // The owner said no, or it was no longer needed. Either way it never happened.
 export const refused = (i: OwnTool) => i.ask?.state === 'denied' || i.ask?.state === 'withdrawn'
 

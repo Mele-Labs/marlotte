@@ -356,4 +356,6 @@ Changed by the implementer, and not reviewed again:
 - 10: before the card is in the page, its helpers are fitted by the thread's letter size.
 - 6: where the helpers are one line, how one stands comes before what it was asked.
 
-8, 9 and 14 are held by `long turn in parts`. Still open, as a suggestion: a tool with no kind says "Using …" while it waits.
+- 13: a tool with no kind says "Wants to use …" while it waits.
+
+8, 9 and 14 are held by `long turn in parts`, and 13 by `desktop/tests/turn-work.cjs`.

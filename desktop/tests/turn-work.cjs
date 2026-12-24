@@ -163,6 +163,10 @@ test('nothing a hook let through, or that half worked, is said to have been done
   assert.match(line({ ask: { state: 'hooked' }, did: 'unsure' }), /^May have run: git push A hook allowed it/)
   assert.match(line({ ...bad, did: 'unsure' }), /^May have run: git push Didn’t work/)
   assert.match(line({ ask: { state: 'waiting' }, output: undefined, running: true }), /^Wants to: git push Waiting on you/)
+  // One with no kind of its own too.
+  const other = more => text(rowHTML({ ...ran('x', more), action: undefined, name: 'mcp__tracker__create_issue', input: {} }, 'x', drawn()))
+  assert.match(other({ ask: { state: 'waiting' }, output: undefined, running: true }), /^Wants to use tracker · create issue Waiting on you/)
+  assert.match(other({ output: undefined, running: true }), /^Using tracker · create issue/)
   assert.match(line({ ...bad, did: 'no' }), /^Wanted to: git push Didn’t go ahead/)
 })
 

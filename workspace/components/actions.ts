@@ -4,7 +4,7 @@
 import { escape as e, icon, type Icon } from '../design/ui'
 import { gist, plainly, script } from './commands'
 import { toolLamp, type Lamp } from './lamp'
-import { broke, cutOff, near, refused, toolLine, type OwnPage, type OwnTool } from './own-session'
+import { broke, cutOff, near, refused, toolLine, yetTo, type OwnPage, type OwnTool } from './own-session'
 import { commanded as differs } from './tool-text'
 import type { Action } from '../model/action'
 
@@ -124,7 +124,7 @@ export function saysHTML(i: OwnTool, page: Where, stands: State = stateOf(i)): s
     case 'helper': return `${s === 'run' || s === 'wait' ? 'Helper' : s === 'ok' ? 'Helper finished' : s === 'refused' ? 'Wanted a helper' : 'Helper was on'}: ${e(askedOf(i))}`
   }
   const l = toolLine(named(i, a), page)
-  return [e(l.verb), l.subject && (l.code ? code(l.subject) : e(l.subject))].filter(Boolean).join(' ')
+  return [e(s === 'wait' ? yetTo(l.verb) : l.verb), l.subject && (l.code ? code(l.subject) : e(l.subject))].filter(Boolean).join(' ')
 }
 export const askedOf = (i: OwnTool) => { const a = actionOf(i); return a.kind === 'helper' ? a.about ?? a.asked.trim().split('\n')[0] : '' }
 const named = (i: OwnTool, a: Action): OwnTool => i.name ? i : { ...i, name: a.kind === 'ours' ? 'mcp__marlotte__' + a.tool : a.kind === 'server' ? `mcp__${a.server}__${a.tool}` : a.kind === 'skill' ? 'Skill' : a.kind === 'other' ? a.name : 'TaskUpdate', input: a.kind === 'skill' ? { skill: a.name } : i.input }
