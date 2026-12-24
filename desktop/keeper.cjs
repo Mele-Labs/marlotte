@@ -51,7 +51,6 @@ const LEFT = [
   /(?:^|\/)(?:pending|\.writing-[0-9a-f]{64}|[^/]+\.[0-9a-f-]{36}\.tmp)$/, // half of a file, that a stopped app left
   ...[
     'desktop-roots-v2', // which folders these are, made again with each new live folder
-    'sitting-[A-Za-z0-9]{6}/pending\\.json', // answers not sent yet, in a folder each build names for itself: see unsent()
     'tools/.+', // questions from a running tool, emptied at each start
     'own-settings/.+', // what a running session was started with, emptied at each start
     '[a-z0-9-]+\\.lock', // held by a running session
@@ -126,22 +125,23 @@ const rowsIn = file => { const db = new DatabaseSync(file, { readOnly: true }); 
 // A store as one file, with what was only in its log.
 const whole = (from, to) => { const db = new DatabaseSync(from); try { db.prepare('VACUUM INTO ?').run(to) } finally { db.close() } }
 // The files beside a store: those listed above, and what its reports attach.
-const wordFiles = from => WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file)).map(file => path.join(dir, file)))
+const wordFiles = from => [...WRITING, ...sittings(from)].flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file)).map(file => path.join(dir, file)))
 const words = from => Object.fromEntries(wordFiles(from).flatMap(file => {
   // One that the app removes meanwhile is gone.
   try { return [[file, fs.readFileSync(path.join(from, file))]] } catch (error) { if (error.code === 'ENOENT') return []; throw error }
 }))
-// Answers the owner gave that the Engine hasn't recorded. A new build has a folder of its own for them.
-const unsent = from => {
-  const crew = path.join(from, `${HOME}.crew-hosts/${ship}`)
-  return names(crew).filter(name => /^sitting-[A-Za-z0-9]{6}$/.test(name)).map(name => path.join(crew, name, 'pending.json')).filter(file => fs.existsSync(file))
-    .flatMap(file => { try { return JSON.parse(text(file)).actions.map(({ state, final, input }) => ({ state, final, input })) } catch { return [{ damaged: file }] } }).filter(({ state }) => !['recorded', 'stale'].includes(state))
+// Answers the owner gave that the Engine hasn't recorded, in a folder that each build names for itself. The installed app
+// has one name for all its builds (setup.cjs).
+function sittings(from) {
+  const crew = `${HOME}.crew-hosts/${ship}`
+  return names(path.join(from, crew)).filter(name => /^sitting-[A-Za-z0-9]{6}$/.test(name)).map(name => [path.join(crew, name), /^pending\.json$/])
 }
+const reads = file => { try { return Array.isArray(JSON.parse(text(file)).actions) } catch { return false } }
 // Files in those folders that nothing here knows.
 const unknown = from => [`${HOME}.crew-hosts/${ship}`, `${profile}/records`].flatMap(top => {
   const at = path.join(from, top)
   return fs.existsSync(at) ? fs.readdirSync(at, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => path.relative(from, path.join(entry.parentPath, entry.name))) : []
-}).filter(file => !WRITING.some(([dir, wanted]) => path.dirname(file) === dir && wanted.test(path.basename(file))) && !LEFT.some(name => name.test(file))).sort()
+}).filter(file => ![...WRITING, ...sittings(from)].some(([dir, wanted]) => path.dirname(file) === dir && wanted.test(path.basename(file))) && !LEFT.some(name => name.test(file))).sort()
 // The Engine records what a report attaches, with its size, only once the whole file is on disk. So each
 // is looked for by the record of the store at `file`, in the first place that has it whole. One that is
 // still being written has no record yet, and is left for the next copy.
@@ -183,8 +183,10 @@ function fill(to, files, like) {
 }
 const manifest = copy => JSON.parse(fs.readFileSync(path.join(copies, copy, 'manifest.json')))
 const inCopy = (copy, file = 'fleet.sqlite') => path.join(copies, copy, file)
-// Copies that stay until the owner deletes them: of what was brought here, and of what was there before (bring-work.cjs).
-const stays = copy => ['before-bring', 'brought'].some(name => fs.existsSync(inCopy(copy, name)))
+// In a copy that stays until the owner deletes it: from before something was brought (scripts/try-marlotte bring has which
+// Voyages, bring-work.cjs its own record), of what was brought, and from before going back, with where the folder was kept.
+const BEFORE = 'before-bring', BROUGHT = 'brought', UNDONE = 'before-restore'
+const stays = copy => [BEFORE, BROUGHT, UNDONE].some(mark => fs.existsSync(inCopy(copy, mark)))
 // What a copy lists beside its store.
 const listed = copy => Object.fromEntries(Object.keys(manifest(copy).files).filter(file => file !== 'fleet.sqlite').map(file => [file, fs.readFileSync(inCopy(copy, file))]))
 // Numbered, so whatever the clock does the last is the newest.
@@ -247,8 +249,9 @@ function put(from, kept, places) {
   return copy
 }
 // Drafts first: a draft saved meanwhile is then in the store, so no text can be in neither.
-function copyNow(left) {
-  const kept = words(base), last = newest(), wrong = trouble(store, last)
+// `older` says the store can be older than the last copy.
+function copyNow(left, older) {
+  const kept = words(base), last = newest(), wrong = trouble(store, older ? undefined : last)
   if (wrong) throw Object.assign(Error('The store ' + wrong), { stop: true })
   const files = { ...kept, ...attached(store, [base], left) }
   return last && manifest(last).version === KIND && manifest(last).digest === digest(saved(store), files) && manifest(last).recorded === recorded(store) ? last : put(store, kept, [base])
@@ -289,7 +292,7 @@ function writing() {
 //     by              what knows the files in WRITING, for the log
 //     started(pid)    told of each Engine as it starts
 //     patience        milliseconds an Engine that runs and says nothing is waited for. A busy Mac takes time
-async function supervise({ engine: file, env, every = 60_000, say, tell, gone, by, started = () => {}, patience = 180_000 }) {
+async function supervise({ engine: file, env, every = 60_000, say, tell, gone, by, slow, started = () => {}, patience = 180_000 }) {
   let engine, answered = false, ends = 0, ending = false, told = false, lost = false, closed = false, strange = '', often, watch
   const begin = () => {
     // Beside its store, where an installed Engine keeps it, so a report can show its last lines.
@@ -305,7 +308,8 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     ending = answered = false
     ends = 0
     begin()
-    for (let since = Date.now(); !(await answers()); await wait(50)) {
+    const waits = slow && setTimeout(() => say(slow), 5000)
+    try { for (let since = Date.now(); !(await answers()); await wait(50)) {
       if (ends < 3) {
         if (Date.now() - since <= patience) continue
         // Once it has changed the store, it has as long again to answer.
@@ -315,7 +319,7 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
       await halt()
       throw Error(`Marlotte’s Engine ${stopped ? 'stopped as it started' : 'is running but doesn’t answer, so it was stopped'}. What you wrote is still there. Its log, ${path.join(home, 'fleet.log')}, says:\n`
         + (text(path.join(home, 'fleet.log')).trim().split('\n').slice(-10).join('\n') || 'nothing'))
-    }
+    } } finally { clearTimeout(waits) }
     answered = true
   }
   // Stops the Engine, and is done once it has ended.
@@ -377,7 +381,7 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     },
   }
 }
-return { rowsIn, whole, sha, wait, names, text, sync, saved, recorded, lost, wordFiles, words, unsent, unknown, attached, digest, write, fill, manifest, inCopy, listed, all, good, newest, trouble, moved, behind, put, copyNow, answers, writing, asOwner, supervise }
+return { rowsIn, whole, sha, wait, names, text, sync, tables, columns, rows, saved, recorded, lost, sittings, reads, wordFiles, words, unknown, attached, digest, write, fill, manifest, inCopy, listed, BEFORE, BROUGHT, UNDONE, all, good, newest, trouble, format, moved, behind, put, copyNow, LACKING, answers, writing, asOwner, supervise }
 }
 
 module.exports = { keeper }

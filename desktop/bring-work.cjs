@@ -20,7 +20,6 @@
 const fs = require('node:fs'), path = require('node:path')
 const { randomUUID } = require('node:crypto')
 
-const BEFORE = 'before-bring', BROUGHT = 'brought'
 const refuse = (message, detail) => { throw Object.assign(Error(message), { said: true, detail }) }
 const json = file => { try { return JSON.parse(fs.readFileSync(file)) } catch (error) { if (error.code === 'ENOENT') return undefined; throw error } }
 const { O_RDWR, O_RDONLY, O_CREAT, O_NONBLOCK, O_NOFOLLOW } = fs.constants, O_EXLOCK = 0x20 // macOS: flock(2) as it opens
@@ -48,7 +47,7 @@ const knows = trial => { try { return fs.readFileSync(path.join(trial.base, 'rea
 
 /** `at` is what keeper() is given, and `keep` what it gives back. `step` is for the tests, which stop at each one. */
 function bringer(at, keep, step = () => {}) {
-  const { base, home, profile, ship, copies } = at
+  const { base, home, profile, ship, copies } = at, { BEFORE, BROUGHT } = keep
   const marker = path.join(base, 'bringing'), crew = `${home}.crew-hosts/${ship}`, hosts = path.join(base, crew), store = path.join(base, home, 'fleet.sqlite')
   const mark = value => {
     const part = marker + '.part'
@@ -64,7 +63,6 @@ function bringer(at, keep, step = () => {}) {
     if (!/^sitting-[a-zA-Z0-9]{6}$/.test(name)) throw Error('crew.json names no folder')
     return `${crew}/${name}/pending.json`
   }
-  const answers = () => { const file = sitting(); return fs.existsSync(path.join(base, file)) ? { [file]: fs.readFileSync(path.join(base, file)) } : {} }
   const stamp = copy => json(keep.inCopy(copy, BEFORE))
   /** The last copy of what was there before, or of what had come, whichever the last run took away. */
   const last = () => keep.all().filter(copy => fs.existsSync(keep.inCopy(copy, BEFORE))).at(-1)
@@ -118,7 +116,7 @@ function bringer(at, keep, step = () => {}) {
 
   /** `moves` is whether the owner's work is here after this, and no longer in the trial. */
   function put(from, files, places, { trial, moves, brought }) {
-    const before = keep.put(store, { ...keep.words(base), ...answers() }, [base])
+    const before = keep.put(store, keep.words(base), [base])
     step('held')
     mark({ before })
     step('begun')
@@ -164,7 +162,7 @@ function bringer(at, keep, step = () => {}) {
   const joined = found => found.length ? [...new Set(found)].join(', ') : undefined
   /** What the owner wrote in this app, in words, or undefined. */
   const written = () => joined([...keep.rowsIn(store).filter(name => !NOT.test(name)).map(name => NAMES[name] ?? `something in ${name}`),
-    ...Object.entries({ ...keep.words(base), ...answers() }).map(([file, bytes]) => wrote(file, bytes)).filter(Boolean)])
+    ...Object.entries(keep.words(base)).map(([file, bytes]) => wrote(file, bytes)).filter(Boolean)])
   /** What is in a store and the files beside it that `copy` doesn't have, in words, or undefined. */
   function since(from, files, copy, where) {
     if (!keep.good(copy)) refuse(`Marlotte can’t tell whether you wrote something ${where}`, `The copy of what was brought is gone or can’t be read, so there is nothing to compare it with: ${path.join(copies, copy)}\nNothing was changed. To go on, and leave out what you may have written there, add --anyway.`)
@@ -179,9 +177,11 @@ function bringer(at, keep, step = () => {}) {
     if (odd.length) refuse('The trial has files that this Marlotte doesn’t know', `They may hold something of yours, so nothing was changed.\n${odd.map(file => path.join(from, file)).join('\n')}`)
     const kept = theirs.words(from), gone = theirs.wordFiles(from).filter(file => !Object.hasOwn(kept, file))
     if (gone.length) refuse('Something you wrote in the trial is a link to a file that isn’t there', `Nothing was changed.\n${gone.map(file => path.join(from, file)).join('\n')}`)
-    const there = path.join(from, `${names.home}.crew-hosts/${ship}`)
-    const waiting = keep.names(there).filter(name => /^sitting-[A-Za-z0-9]{6}$/.test(name)).map(name => path.join(there, name, 'pending.json')).filter(file => fs.existsSync(file))
-      .filter(file => { try { return JSON.parse(fs.readFileSync(file)).actions.some(({ state }) => !['recorded', 'stale'].includes(state)) } catch { return refuse('An answer you gave can’t be read', `Nothing was changed.\n${file}`) } })
+    // Each build of the trial had a folder of its own for answers not sent yet. Here there is one.
+    const pending = theirs.sittings(from).map(([dir]) => path.join(dir, 'pending.json')).filter(file => Object.hasOwn(kept, file))
+    const bad = pending.find(file => !theirs.reads(path.join(from, file)))
+    if (bad) refuse('An answer you gave can’t be read', `Nothing was changed.\n${path.join(from, bad)}`)
+    const waiting = pending.filter(file => JSON.parse(kept[file]).actions.some(({ state }) => !['recorded', 'stale'].includes(state)))
     if (waiting.length > 1) refuse('Answers you gave haven’t reached the trial’s Engine', 'Nothing was changed. Open the trial, wait until each shows as recorded, quit it, and run this again.')
     const part = path.join(copies, '.partial-' + randomUUID()), dir = path.join(part, 'fixture'), copy = path.join(dir, 'fleet.sqlite'), was = path.join(part, 'was.sqlite')
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -190,10 +190,10 @@ function bringer(at, keep, step = () => {}) {
       for (const end of ['', '-wal']) { const file = path.join(from, names.home, 'fleet.sqlite') + end; if (fs.existsSync(file)) fs.copyFileSync(file, copy + end, fs.constants.COPYFILE_FICLONE) }
       keep.whole(copy, was)
       const left = [], files = {}
-      for (const [file, bytes] of Object.entries({ ...kept, ...theirs.attached(was, [from], left) }))
+      for (const [file, bytes] of Object.entries({ ...kept, ...theirs.attached(was, [from], left) })) if (!pending.includes(file))
         files[file.startsWith(names.home) ? home + file.slice(names.home.length) : profile + file.slice(names.profile.length)] = bytes
       if (left.length) refuse('A picture or file in one of your notes is missing', `Nothing was changed.\n${left.map(file => path.join(from, file)).join('\n')}`)
-      if (waiting.length) files[sitting()] = fs.readFileSync(waiting[0])
+      if (waiting.length) files[sitting()] = kept[waiting[0]]
       upgrade(dir)
       const lost = keep.lost(was, copy)
       if (lost) refuse(`Bringing the trial’s data up to date lost something (${lost})`, 'Nothing was changed.')
