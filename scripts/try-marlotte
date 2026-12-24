@@ -349,12 +349,18 @@ function load(copy) {
   if (gone) throw Error(`The upgrade lost or changed ${what} (${gone}). What was there before is still there.`)
   if (!holds(copy)) throw Error('The upgrade changed what was copied. What was there before is still there.')
 }
-// Answers not sent yet go where the app here looks for them, in `mine`. One that can't be read would stop it opening.
-const waiting = copy => copy ? Object.keys(listed(copy)).filter(file => file.endsWith('/pending.json')) : []
-function place(copy, mine) {
-  for (const file of waiting(copy)) if (path.dirname(file) !== mine && reads(path.join(base, file))) {
-    fs.renameSync(path.join(base, file), path.join(base, mine, 'pending.json')); fs.rmdirSync(path.join(base, path.dirname(file))); sync(path.join(base, mine))
-  }
+// The folder that the app here keeps answers in, as it was packed with.
+function own() {
+  const [name] = /\bsitting-[A-Za-z0-9]{6}\b/.exec(text(path.join(base, hidden ? 'hidden' : 'real', 'src/package.json'))) ?? []
+  if (!name) throw Error('The app here doesn’t say where it keeps answers')
+  return `fixture.crew-hosts/${SHIP}/${name}`
+}
+// Answers not sent yet go there. One that can't be read would stop it opening. When a copy has them from two
+// folders, those of the second stay in theirs: the app shows the answers it finds beside its own.
+function place(copy) {
+  const mine = path.join(base, own())
+  for (const file of Object.keys(listed(copy)).filter(file => file.endsWith('/pending.json')).map(file => path.join(base, file)))
+    if (!fs.existsSync(path.join(mine, 'pending.json')) && reads(file)) { fs.renameSync(file, path.join(mine, 'pending.json')); fs.rmdirSync(path.dirname(file)); sync(mine) }
 }
 // In a duplicate of the live folder, which the app would not open, and in a live folder being filled: where
 // that duplicate is.
@@ -378,20 +384,20 @@ function done(whole = '') {
 }
 // Empties the live folder of all that is written in it. The app is bound to these very folders, so they stay.
 // All that goes is in the duplicate. Until there is a `ready` again, the folder is made again from the last copy.
-const CREW = `fixture.crew-hosts/${SHIP}`, BOUND = /^(claim-attempts-v1-|thread-posts-v1-|sitting-)/
+const CREW = `fixture.crew-hosts/${SHIP}`, BOUND = /^(claim-attempts-v1-|thread-posts-v1-)/
 function empty() {
+  const mine = path.basename(own())
   const all = dir => { for (const entry of names(dir)) fs.rmSync(path.join(dir, entry), { recursive: true }) }, crew = path.join(base, CREW)
   fs.rmSync(ready, { force: true })
   sync(base)
   all(home); all(path.join(base, 'test'))
-  for (const entry of names(crew)) if (BOUND.test(entry)) all(path.join(crew, entry)); else if (entry !== 'desktop-roots-v2') fs.rmSync(path.join(crew, entry), { recursive: true })
+  for (const entry of names(crew)) if (BOUND.test(entry) || entry === mine) all(path.join(crew, entry)); else if (entry !== 'desktop-roots-v2') fs.rmSync(path.join(crew, entry), { recursive: true })
 }
 // The live folder with what `copy` holds in it, and the same app and Engine.
 function back(copy, whole) {
-  const [[mine]] = sittings(base)
   empty()
   load(copy)
-  place(copy, mine)
+  place(copy)
   done(whole)
 }
 // The live folder as it was, from its duplicate, with what no copy has. `last` is the copy of it.
@@ -434,7 +440,7 @@ async function lay(copy) {
       { ...env, CREW_CLAUDE: path.join(base, 'launch/claude'), CREW_OWN: hidden && process.env.TRY_OWN || 'claude', // a stand-in, for tests
          CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
     if (hidden) await tied(process.execPath, ['desktop/tests/fixtures/hidden-bundle.mjs', base], env)
-    place(copy, sittings(base).map(([dir]) => dir).find(dir => !waiting(copy).some(file => path.dirname(file) === dir)))
+    if (copy) place(copy)
     done(whole)
     if (whole) { fs.rmSync(filling); console.log(`Going back to an earlier copy had been cut off. What was there before it is kept until you delete it: ${whole}`) }
     sync(base)

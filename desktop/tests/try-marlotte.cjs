@@ -948,7 +948,8 @@ if (process.argv[1] === ${JSON.stringify(script)}) {
   if (${what === 'killed early'}) fs.rmSync = (at, ...rest) => { if (at === path.join(base, 'ready')) process.kill(process.pid, 'SIGKILL'); rmSync(at, ...rest) }
   if (${what === 'killed late'}) fs.rmSync = (at, ...rest) => { if (at === path.join(base, 'filling')) process.kill(process.pid, 'SIGKILL'); rmSync(at, ...rest) }
   if (${/^(killed|full|full once)$/.test(what)}) fs.rmSync = (at, ...rest) => { rmSync(at, ...rest); if (at === store) { if (${what === 'killed'}) process.kill(process.pid, 'SIGKILL'); gone = true } }
-  fs.openSync = (at, how, ...rest) => { if (gone && String(at).startsWith(base) && how !== 'r') once(); return openSync(at, how, ...rest) }
+  let short = ${what === 'store once'}
+  fs.openSync = (at, how, ...rest) => { if (short && at === store && how === 'wx') { short = false; throw full() } if (gone && String(at).startsWith(base) && how !== 'r') once(); return openSync(at, how, ...rest) }
   const { writeFileSync, copyFileSync } = fs
   fs.writeFileSync = (at, ...rest) => { if (gone && String(at).startsWith(base)) once(); return writeFileSync(at, ...rest) }
   if (${what === 'no room'}) fs.statfsSync = at => ({ ...statfsSync(at), bsize: 4096, bavail: 10 })
@@ -1010,6 +1011,29 @@ it('going back after one write that failed leaves all as it was, with what no co
   assert.deepEqual(fs.readdirSync(crew).filter(entry => entry.startsWith('sitting-')).map(entry => fs.statSync(path.join(crew, entry)).ino), folders)
   assert.ok(those.some(([file]) => file.includes('/private/'))); assert.ok(!fs.existsSync(path.join(base, 'filling')))
   const me = await open(); assert.doesNotMatch(me.child.out, /cut off|went back|Putting/); assert.match(await me.rows(), /After/); assert.equal(await me.quit(), 0)
+})
+it('answers from an earlier build go where the app looks, when going back failed first, and none is written over', async () => {
+  const crew = path.join(base, 'fixture.crew-hosts/marlotte'), folders = () => names(crew).filter(name => name.startsWith('sitting-'))
+  const pending = name => path.join(crew, name, 'pending.json'), all = () => folders().filter(name => fs.existsSync(pending(name))).map(name => fs.readFileSync(pending(name), 'utf8')).sort()
+  const answer = words => JSON.stringify({ version: 1, actions: [{ key: 'desktop-' + key(), target: 've_' + words, state: 'refused', at: new Date().toISOString(),
+    input: { voyage: 'reminders', kind: 'decision', level: 'recorded', supersedes: 've_' + words, body: { question: 'Who?', resolution: words, status: 'resolved', source: 'owner in the desktop' } } }] })
+  assert.equal(await (await ours()).quit(), 0)
+  const [first] = folders(), one = answer('one'), two = answer('two')
+  fs.writeFileSync(pending(first), one); await does('stop')
+  const with1 = good().at(-1)
+  await does('prepare')
+  const [mine] = folders(); assert.notEqual(mine, first); assert.deepEqual(all(), [one])
+  // Only the write of the store fails, once the answer is back in the folder it came from.
+  const { code, said } = await failing('store once', 'restore', with1)
+  assert.equal(code, 1); assert.match(said, /Marlotte is as it was before/); assert.deepEqual(folders(), [mine]); assert.deepEqual(all(), [one])
+  await does('restore', with1); assert.deepEqual(folders(), [mine]); assert.equal(fs.readFileSync(pending(mine), 'utf8'), one)
+  // A copy with answers from two folders.
+  fs.mkdirSync(path.join(crew, 'sitting-AAAAAA'), { mode: 0o700 }); fs.writeFileSync(pending('sitting-AAAAAA'), two, { mode: 0o600 }); await does('stop')
+  const with2 = good().at(-1)
+  await does('restore', with2); assert.deepEqual(all(), [one, two].sort())
+  await does('prepare'); assert.deepEqual(all(), [one, two].sort())
+  const me = await open(); await me.list(); assert.equal(await me.quit(), 0)
+  for (const words of ['one', 'two']) assert.ok(all().some(text => text.includes('ve_' + words)))
 })
 it('going back that is killed before anything changed, or once all had, is told, and nothing is mixed', async () => {
   const { mine, before, was, full } = await since()
