@@ -1409,6 +1409,25 @@ test('what a tool did is one plain line, and never Marlotte’s own field names 
   assert.doesNotMatch(ours('voyage_plan', { voyage: 'v', steps: [{ title: 'Draw it' }] }, { error: true, output: 'No' }), /Draw it|steps/i)
   assert.equal(said('ToolSearch', { query: 'x' }), '')
   assert.notEqual(said('ToolSearch', { query: 'x' }, { ask: { state: 'waiting' } }), '', 'one that waits for a yes is always shown')
+  // One that never said how it ended isn't said to be done.
+  assert.match(ours('voyage_create', { title: 'Reminders' }, { output: undefined }), /^Starting the Voyage Reminders Cut off/)
+  assert.match(ours('voyage_create', { title: 'Reminders' }, { output: undefined, finished: true }), /^Started the Voyage Reminders$/)
+  assert.match(said('ToolSearch', {}, { output: undefined }), /Cut off/)
+  // Only a lookup that worked says nothing. What a program printed is always a line, and only the session says it
+  // failed: its words are someone else's.
+  for (const name of ['ToolSearch', 'TaskList', 'TaskGet']) assert.match(said(name, {}, { error: true, output: 'No such tool' }), /Didn’t work.*No such tool/, name)
+  for (const name of ['TaskOutput', 'BashOutput']) {
+    for (const output of ['all good', 'FAIL: 3 tests failed', 'FAILURE is a word in this log', 'Exit code 1: deploy failed', 'Error: Exit code 1', 'grep: <exit_code>1</exit_code>', '<exit_code>1</exit_code> is what the log says',
+      '<status>completed</status>\n<exit_code>0</exit_code>\nExit code 1 is what we fixed', '<status>running</status>\n<output>\n<exit_code>1</exit_code>\n</output>', '<status>completed</status>\n<exit_code>0</exit_code>\n<output><exit_code>1</exit_code></output>']) {
+      const line = said(name, { task_id: 'b1' }, { output })
+      assert.match(line, /^Read what a command printed Task id b1 Result /, name + ' ' + output)
+      assert.doesNotMatch(line, /Didn’t work/, name + ' ' + output)
+    }
+    for (const more of [{ error: true, output: 'FAIL: 3 tests failed' }, { error: true, output: 'all good' }, { output: '<status>failed</status>\n<exit_code>1</exit_code>\n<output>no</output>' },
+      { output: '<retrieval_status>success</retrieval_status>\n\n<task_id>b1</task_id>\n\n<status>completed</status>\n\n<exit_code>-1</exit_code>' }])
+      assert.match(said(name, { task_id: 'b1' }, more), /^Read what a command printed Didn’t work/, name + ' ' + more.output)
+  }
+  for (const name of ['Bash', 'Grep', 'Task', 'mcp__tracker__run']) assert.doesNotMatch(said(name, {}, { output: 'FAIL: 3 tests failed' }), /Didn’t work|Error/, name)
   assert.match(said('Bash', { command: 'git log', description: 'Read the three latest commits' }), /^Read the three latest commits/)
   const other = said('mcp__tracker__add', { team_name: '<b>Boats</b>', labels: ['a', 'b'] }, { output: '{"ok":true}' })
   assert.match(other, /^Used tracker · add Team name &lt;b&gt;Boats&lt;\/b&gt; Labels a b Result Ok Yes$/)
@@ -1536,7 +1555,8 @@ test('what Always allow would save, and for how long, in words', () => {
   const npm = rule('Bash', 'npm test *')
   assert.deepEqual(always([edits, npm]).updates, [npm], 'never a mode nobody chose')
   assert.deepEqual(said([npm]), ['Always allow npm test', 'Any command that starts with|npm test|Bash(npm test *)|folder'])
-  assert.deepEqual(said([rule('Bash', 'rm -rf build')], 'touch a && rm -rf build'), ['Always allow this command', 'Exactly this command|rm -rf build|Bash(rm -rf build)|folder'])
+  assert.deepEqual(said([rule('Bash', 'rm -rf build')], 'touch a && rm -rf build'), ['Always allow rm -rf build', 'Exactly the command|rm -rf build|Bash(rm -rf build)|folder'], 'a part of it is named on the button')
+  assert.deepEqual(said([rule('Bash', 'npm test\nrm  -rf ~')], 'npm test\nrm  -rf ~'), ['Always allow this command', 'Exactly this command||Bash(npm test\nrm  -rf ~)|folder'])
   assert.deepEqual(said([rule('Bash', 'mv files and folders in Accept edits this session', 'session')], 'mv c d')[0], 'Always allow this kind of command')
   assert.deepEqual(said([rule('WebFetch', 'domain:example.invalid')]), ['Always allow pages on example.invalid', 'Opening any page on|example.invalid|WebFetch(domain:example.invalid)|folder'])
   assert.deepEqual(said([rule('Read', '//private/etc/**', 'session')]), ['Always allow reading in /private/etc', 'Reading anything in|/private/etc|Read(//private/etc/**)|session'])

@@ -1,7 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import { menuUnder } from './page-list'
 import { ownCards, type CardHost } from './own-cards'
-import { cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
+import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
@@ -28,12 +28,99 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   const shown = () => el.isConnected && !el.closest('[hidden]')
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
-  const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && document.visibilityState === 'visible' })
+  const cards = ownCards(host, { read: () => refresh(), write: () => field.focus(), shown: () => shown() && document.visibilityState === 'visible',
+    steady, near, toPlan })
 
-  // The page follows its newest line until the owner scrolls away from it.
-  scroller.addEventListener('scroll', () => { if (shown()) pinned = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24 }, { passive: true })
+  // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new
+  // quiz or plan is brought into view, its heading first, and what is said after it doesn't push it away.
+  // `held` is that line, and `seen` those brought up before. What they can't see yet has a button, `below`.
+  let held: string | undefined, seen = new Set<string>(), waiting = new Set<string>(), unseen: string | undefined
+  const below = document.createElement('div')
+  below.dataset.ownBelow = ''
+  below.hidden = true
+  scroller.after(below)
+  const edge = () => { const top = scroller.getBoundingClientRect().top; return { top: top + head.offsetHeight + 16, foot: top + scroller.clientHeight - 16 } }
+  const move = (by: number) => { scroller.scrollTop += by; last = scroller.scrollTop }
+  const paintBelow = () => {
+    const row = unseen && rows.get(unseen)
+    if (!row || row.getBoundingClientRect().top < edge().foot - 24) unseen = undefined
+    below.hidden = !unseen
+    if (unseen) put(below, belowHTML(cards.waits(unseen)))
+  }
+  scroller.addEventListener('scroll', () => {
+    if (!shown()) return
+    // Moved here, and not by them.
+    if (Math.abs(scroller.scrollTop - last) > 1) {
+      last = scroller.scrollTop
+      held = undefined
+      pinned = last + scroller.clientHeight >= scroller.scrollHeight - 24
+    }
+    paintBelow()
+  }, { passive: true })
+  // The part of a line that asks, at the top of the view. A press on it needs the keyboard there too.
+  const asks = (id: string) => rows.get(id)?.querySelector<HTMLElement>(cards.waits(id) === 'plan' ? '[data-own-plan]' : '[data-own-quiz]') ?? rows.get(id)
+  function bring(id: string) {
+    const at = asks(id)
+    if (!at) return
+    move(at.getBoundingClientRect().top - edge().top)
+    held = id
+    pinned = false
+  }
+  // Only as far as it takes to see all of it, or its start.
+  function near(at: Element) {
+    // The answers settled follow the conversation, as what comes next is under them.
+    if (!shown() || (pinned && at.matches('[data-quiz]:not([data-question])'))) return
+    const r = at.getBoundingClientRect(), { top, foot } = edge()
+    if (r.top < top || r.bottom > foot) move(r.top < top || r.height > foot - top ? r.top - top : r.bottom - foot)
+    held = at.closest<HTMLElement>('[data-own-item]')?.dataset.id
+    pinned = false
+    paintBelow()
+  }
+  // The plan's card, where First mate made it.
+  function toPlan(slug: string): boolean {
+    const id = [...parts].find(([id, p]) => { const i = items.get(id); return p.includes('plan') && i?.kind === 'tool' && i.card?.voyage === slug })?.[0], at = id && asks(id)
+    if (!at) return false
+    bring(id)
+    paintBelow()
+    at.querySelector<HTMLElement>('[id$=approve-title]')?.focus({ preventScroll: true })
+    return true
+  }
+  // Drawn again, what they are looking at stays where it is.
+  function steady(draw: () => void) {
+    if (pinned || !shown()) return draw()
+    const { top } = edge(), id = held ?? [...thread.children].find(x => x.getBoundingClientRect().bottom > top)?.getAttribute('data-id')
+    const where = () => id ? rows.get(id)?.getBoundingClientRect().top : undefined, was = where()
+    draw()
+    const now = where()
+    move(was === undefined || now === undefined ? 0 : now - was)
+    paintBelow()
+  }
+  // What the last change brought.
+  function arrive(fresh: string[]) {
+    if (!shown() || !scroller.clientHeight || !page) return
+    const on = document.activeElement, writing = thread.contains(on) && !!on!.closest('[data-question], [data-approve-form], section[data-waiting]')
+    const now = new Set(page.order.filter(id => cards.waits(id)))
+    // Answered: what comes of it is what they want to see next.
+    if ([...waiting].some(id => !now.has(id) && (held === id || rows.get(id)?.contains(on)))) { held = undefined; pinned = true; last = 0 }
+    waiting = now
+    // One they have written past is one they have left.
+    const said = page.order.map(id => { const i = items.get(id); return i?.kind === 'you' && !i.answers }).lastIndexOf(true)
+    const next = page.order.slice(said + 1).filter(id => now.has(id) && !seen.has(id)).at(-1)
+    for (const id of now) seen.add(id)
+    if (next && !writing && (pinned || held)) bring(next)
+    // At a question, more talk under it can wait. Only another thing that asks is worth a word.
+    else unseen = next ?? unseen ?? (pinned || held ? undefined : fresh.find(id => rows.has(id)))
+    paintBelow()
+  }
+  below.onclick = () => {
+    const id = unseen
+    if (id && cards.waits(id)) { bring(id); asks(id)?.querySelector<HTMLElement>(':is([id$=quiz-title], [id$=approve-title])')?.focus({ preventScroll: true }) }
+    else { held = undefined; pinned = true; last = 0; field.focus({ preventScroll: true }); follow() }
+    paintBelow()
+  }
   const follow = () => {
     if (!pinned || !shown()) return
+    held = undefined
     // Nor while they answer a question here, which would move under them.
     if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
     // Scrolled up since, though its event hasn't come yet.
@@ -42,7 +129,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     last = scroller.scrollTop
   }
 
-  new ResizeObserver(follow).observe(scroller)
+  new ResizeObserver(() => { follow(); paintBelow() }).observe(scroller)
 
   const put = (host: HTMLElement, html: string) => { if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
   // What a helper does is folded under its line. What waits for the owner never is.
@@ -87,7 +174,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         const next = await port.page(name, page?.rev ?? 0)
         const before = page?.state
         page = next
-        const dirty = new Set<string>()
+        const dirty = new Set<string>(), known = new Set(items.keys())
         for (const i of next.items) {
           items.set(i.id, i)
           const parent = above(i)
@@ -98,10 +185,12 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         if (before !== next.state) for (const i of items.values()) if (i.kind === 'you' && i.queued) dirty.add(i.id)
         // What to do about a failed sign-in goes by what was sent since.
         if (next.items.some(i => i.kind === 'you' || i.kind === 'event')) for (const i of items.values()) if (i.kind === 'event' && i.event === 'signed-out') dirty.add(i.id)
+        const all = next.order.flatMap(id => items.get(id) ?? [])
+        steady(() => {
         const there = new Set(next.order)
         for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id); cards.drop(id) }
         // A line can become a card, or stop being one, because of another.
-        const all = next.order.flatMap(id => items.get(id) ?? []), was = parts, named = pages
+        const was = parts, named = pages
         parts = cardParts(all)
         pages = pageNames(all)
         for (const i of all) if (i.kind === 'tool' && (String(was.get(i.id)) !== String(parts.get(i.id)) || pageNamed(i, named) !== pageNamed(i, pages))) dirty.add(above(i)?.id ?? i.id)
@@ -113,6 +202,8 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
           if (row === at) at = at.nextElementSibling
           else thread.insertBefore(row, at)
         }
+        })
+        arrive(next.order.filter(id => !known.has(id)))
         put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
         put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)
@@ -127,7 +218,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
         put(get('[data-own-now]'), ownNowHTML(next, all, stops()))
         lists(all)
         if (on2 && document.activeElement === document.body) field.focus({ preventScroll: true })
-        asks(all)
+        drawAsks(all)
         if (on && el.contains(picks) && !picks.contains(document.activeElement)) picker(on)?.focus({ preventScroll: true })
         field.placeholder = working() ? 'Add to what it’s doing' : `Message ${next.title}`
         field.setAttribute('aria-label', `Message ${next.title}`)
@@ -281,26 +372,28 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   // What he has written and ticked for each, by question, is held here and not in the page, which is drawn again
   // whenever something else changes.
   type Reply = { choices: string[]; words: string }
-  type Asked = { id: string; n: number; kept: boolean; replies: Reply[]; sent?: boolean }
+  // `spare` is that the answer went without his words, so they go to the message box.
+  type Asked = { id: string; n: number; kept: boolean; replies: Reply[]; sent?: boolean; spare?: boolean }
   const replies = new Map<string, Asked>()
-  let asked: Asked | undefined, seen = 0
+  let asked: Asked | undefined, askedAt = 0
   // A press that was meant for what stood there before must not answer what has only just appeared.
   const SETTLES = 600
-  const fresh = () => performance.now() - seen < SETTLES
-  const looked = () => { seen = performance.now() }
-  // When words from an answer went to the message box while he was typing them: a Return meant for the answer comes here.
-  let movedAt = -SETTLES
+  const fresh = () => performance.now() - askedAt < SETTLES
+  const looked = () => { askedAt = performance.now() }
+  // When what was asked went away under his hands: a Return or an Escape meant for it comes here.
+  let goneAt = -SETTLES
+  const left = () => performance.now() - goneAt < SETTLES
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') looked() })
   const askedItem = () => { const i = asked && items.get(asked.id); return ownAsks(i) ? i : undefined }
   const reply = () => askBox.querySelector<HTMLTextAreaElement>('[data-own-words]')
   const chosen = () => [...askBox.querySelectorAll<HTMLElement>('[data-own-choice][aria-checked=true]')].map(b => b.dataset.ownChoice!)
   const note = () => { if (asked && reply()) asked.replies[asked.n] = { choices: chosen(), words: reply()!.value }; ready() }
-  function asks(all: readonly OwnItem[]) {
+  function drawAsks(all: readonly OwnItem[]) {
     const waits = all.filter(ownAsks), i = waits.find(x => x.id === asked?.id) ?? waits[0], had = asked?.id
     const from = document.activeElement, here = askBox.contains(from), typing = from === field
     const writing = here && from === reply()
     let moved = false
-    for (const x of [...replies.values()]) if (!waits.some(w => w.id === x.id)) { replies.delete(x.id); if (!x.sent) moved = giveBack(x) || moved }
+    for (const x of [...replies.values()]) if (!waits.some(w => w.id === x.id)) { replies.delete(x.id); if (!x.sent || x.spare) moved = giveBack(x) || moved; if (here && !x.sent) goneAt = performance.now() }
     if (i && !replies.has(i.id)) replies.set(i.id, { id: i.id, n: 0, replies: [], kept: !!field.value.trim() || images.length + pieces.length > 0 })
     asked = i && replies.get(i.id)
     if (asked && asked.id !== had) { looked(); delete askBox.dataset.drawn; found = []; paintOffers() }
@@ -308,7 +401,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     // Return would have sent what he was writing, so the keyboard goes to the question and not into its field.
     if (i && i.id !== had && (typing || here)) askBox.focus({ preventScroll: true })
     // Still typing the answer: the rest of it goes after the words that moved.
-    else if (!i && moved && writing) { movedAt = performance.now(); field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length) }
+    else if (!i && moved && writing) { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length) }
     // Never into something half written, which a second Return would send. Tab goes on.
     else if (!i && here) (field.value || images.length || pieces.length ? get('[data-own-frame]') : field).focus({ preventScroll: true })
   }
@@ -340,8 +433,9 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     const words = x.replies.map(q => q?.words ?? '').filter(w => w.trim()).join('\n')
     if (!words) return false
     field.value = [field.value, words].filter(v => v.trim()).join('\n')
+    goneAt = performance.now()
     controls()
-    feedback.textContent = `${page?.title ?? 'It'} no longer needs that answer. What you wrote is in the message box.`
+    feedback.textContent = `${x.spare ? '' : `${page?.title ?? 'It'} no longer needs that answer. `}What you wrote is in the message box.`
     return true
   }
   function ready() {
@@ -380,10 +474,12 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     void settle({ action: 'answer', id: i.id, behavior: 'allow', answers })
   }
   // One press is one answer. It can be pressed again only if the answer didn't go.
-  async function settle(request: { action: string; [more: string]: unknown }) {
+  // `spare` is that what he has written isn't part of it.
+  async function settle(request: { action: string; [more: string]: unknown }, spare = false) {
     const mine = asked!
     if (mine.sent) return
     mine.sent = true
+    mine.spare = spare
     const on = askBox.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
     const parts = [...askBox.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button:not([data-own-act=stop]), textarea')].filter(x => !x.disabled)
     // Asked for first: whose press it was is only known in the press itself.
@@ -392,7 +488,8 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (on) askBox.focus({ preventScroll: true })
     if (await gone) return
     mine.sent = false
-    if (!replies.has(mine.id)) return void giveBack(mine)
+    // Gone meanwhile. Spare words went to the message box when it did.
+    if (!replies.has(mine.id)) return void (spare || giveBack(mine))
     if (asked !== mine) return
     for (const x of askBox.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button, textarea')) x.disabled = false
     ready()
@@ -553,6 +650,8 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     // Out of the answer first, with its words kept. Only another Escape does more.
     if (ev.key === 'Escape' && ev.target === reply()) { ev.preventDefault(); if (!ev.isComposing) askBox.focus({ preventScroll: true }); return }
     if (ev.key === 'Escape' && ev.repeat) return ev.preventDefault()
+    // Nor one meant for what stood there a moment ago, such as the list of files.
+    if (ev.key === 'Escape' && !ev.isComposing && (asked && fresh() || left())) return ev.preventDefault()
     // Beside a Page, Escape puts the conversation away and leaves the work going.
     if (ev.key === 'Escape' && ['beside', 'here'].includes(el.dataset.view!) && !found.length && !ev.isComposing) { ev.preventDefault(); return then?.() }
     if (ev.altKey && !ev.metaKey && !ev.ctrlKey && (ev.code === 'KeyM' || ev.code === 'KeyP')) { ev.preventDefault(); return choose(ev.code === 'KeyM' ? 'model' : 'mode') }
@@ -578,7 +677,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (ev.key === 'Escape' && busy()) { ev.preventDefault(); return void act({ action: 'stop' }) }
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
     ev.preventDefault()
-    if (!ev.repeat && performance.now() - movedAt >= SETTLES) void send(now(ev.altKey && working()))
+    if (!ev.repeat && !left()) void send(now(ev.altKey && working()))
   })
   el.addEventListener('input', ev => {
     if (ev.target === field) edited(field.value.length)
@@ -649,7 +748,12 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (action === 'stop' ? ev.detail > 1 : askBox.contains(b) && action !== 'read' && (fresh() || ev.detail > 1)) return
     if (action === 'back') return step(asked!.n - 1)
     if (action === 'answers' || action === 'instead') return answer()
-    if (['allow', 'always', 'deny'].includes(action) && asked) return void settle({ action: 'answer', id: asked.id, behavior: action })
+    if (['allow', 'always', 'deny'].includes(action) && asked) {
+      note()
+      // Claude Code is told why when the answer is no. Any other answer has no place for his words, nor has a question skipped.
+      const words = asked.replies[asked.n]?.words.trim(), told = action === 'deny' && askedItem()?.name !== 'AskUserQuestion'
+      return void settle({ action: 'answer', id: asked.id, behavior: action, ...(told && words ? { message: words } : {}) }, !told)
+    }
     if (['again', 'drop', 'repeat'].includes(action) && id) return void once(row!, { action, id })
     void act({ action }).then(() => { if (action === 'project') field.focus() })
   })

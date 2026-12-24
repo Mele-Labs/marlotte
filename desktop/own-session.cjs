@@ -107,7 +107,7 @@ function means({ toolName, ruleContent: c }, asked) {
   const start = toolName === 'Bash' && /^([^*]+?)(?: \*|:\*)$/.exec(c)?.[1]
   if (start) return { short: start, words: 'Any command that starts with', code: start }
   // Some rules are Claude Code's own words for a kind of command, and no command at all.
-  if (toolName === 'Bash') return c.includes('*') ? { short: c, words: 'Commands like', code: c } : asked.includes(c) ? { short: 'this command', words: 'Exactly this command', code: c } : { short: 'this kind of command', words: 'What Claude Code calls', code: c }
+  if (toolName === 'Bash') return c.includes('*') ? { short: c, words: 'Commands like', code: c } : c === asked.trim() ? { short: 'this command', words: 'Exactly this command' } : asked.includes(c) ? { short: c, words: 'Exactly the command', code: c } : { short: 'this kind of command', words: 'What Claude Code calls', code: c }
   const site = toolName === 'WebFetch' && /^domain:(.+)$/.exec(c)?.[1]
   if (site) return { short: `pages on ${site}`, words: 'Opening any page on', code: site }
   const under = ['Read', 'Edit'].includes(toolName) && /^\/?(.+?)\/\*\*$/.exec(c)?.[1]
@@ -1152,7 +1152,7 @@ function open(cfg, o) {
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
-    const lines = i => { const { missed, last, seq, keys, given, as, ended, ...shown } = i, card = quiz?.card(i); return card ? { ...shown, card } : shown }
+    const lines = i => { const { missed, last, seq, keys, given, as, ended, ...shown } = i, card = quiz?.card(i), answers = quiz?.given(i); return { ...shown, ...(card ? { card } : {}), ...(answers ? { answers } : {}) } }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], effort: r.effort, real: r.real, version: r.version, commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
@@ -1226,7 +1226,7 @@ function open(cfg, o) {
       lost: () => unread,
       // One that couldn't be read yet, tried again.
       load: () => { if (!mate.whole && !mate.loading) mate.loading = gather(mate).finally(() => { mate.loading = undefined }) },
-      changed: () => { for (const i of mate.thread) if (quiz.card(i)) touch(mate, i) },
+      changed: () => { for (const i of mate.thread) if (quiz.card(i) || quiz.given(i)) touch(mate, i) },
     })
   }
   // The message box as it was left, and as it is now. True once it is on disk.
