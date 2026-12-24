@@ -355,4 +355,56 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **A Ship knows its project.** "Why do I need to select a project when i start first mate? Im already in a ship .... which is the "project"". The folder belongs to the Ship and is set once, with the Ship. Starting or messaging a crew member never asks for it.
 
+**The message composer gets redesigned.** Using the app, the owner said: "the model selection sucks in the message composer. Honestly the entire message composer sucks." The composer as built, with its folder, permission and model menus, is turned down. The owner sees new directions before one is built.
+
+**Marlotte has to be a real app that updates itself.** Using the trial build, the owner asked: "Why does it feel like the app is a hack still. When do we get the full preview update functionality?" The commands that build and open the trial are a stopgap. The desktop app still has to join the update design the owner already settled (design ledger, Update channel findings 8 to 10). Today the Nightly publishes `marlotte-app`, the earlier window, and not the desktop app the owner uses. Installing the app over what is on their Mac, moving their data and changing what a release channel publishes each still need their go-ahead.
+
+**Starting a Voyage has to be an experience of its own.** After starting a first Voyage in the app: "the building of a voyage is awful. It started a voyage and didn't even show me a rich card. So far the conversation experience and building a voyage is really bad". A note in the app says the same of the New Voyage button, which only types into the message box. New Voyage opens a real place to start one. In a conversation, a Voyage, a plan and a quiz are cards to look at and answer there, and what a tool sent or returned is never shown as raw fields or JSON. First mate decided that the planning and quizzes update waits for this. The owner sees directions for the start of a Voyage before it is built out.
+
+**The first session in the app: 4 out of 10.** "Its definitely making good progress but I would still give it a 4/10". The notes left in the app's Engine ask for these, in First mate's words:
+
+- Below Deck is a large floating panel tied to the thing being inspected, not a sidebar.
+- Menus on a right click get better submenus.
+- "All Pages" in the sidebar must not look like something that unfolds.
+- The composer's toolbar uses icons in place of most of its words.
+- A name that is cut off shows in full when pointed at.
+- A Voyage's tabs get a better design.
+- A Voyage's conversation is on its page, without a press to reach it.
+- A Voyage without a plan offers to start planning, and says so while First mate is asking questions first.
+- "New Page" lines up with the text in the rows under it.
+- The owner can start chatting from First mate's line on Home.
+- Settings are more complete, and saying where a setting applies is no longer confusing. "Profile · Personal" goes.
+- The org chart shows the whole crew, including anyone who hasn't started yet.
+- The way to the org chart is subtler than a row among the crew.
+
+**Leaving notes.** "I think it can be a more intuitive experience." Right clicking "is really nice" and stays. The shortcut, Command-Option-N, "doesn't feel as good. I should be able to drag across an area to leave a note". "I dont like the little stickies that take over the screen": a note already left must not cover the app.
+
+**Customize.** "customize sucks so far". It is redesigned, and the owner sees it before it is built.
+
+**Comments on Pages, and discussing them with First mate.** "On pages, I seem to have no way to select one or multiple blocks and leave a comment or have the option to discuss with first mate". In a Page, one or several blocks, or some words, can be selected, and then commented on or taken into a conversation with First mate.
+
+**One version to try, when it is ready.** "This is a lot. the app is looking better but ill be ready to try it out once all this is ready". The owner listed feedback, updates, combining the Engines' data, notifications, graphs and diagrams, ambient animations, the feature work, and planning with quizzes. Smaller updates are not sent to the owner before that. Work still lands in main as it is finished.
+
+Asked whether to wait for the prototypes too, the owner answered "Send the first group". That version has planning and quizzes with their conversation cards, the feedback from the first session, the owner's Voyages, the updater, notifications, the lanterns, the finished-work screen, the play button and Voyage blocks. Graphs and diagrams, databases, tasks, the pull request view, decisions and areas follow as later updates.
+
+**Starting a Voyage: Talk it through, with the look of Write it.** Shown three directions in `design/voyage-start`, the owner answered: "I like a combination of 2 + 3. If I could resize the convesation part and take some of the nice UI from 2, I would go with 3". So New Voyage opens First mate with the Voyage beside it, the line between the two can be dragged, and the Voyage's side is the Page from the second direction.
+
+**Customize happens on the page.** Shown two directions in `design/notes-customize`, the owner answered: "Build the on the page one. Also the pull requests block sucks but thats a different thing". There is no mode to enter: a block's handle and edges show when it is pointed at. The pull requests block is redesigned on its own.
+
+**Notifications work as the prototype shows.** After opening the prototype in `design/notifications` on `claude/notifications-2da630`: "Yes, this is how notifications should work". One mark with a number in the top corner opens a list over the work, and nothing pops up inside Marlotte. A Mac notification comes only when work is stuck: a question, a permission request, or a crew member who stopped and can't go on. Finished work adds to the Dock count and waits quietly. Closing the window keeps Marlotte in the Dock, where it can still reach the owner. Quit quits, and then it is silent. How the rest behaves is in that folder's README, under "How loud each thing is" and "How it behaves". This approves the design. What the Engine must newly record, and the contract change that goes with it, come to the owner in the one shared storage upgrade.
+
+**The combined Voyage start is approved, and its waits must be obvious.** After trying the combined version at 58f742ed on `design/voyage-start`: "Voyage start looks good. When i was done answering the initial questions, it hung and I didn't realize something was happening. it needs to be more obvious especially since in reality that might take a little bit". From the last answer until the plan arrives, both the conversation and the Voyage's Page show that First mate is working on it.
+
+**The pull request view is on the right track, and its quizzes stay.** After trying the third round at b1baf029 on `design/pull-requests`: "For pull requests this is looking much better. I love the idea of adding little quizzes into it. that is perfect". The short questions in the guide are part of the view when it is built.
+
+**Tasks look good, and need people and a way to talk about them.** After trying the prototype at 1c9be8bd on `design/databases`: "Tasks looks good, I should be able to tag assignees or an agent should somehow. So a task could tag me or a crew member. then it shows who needs to perform that item." And: "i also need a quick way to start discussing a task with whoever created it or the first mate. I should also be able to request changes to it or ask for an update". Still open: whether naming a crew member on a task also starts them on it. The design proposes an answer.
+
+**Below Deck is the floating panel, with some polish to come.** After trying 3e66a4e8 on `design/inspect-menus-tabs`: "Below deck is much closer to what I wanted. That is great. I think the panel could use a bit of a touch up". The panel joined to the thing being inspected stays, and its finish is refined before it is built.
+
+**A Voyage has tabs, with First mate beside the work.** Shown two layouts in `design/inspect-menus-tabs` at 3e66a4e8, the owner answered: "go with tabs, keep first mate beside the work". Overview, Plan, Questions, Results, Pull requests and Pages are tabs, and the conversation stays beside every one of them. The layout with everything on one long page is turned down.
+
+**Below Deck is approved.** After the touch-up at a8780722 on `design/inspect-menus-tabs`: "Below deck looks great". It is built as drawn there.
+
+**The installed app may be replaced.** Asked for on 24 December 2026: "You can update my installed app. Everything in it is just me playing around". This covers putting the first version in place of the installed Marlotte app once it is ready and tested. The old app and its data are kept aside, so going back stays possible. It does not cover a signing key, what Nightly publishes, or the app's own new data folder, which were not named.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
