@@ -19,9 +19,12 @@ let provider
 const ready = (async () => {
   if (real) provider = await require('./fakes/provider.cjs').start()
   fs.writeFileSync(program, real
-    ? `#!/bin/sh\nexport ANTHROPIC_BASE_URL=${provider.url} ANTHROPIC_API_KEY=test-only CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexec "${fs.realpathSync(path.join(os.userInfo().homedir, '.local/bin/claude'))}" "$@"\n`
+    ? `#!/bin/sh\nexport ANTHROPIC_BASE_URL=${provider.url} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1\nexec "${fs.realpathSync(path.join(os.userInfo().homedir, '.local/bin/claude'))}" "$@"\n`
     : `#!/bin/sh\nexec "${process.execPath}" "${path.join(__dirname, 'fakes/own-claude.cjs')}" "$@"\n`, { mode: 0o700 })
 })()
+const login = path.join(home, '.claude/.credentials.json')
+const signIn = () => fs.writeFileSync(login, JSON.stringify({ claudeAiOauth: { accessToken: 'test-only', refreshToken: 'test-only', expiresAt: Date.now() + 36e5, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }))
+signIn()
 process.env.HOME = home
 process.env.SHELL = '/bin/sh'
 const { open, always } = require('../own-session.cjs')
@@ -177,7 +180,7 @@ test('the conversation and its memory outlive the app, and a session Claude Code
   assert.equal(back.page().folder, folder)
   await back.s.close()
   fs.rmSync(path.join(home, '.claude'), { recursive: true })
-  fs.mkdirSync(path.join(home, '.claude'))
+  fs.mkdirSync(path.join(home, '.claude')); signIn()
   const anew = await session('restart')
   assert.deepEqual(await anew.say('what have I said'), { ok: true })
   await anew.idle()
@@ -717,22 +720,208 @@ test('a Page it saves is told to the window, and one it couldn’t save is not',
 })
 
 test('Marlotte’s tools load beside the owner’s own servers, and without them the conversation goes on', { timeout: 60_000 }, async () => {
-  const entry = require('../tools-main.cjs').config({ cli: '/usr/bin/false', home: base, crew: { hostDir: base } }, path.join(base, 'binding'))
+  const entry = require('../tools-main.cjs').session({ cli: '/usr/bin/false', home: base }, path.join(base, 'binding'))
   const mine = path.join(home, '.claude.json'), was = real && fs.existsSync(mine) ? fs.readFileSync(mine) : undefined
-  if (real) fs.writeFileSync(mine, JSON.stringify({ ...(was ? JSON.parse(was) : {}), mcpServers: { his: entry.mcpServers.marlotte } }))
+  if (real) fs.writeFileSync(mine, JSON.stringify({ ...(was ? JSON.parse(was) : {}), mcpServers: { his: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, 'fakes/page-tools.cjs')] } } }))
   const claims = [], me = await session('tools-load', project, claim => { claims.push(claim); return entry })
   await me.act('project')
   await me.say('Hello')
   await me.idle()
   assert.deepEqual(claims, ['cl_1'])
   assert.ok(!me.page().items.some(i => i.event === 'no-tools'))
-  if (real) for (const words of ['mcp__marlotte__quiz_ask', 'mcp__his__quiz_ask']) assert.ok(provider.seen.some(x => x.includes(words)), words)
+  if (real) for (const words of ['mcp__marlotte__quiz_ask', 'mcp__his__page_save']) assert.ok(provider.seen.some(x => x.includes(words)), words)
   if (was) fs.writeFileSync(mine, was); else if (real) fs.rmSync(mine)
   const bad = await session('tools-fail', project, () => ({ mcpServers: { marlotte: { type: 'stdio', command: '/usr/bin/false', args: [] } } }))
   await bad.act('project')
   for (let n = 0; n < 2; n++) { await bad.say('Hello'); await bad.idle() }
   assert.equal(bad.last(), 'You said **Hello**')
   assert.equal(bad.page().items.filter(i => i.event === 'no-tools').length, 1) // said once
+})
+
+test('each session’s tools answer as its own role, wait for the same answer from him, and end with it', { timeout: 60_000 }, async () => {
+  // An Engine that says who asked, and takes its time.
+  const cli = path.join(base, 'engine-cli')
+  fs.writeFileSync(cli, `#!${process.execPath}
+const a = process.argv, who = require('node:path').basename(a[a.indexOf('--binding') + 1])
+if (Object.keys(process.env).some(k => !['MARLOTTE_FLEET_HOME', 'PATH', '__CF_USER_TEXT_ENCODING'].includes(k))) process.exit(9)
+setTimeout(() => console.log(JSON.stringify({ ok: true, receipt: { op: a[a.indexOf('call') + 1], caller: { kind: 'agent', id: who + '@marlotte', binding: who } }, result: { voyages: [{ voyage: 'v', title: 'Asked by ' + who, scope: 'ship' }] } })), 600)
+`, { mode: 0o700 })
+  const made = {}, of = role => async () => {
+    const me = await session('tools-of-' + role, project, claim => { const t = require('../tools-main.cjs').session({ cli, home: base }, path.join(base, role)); return made[role] = t })
+    await me.act('project')
+    await me.say('look at the Voyages')
+    const p = await me.until('the tool', p => p.items.some(i => i.kind === 'tool') && (p.state === 'waiting' || p.state === 'idle') && p)
+    if (real) { assert.equal(p.state, 'waiting'); await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' }) }
+    await me.idle()
+    return me
+  }
+  // Nothing waits for a tool but the session that asked.
+  let late = 0, was = performance.now()
+  const watch = setInterval(() => { late = Math.max(late, performance.now() - was - 10); was = performance.now() }, 10)
+  const both = await Promise.all(['first', 'second'].map(role => of(role)()))
+  clearInterval(watch)
+  for (const [n, me] of both.entries()) assert.match(me.page().items.findLast(i => i.kind === 'tool').output, new RegExp('Asked by ' + ['first', 'second'][n]))
+  assert.ok(late < 400, `held up for ${late} ms`)
+  assert.ok(!both.some(me => me.page().items.some(i => i.event === 'no-tools')))
+  // It has ended, and its tools with it.
+  await both[0].s.close()
+  const ask = { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'voyages', arguments: {} } }
+  const [gone, there] = await Promise.all([made.first.answer(ask), made.second.answer(ask)])
+  assert.match(gone.error.message, /stopped/); assert.match(there.result.content[0].text, /Asked by second/)
+  // A change already begun is finished, and none is taken after it.
+  const change = made.second.answer({ ...ask, params: { name: 'page_make', arguments: { title: 'x', paragraphs: [] } } }), end = made.second.close()
+  assert.match((await made.second.answer(ask)).error.message, /stopped/)
+  await Promise.all([change, end])
+})
+
+// An Engine that takes `slow` ms over each call, and writes down what it kept.
+function slowEngine(name, slow) {
+  const cli = path.join(base, name), log = cli + '.log'
+  fs.writeFileSync(log, '')
+  fs.writeFileSync(cli, `#!${process.execPath}
+const a = process.argv, op = a[a.indexOf('call') + 1], input = JSON.parse(a[a.indexOf('--input') + 1])
+setTimeout(() => {
+  if (op === 'voyage.record') require('node:fs').appendFileSync(${JSON.stringify(log)}, input.kind + '\\n')
+  console.log(JSON.stringify({ ok: true, receipt: { op, caller: { kind: 'agent', id: 'first-mate@marlotte', binding: 'b' } }, result: op === 'voyage.list' ? { voyages: [] } : { id: 'en_1' } }))
+}, ${slow})
+`, { mode: 0o700 })
+  return { cli, kept: () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) }
+}
+const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known' }] }
+const asking = (name, args) => ({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })
+
+test('a change whose tools stopped is never said to have failed, and a read can be tried again', { timeout: 30_000 }, async () => {
+  const { session: tools } = require('../tools-main.cjs'), e = slowEngine('engine-stops', 700)
+  for (const [name, args, words] of [['voyage_create', CREATE, /may be done.*Look at what’s there before/], ['voyages', {}, /Try again/]]) {
+    const t = tools({ cli: e.cli, home: base }, path.join(base, 'b'), { limit: 100 }), said = t.answer(asking(name, args))
+    await wait(300)
+    await t.close()
+    if (name === 'voyages') { const x = await said; if (x.error) assert.match(x.error.message, words); continue }
+    const { error } = await said
+    assert.match(error.message, words); assert.doesNotMatch(error.message, /Try again/)
+    // Nothing was sent, so there is nothing to look for.
+    assert.match((await t.answer(asking(name, args))).error.message, /Nothing was done/)
+  }
+})
+
+test('what is too deep to read is refused with an answer', { timeout: 60_000 }, async () => {
+  const t = require('../tools-main.cjs').session({ cli: '/usr/bin/false', home: base }, path.join(base, 'b'))
+  const deep = JSON.parse('['.repeat(20_000) + ']'.repeat(20_000))
+  assert.match((await t.answer(asking('voyages', { deep }))).error.message, /Nothing was read or changed/)
+  assert.equal((await t.answer({ jsonrpc: '2.0', id: 1, method: 'ping' })).id, 1)
+  await t.close()
+  if (real) return
+  const me = await session('deep', project, () => require('../tools-main.cjs').session({ cli: '/usr/bin/false', home: base }, path.join(base, 'b')))
+  await me.act('project')
+  await me.say('ask something too deep')
+  await me.idle()
+  assert.deepEqual(JSON.parse(me.last()), ['mcp', 'error'])
+})
+
+test('closing finishes a change already begun, and what became of it is told', { timeout: 60_000, skip: real && 'needs a call the stand-in makes' }, async () => {
+  for (const [name, limit, kept, said, events] of [['whole', undefined, ['voyage', 'plan'], /It was finished/, []], ['half', 1500, ['voyage'], /only partly done/, [['unfinished', 'Reminders']]]]) {
+    const e = slowEngine('engine-' + name, name === 'half' ? 1000 : 2000), tools = () => require('../tools-main.cjs').session({ cli: e.cli, home: base }, path.join(base, 'b'), { limit })
+    const me = await session('closing-' + name, project, tools)
+    await me.act('project')
+    await me.say('use voyage_create ' + JSON.stringify(CREATE))
+    await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
+    if (name === 'half') await wait(800)
+    else await wait(300)
+    await me.s.close()
+    assert.deepEqual(e.kept(), kept)
+    const back = await session('closing-' + name, project, tools)
+    await back.act('open'); await back.read()
+    const shown = () => back.order().filter(i => i.event).map(i => [i.event, i.text])
+    assert.deepEqual(shown(), events)
+    await back.say('Hello')
+    await back.idle()
+    assert.match(back.last(), said); assert.match(back.last(), /voyage_create.*Reminders/s)
+    await back.say('Hello')
+    await back.idle()
+    assert.equal(back.last(), 'You said **Hello**') // told once
+  }
+})
+
+test('a sign-in that fails is said once, by Marlotte, and the message goes again when it works', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const me = await session('signed-out')
+  await me.act('project')
+  const out = path.join(home, 'signed-out')
+  fs.writeFileSync(out, '')
+  try {
+    await me.say('Hello')
+    await me.idle()
+    const of = kind => me.order().filter(i => i.kind === kind)
+    assert.deepEqual(of('role'), [])
+    assert.deepEqual(of('event').map(i => [i.event, i.text]), [['signed-out', 'your claude.ai login expired']])
+    assert.ok(!me.crew.messages.some(m => /authenticate/.test(m.body)))
+    assert.deepEqual(me.s.seat('first-mate').thread.at(-1).text, 'Claude Code couldn’t sign in')
+    const [mine] = of('you')
+    assert.ok(mine.refused && mine.given === undefined)
+    // Opened again before he has signed in, it says the same and the message goes with his next.
+    const back = await session('signed-out-again')
+    await back.act('project'); await back.say('Hello'); await back.idle(); await back.s.close()
+    const later = await session('signed-out-again')
+    await later.read()
+    assert.deepEqual(later.order().map(i => [i.kind, i.event ?? i.text, !!i.unsent]), [['you', 'Hello', true], ['event', 'signed-out', false]])
+    fs.rmSync(out)
+    assert.deepEqual(await me.act('again', { id: mine.id }), { ok: true })
+    await me.idle()
+    assert.equal(me.last(), 'You said **Hello**')
+    assert.deepEqual(of('you').map(i => [i.text, !!i.refused, !!i.unsent]), [['Hello', false, false]])
+    assert.notEqual(me.s.seat('first-mate').thread.at(-1).kind, 'event')
+    assert.deepEqual(me.crew.messages.map(m => m.body), ['Hello', 'You said **Hello**'])
+    await later.say('And this')
+    await later.idle()
+    assert.match(later.last(), /earlier[\s\S]*Hello[\s\S]*And this/)
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
+test('only his subscription is used: a key in his shell is left out by name, and nothing is sent without a subscription', { timeout: 60_000 }, async () => {
+  const me = await session('plan')
+  process.env.ANTHROPIC_API_KEY = 'THE-KEY-ITSELF'
+  try {
+    await me.act('project')
+    await me.say(real ? 'Hello' : 'show your environment')
+    await me.idle()
+    assert.deepEqual(me.order().filter(i => i.event).map(i => [i.event, i.text]), [['ignored', 'ANTHROPIC_API_KEY']])
+    assert.doesNotMatch(JSON.stringify(me.page()), /THE-KEY-ITSELF/)
+    if (!real) {
+      const given = JSON.parse(me.last())
+      assert.equal(given.ANTHROPIC_API_KEY, undefined)
+      assert.ok(!fs.existsSync(given.ANTHROPIC_CONFIG_DIR))
+    }
+  } finally { delete process.env.ANTHROPIC_API_KEY }
+  // Signed out, or on something else: it stops before the message is given to anyone.
+  const other = await session('no-plan'), n = provider?.seen.length
+  const without = real ? [[() => fs.rmSync(login), 'signed-out']] : [
+    [() => { fs.writeFileSync(path.join(home, 'own-account'), '{"tokenSource":"none","apiProvider":"firstParty"}') }, 'signed-out'],
+    [() => { fs.writeFileSync(path.join(home, 'own-account'), '{"tokenSource":"none","apiKeySource":"apiKeyHelper"}') }, 'no-plan', 'apiKeyHelper'],
+    [() => { fs.writeFileSync(path.join(home, 'own-account'), '{"apiProvider":"bedrock"}') }, 'no-plan', 'bedrock']]
+  try {
+    for (const [make, why, said] of without) {
+      make()
+      await other.act('project')
+      await other.say('Hello')
+      const p = await other.until('it to stop', p => p.trouble && p.state === 'off' && p)
+      assert.deepEqual([p.trouble.why, p.trouble.said], [why, said])
+      assert.ok(other.stuck().every(([, how]) => how === 'not-sent') && other.stuck().length)
+    }
+    assert.equal(provider?.seen.length, n)
+    assert.deepEqual(other.crew.messages, [])
+  } finally { fs.rmSync(path.join(home, 'own-account'), { force: true }); signIn() }
+  await other.act('again', { id: other.order().find(i => i.stuck).id })
+  await other.idle()
+  assert.equal(other.last(), 'You said **Hello**')
+})
+
+test('the permission mode is said only once it is known', { timeout: 60_000 }, async () => {
+  const me = await session('mode-known')
+  assert.equal(me.page().mode, undefined)
+  await me.act('project'); await me.act('open')
+  assert.equal(me.page().mode, 'default')
+  const next = await session('mode-picked')
+  await next.act('mode', { value: 'plan' })
+  assert.equal(next.page().mode, 'plan')
 })
 
 test('@ offers the project’s files', { timeout: 60_000 }, async () => {
