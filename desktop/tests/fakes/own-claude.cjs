@@ -117,7 +117,7 @@ async function turn(content) {
   // It goes by the marks, as it is told to: what is in them is read, and the owner's own words are last.
   t = t.replace(/<(owner-[0-9a-f]{16})>\n([^]*)\n<\/\1>$/, '$2')
   const before = /^\[From Marlotte, not the owner[^\]]*\]\n\n\[[^\]]*\]\n<(earlier-[0-9a-f]{16})>\n([^]*?)\n<\/\1>\n\n([^]*)$/.exec(t)
-  if (before) { heard.push(...before[2].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7))); t = before[3].replace(/^(\[From Marlotte: the owner has the [^\n]*\n\n)?\[The owner now says:\]\n/, '$1') }
+  if (before) { heard.push(...[...before[2].matchAll(/The owner wrote:\n<(wrote-[0-9a-f]{16})>\n([^]*?)\n<\/\1>/g)].map(x => x[2])); t = before[3].replace(/^(\[From Marlotte: the owner has the [^\n]*\n\n)?\[The owner now says:\]\n/, '$1') }
   heard.push(t)
   const again = /^\[From Marlotte: this is the owner’s earlier message again/.test(t)
   t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[^\]]*\]\n\n(\[[^\]]*\]\n<(done-[0-9a-f]{16})>\n[^]*?\n<\/\2>\n\n)?(\[The owner now says:\]\n)?/, '')
