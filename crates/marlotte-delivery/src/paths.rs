@@ -5,8 +5,24 @@ use std::path::{Path, PathBuf};
 /// The bundle identifier `scripts/bundle-app` signs with. A manifest or app that names another is not ours.
 pub const BUNDLE_ID: &str = "com.melelabs.marlotte";
 
+/// The one `scripts/package-app` signs the desktop app with. It is another app, with data of its own, so neither can ever
+/// be an update of the other, and macOS keeps apart what each was allowed.
+pub const DESKTOP_ID: &str = "com.melelabs.marlotte.desktop";
+
+/// The identifier that builds of these channels carry. The Local channel has the desktop app and nothing else.
+pub fn bundle_id(channels: &[String]) -> &'static str {
+    if channels == ["local"] { DESKTOP_ID } else { BUNDLE_ID }
+}
+
+/// The certificate a test package is signed with, when this was compiled for one. `scripts/package-app` sets it for a
+/// throwaway home only. Such an updater takes nothing that Marlotte Dev signed, and the owner's takes nothing of its.
+pub(crate) const THROWAWAY: Option<&str> = option_env!("MARLOTTE_THROWAWAY_SIGNER");
+
 /// The SHA-1 of Marlotte Dev's certificate, the self-signed identity `scripts/bundle-app` signs with. The pin.
-pub const SIGNER_SHA1: &str = "fa368c50afa701756e20b8c6b275a8641b9fdcdd";
+pub const SIGNER_SHA1: &str = match THROWAWAY {
+    Some(signer) => signer,
+    None => "fa368c50afa701756e20b8c6b275a8641b9fdcdd",
+};
 
 /// The Releases feed `.github/workflows/nightly.yml` publishes to.
 pub const FEED: &str = "https://api.github.com/repos/Mele-Labs/marlotte/releases";

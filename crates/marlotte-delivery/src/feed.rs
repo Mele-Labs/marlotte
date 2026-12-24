@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::paths::{offers_dir, BUNDLE_ID, SIGNER_SHA1};
+use crate::paths::{bundle_id, offers_dir, SIGNER_SHA1};
 use crate::UpdateError;
 
 /// Releases asked for per page of the feed.
@@ -445,8 +445,9 @@ fn ours(manifest: &Manifest, tag: &str) -> Result<(), String> {
     if manifest.sha256.len() != 64 || !manifest.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(format!("manifest sha256 {} is not a sha256", manifest.sha256));
     }
-    if manifest.bundle_id != BUNDLE_ID {
-        return Err(format!("bundle id {} is not {BUNDLE_ID}", manifest.bundle_id));
+    let id = bundle_id(&manifest.channels);
+    if manifest.bundle_id != id {
+        return Err(format!("bundle id {} is not {id}", manifest.bundle_id));
     }
     if !manifest.signer_sha1.eq_ignore_ascii_case(SIGNER_SHA1) {
         return Err(format!("signer {} is not Marlotte Dev's {SIGNER_SHA1}", manifest.signer_sha1));
@@ -457,6 +458,7 @@ fn ours(manifest: &Manifest, tag: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths::{BUNDLE_ID, DESKTOP_ID};
 
     fn manifest() -> Manifest {
         Manifest {
@@ -508,5 +510,13 @@ mod tests {
         assert_eq!(run_number("build-+1-27677ec"), None);
         assert_eq!(run_number("build-1-"), None);
         assert_eq!(run_number("v1.0"), None);
+    }
+
+    #[test]
+    fn the_desktop_app_and_the_earlier_one_never_update_each_other() {
+        let named = |channel: &str, bundle_id: &str| Manifest { channels: vec![channel.into()], bundle_id: bundle_id.into(), ..manifest() };
+        let tag = manifest().build;
+        assert!(ours(&named("local", DESKTOP_ID), &tag).is_ok() && ours(&named("nightly", BUNDLE_ID), &tag).is_ok());
+        assert!(ours(&named("local", BUNDLE_ID), &tag).is_err() && ours(&named("nightly", DESKTOP_ID), &tag).is_err());
     }
 }

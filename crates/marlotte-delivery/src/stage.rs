@@ -9,7 +9,7 @@ use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
 use crate::feed::{Build, Channel, Checked, Http, Manifest};
-use crate::paths::{Layout, BUNDLE_ID, SIGNER_SHA1};
+use crate::paths::{bundle_id, Layout, SIGNER_SHA1};
 use crate::UpdateError;
 
 /// A build's zip, whole on disk but not yet checked.
@@ -73,8 +73,9 @@ impl Verify for Codesign {
         codesign(&["--verify", "--deep", "--strict"], app)?;
         let details = codesign(&["-dv"], app)?;
         let identifier = details.lines().find_map(|line| line.strip_prefix("Identifier=")).unwrap_or_default();
-        if identifier != BUNDLE_ID {
-            return Err(format!("signed as '{identifier}', not {BUNDLE_ID}"));
+        let id = bundle_id(&manifest.channels);
+        if identifier != id {
+            return Err(format!("signed as '{identifier}', not {id}"));
         }
         let certs = app.with_file_name(".certs");
         let _ = fs::remove_dir_all(&certs);

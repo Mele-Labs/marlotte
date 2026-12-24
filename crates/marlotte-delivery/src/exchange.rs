@@ -23,7 +23,7 @@ use crate::store::{self, STORE};
 /// The store in a folder of `Updates/kept/`.
 pub(crate) const KEPT: &str = "fleet.sqlite";
 /// What reports attach, beside the store.
-const ATTACHED: &str = "Fleet/reports";
+const ATTACHED: &str = if crate::paths::THROWAWAY.is_some() { "fixture/reports" } else { "Fleet/reports" };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Exchange {

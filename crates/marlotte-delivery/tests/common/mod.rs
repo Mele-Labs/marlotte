@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use marlotte_delivery::{offer_here, Checked, Config, Disk, Engine, Http, Manifest, Older, Parts, Relaunch, Updater, Verify, BUNDLED_ENGINED, BUNDLE_ID, SIGNER_SHA1};
+use marlotte_delivery::{offer_here, Checked, Config, Disk, Engine, Http, Manifest, Older, Parts, Relaunch, Updater, Verify, BUNDLED_ENGINED, BUNDLE_ID, DESKTOP_ID, SIGNER_SHA1};
 use sha2::{Digest, Sha256};
 
 pub const FEED: &str = "https://feed.test/releases";
@@ -376,7 +376,7 @@ pub fn manifest(tag: &str, channels: &[&str], zip: &[u8]) -> Manifest {
         zip: format!("Marlotte-{tag}.zip"),
         sha256: Sha256::digest(zip).iter().map(|b| format!("{b:02x}")).collect(),
         size: zip.len() as u64,
-        bundle_id: BUNDLE_ID.into(),
+        bundle_id: if channels == ["local"] { DESKTOP_ID } else { BUNDLE_ID }.into(),
         signer_sha1: SIGNER_SHA1.into(),
         session: None,
         session_title: None,

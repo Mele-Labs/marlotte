@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// Where the data dir holds the Engine's store.
-pub(crate) const STORE: &str = "Fleet/fleet.sqlite";
+/// A throwaway home has the one name that a disposable crew bridge opens.
+pub(crate) const STORE: &str = if crate::paths::THROWAWAY.is_some() { "fixture/fleet.sqlite" } else { "Fleet/fleet.sqlite" };
 
 /// What was written after a copy was taken, for the person to read before they go back to it. What they agree to is the
 /// store's exact state: see [`Since`].

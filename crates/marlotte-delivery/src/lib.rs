@@ -49,7 +49,7 @@ pub use engine::{Engine, EngineRestart, BUNDLED_ENGINED};
 pub use install::{Aside, Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
 pub use older::{Older, StepDown};
-pub use paths::{data_dir, installed_app, offers_dir, BUNDLE_ID, FEED, SIGNER_SHA1};
+pub use paths::{data_dir, installed_app, offers_dir, BUNDLE_ID, DESKTOP_ID, FEED, SIGNER_SHA1};
 pub use store::{Since, Written};
 pub use stage::{Codesign, Df, Disk, Downloaded, Staged, Verify};
 
