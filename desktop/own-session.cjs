@@ -81,12 +81,18 @@ function terminalEnv(base) {
 const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID',
   'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_GATEWAY']
 const HANDED = ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR']
-// Where a session sends what is said, and with which headers. The login goes along, so these are the
-// owner's own, from their settings and then their shell as in a terminal, and never a project's.
-function address(env, home) {
+// Where a session sends what is said, by which proxy, with which headers, and whose certificate it takes for
+// the server's. The login goes along, so these are the owner's own, from their settings and then their shell
+// as in a terminal, and never a project's. These are the ones that Claude Code 2.1.351 follows from a project.
+const PROXIES = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap(name => [name, name.toLowerCase()])
+const WAY = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', ...PROXIES, 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED']
+function way(env, home) {
   let own
   try { own = JSON.parse(fs.readFileSync(join(env.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), 'settings.json'), 'utf8')).env } catch { /* none, or Claude Code can't read it either */ }
-  return Object.fromEntries(['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS'].map(name => [name, own?.[name] ?? env[name] ?? '']))
+  const his = Object.fromEntries(WAY.map(name => [name, own?.[name] ?? env[name] ?? '']))
+  // A command that Claude Code runs can take an empty https_proxy to mean none, whatever HTTPS_PROXY says.
+  for (const name of PROXIES) his[name] ||= his[name.toUpperCase()] || his[name.toLowerCase()]
+  return his
 }
 // The first thing Claude Code said, without its own lead-in or what to press in its own window. A bare
 // error code says nothing to the owner.
@@ -408,7 +414,7 @@ function open(cfg, o) {
     const settings = join(given, randomUUID() + '.json'), forget = () => fs.rmSync(settings, { force: true })
     try {
       fs.mkdirSync(given, { recursive: true, mode: 0o700 })
-      records.writeJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...address(env, home), ...noConsole }, permissions: { deny: ['Read', 'Edit'].flatMap(tool => [cfg.key, given].map(dir => `${tool}(/${dir}/**)`)) } })
+      records.writeJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(env, home), ...noConsole }, permissions: { deny: ['Read', 'Edit'].flatMap(tool => [cfg.key, given].map(dir => `${tool}(/${dir}/**)`)) } })
     } catch { return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
     const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; save(r) } })
     if (seat.refused) { forget(); return failed(seat.refused) }

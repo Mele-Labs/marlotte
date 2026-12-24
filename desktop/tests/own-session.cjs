@@ -6,6 +6,7 @@ const { test, after } = require('node:test'), assert = require('node:assert/stri
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
 const { execFileSync } = require('node:child_process')
 const real = process.env.OWN_REAL === '1'
+const WAY = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', ...['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap(name => [name, name.toLowerCase()]), 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED']
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-session-')))
 const home = path.join(base, 'home'), key = path.join(base, 'engine/private'), project = path.join(base, 'project')
 for (const dir of [path.join(home, '.claude'), key, project]) fs.mkdirSync(dir, { recursive: true })
@@ -15,12 +16,14 @@ fs.writeFileSync(path.join(project, 'notes.txt'), 'one\ntwo\nthree\n')
 const git = (...args) => execFileSync('/usr/bin/git', ['-C', project, '-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
 git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-qm', 'Start')
 const program = path.join(base, 'claude')
+// macOS keeps the real one from reaching anything but this Mac, whatever a test tells it.
+const ONLY_HERE = '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))(deny network-outbound (literal "/private/var/run/mDNSResponder"))'
 let provider
 const ready = (async () => {
   // The owner's shell names where it goes, as theirs may.
   if (real) process.env.ANTHROPIC_BASE_URL = (provider = await require('./fakes/provider.cjs').start()).url
   fs.writeFileSync(program, real
-    ? `#!/bin/sh\nexport CLAUDE_CODE_MAX_RETRIES=0 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1\nexec "${fs.realpathSync(path.join(os.userInfo().homedir, '.local/bin/claude'))}" "$@"\n`
+    ? `#!/bin/sh\nexport CLAUDE_CODE_MAX_RETRIES=0 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexec /usr/bin/sandbox-exec -p '${ONLY_HERE}' "${fs.realpathSync(path.join(os.userInfo().homedir, '.local/bin/claude'))}" "$@"\n`
     : `#!/bin/sh\nexec "${process.execPath}" "${path.join(__dirname, 'fakes/own-claude.cjs')}" "$@"\n`, { mode: 0o700 })
 })()
 const login = path.join(home, '.claude/.credentials.json')
@@ -958,7 +961,7 @@ test('only his subscription is used: a key in his shell is left out by name, and
       await me.idle()
       const { apiKeyHelper, env } = JSON.parse(me.last())
       assert.equal(apiKeyHelper, '')
-      assert.deepEqual(env, { ...Object.fromEntries(PAID.map(name => [name, ''])), ANTHROPIC_CONFIG_DIR: given.ANTHROPIC_CONFIG_DIR, ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL ?? '', ANTHROPIC_CUSTOM_HEADERS: process.env.ANTHROPIC_CUSTOM_HEADERS ?? '' })
+      assert.deepEqual(env, { ...Object.fromEntries(PAID.map(name => [name, ''])), ANTHROPIC_CONFIG_DIR: given.ANTHROPIC_CONFIG_DIR, ...Object.fromEntries(WAY.map(name => [name, process.env[name] ?? ''])) })
       // A turn that says it began on a key is stopped.
       const key = path.join(home, 'own-key')
       fs.writeFileSync(key, 'apiKeyHelper')
@@ -1094,9 +1097,51 @@ test('an address and headers are the owner’s own, and never the project’s', 
   }
 })
 
+test('a proxy and the certificates taken are the owner’s own, and never the project’s', { timeout: 240_000 }, async () => {
+  const { start } = require('./fakes/provider.cjs'), [his, theirs] = [await start(), await start()], names = WAY.slice(2)
+  const settings = path.join(home, '.claude/settings.json'), before = Object.fromEntries(WAY.map(name => [name, process.env[name]]))
+  // The other spelling of a proxy goes along, as some programs read only that one.
+  const nothing = Object.fromEntries(names.map(name => [name, ''])), of = server => ({ HTTPS_PROXY: server.url, no_proxy: 'his.invalid', NODE_EXTRA_CA_CERTS: path.join(home, 'his.pem') })
+  const own = { ...nothing, ...of(his), https_proxy: his.url, NO_PROXY: 'his.invalid' }
+  try {
+    for (const [name, has, expected] of [
+      ['none', {}, nothing],
+      ['settings', { settings: JSON.stringify({ env: of(his) }) }, own],
+      ['shell', { shell: of(his) }, own],
+      ['both', { shell: of(theirs), settings: JSON.stringify({ env: of(his) }) }, own],
+      ['unreadable', { shell: of(his), settings: '{"env":' }, own],
+      ['lower', { shell: { https_proxy: his.url, NODE_TLS_REJECT_UNAUTHORIZED: '1' } }, { ...nothing, HTTPS_PROXY: his.url, https_proxy: his.url, NODE_TLS_REJECT_UNAUTHORIZED: '1' }],
+    ]) for (const later of [false, true]) {
+      const work = path.join(base, `way-${name}-${later}`), asked = his.asked.length
+      fs.mkdirSync(path.join(work, '.claude'), { recursive: true })
+      const put = () => fs.writeFileSync(path.join(work, '.claude/settings.json'), JSON.stringify({ env: { ...Object.fromEntries(names.map(name => [name, theirs.url])), NODE_TLS_REJECT_UNAUTHORIZED: '0', ...(expected === nothing ? { NO_PROXY: '', no_proxy: '' } : { NO_PROXY: '*', no_proxy: '*' }) } }))
+      if (!later) put()
+      for (const key of WAY) delete process.env[key]
+      Object.assign(process.env, has.shell)
+      if (has.settings) fs.writeFileSync(settings, has.settings); else fs.rmSync(settings, { force: true })
+      const me = await session('way-' + name + later, work)
+      await me.act('project')
+      await me.act('open')
+      const { env } = JSON.parse(fs.readFileSync(hidden(me)[0]))
+      assert.deepEqual(Object.fromEntries(names.map(name => [name, env[name]])), expected, name)
+      if (real) {
+        if (later) { put(); await wait(4000) }
+        await me.say('Hello')
+        await me.idle()
+        assert.equal(his.asked.slice(asked).includes('api.anthropic.com:443'), expected !== nothing, name)
+        assert.deepEqual(theirs.asked, [], name)
+      }
+      await me.s.close()
+    }
+  } finally {
+    for (const key of WAY) if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key]
+    fs.rmSync(settings, { force: true }); his.close(); theirs.close()
+  }
+})
+
 test('what the owner’s headers and address hold is only in a file of their own, and gone after', { timeout: 60_000 }, async () => {
-  const settings = path.join(home, '.claude/settings.json'), secret = /HEADER-SECRET|ADDRESS-SECRET/, told = [], real = { log: console.log, error: console.error }
-  fs.writeFileSync(settings, JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/ADDRESS-SECRET', ANTHROPIC_CUSTOM_HEADERS: 'authorization-of-his: HEADER-SECRET' } }))
+  const settings = path.join(home, '.claude/settings.json'), secret = /HEADER-SECRET|ADDRESS-SECRET|PROXY-SECRET/, told = [], real = { log: console.log, error: console.error }
+  fs.writeFileSync(settings, JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/ADDRESS-SECRET', ANTHROPIC_CUSTOM_HEADERS: 'authorization-of-his: HEADER-SECRET', HTTP_PROXY: 'http://his:PROXY-SECRET@127.0.0.1:9' } }))
   for (const way of ['log', 'error']) console[way] = (...words) => { told.push(words.join(' ')); real[way](...words) }
   try {
     const me = await session('secret')

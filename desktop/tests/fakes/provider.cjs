@@ -3,7 +3,7 @@
 // login or cost. It answers the same words own-claude.cjs does with the tool calls a model would make.
 const http = require('node:http'), { join } = require('node:path')
 exports.start = async () => {
-  const seen = [], from = []
+  const seen = [], from = [], asked = []
   const server = http.createServer(async (req, res) => {
     const parts = []
     for await (const p of req) parts.push(p)
@@ -48,6 +48,8 @@ exports.start = async () => {
     send('message_stop', {})
     res.end()
   })
+  // Asked to be a proxy, it says no.
+  server.on('connect', (req, socket) => { asked.push(req.url); socket.on('error', () => {}); socket.end('HTTP/1.1 403 No\r\n\r\n') })
   await new Promise(go => server.listen(0, '127.0.0.1', go))
-  return { url: 'http://127.0.0.1:' + server.address().port, seen, from, close: () => { server.closeAllConnections(); server.close() } }
+  return { url: 'http://127.0.0.1:' + server.address().port, seen, from, asked, close: () => { server.closeAllConnections(); server.close() } }
 }
