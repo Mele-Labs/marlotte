@@ -27,6 +27,17 @@ export function labelOf(el: Element): string {
   const by = el.getAttribute('aria-labelledby')?.split(' ').map(id => wordsOf(document.getElementById(id))).join(' ').trim()
   return short(by || el.getAttribute('aria-label') || wordsOf(el.querySelector('h1,h2,h3')))
 }
+// The Voyage a thing is in, by its key.
+export function voyageIn(key: string): string | undefined {
+  const [kind, a, b] = (key.startsWith('part:') ? key.slice(5, key.lastIndexOf(':')) : key).split(':')
+  return ['voyage', 'step', 'decision', 'handback'].includes(kind) ? a : kind === 'screen' ? b : undefined
+}
+// The app opens another Voyage only from a real press of a button that names it, as its row does (inspection-preload.cjs).
+// 'way' is for one that isn't drawn as a row.
+export function leadsTo<B extends HTMLElement>(b: B, voyage: string | undefined): B {
+  if (voyage) { b.dataset.voyageRow = 'way'; b.dataset.slug = voyage }
+  return b
+}
 export const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true })
 
 const main = (root: HTMLElement) => root.querySelector('main')!
@@ -163,7 +174,8 @@ export function find(at: { key: string; quote: string; blocks?: string[] }, root
   }
   if (kind === 'role') return pick(['crew-page', 'own', 'duty-role', 'home-role', 'crew-rail'].map(a => `[data-${a}="${id(rest[0])}"]`).join())
   if (kind === 'mission') return pick(`[data-mission="${id(rest[0])}"],[data-rail-mission="${id(rest[0])}"]`)
-  if (kind === 'voyage') return pick((v?.voyage.slug === rest[0] ? '[data-home-continue],[data-view=overview]:not(nav *,[data-voyage-views] *),[data-journal=ready]:not([data-view]),[data-journey-row],' : '') + `button[data-slug="${id(rest[0])}"]`)
+  // A way there isn't where it is drawn.
+  if (kind === 'voyage') return pick((v?.voyage.slug === rest[0] ? '[data-home-continue],[data-view=overview]:not(nav *,[data-voyage-views] *),[data-journal=ready]:not([data-view]),[data-journey-row],' : '') + `button[data-slug="${id(rest[0])}"]:not([data-voyage-row=way])`)
   if (kind === 'page') {
     const page = pick(`[data-page-of="${id(rest[0])}"],[data-page-editor="${id(rest[0])}"]`)
     // Its own block, whatever it says now.

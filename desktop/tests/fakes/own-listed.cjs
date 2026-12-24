@@ -235,4 +235,11 @@ test('killed at any of the first writes of a message, it is listed as long as th
 })
 }
 
-module.exports = own => { asked(own); unanswered(own); lostOnes(own) }
+// The one list has a message that carries a quiz's answers, unless it has the quiz itself (attention.cjs).
+function withQuiz(me) {
+  const asked = [], once = has => me.s.stopped((...of) => (asked.push(of), has)).all.map(n => n.title)
+  assert.deepEqual([once(false), once(true)], [['First mate doesn’t have your message'], []])
+  assert.deepEqual(asked[0], [['ve_1:ve_4', 've_2:ve_5', 've_3:ve_6'], 'reminders'])
+}
+
+module.exports = own => { asked(own); unanswered(own); lostOnes(own); return { withQuiz } }

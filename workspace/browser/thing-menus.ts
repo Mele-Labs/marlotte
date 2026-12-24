@@ -3,7 +3,7 @@ import type { CrewView } from '../components/crew-conversation'
 import { discussed, face, waitingRows, type JournalView } from '../components/journal'
 import type { OwnAbout } from '../components/own-session'
 import type { MenuItem } from './menu'
-import { ready, screenOf, type Thing } from './things'
+import { ready, screenOf, voyageIn, type Thing } from './things'
 
 export type ThingPort = { view(): JournalView | null; step(): string | undefined; crew(): CrewView | undefined; go(key: string): Promise<void>
   ask(role: string, about: OwnAbout): void; page(id: string): MenuItem[][] }
@@ -18,7 +18,7 @@ export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): 
   const ask = asking(at)
   const [kind, a, b] = thing.key.split(':'), v = ready(at.view()), open = v?.voyage.slug === a ? v : undefined
   const go = (key: string) => () => void at.go(key), away = screenOf(root, at.view(), at.step()).key !== thing.key
-  const opens: MenuItem[] = away ? [{ icon: 'open', name: 'Open', run: go(thing.key) }] : []
+  const opens: MenuItem[] = away ? [{ icon: 'open', name: 'Open', voyage: voyageIn(thing.key), run: go(thing.key) }] : []
   if (thing.message) return []
   if (kind === 'page') return at.page(a)
   if (kind === 'mission') return [[...opens, ...ask({ kind: 'Mission', id: a, name: thing.name })]]
