@@ -576,3 +576,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-voyage-tabs-15 | Minor | Questions: try again also sends words typed since | open | Tabs builder, a0426edcfb0006826 | [Second look](2026-12-24-voyage-tabs-below-deck-proposal-2.md) |
 | UXR-20261224-voyage-tabs-16 | Minor | Questions: the quiz’s choices don’t answer to the arrow keys | open | Tabs builder, a0426edcfb0006826 | [Second look](2026-12-24-voyage-tabs-below-deck-proposal-2.md) |
 | UXR-20261224-voyage-tabs-17 | Minor | Plan and Results: words sent to First mate are sent with “Save” | open | Tabs builder, a0426edcfb0006826 | [Second look](2026-12-24-voyage-tabs-below-deck-proposal-2.md) |
+| UXR-20261224-message-box-13 | Major | Conversation, refused and withdrawn requests: a refused command reads “Ran” | open | The composer build | [Second look](2026-12-24-message-box-implementation-2.md) |
+| UXR-20261224-message-box-14 | Minor | Asking box, withdrawal: typing on when a request goes away loses the keys | open | The composer build | [Second look](2026-12-24-message-box-implementation-2.md) |
+| UXR-20261224-message-box-15 | Minor | Conversation header: the name sits high while First mate works | open | The composer build | [Second look](2026-12-24-message-box-implementation-2.md) |
+| UXR-20261224-message-box-16 | Minor | Permission, what always allowing covers: one rule takes five lines, and looks different on Home | open | The composer build | [Second look](2026-12-24-message-box-implementation-2.md) |
