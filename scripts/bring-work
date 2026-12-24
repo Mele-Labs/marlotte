@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+// Puts the work of the Marlotte that scripts/try-marlotte opens into the installed one, or takes it out again.
+//
+//     scripts/bring-work            bring it: Pages, notes, Voyages, conversations, and words not sent or saved yet
+//     scripts/bring-work --back     go back to what was there before. Run again, it returns to what was brought.
+//
+// Open the installed Marlotte once first, and quit it, and quit the other one. That one's folder is only read, and all in it
+// can still be read there afterwards. scripts/try-marlotte then says that the work has moved, and starts no crew there.
+//
+// It is all or nothing. If it is cut off, run it again, or just open Marlotte: either ends it. If the installed Marlotte
+// already has something of the owner's, nothing is changed. How it works is in desktop/bring-work.cjs.
+//
+// What doesn't come along: the size and place of the windows, and what the crew is doing right now. A conversation goes on
+// where Claude Code still has it, for the same project on this Mac.
+//
+//     --name <name>     the other Marlotte, as for scripts/try-marlotte (default: marlotte)
+//     --app <app>       the installed app (default: /Applications/Marlotte.app)
+//     --from <folder>   a folder to bring from in place of --name, such as a copy. Nothing is told that it moved
+//     --into <folder>   the folder of a throwaway installed app, for tests. With HOME set to another folder too, as for
+//                       scripts/try-marlotte, --name is a throwaway one
+'use strict'
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const { spawnSync } = require('node:child_process')
+const { parseArgs } = require('node:util')
+const { keeper } = require('../desktop/keeper.cjs')
+const { bringer } = require('../desktop/bring-work.cjs')
+const setup = require('../desktop/setup.cjs')
+process.umask(0o077)
+const fail = (message, detail) => { console.error(message + (detail ? '\n' + detail : '')); process.exit(1) }
+const usage = () => { console.error('usage: scripts/bring-work [--back] [--name <name> | --from <folder>] [--app <Marlotte.app>]'); process.exit(64) }
+let given
+try { given = parseArgs({ options: { back: { type: 'boolean' }, name: { type: 'string' }, from: { type: 'string' }, into: { type: 'string' }, app: { type: 'string', default: '/Applications/Marlotte.app' } } }).values } catch { usage() }
+if (given.name && given.from || !/^[a-z][a-z0-9]{0,20}$/.test(given.name ?? 'marlotte')) usage()
+
+const SHIP = 'marlotte', name = given.name ?? 'marlotte', real = os.userInfo().homedir, apart = os.homedir() !== real
+if (apart && !given.into) fail('HOME is another folder, so --into has to name a throwaway one.')
+const base = given.into ? fs.realpathSync(given.into) : path.join(real, 'Library/Application Support/Marlotte Desktop')
+if (given.into && !/^\/private\/tmp\/d21-[\w-]+$/.test(base)) fail('--into is a throwaway folder, /private/tmp/d21-…')
+const at = { base, home: given.into ? 'fixture' : 'Fleet', profile: 'Profile', ship: SHIP, copies: path.join(base, 'Copies') }
+const from = path.resolve(given.from ?? (apart ? `/private/tmp/d21-crew-${name}-live` : path.join(real, '.marlotte-trial/d21-crew-' + name)))
+const engine = path.join(given.app, 'Contents/MacOS/marlotte-fleetd')
+const { O_RDONLY, O_NONBLOCK, O_NOFOLLOW } = fs.constants, O_EXLOCK = 0x20
+/** Whether an Engine has this home. Held until this ends, so none starts there meanwhile. Nothing is written. */
+const busy = home => {
+  try { fs.openSync(path.join(home, 'fleet.lock'), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_EXLOCK); return false } catch (error) {
+    if (error.code === 'EAGAIN') return true
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+try {
+  if (!fs.existsSync(engine)) fail(`There is no Marlotte at ${given.app}.`, 'Nothing was changed.')
+  if (!fs.existsSync(path.join(base, 'crew.json')) || !setup.done(base) || !fs.existsSync(path.join(base, at.home, 'fleet.sqlite'))) fail('Open the installed Marlotte once, quit it, and run this again.', 'Nothing was changed.')
+  if (setup.take({ ...at, repo: '/' }) === undefined || busy(path.join(base, at.home))) fail('Quit the installed Marlotte, then run this again.', 'Nothing was changed.')
+  const keep = keeper({ ...at, warn: line => console.error(line) }), step = process.env.BRING_STOP ? (n => () => { if (!n--) process.kill(process.pid, 'SIGKILL') })(Number(process.env.BRING_STOP)) : undefined
+  for (const left of keep.names(at.copies)) if (/^\.partial-[0-9a-f-]{36}$/.test(left)) fs.rmSync(path.join(at.copies, left), { recursive: true, force: true })
+  const work = bringer(at, keep, given.into ? step : undefined)
+  const said = () => { const { count } = keep.saved(path.join(base, at.home, 'fleet.sqlite')); return `It has ${count} saved ${count === 1 ? 'version' : 'versions'} of your Pages` }
+  if (work.finish()) { console.log(`The last run was cut off, and is done now. ${said()}. Open Marlotte.`); process.exit(0) }
+  if (given.back) {
+    const { before } = work.back()
+    console.log(`Marlotte is as it was before the last time. What it had until now is kept in ${path.join(at.copies, before)}. To return to that, run this again.`)
+    process.exit(0)
+  }
+  const names = { home: 'fixture', profile: 'test' }
+  if (!fs.existsSync(path.join(from, 'fixture/fleet.sqlite')) || !given.from && !fs.existsSync(path.join(from, 'ready'))) fail(`There is no whole Marlotte in ${from}.`, 'Nothing was changed.')
+  if (busy(path.join(from, 'fixture'))) fail('Quit the other Marlotte, then run this again.', 'Nothing was changed.')
+  const theirs = keeper({ base: from, ...names, ship: SHIP, copies: path.join(at.copies, 'none') })
+  const { before } = work.bring(from, theirs, names, home => {
+    const ran = spawnSync(engine, ['upgrade', '--home', home], { env: { HOME: path.dirname(home), PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }, encoding: 'utf8' })
+    if (ran.status !== 0) throw Error(`The installed Marlotte can’t take that data. Nothing was changed.\n${ran.error?.message ?? ran.stderr}`)
+  }, given.from ? undefined : path.join(os.homedir(), 'Marlotte Trial', name, 'moved'))
+  console.log(`Your work is in Marlotte. ${said()}. Open it to go on.\nTo undo this: scripts/bring-work --back\nWhat was there before is kept in ${path.join(at.copies, before)}.`)
+  process.exit(0)
+} catch (error) { fail(error.message, error.detail ?? (error.said ? undefined : 'If this was cut off halfway, open Marlotte or run this again: either ends it.')) }

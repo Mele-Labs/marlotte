@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { execFile, spawnSync } = require('node:child_process')
 const { keeper } = require('./keeper.cjs')
+const { bringer } = require('./bring-work.cjs')
 
 process.umask(0o077)
 const port = process.parentPort
@@ -41,6 +42,8 @@ const does = {
     if (await keep.answers()) throw Error('Another program is using Marlotte’s data. Quit any other Marlotte, or restart this Mac, then open it again. Nothing was changed.')
     const home = path.join(spec.base, spec.home), store = path.join(home, 'fleet.sqlite')
     const env = { HOME: spec.base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
+    // Work that was being brought here when that was cut off (scripts/bring-work).
+    if (bringer(spec, keep).finish()) say('The other Marlotte’s work is here now.')
     const last = keep.newest(), moved = keep.moved(last, spec.aside), wrong = (last || fs.existsSync(store)) && keep.trouble(store, moved ? undefined : last)
     let note
     if (wrong) {

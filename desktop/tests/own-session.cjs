@@ -1650,6 +1650,25 @@ test('what a sign-in failed with is not shown when it is only a code', { timeout
   } finally { fs.rmSync(out, { force: true }) }
 })
 
+test('where the work has moved to another Marlotte, nobody starts, and what was said can still be read', async () => {
+  const before = await session('went-on')
+  await before.act('project')
+  await before.say('Hello there')
+  await before.idle()
+  await before.s.close()
+  const dir = path.join(base, 'host-went-on')
+  let took = 0
+  const s = open({ dir, program, key }, { moved: true, changed() {}, engine: before.crew.engine, roles: { stop() {}, take: async () => { took++ } }, pick: async () => project })
+  all.push(s)
+  await s.act({ role: 'first-mate', action: 'open' }, {}, true)
+  let page
+  for (let i = 0; i < 200 && page?.trouble?.why !== 'moved'; i++) { await s.act({ role: 'first-mate', action: 'retry' }, {}, true); await wait(25); page = s.page('first-mate') }
+  assert.equal(page.trouble.why, 'moved')
+  assert.ok(page.items.some(i => i.text === 'Hello there'))
+  assert.equal(took, 0)
+  await s.close()
+})
+
 test('the page says only what will help with a sign-in, a subscription or a change left half made', () => {
   const out = fs.mkdtempSync(path.join(home, 'page-'))
   require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/own-session.ts'], { cwd: path.join(__dirname, '../..'), stdio: 'inherit' })
@@ -1658,6 +1677,7 @@ test('the page says only what will help with a sign-in, a subscription or a chan
   const page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
   const line = (all, n) => plain(c.ownItemHTML(all[n], page, false, [], () => false, all))
   const you = more => ({ id: 'y', kind: 'you', text: 'Hello', ...more }), out1 = more => ({ id: 'e', kind: 'event', event: 'signed-out', text: 'your login expired', ...more })
+  assert.equal(plain(c.ownNoticeHTML({ ...page, trouble: { why: 'moved' } })), 'Your work has moved to MarlotteFirst mate goes on there. You can still read everything here.')
   const start = 'Claude Code couldn’t sign in: your login expired. Run claude auth login in Terminal', waits = { unsent: true, refused: true }
   assert.equal(line([you(waits), out1()], 1), start + ', then send this again.')
   assert.equal(line([you({ unsent: true }), out1()], 1), start + ', then send your next message.')

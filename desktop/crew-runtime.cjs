@@ -448,7 +448,7 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
   // For anything that knows a Page was just saved. The window then reads it at once.
   const pagesChanged = page => { if (runtime?.pages) broadcast('pages-changed', page) }
   // The owner's own sessions, when the packager turned them on. They need the enrolled Engine.
-  const own = runtime?.own && require('./own-session.cjs').serve(journal, handle, broadcast, { ...runtime.own, pagesChanged })
+  const own = runtime?.own && require('./own-session.cjs').serve(journal, handle, broadcast, { ...runtime.own, pagesChanged, moved: process.env.MARLOTTE_MOVED === '1' })
   const crew = require('./crew-host.cjs').serve(journal, own?.handle ?? handle, broadcast, quit, runtime?.hosting, pinMessage, !own)
   const host = !own ? crew : { ...crew, hasOwn: true, join: own.join, work: own.work, projects: own.projects, busy: () => [...crew.busy(), ...own.busy()],
     close: () => Promise.all([crew.close(), own.close()]), quit: () => Promise.all([crew.quit(), own.close()]) }

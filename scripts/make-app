@@ -31,7 +31,7 @@ run node desktop/tests/fixtures/installed-build.cjs "$work/builds"
 step "three throwaway builds"
 what="trying them"
 export INSTALLED_BUILDS="$work/builds"
-run node --test --test-concurrency=1 --test-reporter=spec desktop/tests/installed-settling.cjs desktop/tests/installed-refusal.cjs desktop/tests/installed.cjs
+run node --test --test-concurrency=1 --test-reporter=spec desktop/tests/installed-settling.cjs desktop/tests/installed-refusal.cjs desktop/tests/bring-work.cjs desktop/tests/installed.cjs
 grep -Eq '^ℹ skipped 0$' "$out/log" && grep -Eq '^ℹ fail 0$' "$out/log" || fail "not every test ran: see $out/log"
 step "$(sed -n 's/^ℹ pass //p' "$out/log") tests passed"
 [ "$(git rev-parse HEAD)" = "$commit" ] && [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "this checkout changed meanwhile"

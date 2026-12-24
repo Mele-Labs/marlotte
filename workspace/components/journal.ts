@@ -936,7 +936,7 @@ const standsWithMate: Record<Told['how'], string> = { unknown: 'Checking whether
   'not-sent': 'It wasn’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has it. Sending again won’t repeat it.' }
 const STUCK = ['no', 'lost', 'not-sent', 'unsure']
 const whyNot: Record<string, string> = { declined: 'First mate hasn’t started.', engine: 'Marlotte’s Engine isn’t answering.', role: 'First mate couldn’t be given its role.', 'still-running': 'First mate’s last session is still closing.',
-  'no-project': 'The project folder isn’t there.', 'no-claude': 'Claude Code isn’t installed on this Mac.', 'didnt-start': 'Claude Code didn’t start.', lost: 'First mate’s role was given up here.' }
+  moved: 'First mate goes on in the installed Marlotte.', 'no-project': 'The project folder isn’t there.', 'no-claude': 'Claude Code isn’t installed on this Mac.', 'didnt-start': 'Claude Code didn’t start.', lost: 'First mate’s role was given up here.' }
 // Where it stands, and once it hasn't gone, whether that was just now and why.
 function stands(t: Told): string {
   if (t.outside !== undefined && ['no', 'lost'].includes(t.how) && !t.again) return 'Marlotte can’t tell if First mate got this.'

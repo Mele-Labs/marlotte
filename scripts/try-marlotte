@@ -23,6 +23,9 @@
 // One command at a time holds `lock`, from its first look at the live folder to its last, and `open`
 // holds it until the window has closed. The system lets go of it if its holder is killed.
 //
+// `moved` there says that the owner's work went on to the installed Marlotte (scripts/bring-work). `open` then says so, and
+// no crew starts. All of it can still be read. scripts/bring-work --back takes that away again.
+//
 // --name <name> makes a second, separate one, for tests. --hidden never shows a window and takes
 // steps on stdin (desktop/tests/fixtures/pages-desktop-main.cjs).
 'use strict'
@@ -285,12 +288,13 @@ async function keep() {
   const keeping = await supervise({ engine: path.join(base, 'marlotte-fleetd'), env: engineEnv, every: EVERY, say, tell, by: 'scripts/try-marlotte',
     gone: () => app?.kill('SIGUSR2') }) // main.cjs has the window say so
   // First mate can use the SSH keys that the owner's terminal can.
-  const at = bundle(hidden ? 'hidden' : 'real'), agent = process.env.SSH_AUTH_SOCK
-  app = spawn(path.join(at, 'Contents/MacOS/Marlotte Development'), ['--build-marlotte'], { cwd: '/', env: { HOME: base, PATH: '/usr/bin:/bin', ...(agent ? { SSH_AUTH_SOCK: agent } : {}) }, stdio: hidden ? 'inherit' : ['ignore', 'ignore', 'inherit'] })
+  const at = bundle(hidden ? 'hidden' : 'real'), agent = process.env.SSH_AUTH_SOCK, moved = fs.existsSync(path.join(kept, 'moved'))
+  app = spawn(path.join(at, 'Contents/MacOS/Marlotte Development'), ['--build-marlotte'], { cwd: '/', env: { HOME: base, PATH: '/usr/bin:/bin', ...(agent ? { SSH_AUTH_SOCK: agent } : {}), ...(moved ? { MARLOTTE_MOVED: '1' } : {}) }, stdio: hidden ? 'inherit' : ['ignore', 'ignore', 'inherit'] })
   const gone = new Promise(go => { app.once('exit', (code, signal) => go(code ?? signal)); app.once('error', error => go(error.message)) })
   process.on('SIGTERM', () => app.kill('SIGTERM'))
   keeping.start()
   note('open')
+  if (moved) tell('Your work has moved to Marlotte', 'Go on there. This is the trial, and what you write here won’t follow. First mate doesn’t start here, and you can still read everything.')
   const code = await gone
   const whole = await keeping.stop()
   say('Closed, ' + code)

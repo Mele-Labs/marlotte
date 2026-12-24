@@ -130,6 +130,7 @@ function always(suggestions) {
 // cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
 // The Ship's work is in one folder, for the whole crew: `own-project.json`. scripts/try-marlotte writes the
 // first one for its own app. o.pick(win) resolves to a folder or undefined. o.engine is own-engine.cjs and o.roles own-role.cjs.
+// o.moved starts nobody, as the owner's work goes on in another Marlotte.
 // o.tools(claim) is Marlotte's own tools under that claim's binding, for that session alone (tools-main.cjs).
 function open(cfg, o) {
   need(isAbsolute(cfg.dir) && isAbsolute(cfg.key) && (cfg.program === 'claude' || isAbsolute(cfg.program)))
@@ -518,6 +519,8 @@ function open(cfg, o) {
     state(r, 'starting')
     r.trouble = undefined
     const failed = (why, more) => { r.trouble = { why, ...more }; state(r, 'off'); return false }
+    // The owner's work, and this conversation, go on in the installed app (scripts/bring-work). Two would talk over each other.
+    if (o.moved) return failed('moved')
     if (!fs.existsSync(r.project)) return failed('no-project')
     if (r.session && !fs.existsSync(r.folder ?? '')) { r.session = r.folder = r.tree = undefined; r.recall = true }
     env ??= await terminalEnv({ ...process.env, HOME: home })
@@ -1376,10 +1379,10 @@ function open(cfg, o) {
 
 // Puts the owner's sessions in front of the crew host's page calls. A role they can talk to is this
 // session; the Engine's record of who holds the role is unchanged and still shown.
-function serve(journal, handle, broadcast, { engine, roles, pagesChanged }) {
+function serve(journal, handle, broadcast, { engine, roles, pagesChanged, moved }) {
   const { BrowserWindow, dialog } = require('electron')
   const own = open({ dir: journal.crew.hostDir, program: journal.crew.own, key: join(journal.home, 'private') }, {
-    engine, roles, pagesChanged, tools: claim => require('./tools-main.cjs').session(journal, engine.token(claim)),
+    engine, roles, pagesChanged, moved, tools: claim => require('./tools-main.cjs').session(journal, engine.token(claim)),
     changed: () => { broadcast('crew-changed'); broadcast('own-changed') },
     pick: async win => {
       const out = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], message: 'Choose the folder this Ship’s work is in', buttonLabel: 'Choose' })

@@ -265,6 +265,7 @@ export function ownNoticeHTML(p: OwnPage): string {
   if (why === 'still-running') return `<h2>${t}’s last session is still closing</h2><p>Only one can hold the role at a time.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'lost') return `<h2>${t}’s role was given up here</h2><p>It was released, or given to another session. Your next message takes it up again here. If another session holds it, you’re asked first.</p>`
   const more = said ? `<pre tabindex="0">${e(said)}</pre>` : ''
+  if (why === 'moved') return `<h2>Your work has moved to Marlotte</h2><p>${t} goes on there. You can still read everything here.</p>`
   if (why === 'no-project') return `<h2>This Ship’s folder isn’t there</h2><p>${e(p.project ?? '')} was moved or deleted. Put it back and try again, or choose another folder.</p><div>${act('retry', 'Try again', true)}${act('project', 'Choose a folder')}</div>`
   if (why === 'no-claude') return `<h2>Claude Code isn’t installed on this Mac</h2><p>Install it from claude.com/claude-code, run claude once in Terminal to sign in, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'signed-out') return `<h2>Claude Code couldn’t sign in</h2><p>${SIGN_IN}, then try again.</p><div>${act('retry', 'Try again', true)}</div>`

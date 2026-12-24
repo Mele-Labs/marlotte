@@ -121,6 +121,10 @@ function lost(was, now, wanted = name => name !== 'crew_owner') {
     })
   } finally { from.close(); to.close() }
 }
+// The tables of a store that have anything in them.
+const rowsIn = file => { const db = new DatabaseSync(file, { readOnly: true }); try { return tables(db).filter(name => db.prepare(`SELECT 1 FROM "${name}" LIMIT 1`).get()) } finally { db.close() } }
+// A store as one file, with what was only in its log.
+const whole = (from, to) => { const db = new DatabaseSync(from); try { db.prepare('VACUUM INTO ?').run(to) } finally { db.close() } }
 // The files beside a store: those listed above, and what its reports attach.
 const words = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file)).flatMap(file => {
   // One that the app removes meanwhile is gone.
@@ -178,6 +182,8 @@ function fill(to, files, like) {
 }
 const manifest = copy => JSON.parse(fs.readFileSync(path.join(copies, copy, 'manifest.json')))
 const inCopy = (copy, file = 'fleet.sqlite') => path.join(copies, copy, file)
+// In a copy that stays until the owner deletes it: from before other work was brought here (bring-work.cjs).
+const stays = copy => fs.existsSync(inCopy(copy, 'before-bring'))
 // What a copy lists beside its store.
 const listed = copy => Object.fromEntries(Object.keys(manifest(copy).files).filter(file => file !== 'fleet.sqlite').map(file => [file, fs.readFileSync(inCopy(copy, file))]))
 // Numbered, so whatever the clock does the last is the newest.
@@ -234,9 +240,9 @@ function put(from, kept, places) {
     fs.renameSync(partial, path.join(copies, copy))
     sync(copies)
   } catch (error) { fs.rmSync(partial, { recursive: true, force: true }); throw error }
-  // The newest 30, the last of each day before them, and every one from an earlier Engine, to go back to.
+  // The newest 30, the last of each day before them, every one from an earlier Engine, to go back to, and each that stays.
   const list = all(), day = name => name.slice(12, 22), now = format(inCopy(copy))
-  for (const [i, old] of list.slice(0, -30).entries()) if (day(list[i + 1]) === day(old) && !(fs.existsSync(inCopy(old)) && format(inCopy(old)) < now)) fs.rmSync(path.join(copies, old), { recursive: true })
+  for (const [i, old] of list.slice(0, -30).entries()) if (day(list[i + 1]) === day(old) && !stays(old) && !(fs.existsSync(inCopy(old)) && format(inCopy(old)) < now)) fs.rmSync(path.join(copies, old), { recursive: true })
   return copy
 }
 // Drafts first: a draft saved meanwhile is then in the store, so no text can be in neither.
@@ -370,7 +376,7 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     },
   }
 }
-return { sha, wait, names, text, sync, saved, recorded, lost, words, unsent, unknown, attached, digest, write, fill, manifest, inCopy, listed, all, good, newest, trouble, moved, behind, put, copyNow, answers, writing, asOwner, supervise }
+return { rowsIn, whole, sha, wait, names, text, sync, saved, recorded, lost, words, unsent, unknown, attached, digest, write, fill, manifest, inCopy, listed, all, good, newest, trouble, moved, behind, put, copyNow, answers, writing, asOwner, supervise }
 }
 
 module.exports = { keeper }

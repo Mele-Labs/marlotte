@@ -87,7 +87,8 @@ const offer = build => {
   assert.equal(ran.status, 0, ran.stdout + ran.stderr)
 }
 const [first, second, broken] = made
-function clean() { sweep(); fs.rmSync(base, { recursive: true, force: true }); fs.rmSync(folder, { recursive: true, force: true }) }
+const trial = base + 'trial-live'
+function clean() { sweep(); for (const dir of [base, trial]) fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(folder, { recursive: true, force: true }) }
 
 test.before(() => {
   clean()
@@ -263,4 +264,37 @@ test('a build that does not start is put back by itself, and says so', async () 
   assert.equal((await next.act('dismiss')).recovery, null)
   await next.quit()
   assert.deepEqual(engines(), [])
+})
+
+test('the work of another Marlotte comes into a new one that has only been opened, its conversation goes on, and one command undoes it', async () => {
+  // The other one is this one until now, under the names that scripts/try-marlotte uses. The project stays where it is.
+  const { project } = JSON.parse(fs.readFileSync(path.join(crew, 'own-project.json')))
+  fs.renameSync(base, trial)
+  fs.renameSync(path.join(trial, 'Profile'), path.join(trial, 'test'))
+  fs.writeFileSync(path.join(trial, 'ready'), '')
+  const opened = await start()
+  await opened.quit()
+  assert.deepEqual(pages(), [])
+  fs.rmSync(path.join(project, '.git'), { recursive: true })
+  execFileSync('/bin/cp', ['-Rp', path.join(trial, path.relative(base, project)) + '/.', project])
+  const bring = (...args) => { const ran = spawnSync(process.execPath, [path.join(__dirname, '../../scripts/bring-work'), '--into', base, '--app', app, '--name', name + 'trial', ...args], { encoding: 'utf8', env: { HOME: folder, PATH: '/usr/bin:/bin' } }); assert.equal(ran.status, 0, ran.stdout + ran.stderr) }
+  fs.mkdirSync(path.join(folder, 'Marlotte Trial', name + 'trial'), { recursive: true })
+  bring()
+  assert.ok(fs.existsSync(path.join(folder, 'Marlotte Trial', name + 'trial', 'moved')))
+  const me = await start()
+  assert.deepEqual(me.asked, [])
+  assert.deepEqual(pages(), ['Half written', 'Kept words', 'Later words'])
+  await me.step('answer', 1)
+  await me.evaluate(`document.querySelector('[data-place=home]').click()`)
+  await until('the conversation', async () => (await talking(me).page()).items.some(i => i.text?.includes('Before the update')))
+  assert.equal((await talking(me).page()).session, true)
+  await talking(me).say(homeBox, 'After it came')
+  assert.ok((await talking(me).page()).items.some(i => i.text?.includes('Before the update')))
+  await me.quit()
+  bring('--back')
+  assert.deepEqual(pages(), [])
+  const empty = await start()
+  await empty.quit()
+  bring('--back')
+  assert.deepEqual(pages(), ['Half written', 'Kept words', 'Later words'])
 })

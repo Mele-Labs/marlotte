@@ -40,6 +40,8 @@ const privately = dir => { const st = fs.lstatSync(dir, { throwIfNoEntry: false 
 
 /** Before Electron opens any file of its own. The same answers as startup.launch, for main.cjs. */
 function begin(pkg, { where, paths, lock }) {
+  // Only scripts/try-marlotte says so, to its own app.
+  delete process.env.MARLOTTE_MOVED
   const it = spec(pkg), { base, profile } = it, root = path.join(base, profile)
   let aside, made
   try { aside = startup.holding(where); made = fs.lstatSync(aside) } catch {
