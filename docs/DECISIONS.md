@@ -578,4 +578,10 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - The creator already works this way: a seed and a table of traits give the same drawing every time (`docs/design/prototypes/voyage-creators/core.js` on `desktop/life`).
 - First mate's reading: this covers using the creator's drawing for deckhands, in the version that brings the whole crew. The creator's own screens still wait for the owner's yes.
 
+**The deckhand is the swab.** Owner, 24 December, shown a Highland calf (A) and a swab (B) with 24 faces each, and First mate's recommendation of B: "Agreed".
+
+- The swab is a small round thing that is nearly all hair. Its outline tells one deckhand from another at chart size, and nobody takes it for one of the seven crew members.
+- "Swab" names the drawing only. In the app the word is "deckhand".
+- It still gets the crew's fur texture and warm light.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
