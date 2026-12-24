@@ -1363,14 +1363,14 @@ it('First mate asks, plans, and starts only what was approved, in the packaged a
   await me.step('type', 'New Voyage: Nobody forgets a class.'); await me.step('key', ['Return'])
   await said('Three things would change the plan.')
   await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
-  await me.click('[data-home-needs] [data-quiz-open]')
+  await me.click('[data-home-needs] [data-notice]')
   for (const { question } of quiz) { await heading(question); await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]') }
   await said('The plan has two steps.') // the stand-in’s own words
   await act({ action: 'send', text: 'start step' })
   await said('It has to wait for your approval.')
   assert.deepEqual(states(), ['waiting', 'waiting'])
   await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
-  await me.click('[data-home-needs] [data-quiz-open]')
+  await me.click('[data-home-needs] [data-notice]')
   await me.click('[data-approve-yes]')
   await said('Started: Write the message')
   assert.deepEqual(states(), ['running', 'waiting'])

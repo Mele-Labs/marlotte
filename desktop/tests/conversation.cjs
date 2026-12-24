@@ -573,6 +573,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     await me.until(`document.documentElement.dataset.theme === '${theme}'`, theme)
     for (const width of [390, 480, 600, 768, 900, 1024, 1280]) {
       await me.run('size', [width, 900])
+      await me.until(`innerWidth === ${width}`, width + ' wide')
       // With room for one side, the title bar says which is on show, and the block gives the conversation up to it.
       const one = await me.evaluate(`document.querySelector('main').parentElement.clientWidth < 950`)
       await me.until(`document.querySelector('[data-beside-switch] [data-side=both]').hidden === ${one}`, 'the title bar to know the width')

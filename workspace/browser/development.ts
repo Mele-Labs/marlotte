@@ -5091,10 +5091,12 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     waits: () => role(firstMate)?.status === 'waiting',
     tuck: on => tuckRail(on),
   })
-  // Closed, it goes back to its block on the Voyage.
+  // Closed, it goes back to its block on the Voyage. It leaves it when the window has room for one side, and is back with more.
   if (side) {
-    let was = side.host.hidden
-    new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
+    const both = root.querySelector<HTMLElement>('[data-beside-switch] [data-side=both]')!, now = () => `${side.host.hidden} ${both.hidden}`
+    let was = now()
+    const seen = new MutationObserver(() => { if (was !== now()) { was = now(); journey?.crewChanged?.() } })
+    for (const el of [side.host, both]) seen.observe(el, { attributes: true, attributeFilter: ['hidden'] })
   }
   // Beside what is open, ready to write in. `text` goes in an empty box only.
   function write(text = '', still = false) {
