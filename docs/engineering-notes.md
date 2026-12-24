@@ -140,7 +140,7 @@ What went where. Borrowed caller identity: [the crew's Voyage record](crew/voyag
 | Field | Record |
 |---|---|
 | Applies to | Two Claude Code sessions started together, each making its own worktree of the same repository |
-| Observed | Seen at runtime with Apple git 2.54: two `git worktree add` at the same moment, 400 pairs each way. In brand new repositories 1 pair failed (`failed to read .git/worktrees/…/commondir`). In one repository that already had worktrees none did. In the desktop's own test, where a stand-in for Claude Code runs that command, 3 of 81 runs failed the same way: the session didn't start, and the owner's message was kept and marked not sent |
+| Observed | Seen at runtime with Apple git 2.54: two `git worktree add` at the same moment, 400 pairs each way. In brand new repositories 1 pair failed (`failed to read .git/worktrees/…/commondir`). In one repository that already had worktrees none did, there or in a later run of 1,200 pairs. In the desktop's own test, where a stand-in for Claude Code runs that command, 3 of 81 runs failed the same way: the session didn't start, and the owner's message was kept and marked not sent |
 | Not seen | Which git command the real Claude Code runs to make a worktree, and whether it tries again when that fails. No session of it was started for this |
 | Interpretation | Inferred. The first worktrees of a repository are the ones at risk. Nothing is lost when it happens |
 | Decision | Crew sessions aren't started one after another in this version. That would slow every start to avoid a rare failure that keeps his words |

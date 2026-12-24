@@ -17,7 +17,7 @@ const inWorld = (world?: World) => world && world !== 'nautical' ? ` data-world=
 export const harborScene = (world?: World, height?: 'short') => `<div class="life" data-life="harbor"${inWorld(world)}${height ? ` data-height="${height}"` : ''} aria-hidden="true"></div>`
 
 /** A Voyage's own scene, ship and crew, always the same for that Voyage. The ship stands as far along
- * as the steps that are really done: verified or accepted, never just reported. Without `steps` the
+ * as the steps the owner accepted, never those only reported done. Without `steps` the
  * record is incomplete, and the ship stays where it was last known to be. */
 export const voyageArt = (v: { slug: string; done?: number; steps?: number; world?: World }) =>
   `<div class="life" data-life="voyage" data-of="${escape(v.slug)}"${inWorld(v.world)}${v.steps === undefined ? '' : ` data-way="${v.steps ? (v.done ?? 0) / v.steps : 0}"`} aria-hidden="true"></div>`

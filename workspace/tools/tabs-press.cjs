@@ -4,7 +4,8 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/tabs-press.cjs [part]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails. With [part], only the parts so named.
-const { open, v, crewRole, until, pw, EXE } = require('./mission-press.cjs')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const { open, v, crewRole, until, pw, EXE } = require('./mission-press.cjs'), { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const only = process.argv[2]
 const at = '2026-12-23T17:20:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }, his = { ...by, by: 'owner', agent: false }
 const crew = { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }
@@ -233,6 +234,37 @@ part('A failed check and a long report', async browser => {
     check(w + 'nothing is wider than the window', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await s.close()
   }
+})
+
+part('Pages', async browser => {
+  const engine = pagesEngine('demo', 9, true), hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-press-'))
+  fs.chmodSync(hostDir, 0o700)
+  const h = pagesHost({ native: engine.native, ship: 'demo', hostDir, submit: w => w(), check() {}, stopped: () => false }), names = { list: h.list, latest: h.latest, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, arrange: h.arrange, place: h.place }
+  engine.write('Tile store notes', 'Where the tiles live.')
+  try {
+    const s = await voyage(browser, { records: { state: 'ready', read: at, voyages: [] }, pages: (n, ...a) => names[n]({}, ...a.map(x => x ?? undefined)) }), { page } = s
+    check('With no Page in the Voyage there is no Pages tab, and a Page can be started from Overview', !(await s.tabs()).some(t => /^Pages/.test(t)) && await page.locator('[data-journal] [data-kind=pages] [data-new-page]').isVisible(), await s.tabs())
+    await page.locator('[data-journal] [data-kind=pages] [data-new-page]').click()
+    await page.locator('.pages [aria-label="Page title"]').fill('Marina checklist')
+    for (let i = 0; i < 100 && ![...engine.pages.values()].some(x => x.at(-1).version.title === 'Marina checklist'); i++) await page.waitForTimeout(50)
+    await page.locator('nav [data-journey-row]').first().click(); await until(page, 'journal-title')
+    await page.waitForFunction(() => document.querySelector('[data-voyage-views] [data-view=pages]'))
+    check('A Page in it brings the tab, with how many', (await s.tabs()).includes('Pages 1'), await s.tabs())
+    await s.tab('pages')
+    check('which lists them', /Marina checklist/.test(await s.text('[data-journal]')), await s.text('[data-journal]'))
+    await page.locator('[data-journal] [data-page-list] button', { hasText: 'Marina checklist' }).click()
+    await page.locator('.pages [aria-label="Page title"]').waitFor()
+    check('and opens one', await page.locator('.pages [aria-label="Page title"]').evaluate(el => el.value ?? el.textContent) === 'Marina checklist')
+    await s.close()
+  } finally { fs.rmSync(hostDir, { recursive: true }) }
+})
+
+part('A short window', async browser => {
+  const s = await voyage(browser, { width: 1280, height: 520 }), { page } = s
+  await s.tab('results'); await page.evaluate(() => { document.querySelector('main').scrollTop = 400 })
+  const y = await page.evaluate(() => Math.round(document.querySelector('[data-voyage-views]').getBoundingClientRect().top - document.querySelector('main').getBoundingClientRect().top))
+  check('In a short window the tabs still stay at the top', y === 0, y)
+  await s.close()
 })
 
 part('Beside First mate', async browser => {

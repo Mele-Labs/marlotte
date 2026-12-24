@@ -2456,7 +2456,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   min-height: 4.5em; padding: var(--talk-space-8) var(--talk-space-12); color: var(--ink); background: var(--elevated);
   border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); resize: vertical;
 }
-.development [data-journal] [data-accept] form > .journey-note { margin: 0; }
 .development [data-journal] button[data-sitting] { justify-self: start; border: var(--talk-rule) solid var(--control-border); }
 /* Accept and Send back are one choice: a row of peers, wrapping only when there is no room. */
 .development [data-journal] [data-sitting-actions] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); justify-self: start; }
@@ -2567,13 +2566,13 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 /* Options are full-width rows; the chosen one takes the primary edge. */
 .development [data-journal] [data-sitting-card] [data-answer] fieldset label { padding: var(--talk-space-10) var(--talk-space-12); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); color: var(--ink); font-size: 1em; }
 .development [data-journal] [data-sitting-card] [data-answer] fieldset label:has(:checked) { border-color: var(--primary); }
-.development [data-journal] [data-sitting-card] [data-answer] fieldset input[type=radio] { margin-top: calc((1lh - 1em) / 2); }
+.development [data-journal] [data-sitting-card] [data-answer] fieldset input[type=radio] { width: 1em; height: 1em; font: inherit; margin-top: calc((1lh - 1em) / 2); }
+.development [data-journal] [data-result] [data-accept] form { max-width: none; }
 .development [data-journal] [data-sitting-card] [data-asserted] { margin-top: var(--talk-space-16); }
-/* The rail's Sitting: its count where a row's trailing mark goes. */
 
 .development [data-step-chat]:not(:empty) { display: block; font-size: var(--desk-min-type); font-weight: 400; color: var(--ink-2); margin-top: .25em; }
 .development [data-review-action] { color: var(--primary); font-weight: 600; }
-.development [data-journal] [data-accept] form > .journey-note { margin-block: var(--talk-space-6); }
+.development [data-journal] [data-accept] form > .journey-note { margin: 0; }
 /* The plan remains readable with the illustration and motion disabled. */
 .development [data-progress-label] { color: var(--ink); font: var(--desk-label); }
 .development [data-progress-track] { display: flex; gap: var(--talk-space-4); margin-block: var(--talk-space-10) var(--talk-space-16); overflow: hidden; }
