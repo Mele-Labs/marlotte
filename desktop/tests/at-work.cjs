@@ -88,7 +88,7 @@ test('one session holding work in several places moves none it can’t be placed
   // Unless the session says which it is on.
   const on = (at, status = 'working') => show(crew(role('engineer', status, { on: at })), v)
   on({ voyage: 'o', step: 'x' })
-  assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word]), [['lit', 'Engineer is working'], ['go', 'Working']])
+  assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word]), [['lit', 'Not working'], ['go', 'Working']], 'and so not on the other')
   on({ voyage: 's', step: 'a' })
   assert.deepEqual(v.voyages.map(r => lamp(v, r)), ['go', 'lit'])
   assert.match(journalHTML(v), /data-step="a"(?:(?!<\/article>)[^])*data-lamp="go"/)
@@ -124,7 +124,35 @@ test('whoever stopped to ask the owner calls from their Voyage and its step', ()
   v = at('waiting', [step('a', ENGINEER)], [other('o', ENGINEER)])
   assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word, voyageStands(v, r).calls]), Array(2).fill(['lit', 'Engineer is waiting on you', false]))
   v = at('waiting', [step('a', ENGINEER)], [other('o', ENGINEER)], { on: { voyage: 'o' } })
-  assert.deepEqual(v.voyages.map(r => lamp(v, r)), ['lit', 'wait'])
+  assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word]), [['lit', 'Not working'], ['wait', 'Waiting on you']])
+  // One question waits in one Voyage, and its page says so under its title as its row does.
+  assert.match(journalHTML(at('waiting', [step('a', ENGINEER)], [], {})), /data-meta class="journey-note"><span>Read only/)
+  const page = at('waiting', [step('a', ENGINEER)]); page.sitting = {}
+  assert.match(journalHTML(page), /data-meta class="journey-note">[^\n]*Waiting on you/)
+})
+
+test('what a session says it is on decides, whatever else it holds', () => {
+  // The Carpenter holds one step, in one Voyage, and says they are on something else.
+  const CARPENTER = { role: 'carpenter' }, still = /data-lamp="(go|review|wait)"/
+  for (const status of ['working', 'waiting']) {
+    const on = at => crew(role('carpenter', status, { on: at }))
+    let v = show(on({ voyage: 'elsewhere' }), read([], [other('o', CARPENTER)]))
+    assert.deepEqual([lamp(v, v.voyages[1]), voyageStands(v, v.voyages[1]).word, voyageStands(v, v.voyages[1]).calls], ['lit', 'Not working', false], status)
+    // Their only step, while they are on another Voyage, and on another step of this one.
+    for (const at of [{ voyage: 'elsewhere', step: 'x' }, { voyage: 's', step: 'x' }]) {
+      v = show(on(at), read([step('a', CARPENTER)]))
+      const row = /<article[^>]*data-step="a"[^]*?<\/article>/.exec(journalHTML(v))[0]
+      assert.doesNotMatch(row, still, status + JSON.stringify(at))
+      assert.match(row, /data-assignment>[^\n]* · Not working</)
+    }
+    // Two steps here, and only the Voyage said: it is one of them, and which isn't known.
+    v = show(on({ voyage: 's' }), read([step('a', CARPENTER), step('b', CARPENTER)]))
+    assert.equal(lamp(v), status === 'working' ? 'go' : 'wait')
+    assert.doesNotMatch(journalHTML(v), /Not working/)
+    // Saying nothing, they are on the only one they hold.
+    v = show(on({}), read([step('a', CARPENTER)]))
+    assert.equal(lamp(v), status === 'working' ? 'go' : 'wait')
+  }
 })
 
 test('the number at work is the number of steps whose light moves', () => {

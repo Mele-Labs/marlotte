@@ -53,7 +53,7 @@ const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch
 
 // A Ship that keeps no conversation on its Voyages: there, a Voyage has the way to ask First mate instead.
 const noTalk = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7], ['plan', 0, 1, 7], ['crew', 1, 0, 5]].map(([kind, column, order, width], i) => ({ id: 'q' + i, kind, shows: {}, column, order, width, height: 0 })) } }] } : { state: 'unavailable' }
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false, unsent } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, kept, own = false, unsent, naming } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -64,6 +64,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   if (readDialogue) await context.exposeFunction('readDialogueView', readDialogue)
   if (pages) await context.exposeFunction('pagesHost', pages)
   if (layouts) await context.exposeFunction('layoutsHost', layouts)
+  if (naming) await context.exposeFunction('namingHost', naming)
   if (feedback) await context.exposeFunction('feedbackHost', feedback)
   // What is in First mate's box, kept where every window can read it.
   if (unsent) await context.exposeFunction('unsentHost', (what, now) => what === 'read' ? { pictures: [], ...unsent.now } : (unsent.now = now, true))
@@ -116,6 +117,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
         page: async (name, since) => ({ rev: 1, name, title: 'First mate', state: 'idle', since: '', stopping: false, sample: false, copy: false, session: true, folder: '/work', project: '/work', name_of_project: 'work', modes: ['default'], mode: 'default', model: '', models: [], commands: [], order: [], items: [] }) } }
     if (records) { p.records = records; window.offlineVoyage.records = async () => { p.reads = (p.reads || 0) + 1; if (p.hold) await p.hold; return structuredClone(p.records) } }
+    if (window.namingHost) window.offlineVoyage.naming = page => window.namingHost(page)
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
     else if (pages) permitted({})
@@ -144,7 +146,7 @@ const until = (page, id) => page.waitForFunction(id => document.activeElement?.i
 const texts = (page, sel) => page.locator(sel + ' >> visible=true').evaluateAll(a => a.map(x => x.innerText.replace(/\s+/g, ' ').trim()))
 const change = (page, next) => page.evaluate(n => window.__press.change(n), next)
 const pressed = page => page.evaluate(() => window.__press)
-const dismiss = async (page, key) => { await page.locator('#talk-more-' + key).click(); await page.locator('[data-module-menu]').getByRole('button', { name: 'Dismiss' }).click() }
+const dismiss = async (page, key) => { await page.locator('#talk-more-' + key).click(); await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Dismiss' }).click() }
 const mission = id => `#rail-mission-${id} > [data-row]`
 const atHome = page => page.waitForSelector('[data-home-brief] >> visible=true')
 const goHome = async page => {
@@ -232,7 +234,7 @@ if (require.main === module) (async () => {
       check('Home names the Ship and says what is recorded', ['Example Ship', 'Needs you 2', 'Keep the example?', 'First mate', 'First example Voyage', 'Second example Voyage'].every(x => text.includes(x)), text)
       check('the briefing says the active step once and places its holder on it', text.split('Second example step').length === 2 && !text.includes(goal) && /Example role · .*Second example step/.test(await page.locator('#home-continue [data-home-report]').innerText()))
       const railSays = await page.locator('[data-journey-row] [data-rail-work]').innerText()
-      check('the rail says what waits for him', railSays === 'Needs you', railSays)
+      check('the rail says what waits for him', railSays === 'Waiting on you', railSays)
       check('Home leaves the completed Voyage in the archive only', (await page.locator('.home-brief [data-slug=ship-two]').count()) === 0 && (await page.locator('[data-past-library] [data-slug=ship-two]').count()) === 1 && (await page.locator('.home-columns').count()) === 0)
       check('one primary action in the briefing', (await page.locator('[data-home-brief] .primary').count()) === 1)
       await page.locator('#home-open-ve_7').click()
@@ -1448,7 +1450,7 @@ if (require.main === module) (async () => {
       const fits = () => page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
         wide: [...document.querySelectorAll('[data-plan] *')].filter(x => x.getClientRects().length && x.getBoundingClientRect().right > innerWidth + 1).map(x => x.tagName) }))
       const order = steps.map(s => s.id).join()
-      const words = ['Done', 'Reported done', 'Needs you', 'In progress', 'Failed', 'Reported done', 'Reported done', 'On hold', 'Queued', 'Not started', 'Not started']
+      const words = ['Done', 'Reported done', 'Waiting on you', 'In progress', 'Failed', 'Reported done', 'Reported done', 'On hold', 'Queued', 'Not started', 'Not started']
 
       await toOverview()
       const search = page.locator('#plan-search'), filter = page.locator('#plan-filter')
@@ -1484,7 +1486,7 @@ if (require.main === module) (async () => {
       check(at_+'clearing brings the whole plan back',(await matches()).length===steps.length)
       const seen = await rows()
       check(at_ + 'the plan keeps its order and step numbers', seen.map(r => r.id).join() === order && seen.map(r => r.number).join() === steps.map((s, i) => i + 1).join(), seen.map(r => r.id + ':' + r.number))
-      check(at_ + 'each row shows one glyph and its short words, with Needs you only for the waiting handback', seen.every(r => r.glyphs === 1) && seen.map(r => r.words).join() === words.join(), seen.map(r => r.words + '/' + r.glyphs))
+      check(at_ + 'each row shows one glyph and its short words, with Waiting on you only for the waiting handback', seen.every(r => r.glyphs === 1) && seen.map(r => r.words).join() === words.join(), seen.map(r => r.words + '/' + r.glyphs))
       check(at_ + 'titles are whole, wrapping where they need to', seen.every(r => !r.clipped) && seen.map(r => r.title).join() === steps.map(s => s.title).join() &&
         (!phone || seen.find(r => r.id === 'm3').lines >= 2), seen.map(r => r.title + '/' + r.lines + (r.clipped ? '/clipped' : '')))
       check(at_ + 'a hostile title stays text', await page.locator('main img[src=x]').count() === 0 && !(await page.evaluate(() => window.__hit)))
@@ -1538,7 +1540,7 @@ if (require.main === module) (async () => {
         const expected = ['1 of 11 verified', '1 needs you', '1 failed', '1 failed verification', '1 may be out of date', '1 queued', '1 waiting for review', '3 reported done', '3 not started']
         check(at_ + 'under a review note the breakdown stays directly under Plan', await shows('[data-holds]') === 1 && await shows('#journal-plan + [data-plan-status]') === 1 &&
           (await tally()).join() === expected.join(), await tally())
-        check(at_ + 'held work under review never reads Needs you', (await texts(page, '[data-step=m8] .phase')).join() === 'On hold' && (await texts(page, '[data-holds] h2')).join() === 'Waiting for review')
+        check(at_ + 'held work under review never reads as a wait', (await texts(page, '[data-step=m8] .phase')).join() === 'On hold' && (await texts(page, '[data-holds] h2')).join() === 'Waiting for review')
         const again = await fits()
         check(at_ + 'the plan under a review note fits the screen', again.over <= 0 && !again.wide.length, again)
         await shoot(page, `mobile-plan-holds-${width}`)
@@ -2301,7 +2303,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { journal: showing(list, 'alpha-one', { decisions: [], steps: [going] }) })
       for (const slug of ['ship-one', 'ship-two', 'alpha-two']) {
         const row = await page.locator('nav #rail-voyage-' + slug).innerHTML(), card = await page.locator(`main [data-voyage-row][data-slug=${slug}]:not([id^=open-])`).first().evaluate(el => (el.closest('li,article') ?? el).innerText), waits = slug !== 'alpha-two'
-        check('the sidebar and the card agree about ' + slug, row.includes('Needs you') === waits && row.includes('data-lamp="wait"') === waits && card.includes('Needs you') === waits, [row, card])
+        check('the sidebar and the card agree about ' + slug, row.includes('Waiting on you') === waits && row.includes('data-lamp="wait"') === waits && card.includes('Waiting on you') === waits, [row, card])
       }
       const folded = async id => (await page.locator(`${mission(id)} [data-rail-end]`).innerHTML()).includes('data-rail-waits')
       check('and a Mission says it for a Voyage inside', await folded('example-beta') && !await folded('example-alpha'))
@@ -2370,7 +2372,7 @@ if (require.main === module) (async () => {
       const row = slug => pane.locator('#group-voyage-' + slug), said = slug => row(slug).evaluate(x => [...x.querySelectorAll('strong,[data-voyage-state],[data-home-report]')].map(y => y.textContent.replace(/\s+/g, ' ').trim()))
       const cards = JSON.stringify([await said('map-routes'), await said('sign-berths'), await said('brief-crew'), await said('old-map')])
       check(at + 'each Voyage says how it stands and only what its report holds', cards === JSON.stringify([['Map the routes', 'Activity unknown', '1 running · 2 of 5 steps reported done'],
-        ['Sign the berths', 'Needs you', '1 of 4 steps reported done'], ['Brief the crew', 'Not started'], ['Retire the old map', 'Done', '3 of 3 steps reported done']]), cards)
+        ['Sign the berths', 'Waiting on you', '1 of 4 steps reported done'], ['Brief the crew', 'Not started'], ['Retire the old map', 'Done', '3 of 3 steps reported done']]), cards)
       check(at + 'another Mission\'s work never shows here', !(await pane.innerText()).includes('Not this Mission') && !(await pane.innerText()).includes('4 running'))
       await page.keyboard.press('Tab')
       const first = await focus(page); await page.keyboard.press('Tab')
@@ -2424,7 +2426,7 @@ if (require.main === module) (async () => {
       const seen = await rows()
       check(at_ + 'each open Voyage has a card, by owner-friendly name, and finished ones step aside', seen.map(r => r[1]).join('|') === ['Map the routes', hostile, 'Brief the crew', 'Tidy the quay', 'Untitled work', 'Elsewhere in the Ship'].join('|'), seen)
       check(at_ + 'an older running report carries its date', /^1 running as of .+ · 2 of 5 steps reported done$/.test(seen[0]?.[3]), seen[0])
-      check(at_ + 'each says where it stands and only what its report holds', seen[1]?.[2] === 'Needs you' && seen[1]?.[3] === '1 of 4 steps reported done' && seen[2]?.[2] === 'Not started' && seen[2]?.[3] === '', seen)
+      check(at_ + 'each says where it stands and only what its report holds', seen[1]?.[2] === 'Waiting on you' && seen[1]?.[3] === '1 of 4 steps reported done' && seen[2]?.[2] === 'Not started' && seen[2]?.[3] === '', seen)
       check(at_ + 'reports are never called verified', !/verified/i.test(all))
       check(at_ + 'the harbor stays, without the unrelated crew update or its time', await page.locator('[data-life=harbor] svg').count() > 1 && !/Crew update|Unrelated crew task|Checked/.test(all))
       check(at_ + 'no raw IDs or record titles where a name exists', !/mission:|map-routes|loose-ends/.test(all))
@@ -2578,7 +2580,7 @@ if (require.main === module) (async () => {
       const v = await sent('What is left?')
       check(`a Voyage's own box is on its page, and carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
       await page.locator('[data-own-act=more]').click()
-      await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation' }).click()
+      await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'New conversation' }).click()
       check(`New conversation is in the menu ${at}`, (await pressed(page)).own.some(r => r.action === 'new'), (await pressed(page)).own)
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()

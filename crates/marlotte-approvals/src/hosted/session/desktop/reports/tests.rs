@@ -160,6 +160,45 @@ async fn a_report_is_resolved_only_in_this_ship() {
 }
 
 #[tokio::test]
+async fn keeping_is_read_and_changed_only_by_its_own_two_settings() {
+    let op = |name: &str| json!({ "name": name, "v": 1, "permission": null, "mutating": false, "input_schema": {}, "result_schema": {} });
+    let settings = vec![op("settings.get"), op("settings.set")];
+    let resolving = vec![op("settings.get"), op("settings.set"), op("reports.resolve")];
+    for (known, said) in [
+        (vec![op("settings.get")], Err(PageError::Unsupported)),
+        (settings, Ok(Keeping { age: None, room: 2048 })),
+        (resolving, Ok(Keeping { age: Some(90), room: 2048 })),
+    ] {
+        let base = Base::new();
+        let host = base.host(base.client().with_owner_token(TOKEN));
+        let turn = std::sync::atomic::AtomicUsize::new(0);
+        stand_in(&base.home(), move || match turn.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            0 => reply("catalogue.list", json!({ "operations": known.clone() })),
+            _ => reply("settings.get", json!({ "settings": [
+                { "key": "retention.attachments_max_bytes", "value": 2048, "default": 1 },
+                { "key": "retention.report_max_age_days", "value": 90, "default": 90 },
+            ] })),
+        });
+        assert_eq!(host.keeping().await, said);
+    }
+    for (what, name) in [(Keeps::Age, "retention.report_max_age_days"), (Keeps::Room, "retention.attachments_max_bytes")] {
+        // Anything but its own value back is not known to have changed.
+        for (value, said) in [(json!(30), Ok(())), (json!(31), Err(PageError::Unknown))] {
+            let base = Base::new();
+            let host = base.host(base.client().with_owner_token(TOKEN));
+            let asked = stand_in(&base.home(), move || reply("settings.set", json!({ "key": name, "value": value, "previous": 90 })));
+            assert_eq!(host.keep(what, 30, "k-1".into()).await, said);
+            let call = asked.lock().unwrap()[0].clone();
+            assert_eq!((&call["op"], &call["idempotency_key"]), (&json!("settings.set"), &json!("k-1")));
+            assert_eq!(call["input"], json!({ "key": name, "value": 30 }));
+        }
+    }
+    let base = Base::new();
+    let host = base.host(base.client().with_owner_token(TOKEN));
+    assert_eq!(host.keep(Keeps::Age, 30, "k-1".into()).await, Err(PageError::Unavailable));
+}
+
+#[tokio::test]
 async fn answers_come_from_the_crew_in_this_ship_and_are_read_once() {
     let base = Base::new();
     let host = base.host(base.client().with_owner_token(TOKEN));

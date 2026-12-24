@@ -126,7 +126,7 @@ impl EngineClient {
     }
 
     /// [`EngineClient::from_env`], starting `marlotte-fleetd` when no Engine answers: the one beside
-    /// this program, else the one on `PATH`. Waits up to [`START_WAIT`] for its socket.
+    /// this program, else the one on `PATH`. Waits up to [`START_WAIT`] for it to answer.
     pub async fn connect_or_start() -> Result<Self, ClientError> {
         let client = Self::from_env()?;
         client.start_if_missing(find_engined().as_deref()).await?;

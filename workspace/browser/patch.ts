@@ -1,7 +1,7 @@
 // Redrawing part of a page someone is using.
 
-// What says who is at work: a step's standing and holder, the summary's lines, and a Voyage's state.
-const LIGHTS = '.phase, [data-holder], [data-home-underway], [data-voyage-state], [data-home-report]'
+// What says who is at work: a step's standing and holder, the summary's lines, and a Voyage's state, in the list and under its title.
+const LIGHTS = '.phase, [data-holder], [data-home-underway], [data-voyage-state], [data-home-report], [data-journal] > [data-meta]'
 export const lights = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>(LIGHTS)].filter(el => !el.parentElement?.closest(LIGHTS))
 const parsed = (html: string) => { const t = document.createElement('template'); t.innerHTML = html; return t.content }
 const same = (a: Node, b: Node) => a.cloneNode(false).isEqualNode(b.cloneNode(false))

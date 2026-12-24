@@ -4,8 +4,9 @@ use super::{DesktopHost, PageError};
 use marlotte_engine_api::{
     AttachmentKind, CatalogueList, CreateReport, Created, ErrorCode, ListReports, ListReportsV2, ListThreads,
     NoInput, Operation, ReadThread, Report, ReportListV2, ReportRowV2, ReportShown, ReportStateNow, ReportsCreate,
-    ReportsList, ReportsListV2, ReportsResolve, ReportsShow, ResolveReport, ShowReport, ThreadShown, ThreadsList,
-    ThreadsRead, MAX_ATTACHMENT_BYTES, OWNER_PARTY,
+    ReportsList, ReportsListV2, ReportsResolve, ReportsShow, ResolveReport, SetSetting, SettingsGet, SettingsSet,
+    ShowReport, ThreadShown, ThreadsList, ThreadsRead, ATTACHMENTS_MAX_BYTES, MAX_ATTACHMENT_BYTES, OWNER_PARTY,
+    REPORT_MAX_AGE_DAYS,
 };
 use serde::Serialize;
 
@@ -34,6 +35,21 @@ pub struct Listed {
 pub struct Answers {
     pub cursor: String,
     pub answers: Option<Vec<Answer>>,
+}
+
+/// How long this Engine keeps resolved reports, in days, and how much room their attachments may take, in
+/// bytes. `age` is None when it can't resolve one, because it then goes by when a report was made.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Keeping {
+    pub age: Option<u64>,
+    pub room: u64,
+}
+
+/// The two of the Engine's settings that the app changes. It names no other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keeps {
+    Age,
+    Room,
 }
 
 /// A crew member answers a report with a message that starts with its number: `Report 12: …`.
@@ -84,6 +100,31 @@ impl DesktopHost {
         self.show_report(report).await?;
         let now = self.send_page::<ReportsResolve>(&ResolveReport { report, resolved }, Some(key)).await?;
         (now.report == report).then_some(now).ok_or(PageError::Unknown)
+    }
+
+    /// For the whole Engine, not one Ship.
+    pub async fn keeping(&self) -> Result<Keeping, PageError> {
+        let known = self.read_page_op::<CatalogueList>(NoInput {}).await?.operations;
+        let has = |name: &str, v: u32| known.iter().any(|op| op.name == name && op.v == v);
+        if !has(SettingsGet::NAME, SettingsGet::V) || !has(SettingsSet::NAME, SettingsSet::V) {
+            return Err(PageError::Unsupported);
+        }
+        let all = self.read_page_op::<SettingsGet>(NoInput {}).await?.settings;
+        let of = |key: &str| all.iter().find(|s| s.key == key).and_then(|s| s.value.as_u64()).ok_or(PageError::Unavailable);
+        let age = has(ReportsResolve::NAME, ReportsResolve::V).then(|| of(REPORT_MAX_AGE_DAYS)).transpose()?;
+        Ok(Keeping { age, room: of(ATTACHMENTS_MAX_BYTES)? })
+    }
+
+    /// Less time or room deletes at the Engine's next sweep, and not before. After `Unknown`, read it again.
+    pub async fn keep(&self, what: Keeps, value: u64, key: String) -> Result<(), PageError> {
+        self.verify().map_err(|_| PageError::Unavailable)?;
+        let name = match what {
+            Keeps::Age => REPORT_MAX_AGE_DAYS,
+            Keeps::Room => ATTACHMENTS_MAX_BYTES,
+        };
+        let input = SetSetting { key: name.to_owned(), value: value.into() };
+        let now = self.send_page::<SettingsSet>(&input, Some(key)).await?;
+        (now.key == name && now.value.as_u64() == Some(value)).then_some(()).ok_or(PageError::Unknown)
     }
 
     /// Another Ship's report is refused as one that isn't there.

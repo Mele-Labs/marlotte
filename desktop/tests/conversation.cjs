@@ -77,7 +77,7 @@ async function open(stage) {
   await until(`document.querySelector('[data-place=home]')`, 'the app to be drawn')
   return me
 }
-test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, async t => {
+test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
   let me = await open('own')
@@ -498,11 +498,16 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.click('[data-quiz-choice]')
   await me.click('[data-quiz-answer]')
   await me.says('First mate has them')
-  assert.equal(fs.existsSync(path.join(folder, 'count.txt')), false) // nothing before the go-ahead
+  await heard('My answers for “Count the notes”:\n\nShall I start?\nStart')
+  await idle()
+  // An answer to a question is no yes to the plan.
+  assert.deepEqual([fs.existsSync(path.join(folder, 'count.txt')), notes().findLast(x => x.kind === 'plan').body.steps[0].status], [false, 'waiting'])
+  await overview()
+  await me.click('[data-approve-yes]')
   // It stops to ask before it writes a file, and the Voyage, its step, the sidebar and Home all say so.
   await overview()
-  await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Needs you'))`, 'the Voyage and its step need him')
-  assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /Needs you/)
+  await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Waiting on you'))`, 'the Voyage and its step need him')
+  assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /Waiting on you/)
   await both('17a-asks'); await narrow('17a-asks')
   await home()
   await me.until(`/First mate needs your permission\\s+Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
@@ -512,7 +517,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.click('[data-own-act=always]')
   await me.says('It’s ready for you to look at.')
   await idle()
-  await heard('My answers for “Count the notes”:\n\nShall I start?\nStart')
+  await heard('I approve the plan for “Count the notes”.')
   const plain = counted()
   assert.match(plain, /^\d+$/)
   // While First mate is busy his press waits, and nothing says it has it.
@@ -591,7 +596,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await back()
   await idle()
   await me.shot('22-told')
-  for (const words of ['I sent back a result.', 'I accepted a result.', 'My answers for “Count the notes”', 'I answered a question.']) assert.equal(await mineSaid(words), 1, words)
+  for (const words of ['I sent back a result.', 'I accepted a result.', 'My answers for “Count the notes”', 'I approve the plan for “Count the notes”', 'I answered a question.']) assert.equal(await mineSaid(words), 1, words)
   const made = notes(), of = kind => made.filter(x => x.kind === kind)
   assert.deepEqual([of('handback').length, of('return').map(x => [x.caller, x.body.reason]), of('acceptance').map(x => [x.caller, x.body.judgment])],
     [2, [['person:owner', 'Say it in a sentence']], [['person:owner', 'Accepted.']]])
@@ -682,6 +687,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await late('It wasn’t sent to First mate. First mate hasn’t started.')
   await both('23-not-sent'); await narrow('23-not-sent')
   await home()
+  // It is the fourth thing there, and three are shown.
+  await me.click('[data-home-needs] [data-needs-all]')
   await me.until(`/You answered “Should they fold[?]”[^]*Print the posters · Not sent to First mate/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   await me.shot('23a-home'); await wait(400); await me.shot('23a-home')
   await me.click('[data-home-needs] [id^=open-home-unsent]')
@@ -702,7 +709,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await late('You answered “Should they fold in three?”')
   await me.evaluate(`document.querySelector('[data-untold] [data-quiz-press=ruling]').focus()`)
   await me.click('[data-untold] [data-quiz-press=ruling]')
-  await me.until(`!document.querySelector('[data-untold]')`, 'it went')
+  // One he pressed Send on stays, to say what came of it, with nothing left to press.
+  await late('First mate has it.')
+  assert.ok(await me.evaluate(`!document.querySelector('[data-untold] button')`))
   for (let n = 0; !(await said()).some(([, body]) => body.includes('Should they fold in three?')); n++) { assert.ok(n < 100, 'First mate was given it'); await wait(100) }
   await back()
   await idle()

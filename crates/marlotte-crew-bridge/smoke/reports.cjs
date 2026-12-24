@@ -6,6 +6,7 @@ const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), http = require('node:http'), path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
 const { randomBytes, randomUUID } = require('node:crypto')
+const { DatabaseSync } = require('node:sqlite')
 const [module_, addon, fleetd, marlotte] = process.argv.slice(2)
 const base = fs.mkdtempSync('/private/tmp/d21-crew-'), at = (...names) => path.join(base, ...names)
 for (const name of ['engine', 'fixture', 'project', 'host']) fs.mkdirSync(at(name), { mode: 0o700 })
@@ -87,6 +88,12 @@ test('notes and reports through trusted main and native to a disposable Engine',
     assert.deepEqual([waiting, reports.map(r => [r.report, r.note])], [[], [[3, 'Away'], [2, 'Lost'], [1, 'Why is this held?']]])
   })
 
+  await t.test('how long resolved notes are kept is read and changed, and what the Engine refuses changes nothing', async () => {
+    assert.deepEqual(await notes.keeping(), { state: 'ok', age: 90, room: 2 * 1024 ** 3 })
+    assert.deepEqual([await notes.hold('age', 30), await notes.hold('room', 1024 ** 3), await notes.hold('age', 40000)], [{ state: 'ok' }, { state: 'ok' }, { state: 'refused' }])
+    assert.deepEqual(await notes.keeping(), { state: 'ok', age: 30, room: 1024 ** 3 })
+  })
+
   await t.test('First mate lists and shows a note with its own binding, and its answer appears on the note', async () => {
     const owner = { 'marlotte-owner': fs.readFileSync(at('engine/private/owner.token'), 'utf8').trim() }
     const ok = async (...args) => { const reply = await call(...args); assert.ok(reply.ok, JSON.stringify(reply.error)); return reply.result }
@@ -132,5 +139,49 @@ test('notes and reports through trusted main and native to a disposable Engine',
     // Any other role is still refused.
     const reviewer = await hold('reviewer', 'Reviewer')
     assert.match(JSON.stringify(run('call', 'reports.list', '--input', '{}', '--binding', reviewer).reply), /"forbidden"/)
+  })
+
+  // What Settings says before each deletes, in workspace/components/settings-list.ts, held to what goes.
+  await t.test('less time deletes the notes resolved before then and the record of what happened, and less room the oldest pictures, open or not', async () => {
+    const DAY = 86400, ago = days => Math.floor(Date.now() / 1000) - days * DAY, sqlite = at('engine/fleet.sqlite')
+    const file = n => fs.existsSync(at('engine/reports', String(n))) ? fs.readdirSync(at('engine/reports', String(n))).length : 0
+    const add = async note => (await notes.create(...write(note))).number, says = async n => (await notes.list()).reports.find(r => r.report === n)?.note
+    const [old, late, open_] = [await add('Resolved long ago'), await add('Resolved now'), await add('Still open')]
+    for (const n of [old, late]) assert.deepEqual(await notes.resolve(n, true), { state: 'ok', resolved: true })
+    const db = fn => { const d = new DatabaseSync(sqlite); try { return fn(d) } finally { d.close() } }
+    const again = async done => { await crash(); await start(); for (let i = 0; i < 250 && !await done(); i++) await new Promise(r => setTimeout(r, 20)) }
+    assert.deepEqual(await notes.hold('age', 90), { state: 'ok' })
+    await crash()
+    const seq = db(d => {
+      // One resolved 40 days ago; all three written 100 days ago; and half of what happened, 40 days ago.
+      d.prepare('INSERT INTO report_state SELECT report, max(number) + 1, 1, set_by, ? FROM report_state WHERE report = ?').run(ago(40), old)
+      for (const n of [old, late, open_]) d.prepare('UPDATE reports SET created_at = ? WHERE number = ?').run(ago(100), n)
+      const { seq } = d.prepare('SELECT max(seq) / 2 AS seq FROM events').get()
+      d.prepare('UPDATE events SET at = ? WHERE seq <= ?').run(ago(40), seq)
+      return seq
+    })
+    await start()
+    const events = () => db(d => ({ ...d.prepare('SELECT count(*) AS n, min(seq) AS first FROM events').get() }))
+    assert.equal(await says(old), 'Resolved long ago', 'nothing goes at 90 days')
+    const others = (await notes.list()).reports.filter(r => r.report !== old).map(r => [r.report, r.note]), before = others.map(([n]) => file(n))
+    assert.deepEqual(await notes.hold('age', 30), { state: 'ok' })
+    await again(async () => !await says(old))
+    assert.deepEqual([await says(old), file(old)], [undefined, 0])
+    assert.deepEqual((await notes.list()).reports.map(r => [r.report, r.note]), others, 'the open, and the one resolved since, stay')
+    assert.deepEqual(others.map(([n]) => file(n)), before)
+    assert.equal(events().first, seq + 1, 'the record from before then goes, and the rest stays')
+
+    // Room for the last two notes' pictures and logs, of all there are.
+    const sizes = () => db(d => d.prepare('SELECT report, sum(bytes) AS bytes FROM attachments WHERE pruned_at IS NULL GROUP BY report ORDER BY report').all().map(r => [r.report, r.bytes]))
+    const all = sizes(), room = all.slice(-2).reduce((sum, [, bytes]) => sum + bytes, 0)
+    assert.ok(all.length > 3); assert.deepEqual(all.slice(-1)[0][0], open_)
+    assert.deepEqual(await notes.hold('room', room), { state: 'ok' })
+    await again(async () => sizes().length < all.length)
+    assert.deepEqual(sizes(), all.slice(-2), 'the oldest go, whether open or resolved, until the rest fit')
+    const gone = all.slice(0, -2).map(([n]) => n), states = (await notes.list()).reports
+    assert.ok(gone.some(n => states.some(r => r.report === n && !r.resolved)), 'an open one lost its picture')
+    assert.deepEqual(gone.map(file), gone.map(() => 0))
+    assert.deepEqual(states.map(r => [r.report, r.note]), others, 'and every word stays')
+    console.log(JSON.stringify({ resolvedLongAgo: old, kept: others.map(([n]) => n), picturesGone: gone, picturesKept: sizes().map(([n]) => n) }))
   })
 })

@@ -232,7 +232,7 @@ test('handbacks: open ones need you beside the decisions, oldest first, and open
   assert.equal(needsYouFocus(ro), 'open-as-s2')
 })
 
-test('plan glyphs: one per row from the v28 set; a waiting handback takes the diamond and "Needs you" in attention', () => {
+test('plan glyphs: one per row from the v28 set; a waiting handback takes the diamond and "Waiting on you" in attention', () => {
   const step = (status, extra = {}) => ({ level: 'recorded', at, id: 's-' + status, title: 'T', status, ...extra })
   const phase = html => html.match(/<span class="phase"[\s\S]*?<\/span><\/span>/)[0]
   const glyphs = { waiting: 'ring', queued: 'ring', held: 'held', failed: 'refused' }
@@ -245,10 +245,10 @@ test('plan glyphs: one per row from the v28 set; a waiting handback takes the di
   assert.ok(reported.includes(icon('reported')))
   assert.match(reported, /<span>Reported done<\/span>/)
   assert.notEqual(icon('reported'), icon('done'))
-  // A finished step whose handback waits on the owner: the diamond and "Needs you", the plan's only attention.
+  // A finished step whose handback waits on the owner: the diamond and "Waiting on you", the plan's only attention.
   const html = journalHTML(view({ sitting: {}, steps: [handback('s1', 'Build', 5)] }))
   const plan = html.slice(html.indexOf('data-plan-column'))
-  assert.match(plan, /<span class="phase" data-tone="attention"><span data-diamond>[\s\S]*?<\/span><span>Needs you<\/span><\/span>/)
+  assert.match(plan, /<span class="phase" data-tone="attention"><span data-diamond>[\s\S]*?<\/span><span>Waiting on you<\/span><\/span>/)
   assert.equal(plan.match(/data-tone="attention"/g).length, 1)
   // Accepted, it no longer needs the owner.
   const accepted = journalHTML(view({ sitting: {}, steps: [handback('s1', 'Build', 5, { accepted: { level: 'recorded', at, acceptedBy: 'owner', own: true, judgment: 'Good.' } })] }))
@@ -314,7 +314,7 @@ test('rail: a tree of treeitems with one tab stop', () => {
   assert.doesNotMatch(n, /<button/)
 })
 
-test('rail Voyage rows: the Engine’s status in the app’s words, a glyph only for what it records, and Needs you only when said', () => {
+test('rail Voyage rows: the Engine’s status in the app’s words, a glyph only for what it records, and Waiting on you only when said', () => {
   const words = (s, started) => (railVoyage({ title: 'T', status: s, started }).match(/class="visually-hidden">, ([^<]*)</) ?? [])[1]
   assert.equal(words('held'), 'On hold')
   assert.equal(words('done'), 'Done')
@@ -324,7 +324,7 @@ test('rail Voyage rows: the Engine’s status in the app’s words, a glyph only
   assert.equal(words('open', false), 'Not started')
   // Until voyage.list says whether it started, an open Voyage claims neither, and says only its title.
   assert.equal(words('open'), undefined)
-  assert.equal(railVoyage({ title: 'T', status: 'open' }, true).match(/class="visually-hidden">, ([^<]*)</)[1], 'Needs you')
+  assert.equal(railVoyage({ title: 'T', status: 'open' }, true).match(/class="visually-hidden">, ([^<]*)</)[1], 'Waiting on you')
   for (const s of ['held', 'done', 'archived', 'mystery', 'open']) for (const started of [undefined, true, false])
     assert.doesNotMatch(words(s, started) ?? '', /In motion|In progress|Waiting on you/)
   // Every row has its glyph in the same slot, ahead of the title, so the titles align.
@@ -345,9 +345,9 @@ test('rail Voyage rows: the Engine’s status in the app’s words, a glyph only
   assert.match(railVoyage({ title: long, status: 'open' }), new RegExp(`<span>${long}</span>`))
   assert.doesNotMatch(railVoyage({ title: long, status: 'open' }), /title=/)
   assert.match(railVoyage({ title: '<b>', status: 'open' }), /<span>&lt;b&gt;<\/span>/)
-  // Needs you: the call light takes the slot, and the words say so.
-  assert.doesNotMatch(railVoyage({ title: 'T', status: 'open' }), /Needs you|data-lamp="wait"/)
-  assert.match(railVoyage({ title: 'T', status: 'held' }, true), /^<span data-lamp="wait".*class="visually-hidden">, On hold, Needs you</s)
+  // Waiting on you: the call light takes the slot, and the words say so.
+  assert.doesNotMatch(railVoyage({ title: 'T', status: 'open' }), /Waiting on you|data-lamp="wait"/)
+  assert.match(railVoyage({ title: 'T', status: 'held' }, true), /^<span data-lamp="wait".*class="visually-hidden">, On hold, Waiting on you</s)
   // The open Voyage needs the owner only when its own journal says something waits: a question or a handback.
   assert.equal(journalWaiting(view({ sitting: {} })), '')
   assert.notEqual(journalWaiting(view({ sitting: {}, decisions: [decision('d1', 'A?')] })), '')

@@ -226,12 +226,13 @@ function prior(v: Extract<JournalView, { state: 'ready' }>, step?: string): Earl
   return (v.earlier ?? []).filter(x => x.step && (step === undefined || x.step === step) && x.assignment.handback)
 }
 
-// The step whose page offers this assignment's handback, and whether it is an earlier one.
+// The step whose page offers a handback, by its own entry or its assignment's, and whether it is an earlier one.
 export function handbackStep(v: JournalView | null, entry: string): { id: string; earlier: boolean } | undefined {
   if (v?.state !== 'ready') return undefined
-  const s = v.steps.find(s => s.assignment?.entry === entry)
+  const is = (a: Assignment | undefined) => a?.entry === entry || a?.handback?.entry === entry
+  const s = v.steps.find(s => is(s.assignment))
   if (s) return { id: s.id, earlier: false }
-  const x = prior(v).find(x => x.assignment.entry === entry)
+  const x = prior(v).find(x => is(x.assignment))
   return x && { id: x.step!, earlier: true }
 }
 
@@ -263,7 +264,7 @@ function holder(h: Holder): string {
     (h.provider && !named ? ' · ' + e(providers.get(h.provider) ?? h.provider) : '')
 }
 
-function face(role: string, atWork = false): string {
+export function face(role: string, atWork = false): string {
   const initials = person(role).split(' ').filter(w => /^\p{L}/u.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('')
   return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${e(initials)}</span>`, '', atWork)
 }
@@ -397,12 +398,12 @@ const underway = (s: Step) => s.status === 'running' && !passed(s) && !inReview(
 const stepGlyph = new Map<string, Icon>([['waiting', 'ring'], ['queued', 'ring'], ['running', 'running'],
   ['done', 'done'], ['held', 'held'], ['failed', 'refused']])
 // A finished step whose handback waits on the owner's acceptance takes the diamond and
-// "Needs you", the only plan words in --attention.
+// "Waiting on you", the only plan words in --attention.
 function phase(s: Step, fresh: boolean, asked = false): string {
   if (asked || inReview(s)) {
     const issue = s.status === 'failed' || s.status === 'held' ? status(s).text + ' · ' : ''
     // One still under way that stopped to ask has the same light as its Voyage.
-    return `<span class="phase" data-tone="attention">${s.status === 'running' && !inReview(s) ? voyageLamp('wait') : diamond}<span>${issue}Needs you</span></span>`
+    return `<span class="phase" data-tone="attention">${s.status === 'running' && !inReview(s) ? voyageLamp('wait') : diamond}<span>${issue}${doingText.wait}</span></span>`
   }
   if (passed(s)) return `<span class="phase" data-tone="quiet">${icon('done')}<span>Accepted</span></span>`
   if (stepDoing(s, fresh) === 'wait') return `<span class="phase" data-tone="attention">${voyageLamp('wait')}<span>${doingText.wait}</span></span>`
@@ -1212,6 +1213,10 @@ export function discussed(v: JournalView | null): Subject[] {
   return v?.state === 'ready' ? needs(v).open.map(x => subject(x, v.voyage.slug)) : []
 }
 
+// The same asks, each by its own entry and in the words the page has for it.
+export const waitingRows = (v: Ready): { entry: string; result: boolean; name: string }[] => needs(v).open.map(x => 'decision' in x
+  ? { entry: x.decision.entry, result: false, name: firstLine(x.decision.question) } : { entry: x.a.handback!.entry, result: true, name: handbackName(x) })
+
 // The one order for the owner's decisions, wherever they are listed. The owner's ruling:
 // oldest first for now (Engine seq 366). Once the Engine records what each decision blocks,
 // this becomes "blocks the most work". Oldest is the entry's journal seq. An entry the read
@@ -2017,13 +2022,15 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
       ${note || pending && quietNeeds || owed.length && !inline || (v.past !== undefined && !owed.length && !settled.length && !gone.length) ? '' : requests}</div>`
+  // The same word as its row in the list.
+  const stands = own && voyageStands(v, own)
   return `<section class="journey" data-journal="ready"${note ? ' data-briefing' : ''} tabindex="-1" aria-labelledby="journal-title">
     ${sceneOf(v)}
     ${report ? '<p data-eyebrow>Change review</p>' : ''}
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && !owed.length && !late && !done ? voyageState(own) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
+    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && (!done || stands!.waits) ? e(stands!.word) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
     ${v.voyage.status === 'open' ? (askedQuiz(v.quiz) || !v.quiz?.approval ? quizLine(v.quiz, v.voyage.slug, asking) : '') + untold(v) : ''}
     <div data-columns>
       <div data-lead>${owed.length && !inline ? requests : ''}${done}
@@ -2134,12 +2141,12 @@ const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role
 // `calls` is also whoever has its step having stopped to ask.
 export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean; calls: boolean } {
   const waits = asksIn(v, r.slug).length > 0 || unsentIn(v, r.slug).length > 0 || actionable && (v?.state === 'ready' && r.slug === v.voyage.slug ? needs(v).open.length + (v.quiz?.unsent || v.quiz?.approval?.unsent ? 1 : 0) : (r.waiting ?? 0) + resultsIn(r).length) > 0
-  return { mark: voyageMark(r, waits, v), word: waits ? 'Needs you' : stateWord(r, v), waits, calls: waits || lightOf(r, v)?.lamp === 'wait' }
+  return { mark: voyageMark(r, waits, v), word: waits ? doingText.wait! : stateWord(r, v), waits, calls: waits || lightOf(r, v)?.lamp === 'wait' }
 }
 export function railVoyage(v: Marked & { title: string; waiting?: number; quiz?: QuizNeed }, waits: boolean | 'previous' | 'listed' | 'asked' = false, view?: JournalView | null): string {
   const status = stateWord(v, view), light = lightOf(v, view)
-  const words = [status === 'Accepted' ? '' : status, waits === true ? 'Needs you' : ''].filter(Boolean).join(', ')
-  const prior = waits === 'asked' ? '<small data-rail-work>Needs you</small>' : waits === 'listed' ? `<small data-rail-work>${v.quiz && v.waiting === 1 ? v.quiz.plan ? v.quiz.plan === 'approve' ? 'Plan to approve' : 'Answer not sent' : v.quiz.unsent ? 'Answers not sent' : 'Quiz' : decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : !waits && v.accepted && v.status === 'open' ? '<small data-rail-work>Accepted</small>'
+  const words = [status === 'Accepted' ? '' : status, waits === true ? doingText.wait : ''].filter(Boolean).join(', ')
+  const prior = waits === 'asked' ? `<small data-rail-work>${doingText.wait}</small>` : waits === 'listed' ? `<small data-rail-work>${v.quiz && v.waiting === 1 ? v.quiz.plan ? v.quiz.plan === 'approve' ? 'Plan to approve' : 'Answer not sent' : v.quiz.unsent ? 'Answers not sent' : 'Quiz' : decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : !waits && v.accepted && v.status === 'open' ? '<small data-rail-work>Accepted</small>'
     : v.status === 'held' && !waits && view?.state !== 'ready' ? '<small data-rail-work aria-hidden="true">On hold</small>'
     : !waits && !view && light?.word && (light.lamp === 'lit' || light.lamp === 'wait') ? `<small data-rail-work aria-hidden="true">${e(status)}</small>` : ''
   return voyageMark(v, !!waits, view) + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${e(words)}</span>` : '')
@@ -2206,8 +2213,8 @@ export function handsNow(): string {
 function stepDoing(s: Step, fresh: boolean): Doing | undefined {
   const a = inHand(s)
   const v = lastRead.view, open = v?.state === 'ready' ? v : undefined
-  return !a ? undefined : !fresh ? 'unknown' : doing(a.holder, heldBySession(a.holder.role) > 1, on => !!on.voyage && on.voyage === open?.voyage.slug
-    && (on.step ? on.step === s.id : heldBySession(a.holder.role) - heldBySession(a.holder.role, on.voyage) === 1))
+  return !a ? undefined : !fresh ? 'unknown' : doing(a.holder, heldBySession(a.holder.role) > 1, on => on.voyage === open?.voyage.slug
+    && (on.step ? on.step === s.id : heldBySession(a.holder.role) - heldBySession(a.holder.role, on.voyage) === 1 || undefined))
 }
 // Why a step in hand has a light that isn't at work.
 const stillText = (s: Step, fresh: boolean) => { const said = doingText[stepDoing(s, fresh) ?? 'work']; return said ? ' · ' + said : '' }

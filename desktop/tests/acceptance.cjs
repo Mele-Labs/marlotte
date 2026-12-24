@@ -187,7 +187,7 @@ for (const [how, change, title] of [['changed', w => w.report('There are 4.'), '
   assert.equal(v.voyage.slug, slug)
   assert.deepEqual(v.voyages.find(r => r.slug === w.voyage).changed, [{ n: 1, title }])
   assert.match(words(screens.homeHTML(v)), RegExp(`Review step 1, ${title} Count the notes · Changed after you accepted it Open`))
-  assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Needs you')
+  assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Waiting on you')
 })
 real('a finished result in a Voyage that isn’t open needs them, until it is sent back, whether or not First mate’s conversation has joined', async () => {
   const w = await accepted()
@@ -200,7 +200,7 @@ real('a finished result in a Voyage that isn’t open needs them, until it is se
   const v = await look(1), home = words(screens.homeHTML(v))
   assert.deepEqual(row(v).finished, [{ n: 2, title: 'Tell the harbour', by: 'engineer' }])
   assert.match(home, /Review step 2, Tell the harbour Count the notes · Engineer handed it back Open/)
-  assert.equal(screens.voyageStands(v, row(v)).word, 'Needs you')
+  assert.equal(screens.voyageStands(v, row(v)).word, 'Waiting on you')
   w.talk()
   // Sent back, it waits for the crew. Handed in again, for them.
   w.record('return', { assignment: work, handback: back, reason: 'Shorter' }, { by: OWNER })
@@ -223,7 +223,7 @@ for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 
       assert.match(page, /Needs you/); assert.match(home, /Review step 1.*Changed after you accepted it/)
       assert.match(html, /data-sitting-action="accept"/); assert.doesNotMatch(html, /data-return-open/)
       assert.doesNotMatch(text + page, /Accepted by you/)
-      assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Needs you')
+      assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Waiting on you')
       await w.start()
     }
     assert.equal(await w.press('accept', { judgment: 'Accepted.', handback: w.first }), true)

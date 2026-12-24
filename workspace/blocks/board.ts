@@ -1,4 +1,4 @@
-import { menuUnder } from '../browser/page-list'
+import { menuUnder, type MenuRow } from '../browser/menu'
 import { lights, relight } from '../browser/patch'
 import { icon } from '../design/ui'
 import { all, find, home, move, MOST, newId, put, reach, remove, reorder, roomBeside, roomIn, showing, stacked, step, tall, TWELFTHS, widen, widths, type Arrangement, type Column, type Placed, type Spot } from './arrangement'
@@ -521,7 +521,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     return { in: 'column', row, column, at: a[row][column].blocks.length }
   }
   // A menu speaks of the Voyage and the block it was opened on, and does nothing to another or to one that is gone.
-  function menu(button: HTMLElement, label: string, rows: Parameters<typeof menuUnder>[3], id?: string) {
+  function menu(button: HTMLElement, label: string, rows: MenuRow[], id?: string) {
     const voyage = slug
     menuUnder(root, button, label, rows.map(([name, act, ...rest]) => [name, () => {
       if (slug !== voyage) return
@@ -533,13 +533,13 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   function adding(button: HTMLElement, after?: string) {
     const have = new Set(all(core.now()).filter(b => !unseen(b.id)).map(b => b.kind)), full = all(core.now()).length >= MOST
     const more = kinds.filter(k => !(k.once && have.has(k.kind)) && (!k.choose || lent.pages))
-    menu(button, 'Add a block', [...more.map(k => [k.name, () => void add(k, after), full, icon(k.icon)] as Parameters<typeof menuUnder>[3][number]),
+    menu(button, 'Add a block', [...more.map(k => [k.name, () => void add(k, after), full, icon(k.icon)] as MenuRow),
       ...(after ? [] : [
         ['Return to the default', () => change(core.start(), 'Back to the default', { undo: 'Back to the default', returns: true }), core.shipNewer() || !core.own(), icon('reset')],
         // Once this Ship has a default of its own, the design's is still here.
         ...(same(core.start(), usual) ? [] : [['Use Marlotte’s arrangement', () => change(usual, 'Marlotte’s arrangement', { undo: 'Back to Marlotte’s arrangement' }), same(core.now(), usual), icon('reset')]]),
         ['Make this the Ship’s default', () => makeDefault(), core.shipNewer() || same(core.now(), core.start()), icon('check')],
-      ] as Parameters<typeof menuUnder>[3])], after)
+      ] as MenuRow[])], after)
   }
   plus.onclick = () => adding(plus)
   function more(id: string) {
@@ -547,11 +547,11 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const it = items.get(id)!, block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id), back = () => it.handle.focus({ preventScroll: true })
     const height = (to: number, words: string) => { change(tall(core.now(), id, to), words); back() }
     menu(it.handle, name, [
-      ...(kind?.rechoose && lent.pages ? [[kind.rechoose, () => void choose(id), false, icon('page')] as Parameters<typeof menuUnder>[3][number]] : []),
+      ...(kind?.rechoose && lent.pages ? [[kind.rechoose, () => void choose(id), false, icon('page')] as MenuRow] : []),
       ['Add below', () => adding(it.handle, id), false, icon('plus')],
       ['Fit its contents', () => height(0, `${name} fits its contents`), !block.height, block.height ? BLANK : icon('check')],
-      ...HEIGHTS.map(([label, points]) => [label, () => height(points, `${name}, ${label}`), points < shortest(block.kind) || block.height === points && !block.most, block.height === points ? icon('check') : BLANK] as Parameters<typeof menuUnder>[3][number]),
-      ...(narrow.matches ? [] : ([['Narrower', -1], ['Wider', 1]] as const).map(([label, by]) => [label, () => { wider(id, by); back() }, same(sized(id, by), core.now()), BLANK] as Parameters<typeof menuUnder>[3][number])),
+      ...HEIGHTS.map(([label, points]) => [label, () => height(points, `${name}, ${label}`), points < shortest(block.kind) || block.height === points && !block.most, block.height === points ? icon('check') : BLANK] as MenuRow),
+      ...(narrow.matches ? [] : ([['Narrower', -1], ['Wider', 1]] as const).map(([label, by]) => [label, () => { wider(id, by); back() }, same(sized(id, by), core.now()), BLANK] as MenuRow)),
       stays(block) ? ['Always stays on the page', () => {}, true, BLANK] : ['Remove', () => drop(id), false, icon('close')],
     ], id)
   }
