@@ -37,6 +37,19 @@ const parts = {
       await s.held(name, sel, mark, () => change(s, more)); await s.close()
     }
   },
+  // The one list has Home drawn again too, for as little as a line that says how long ago.
+  async 'the one list'({ visit }) {
+    const need = (n, at) => ({ id: 'n' + n, key: 'decision:build:ve_1' + n, title: 'Which chart comes ' + n + '?', kind: 'question', voyage: 'build', name: 'Harbor charts', stuck: [], at })
+    const listed = needs => ({ known: true, on: true, needs, gone: {}, voyages: [{ slug: 'build', name: 'Harbor charts' }], unchecked: [], settings: { stuck: true, review: false, badge: true, quiet: [] }, mac: 'unasked' })
+    const tell = (s, list) => s.page.evaluate(list => { window.__press.list = list; window.__heard['attention-changed'].forEach(f => f()) }, list)
+    for (const [name, mark, news] of [
+      ['a new row on Home', 'Which chart comes 9?', (s, at) => tell(s, listed([need(9, at), need(1, at), need(2, at)]))],
+      ['a minute gone by on Home', '1 minute ago', async (s, at) => { await s.page.evaluate(() => { const D = Date; window.Date = class extends D { constructor(...a) { super(...a.length ? a : [Date.now()]) } static now() { return D.now() + 61_000 } } }); await tell(s, listed([need(1, at), need(2, at)])) }],
+    ]) {
+      const at = Date.now(), s = await visit({ listed: listed([need(1, at), need(2, at)]) })
+      await s.held(name, '[id="home-open-n2"]', mark, () => news(s, at)); await s.close()
+    }
+  },
   async 'the crew'({ visit }) {
     const s = await visit({ crew: crew(crewRole('engineer', 'Engineer', 'idle')) })
     await s.held('the crew in the sidebar', '[data-crew-rail=engineer]', 'Architect', () => s.page.evaluate(c => window.__press.setCrew(c), crew(crewRole('architect', 'Architect', 'idle'), crewRole('designer', 'Designer', 'idle'), crewRole('engineer', 'Engineer', 'idle'))))

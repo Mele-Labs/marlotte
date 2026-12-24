@@ -3,6 +3,7 @@ import { macButton } from '../components/attention'
 import { ago, diamond, when } from '../components/journal'
 import { needNote, needOpens } from '../components/needs'
 import { escape as e, icon } from '../components/module-menu'
+import { released } from './released'
 
 const SHOWN = 5
 const el = (html: string) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as HTMLElement }
@@ -175,6 +176,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
   let asked = 0
   const read = async () => {
     const mine = ++asked, next = await port.read().catch(() => undefined)
+    await released()
     if (mine !== asked || !next) return
     attention.take(next)
     draw()
