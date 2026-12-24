@@ -6,25 +6,28 @@ Open [index.html](index.html). It uses the app's own theme, lantern, icons and f
 
 ## Where it stands
 
-There are two looks, under Drawn as: the sea, proposed, and the log, the first one, which the owner found too plain. **The sea has had no independent review yet.** The review below is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md): every version that drew each action as a mark on a chart.
+There are two looks, under Drawn as: the ship, proposed, and the log, the first one, which the owner found too plain. **The ship has had no independent review yet.** The review below is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md).
 
-## The sea
+## The ship
 
-The upper part of the card is the project's own painting ([hero-0.12](../art-direction/references/hero-0.12.png), the open water clear of its words and rocks), with Marlotte's sails and the lantern.
+A card 92 points tall while First mate works, and 144 while crew are out. At the left is the ship the conversation belongs to, on its own water and in its own light, fading into the card. Beside it are First mate's words, what it is doing now, and the count.
+
+**Whose ship.** The picture is `drawing()` in [life.ts](../../../workspace/components/life.ts), the scenery the app already has: a Voyage's own ship in a Voyage, and the Ship's own where there is none, in its world and in both themes. The lantern is that world's too. The app draws a Voyage's ship from its name today. Picking the hull, sails and paint is the [ship creator](../prototypes/voyage-creators/README.md), which isn't in the app; what is picked there would show here with no change to this design.
 
 | What really happened | What moves |
 |---|---|
-| First mate begins an action | The sea goes by one stroke and the boat rides it, once |
+| First mate begins an action | The water goes by one stroke and the ship rides it, once |
 | An action is running | The lantern, in the way that goes with that kind of work |
-| Crew are sent | Their boat puts out from First mate's |
-| Crew begin an action | Their boat rides once |
-| Crew are done | Their boat comes back |
+| Crew are sent | The row for crew opens, and each comes into it |
+| Crew begin an action | Their face lifts, once |
 | It waits on the owner | Nothing. The lantern changes, and the words say so |
-| The turn ends | The scene closes, leaving the count, what went wrong and the files changed |
+| The turn ends | The card closes, leaving the count, what went wrong and the files changed |
 
-What First mate is doing is written in the sky, and each crew member's beside their boat. Pressing a boat or the words opens that work in the list. No action has a mark of its own: the count and the list have them all. Under the scene are First mate's own words, and the last command, change or page.
+The ship never moves along: in a Voyage, where it stands says how far the Voyage is.
 
-**Against the principles.** [Principles](../principles.md) say to avoid "ocean backgrounds throughout working surfaces", and that crew artwork is mostly still. This is one scene, on the card that is working, for as long as it works. Whether that is within the rule is the owner's to say before it is built. The same dusk painting is used in Fieldnotes, because there is no daytime one.
+**Many crew at once.** They share one row, so the card is as tall with nine as with one. Each has a face, a name and what they are doing now, crew sent by crew included. As many are shown as have room for their words, five or six at full width and two on a phone, and the rest are counted: "4 more at work", which opens the whole list. Where fewer than three would fit with words, more faces and one line of the newest work take their place.
+
+**Against the principles.** [Principles](../principles.md) say to avoid "ocean backgrounds throughout working surfaces". This is a small picture on the card that is working, for as long as it works.
 
 ## The log
 
@@ -89,6 +92,6 @@ Whether the trail stays when a turn is done. Recommended: yes. It is one thin li
 
 ## Checks
 
-`node build.mjs`, then `node check.cjs` presses every control in the log, and `node scene.cjs` the sea. The review is [here](../reviews/2026-12-24-tool-calls-proposal.md).
+`node build.mjs`, then `node check.cjs` presses every control in the log, and `node scene.cjs` the ship. The review is [here](../reviews/2026-12-24-tool-calls-proposal.md).
 
 Not checked: the app's own window, a screen reader, a trackpad, and real calls from a live session.

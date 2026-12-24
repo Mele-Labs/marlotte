@@ -89,3 +89,15 @@ function plan(parts, from = 0, think = 1.8, by) {
   return { chapters, calls, to: Math.max(t, ...left.map(x => x.to)) }
 }
 const LONG = () => plan(TURN), ONE = () => plan([{ said: '', beats: [[Run('Count the charts that are kept', "sqlite3 data/index.sqlite 'select count(*) from charts where kept = 1'", { n: 0, end: ['212'] }, 3.2)]] }], 0, .8)
+
+// The same turn with more crew sent out beside the Engineer, for as many as there might be at once.
+const HANDS = [['navigator', 'Navigator', 'Find every screen that opens a chart', 'src/app', 'open.ts routes.ts sync.ts start.ts settings.ts'], ['surveyor', 'Surveyor', 'Measure what is kept on an old phone', 'src/shared', 'disk.ts paths.ts time.ts log.ts'], ['carpenter', 'Carpenter', 'Draw the age label at every size', 'src/charts', 'age-label.tsx style.ts view.tsx layers.ts'], ['quartermaster', 'Quartermaster', 'Check what the map library allows', 'node_modules/maplibre-gl', 'source.ts protocol.ts tile.ts'], ['engineer', 'Engineer', 'Move old pins to the new store', 'src/pins', 'pins.ts store.ts move.ts'], ['bosun', 'Bosun', 'Tidy the test helpers', 'tests/charts', 'helpers.ts view.test.tsx layers.test.ts'], ['surveyor', 'Surveyor', 'Time how long a chart takes to open', 'tools', 'open-time.mjs times.json']]
+function crowd(t, n) {
+  const first = t.calls.find(c => c.who)
+  HANDS.slice(0, n - 2).forEach(([who, name, of, dir, names], i) => {
+    const at = first.at + 2 + i * 3, work = [{ said: of + '.', beats: [...reads(dir, names).map(r => [r]), [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ['No problems found.'] }, 9 + i)], ...reads(dir, names).map(r => [Edit(r.of, D.age)]), [Run('Run the tests', 'npx vitest run packages/charts/tests', passed(212, 40), 40 + i * 5)], ...reads(dir, names).map(r => [r]), [Run('Run the tests', 'npx vitest run packages/charts/tests', passed(212, 40), 60)]] }]
+    const c = { kind: 'crew', who, name, of, asked: of + '.', answer: 'It’s done, and the tests pass.', id: 'c' + ++ids, ch: first.ch, at, s: 0 }
+    Object.assign(c, plan(work, at + 1.5, 4, c)); c.to = Math.max(c.to, 262 + i * 4); t.calls.push(c)
+  })
+  t.calls.sort((a, b) => a.at - b.at); return t
+}

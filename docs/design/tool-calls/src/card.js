@@ -167,7 +167,7 @@ class Card {
     const q = s => this.el.querySelector(s)
     Object.assign(this, { now: q('[data-now]'), light: q('[data-light]'), head: q('strong'), time: q('header time'), stage: q('[data-stage]'), log: q('[data-log]'), beside: q('[data-beside]'), sum: q('[data-sum]'), list: q('[data-list]'), after: q('[data-after]'), status: q('[role=status]') })
     this.trail = new Trail(turn, this); this.sum.after(this.trail.el)
-    if (look !== 'log') { this.el.dataset.look = look; this.scene = new Sail(turn, this); this.now.prepend(this.scene.el) }
+    if (look !== 'log') { this.el.dataset.look = look; this.scene = new Sail(turn, this); this.now.replaceChildren(this.scene.el) }
     this.el.addEventListener('click', e => this.press(e))
     this.el.addEventListener('pointerover', e => { const g = e.target.closest('[data-group]'); if (g !== this.over) { this.over = g; this.trail.light(g?.calls) } })
     this.el.addEventListener('pointerleave', () => { this.over = undefined; this.trail.light() })
@@ -191,15 +191,9 @@ class Card {
     if (this.lamp !== lamp) { this.lamp = lamp; this.light.innerHTML = lampHTML(lamp); lampsIn(this.light) }
     this.time.textContent = ask ? 'Waiting on you' : clock(turn.t)
     this.el.toggleAttribute('data-asks', !!ask)
-    if (this.scene) { this.window(calls); this.scene.update(calls, first) } else { this.side(calls); this.logs(calls, first) }
+    if (this.scene) this.scene.update(calls, first); else { this.side(calls); this.logs(calls, first) }
     this.trail.draw(first); this.count()
     if (this.open.has('card')) this.groups()
-  }
-  // Under the scene: the last command, change or page. It stays, quieter, while First mate only looks around.
-  window(calls) {
-    const { turn } = this, c = calls.findLast(c => c.kind !== 'crew' && this.peek(c, turn.state(c))), s = c && turn.state(c), key = c && c.id + s
-    this.stage.toggleAttribute('data-quiet', !!c && c !== calls.findLast(c => c.kind !== 'crew'))
-    if (this.shows !== key) { this.shows = key; this.stage.innerHTML = c ? this.peek(c, s) : '' }
   }
   // Crew at work, and anything that has outlasted what began after it, keep a place of their own at the foot.
   side(calls) {
