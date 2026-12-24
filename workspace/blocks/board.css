@@ -97,7 +97,8 @@
 .development .journey:has(> [data-board]:not([data-fixed])) > :is(.voyage-goal, [data-plan-note]) { padding-inline-end: var(--board-add); }
 @media (max-width: 47.99em) {
   .development .journey:has(> [data-board]:not([data-fixed])) > :is(.voyage-goal, [data-plan-note]) { padding-inline-end: 0; }
-  .development [data-board][data-columns] { display: flex; flex-direction: column; }
+  /* Stretched, a row is as wide as the page, and what is in it shrinks to that. */
+  .development [data-board][data-columns] { display: flex; flex-direction: column; align-items: stretch; }
   .development [data-board-tools] { position: static; order: 1; margin: var(--talk-space-24) 0 0 calc(-1 * var(--talk-space-8)); }
 }
 .development [data-journal] [data-board-add] { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--home-open); padding: 0 var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: inherit; cursor: pointer; }

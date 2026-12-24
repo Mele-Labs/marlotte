@@ -152,6 +152,28 @@ const parts = {
       await s.close()
     }
   },
+  async 'no block widens the page'({ visit, check }) {
+    require('node:module').registerHooks({ load: (url, c, next) => url.endsWith('.css') ? { format: 'commonjs', source: '', shortCircuit: true } : next(url, c) })
+    const { kinds } = require('../blocks/kinds.ts'), long = 'https://charts.example/' + 'harbor-tiles-'.repeat(12), code = '```\n' + 'marlotte tiles keep --harbor '.repeat(6) + '\n```'
+    const own = [{ kind: 'you', text: long }, { kind: 'role', text: `See ${long}\n\n${code}` }].map((x, i) => ({ id: 'i' + i, at, rev: 1, ...x }))
+    const wordy = { ...journal, steps: [{ ...journal.steps[0], title: long }, journal.steps[1]], decisions: [{ ...journal.decisions[0], question: 'Keep ' + long }], decided: [{ ...journal.decided[0], resolution: long }], handoff: { ...by, from: 'first-mate', next: 'Read ' + long, inFlight: [], questions: [] } }
+    // The widths, by where the page stops: every block and what is in it, unless it scrolls or is cut off on the way.
+    const out = page => page.evaluate(() => { const m = document.querySelector('main'), end = m.getBoundingClientRect().left + m.clientWidth
+      const seen = el => { for (let p = el.parentElement; p && p !== m; p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') return false; return true }
+      const past = [...document.querySelectorAll('[data-board] *')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.right > end + 1 && seen(el) }).map(el => el.tagName + [...el.attributes].map(a => `[${a.name}]`).join(''))
+      return { page: document.documentElement.scrollWidth - innerWidth, main: m.scrollWidth - m.clientWidth, past: past.slice(0, 4) } })
+    for (const width of [390, 1024]) for (const kind of kinds) {
+      const bad = []
+      for (const w of new Set([kind.width, 12])) for (const height of new Set([0, kind.height.least, 440])) {
+        const s = await visit({ width, height: 844, journal: wordy, own, words: [long, 'Two', long], engine: 'later', shows: p => keeping([{ voyage: 'harbor', number: 1, layout: lay([B('a', kind.kind, 0, 0, w, height, kind.kind === 'page' ? p : {}), B('n', kind.stays ? 'decided' : 'needs-you', w === 12 ? 0 : 1, w === 12 ? 1 : 0, w === 12 ? 12 : 12 - w)]) }]) })
+        await s.page.waitForTimeout(200)
+        const now = await out(s.page), there = await s.block(kind.kind).evaluate(el => el.offsetHeight > 0)
+        if (!there || now.page > 0 || now.main > 0 || now.past.length) bad.push([w, height, there, now])
+        await s.close(true)
+      }
+      check(`${kind.name}, at any size, leaves the page as wide as the window at ${width}`, !bad.length, bad.slice(0, 3))
+    }
+  },
   async 'three columns'({ visit, check }) {
     for (const width of [1200, 1440]) {
       const s = await visit({ width, engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 4), B('p', 'plan', 1, 0, 4), B('d', 'decided', 2, 0, 4)]) }]) })
@@ -265,7 +287,7 @@ const only = process.argv[2]
   let failed = 0
   const run = async ([name, part]) => {
     const lines = [], check = (what, ok, seen) => { if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
-    const visit = async ({ engine = keeping(), width = 1440, height = 800, journal: j = journal, crew: c = crew, read, words = ['First line', 'Second line', 'Third line'], shows, more = [] } = {}) => {
+    const visit = async ({ engine = keeping(), width = 1440, height = 800, journal: j = journal, crew: c = crew, read, words = ['First line', 'Second line', 'Third line'], shows, more = [], own = true } = {}) => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blocks-press-')), pages = pagesEngine(), sender = {}
       fs.chmodSync(dir, 0o700); dirs.push(dir)
       const page1 = pages.write('Offline', ...words)
@@ -273,7 +295,7 @@ const only = process.argv[2]
       if (engine === 'later') engine = shows({ page: page1 })
       const h = host({ native: pages.native, ship: 'demo', hostDir: dir, submit: write => write(), check() {}, stopped: () => false, join: joinDraft })
       const names = { list: h.list, latest: h.latest, read: read ? (...a) => read(() => h.page(...a)) : h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: () => true }
-      const { page, context } = await open(browser, { width, height, journal: j, crew: c, own: true, layouts: engine?.host, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
+      const { page, context } = await open(browser, { width, height, journal: j, crew: c, own, layouts: engine?.host, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
       await page.locator('#home-continue, [data-home-voyage]').first().click()
       await page.waitForSelector('[data-board] >> visible=true'); await page.waitForTimeout(400)
       const s = { page, engine, page1, block: kind => page.locator(`[data-board] [data-board-block][data-kind=${kind}]`), grip: kind => s.block(kind).locator('[data-board-handle]'),
@@ -284,7 +306,7 @@ const only = process.argv[2]
           return t.width > 40 && t.left >= m.left && t.right <= m.right && Math.abs(t.left + t.right - m.left - m.right) < 3 && m.bottom - t.bottom >= 8 && m.bottom - t.bottom <= 40 }),
         drag: async (kind, x, y, up = true) => { const g = await s.grip(kind).boundingBox(), from = [g.x + g.width / 2, g.y + g.height / 2]; await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] + 3, from[1] + 6); await page.mouse.move(x, y, { steps: 6 }); await page.waitForTimeout(60); if (up) { await page.mouse.up(); await s.rest() } },
         add: async name => { await page.locator('[data-board-add]').click(); await page.locator('[data-module-menu] button', { hasText: name }).click() },
-        close: async () => { const errors = await page.evaluate(() => window.__press.errors); check('no errors in the window', !errors.length, errors); await context.close() } }
+        close: async quiet => { const errors = await page.evaluate(() => window.__press.errors); if (!quiet || errors.length) check('no errors in the window', !errors.length, errors); await context.close() } }
       return s
     }
     await part({ visit, check }).catch(e => check('it went to its end', false, String(e).slice(0, 400)))
