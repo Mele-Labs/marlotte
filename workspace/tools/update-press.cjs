@@ -183,6 +183,31 @@ async function built(browser, program) {
     check('built updater: the app was not replaced', read(info).build === 'local-1531-1234567')
   } catch (error) { check('built updater: could not go on', false, error.message.split('\n').slice(0, 3).join(' ') + (at && await at.words())) } finally { await at?.context.close(); fs.rmSync(dir, { recursive: true, force: true }) }
 }
+// A command the owner played that still runs: named, with the way to it.
+const runs = [{ role: 'first-mate', id: 'r1', command: 'npm run dev -- --host 127.0.0.1 --port 4173' }]
+async function restartWaits({ say, is, words, box, fits, shoot }) {
+  await say({ held: { crew: [], runs, words: false } })
+  is('a command that is waited for is named, with the way to it', await words(box) === `Waiting to restart A command you ran is still going. Marlotte restarts when it finishes. ${runs[0].command} Show Don’t restart`, await words(box))
+  is('it fits', await fits())
+  is('that way is open while the update goes on', await box.getByRole('button', { name: /^Show / }).isEnabled())
+  await shoot('waiting-command')
+  await say({ held: { crew: ['architecture'], runs: [...runs, { role: 'first-mate', id: 'r2', command: 'python3 -m http.server 8080 --directory "/Users/example/Projects/harbor/public" --bind 127.0.0.1 && open http://127.0.0.1:8080' }], words: true } })
+  is('so are two of them beside the crew and unsaved words', /still working\. 2 commands you ran are still going\. Some of your changes aren’t saved yet\. Marlotte restarts when all of that is done\./.test(await words(box)) && await box.getByRole('button', { name: /^Show / }).count() === 2, await words(box))
+  is('it fits', await fits())
+  await shoot('waiting-commands')
+  await say({ held: { crew: ['architecture'], words: true } })
+  is('so are words that aren’t saved', /Architecture is still working.*Some of your changes aren’t saved yet\./.test(await words(box)), await words(box))
+}
+async function countWaits({ width, say, is, words, box, button, shoot }) {
+  await say({ held: { crew: [], runs, words: false } })
+  is('and so is a command', /^Waiting for your command A command you ran is still going\. When it finishes, you’ll see what would be set aside\./.test(await words(box)), await words(box))
+  await shoot('goback-command')
+  if (width < 768) is('its buttons are big enough for a finger', await box.getByRole('button').evaluateAll(all => all.every(b => b.offsetHeight >= 44)), await box.getByRole('button').evaluateAll(all => all.map(b => [b.innerText, b.offsetHeight])))
+  await say({ bringing: true })
+  is('for data set aside it says so', await button('Don’t bring it back').isVisible())
+  await say({ bringing: false, held: { crew: ['architecture'], words: false } })
+}
+
 async function run(browser, width, height, theme) {
   const { page, context } = await open(browser, { width, height, theme, updates: { ...calm } })
   const is = (name, ok, seen) => check(`${width} ${name}`, ok, seen)
@@ -232,18 +257,7 @@ async function run(browser, width, height, theme) {
     await say({ state: 'waiting', held: { crew: ['first-mate', 'architecture'], words: false } })
     is('a busy crew is named and waited for', /^Waiting to restart First mate and Architecture are still working\. Marlotte restarts when they finish\. Don’t restart$/.test(await words(box)), await words(box))
     await shoot('waiting')
-    const runs = [{ role: 'first-mate', id: 'r1', command: 'npm run dev -- --host 127.0.0.1 --port 4173' }]
-    await say({ held: { crew: [], runs, words: false } })
-    is('a command that is waited for is named, with the way to it', await words(box) === `Waiting to restart A command you ran is still going. Marlotte restarts when it finishes. ${runs[0].command} Show Don’t restart`, await words(box))
-    is('it fits', await fits())
-    is('that way is open while the update goes on', await box.getByRole('button', { name: /^Show / }).isEnabled())
-    await shoot('waiting-command')
-    await say({ held: { crew: ['architecture'], runs: [...runs, { role: 'first-mate', id: 'r2', command: 'python3 -m http.server 8080 --directory "/Users/example/Projects/harbor/public" --bind 127.0.0.1 && open http://127.0.0.1:8080' }], words: true } })
-    is('so are two of them beside the crew and unsaved words', /still working\. 2 commands you ran are still going\. Some of your changes aren’t saved yet\. Marlotte restarts when all of that is done\./.test(await words(box)) && await box.getByRole('button', { name: /^Show / }).count() === 2, await words(box))
-    is('it fits', await fits())
-    await shoot('waiting-commands')
-    await say({ held: { crew: ['architecture'], words: true } })
-    is('so are words that aren’t saved', /Architecture is still working.*Some of your changes aren’t saved yet\./.test(await words(box)), await words(box))
+    await restartWaits({ say, is, words, box, fits, shoot })
     await escape()
     is('closed, the row still says it waits', await words(foot) === 'Waiting to restart')
     is('and closing it cancels nothing', await acts() === '[]')
@@ -275,14 +289,7 @@ async function run(browser, width, height, theme) {
     await say({ state: 'waiting', waitingFor: 'count', held: { crew: ['architecture'], words: false } })
     is('a crew at work is named and waited for, with nothing said of a restart', await words(box) === 'Waiting for your crew Architecture is still working. When they finish, you’ll see what would be set aside. Don’t go back' && await words(foot) === 'Waiting for your crew', [await words(box), await words(foot)])
     await shoot('goback-crew')
-    await say({ held: { crew: [], runs, words: false } })
-    is('and so is a command', /^Waiting for your command A command you ran is still going\. When it finishes, you’ll see what would be set aside\./.test(await words(box)), await words(box))
-    await shoot('goback-command')
-    if (width < 768) is('its buttons are big enough for a finger', await box.getByRole('button').evaluateAll(all => all.every(b => b.offsetHeight >= 44)), await box.getByRole('button').evaluateAll(all => all.map(b => [b.innerText, b.offsetHeight])))
-    await say({ bringing: true })
-    is('for data set aside it says so', await button('Don’t bring it back').isVisible())
-    await say({ bringing: false })
-    await say({ held: { crew: ['architecture'], words: false } })
+    await countWaits({ width, say, is, words, box, button, shoot })
     await answer(); await escape()
     is('closed, it goes on waiting, and the row says so', await acts() === '[]' && await words(foot) === 'Waiting for your crew')
     await say({ state: 'idle', waitingFor: null, held: null, leaving: { written: counts, state: 'z0', copied: null, kept: null } })

@@ -133,6 +133,22 @@ export function waitingFor(held: UpdateView['held'], title: (name: string) => st
   return going.length ? [`${going.join(' ')} Marlotte restarts when ${finish}.`] : held?.words ? [words + ' Marlotte restarts when they are.'] : []
 }
 
+// Beside a command that runs, “Cancel” would read as ending that.
+const stays = (v: UpdateView) => v.waitingFor !== 'count' ? 'Don’t restart' : v.bringing ? 'Don’t bring it back' : v.returns ? 'Don’t put it back' : 'Don’t go back'
+// Each command that is waited for, and the way to it: only the owner can end one that never ends.
+function playing(runs: { role: string; id: string; command: string }[], does: (text: string, run: () => void, name: string) => HTMLElement, show: (role: string, id: string) => void): HTMLElement[] {
+  if (!runs.length) return []
+  const ul = node('ul', '', 'updatesRuns')
+  ul.append(...runs.map(({ role, id, command }) => {
+    const li = node('li'), code = node('code'), b = does('Show', () => show(role, id), 'run ' + id)
+    code.innerHTML = shownCode(command.length > 200 ? command.slice(0, 200) + '…' : command)
+    b.setAttribute('aria-label', `Show ${command.slice(0, 80)}`)
+    li.append(code, b)
+    return li
+  }))
+  return [ul]
+}
+
 // Updates, from the foot of the sidebar. `enter` puts the page shown away, or refuses.
 export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, title, toRun }: { enter(): Promise<boolean>; title(name: string): string; toRun(role: string, id: string): void }) {
   const nav = root.querySelector('nav')!, main = root.querySelector('main')!
@@ -176,8 +192,6 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
   const bullets = (all: string[]) => { const ul = node('ul'); ul.append(...all.map(x => node('li', x))); return ul }
   const row = (...all: HTMLElement[]) => { const el = node('div', '', 'updatesDo'); el.append(...all); return el }
   const cancel = (text = 'Cancel') => does(text, () => void act('cancel'), 'cancel')
-  // Beside a command that runs, “Cancel” would read as ending that.
-  const stays = (v: UpdateView) => v.waitingFor !== 'count' ? 'Don’t restart' : v.bringing ? 'Don’t bring it back' : v.returns ? 'Don’t put it back' : 'Don’t go back'
 
   function inside(v: UpdateView): HTMLElement[] {
     const h = (text: string) => node('h2', text), p = (text: string) => node('p', text)
@@ -187,7 +201,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     if (v.state === 'checking') return [h(v.build.label), p('Looking for a newer build')]
     if (v.state === 'counting') return [h('Checking your data'), row(cancel())]
     if (v.state === 'closing') return [h('Restarting'), p('Marlotte closes now and opens again by itself.')]
-    if (v.state === 'waiting') return [h(strip(v).words), ...waitingFor(v.held, title, v.waitingFor === 'count').map(p), ...playing(v.held?.runs ?? []), row(cancel(stays(v)))]
+    if (v.state === 'waiting') return [h(strip(v).words), ...waitingFor(v.held, title, v.waitingFor === 'count').map(p), ...playing(v.held?.runs ?? [], does, (role, id) => { box.hidePopover(); toRun(role, id) }), row(cancel(stays(v)))]
     if (v.state === 'downloading' || v.state === 'preparing') {
       const to = v.offer?.label ?? 'the new build', bar = node('progress'), much = node('small')
       bar.setAttribute('aria-label', 'Downloaded')
@@ -212,19 +226,6 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     }
     return [h(v.finished ? `Updated to ${v.finished.label}` : v.build.label), ...(failed.length ? failed : v.finished ? [] : [p('This is the newest build.')]),
       row(does(next(v).text, () => void act(next(v).verb, next(v).argument), 'primary')), ...more(v, !letGo(v) || v.problem?.kind === 'notBroughtBack', v.problem?.kind !== 'notBroughtBack')]
-  }
-  // Each command that is waited for, and the way to it: only the owner can end one that never ends.
-  function playing(runs: { role: string; id: string; command: string }[]): HTMLElement[] {
-    if (!runs.length) return []
-    const ul = node('ul', '', 'updatesRuns')
-    ul.append(...runs.map(({ role, id, command }) => {
-      const li = node('li'), code = node('code'), b = does('Show', () => { box.hidePopover(); toRun(role, id) }, 'run ' + id)
-      code.innerHTML = shownCode(command.length > 200 ? command.slice(0, 200) + '…' : command)
-      b.setAttribute('aria-label', `Show ${command.slice(0, 80)}`)
-      li.append(code, b)
-      return li
-    }))
-    return [ul]
   }
   // A yes to exactly what was counted. Anything written since asks again with the new counts.
   function asking(v: UpdateView, { written, state, copied, kept, resends }: NonNullable<UpdateView['leaving']>, h: (t: string) => HTMLElement, p: (t: string) => HTMLElement, failed: HTMLElement[]): HTMLElement[] {

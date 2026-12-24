@@ -35,6 +35,27 @@ function program({ it, bad, gate, closing }) {
   return mine
 }
 
+/** What has to hold when Marlotte closes. */
+function atExit({ it, bad, fails, press, engine, child, code }) {
+  if (engine && !fails) bad('the Engine still runs at the end')
+  if (code && !fails) bad('closed with an error')
+  if (child?.up && child.ready && !child.told && !fails) bad('closed without the update that was ready')
+  if (!it.quit && !child?.told && !it.relaunched) bad('closed though nobody asked, and doesn’t open again')
+  // Their data was put back, and it opens again on that, as an update does.
+  if (it.relaunched && it.quit && press !== 'back') bad('opens again though a person quit')
+}
+
+/** What has to hold when it stays open and nothing is under way. */
+function atRest({ it, bad, view, engine, child, away, closing }) {
+  if (closing()) bad('it never comes to an end of closing')
+  if (view.state !== 'idle') bad('it stays on ' + view.state)
+  const asks = view.leaving && !away
+  // It says so, and what to do: `engineStopped` in workspace/browser/updates.ts.
+  if (!engine && !asks && view.problem?.kind !== 'engineStopped') bad('the Engine stays stopped, and nothing says so')
+  if (it.said && !it.pressed && !child?.told && !view.leaving && !view.problem && view.state === 'idle') bad('a yes is dropped and nobody is told')
+  if (engine && asks) bad('it asks with the Engine running')
+}
+
 /** `refuses`: how often the page isn't ready to close. `slow`: how many other steps the Engine's last stop takes. `words`:
  *  some aren't saved. `yes`: a person who is asked leaves them behind. `stuck`: how often the Engine doesn't start again. */
 function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, words = false, yes = false, stuck = 0, join } = {}) {
@@ -51,12 +72,7 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
       if (ended) return
       ended = true
       log.push('exit ' + code)
-      if (engine && !fails) bad('the Engine still runs at the end')
-      if (code && !fails) bad('closed with an error')
-      if (child?.up && child.ready && !child.told && !fails) bad('closed without the update that was ready')
-      if (!it.quit && !child?.told && !it.relaunched) bad('closed though nobody asked, and doesn’t open again')
-      // Their data was put back, and it opens again on that, as an update does.
-      if (it.relaunched && it.quit && press !== 'back') bad('opens again though a person quit')
+      atExit({ it, bad, fails, press, engine, child, code })
     },
   }
   const status = { build: 'local-7-1234567', label: 'Build 7', offer: BUILD, builds: [BUILD], previous: null, dataGoesBack: press === 'back', kept: [{ name: 'one' }], history: [] }
@@ -130,15 +146,7 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
     for (let n = 0; n < 6 && still(); n++) await it.step()
     const view = await own.read()
     if (it.unanswered && !ended) bad('a quit was forgotten')
-    if (!ended) {
-      if (closing()) bad('it never comes to an end of closing')
-      if (view.state !== 'idle') bad('it stays on ' + view.state)
-      const asks = view.leaving && !away
-      // It says so, and what to do: `engineStopped` in workspace/browser/updates.ts.
-      if (!engine && !asks && view.problem?.kind !== 'engineStopped') bad('the Engine stays stopped, and nothing says so')
-      if (it.said && !it.pressed && !child?.told && !view.leaving && !view.problem && view.state === 'idle') bad('a yes is dropped and nobody is told')
-      if (engine && asks) bad('it asks with the Engine running')
-    }
+    if (!ended) atRest({ it, bad, view, engine, child, away, closing })
     if (!ended && !engine) {
       event('quit')
       for (let n = 0; n < 20 && !ended; n++) await it.step()

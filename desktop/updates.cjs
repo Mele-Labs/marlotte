@@ -87,6 +87,12 @@ async function finished({ held, gone, says, pause }) {
   }
 }
 
+/** The same, and not while a quit is under way: the page saves its last words then. */
+async function restful({ phase, ...work }) {
+  do await finished(work)
+  while (!work.gone() && phase.closing && await once(phase, 'open'))
+}
+
 function updates({ installed, held, quit, relaunch, phase, changed, say, front = () => true, away = () => false, spawn: start = spawn }) {
   const { data, program, launch } = installed
   let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, timer, counting, dropped, wake, looks = 0, handed, about, letting, due
@@ -125,11 +131,10 @@ function updates({ installed, held, quit, relaunch, phase, changed, say, front =
 
   async function halt() {
     if (halted) return
-    // Not while a quit is under way either: the page saves its last words then.
-    do await finished({ held, gone: () => dropped, says: now => set('waiting', { held: { ...now, words: false } }), pause: () => new Promise(go => { wake = go; setTimeout(go, NEXT) }) })
-    while (!dropped && phase.closing && await once(phase, 'open'))
+    await restful({ phase, held, gone: () => dropped, says: now => set('waiting', { held: { ...now, words: false } }), pause: () => new Promise(go => { wake = go; setTimeout(go, NEXT) }) })
     if (dropped) return
-    due = true; set('counting')
+    due = true
+    set('counting')
     if (dropped) return
     halted = true
     await installed.halt().catch(as('engineBusy'))
