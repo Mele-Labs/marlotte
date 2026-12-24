@@ -40,7 +40,7 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
     o.talk()!.start()
   }
   // Shown if it isn't, for words on their way to it.
-  const show = () => { if (host.hidden) { wanted = false; toggle() } }
+  const show = () => { if (host.hidden) toggle() }
   button.onclick = toggle
   new ResizeObserver(sync).observe(main.parentElement!)
   new MutationObserver(sync).observe(main, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] })
