@@ -70,6 +70,10 @@ app.once('browser-window-created', (_, win) => {
     // As a press on that item does.
     choose([label, inner]) { let x = popped.items.find(i => i.label === label); if (inner) x = x.submenu.items.find(i => i.label === inner); x.click(undefined, win, wc) },
     type: text => wc.insertText(text),
+    // The page hears where its keyboard goes, as in a window in front, and this one stays hidden.
+    async front() { wc.debugger.attach(); await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }) },
+    // Pressed one by one, as `type` isn't: a page that listens for keys hears these.
+    strike(text) { for (const keyCode of text) for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode }) },
     // A real Return also sends the character, which is what starts a new line.
     // Scrolled by hand, up to the top.
     async top(selector) {

@@ -38,6 +38,7 @@ const B = (id, kind, column, order, width, height = 0, shows = {}) => ({ id, kin
 const lay = blocks => ({ v: 1, blocks })
 // The arrangement of a Ship that keeps no conversation on its Voyages, with the way to ask First mate in its Crew.
 const quiet = () => keeping([{ number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('p', 'plan', 0, 1, 7), B('d', 'decided', 0, 2, 7), B('w', 'crew', 1, 0, 5)]) }])
+const { edges } = require('./blocks-edge-press.cjs')
 const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, by }),
   async 'a plan to approve'({ visit, check }) {
     const quiz = { approval: { covers: ['s1', 's2'], asked: true, open: 've_9', first: { n: 1, title: 'Keep the tiles' } } }, wanted = { ...journal, quiz, steps: journal.steps.map(s => ({ ...s, status: 'queued' })) }
@@ -504,12 +505,7 @@ const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, b
       await s.add('Make this the Ship’s default'); e.wait = ''; await s.page.waitForTimeout(100); await s.grip('needs-you').focus(); await s.page.keyboard.press('Meta+z'); await s.rest(); e.held.shift()(); await s.page.waitForTimeout(400)
       check('what he undid while a default was being saved stays undone', await s.order() === usual && !!e.saved.find(x => x.voyage === 'harbor').layout, [await s.order(), e.saved]); await s.close()
     }
-    {
-      const e = slow(keeping()), s = await visit({ engine: e }), n = e.sets.length, g = await s.block('plan').locator('[data-board-edge]')
-      await g.scrollIntoViewIfNeeded(); const r = await g.boundingBox(); await s.page.mouse.move(r.x + 40, r.y + 4); await s.page.mouse.down(); await s.page.mouse.move(r.x + 40, r.y - 60, { steps: 4 })
-      await s.page.evaluate(() => [...document.querySelectorAll('nav button, nav a')].find(x => x.textContent.includes('Tide alerts')).click()); await s.page.waitForTimeout(500); await s.page.mouse.up(); await s.rest()
-      check('an edge still held when the Voyage changes sizes neither', e.sets.length === n, e.sets); await s.close()
-    }
+    await edges(visit, check, keeping)
     {
       const e = slow(keeping()), s = await visit({ engine: e }); e.wait = 'list'; await focus(s); await s.page.waitForTimeout(100); e.wait = ''
       await s.grip('plan').focus(); await s.page.keyboard.press('Delete'); await s.rest(); const his = await s.order(); e.held.shift()(); await s.page.waitForTimeout(400)

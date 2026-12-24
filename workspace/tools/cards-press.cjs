@@ -9,7 +9,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
-const { typing, saving } = require('./cards-typing-press.cjs')
+const { typing, saving, apart } = require('./cards-typing-press.cjs')
 const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
@@ -569,7 +569,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(`double skip, ${gap} ms: one question is skipped, and it stays on the next`, await box.locator('[id$=quiz-title]').textContent() === quiz[1].question && (await text(box)).split('Skipped').length === 2, await text(box))
       } finally { await s.close() }
     })
-    await saving(tools, browser)
+    await saving(tools, browser); await apart(tools, browser)
     // Taken back and asked again, with an answer half written.
     for (const later of [false, true]) await part(`asked again ${later}`, async () => {
       const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]'), kept = page.locator('[data-own-thread] [data-kept-words]'), HALF = 'Ask the teachers first', name = `asked again${later ? ' later' : ' at once'}`

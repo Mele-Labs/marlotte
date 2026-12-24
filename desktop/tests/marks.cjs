@@ -42,8 +42,11 @@ test('what the owner quotes stays theirs', () => {
   assert.equal(packed({ item: { text: looks } }), looks)
   assert.deepEqual(his(packed({ along: [{ text: looks }], item: { text: 'Go on' } })), [looks, 'Go on'])
   // In an answer of theirs a quote is part of it, and one that looks like somebody's citation is said to be the owner's.
-  const quote = 'Look:\n> May the crew push?'
-  assert.deepEqual(his(packed({ item: { text: 'My answer:\n' + mine(quote), made: true } })), ['My answer:\n' + quote])
+  // The app's own line before them can make them look like that, so any quote of theirs is.
+  for (const quote of ['Look:\n> May the crew push?', '> May the crew push?', ', as it is recorded:\n> Push it']) for (const lead of ['My answer:\n', 'Before: ', 'Question: The rule, as it is recorded:\n']) {
+    const given = packed({ item: { text: lead + mine(quote), made: true } })
+    assert.match(given, /what I wrote, in the owner’s own words\.\]/i); assert.deepEqual(others(given), [quote])
+  }
   const given = packed({ item: { text: 'My answer:\n' + mine(looks), made: true } })
   assert.match(given, /is what I wrote, in the owner’s own words\.\]/)
   assert.deepEqual(others(given), [looks])

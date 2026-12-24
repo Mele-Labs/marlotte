@@ -49,9 +49,13 @@ const fm = require('./first-mate-protocol.cjs')
 const { Refused, need, readSmall, ownedPrivateDir } = require('./crew-supervisor.cjs')
 
 // A-001 and the 17 Dec rulings: the permission wire is stdio, no MCP server,
-// and only the project's and the local settings are read. `--settings <file>`
-// follows, per role. `--tools` names the only built-in tools the child gets
-// (A0 R4): no SendToProject(Context), SendMessage, RemoteTrigger, Cron*,
+// and of the settings only the project's are read. Claude Code reads settings
+// again while it runs, and in a worktree it takes the local ones from the main
+// checkout, which neither the checks below nor the guard cover. Their allow
+// rules would answer without a card, so they are left out. The project's come
+// with its CLAUDE.md and skills. `--settings <file>` follows, per role.
+// `--tools` names the only built-in tools the child gets (A0 R4): no
+// SendToProject(Context), SendMessage, RemoteTrigger, Cron*,
 // ScheduleWakeup, PushNotification, Monitor, Workflow, ListAgents,
 // Enter/ExitWorktree, Enter/ExitPlanMode (a mode change refuses the session),
 // AskUserQuestion (no card answers it) or WebSearch. It is not
@@ -59,7 +63,7 @@ const { Refused, need, readSmall, ownedPrivateDir } = require('./crew-supervisor
 // as a card.
 const ARGV = Object.freeze(['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
   '--include-partial-messages', '--permission-mode', 'default', '--permission-prompt-tool', 'stdio',
-  '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', 'project,local',
+  '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', 'project',
   '--tools', 'Task,Bash,Read,Glob,Grep,Edit,Write,NotebookEdit,Skill,ToolSearch'])
 
 // The one file it asks for, written as <role>.settings.json.
@@ -93,7 +97,7 @@ function checkSettings(dir) {
 // environment uses too.
 // - Only Read and Edit rules: A0 saw Write(...) rules ignored, with Edit(...)
 //   matching writes.
-// - A worktree's settings.local.json allow rules still load (A0 P6 run 3), so
+// - The project's allow rules can still load (A0 P6 run 3 saw local ones), so
 //   every sensitive path is denied here by name or folder, never merely left
 //   unallowed; and the worktree's own settings files can't be edited.
 // - The sandbox denies all of bindings/ and allows back the role's own token
