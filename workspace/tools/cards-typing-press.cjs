@@ -133,6 +133,8 @@ async function last({ check, text, quiz, NEW, HERE, own, name, at, width, using,
 }
 // One that wasn't saved is named until they act on it, and takes nothing they type.
 async function failed({ check, text, quiz, own, name, at, width, using, first }) {
+  // In the conversation it folds to a line once it is done.
+  const over = own ? 'You answered 3 questions' : 'That’s settled'
   const about = s => text(s.box.first()), line = s => text(s.box.locator('[id$=quiz-said]')), on = s => text(s.box.locator('[id$=quiz-title]')), kept = s => s.box.locator('[data-quiz-unsaved]')
   const typedAt = s => Object.values(s.kept()).filter(x => typeof x === 'string' && x.trim())
   // A change to an answer given before, with a later question open.
@@ -160,9 +162,9 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
   await using(1, async (s, page) => {
     (await change(s, page))(); await page.waitForTimeout(400); s.refuse(false); s.slow(0)
     await s.box.locator('input').first().check(); await page.waitForTimeout(700); await press(page); await s.said(quiz[1].question); await page.waitForTimeout(200)
-    check(`${name}: with the rest answered it goes to that change, and isn’t done`, !/That’s settled|Your answers/.test(await about(s)) && await s.box.locator('[data-quiz-cancel]').count() === 1, await about(s))
-    await s.box.locator('[data-quiz-cancel]').click(); await s.said('That’s settled')
-    check(`${name}: given up, what was there before stands`, (await about(s)).includes(quiz[1].choices[0].choice) && !await kept(s).count() && s.given().length === 3, [s.given(), await about(s)])
+    check(`${name}: with the rest answered it goes to that change, and isn’t done`, !/That’s settled|You answered|Your answers/.test(await about(s)) && await s.box.locator('[data-quiz-cancel]').count() === 1, await about(s))
+    await s.box.locator('[data-quiz-cancel]').click(); await s.said(over)
+    check(`${name}: given up, what was there before stands`, (await s.box.first().textContent()).includes(quiz[1].choices[0].choice) && !await kept(s).count() && s.given().length === 3, [s.given(), await about(s)])
   })
   // What stands is long: cut like any long answer, the rest one press away, in the row and on the question itself.
   await using(1, async (s, page) => {
@@ -194,9 +196,9 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
     s.slow(0); await s.box.locator('[data-quiz-go="1"]').click(); await s.said(quiz[1].question); await s.field.fill('Only on Mondays'); await page.waitForTimeout(300)
     await page.reload(); await page.waitForTimeout(700); await s.talk(); await s.said(quiz[2].question)
     await s.box.locator('input').first().focus(); await page.waitForTimeout(700); await press(page); await s.said('Your answers')
-    check(`${name}: with a change they never sent it isn’t called settled`, (await about(s)).includes('You hadn’t sent this change') && !/That’s settled/.test(await about(s)), await about(s))
+    check(`${name}: with a change they never sent it isn’t called settled`, (await about(s)).includes('You hadn’t sent this change') && !/That’s settled|You answered/.test(await about(s)), await about(s))
     await page.waitForTimeout(900); await s.shot(`write-on-${at}-${width}-begun`)
-    await s.box.locator('[data-kept-remove]').click(); await s.said('That’s settled')
+    await s.box.locator('[data-kept-remove]').click(); await s.said(over)
     check(`${name}: and with it removed, it is`, !/hadn’t sent/.test(await about(s)), await about(s))
   })
   // The first one wasn't saved. They answer the second, and type straight on.
@@ -212,7 +214,7 @@ async function failed({ check, text, quiz, own, name, at, width, using, first })
     check(`${name}: then they come to the one not saved, which takes nothing they type and isn’t done`, await s.value() === '' && await s.box.locator('input').first().isChecked() && await line(s) === 'Not saved. Your answer is still here. Try again.' && !typedAt(s).length, [await s.value(), await about(s), s.kept()])
     await s.field.click(); await page.keyboard.type('please')
     check(`${name}: in its box they can write`, await s.value() === 'please', await s.value())
-    await page.waitForTimeout(700); await press(page); await s.said('That’s settled')
+    await page.waitForTimeout(700); await press(page); await s.said(over)
     check(`${name}: and sent, it is done`, s.given().at(-1).startsWith(first) && !await kept(s).count(), s.given())
   })
 }

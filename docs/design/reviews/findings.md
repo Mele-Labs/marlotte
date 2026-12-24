@@ -703,3 +703,4 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-ship-card-app-12 | Minor | After five minutes quiet, the card and the line over the message box both say it | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
 | UXR-20261224-ship-card-app-13 | Minor | A command waiting for permission reads as if it had begun | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
 | UXR-20261224-ship-card-app-14 | Suggestion | The count stands apart from the two lines above it | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-15 | Major | A quiz with an unsent change folds as if it were finished | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |

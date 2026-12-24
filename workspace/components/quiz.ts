@@ -123,7 +123,7 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard,
       return row(z, i, `<span data-quiz-mark>${icon('pending')}</span>`).replace('Skipped', () => rec ? 'First mate recommended: ' + e(rec) : 'No answer')
     }).join('')}</ul></section>` : '')
   // In the conversation it folds as soon as the last one is answered: what comes of it has its own card.
-  const stuck = !!z.unrecorded || !!z.unsent || !!unsaved.length || z.told === 'unproved' || given.some(i => (z.answers[i] as { state: string }).state === 'refused')
+  const stuck = !!z.unrecorded || !!z.unsent || !!unsaved.length || begun || z.told === 'unproved' || given.some(i => (z.answers[i] as { state: string }).state === 'refused')
   if (card && !stuck) {
     const more = [z.held?.length ? `On hold: ${z.held.map(e).join(', ')}.` : '', z.behind ? 'First mate hasn’t changed the plan since.' : ''].filter(Boolean).join(' ')
     return `${notice}<details data-own-fold><summary id="${at}quiz-title"><strong>${n ? mine ? `You answered ${n} question${n === 1 ? '' : 's'}` : `${n} answer${n === 1 ? '' : 's'}` : 'You skipped every question'}${n && skipped.length ? `, ${skipped.length} skipped` : ''}</strong>${icon('chev')}</summary><div>${list}</div></details>${more ? `<p data-quiz-next role="status">${more}</p>` : ''}

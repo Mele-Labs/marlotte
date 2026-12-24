@@ -309,3 +309,51 @@ Open.
 The rest of the taller card holds: the picture fills it, nothing runs past the edge from 320 to 1440, and the endings read as before.
 
 Not checked: VoiceOver, text scaling, the packaged app, a real session, and the spoken line while a Voyage's own card says the rest. The merge in progress in the worktree was not reviewed.
+
+## Second retest
+
+2026-12-24, the same reviewer, on `ee1e3833` with main merged in, in headless Chromium. Only what changed since the retest, and the quiz card in the conversation.
+
+**Verdict: Changes required, for one thing.** 15 is to be fixed before landing. The ship card itself is approved with nonblocking refinements.
+
+| Finding | Result | Seen |
+|---|---|---|
+| 6 Clipped cells | Partly fixed | Whole at 390 and wider. At 360 and 375 the row is now faces and one line. With five quiet at 360, that line has room for the task only, so "Nothing new" is cut off and just an orange "+1" tells. Put the state before the task there. Minor, open |
+| 8 "N more" | Not fixed | Still 20.7 points at 360, 390 and 1440. The new `min-height` loses to the rule for every button in the card, which is more specific (`work.css`, `[data-ship-crew]) button`). Minor, open |
+| 9 Height at 390 | Back, small | Was 111 and 109. Now 117 with words and 111 with a command, as the command's line is lower. Minor, open |
+| 10 Row laid out twice | Back at 390 | First faces and one line, then two named cells within a second, 12 points taller. Before the card is in the page its letters are taken as 15 points, not 14 (`em(row)` in `room`). Use the thread's. At 375 a fifth face comes in the same way. Minor, open |
+| 12 Said twice | Fixed | With the quiet line on the card, the box says only "Working" |
+| 13 A command that waits | Fixed | "Wants to: npm test", "Wants to edit src/a.ts", "Wants to open …". A tool with no kind still says "Using tracker · create issue" while it waits: a Suggestion |
+| 14 Even steps | Fixed for words | 25 and 24 points at 1440. With a command 22 and 27, from the same cause as 9 |
+| No time under a second | Fixed | "4 actions", with no time in the total or on the lines |
+
+### UXR-20261224-ship-card-app-15: A quiz with an unsent change folds as if it were finished
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Major |
+| Surface | Quiz card in the conversation |
+| Issue | With every question answered and a change begun but never sent, the card folds to "You answered 3 questions". Main had just stopped calling this settled (`d6bbd970`). The merge kept that for the heading, but not for the new fold: `stuck` in `workspace/components/quiz.ts` leaves out `begun` |
+| Evidence | Forced at 1440 and 390: the fold is closed. "You hadn't sent this change", the words and Remove still stand above it, so nothing is lost |
+| Authority | The rule given with this retest: it folds when answered, unless something is unsent or a change wasn't saved |
+| User impact | The answer that stands, and Change, are hidden just when he has to choose between them |
+| Correction | Add `begun` to `stuck` |
+| Acceptance criteria | It stays open while the change is unsent, and folds when it is sent or removed. `cards-press.cjs` passes whole |
+| Design system gap | No |
+
+The rest of the quiz card is whole. It folds when answered, with each answer and Change inside; skipped ones are named; and an answer or change that wasn't saved keeps it open, says so and keeps the words.
+
+`cards-press.cjs` does not pass on this commit: `write on conversation` stops at 1440 and 390, waiting for "That's settled" where the conversation now says "You answered 3 questions". Those lines need the new words. What came after them was not reached by the check as committed; I went on with a private copy that expects the new words, which is how 15 was seen. Every other part passed, one of them (`1440 fieldnotes`) on its second run, after a time-out with several runs going at once.
+
+### After the second retest
+
+Changed by the implementer, and not reviewed again:
+
+- 15: a change begun and not sent keeps the card open. `write on conversation` in `cards-press.cjs` expects the fold's words, and passes whole at 1440 and 390.
+- 8: "N more" is 24 points tall.
+- 9 and 14: the card is as tall with a command as with words, and its lines are as far apart, within a point.
+- 10: before the card is in the page, its helpers are fitted by the thread's letter size.
+- 6: where the helpers are one line, how one stands comes before what it was asked.
+
+8, 9 and 14 are held by `long turn in parts`. Still open, as a suggestion: a tool with no kind says "Using …" while it waits.

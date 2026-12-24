@@ -86,7 +86,7 @@ export function shipCard(row: HTMLElement, thread: HTMLElement) {
   }
   return {
     // How many helpers fit on the row, by its width and its letters.
-    room: (n: number): Fit => { const at = row.querySelector('[data-ship-crew]'); return fitOf(n, (row.clientWidth || thread.clientWidth || 480) - 28, at ? em(at) : Math.max(12, em(row) * .86)) },
+    room: (n: number): Fit => { const at = row.querySelector('[data-ship-crew]'); return fitOf(n, (row.clientWidth || thread.clientWidth || 480) - 28, at ? em(at) : Math.max(12, em(row.isConnected ? row : thread) * .86)) },
     // Nobody changes places under the pointer or the keyboard.
     held: () => { const at = row.querySelector('[data-ship-crew]:is(:hover, :focus-within)'); return at ? [...at.querySelectorAll<HTMLElement>('[data-ship-hand]')].map(b => b.dataset.id!.slice('hand-'.length)) : undefined },
     drawn(n: number) {
