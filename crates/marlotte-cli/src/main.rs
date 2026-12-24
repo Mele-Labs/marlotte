@@ -24,6 +24,7 @@ mod reports;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use marlotte_engine_api::{parse_caller_header, Call, Catalogue, CatalogueList, Cursor, EngineError, Operation, Reply};
@@ -35,6 +36,8 @@ use crate::out::Style;
 
 /// Exit status for a command that was wrong before anything was sent, as sysexits' `EX_USAGE`.
 const USAGE: u8 = 64;
+/// How long a start runs before the command says what it is waiting for.
+const SAY_STARTING_AFTER: Duration = Duration::from_secs(3);
 
 #[derive(Parser)]
 #[command(
@@ -424,10 +427,22 @@ impl Ctx {
         })
     }
 
-    /// [`Ctx::client`], starting `marlotte-fleetd` when no Engine answers.
+    /// [`Ctx::client`], starting `marlotte-fleetd` when no Engine answers. A start that takes a while says so on stderr,
+    /// except under `--json`, where stderr stays empty.
     pub async fn connect(&self) -> Result<EngineClient, Failure> {
         let client = self.client()?;
-        client.start_if_missing(find_engined().as_deref()).await?;
+        let engined = find_engined();
+        let notice = async {
+            tokio::time::sleep(SAY_STARTING_AFTER).await;
+            if !self.json {
+                eprintln!("Starting the Engine…");
+            }
+            std::future::pending().await
+        };
+        tokio::select! {
+            started = client.start_if_missing(engined.as_deref()) => started?,
+            never = notice => never,
+        };
         Ok(client)
     }
 

@@ -742,7 +742,7 @@ Under `--json`, every failure is one object on stdout and stderr stays empty. An
 | `starting` | The CLI, CLI-only: the Engine was started and is alive, but did not answer within 30 seconds. It was left to finish | 2 |
 | `failed` | The CLI, CLI-only: a step of `build offer` failed, such as cargo, `scripts/bundle-app` or `gh` | 1 |
 
-`usage`, `unreachable`, `starting` and `failed` are not in the API's error codes: the Engine never sends them. Without `--json`, the message is the only thing on stderr. `ok` is the first key of every failure object, the Engine's included.
+`usage`, `unreachable`, `starting` and `failed` are not in the API's error codes: the Engine never sends them. Without `--json`, the message is the only thing on stderr, after `Starting the Engine…` when a start took more than 3 seconds. `ok` is the first key of every failure object, the Engine's included.
 
 When `events follow --json` ends because the Engine stopped, stderr stays empty and the `unreachable` error also carries `cursor`, the last cursor it read (or the one it started from), or null when a replay read nothing:
 
