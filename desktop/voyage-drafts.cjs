@@ -23,7 +23,7 @@ const voyages = { folder: 'voyage-drafts-v1', none: { fields: {} }, old: 'talk',
 // crew-host.cjs sends: `went` is the session it may have gone to. `carried` is what the owner decided elsewhere that a
 // press takes to them, each by a key of its own, kept after the press has gone with the Engine's id for the message.
 // `pieces` stand apart from the words in the box until it is sent: a file, something in Marlotte, or long pasted text.
-// `later` is a press that waits for the turn it was made in.
+// `later` is a press that waits for the turn it was made in. Read after a restart, that turn is gone, so it waits for the owner.
 // A picture is named here and its file is below; one without a file couldn't be kept.
 const ROLE = /^[a-z][a-z0-9-]{0,63}$/, FILE = /^[0-9a-f]{64}$/, ID = /^[0-9a-f-]{36}$/
 const piece = x => plain(x) && ['file', 'link', 'text'].includes(x.kind) && [x.text, x.name].every(s => typeof s === 'string')

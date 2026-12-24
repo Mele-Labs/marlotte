@@ -158,14 +158,31 @@ if (process.argv.includes('--operator-view')) {
       setTimeout(() => { started = undefined }, 0)
     }
     const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, action === 'again' ? at.closest('[data-id]')?.dataset.id : undefined])
-    window.addEventListener('click', event => starts(event, at => { const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=retry]):enabled'); return b && startOf(b.dataset.ownAct, b) }), true)
-    window.addEventListener('keydown', event => { if (event.key === 'Enter') starts(event, at => !event.shiftKey && at.matches?.('[data-own] textarea[data-crew-composer]:enabled') && startOf('send', at)) }, true)
-    const start = ({ action, role, id }) => { const ok = started !== undefined && started === JSON.stringify([action, role, action === 'again' ? id : undefined]); if (ok) started = undefined; return ok }
+    // An answer names the request it is for, and what it says. The second press of a double-click is for no one.
+    const answerOf = (at, says) => { const ask = at.closest('[data-own-ask]'); return ask?.dataset.request && JSON.stringify(['answer', at.closest('[data-own]')?.dataset.own, ask.dataset.request, says]) }
+    const ANSWERS = { allow: 'allow', always: 'always', deny: 'deny', instead: 'deny', answers: 'allow' }
+    window.addEventListener('click', event => starts(event, at => {
+      const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=retry]):enabled')
+      if (b) return startOf(b.dataset.ownAct, b)
+      const says = !(event.detail > 1) && at.closest?.('[data-own-ask] button[data-own-act]:enabled')
+      return says && ANSWERS[says.dataset.ownAct] && answerOf(says, ANSWERS[says.dataset.ownAct])
+    }), true)
+    window.addEventListener('keydown', event => { if (event.key === 'Enter') starts(event, at => {
+      if (event.shiftKey) return
+      if (at.matches?.('[data-own] textarea[data-crew-composer]:enabled')) return startOf('send', at)
+      // Return in the reply, or on an option of a question.
+      if (at.matches?.('[data-own-ask] :is([data-own-words], [data-own-choice]):enabled')) return answerOf(at, at.closest('[data-own-ask]').querySelector('[data-own-act=answers]') ? 'allow' : 'deny')
+    }) }, true)
+    const start = ({ action, role, id, behavior }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id, behavior] : [action, role, action === 'again' ? id : undefined]); if (ok) started = undefined; return ok }
     if (process.argv.includes('--own-sessions')) actions.crew.own = {
       page: (role, since) => ipc.invoke('own-page', role, since),
       files: (role, query) => ipc.invoke('own-files', role, query),
       draft: { read: role => ipc.invoke('own-draft-read', role), keep: (role, draft) => ipc.invoke('own-draft-keep', role, draft), picture: src => ipc.invoke('own-draft-picture', src) },
-      act: request => request?.action === 'open' || navigator.userActivation.isActive ? ipc.invoke('own-act', request, start(request)) : Promise.resolve(false),
+      act: request => {
+        if (request?.action !== 'open' && !navigator.userActivation.isActive) return Promise.resolve(false)
+        const pressed = start(request)
+        return request.action === 'answer' && !pressed ? Promise.resolve(false) : ipc.invoke('own-act', request, pressed)
+      },
       changed: fn => subscribe('own-changed', fn),
     }
     if (process.argv.includes('--crew-structure')) {
