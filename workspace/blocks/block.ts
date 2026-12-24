@@ -16,7 +16,8 @@ export type Kind = {
   width: number
   // In points: the shortest it can be made, and how tall a new one is. 0 fits what it shows.
   height: { least: number; first: number }
-  // It fills whatever height it is given. Any other is no taller than what it shows until he sizes it himself.
+  // It fills a height he gives it, here or in the Ship's default. Until he does, it is no taller than what it shows,
+  // as any other, and what he is reading or writing stays where it is while it grows.
   fills?: true
   // One to a page. It leaves the Add menu while it is there.
   once?: true

@@ -117,9 +117,11 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (layouts) window.offlineVoyage.layouts = { list: voyage => window.layoutsHost('list', voyage), set: change => window.layoutsHost('set', change) }
     // First mate's own session, idle, with one reply already in it, or the lines given.
     if (own) {
-      const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
-      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, now) => window.unsentHost?.('keep', now) ?? true, picture: async () => false }, changed: () => () => {}, files: async () => [], act: async r => { p.acts.push(r); return { ok: true } },
-        page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+      const heard = []; let rev = 1, now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
+      // What was said, from now on.
+      p.say = said => { items = said; rev++; heard.forEach(f => f()) }
+      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, now) => window.unsentHost?.('keep', now) ?? true, picture: async () => false }, changed: f => { heard.push(f); return () => {} }, files: async () => [], act: async r => { p.acts.push(r); return { ok: true } },
+        page: async () => ({ rev, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
     }
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, kept, own })

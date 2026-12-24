@@ -72,6 +72,45 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   }
   let marking = 0
   const seen = new ResizeObserver(() => { marking ||= requestAnimationFrame(() => { marking = 0; mark() }) })
+  // One that grows as things are said takes the page with it, so that what he is on stays where it was: the box he is
+  // writing in, else the block under the pointer, else the one in the middle of the window.
+  let spare = 0, opened = 0, pointer: { x: number; y: number } | undefined
+  grid.addEventListener('pointermove', ev => { pointer = ev.pointerType === 'mouse' ? { x: ev.clientX, y: ev.clientY } : undefined })
+  grid.addEventListener('pointerleave', () => { pointer = undefined })
+  const room = (to: number) => { spare = Math.max(0, to); grid.style.paddingBottom = spare ? spare + 'px' : '' }
+  const reading = () => {
+    const field = document.activeElement, box = scroller.getBoundingClientRect(), at = field?.getBoundingClientRect()
+    if (at && grid.contains(field) && at.bottom > box.top && at.top < box.bottom) return field
+    const under = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('[data-board-block]')
+    return pointer && under(pointer.x, pointer.y) || under(box.left + box.width / 2, box.top + box.height / 2)
+  }
+  const was = new WeakMap<Element, { height: number; key: string }>()
+  const growing = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      const body = target as HTMLElement, height = body.offsetHeight, key = [body.offsetWidth, !!body.style.maxHeight, !!body.querySelector('[data-away]')].join(), had = was.get(body)
+      was.set(body, { height, key })
+      // As it is opened, or arranged, nothing has a place to keep yet.
+      if (!had?.height || !height || had.key !== key || !body.style.maxHeight || held || pulling || performance.now() - opened < 1000) continue
+      // What he was on is found as the page was, before this grew.
+      body.style.height = had.height + 'px'
+      const at = reading(), before = at?.getBoundingClientRect().top
+      body.style.height = ''
+      if (!at || before === undefined) continue
+      const moved = at.getBoundingClientRect().top - before
+      if (Math.abs(moved) < 1) continue
+      const to = scroller.scrollTop + moved
+      scroller.scrollTop = to
+      // A page too short to scroll that far gets room at its foot, and loses it again as he scrolls back.
+      if (to - scroller.scrollTop > 1) {
+        room(spare + to + scroller.clientHeight)
+        room(spare - (scroller.scrollHeight - scroller.clientHeight - to))
+        scroller.scrollTop = to
+      }
+    }
+  })
+  scroller.addEventListener('scroll', () => {
+    if (spare) room(spare - Math.max(0, scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop))
+  }, { passive: true })
   // What he calls it: a Page's block by its Page, any other by its kind.
   const called = (id: string) => { const kind = kindOf(find(core.now(), id)!.kind); return (!kind?.once && items.get(id)?.inner.querySelector('h2')?.textContent) || kind?.name || 'Block' }
   const unseen = (id: string) => !!items.get(id)?.el.hasAttribute('data-unseen')
@@ -89,6 +128,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     handle.setAttribute('aria-haspopup', 'menu')
     handle.setAttribute('aria-keyshortcuts', (kind?.copies ? 'Space Alt+Space' : 'Space') + ' Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown')
     body.append(inner)
+    if (kind?.fills) growing.observe(body)
     body.onscroll = () => cut(body)
     el.append(handle, body, edge)
     handle.onpointerdown = ev => { if (ev.button === 0 && can()) lift(id, ev) }
@@ -150,7 +190,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
           const known = items.has(b.id), it = item(b.id)
           into(el, it.el, el.querySelectorAll(':scope > [data-board-block]')[i] === it.el ? it.el.nextElementSibling : el.querySelectorAll(':scope > [data-board-block]')[i] ?? el.querySelector(':scope > [data-board-split]'))
           // A height from the Ship's default was set for another Voyage, so here it is only the most the block takes.
-          const most = (b.most || !core.own()) && !kindOf(b.kind)?.fills
+          const most = b.most || !core.own() && !kindOf(b.kind)?.fills
           it.body.style.height = b.height && !most ? b.height + 'px' : ''
           it.body.style.maxHeight = b.height && most ? b.height + 'px' : ''
           if (known && it.given !== JSON.stringify(b.shows)) refill(it, b)
@@ -451,7 +491,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const want = under ? below(base, under) : roomiest(base)
     // A row with no room for it gets one of its own after it.
     const spot: Spot = want.in === 'column' && !roomIn(base[want.row], want.column, kind.kind, least) ? { in: 'row', row: want.row + 1 } : want
-    let next = put(base, { id, kind: kind.kind, shows, height: kind.height.first, place: 0 }, spot, least)
+    let next = put(base, { id, kind: kind.kind, shows, height: kind.height.first, place: 0, ...(kind.fills && { most: true as const }) }, spot, least)
     if (narrow.matches) {
       const order = all(stacked(next)).map(b => b.id).filter(x => x !== id)
       order.splice(under ? order.indexOf(under) + 1 : order.length, 0, id)
@@ -567,6 +607,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     toast.hide()
     run = { id: '', at: 0 }
     slug = next
+    opened = performance.now()
+    room(0)
     core.open(next)
     trouble()
     if (!port || core.read()) return
