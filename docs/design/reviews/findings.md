@@ -474,7 +474,9 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-voyage-blocks-app-8 | Minor | Small gaps when removing | resolved | `desktop/voyage-blocks` builder | [Implementation](2026-12-23-voyage-blocks-app-implementation.md) |
 | UXR-20261223-voyage-blocks-app-second-1 | Minor | Resizing: a press just above the bottom edge selects words | open | desktop/voyage-blocks | [Implementation](2026-12-23-voyage-blocks-app-second-implementation.md) |
 | UXR-20261223-voyage-blocks-app-second-2 | Minor | Resizing: a column that can't get wider doesn't say why | open | desktop/voyage-blocks | [Implementation](2026-12-23-voyage-blocks-app-second-implementation.md) |
-| UXR-20261224-note-fixes-1 | Major | Org chart: with no reporting lines, it is a list of cards | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
-| UXR-20261224-note-fixes-2 | Minor | Cut-off names: the full name slices through the line under it | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
-| UXR-20261224-note-fixes-3 | Suggestion | Cut-off names: a little slow for a list he is scanning | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
-| UXR-20261224-note-fixes-4 | Suggestion | Org chart: the button and the page have different names | open | desktop/note-fixes | [Implementation](2026-12-24-note-fixes-implementation.md) |
+| UXR-20261224-note-fixes-1 | Major | Org chart: with no reporting lines, it is a list of cards | resolved | `desktop/note-fixes` e237018b | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
+| UXR-20261224-note-fixes-2 | Minor | Cut-off names: the full name slices through the line under it | resolved | `desktop/note-fixes` e237018b | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
+| UXR-20261224-note-fixes-3 | Suggestion | Cut-off names: a little slow for a list he is scanning | resolved | `desktop/note-fixes` e237018b | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
+| UXR-20261224-note-fixes-4 | Suggestion | Org chart: the button and the page have different names | resolved | `desktop/note-fixes` e237018b | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
+| UXR-20261224-note-fixes-5 | Minor | Org chart: the first line set makes that card the widest on the page | open | desktop/note-fixes | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
+| UXR-20261224-note-fixes-6 | Minor | Org chart: at some widths a name breaks in the middle of the word | open | desktop/note-fixes | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
