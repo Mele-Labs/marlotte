@@ -4559,6 +4559,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 /* With First mate beside it, a Voyage's page leaves the talking to the conversation. */
 .development[data-beside-on] .journey [data-quiz-line], .development[data-beside-open] .journey [data-voyage-ask] { display: none; }
 .development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }
+/* Beside First mate a long name keeps to two lines on the other tabs, as on a narrow window: the Overview has all of it. */
+.development[data-beside-on] .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .development [data-now]:not(section) { display: inline-flex; align-items: center; gap: var(--talk-space-6); }
 .development :is(button, a, [data-home-continue], [data-voyage-row]):has(> [data-now]) > :is([data-rail-work], [data-home-report], [data-voyage-state], .visually-hidden):not([data-now]),
 .development :is(.home-brief, .journey, [data-own-card]) [data-home-work] li > button:has(> [data-now]) > :is([data-voyage-state], [data-home-report]) { display: none; }
