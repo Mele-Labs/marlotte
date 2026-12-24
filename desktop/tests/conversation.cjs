@@ -636,8 +636,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('[data-own-item=result] button')
   await me.until(`document.querySelector('.journey [data-view=step], .journey[data-view=step]')?.getClientRects().length`, 'the step')
   await journey(`count.txt now says “${plain}”.`)
-  // Settings keeps its place on a phone, on the Voyage and on its steps.
-  const settings = async () => { await me.run('size', [390, 844]); await wait(200); const at = await me.evaluate(`(() => { const all = [...document.querySelectorAll('header button')].filter(b => b.getClientRects().length); return Math.round(Math.max(...all.map(b => b.getBoundingClientRect().right))) })()`); await me.run('size', [1280, 900]); return at }
+  // Settings keeps its place on a phone, on the Voyage and on its steps. There is no Both there, once the page has seen its new width.
+  const settings = async () => { await me.run('size', [390, 844]); await me.until(`!document.querySelector('header [data-side=both]').getClientRects().length`, 'the phone’s title bar'); const at = await me.evaluate(`(() => { const all = [...document.querySelectorAll('header button')].filter(b => b.getClientRects().length); return Math.round(Math.max(...all.map(b => b.getBoundingClientRect().right))) })()`); await me.run('size', [1280, 900]); return at }
   const onStep = await settings()
   await narrow('18-first-result')
   await overview()
