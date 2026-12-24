@@ -43,7 +43,7 @@ export function ownConversation(port: OwnPort, name: string) {
     if (!i || !page) return
     const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
     const t = document.createElement('template')
-    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x))
+    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' ? page.order.flatMap(id => items.get(id) ?? []) : [])
     const next = t.content.firstElementChild as HTMLElement, old = rows.get(id)
     const held = old?.contains(document.activeElement)
     if (old) old.replaceWith(next)
@@ -69,6 +69,8 @@ export function ownConversation(port: OwnPort, name: string) {
         }
         // A message still waiting says what it waits for.
         if (before !== next.state) for (const i of items.values()) if (i.kind === 'you' && i.queued) dirty.add(i.id)
+        // What to do about a failed sign-in goes by what was sent since.
+        if (next.items.some(i => i.kind === 'you' || i.kind === 'event')) for (const i of items.values()) if (i.kind === 'event' && i.event === 'signed-out') dirty.add(i.id)
         const there = new Set(next.order)
         for (const id of [...items.keys()]) if (!there.has(id)) { items.delete(id); rows.get(id)?.remove(); rows.delete(id) }
         for (const id of dirty) draw(id)
@@ -145,9 +147,12 @@ export function ownConversation(port: OwnPort, name: string) {
   }
   // One press is one answer. The card can be pressed again only if the answer didn't go.
   async function reply(row: HTMLElement, request: { action: string; [more: string]: unknown }) {
-    const parts = [...row.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')]
+    const parts = [...row.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')], on = parts.find(x => x === document.activeElement)
     for (const x of parts) x.disabled = true
-    if (!await act(request)) for (const x of parts) x.disabled = false
+    const ok = await act(request)
+    if (!ok) for (const x of parts) x.disabled = false
+    // Disabled, it loses the keyboard, now or when the page is next drawn.
+    if (on && [document.body, on].includes(document.activeElement as HTMLElement)) (ok ? field : on).focus({ preventScroll: true })
   }
   async function send() {
     if ((!field.value.trim() && !images.length) || (onlyVoyageWords(field.value) && !images.length) || !page) return

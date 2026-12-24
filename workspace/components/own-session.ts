@@ -136,9 +136,20 @@ function todos(i: OwnTool): string {
 }
 
 const SIGN_IN = 'Run <code>claude auth login</code> in Terminal'
-function eventWords(i: { event: string; text?: string; begun?: boolean }, title: string): string {
+// What is left to do about a sign-in that failed, among all that was said. Nothing, once it was tried again.
+function next(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnItem[]): string {
+  const n = all.indexOf(i), since = all.slice(n + 1), mine = all.slice(0, n).filter(x => x.kind === 'you').at(-1)
+  if (since.some(x => x.kind === 'event' && x.event === 'signed-out')) return ''
+  if (i.begun) return since.some(x => x.kind === 'you') ? '' : `tell ${e(title)} to carry on`
+  return mine?.kind !== 'you' || mine.sending ? '' : mine.refused ? 'send this again' : mine.unsent ? 'send your next message' : ''
+}
+function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnItem[]): string {
   const t = e(title)
-  if (i.event === 'signed-out') return `Claude Code couldn’t sign in${i.text ? `: ${e(i.text)}` : ''}. ${SIGN_IN}, then ${i.begun ? `tell ${t} to carry on` : 'send this again'}.`
+  if (i.event === 'signed-out') {
+    const then = next(i, title, all)
+    return `Claude Code couldn’t sign in${i.text ? `: ${e(i.text)}` : ''}.${then ? ` ${SIGN_IN}, then ${then}.` : ''}`
+  }
+  if (i.event === 'unfinished') return `A change${i.text ? ` to “${e(i.text)}”` : ''} may be half made. Your next message tells ${t} to look before doing it again.`
   if (i.event === 'ignored') return `Marlotte uses only your Claude subscription, so ${t} was started without ${e(i.text ?? '')} from your shell.`
   const words: Record<string, string> = {
     failed: `${t} couldn’t finish that turn. Send your message again to retry.`,
@@ -146,15 +157,14 @@ function eventWords(i: { event: string; text?: string; begun?: boolean }, title:
     recalled: `New conversation. ${t} was given the one above.`,
     'recalled-part': `New conversation. ${t} was given the latest part of the one above. The oldest part was too long.`,
     'no-tools': `Marlotte’s tools aren’t available in this conversation, so ${t} can’t change Voyages or Pages here.`,
-    unfinished: `${t}’s session ended before a change it had begun was finished, so it may be half made. ${t} is told with your next message.`,
     unsaved: `Marlotte couldn’t save where ${t} works. The conversation is recorded, but after you reopen Marlotte ${t} starts a new conversation.`,
   }
   return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
 }
 
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
-// it started did.
-export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false): string {
+// it started did, and `all` is the conversation it stands in.
+export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = []): string {
   const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
   switch (i.kind) {
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
@@ -163,7 +173,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
-    case 'event': return li('event', eventWords(i, page.title))
+    case 'event': return li('event', eventWords(i, page.title, all))
     case 'tool': {
       const waiting = i.ask?.state === 'waiting'
       if (i.name === 'TodoWrite') return li('todos', todos(i))
@@ -215,7 +225,7 @@ export function ownNoticeHTML(p: OwnPage): string {
   if (why === 'no-project') return `<h2>The project folder isn’t there</h2><p>${e(p.project)} was moved or deleted. Put it back and try again, or choose another project.</p><div>${act('retry', 'Try again', true)}${act('project', 'Choose a project')}</div>`
   if (why === 'no-claude') return `<h2>Claude Code isn’t installed on this Mac</h2><p>Install it from claude.com/claude-code, run claude once in Terminal to sign in, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'signed-out') return `<h2>Claude Code couldn’t sign in</h2><p>${SIGN_IN}, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
-  if (why === 'no-plan') return `<h2>Claude Code isn’t using your subscription</h2><p>It would use ${e(said ?? '')}, which can be billed separately, so ${t} hasn’t started. ${SIGN_IN}, or take that out of your Claude Code settings, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
+  if (why === 'no-plan') return `<h2>Claude Code isn’t using your subscription</h2><p>It would use ${said === '/login managed key' ? 'your Claude Console sign-in' : e(said ?? '')}, which can be billed separately, so ${t} isn’t running. ${SIGN_IN} and choose your subscription, then try again.</p><div>${act('retry', 'Try again', true)}</div>`
   if (why === 'didnt-start') return `<h2>Claude Code didn’t start</h2>${more || '<p>It gave no reason. Run claude in Terminal in this project to see what it says.</p>'}<div>${act('retry', 'Try again', true)}${act('project', 'Choose another project')}</div>`
   return `<h2>Claude Code stopped</h2>${more}<p>Your next message carries on from here. What it was doing when it stopped may be half done.</p>`
 }
