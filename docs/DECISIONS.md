@@ -479,7 +479,7 @@ Measured that day: the button and app tests of one landing take about 24 minutes
 
 **The work under way leads a long Voyage.** Owner, 24 December, after a clip of the long phased Voyage in `design/long-voyage`: "The long voyage looks pretty good, but it looks like there is an opportunity to somehow show the active work more prominently and then the full plan that has been worked on if I want to see it." So what is being worked on now comes first, and the whole plan is there when asked for. To be drawn, then built after the first version.
 
-**Tabs and Pages, open.** Owner, 24 December: "I like the new tabs, does first agent have the ability to create any tabs and pages they want? What's the difference between a tab and a page? Can I rearrange the content of a tab? Should we align the two?" First mate recommends aligning them and has asked. Nothing is decided until the owner answers.
+**Tabs and Pages, settled later the same day (one thing, see below).** Owner, 24 December: "I like the new tabs, does first agent have the ability to create any tabs and pages they want? What's the difference between a tab and a page? Can I rearrange the content of a tab? Should we align the two?" First mate recommends aligning them and has asked. Nothing is decided until the owner answers.
 
 **A Voyage that is really a Mission.** Owner, 24 December: "How does a really long voyage turn into a mission? Like when we're planning and first mate is like oh this is more of a mission with 3 voyages." So First mate should see this while planning and propose it. How the split is shown and agreed is to be drawn. Nothing is split without the owner's word.
 
@@ -521,5 +521,21 @@ Nick: "There needs to be a more efficient way in Marlotte to playback. [...] you
 - First mate's reading: areas, decisions, databases, recipes and Page blocks each have links and a word for stale of their own today. One design for all of them comes before any of their storage is built, so links are stored once. A storage change still needs Nick's yes.
 - Nick, on this: "these independent pieces are great, but bringing it all together is what is going to make Marlotte stand out". So it is judged by one piece of work followed from the question to the result and back again later, in the screens there are, and not by a new screen of its own.
 - Found on 24 December, read in the source: the ruling that finished quiz answers become Ship decisions is not met yet. The app keeps an answer as a decision of its Voyage only. The Engine has `decisions.save`, which takes such an entry as its source, and no app code calls it. First mate's order: it is the first work after the version being finished, together with First mate reading a Ship's decisions before a quiz. Answers given before then can be saved from their Voyages, so none is lost.
+
+### Tabs and Pages are one thing, and a plan the owner changes is recorded in their name (24 Dec 2026)
+
+First mate asked both in one prompt, and Nick answered each with a press.
+
+**Tabs and Pages.** "Should I make them the same thing, so you can rearrange any tab and turn any Page into a tab?" Nick: "Yes, same thing". This settles the question about tabs and Pages above.
+
+- A tab is arranged the way a Page is, and any Page can become a tab.
+- It comes after the version being finished. The concept and its words go into [product terminology](design/product-terminology.md) with the design. Any stored-data change it needs is asked separately.
+
+**A plan's steps.** "When you change a plan's steps yourself, may Marlotte record the new plan in your name?" Nick: "Yes, in my name".
+
+- It covers only steps Nick changes themself. A change by First mate or another crew member is recorded as theirs.
+- `docs/fleet/api.md` lists the owner's writes from the desktop, and a plan is not among them. That text changes with the build. If the build changes a contract's guarantee, it gets an amendment first, for which this is the owner's authorization.
+
+**Codex.** Asked whether their ChatGPT account has credits and whether automatic top-up is on, Nick answered "I have a subscription". Whether there are credits, or a top-up, is still unknown. A live Codex try still needs Nick's yes by name.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
