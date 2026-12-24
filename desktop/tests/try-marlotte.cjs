@@ -1288,6 +1288,26 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
     assert.deepEqual(await me.step('questions'), [])
     assert.equal(await me.quit(), 0)
   }
+  // Its work moved to the installed Marlotte. Whatever opens it, First mate doesn't start, and says why, and all of it is there.
+  const mark = path.join(HOME, 'Marlotte Trial/shape/moved'), shape = path.join(base, 'shape'), reads = () => me.evaluate(`document.querySelector('[data-own=first-mate] [data-own-notice]')?.innerText ?? ''`)
+  fs.mkdirSync(path.dirname(mark), { recursive: true })
+  fs.writeFileSync(shape, path.join(HOME, '.marlotte-trial/d21-crew-shape/fixture'))
+  for (const moved of [true, false]) {
+    if (moved) fs.writeFileSync(mark, ''); else fs.rmSync(mark)
+    me = await open(); await me.list()
+    await until('its words', async () => !(await page()).reading)
+    const were = (await page()).items.filter(i => i.kind === 'role').length
+    await greet('Hello, moved ' + moved)
+    if (moved) {
+      await until('why', async () => (await reads()).includes('Your work has moved to the new Marlotte app'))
+      assert.equal((await page()).state, 'off')
+      assert.equal((await page()).items.filter(i => i.kind === 'role').length, were)
+      assert.ok((await page()).items.some(i => i.text === 'You said **Hello, early true**'))
+      assert.ok((await me.rows()).includes('From First mate'))
+    } else await until('its reply', async () => (await page()).items.some(i => i.kind === 'role' && i.text.includes('Hello, moved false')))
+    assert.equal(await me.quit(), 0)
+  }
+  fs.rmSync(shape)
   await does('prepare')
 })
 // The same, from a goal to a plan he approves: the quiz, the plan and its approval all go by the tools in the app.

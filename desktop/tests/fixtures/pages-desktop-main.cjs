@@ -97,4 +97,11 @@ app.once('browser-window-created', (_, win) => {
     })
   })
 })
+// A packed trial opens only in /private/tmp or in a real ~/.marlotte-trial, and the mark that its work has moved is only looked
+// for beside the second. So a test names a folder of that shape in `shape`, and the packed app looks there instead.
+const shape = path.join(process.env.HOME, 'shape')
+if (fs.existsSync(shape)) {
+  const looks = require('./trial-moved.cjs'), as = fs.readFileSync(shape, 'utf8')
+  require.cache[require.resolve('./trial-moved.cjs')].exports = home => { if (home !== journal.home) throw Error('It looked for another Engine’s'); return looks(as) }
+}
 require('./main.cjs')
