@@ -33,9 +33,38 @@ export function inputs() {
   return paths.sort()
 }
 
+// A plain string holding `${` was meant as a template, and would reach the page as those characters.
+export function plainTemplate(text) {
+  const open = [] // the brace depth of each ${ } being read
+  let depth = 0, i = 0, before = ''
+  const quoted = (end) => { // to the end of a string, or of a template's text
+    const from = i
+    for (; i < text.length; i++) {
+      if (text[i] === '\\') i++
+      else if (end === '`' && text.startsWith('${', i)) { open.push(depth); i += 2; return }
+      else if (text[i] === end) { i++; break }
+    }
+    before = 'a'
+    if (end !== '`' && text.slice(from, i).includes('${')) return text.slice(0, from).split('\n').length
+  }
+  while (i < text.length) {
+    const c = text[i]
+    if (text.startsWith('//', i)) { i = text.indexOf('\n', i); if (i < 0) return }
+    else if (text.startsWith('/*', i)) i = text.indexOf('*/', i) + 2
+    else if (c === '/' && (!/[\w$)\]]/.test(before) || /\breturn\s*$/.test(text.slice(0, i).slice(-12)))) {
+      for (let set = false; text[++i] !== '/' || set;) { if (text[i] === '\\') i++; else if (text[i] === '[') set = true; else if (text[i] === ']') set = false }
+      i++; before = 'a'
+    } else if (c === "'" || c === '"' || c === '`') { i++; const line = quoted(c); if (line) return line }
+    else if (c === '}' && open.at(-1) === depth) { open.pop(); i++; quoted('`') }
+    else { if (c === '{') depth++; if (c === '}') depth--; if (/\S/.test(c)) before = c; i++ }
+  }
+}
+
 // Conservative source restrictions complement compiler resolution. This is an
 // engineering check for trusted source, not a sandbox for untrusted scripts.
 function checkSource(p, text) {
+  const line = plainTemplate(text)
+  if (line) throw Error('A plain string holds ${ in ' + p + ':' + line)
   if (
     /\b(import\s*(?:\(|\/)|require\b|eval\b|Function\b|process\b|globalThis\b|fetch\b|XMLHttpRequest\b|WebSocket\b|EventSource\b|Worker\b|SharedWorker\b|navigator\b|electron\b|show\w+Picker\b)|@ts-(ignore|nocheck|expect-error)|\/\/\/\s*<reference|\\u(?:\{|[0-9a-fA-F]{4})/.test(
       text,

@@ -336,6 +336,20 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.says('Still open: ' + quiz[2].question)
   await idle()
   await me.shot('13-quiz-told')
+  // A change is told apart, by the owner's own press.
+  await voyage()
+  await me.click('[data-voyage-views] [data-view=quiz]')
+  await heading('Your answers')
+  await me.click('[data-quiz-go="1"]')
+  await heading(quiz[1].question)
+  await me.write('[data-quiz-form] textarea', 'By phone')
+  await me.click('[data-quiz-answer]')
+  await me.says('First mate doesn’t have your change yet.')
+  await me.click('[data-quiz-tell]')
+  await me.says('First mate has them')
+  await me.click('[data-quiz-talk]')
+  await me.says('I changed an answer')
+  await idle()
   // On the Voyage, what was chosen is told from what was written.
   await voyage()
   await me.says('Chose Everyone with a class')
@@ -350,8 +364,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const poster = marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.find(x => x.kind === 'decision')
   await back()
   await say(`[Mission](marlotte:mission/studio) [Paper](marlotte:decision/posters/${poster.id}) [Answered](marlotte:decision/${V}/${second.id})`); await idle()
-  // Recorded by another program, so the app has it at its next read.
-  await me.until(`document.body.innerText.includes('Print the posters')`, 'the Mission in the sidebar')
+  // Recorded by another program just now, so the app reads the Engine again before it opens.
   await linkTo('mission/studio')
   await me.until(`!document.querySelector('[data-own=first-mate]')?.getClientRects().length && document.querySelector('main').innerText.includes('Print the posters')`, 'the Mission')
   await me.shot('15-mission')

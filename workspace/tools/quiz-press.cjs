@@ -38,15 +38,19 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', offered = qu
     if (r.action === 'tell') return host.send(V)
     try { host.act(r, V); await app.idle(); return true } catch { return false }
   })
-  await context.addInitScript(() => {
-    const sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
+  // The real preload, so a press goes out only as the app's would.
+  await context.addInitScript(({ preload }) => {
+    const on = {}, sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
     const profile = { schema: 1, revision: 0, application: {}, device: {} }, draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
     window.development = { read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub(), draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
       follow: sub(), menu: sub(), history: async () => ({ history: '', ship: { id: 'ship', name: 'Studio Bookings', destinations: ['home', 'conversations'], history: '' } }),
       readTurn: async () => undefined, submit: async () => false, interrupt: async () => {}, observe: sub(), ready: () => {} }
-    window.offlineVoyage = { buildPlan: true, operator: true, journal: true, observe: () => window.__observe(), quiz: r => window.__quiz(r),
-      changed: fn => { window.__changed = fn; return () => {} } }
-  })
+    new Function('require', 'process', preload)(() => ({
+      contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') window.offlineVoyage = value } },
+      ipcRenderer: { invoke: async (channel, ...args) => channel === 'operator-read' ? window.__observe() : channel === 'quiz-act' ? window.__quiz(...args) : null, send() {}, on: (name, fn) => { (on[name] ??= []).push(fn) }, removeListener() {} },
+    }), { argv: ['--operator-view', '--journal-view', '--journal-only'] })
+    window.__changed = () => on['voyage-changed']?.forEach(f => f())
+  }, { preload: fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8') })
   page = await context.newPage()
   page.setDefaultTimeout(4000)
   const errors = []
@@ -139,6 +143,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: a change goes to First mate when the owner sends it, alone`, s.thread.length === 2 && /changed an answer[\s\S]*Only people who ask for one$/.test(s.thread[1].text), s.thread)
         await page.locator('[data-quiz-done]').click()
         check(`${name}: and the Voyage says one is still open, and lists it once`, await page.locator('#quiz-line').textContent() === 'A question is still open' && await page.locator('[data-need]').count() === 0, await page.locator('#quiz-line').textContent())
+        const under = (a, b) => page.evaluate(([a, b]) => { const [x, y] = [a, b].map(q => document.querySelector(q)?.getBoundingClientRect()); return !!x && !!y && y.top >= x.bottom - 1 }, [a, b])
         check(`${name}: Decided puts what a question says more under it`, await under('[data-ruling]:has([data-about]) strong', '[data-ruling] [data-about]'))
         await s.shot(file + '-6-open')
         check(`${name}: no errors`, !s.errors.length, s.errors)

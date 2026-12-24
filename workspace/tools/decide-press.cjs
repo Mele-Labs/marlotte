@@ -156,7 +156,6 @@ const complaint = 'Ask a second pilot.'
     })
     for (const [width, theme] of [[1180, 'midnight'], [390, 'fieldnotes']]) await part('an option and words ' + width, async () => {
       const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]), { width, theme })
-      if (width < 1024) await s.page.locator('[data-rail-toggle]').click()
       await s.sitting()
       const option = s.page.locator('#answer-ve_7-0'), said = () => s.page.locator('[data-both]').innerText()
       const shot = async name => { if (shots) await s.page.screenshot({ path: path.join(shots, name + '-' + width + '.png') }) }

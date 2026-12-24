@@ -187,15 +187,17 @@ function open(cfg, o) {
   // Something the owner decided elsewhere reaches a crew member in a press. The one record of that is `carried`:
   // the key of each thing (quiz.cjs makes one of a question and its recorded answer) and the press that carries
   // it, in one write. It is kept once the press has gone: `message` is then the Engine's id for it. The owner
-  // can take back one that never went.
+  // can take back one that never went. The message names its keys too (own-engine.cjs), so with this Mac's
+  // record lost or written over, the Engine still says what reached them.
   const carried = r => box(r).carried ?? []
   // Where each stands. Undefined until this conversation has been read, as nobody knows before that.
   function delivered(r) {
-    if (!r.whole || unread) return
-    return Object.fromEntries(carried(r).map(({ key, press, message, dropped }) => {
+    if (!r.whole) return
+    const reached = i => i?.queued ? 'waiting' : i?.unsent ? 'held' : 'sent'
+    return Object.fromEntries([...r.thread.flatMap(i => i.kind === 'you' ? (i.keys ?? []).map(key => [key, reached(i)]) : []), ...carried(r).map(({ key, press, message, dropped }) => {
       const left = owing(r).find(p => p.id === press), i = message && r.thread.find(i => i.id === message)
-      return [key, dropped ? 'dropped' : left ? r.going.has(press) ? 'sending' : left.asked ? 'unsure' : 'not-sent' : i?.queued ? 'waiting' : i?.unsent ? 'held' : 'sent']
-    }))
+      return [key, dropped ? 'dropped' : left ? r.going.has(press) ? 'sending' : left.asked ? 'unsure' : 'not-sent' : reached(i)]
+    })])
   }
   // Its pictures as they are shown, and the names of any that weren't kept.
   function shotsOf(press) {
@@ -251,7 +253,7 @@ function open(cfg, o) {
     const before = press.asked
     // Written down first, or a restart would take one the Engine has for one it was never given.
     if (!before && !change(r, press.id, p => ({ ...p, asked: true }), false)) return { state: 'unkept' }
-    const out = await o.engine.tell(r.name, press.id, said(press.text, { about: press.about, pictures: press.pictures?.map(p => p.name) }))
+    const out = await o.engine.tell(r.name, press.id, said(press.text, { about: press.about, pictures: press.pictures?.map(p => p.name), keys: carried(r).filter(a => a.press === press.id).map(a => a.key) }))
     if (out.state === 'posted') {
       unstick(r, press)
       const message = uuidOf(out.messages[0]), all = carried(r).map(a => a.press === press.id ? { ...a, message } : a)
@@ -765,12 +767,12 @@ function open(cfg, o) {
     prune(r)
     return out
   }
-  function drop(r, { id }) {
+  function drop(r, { id }, replaced) {
     const press = owing(r).find(p => p.id === id)
     // One the Engine may have can't be taken back.
     if (!press || press.asked || r.going.has(id)) return { refused: 'state' }
     unstick(r, press)
-    put(r, { ...box(r), sent: sent(r).filter(p => p.id !== id), ...(box(r).carried ? { carried: carried(r).map(a => a.press === id ? { ...a, dropped: true } : a) } : {}) }, true)
+    put(r, { ...box(r), sent: sent(r).filter(p => p.id !== id), ...(box(r).carried ? { carried: carried(r).flatMap(a => a.press !== id ? [a] : replaced ? [] : [{ ...a, dropped: true }]) } : {}) }, true)
     return { ok: true }
   }
   async function deliver(r, press, win) {
@@ -936,7 +938,7 @@ function open(cfg, o) {
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
-    const lines = i => { const { missed, last, seq, ...shown } = i, card = quiz?.card(i); return card ? { ...shown, quiz: card } : shown }
+    const lines = i => { const { missed, last, seq, keys, ...shown } = i, card = quiz?.card(i); return card ? { ...shown, quiz: card } : shown }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
@@ -994,6 +996,10 @@ function open(cfg, o) {
       write: async (text, about, keys) => { const out = await send(mate, { text, about, keys, apart: true }); return out.ok === true },
       // The press that carries this answer, once more under its own key.
       again: key => { const a = carried(mate).find(a => a.key === key); return !!a && again(mate, { id: a.press }).ok === true },
+      // The press that carries this answer never went, and something else goes in its place.
+      withdraw: key => { const a = carried(mate).find(a => a.key === key); return !!a && drop(mate, { id: a.press }, true).ok === true },
+      // This Mac's record couldn't be read, so what was waiting to go is lost.
+      lost: () => unread,
       // One that couldn't be read yet, tried again.
       load: () => { if (!mate.whole && !mate.loading) mate.loading = gather(mate).finally(() => { mate.loading = undefined }) },
       changed: () => { for (const i of mate.thread) if (quiz.card(i)) touch(mate, i) },

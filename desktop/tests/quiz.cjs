@@ -246,6 +246,35 @@ test('a message the owner took back is offered again, and never goes by itself',
   assert.equal(await w.app.host.send(V), true)
   assert.match(later.thread[0].text, /^My answers/)
 })
+test('an answer changed before its message went goes as a first answer, and the old one never does', async () => {
+  const w = await world(), t = talk(w.app.host)
+  t.takes = false
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  const keys = w.given().map(x => x.supersedes + ':' + x.id)
+  for (const k of keys) t.kept[k] = 'not-sent'
+  t.takes = true
+  await w.answer(0, 1)
+  assert.equal(t.thread.length, 1)
+  assert.match(t.thread[0].text, /^My answers[\s\S]*Only people who ask for one[\s\S]*Weekly classes/)
+  assert.doesNotMatch(t.thread[0].text, /Everyone/)
+  assert.ok(!(keys[0] in t.kept))
+  // One the Engine may have can't be taken back, so it is settled before the change goes.
+  const [k] = Object.keys(t.kept).filter(k => k.startsWith('ve_1:'))
+  t.kept[k] = 'unsure'
+  await w.answer(0, 0)
+  assert.equal(w.quiz().told, 'unsure')
+  assert.equal(await w.app.host.send(V), true)
+  assert.equal(t.thread.length, 1, 'the same message again')
+  assert.equal(w.quiz().told, 'changed')
+})
+test('with this Mac’s record unreadable, answers go only by the owner’s press', async () => {
+  const w = await world(), t = talk(w.app.host)
+  t.lost = true
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  assert.deepEqual([w.quiz().told, t.thread.length], ['no', 0])
+  assert.equal(await w.app.host.send(V), true)
+  assert.equal(t.thread.length, 1)
+})
 test('a quiz request leaves the page only on a real press, once', async () => {
   const on = { click: [], keydown: [] }, sent = [], timers = [], out = {}
   vm.runInNewContext(['preload.cjs', 'inspection-preload.cjs'].map(f => fs.readFileSync(join(__dirname, '..', f), 'utf8')).join('\n'), {
@@ -272,4 +301,23 @@ test('a quiz request leaves the page only on a real press, once', async () => {
   fire('click', { isTrusted: false }, 'answer'); assert.equal(await ask(answer), true)
   press('answer'); timers.splice(0).forEach(f => f()); assert.equal(await ask(answer), false)
   assert.equal(sent.length, 4)
+})
+
+test('a question is listed in one place, and what the owner decided is said as theirs', async () => {
+  const out = join(base, 'out')
+  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+  const { journalHTML, sittingCount } = require(join(out, 'components/journal.js')), { railQuiz, quizName } = require(join(out, 'components/quiz.js'))
+  const w = await world(), html = () => journalHTML(w.app.view())
+  const at = () => [sittingCount(w.app.view()), /data-count[^>]*>3</.test(railQuiz(w.quiz())), quizName(w.quiz()), (html().match(/data-need=/g) ?? []).length]
+  assert.deepEqual(at(), [0, true, 'Quiz, 3 open questions', 0])
+  w.put([...w.entries(), { ...w.entries()[0], id: 've_x', caller: 'agent:engineer' }]); await w.app.idle()
+  assert.deepEqual(at(), [1, true, 'Quiz, 3 open questions', 1], 'one outside the quiz is the Sitting’s')
+  const v = await world()
+  await v.answer(0, 0); await v.answer(1, 0); v.skip(2)
+  const view = v.app.view()
+  // As journal.cjs reads the Engine's record of what the owner answers here.
+  const shown = journalHTML({ ...view, decided: view.decided.map(d => ({ ...d, by: 'owner', agent: false, level: 'recorded', at: '2026-12-23T18:05:00Z', said: 'owner in the desktop' })) })
+  assert.match(shown, /data-source>(<[^>]*>)*You, [^<]*\d/)
+  assert.doesNotMatch(shown, /Reported by Owner|owner in the desktop|No other requests/)
+  assert.match(shown, /A question is still open[\s\S]*data-open-quiz="2"[^>]*>Answer it</)
 })

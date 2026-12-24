@@ -28,16 +28,18 @@ function parts(text) {
   return out.filter(p => p.trim())
 }
 
-// What the owner attached or had open is part of what they said, so it is written under the words.
+// What the owner attached or had open is part of what they said, so it is written under the words. So are the
+// `keys` of what the message carries (own-session.cjs), which leaves the Engine's own record of what reached them.
 const line = (word, value) => `[${word}: ${JSON.stringify(value)}]`
-const said = (text, { pictures, about }) => [text.trim(), [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : [])].join('\n')].filter(Boolean).join('\n\n')
+const said = (text, { pictures, about, keys }) => [text.trim(), [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id])] : []), ...(keys?.length ? [line('Carries', keys)] : [])].join('\n')].filter(Boolean).join('\n\n')
 function heard(body) {
-  const out = { text: body }, [, words = '', under] = /^([\s\S]*?)(?:^|\n\n)((?:\[(?:Attached|Open): \[.*\]\]\n?)+)$/.exec(body) ?? []
+  const out = { text: body }, [, words = '', under] = /^([\s\S]*?)(?:^|\n\n)((?:\[(?:Attached|Open|Carries): \[.*\]\]\n?)+)$/.exec(body) ?? []
   if (!under) return out
   try {
     for (const l of under.split('\n')) {
       const value = JSON.parse(l.slice(l.indexOf(' ') + 1, -1))
       if (l.startsWith('[Attached')) out.pictures = value.map(String)
+      else if (l.startsWith('[Carries')) out.keys = value.map(String)
       else out.about = { kind: String(value[0]), name: String(value[1]), id: String(value[2]) }
     }
     out.text = words

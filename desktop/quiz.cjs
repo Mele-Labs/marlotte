@@ -46,7 +46,8 @@ const named = caller => { const name = caller.slice(caller.indexOf(':') + 1).rep
 // `now` gives the open Voyage: its `view` as the page has it, and `all`, its journal. `changed` is told
 // when what is shown changed.
 function open({ sitting, now, changed: tell }) {
-  // First mate's conversation, once there is one: write(text, about, keys), delivered(), again(key), load(), asks() and changed().
+  // First mate's conversation, once there is one: write(text, about, keys), delivered(), again(key),
+  // withdraw(key), lost(), load(), asks() and changed().
   let talk
   const changed = () => { tell(); talk?.changed() }
   // Skipped since the app opened, by the question's entry. Tried by itself since then, by the answers' keys.
@@ -83,11 +84,13 @@ function open({ sitting, now, changed: tell }) {
     const had = new Set(Object.keys(given).filter(k => given[k] !== 'dropped').map(k => k.slice(0, k.lastIndexOf(':'))))
     return z.rows.filter(r => !r.key || !given[r.key] || given[r.key] === 'dropped').map(r => ({ ...r, had: had.has(r.asked.id) }))
   }
+  // The key of every answer First mate was given to these questions, replaced since or not.
+  const keysOf = (z, given) => Object.keys(given).filter(k => z.rows.some(r => k.startsWith(r.asked.id + ':')))
   function standing(z) {
     if (!talk || !done(z)) return
     const given = talk.delivered()
     if (!given) return 'unknown'
-    const states = z.rows.map(r => given[r.key]), left = missing(z, given)
+    const states = keysOf(z, given).map(k => given[k]), left = missing(z, given)
     return sending.has(z.voyage) || states.includes('sending') ? 'sending' : ['not-sent', 'unsure'].find(s => states.includes(s)) ??
       (left.length ? left.every(r => r.had) ? 'changed' : 'no' : ['waiting', 'held'].find(s => states.includes(s)) ?? 'sent')
   }
@@ -97,7 +100,7 @@ function open({ sitting, now, changed: tell }) {
     const how = standing(z)
     if (!['no', 'changed', 'not-sent', 'unsure'].includes(how) || !recorded(z)) return false
     const given = talk.delivered()
-    if (['not-sent', 'unsure'].includes(how)) return talk.again(z.rows.find(r => given[r.key] === how).key)
+    if (['not-sent', 'unsure'].includes(how)) return talk.again(keysOf(z, given).find(k => given[k] === how))
     const rows = missing(z, given)
     const text = `${how === 'no' ? 'My answers' : rows.length === 1 ? 'I changed an answer' : 'I changed some answers'} for “${z.title}”:\n\n` +
       rows.map(r => r.shown.question + '\n' + words(r)).join('\n\n')
@@ -111,9 +114,12 @@ function open({ sitting, now, changed: tell }) {
   function follow() {
     const at = now(), z = at && talk && current(at.view.voyage.slug)
     if (!z || !recorded(z)) return
+    // An answer changed before the message with the first one went: that message goes no more.
+    const old = talk.delivered() ?? {}
+    for (const k of keysOf(z, old)) if (old[k] === 'not-sent' && !z.rows.some(r => r.key === k) && talk.withdraw(k)) return follow()
     const how = standing(z)
     if (how === 'unknown') return talk.load()
-    if (how !== 'no' || !z.rows.some(r => r.answer.skipped || !r.answer.by)) return
+    if (how !== 'no' || talk.lost() || !z.rows.some(r => r.answer.skipped || !r.answer.by)) return
     const given = talk.delivered(), keys = z.rows.map(r => r.key).join()
     if (z.rows.some(r => given[r.key] === 'dropped') || tried.has(keys)) return
     tried.add(keys)

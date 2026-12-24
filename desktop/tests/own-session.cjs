@@ -1026,6 +1026,42 @@ test('quiz answers he takes back stay back until he sends them', { timeout: 60_0
   await w.until('sent')
   assert.equal(w.mine(), 1)
 })
+test('with the drafts file lost, damaged or written over, the Engine still says First mate has the answers', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-lost')
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.until('sent')
+  await w.answer(0, 1)
+  assert.equal(await w.send(), true)
+  await w.until('sent')
+  const all = () => w.me.crew.messages.filter(m => m.from === 'owner').length, was = all(), file = boxFile(w.me)
+  assert.deepEqual(w.me.order().filter(i => i.kind === 'you').map(i => [/Carries/.test(i.text), i.keys]), [[false, undefined], [false, undefined]], 'the keys are not shown')
+  for (const harm of [() => fs.rmSync(file), () => fs.writeFileSync(file, '{'), () => fs.writeFileSync(file, JSON.stringify({ at: 1, 'first-mate': { text: 'Hello' } }))]) {
+    await w.open(me => { me.crew.offline = true })
+    await w.me.s.close(); harm()
+    w.me = undefined
+    await w.open(me => { me.crew.offline = true })
+    for (let n = 0; n < 3; n++) await w.app.resume()
+    assert.equal(w.told(), 'unknown')
+    w.me.crew.offline = false
+    await w.until('sent')
+    await w.app.resume(); await wait(50)
+    assert.deepEqual([await w.send(), all()], [false, was], String(harm))
+  }
+})
+test('an answer changed while its message couldn’t go arrives once, as a first answer', { timeout: 60_000 }, async () => {
+  const w = await quizzed('quiz-replaced')
+  await w.me.act('open')
+  w.me.crew.offline = true
+  for (const i of [0, 1, 2]) await w.answer(i, 0)
+  await w.until('not-sent')
+  w.me.crew.offline = false
+  await w.answer(0, 1)
+  await w.until('sent')
+  const said = w.me.crew.messages.filter(m => m.from === 'owner').map(m => m.body)
+  assert.equal(said.length, 1)
+  assert.match(said[0], /^My answers[\s\S]*Only people who ask for one/)
+  assert.deepEqual(owed(w.me), [])
+})
 test('a page can’t say which answers its message carries', { timeout: 60_000 }, async () => {
   const w = await quizzed('quiz-page')
   await w.me.say('Hello', { keys: ['ve_1:ve_4'] })
