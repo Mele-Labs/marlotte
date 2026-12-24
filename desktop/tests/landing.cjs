@@ -267,6 +267,14 @@ test('moved, edited or deleted by hand it is still in the project, its files are
     w.crew.engineer.known = true; await w.until(() => w.told('engineer').length > 1); assert.doesNotMatch(w.crew.engineer.thread.at(-1).text, /taken out since/, how)
   }
 })
+test('a commit that only says it reverts the work takes nothing out', async () => {
+  const { w, project } = await ready_('claims'), says = sha => git(project, 'commit', '-q', '--allow-empty', '-m', 'Tidy', '-m', `This reverts commit ${sha}.`)
+  w.accept(); await w.until(() => w.hand().hand?.placed); const merge = git(project, 'rev-parse', 'HEAD')
+  says(merge); says(git(project, 'rev-parse', merge + '^2')); w.start(); await w.until(() => w.hand().hand?.state !== 'coming' && w.hand().hand); await w.rest()
+  assert.deepEqual([w.hand().hand.state, w.hand().hand.placed, w.hand().hand.changed, (await w.h.bring({ voyage: 'tides', step: 's1' })).in_the_project], ['accepted', true, undefined, true])
+  // One that does it, too.
+  git(project, 'revert', '--no-edit', '-m', '1', merge); await w.until(() => w.hand().hand?.state === 'taken')
+})
 test('with the branch’s history written anew he is asked once, and either answer settles it', async () => {
   for (const says of ['bring', 'leave']) {
     const { w, project, put, row } = await ready_('anew-' + says); w.accept(); await w.until(() => w.hand().hand?.placed)

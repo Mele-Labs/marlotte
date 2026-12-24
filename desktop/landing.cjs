@@ -16,13 +16,15 @@ const PLAIN = ['attributes', 'submodule', 'capitals', 'filter']
 
 const tipOf = (dir, branch) => git(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).catch(() => undefined)
 const changedIn = async (dir, ...range) => (await git(dir, ['diff', '--name-only', '--no-renames', '-z', ...range])).split('\0').filter(Boolean)
-const alike = (dir, a, b, files) => git(dir, ['diff', '--quiet', a, b, '--', ...files.map(f => ':(top,literal)' + f)]).then(() => true, error => { if (error.code !== 1) throw error; return false })
+// Whether these files are the same in both.
+const alike = async (dir, a, b, files) => !files.length || git(dir, ['diff', '--quiet', a, b, '--', ...files.map(f => ':(top,literal)' + f)]).then(() => true, error => { if (error.code !== 1) throw error; return false })
 // The merge that first brought a commit into the history of `tip`, or nothing when it came without one.
 async function broughtBy(dir, sha, tip) {
   for (const one of (await git(dir, ['rev-list', '--merges', '--ancestry-path', '--topo-order', '--reverse', `${sha}..${tip}`])).split('\n').filter(Boolean))
     if (!await holds(dir, sha, one + '^1')) return one
 }
-// Whether a revert in the history after `sha` names one of these commits, and wasn't itself reverted. Git writes that name.
+// Whether a revert in the history after `sha` names one of these commits, and wasn't itself reverted. Git writes that
+// name, and so can anyone in a message, so by itself it says nothing.
 async function reverted(dir, sha, tip, names) {
   const list = (await git(dir, ['log', '-z', '--no-show-signature', '--grep=^This reverts commit ', '--format=%H%n%B', `${sha}..${tip}`])).split('\0').filter(Boolean)
     .flatMap(x => [...x.matchAll(/^This reverts commit ([0-9a-f]{7,64})/gm)].map(m => ({ by: x.split('\n', 1)[0], of: m[1] })))
@@ -116,8 +118,8 @@ class Landing {
   // One the plan has dropped since they last said it may go in.
   dropped(s) { return !!s.dropped && !(Date.parse(this.ins(s.word)) > when(s.dropped)) }
   // Whether an accepted commit is in the project, on the branch it goes to. It is once it is in that branch's history,
-  // whatever was done to its files since. It was taken out when Git says so: a revert names it, or the branch was set back
-  // to before it. With the history written anew in some other way nobody can tell, so the owner is asked.
+  // whatever was done to its files since. It was taken out when Git says so: a revert names it and its files aren't as
+  // they came, or the branch was set back to before it. With the history written anew in some other way nobody can tell, so the owner is asked.
   async inside(dir, { v, s, sha }) {
     const to = this.log?.on(v.slug), named = to && await tipOf(dir, to), on = named ? to : await branchOf(dir), tip = named || await git(dir, ['rev-parse', 'HEAD']), was = this.placed.get(sha)
     if (was?.at === tip && was.on === on) return !!was.in
@@ -125,8 +127,9 @@ class Landing {
     if (!await git(dir, ['cat-file', '-e', sha + '^{commit}']).then(() => true, () => false)) return set({ look: 'gone' })
     if (await holds(dir, sha, tip)) {
       const by = await broughtBy(dir, sha, tip)
-      if (await reverted(dir, sha, tip, by ? [sha, by] : [sha])) return set({ out: true })
-      return set({ in: true, ...(by && !await alike(dir, by, tip, await changedIn(dir, by + '^1', by)) ? { changed: true } : {}) })
+      const came = by ?? sha
+      if (await alike(dir, came, tip, await changedIn(dir, came + '^1', came))) return set({ in: true })
+      return set(await reverted(dir, sha, tip, [sha, came]) ? { out: true } : { in: true, ...(by ? { changed: true } : {}) })
     }
     if (!was?.in && !was?.out && !was?.asks && this.came(s)?.how !== 'in') return set({ in: false })
     return set(await holds(dir, tip, this.log?.made(s.word.key)?.commit ?? was?.at) ? { out: true } : { asks: true })
