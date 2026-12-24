@@ -61,7 +61,8 @@ export type Ask = { role: string; kind: 'question' | 'permission'; voyage?: stri
 // `outside` is the words of one recorded under the owner's name that this app has no press for: another program's, or
 // theirs from a build that kept no proof. It never says which.
 // `over` is what a crew member has since recorded in its place, and then `words` are the owner's.
-export type Told = { outside?: string; over?: { by: string; words: string }; words?: string; key: string; kind: Sitting['kind']; target: string; name: string
+// `again` is when the owner last pressed Send, and `why` is what keeps First mate from getting anything now.
+export type Told = { outside?: string; over?: { by: string; words: string }; words?: string; again?: string; why?: string; key: string; kind: Sitting['kind']; target: string; name: string
   how: 'unknown' | 'no' | 'dropped' | 'lost' | 'sending' | 'waiting' | 'held' | 'sent' | 'not-sent' | 'unsure' }
 export type Sitting = {
   state: 'sending' | 'held' | 'unknown' | 'unchecked' | 'recorded' | 'refused' | 'stale'
@@ -111,6 +112,8 @@ export type JournalView =
       revision?: number
       told?: Told[]
       asking?: Ask[]
+      // In every open Voyage, what waits for the owner's press to go to First mate.
+      unsent?: { voyage: string; kind: Sitting['kind']; name: string; how: Told['how']; outside?: true }[]
       // The Page its plan names.
       page?: string
       steps: Step[]
@@ -739,6 +742,7 @@ function row(s: Step, index: number, shared: string, hold = '', actionable = tru
   return `<article data-step="${e(s.id)}" data-status="${e(s.status)}"${now === undefined ? '' : ` data-current-work data-running-role="${e(a?.holder.role ?? '')}"`}>
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${stepTitle(s)}</button>
+      ${!a && s.outcome ? `<p>${e(s.outcome)}</p>` : ''}
       ${hold ? `<div data-hold>${hold}</div>` : ''}
       ${a ? `<div data-holder>${face(a.holder.role, actionable && !!inHand(s))}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
       ${shared ? '' : `<p data-source>${a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from}</p>`}
@@ -859,14 +863,28 @@ function overtaken(v: Ready, entry: string, p?: Sitting): Over | undefined {
 const standsWithMate: Record<Told['how'], string> = { unknown: 'Checking whether First mate has it…', no: 'First mate doesn’t have it yet.', dropped: 'First mate doesn’t have it yet.', lost: 'May not have reached First mate.',
   sending: 'Sending it to First mate…', waiting: 'First mate gets it when it’s free.', held: 'First mate gets it with your next message.', sent: 'First mate has it.',
   'not-sent': 'It wasn’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has it. Sending again won’t repeat it.' }
-const tellButton = (t: Told) => ['no', 'dropped', 'lost', 'not-sent', 'unsure'].includes(t.how)
-  ? `<button type="button" data-quiz-press="ruling" data-quiz-on="${e(t.key)}" data-ruling aria-label="Send to First mate: ${e(t.name)}">Send to First mate</button>` : ''
+const STUCK = ['no', 'lost', 'not-sent', 'unsure']
+const whyNot: Record<string, string> = { declined: 'First mate hasn’t started.', engine: 'Marlotte’s Engine isn’t answering.', role: 'First mate couldn’t be given its role.', 'still-running': 'First mate’s last session is still closing.',
+  'no-project': 'The project folder isn’t there.', 'no-claude': 'Claude Code isn’t installed on this Mac.', 'didnt-start': 'Claude Code didn’t start.', lost: 'First mate’s role was given up here.' }
+// Where it stands, and once it hasn't gone, whether that was just now and why.
+function stands(t: Told): string {
+  if (t.outside !== undefined && ['no', 'lost'].includes(t.how) && !t.again) return 'Marlotte can’t tell if First mate got this.'
+  if (!['no', 'not-sent'].includes(t.how)) return standsWithMate[t.how]
+  return [t.again ? `Still not sent. You tried at ${e(when(t.again))}.` : t.over || t.how === 'not-sent' ? standsWithMate['not-sent'] : standsWithMate.no, whyNot[t.why ?? ''] ?? ''].filter(Boolean).join(' ')
+}
+const openMate = (t: Told) => whyNot[t.why ?? ''] && ['no', 'lost', 'not-sent'].includes(t.how) ? '<button type="button" data-open-asker="first-mate">Open First mate</button>' : ''
+const tellButton = (t: Told) => [...STUCK, 'dropped'].includes(t.how)
+  ? `<button type="button" id="tell-${e(t.key)}" data-quiz-press="ruling" data-quiz-on="${e(t.key)}" data-tell aria-label="Send to First mate: ${e(t.name)}">Send to First mate</button>` : ''
+// Who did it is said only of a press this app knows.
+const did = (t: { kind: Sitting['kind']; name: string }, outside = false) => outside ? `“${e(t.name)}” was ${{ acceptance: 'accepted', return: 'sent back', decision: 'answered' }[t.kind]}` : ruled[t.kind](e(t.name))
 const backButton = (t: Told) => t.over && ['no', 'lost', 'not-sent'].includes(t.how)
-  ? `<button type="button" data-quiz-press="ruling-back" data-quiz-on="${e(t.key)}" data-ruling aria-label="Take back: ${e(t.name)}">Take back</button>` : ''
+  ? `<button type="button" data-quiz-press="ruling-back" data-quiz-on="${e(t.key)}" data-tell aria-label="Take back: ${e(t.name)}">Take back</button>` : ''
 // Anything First mate still hasn't been given, wherever the owner decided it. One they took back isn't listed.
 const ruled: Record<Sitting['kind'], (name: string) => string> = { acceptance: n => `You accepted “${n}”`, return: n => `You sent back “${n}”`, decision: n => `You answered “${n}”` }
-const untold = (v: Ready) => (v.told ?? []).filter(t => ['no', 'lost', 'not-sent', 'unsure'].includes(t.how)).map(t =>
-  `<section data-quiz-line data-untold><div><p><strong>${t.outside === undefined ? ruled[t.kind](e(t.name)) : `“${e(t.name)}” was ${{ acceptance: 'accepted', return: 'sent back', decision: 'answered' }[t.kind]}`}</strong></p>${t.outside === undefined ? '' : `<p class="journey-note">“${e(t.outside)}”</p>`}${t.over ? `<p>“${e(t.words!)}”</p><p class="journey-note">${e(person(t.over.by))} has replaced it since: “${e(firstLine(t.over.words))}”</p>` : ''}<p class="journey-note" role="status">${t.outside !== undefined && ['no', 'lost'].includes(t.how) ? 'Marlotte can’t tell if First mate got this.' : t.over && t.how === 'no' ? 'It wasn’t sent to First mate.' : standsWithMate[t.how]}</p></div>${tellButton(t)}${backButton(t)}</section>`).join('')
+// One they pressed Send on stays, to say what came of it.
+const waitsToGo = (t: Told) => STUCK.includes(t.how) || !!t.again && t.how !== 'dropped'
+const untold = (v: Ready) => (v.told ?? []).filter(waitsToGo).map(t =>
+  `<section data-quiz-line data-untold><div><p><strong>${did(t, t.outside !== undefined)}</strong></p>${t.outside === undefined ? '' : `<p class="journey-note">“${e(t.outside)}”</p>`}${t.over ? `<p>“${e(t.words!)}”</p><p class="journey-note">${e(person(t.over.by))} has replaced it since: “${e(firstLine(t.over.words))}”</p>` : ''}<p class="journey-note" id="told-${e(t.key)}" role="status" tabindex="-1">${stands(t)}</p></div><div data-ways>${openMate(t)}${backButton(t)}${tellButton(t)}</div></section>`).join('')
 
 // What became of an answer. Recorded is all it ever says: a record starts,
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
@@ -883,7 +901,7 @@ function outcome(p: Sitting, key: string, quote = true, newer = false, again = f
     held: '<strong>Not recorded yet.</strong> It will be sent when the connection is back.',
     unchecked: p.final ? '<strong>Not recorded.</strong> The journal is too long to check that it’s still open. Copy your answer and give it to the crew another way.'
       : '<strong>Not recorded yet.</strong> ' + (p.reason === 'unsaved' ? 'This Mac couldn’t save your answer. Marlotte will try again.' : 'Couldn’t check that it’s still open. It will be tried again.'),
-    recorded: p.told && !quote && p.kind !== 'decision' ? standsWithMate[p.told.how] : '<strong>Recorded.</strong>' + (p.told ? ' ' + standsWithMate[p.told.how] : ''),
+    recorded: p.told && !quote && p.kind !== 'decision' ? stands(p.told) : '<strong>Recorded.</strong>' + (p.told ? ' ' + stands(p.told) : ''),
     // Cut off by a stop and not in the journal. The Engine may have refused it, so only the owner sends it again.
     refused: p.reason === 'interrupted' ? '<strong>Not recorded.</strong> Marlotte closed before this finished. Try again if you still mean it.'
       : '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '. Try again if you still mean it.'),
@@ -893,7 +911,7 @@ function outcome(p: Sitting, key: string, quote = true, newer = false, again = f
   }[p.state]
   // Until it is recorded, what was pressed is said first.
   const did = ['sending', 'unknown', 'held', 'unchecked'].includes(p.state) && !p.final ? accept ? 'You accepted this. ' : back ? 'You sent this back. ' : '' : ''
-  return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${over?.text ?? did + text}</p>${p.told && p.state === 'recorded' && !over ? tellButton(p.told) : ''}
+  return `<p${p.told ? ` id="told-${e(p.told.key)}"` : ''} data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${over?.text ?? did + text}</p>${p.told && p.state === 'recorded' && !over && tellButton(p.told) ? `<div data-ways>${tellButton(p.told)}${openMate(p.told)}</div>` : ''}
     ${quote && over?.more ? over.more : ''}${quote && p.kind === 'decision' && p.state === 'stale' ? unsent : ''}${quote ? quoted((p.state !== 'recorded' ? '' : accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p.said, key) : ''}`
 }
 
@@ -1166,6 +1184,8 @@ export function needsYouFocus(v: JournalView | null): string {
   if (v?.state !== 'ready') return 'journal-status'
   const first = needs(v).open[0], [asker] = asksIn(v, v.voyage.slug)
   if (asker) return 'open-' + asker.role
+  const late = (v.told ?? []).find(t => STUCK.includes(t.how))
+  if (!first && late) return 'tell-' + late.key
   // The calm line isn't drawn on an old or partial read, which can't say that nothing waits.
   if (!first) return briefing(v) || (!freshRead(v) && quiet(v)) ? 'journal-title' : pendingProposal(v) ? 'review-changes' : 'journal-waiting'
   if ('decision' in first && inQuiz(v, first.decision.entry)) return 'open-quiz'
@@ -1851,9 +1871,9 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
   const paused = steps > 6 && !active.length && v.holdNote && !v.lost && !v.partial && !v.omitted
     ? v.steps.find(s => s.status === 'held') : undefined
   const work = complete && active.length > 0
-  const quietNeeds = quiet(v)
+  const quietNeeds = quiet(v) && !asks.length, late = unsentIn(v, v.voyage.slug).length > 0
   // With nothing but the quiz, its line above has said it.
-  const requests = (!freshRead(v) && quietNeeds) || (!pending && v.voyage.status === 'open' && quizOpen(v.quiz) && !owed.length && !settled.length && !gone.length) ? '' : needsYou(owed, [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
+  const requests = ((!freshRead(v) || late) && quietNeeds) || (!pending && v.voyage.status === 'open' && quizOpen(v.quiz) && !owed.length && !settled.length && !gone.length) ? '' : needsYou(owed, [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: 'data-open-sitting', note: stood(k, p) }))], talk,
         pending ? 'The proposed change above waits for your review.' : undefined, viewOnly)
   // A long plan's briefing leads with First mate's note; the goal moves to the full Plan.
@@ -1872,7 +1892,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${note ? '<p data-plan-note>' + e(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && !owed.length && !done ? voyageState(own) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
+    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && !owed.length && !late && !done ? voyageState(own) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
     ${v.voyage.status === 'open' ? quizLine(v.quiz, v.voyage.slug, asking) + untold(v) : ''}
     <div data-columns>
       <div data-lead>${owed.length && !inline ? requests : ''}${done}
@@ -1880,22 +1900,12 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : checks ? checksLink(v,checks) : ''}</section>` : ''}</div>
-      <div data-side><section data-voyage-ask hidden></section><section data-place-pages hidden></section>
-      ${early ? thread : ''}
-      ${!work && v.steps.length > 6 ? planSummary(v) : ''}
-      ${pastRecord(v)}
-      ${visuals(v)}
-      ${early ? '' : thread}
-      ${contact(v)}
-      ${work ? '<div data-session-readout></div>' : ''}
-      ${note || pending && quietNeeds || owed.length && !inline || (v.past !== undefined && !owed.length && !settled.length && !gone.length) ? '' : requests}</div>
       <div data-plan-column>
         <section data-plan${complete ? ' data-current-plan' : ''}${steps > 6 ? ' data-long' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
-          ${v.page ? `<p><button type="button" data-in-app="marlotte:page/${e(v.page)}">Read the plan’s Page</button></p>` : ''}
           ${steps > 6 ? planStatus(v, !!paused) : ''}
           ${note && v.voyage.goal ? '<p data-plan-goal>' + e(v.voyage.goal) + '</p>' : ''}
           ${progress.length && (work || steps <= 6) ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track role="img" aria-label="${e(progressWhole)}">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
-          ${steps && !progress.length ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}${v.revision === undefined ? '' : ' · Revision ' + e(String(v.revision))}</p>` : ''}
+          ${steps && !progress.length ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}</p>` : ''}
           ${steps > 6 ? `<div data-plan-tools>
             <input id="plan-search" type="search" aria-label="Search steps" placeholder="Search steps" autocomplete="off">
             <span data-pick><select id="plan-filter" aria-label="Filter by status"><option value="">All statuses</option></select>${icon('chevd')}</span>
@@ -1907,6 +1917,15 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
         </section>
         ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
       </div>
+      <div data-side><section data-voyage-ask hidden></section><section data-place-pages${v.page ? ` data-plan-page="${e(v.page)}"` : ''} hidden></section>
+      ${early ? thread : ''}
+      ${!work && v.steps.length > 6 ? planSummary(v) : ''}
+      ${pastRecord(v)}
+      ${visuals(v)}
+      ${early ? '' : thread}
+      ${contact(v)}
+      ${work ? '<div data-session-readout></div>' : ''}
+      ${note || pending && quietNeeds || owed.length && !inline || (v.past !== undefined && !owed.length && !settled.length && !gone.length) ? '' : requests}</div>
       ${v.handoff ? handoff(v.handoff) : ''}
       ${decided(v.decided, shared)}
     </div>
@@ -1975,13 +1994,14 @@ export const voyageMark = (v: { status: string; started?: boolean; accepted?: bo
 // What the crew has asked in its conversations while on a Voyage. That is this app's own, so it is current whatever
 // the Engine does.
 export const asksIn = (v: JournalView | null, slug: string) => v?.state === 'ready' ? (v.asking ?? []).filter(a => a.voyage === slug) : []
+export const unsentIn = (v: JournalView | null, slug: string) => v?.state === 'ready' ? (v.unsent ?? []).filter(t => t.voyage === slug) : []
 const askedFor = (a: Ask) => person(a.role) + (a.kind === 'question' ? ' has a question for you' : ' needs your permission')
 // Each once, however many times it asked.
 const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role === a.role && b.kind === a.kind && b.voyage === a.voyage) === i)
 // How a listed Voyage stands, the same everywhere it is named: the rail, its card, its page and Search. The Voyage read whole says what waits
 // from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
 export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean } {
-  const waits = asksIn(v, r.slug).length > 0 || actionable && (v?.state === 'ready' && r.slug === v.voyage.slug ? needs(v).open.length : r.waiting ?? 0) > 0
+  const waits = asksIn(v, r.slug).length > 0 || unsentIn(v, r.slug).length > 0 || actionable && (v?.state === 'ready' && r.slug === v.voyage.slug ? needs(v).open.length : r.waiting ?? 0) > 0
   return { mark: voyageMark(r, waits), word: waits ? 'Needs you' : voyageState(r), waits }
 }
 export function railVoyage(v: { title: string; status: string; started?: boolean; accepted?: boolean; waiting?: number }, waits: boolean | 'previous' | 'listed' | 'asked' = false): string {
@@ -2119,6 +2139,12 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
     return `<li>${diamond}<div><p id="${id}">${e(askedFor(a))}</p>${at ? `<p data-home-note>${e(named(at))}</p>` : ''}</div>
       <button type="button" id="open-${id}" data-open-asker="${e(a.role)}"${i ? '' : ' class="primary"'} aria-describedby="${id}">Open</button></li>`
   }).join('')
+  const late = ownerActions ? v.unsent ?? [] : []
+  const unsent = late.map((t, i) => {
+    const id = `home-unsent-${i}`, shown = t.voyage === v.voyage.slug, at = v.voyages?.find(r => r.slug === t.voyage)
+    return `<li>${diamond}<div><p id="${id}">${did(t, t.outside)}</p><p data-home-note>${meta([at ? e(named(at)) : shown ? e(here) : '', t.outside ? 'Marlotte can’t tell if First mate got this' : 'Not sent to First mate'])}</p></div>
+      <button type="button" id="open-${id}" ${shown ? 'data-home-continue' : `data-voyage-row data-slug="${e(t.voyage)}"`}${i || crew.length || actionable && (open.length || others.length) ? '' : ' class="primary"'} aria-describedby="${id}">Open</button></li>`
+  }).join('')
   const asks = !actionable ? '' : open.map((x, i) => {
     const [id, name, act] = 'decision' in x
       ? [x.decision.entry, e(firstLine(x.decision.question)), 'data-open-sitting']
@@ -2134,8 +2160,8 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
     return `<li>${diamond}<div><p id="need-ask-${e(r.slug)}">${q && count > 1 ? 'Oldest: ' : ''}${e(q || named(r))}</p><p data-home-note>${e(source)}</p></div>
       <button type="button" data-slug="${e(r.slug)}" data-voyage-row id="need-voyage-${e(r.slug)}" aria-label="Open ${e(named(r))}" aria-describedby="need-ask-${e(r.slug)}"${!i && !asks && !crew.length ? ' class="primary"' : ''}>Open</button></li>`
   }).join('')
-  const total = crew.length + (actionable ? open.length + others.reduce((n,r) => n + r.waiting!,0) : 0)
-  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${crewAsks}${asks}${elsewhere}</ul>${crew.length + open.length + others.length > 2 ? `<button type="button" data-needs-all="${open.length + others.length}">Show all ${total}</button>` : ''}</section>` : ''
+  const total = crew.length + late.length + (actionable ? open.length + others.reduce((n,r) => n + r.waiting!,0) : 0)
+  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${crewAsks}${asks}${elsewhere}${unsent}</ul>${crew.length + late.length + open.length + others.length > 2 ? `<button type="button" data-needs-all="${open.length + others.length}">Show all ${total}</button>` : ''}</section>` : ''
   if (shipHome && v.voyage.status === 'open' && !actionable) {
     const assigned = freshRead(v) && v.steps.some(s => !!inHand(s))
     const selection = v.voyages?.find(r => r.slug === v.voyage.slug)

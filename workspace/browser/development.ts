@@ -17,7 +17,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView, type CrewItem, type CrewRole } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
-import { asksIn, evidenceView, PLAIN, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
+import { asksIn, unsentIn, evidenceView, PLAIN, type Evidence, crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { quizHTML, quizName, quizOpen, railQuiz } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -2234,7 +2234,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (!button) return
       const { mission, openSitting, openHandback, openAsker } = button.dataset
       if (openAsker) return void crew?.visit(openAsker)
-      if (button.dataset.slug) return void choose(button.dataset.slug, !!button.closest('[data-home-needs]'))
+      if (button.dataset.slug) return void choose(button.dataset.slug, !!button.closest('[data-home-needs]') && !button.id.startsWith('open-home-unsent'))
       if (mission) return void go({ view: 'mission', mission })
       if (button.dataset.routeStep) return void go({ view: 'step', step: button.dataset.routeStep })
       if (openSitting) return void go({ view: 'sitting', chosen: openSitting })
@@ -2257,14 +2257,19 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (kind === 'page' && pages) return void pages.openPage(id, from ? { label: 'Back to conversation', run: () => void crew?.start(from) } : here && { label: here.title, run: () => void toVoyage(here.slug) })
       const listed = () => lastView?.state === 'ready' ? lastView.voyages ?? [] : []
       const known = () => kind === 'mission' ? grouped(listed()).missions.has(id)
-        : listed().some(v => v.slug === id) && (!entry || shownSlug() !== id || lastView?.state === 'ready' && (inQuiz(lastView, entry) || lastView.decisions.some(d => d.entry === entry)))
+        : listed().some(v => v.slug === id) && (!entry || kind === 'result' || shownSlug() !== id || lastView?.state === 'ready' && (inQuiz(lastView, entry) || lastView.decisions.some(d => d.entry === entry)))
       await observe()
       // It may be newer than the app's last look at the Engine.
       if (!known() && await port.refresh?.().catch(() => false)) await observe()
       if (lastView?.state === 'ready' && lastView.lost && !known()) return say('Couldn’t reach the Engine. Try again.', { failed: true })
       if (kind === 'mission' && grouped(listed()).missions.has(id)) return void go({ view: 'mission', mission: id })
-      if ((kind === 'voyage' || kind === 'decision') && listed().some(v => v.slug === id)) {
+      if (['voyage', 'decision', 'result'].includes(kind) && listed().some(v => v.slug === id)) {
         if (!entry || shownSlug() !== id) await openListed(id)
+        if (kind === 'result') {
+          const has = () => shownSlug() === id && lastView?.state === 'ready' && lastView.steps.some(s => s.id === entry)
+          if (!has() && await port.refresh?.().catch(() => false)) await observe()
+          return void await go(has() ? { view: 'step', step: entry } : { view: 'overview' })
+        }
         // A quiz holds its own questions. One already answered is with the Voyage's other decisions.
         if (entry && shownSlug() === id && lastView?.state === 'ready')
           await go(inQuiz(lastView, entry) ? { view: 'quiz' } : lastView.decisions.some(d => d.entry === entry) ? { view: 'sitting', chosen: entry } : { view: 'overview' })
@@ -2427,7 +2432,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         void go({ view: 'step', step: step.id }).then(() => focusHandback(entry))
         return
       }
-      const tell = (event.target as Element).closest<HTMLButtonElement>('button[data-ruling]')
+      const tell = (event.target as Element).closest<HTMLButtonElement>('button[data-tell]')
       if (tell && lastView?.state === 'ready') {
         const back = tell.dataset.quizPress === 'ruling-back'
         void port.quiz?.({ action: back ? 'ruling-back' : 'ruling', voyage: lastView.voyage.slug, question: tell.dataset.quizOn }).catch(() => false).then(ok => {
@@ -2574,7 +2579,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const paintRail = (view: JournalView | null, shown: string) => {
       const listed = view?.voyages ?? [], groups = grouped(listed)
       const focused = tree.contains(document.activeElement) ? document.activeElement as HTMLElement : null
-      const status = view?.state === 'ready' ? view.voyage.status : '', waits = !!journalWaiting(view) || asksIn(view, shown).length > 0
+      const status = view?.state === 'ready' ? view.voyage.status : '', waits = !!journalWaiting(view) || asksIn(view, shown).length > 0 || unsentIn(view, shown).length > 0
       if (shown && view?.state === 'ready') {
         if (pendingHandback(view)) lastReview.add(shown)
         else if (!view.lost && !view.partial && !view.omitted) lastReview.delete(shown)
@@ -2610,7 +2615,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
             railItems.set(v.slug, li)
           }
           const button = li.querySelector('button')!
-          draw(button, railVoyage(v, asksIn(view, v.slug).length ? 'asked' : v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
+          draw(button, railVoyage(v, asksIn(view, v.slug).length || unsentIn(view, v.slug).length ? 'asked' : v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
           if (described) button.setAttribute('aria-describedby', described)
           else button.removeAttribute('aria-describedby')
           return li
@@ -3138,7 +3143,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (saved.focused) focusedPatch = el
       }
       // An empty field kept from a question the plan outran isn't shown, so it can't take focus.
-      const field = focusedField ? pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)) : null
+      // Send comes and goes with where it stands, so focus stays on whichever of the two is there.
+      const sent = /^t(?:ell|old)-(.+)$/.exec(focusedField ?? '')?.[1]
+      const field = sent ? document.getElementById('tell-' + sent) ?? document.getElementById('told-' + sent) : focusedField ? pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)) : null
       const again = focusedPatch || (field?.getClientRects().length && field)
         || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
         || (focusedRow && [`[data-choose="${CSS.escape(focusedRow)}"]`, '[data-sitting-card] > h2']

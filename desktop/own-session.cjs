@@ -751,6 +751,7 @@ function open(cfg, o) {
     const press = owing(r).find(p => p.id === id), i = r.thread.find(i => i.id === id)
     if (!press || !i || r.going.has(id)) return { refused: 'state' }
     delete i.stuck
+    delete i.why
     i.sending = true
     touch(r, i)
     void deliver(r, press, win)
@@ -785,7 +786,7 @@ function open(cfg, o) {
     const i = r.thread.find(i => i.id === press.id), left = owing(r).find(p => p.id === press.id)
     if (!why || closed || !i || !left) return
     delete i.sending
-    touch(r, Object.assign(i, stuck(left)))
+    touch(r, Object.assign(i, stuck(left), { why }))
   }
   // Undefined once it has gone, or why it hasn't.
   async function give(r, press, win) {
@@ -954,7 +955,11 @@ function open(cfg, o) {
         if (r.starting) return { ok: await r.starting }
         return r.project && r.held && !r.child && !r.trouble && read === true ? { ok: await start(r) } : { ok: !!r.child }
       }
-      case 'retry': r.trouble = undefined; env = undefined; return await start(r, win) ? { ok: true } : { refused: 'start' }
+      case 'retry': r.trouble = undefined; env = undefined
+        if (!await start(r, win)) return { refused: 'start' }
+        // What was sent and couldn't go because it hadn't started goes now, in the order it was sent.
+        for (const i of r.thread.filter(i => i.stuck === 'not-sent' && i.why === 'start')) again(r, { id: i.id }, win)
+        return { ok: true }
       case 'send': return send(r, { text: request.text, pictures: request.pictures, about: request.about }, win)
       case 'again': return again(r, request, win)
       case 'repeat': return repeat(r, request, win)
@@ -1007,6 +1012,8 @@ function open(cfg, o) {
     const conversation = {
       thread: () => mate.thread,
       asking,
+      // Why nothing reaches it now, when that is known.
+      trouble: () => mate.trouble?.why ?? (mate.project ? undefined : 'declined'),
       asks: () => !!mate.tools?.includes(TOOL),
       delivered: () => delivered(mate),
       since: () => box(mate).since,

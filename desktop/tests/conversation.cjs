@@ -97,12 +97,13 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.says('First mate hasn’t started')
   await me.shot('1b-not-started')
   assert.equal((await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.length, 0)
+  // What they send first waits when they cancel again, and starting First mate is all it takes.
+  await say('Hello')
+  await me.says('Not sent.')
   await me.run('answer', 1)
   await me.click('[data-own-act=retry]')
-  await me.until(`document.querySelector('[data-own=first-mate]').dataset.state === 'idle'`, 'ready')
-  await say('Hello')
   await me.says('You said Hello')
-  assert.deepEqual(await me.run('questions'), Array(2).fill('Start First mate in marlotte?'))
+  assert.deepEqual(await me.run('questions'), Array(3).fill('Start First mate in marlotte?'))
   await me.run('answer', 0)
   const [role] = (await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles
   assert.deepEqual([role.name, role.holder.harness], ['first-mate', 'Claude Code'])
@@ -419,6 +420,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
     await me.evaluate(row + '.click()')
     await me.click('[data-voyage-views] [data-view=overview]')
   }
+  // The same page at the two narrower sizes, whose first screen matters most.
+  const narrow = async name => { for (const [w, h] of [[1024, 768], [390, 844]]) { await me.run('size', [w, h]); await wait(300); await me.shot(`${name}-${w}`) } await me.run('size', [1280, 900]) }
   const result = async words => { // what First mate reported, on the step
     await overview()
     await me.click('[data-needs] [data-open-handback]')
@@ -427,11 +430,17 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await say('My goal: I want to know how many notes I have.')
   await me.says('Here is the plan.')
   await idle()
+  await me.click('[data-own-pick=mode]')
+  await me.run('key', ['Up'])
+  await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-own-pick=mode]').innerText.trim() === 'Manual'`, 'asking before each change')
+  const home = () => me.evaluate(`[...document.querySelectorAll('[role=treeitem], nav button')].find(x => x.innerText.trim() === 'Home').click()`)
   await linkTo('voyage/' + N)
   await journey('Count them')
-  await me.shot('17-goal-plan')
-  await me.click('[data-plan] [data-in-app^="marlotte:page/"]')
-  await me.says('Count the notes') // the way back to the Voyage
+  await me.shot('17-goal-plan'); await narrow('17-goal-plan')
+  // Below what needs him, the plan is first at every width, and its Page is listed by name.
+  assert.ok(await me.evaluate(`document.querySelector('[data-plan-column]').compareDocumentPosition(document.querySelector('[data-side]')) & Node.DOCUMENT_POSITION_FOLLOWING`))
+  await me.evaluate(`[...document.querySelectorAll('[data-place-pages] button')].find(b => b.innerText.includes('How I’d count them')).click()`)
   await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'How I’d count them'`, 'the Page behind the plan')
   await me.click('.pages [data-back]')
   await me.click('#open-quiz')
@@ -440,7 +449,17 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.click('[data-quiz-answer]')
   await me.says('First mate has them')
   assert.equal(fs.existsSync(path.join(folder, 'count.txt')), false) // nothing before the go-ahead
-  await back()
+  // It stops to ask before it writes a file, and the Voyage, its step, the sidebar and Home all say so.
+  await overview()
+  await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Needs you'))`, 'the Voyage and its step need him')
+  assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /Needs you/)
+  await both('17a-asks'); await narrow('17a-asks')
+  await home()
+  await me.until(`/First mate needs your permission\\s+Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
+  assert.doesNotMatch(await me.evaluate(`document.querySelector('[data-home-work]').innerText`), /Count the notes\s+Not started/)
+  await narrow('17b-home')
+  await me.click('[data-home-needs] [data-open-asker=first-mate]')
+  await me.click('[data-own-act=always]')
   await me.says('It’s ready for you to look at.')
   await idle()
   await heard('My answers for “Count the notes”:\n\nShall I start?\nStart')
@@ -451,11 +470,24 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const free = async () => { await back(); await me.click('[data-own-act=allow]') }
   await busy()
   // What First mate asks waits on Home too, and its button goes to the conversation.
-  await me.evaluate(`[...document.querySelectorAll('[role=treeitem], nav button')].find(x => x.innerText.trim() === 'Home').click()`)
+  await home()
   await me.says('First mate needs your permission')
   await me.shot('17b-home-asks')
   await me.click('[data-home-needs] [data-open-asker=first-mate]')
   await me.until(`document.querySelector('[data-own=first-mate] [data-own-act=allow]')?.getClientRects().length`, 'the conversation')
+  // From the conversation one press opens the result, and nothing there is Marlotte's own shorthand.
+  await me.until(`document.querySelector('[data-own-item=result]')?.innerText.includes('count.txt now says')`, 'the result, in the conversation')
+  assert.doesNotMatch(await me.evaluate(`document.querySelector('[data-own-item=result]').innerText`), /count-the-notes|s1|[{}]/)
+  await both('17c-card')
+  await me.click('[data-own-item=result] button')
+  await me.until(`document.querySelector('.journey [data-view=step], .journey[data-view=step]')?.getClientRects().length`, 'the step')
+  await journey(`count.txt now says “${plain}”.`)
+  // Settings keeps its place on a phone, on the Voyage and on its steps.
+  const settings = async () => { await me.run('size', [390, 844]); await wait(200); const at = await me.evaluate(`(() => { const all = [...document.querySelectorAll('header button')].filter(b => b.getClientRects().length); return Math.round(Math.max(...all.map(b => b.getBoundingClientRect().right))) })()`); await me.run('size', [1280, 900]); return at }
+  const onStep = await settings()
+  await narrow('18-first-result')
+  await overview()
+  assert.equal(onStep, await settings())
   await result(`count.txt now says “${plain}”.`)
   // What it changed is there to see, as it was when it was reported, and opens on the lines. Nothing asks for words yet.
   const files = () => me.evaluate(`[...document.querySelectorAll('section[data-evidence] > [data-work] [data-change-file] summary')].map(s => s.innerText.replace(/\\s+/g, ' ').trim())`)
@@ -502,7 +534,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await overview()
   await me.until(`/^Accepted\\s+count.txt now says[^]*Accepted by you/.test(document.querySelector('[data-accepted-work]')?.innerText ?? '')`, 'the accepted result on the Voyage')
   assert.equal(await me.evaluate(`/Running|In progress|Not started/.test(document.querySelector('.journey').innerText)`), false)
-  await both('21a-voyage')
+  await both('21a-voyage'); await narrow('21a-voyage')
   await me.click('[data-open-step=s1]')
   await me.says('First mate has it.')
   await both('21-accepted')
@@ -542,9 +574,45 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.says('role was given up here')
   await idle()
   await me.shot('8a-released')
-  // Opened again it asks once, takes the role again, and what wasn't recorded is.
   await me.quit()
   await reopen()
+  // An answer that can't go says why, on the Voyage and on Home. Send tries again, and says it did.
+  const ask = (key, question) => {
+    record('agent:engineer', key, { kind: 'decision', body: { question, options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' } })
+    return marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.findLast(x => x.kind === 'decision')
+  }
+  const posters = async () => {
+    const row = `[...document.querySelectorAll('[role=treeitem][data-slug=posters], [data-journey-row]')].find(x => x.getClientRects().length && x.innerText.includes('Print the posters'))`
+    await me.until(row, 'the posters in the sidebar'); await me.evaluate(row + '.click()'); await me.click('[data-voyage-views] [data-view=overview]')
+  }
+  ask('posters-2', 'Should they fold?')
+  await posters()
+  await me.click('[data-needs] [data-open-sitting]')
+  await me.click('form[data-answer] label')
+  await me.click('button[data-sitting-action=answer]')
+  await posters()
+  const late = words => me.until(`document.querySelector('[data-untold]')?.innerText.includes(${JSON.stringify(words)})`, words)
+  await late('You answered “Should they fold?”')
+  await late('It wasn’t sent to First mate. First mate hasn’t started.')
+  await both('23-not-sent'); await narrow('23-not-sent')
+  await home()
+  await me.until(`/You answered “Should they fold[?]”[^]*Print the posters · Not sent to First mate/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
+  await me.shot('23a-home')
+  await me.click('[data-home-needs] [id^=open-home-unsent]')
+  await me.evaluate(`document.querySelector('[data-untold] [data-quiz-press=ruling]').focus()`)
+  await me.click('[data-untold] [data-quiz-press=ruling]')
+  await late('Still not sent. You tried at')
+  await me.until(`document.activeElement.closest('[data-untold]')`, 'the keyboard still on it')
+  // A crew member puts something in its place. Both are shown, and he takes his back.
+  const answered = marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.findLast(x => x.kind === 'decision')
+  record('agent:engineer', 'posters-3', { kind: 'decision', supersedes: answered.id, body: { question: 'Should they fold in three?', status: 'requested', waiting_on: 'owner' } })
+  await late('Engineer has replaced it since: “Should they fold in three?”')
+  await both('24-replaced'); await narrow('24-replaced')
+  await me.click('[data-untold] [data-quiz-press=ruling-back]')
+  await me.until(`!document.querySelector('[data-untold]')`, 'it was taken back')
+  assert.ok(!(await said()).some(([, body]) => body.includes('Should they fold?')))
+  await back()
+  // It asks once, takes the role again, and what wasn't recorded is.
   await me.run('answer', 1)
   await say('And now?')
   await me.says('You said And now?')
