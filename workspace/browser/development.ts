@@ -2378,7 +2378,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (pressed?.dataset.stepBack !== undefined) return void stepBack()
       if (pressed?.dataset.sit) return sitOn(pressed.dataset.sit === 'close')
       if (pressed?.dataset.voyageWaiting !== undefined) {
-        const waits = waitingIn(lastView), all = lastView?.state === 'ready' && !!lastView.sitting
+        const waits = waitingIn(lastView), all = lastView?.state === 'ready' && !!lastView.sitting && waits.some(w => !w.sent)
         return menuUnder(root, pressed, 'Waiting for you', [...(all ? [['Go through them', () => void go({ view: 'sitting' })] as [string, () => void]] : []), ...waits.map(w => [w.name, () => void showWaiting(w)] as [string, () => void])])
       }
       if ((event.target as Element).closest('button[data-ask-plan]') && lastView?.state === 'ready')
@@ -2493,10 +2493,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           if (now && note && !pane.hidden && (at === document.body || answering(now)?.contains(at))) (why === 'too-long' ? now : note).focus()
           else say(naming(about, 'Not recorded. ' + (why === 'too-long' ? invalid : failed).get(text.id)), { failed: true })
           if (why !== 'too-long') void observe()
+          else if (sitting && place.view === 'sitting') render(lastView)
         }
-        const sent = port.answer(request).then(ok => { if (ok !== true) back(ok) }).catch(back)
+        void port.answer(request).then(ok => { if (ok !== true) back(ok) }).catch(back)
         if (sitting) { sitting.sent.add(key); void go({ view: 'sitting' }) }
-        void sent
         return
       }
       const button = (event.target as Element).closest<HTMLButtonElement>('button[data-operator-action]:enabled')
@@ -2656,8 +2656,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     let sit: { seen: Set<string>; later: Set<string>; sent: Set<string>; back: Set<string>; done: Set<string>; key?: string; from: Spot } | undefined
     const sitAt = (view: JournalView | null): SittingPlace => {
       const s = sit!, waits = waitingIn(view)
-      for (const w of waits) s.seen.add(w.key)
-      const left = [...waits.map(w => w.key).filter(k => !s.later.has(k) && !s.sent.has(k)), ...s.back]
+      // One he answered before is on its way, with nothing to do about it here.
+      const his = waits.filter(w => !w.sent && !s.sent.has(w.key))
+      for (const w of his) s.seen.add(w.key)
+      const left = [...his.map(w => w.key).filter(k => !s.later.has(k)), ...s.back]
       // A question on show that can't be answered any more stays until he goes on.
       const entry = s.key?.startsWith('question:') ? s.key.slice(9) : undefined
       const over = !!s.key && !waits.some(w => w.key === s.key) && !!entry && !s.done.has(s.key) && !s.sent.has(s.key) && !s.later.has(s.key) &&
@@ -2665,7 +2667,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (over && !left.includes(s.key!)) left.push(s.key!)
       if (!s.key || !left.includes(s.key)) s.key = left[0]
       return { key: s.key, at: s.seen.size - left.length + 1, of: s.seen.size, over: over || !!s.key && s.back.has(s.key),
-        later: waits.filter(w => s.later.has(w.key)).length, sending: waits.filter(w => s.sent.has(w.key)).length }
+        later: his.filter(w => s.later.has(w.key)).length, sending: waits.length - his.length }
     }
     // Later, Next and Close.
     const sitOn = (close: boolean) => {
@@ -2682,7 +2684,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       w.key === 'plan' ? 'approve-title' : w.key === 'quiz' ? 'quiz-title' : (w.tab === 'results' ? 'result-' : 'q-') + w.entry)
     const stepBack = () => go(place.view === 'step' && place.from || { view: 'overview' }, undefined, true)
     // The questions on show in Questions, which stay until he leaves it.
-    let asked: string[] = []
+    let asked: string[] = [], askedIn = ''
     // What he pressed, by its entry, with its name, until the Engine says what became of it.
     const answers = new Map<string, string>()
     // An outcome said away from its card names what it is about.
@@ -3061,7 +3063,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         if (now && drawn.get(tab) !== now.html) { drawn.set(tab, now.html); tab.innerHTML = now.html }
       }
     }
-    store?.listen(() => paintTabs(tabsIn(lastView, ownPages())))
+    // An answered question keeps its card, and so its tab, until he leaves it.
+    const tabsNow = (view: JournalView | null) => tabsIn(view, ownPages(), place.view === 'questions' && (asked.length || place.quiz) ? 'questions' : undefined)
+    store?.listen(() => paintTabs(tabsNow(lastView)))
     const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, quiz.place(view.quiz), view.voyage, !!view.lost) : ''
     const approving = () => quiz.approving(!pane.hidden && document.visibilityState === 'visible')
     const drawnFor = (view: JournalView | null): string => {
@@ -3075,6 +3079,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         const asks = view?.state === 'ready' ? view.quiz : undefined
         // Once on show, the quiz and each question stay until he leaves the tab.
         if (quizWaits(asks) || quizUnsettled(asks)) place.quiz = true
+        if (askedIn !== shownSlug()) { asked = []; askedIn = shownSlug() }
         asked = [...new Set([...asked, ...questionsShown(view)])]
         return questionsHTML(view, asked, place.quiz ? quizCard(view) : '', talk)
       }
@@ -3084,7 +3089,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (!port.journal) return
       // A step no longer in the plan falls back to where it was opened, and a tab with nothing in it any more to the overview.
       if (place.view === 'step' && !(view?.state === 'ready' && view.steps.some(s => s.id === place.step))) place = place.from ?? { view: 'overview' }
-      const there = tabsIn(view, ownPages())
+      const there = tabsNow(view)
       if (view?.state === 'ready' && place.view in tabNames && place.view !== 'pages' && !there.some(t => t.tab === place.view)) place = { view: 'overview' }
       // What Back would return to goes as soon as it stops matching: another selection, work,
       // Voyage or lost access, the step no longer shown, or the pane left.
@@ -3224,7 +3229,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const needsYou = async () => {
       const where = needsYouShortcut(lastView)
       if ('say' in where) return say(where.say)
-      await go({ view: where.open })
+      const waits = waitingIn(lastView)
+      // Read only, there is no Sitting, so the first of them where it is read.
+      await (where.open === 'overview' && waits.length ? showWaiting(waits[0]) : go({ view: where.open }))
     }
     // Keep the focused draft and its action in view as a phone keyboard takes space.
     if (port.journal) {

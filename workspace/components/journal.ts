@@ -1141,11 +1141,12 @@ export function waitingIn(v: JournalView | null): Waiting[] {
 }
 
 // The tabs there are now, each with what waits in it, or how far the plan is. `pages` is how many Pages the Voyage has.
-export function tabsIn(v: JournalView | null, pages = 0): { tab: Tab; html: string }[] {
+// `stay` is a tab kept while he is in it.
+export function tabsIn(v: JournalView | null, pages = 0, stay?: Tab): { tab: Tab; html: string }[] {
   if (v?.state !== 'ready') return []
   const waits = waitingIn(v)
   const there: Record<Tab, boolean> = { overview: true, plan: !!v.steps.length, questions: !!(sittingRows(v).length || lostAnswers(v).length || askedQuiz(v.quiz) || v.decisions.some(d => !yours(d)) || rulings(v).length), results: !!resultsIn(v), pages: !!pages }
-  return (Object.keys(tabNames) as Tab[]).filter(t => there[t]).map(tab => {
+  return (Object.keys(tabNames) as Tab[]).filter(t => there[t] || t === stay).map(tab => {
     const n = waits.filter(w => w.tab === tab).length
     const mark = n ? `<small data-waits>${diamond}${n}<span class="visually-hidden"> waiting for you</span></small>`
       : tab === 'plan' ? `<small>${acceptedIn(v)} of ${v.steps.length}<span class="visually-hidden"> accepted</span></small>` : tab === 'pages' ? `<small>${pages}</small>` : ''
@@ -1158,7 +1159,9 @@ export function tabsIn(v: JournalView | null, pages = 0): { tab: Tab; html: stri
 export function needsYouShortcut(v: JournalView | null): { open: 'overview' | 'sitting' } | { say: string } {
   if (v?.state === 'empty') return { say: 'Nothing needs you' }
   if (v?.state !== 'ready') return { open: 'overview' }
-  if (waitingIn(v).length) return { open: v.sitting ? 'sitting' : 'overview' }
+  const waits = waitingIn(v)
+  if (waits.some(w => !w.sent)) return { open: v.sitting ? 'sitting' : 'overview' }
+  if (waits.length) return { say: 'Your last answers aren’t recorded yet' }
   return freshRead(v) ? { say: `Nothing needs you in ${v.voyage.title}` } : { open: 'overview' }
 }
 
@@ -1272,7 +1275,7 @@ function resultCard(v: Ready, x: Handback): string {
   return `<article data-result="${id}" aria-labelledby="result-${id}">
     <h2 id="result-${id}" tabindex="-1">${e(handbackTitle(x))}</h2>
     <p data-source>${holder(a.holder)} handed it back${when(h.at) ? ' ' + when(h.at) : ''}</p>
-    <dl><dt>Asked for</dt><dd>${x.step.outcome ? e(x.step.outcome) : 'Not recorded'}</dd><dt>${e(person(h.by ?? a.holder.role))} says</dt><dd>${says}</dd></dl>
+    <dl><dt>Asked for</dt><dd>${x.step.outcome ? e(x.step.outcome) : 'The plan doesn’t say'}</dd><dt>${e(person(h.by ?? a.holder.role))} says</dt><dd>${says}</dd></dl>
     <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification(a)])}</span>${icon('chev')}</button>
     ${accept(a, handbackTitle(x), v.sitting, x.earlier)}
   </article>`
@@ -1306,7 +1309,7 @@ export function sittingHTML(v: JournalView | null, s: SittingPlace, quiz = '', t
   const entry = s.key?.split(':')[1] ?? '', { open, settled } = needs(v)
   const x = s.key?.startsWith('result:') ? [...open, ...settled].find((x): x is Handback => !('decision' in x) && x.a.entry === entry) : undefined
   const card = s.key === 'plan' ? planColumn(v, approving) : s.key === 'quiz' ? quiz : x ? resultCard(v, x) : entry ? sittingCard(v, entry, talk) : ''
-  const none = s.later ? `${s.later} left for later` : s.sending ? 'Recording your last answers' : 'Nothing waits for you'
+  const none = s.later ? `${s.later} left for later` : s.sending ? 'Your last answers aren’t recorded yet' : 'Nothing waits for you'
   return voyagePage(v, 'sitting', s.key ? `<div data-sitting-head><h2 id="sitting-title" tabindex="-1">Sitting, ${s.at} of ${s.of}</h2>
       <button type="button" data-sit="later">${s.over ? 'Next' : 'Later'}</button><button type="button" data-sit="close">Close</button></div>
     ${readOnly(v)}${card}`
@@ -1761,7 +1764,7 @@ function nowHTML(v: Ready, asking?: Asking): string {
       : open && a?.answer?.choice !== 'Approve' && a?.answer ? say(a.told === 'sent' ? 'First mate is changing the plan.' : 'You asked for changes to the plan.')
       : open && v.quiz?.working === 'plan' ? say(steps ? 'First mate is changing the plan.' : 'First mate is writing the plan.')
       : !steps && !v.partial ? say('No plan yet.', askPlan(v)) : '',
-    open && !askedQuiz(v.quiz) && !a ? quizLine(v.quiz, v.voyage.slug, asking) : '',
+    open && !a ? quizLine(v.quiz, v.voyage.slug, asking) : '',
   ].join('')
   const rows = (all: Step[]) => all.map(s => row(s, v.steps.indexOf(s), shared, holdHTML(v, s), act, now(s))).join('')
   const going = [...active, ...v.steps.filter(s => s.status === 'held')], shown = going.slice(0, 5), next = v.steps.find(s => s.status === 'queued' || s.status === 'waiting')

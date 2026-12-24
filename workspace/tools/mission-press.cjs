@@ -164,14 +164,18 @@ const fitsTalk = async (page, name) => {
   check(`${name}: fits, with full-size targets`, seen.over <= 0 && !seen.wide.length && !seen.small.length, seen)
 }
 
+// Most of what follows is about one block of the overview, so it is pressed on a page that has them all, as he could arrange
+// it. The usual overview, and where the rest is read, are in tabs-press.cjs.
+const full = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7, 0], ['plan', 0, 1, 7, 0], ['update', 0, 2, 7, 0], ['decided', 0, 3, 7, 0], ['conversation', 1, 0, 105, 440], ['crew', 1, 1, 105, 0], ['pages', 1, 2, 105, 0]].map(([kind, column, order, width, height], i) => ({ id: 'f' + i, kind, shows: {}, column, order, width, height })) } }] } : { state: 'unavailable' }
 module.exports = { open, showing, crew, v, crewRole, mission, until, pw, EXE }
 if (require.main === module) (async () => {
+  const opened = (browser, o) => open(browser, { layouts: full, ...o })
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try {
     for (const width of [360,390,1440]) part('Sitting width '+width,async()=>{
       const decision={...ask,question:'What should happen if the same question was answered on two devices?',options:['Keep the latest answer','Ask me to choose'],recommendation:'Ask me to choose'}
       const journal=showing([v('review','Resume a quiz','mission:learning',{started:true})],'review',{decisions:[decision],steps:[]})
-      const {page,context}=await open(browser,{width,height:844,journal,theme:'midnight'})
+      const {page,context}=await opened(browser,{width,height:844,journal,theme:'midnight'})
       await page.locator('#home-open-ve_7').click()
       const card=page.locator('[data-sitting-card]')
       await card.waitFor()
@@ -196,7 +200,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('Rail', async () => {
-      const { page, context } = await open(browser)
+      const { page, context } = await opened(browser)
       const rows = await page.locator('nav [data-rail-mission], nav [role=treeitem][data-slug], #rail-voyages, #rail-other').evaluateAll(a => a.map(b => b.dataset.railMission ? 'mission:' + b.dataset.railMission : b.dataset.slug ?? b.id))
       check('the rail lists Missions with their Voyages, then the Ship\'s, then the rest', rows.join() === 'mission:example-alpha,alpha-two,mission:example-beta,beta-one,rail-voyages,ship-one,ship-two,rail-other,odd,bare', rows)
       const all = await page.evaluate(() => [...document.querySelectorAll('nav [role=tree] li')].map(x => x.dataset.slug).filter(Boolean))
@@ -217,7 +221,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('Rail across Missions', async () => {
-      const { page, context } = await open(browser)
+      const { page, context } = await opened(browser)
       await page.locator('#rail-mission-example-beta [data-rail-fold]').click()
       check('Voyage rows use the native button required by the desktop preload', await page.locator('button[data-voyage-row]#rail-voyage-beta-one').count() === 1)
       await page.locator('#rail-voyage-beta-one').focus()
@@ -228,7 +232,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('Briefing', async () => {
-      const { page, context } = await open(browser, { journal: rich })
+      const { page, context } = await opened(browser, { journal: rich })
       const text = (await page.locator('.home-brief').innerText()).replace(/\s+/g, ' ')
       check('Home names the Ship and says what is recorded', ['Example Ship', 'Needs you 2', 'Keep the example?', 'First mate', 'First example Voyage', 'Second example Voyage'].every(x => text.includes(x)), text)
       check('the briefing says the active step once and places its holder on it', text.split('Second example step').length === 2 && !text.includes(goal) && /Example role · .*Second example step/.test(await page.locator('#home-continue [data-home-report]').innerText()))
@@ -247,7 +251,7 @@ if (require.main === module) (async () => {
     })
     part('Past Voyages in navigation', async () => {
       const list = [...mixed, v('retired', hostile, 'mission:old', { status: 'archived' })]
-      const { page, context } = await open(browser, { width: 390, height: 840, theme: 'midnight', journal: showing(list, 'alpha-one') })
+      const { page, context } = await opened(browser, { width: 390, height: 840, theme: 'midnight', journal: showing(list, 'alpha-one') })
       const past = page.locator('[data-past-library]')
       check('archive stays off Home', !await past.isVisible())
       await page.locator('[data-rail-toggle]').click()
@@ -277,7 +281,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('First mate on Home', async () => {
-      const { page, context } = await open(browser, { journal: rich })
+      const { page, context } = await opened(browser, { journal: rich })
       const field = page.locator('[data-home-ask] textarea'), fields = () => page.locator('textarea[data-crew-composer=first-mate]').count()
       const states = await texts(page, '.home-brief [data-home-role]')
       check('Home shows First mate, and the sidebar the whole crew', JSON.stringify(states) === JSON.stringify(['First mate Available']) && await page.locator('nav [data-crew-rail]').count() === 3, states)
@@ -357,7 +361,7 @@ if (require.main === module) (async () => {
     // never lends its words or loses them; a form with no field, or two, sends nothing.
     for (const width of [390, 1440]) part('Send binds to its own form ' + width, async () => {
       const at_ = `at ${width}: `
-      const { page, context } = await open(browser, { journal: rich, width, height: width < 500 ? 844 : 900 })
+      const { page, context } = await opened(browser, { journal: rich, width, height: width < 500 ? 844 : 900 })
       const acts = async () => (await pressed(page)).acts
       const settle = () => page.waitForTimeout(150)
       // A form for First mate, with or without its own field, placed where the page says.
@@ -428,7 +432,7 @@ if (require.main === module) (async () => {
       const led = { ...going, assignment: { ...going.assignment, holder: { role: 'first-mate', provider: 'anthropic' } } }
       const journal = showing(mixed, 'alpha-one', { handoff, steps: [step, led] }); journal.voyage.goal = goal
       for (const [width, theme] of [[1440, 'midnight'], [1440, 'fieldnotes'], [390, 'midnight']]) {
-        const { page, context } = await open(browser, { width, height: 900, theme, journal, crew: talk })
+        const { page, context } = await opened(browser, { width, height: 900, theme, journal, crew: talk })
         // Each place's visible marks: `art` for an image that loaded, the crew's own mark, or the letters of someone who chose initials.
         const marks = sel => page.locator(sel).evaluateAll(all => all.flatMap(x => [...x.querySelectorAll('img, [data-monogram]')]).filter(x => x.getClientRects().length)
           .map(x => x.tagName === 'IMG' ? x.naturalWidth && !x.alt ? 'art' : 'broken' : x.innerText.trim() || 'mark').join(' '))
@@ -466,7 +470,7 @@ if (require.main === module) (async () => {
       }
       // These two would look alike by their ids alone. The one registered second gives way, wherever it shows.
       const two = { ...crew, roles: [crewRole('example-role', 'Example role', 'idle', { seat: 1 }), crew.roles[0], crewRole('pilot-engineer', 'Pilot engineer', 'idle', { seat: 0 })] }
-      const { page, context } = await open(browser, { journal: showing(mixed, 'alpha-one', { handoff, steps: [step, going] }), crew: two })
+      const { page, context } = await opened(browser, { journal: showing(mixed, 'alpha-one', { handoff, steps: [step, going] }), crew: two })
       const drawn = await page.evaluate(() => [...document.querySelectorAll('img[data-drawn]')].map(x => [x.dataset.drawn, x.src.length + x.src.slice(-900)]))
       const of = role => [...new Set(drawn.filter(([r]) => r === role).map(([, src]) => src))]
       check('a role looks the same in the rail and in a step, and no two roles share a look', drawn.filter(([r]) => r === 'example-role').length > 1 && of('example-role').length === 1 && of('pilot-engineer').length === 1 && of('example-role')[0] !== of('pilot-engineer')[0], drawn.map(([r]) => r))
@@ -477,7 +481,7 @@ if (require.main === module) (async () => {
         command: 'node --test recovery.cjs', refs: [{ kind: 'file', id: 'run.log', hash: 'matches' }] }
       const journal = { ...rich, steps: [{ ...step, status: 'done', outcome: 'No repeat after a restart',
         assignment: { ...step.assignment, checks: [proof] } }, going] }
-      const { page, context } = await open(browser, { journal })
+      const { page, context } = await opened(browser, { journal })
       await page.locator(mission('example-alpha')).click()
       await until(page, 'mission-title')
       await page.locator('#group-voyage-alpha-one').click()
@@ -553,7 +557,7 @@ if (require.main === module) (async () => {
         {steps:[task],decisions:[],localChange})
       const mate = crewRole('first-mate','First mate','idle',{running:true,offline:true,conversation:1,
         assignment:{harness:'Claude Code',label:'Ship'},thread:[{kind:'role',text:'The copy passes syntax. We still need to try a quiz and count the questions.'}]})
-      const {page,context} = await open(browser,{width,height:844,journal,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      const {page,context} = await opened(browser,{width,height:844,journal,theme:'midnight',crew:{state:'ready',roles:[mate]}})
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('learning')).click()
       await page.locator('#group-voyage-daily-quiz').click()
@@ -608,7 +612,7 @@ if (require.main === module) (async () => {
       const {reopenSample} = require('../../desktop/pilot-menu.cjs')
       const marked = c => ({ ...c, reopenSample: c.copy === 'saved' ? reopenSample(c.files ?? c) : undefined })
       const plain = showing(mixed, 'alpha-one', { decisions: [], steps: [task] })
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: { ...plain, localChange: marked(single) } })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: { ...plain, localChange: marked(single) } })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       check(at_ + 'the Voyage keeps its short status line', (await texts(page, '[data-current-work] [data-local-change]')).join() === 'Private copy needs review')
@@ -692,7 +696,7 @@ if (require.main === module) (async () => {
           ...exchange('compare','What happens to an open diff?','It disappears when the assignment changes.'),
           ...exchange('stop','Can queued tests still start?','The queue stops before the next suite.')
         ]})
-      const {page,context} = await open(browser, {journal, width:390,height:844,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      const {page,context} = await opened(browser, {journal, width:390,height:844,theme:'midnight',crew:{state:'ready',roles:[mate]}})
       await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('development')).click()
       await page.locator('#group-voyage-crew-conversations').click()
@@ -731,7 +735,7 @@ if (require.main === module) (async () => {
       const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
         assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},thread:[{...message(99),topic:{workKey:'other',conversation:1}},
           ...Array.from({length:28},(_,i)=>message(i))]})
-      const {page,context}=await open(browser,{journal,width:390,height:844,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      const {page,context}=await opened(browser,{journal,width:390,height:844,theme:'midnight',crew:{state:'ready',roles:[mate]}})
       await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('development')).click()
       await page.locator('#group-voyage-crew-conversations').click()
@@ -797,7 +801,7 @@ if (require.main === module) (async () => {
       ]
       const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
         assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},thread:structuredClone(said)})
-      const {page,context}=await open(browser,{journal,width,height:width<1024?844:900,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      const {page,context}=await opened(browser,{journal,width,height:width<1024?844:900,theme:'midnight',crew:{state:'ready',roles:[mate]}})
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('development')).click()
       await page.locator('#group-voyage-crew-conversations').click()
@@ -881,7 +885,7 @@ if (require.main === module) (async () => {
       ]
       const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
         assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},thread:structuredClone(said)})
-      const {page,context}=await open(browser,{journal,width,height:width<1024?844:900,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      const {page,context}=await opened(browser,{journal,width,height:width<1024?844:900,theme:'midnight',crew:{state:'ready',roles:[mate]}})
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('development')).click()
       await page.locator('#group-voyage-crew-conversations').click()
@@ -945,7 +949,7 @@ if (require.main === module) (async () => {
         thread:[{kind:'you',text:'Is the restart fix in?',delivery:'replied',topic},{kind:'role',text:'Inbox reply for this Voyage.',topic},
           {kind:'role',text:'Step note for the restart.',topic:{workKey:'restart',conversation:1}}]})
       const engineer=crewRole('engineer','Engineer','idle',{running:true,conversation:2,assignment:{harness:'Fixture',label:'Builder'}})
-      const {page,context}=await open(browser,{journal,width,height:width<1024?844:900,theme:width<1024?'midnight':'fieldnotes',crew:{state:'ready',roles:[mate,engineer]}})
+      const {page,context}=await opened(browser,{journal,width,height:width<1024?844:900,theme:width<1024?'midnight':'fieldnotes',crew:{state:'ready',roles:[mate,engineer]}})
       const chat=page.locator('.journey [data-voyage-contact]'), field=chat.locator('textarea[data-crew-composer=first-mate]')
       const acts=async()=>(await pressed(page)).acts
       const sends=n=>page.waitForFunction(n=>window.__press.acts.length===n,n)
@@ -1133,7 +1137,7 @@ if (require.main === module) (async () => {
         assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},
         thread:[{kind:'role',text:'Ready for questions about this Voyage.',topic}]})
       const engineer=crewRole('engineer','Engineer','idle',{running:true,conversation:2,assignment:{harness:'Fixture',label:'Builder'}})
-      const {page,context}=await open(browser,{journal,theme:'midnight',crew:{state:'ready',roles:[mate,engineer]}})
+      const {page,context}=await opened(browser,{journal,theme:'midnight',crew:{state:'ready',roles:[mate,engineer]}})
       const ask=page.locator('[data-home-ask]'), chat=ask.locator('[data-voyage-contact]'), field=chat.locator('textarea')
       const fields=()=>page.locator('textarea[data-crew-composer]').count()
       const acts=async()=>(await pressed(page)).acts
@@ -1238,7 +1242,7 @@ if (require.main === module) (async () => {
       const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
         assignment:{harness:'Fixture',label:'Test'},messageScope:{voyage:'crew-conversations',workKey:'overview'},
         thread:[{kind:'role',text:'Ready for questions about this Voyage.',topic:{workKey:'overview',conversation:1}}]})
-      const {page,context}=await open(browser,{journal,width,height:width<500?844:900,theme:width<500?'midnight':'fieldnotes',crew:{state:'ready',roles:[mate]}})
+      const {page,context}=await opened(browser,{journal,width,height:width<500?844:900,theme:width<500?'midnight':'fieldnotes',crew:{state:'ready',roles:[mate]}})
       const at_='home inbox guard '+width+': '
       const ask=page.locator('[data-home-ask]'), chat=ask.locator('[data-voyage-contact]'), field=chat.locator('textarea')
       const saved=chat.locator('[data-detached-draft]'), fresh=chat.locator('[data-home-new-mate]')
@@ -1318,7 +1322,7 @@ if (require.main === module) (async () => {
         st('l3', 'Chart the channel', 'held', { outcome, role: 'engineer', requires: ['l1', 'l2'] }), st('l4', 'Draft the notice', 'waiting'),
         st('l5', 'Mark the shoals', 'held', { requires: ['l5'] }), st('l6', 'Lay the buoys', 'held', { requires: ['l1', 'l1'] }),
         st('l7', 'Light the beacon', 'held', { requires: ['l1', 'lx'] }), st('l8', 'Publish the chart', 'waiting')] })
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: short })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: short })
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
         await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
@@ -1428,7 +1432,7 @@ if (require.main === module) (async () => {
         st('m11', 'Log the soundings', 'waiting'),
       ]
       const plan = showing(mixed, 'alpha-one', { decisions: [], steps })
-      const { page, context } = await open(browser, { width, height: phone ? 844 : 900, theme: phone ? 'midnight' : 'fieldnotes', journal: plan })
+      const { page, context } = await opened(browser, { width, height: phone ? 844 : 900, theme: phone ? 'midnight' : 'fieldnotes', journal: plan })
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
         await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
@@ -1562,7 +1566,7 @@ if (require.main === module) (async () => {
         crewReview: { voyage: 'alpha-one', connected: true, title: 'Example discussion', question: 'An example request?', replies: [{ text: 'An example reply.', original: true }],
           history: [{ question: 'An earlier example request?', replies: [{ text: 'An earlier reply.', original: true }] }] } })
       const brief = { ...base, voyage: { ...base.voyage, goal, planNote } }
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: brief })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal: brief })
       const toOverview = async () => {
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
         await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
@@ -1645,7 +1649,7 @@ if (require.main === module) (async () => {
       const localChange = { ...files[0], files, voyage: 'alpha-one', revision: 1, step: 'p2', entry: 've_12' }
       const plain = showing(mixed.map(row=>row.slug==='alpha-one'?{...row,title:'Review crew changes',missionTitle:'Work inside Marlotte'}:row), 'alpha-one', { decisions: [], steps: [st('p1', 'Trace how the app selects a proposal', 'done'), task, st('p3', 'Check reassignment and recovery', 'waiting')] })
       const journal = { ...plain, localChange }
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       const homeText = async () => (await texts(page, '[data-home-brief]')).join(' ')
       const homeWith = await homeText()
       await change(page, { ...plain, read: '2026-12-16T21:31:00Z' }); await page.waitForTimeout(100)
@@ -1705,7 +1709,7 @@ if (require.main === module) (async () => {
         runs: ['passed', 'failed'], fileRuns: [['passed', 'passed', 'passed'], ['passed', 'failed', 'passed']] }
       const plain = showing(mixed, 'alpha-one', { decisions: [], steps: [st('c1', 'Find where the limit is set', 'done'), task, st('c3', 'Try a full quiz', 'waiting')] })
       const journal = { ...plain, localChange }
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       const homeText = async () => (await texts(page, '[data-home-brief]')).join(' ')
       const homeWith = await homeText()
       await change(page, { ...plain, read: '2026-12-16T21:31:00Z' }); await page.waitForTimeout(100)
@@ -1780,7 +1784,7 @@ if (require.main === module) (async () => {
         replies: [{ text: proposal, original: true, proposal: true }, { text: ordinary, original: true }, { text: 'A different session suggests ' + hostile, original: false, proposal: true }],
         history: [{ title: 'Earlier request', question: 'Where are answers saved?', replies: [{ text: 'With the quiz, one per question.', original: true }] }] }
       const journal = showing(mixed, 'alpha-one', { decisions: [], steps: [going], crewReview })
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       const thread = page.locator('[data-review-thread]')
@@ -1832,7 +1836,7 @@ if (require.main === module) (async () => {
         replies: [{ text: 'Looking at how answers are saved first.', original: true }], history: [earlier(1), earlier(2), earlier(3)] }
       const arrived = { ...crewReview, replies: [...crewReview.replies, { text: 'Resume at the first unanswered question and say how many answers carried over.', original: true, proposal: true }] }
       const journal = showing(mixed, 'alpha-one', { decisions: [], workKey: 'quiz-work', crewReview })
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator('#rail-mission-example-alpha [data-journey-row]').click(); await until(page, 'journal-title')
       const thread = page.locator('[data-review-thread]')
@@ -1869,7 +1873,7 @@ if (require.main === module) (async () => {
       const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
         'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})
       const mate=crewRole('first-mate','First mate','nobody',{assignment:'vacant',holding:undefined,providerBlocked:true,hosted:true,composer:'nobody'})
-      const {page,context}=await open(browser,{journal,width:390,height:844,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      const {page,context}=await opened(browser,{journal,width:390,height:844,theme:'midnight',crew:{state:'ready',roles:[mate]}})
       await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('development')).click()
       await page.locator('#group-voyage-crew-conversations').click()
@@ -1901,7 +1905,7 @@ if (require.main === module) (async () => {
       })
       journal.workKey = 'review-a'
       journal.voyage.goal = 'Ask for a briefing or open a conversation with a crew member.'
-      const { page, context } = await open(browser, { journal, theme: 'midnight', crew: { state: 'ready', roles: [{ ...mate, status: 'working', composer: 'busy' }, engineer] } })
+      const { page, context } = await opened(browser, { journal, theme: 'midnight', crew: { state: 'ready', roles: [{ ...mate, status: 'working', composer: 'busy' }, engineer] } })
       await page.locator(mission('development')).click()
       await page.locator('#group-voyage-crew-conversations').click()
       await until(page, 'journal-title')
@@ -2038,7 +2042,7 @@ if (require.main === module) (async () => {
         usage: { input: 1240, output: 0, contextUsed: 48000, contextLimit: 200000 } })
       role.assignment = { harness: 'Claude Code', label: 'Current' }
       const crewView = { state: 'ready', roles: [role] }
-      const { page, context } = await open(browser, { journal: rich, crew: crewView })
+      const { page, context } = await opened(browser, { journal: rich, crew: crewView })
       page.setDefaultTimeout(3000)
       await page.locator(mission('example-alpha')).click()
       await page.locator('#group-voyage-alpha-one').click()
@@ -2099,7 +2103,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('Route artwork', async () => {
-      const { page, context } = await open(browser, { journal: rich })
+      const { page, context } = await opened(browser, { journal: rich })
       await page.locator(mission('example-alpha')).click()
       await until(page, 'mission-title')
       await page.locator('#group-voyage-alpha-one').click()
@@ -2120,7 +2124,7 @@ if (require.main === module) (async () => {
     })
     part('Across the Ship', async () => {
       const other = mixed.map(v => v.slug === 'beta-one' ? { ...v, waiting: 2 } : v)
-      const { page, context } = await open(browser, { journal: { ...rich, voyages: other } })
+      const { page, context } = await opened(browser, { journal: { ...rich, voyages: other } })
       const count = page.locator('#rail-mission-example-beta [data-decision-count]')
       check('a folded Mission and Home show decisions in an unvisited Voyage', (await count.innerText()).startsWith('2') && await page.locator('#need-voyage-beta-one').isVisible())
       await change(page, { ...rich, voyages: other, lost: 'unreachable' })
@@ -2156,7 +2160,7 @@ if (require.main === module) (async () => {
     part('Sparse', async () => {
       for (const [name, journal, says] of [['nothing asked', showing(mixed, 'alpha-one', { decisions: [], steps: [] }), 'First example Voyage'],
         ['a lost connection', showing(mixed, 'alpha-one', { lost: 'unreachable' }), 'Connection lost'], ['no Voyage', { state: 'empty' }, '']]) {
-        const { page, context } = await open(browser, { journal, crew: null })
+        const { page, context } = await opened(browser, { journal, crew: null })
         const text = await page.locator('[data-home-brief]').innerText()
         check(`${name} is said plainly`, says ? text.includes(says) : text.trim().length > 0, text)
         check(`${name}: no empty heading or dead control`, await page.evaluate(() => ![...document.querySelectorAll('.home-brief h2, .home-brief button')].some(x => x.getClientRects().length && (!(x.innerText.trim() || x.ariaLabel) || x.disabled))))
@@ -2164,7 +2168,7 @@ if (require.main === module) (async () => {
       }
     })
     part('Pointer', async () => {
-      const { page, context } = await open(browser)
+      const { page, context } = await opened(browser)
       await page.locator(mission('example-alpha')).click()
       await until(page, 'mission-title')
       check('its row is the one marked current', (await page.locator('nav [aria-current]').evaluateAll(a => a.map(x => x.id))).join() === 'rail-mission-example-alpha')
@@ -2190,7 +2194,7 @@ if (require.main === module) (async () => {
     })
     part('Phone navigation', async () => {
       for (const width of [320, 360, 390, 430]) {
-        const { page, context } = await open(browser, { width, height: 844 })
+        const { page, context } = await opened(browser, { width, height: 844 })
         await page.locator('[data-rail-toggle]').click()
         const nav = page.locator('nav:visible').first()
         const box = await nav.boundingBox()
@@ -2205,7 +2209,7 @@ if (require.main === module) (async () => {
       }
     })
     part('Keyboard', async () => {
-      const { page, context } = await open(browser, { width: 390, height: 844 })
+      const { page, context } = await opened(browser, { width: 390, height: 844 })
       await page.locator('[data-rail-toggle]').click()
       await page.locator('#rail-mission-example-beta').focus()
       await page.keyboard.press('ArrowRight')
@@ -2230,7 +2234,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('Refresh', async () => {
-      const { page, context } = await open(browser)
+      const { page, context } = await opened(browser)
       const later = mixed.map(x => x.slug === 'alpha-two' ? { ...x, title: 'Second, renamed' } : x)
       await page.locator('#rail-mission-example-beta').focus()
       await change(page, showing([...later, v('beta-two', 'New one', 'mission:example-beta')], 'alpha-one'))
@@ -2251,7 +2255,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('Review and answers', async () => {
-      const { page, context } = await open(browser)
+      const { page, context } = await opened(browser)
       await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
       await page.locator('#group-voyage-alpha-one').click(); await until(page, 'journal-title')
       const row = page.locator('[data-open-handback], [data-open-step] >> visible=true').first()
@@ -2276,7 +2280,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('Refused', async () => {
-      const { page, context } = await open(browser, { refuse: true })
+      const { page, context } = await opened(browser, { refuse: true })
       await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
       await page.locator('#group-voyage-alpha-two').click()
       await page.waitForFunction(() => window.__press.chosen.length === 1 && !document.querySelector('#group-voyage-alpha-two').disabled)
@@ -2285,7 +2289,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('No Missions', async () => {
-      const { page, context } = await open(browser, { journal: showing(mixed.filter(x => x.scope === 'ship'), 'ship-one') })
+      const { page, context } = await opened(browser, { journal: showing(mixed.filter(x => x.scope === 'ship'), 'ship-one') })
       const heads = await texts(page, 'nav [data-rail-label]')
       check('a Ship with no Missions has no Missions group', heads.includes('Voyages') && !heads.some(h => /Mission|Other/.test(h)), heads)
       await context.close()
@@ -2293,7 +2297,7 @@ if (require.main === module) (async () => {
     part('Layout', async () => {
       const long = [...mixed, v('long', 'W'.repeat(120), 'mission:' + 'w'.repeat(64))]
       for (const [width, theme] of [[1440, 'fieldnotes'], [1440, 'midnight'], [1024, 'fieldnotes'], [1024, 'midnight'], [390, 'fieldnotes'], [390, 'midnight'], [360, 'fieldnotes']]) {
-        const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, journal: width === 360 ? showing(long, 'alpha-one') : rich })
+        const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme, journal: width === 360 ? showing(long, 'alpha-one') : rich })
         const id = width === 360 ? 'w'.repeat(64) : 'example-alpha', slug = width === 360 ? 'long' : 'alpha-one'
         const fits = async name => {
           const seen = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth,
@@ -2323,7 +2327,7 @@ if (require.main === module) (async () => {
         v('elsewhere', 'Elsewhere in the Ship', 'ship', { started: true, activity: { running: 4, done: 0, total: 9, held: 0, current: 'Not this Mission' } }),
       ]
       const journal = showing(crew, 'elsewhere')
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('orientation')).click(); await until(page, 'mission-title')
       const at = 'mission ' + width + ': ', pane = page.locator('[data-journal=mission]')
@@ -2379,7 +2383,7 @@ if (require.main === module) (async () => {
         v('elsewhere', 'Elsewhere in the Ship', 'ship', { started: true }),
       ]
       const journal = showing(crew, 'map-routes', { crewSample: { at, tasks: ['Unrelated crew task'], busy: true } })
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
       const at_ = 'mission-first Home ' + width + ': ', brief = page.locator('[data-home-brief]')
       const work = brief.locator('[data-home-work]')
       await work.waitFor()
@@ -2433,7 +2437,7 @@ if (require.main === module) (async () => {
     const talking = page => page.waitForFunction(() => document.activeElement?.closest('section.crew [data-own-box]'))
     for (const width of [360, 390, 1440]) part('Inline discussion ' + width, async () => {
       const theme = width === 390 ? 'midnight' : 'fieldnotes'
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, ...asked() })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme, ...asked() })
       const at = `at ${width}`
       const quiet = async () => { const p = await pressed(page); return !p.sent.length && !p.acts.length }
       const D = 'decision-ve_7', H = 'handback-ve_3'
@@ -2495,7 +2499,7 @@ if (require.main === module) (async () => {
       const tool = (name, input, output) => ({ kind: 'tool', use: name, name, input, output }), at = `at ${width}, ${theme}`
       const rows = ['| # | Step | Who | Done when |', '| --- | --- | --- | --- |', '| 1 | Agree when tide reminders go out | First mate | You approve the times and they are on the Page |', '| 2 | Put the agreed times in Harbor | Engineer | README.md lists the agreed times |']
       const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own: [
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own: [
         tool('Read', { file_path: '/example/harbor/README.md' }, 'Harbor'), tool('Bash', { command: 'npm test' }, 'ok 12'), tool('Grep', { pattern: '8:30' }, 'README.md'), tool('Glob', { pattern: '*.md' }, 'README.md'), { kind: 'role', text: rows.join('\n') }] })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator('nav').getByText('First mate', { exact: true }).last().click()
@@ -2513,7 +2517,7 @@ if (require.main === module) (async () => {
     // With First mate in a session of its own, a question or a Voyage is discussed there, named beside the message.
     for (const width of [390, 1440]) part('Discuss with First mate ' + width, async () => {
       const at = `at ${width}`, theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, crew: theirs, own: true })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, crew: theirs, own: true })
       const about = () => page.locator('[data-own=first-mate] [data-about] >> visible=true').innerText().then(x => x.replace(/\s+/g, ' ').trim())
       const sent = async words => { await page.locator('[data-own=first-mate] textarea').fill(words); await page.keyboard.press('Enter')
         await page.waitForFunction(w => window.__press.own.some(r => r.action === 'send' && r.text === w), words); return (await pressed(page)).own.find(r => r.text === words).about }
@@ -2555,7 +2559,7 @@ if (require.main === module) (async () => {
       const voyages = [v('harbor', 'Harbor charts', 'ship', { started: true }), v('tides', 'Tide alerts', 'ship', { started: true })], read = '2026-12-16T21:30:00Z'
       const journal = { state: 'ready', read, voyages, voyage: { slug: 'harbor', title: 'Harbor charts', status: 'open', recorded: read, goal: 'Charts.' }, revision: 4, omitted: 0, partial: false, sitting: {}, steps: [], decisions: [], decided: [] }
       const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
-      const { page, context } = await open(browser, { width: 1440, height: 900, journal, crew: theirs, own: true, layouts: noTalk })
+      const { page, context } = await opened(browser, { width: 1440, height: 900, journal, crew: theirs, own: true, layouts: noTalk })
       const side = page.locator('[data-beside]'), field = side.locator('textarea'), rest = () => page.waitForTimeout(300)
       const about = async () => (await side.locator('[data-own-about]').innerText()).replace(/\s+/g, ' ').trim()
       const go = async name => { await page.locator('nav button, nav a', { hasText: name }).first().click(); await page.locator('#journal-title', { hasText: name }).waitFor(); await rest() }
@@ -2590,7 +2594,7 @@ if (require.main === module) (async () => {
     // A Ship with no folder is asked for one above the message box, never by Send.
     for (const width of [390, 1440]) part('A Ship with no folder yet ' + width, async () => {
       const at = `at ${width}`, theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle' } : r) }
-      const { page, context } = await open(browser, { width, height: 900, crew: theirs, own: { project: null } }), field = page.locator('[data-own=first-mate] textarea >> visible=true')
+      const { page, context } = await opened(browser, { width, height: 900, crew: theirs, own: { project: null } }), field = page.locator('[data-own=first-mate] textarea >> visible=true')
       const did = async () => (await pressed(page)).own.filter(a => ['project', 'send'].includes(a.action)).map(a => a.text ?? a.action).join()
       await field.waitFor()
       check(`Home asks for it beside the message box ${at}`, /Which folder is this Ship’s work in\?/.test(await page.locator('[data-own-folder]').innerText()))
@@ -2604,7 +2608,7 @@ if (require.main === module) (async () => {
     })
     // With nobody to ask, whatever would ask isn't there.
     for (const width of [390, 1440]) part('Inline discussion, no conversation ' + width, async () => {
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900 })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900 })
       const at = `at ${width}`, D = 'decision-ve_7'
       await toVoyage(page, width)
       check(`only More is offered, with Dismiss in it ${at}`, await page.locator('li[data-need=ve_7] [data-talk-actions] button').evaluateAll(a => a.filter(b => b.checkVisibility()).map(b => b.dataset.talk).join()) === 'more')
@@ -2615,7 +2619,7 @@ if (require.main === module) (async () => {
       await context.close()
     })
     for (const width of [390, 1440]) part('Asking for a plan ' + width, async () => {
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, journal: showing(mixed, 'alpha-one', { steps: [], decisions: [] }), ...asked() })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, journal: showing(mixed, 'alpha-one', { steps: [], decisions: [] }), ...asked() })
       const at = `at ${width}`, ask = page.locator('[data-ask-plan] >> visible=true')
       await toVoyage(page, width)
       check(`a Voyage with no plan offers to ask for one ${at}`, await ask.count() === 1 && (await ask.boundingBox()).height >= (width < 768 ? 44 : 24), await ask.count())
@@ -2635,7 +2639,7 @@ if (require.main === module) (async () => {
     })
     // A handback's revision includes its verification and whose assignment it is.
     for (const width of [390, 1440]) part('Inline discussion handbacks ' + width, async () => {
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, ...asked() })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, ...asked() })
       const at = `at ${width}`, H = 'handback-ve_3'
       const row = page.locator('li[data-need=ve_3]')
       const fail = { ...by, by: 'engineer', ranBy: 'inspector', candidate: 'a'.repeat(40), command: 'npm test', exit: 1, independent: true, refs: [] }
@@ -2661,7 +2665,7 @@ if (require.main === module) (async () => {
     // dismissal shared with the Overview; leaving to discuss keeps the answer begun.
     for (const width of [390, 1440]) part('Sitting discussion ' + width, async () => {
       const theme = width === 390 ? 'midnight' : 'fieldnotes'
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, ...asked() })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, theme, ...asked() })
       const at = `at ${width}`, D = 'decision-ve_7'
       const card = page.locator('[data-sitting-card]'), talk = card.locator('[data-talk-card]'), form = card.locator('form[data-answer]')
       const quiet = async () => { const p = await pressed(page); return !p.sent.length && !p.acts.length }
@@ -2720,7 +2724,7 @@ if (require.main === module) (async () => {
       const review = { voyage: 'alpha-one', connected: true, subject: 'First mate and Engineer', title: 'Restart replay', question: request, replies: [{ text: reply, original: true }], history: [earlier(1), earlier(2)] }
       const changed = { ...review, replies: [...review.replies, { text: 'Replay checked after the restart.', original: false }] }
       const base = showing(mixed, 'alpha-one', { workKey: 'review-a', crewReview: review })
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, journal: base, theme: width < 500 ? 'midnight' : 'fieldnotes' })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, journal: base, theme: width < 500 ? 'midnight' : 'fieldnotes' })
       const thread = page.locator('[data-review-thread]')
       const summary = n => thread.locator('summary').nth(n)
       const opened = () => thread.locator('details').evaluateAll(a => a.map(d => d.open).join())
@@ -2805,7 +2809,7 @@ if (require.main === module) (async () => {
     part('Read-only plan return', async () => {
       const steps = Array.from({length:28}, (_, i) => ({...by,id:'p'+i,title:'Verify delivery '+(i+1),status:'waiting'}))
       const journal = showing(mixed,'alpha-one',{steps,decisions:[]})
-      const {page,context} = await open(browser,{width:390,height:844,theme:'midnight',journal})
+      const {page,context} = await opened(browser,{width:390,height:844,theme:'midnight',journal})
       await page.locator('[data-rail-toggle]').click()
       await page.locator(mission('example-alpha')).click(); await until(page,'mission-title')
       await page.locator('#group-voyage-alpha-one').click(); await until(page,'journal-title')
@@ -2845,7 +2849,7 @@ if (require.main === module) (async () => {
       const earlier = n => ({ title: `Earlier request ${n}`, question: `Earlier question ${n}.`, replies: [{ text: `Earlier answer ${n}.`, original: true }] })
       const review = { voyage: 'alpha-one', connected: true, selection: 'original', subject: 'First mate and Engineer', title: 'Replay step', question: request, replies: [{ text: reply, original: true }], history: [earlier(1), earlier(2)] }
       const base = showing(mixed, 'alpha-one', { workKey: 'review-a', crewReview: review })
-      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, journal: base, theme: width < 500 ? 'midnight' : 'fieldnotes' })
+      const { page, context } = await opened(browser, { width, height: width < 500 ? 844 : 900, journal: base, theme: width < 500 ? 'midnight' : 'fieldnotes' })
       let n = 1
       const thread = page.locator('[data-review-thread]'), summary = i => thread.locator('summary').nth(i)
       const opened = () => thread.locator('details').evaluateAll(a => a.map(d => d.open).join())

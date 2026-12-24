@@ -10,7 +10,7 @@ if (!compiled) require('node:module').registerHooks({
   },
 })
 const component = name => require(path.resolve(compiled || root, 'components', name + (compiled ? '.js' : '.ts')))
-const { homeHTML, journalHTML, needsYouShortcut, journalWaiting } = component('journal')
+const { homeHTML, journalHTML, needsYouShortcut, waitingIn, journalWaiting } = component('journal')
 const { homeCrew } = component('home-crew')
 let total = 0
 function rule(id, pass, fix, file = 'components/journal.ts') {
@@ -36,7 +36,7 @@ for (const [name,view] of Object.entries({readonly:v,handback:returned,partial:{
   const html = homeHTML(view)+homeHTML(view,undefined,!!view.sitting,true)+journalHTML(view)
   rule('REQUEST-'+name,!/\bNeeds you\b|data-home-needs|[0-9] needs? you/.test(html) && !journalWaiting(view),'Reserve Needs you for an available owner action.')
 }
-rule('ACTION',homeHTML(writable).includes('data-home-needs') && needsYouShortcut(writable).chosen===decision.entry,'Open the exact owner question with ⌘⇧D.')
+rule('ACTION',homeHTML(writable).includes('data-home-needs') && needsYouShortcut(writable).open==='sitting' && waitingIn(writable)[0].entry===decision.entry,'Open the exact owner question with ⌘⇧D.')
 const html = homeHTML(v)+journalHTML(v)
 rule('PAUSE', [step.title,step.outcome,'Engineer'].every(s=>homeHTML(v).includes(s)) && !/\d+ on hold|Last known ·|No step marked/.test(html),'Show the paused task, assignee and recorded reason.')
 rule('DUTY',homeCrew(active).includes('data-duty="assigned"') && homeHTML(active).includes(step.title),'Show current assignments.','components/home-crew.ts')
