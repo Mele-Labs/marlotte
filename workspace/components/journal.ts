@@ -1323,8 +1323,9 @@ function waitingHere(v: JournalView | null): Waiting[] {
 // answered already stands under the list until it is recorded.
 export const needsHim = (v: JournalView | null) => waitingIn(v).filter(w => !w.sent)
 
-// Their number in words. One that may have changed since isn't a number.
-const needing = (n: number) => stale() ? 'Needed you when last checked' : n + (n === 1 ? ' needs you' : ' need you')
+// Their number in words. One that may have changed since isn't a number, and what he can only look at here doesn't need him.
+export const actsOn = (v: JournalView | null) => v?.state === 'ready' && !!v.sitting && freshRead(v)
+const needing = (v: Ready, n: number) => stale() ? 'Needed you when last checked' : n + (!actsOn(v) ? ' waiting' : n === 1 ? ' needs you' : ' need you')
 
 // The tabs there are now, each with what waits in it, or how far the plan is. `pages` is how many Pages the Voyage has.
 // `stay` is a tab kept while he is in it.
@@ -1334,7 +1335,7 @@ export function tabsIn(v: JournalView | null, pages = 0, stay?: Tab): { tab: Tab
   const there: Record<Tab, boolean> = { overview: true, plan: !!v.steps.length, questions: !!(sittingRows(v).length || lostAnswers(v).length || askedQuiz(v.quiz) || v.decisions.some(d => !yours(d)) || rulings(v).length), results: !!cameBack(v), pages: !!pages }
   return (Object.keys(tabNames) as Tab[]).filter(t => there[t] || t === stay).map(tab => {
     const n = waits.filter(w => w.tab === tab).length
-    const mark = n ? `<small data-waits>${diamond}${stale() ? '' : n}<span class="visually-hidden"> ${needing(n).replace(/^\d+ /, '')}</span></small>`
+    const mark = n ? `<small data-waits>${diamond}${stale() ? '' : n}<span class="visually-hidden"> ${needing(v, n).replace(/^\d+ /, '')}</span></small>`
       : tab === 'plan' ? `<small>${acceptedIn(v)} of ${v.steps.length}<span class="visually-hidden"> accepted</span></small>` : tab === 'pages' ? `<small>${pages}</small>` : ''
     return { tab, html: `<span>${tabNames[tab]}</span>${mark}` }
   })
@@ -1419,7 +1420,7 @@ function voyagePage(v: Ready, view: Tab | 'step' | 'sitting', body: string, attr
   return `<section class="journey" data-journal="ready"${view === 'overview' ? '' : ` data-view="${view}"`}${attributes} tabindex="-1" aria-labelledby="journal-title">
     ${sceneOf(v)}
     <div data-voyage-head><h1 id="journal-title" tabindex="-1"${view === 'overview' ? '' : ` title="${e(v.voyage.title)}"`}>${e(v.voyage.title)}</h1>
-      ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting aria-haspopup="menu">${diamond}<span>${needing(n)}</span>${icon('chevd')}</button>` : ''}</div>
+      ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting aria-haspopup="menu">${diamond}<span>${needing(v, n)}</span>${icon('chevd')}</button>` : ''}</div>
     ${lostLine(v)}
     ${body}
   </section>`
