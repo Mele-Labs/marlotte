@@ -118,7 +118,7 @@ scripts/check-guidance       # Verified, CI. Charter, source map and the paths c
 scripts/check-engine-deps    # Verified, CI. No Engine crate depends on a UI toolkit
 ```
 
-`scripts/check-guidance` checks that every path these entry docs cite exists, and that each `-p <crate>` they name is a crate in the workspace. It also checks that CI runs every crate with code behind `cfg(crew_messaging)` with that flag. It reads tracked files only, so `git add` a new file before you run it (Verified). `scripts/check-engine-deps` reads declared dependencies with `cargo metadata`. Its header lists what it cannot see.
+`scripts/check-guidance` checks that every path these entry docs cite exists, and that each `-p <crate>` they name is a crate in the workspace. It also checks that CI runs every crate with code behind `cfg(crew_messaging)` or `cfg(voyage_offline)` with that flag. It reads tracked files only, so `git add` a new file before you run it (Verified). `scripts/check-engine-deps` reads declared dependencies with `cargo metadata`. Its header lists what it cannot see.
 
 ## Crates
 
@@ -168,7 +168,7 @@ No contract yet says how channel enrollment, staging, the data snapshot, binary 
 
 The app and the CLI reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
 
-Each part builds and tests on its own:
+Each part builds and tests on its own. The Engine and CLI crates also hold crew code that these commands leave out: run their tests again with `RUSTFLAGS="--cfg crew_messaging"`, [as below](#speeds).
 
 | Part | Test | Run |
 |---|---|---|
