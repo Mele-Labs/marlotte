@@ -1,7 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { menuUnder } from './page-list'
+import { menuUnder, noteUnder } from './page-list'
 import { onlyVoyageWords } from '../components/crew-conversation'
-import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
+import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, ownFolderHTML, ownMayHTML, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
@@ -83,6 +83,7 @@ export function ownConversation(port: OwnPort, name: string) {
           else thread.insertBefore(row, at)
         }
         put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
+        put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)
         put(notice, words)
         notice.hidden = !words
@@ -133,14 +134,14 @@ export function ownConversation(port: OwnPort, name: string) {
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state)
   function controls() {
     const words = !!field.value.trim() || images.length > 0, unsaid = onlyVoyageWords(field.value) && !images.length
-    sendButton.disabled = !words || unsaid || !page
+    sendButton.disabled = !words || unsaid || !page?.project
     // One button: Stop while it works, until there are words to send.
     sendButton.hidden = busy() && !words
     stopButton.hidden = !busy() || words
     void keep()
   }
 
-  const refusals: Record<string, string> = { project: 'Choose a project first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
+  const refusals: Record<string, string> = { project: 'Choose this Ship’s folder first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
@@ -162,6 +163,7 @@ export function ownConversation(port: OwnPort, name: string) {
   const says = (p: Pressed) => p.images.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
   async function send(press: Pressed = { text: field.value, images, beside: tagged(), there: true }) {
     if (!says(press) || !page) return
+    if (!page.project) { feedback.textContent = refusals.project; return }
     // Pressed again before main has answered the last one: it goes next.
     // First mate reads a Page from the Engine, so what is written there goes first. Asked for in the press itself.
     press.saved ??= press.beside?.save?.()
@@ -173,12 +175,6 @@ export function ownConversation(port: OwnPort, name: string) {
       ;({ about: press.beside, behind } = await press.saved.catch(() => ({ about: undefined, behind: true })))
       feedback.textContent = press.beside ? '' : 'Not sent: this Page couldn’t be saved, so First mate can’t read it. Your words are still here.'
       if (!press.beside) { going = undefined; pressed = []; return }
-    }
-    // Sending is reason enough to ask where. The words wait in the box, and what is there then is what goes.
-    if (!page.project) {
-      const chosen = await act({ action: 'project' })
-      Object.assign(press, { text: field.value, images, there: true })
-      if (!chosen || !says(press)) { going = undefined; pressed = []; return }
     }
     const { text, images: sent, beside } = press
     pressing = true
@@ -371,6 +367,11 @@ export function ownConversation(port: OwnPort, name: string) {
   el.addEventListener('drop', ev => { if (ev.dataTransfer?.files.length) { ev.preventDefault(); add(ev.dataTransfer.files) } })
   el.addEventListener('submit', ev => ev.preventDefault())
   el.addEventListener('change', ev => ev.stopPropagation())
+  async function may() {
+    const out = await port.act({ action: 'may', role: name }).catch(() => false as const), more = head.querySelector<HTMLElement>('[data-own-act=more]')
+    if (!out || !out.may) { feedback.textContent = 'Marlotte’s Engine isn’t answering, so this can’t be shown now.'; return }
+    if (more && page) noteUnder(document.querySelector<HTMLElement>('main-host')!, more, `What ${page.title} may do`, ownMayHTML(page.title, out.may))
+  }
   // Nothing is drawn inside a line until it is opened: some hold a lot.
   el.addEventListener('click', ev => {
     ev.stopPropagation()
@@ -391,7 +392,8 @@ export function ownConversation(port: OwnPort, name: string) {
     if (action === 'about') { removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
     if (action === 'send') return void send()
-    if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy()]])
+    if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy() || !page?.session],
+      [`What ${page!.title} may do`, () => void may()]])
     if (action === 'answers' && id) {
       const i = items.get(id), answers: Record<string, string> = {}
       const all = i?.kind === 'tool' && Array.isArray(i.input.questions) ? i.input.questions as Array<{ question: string }> : []

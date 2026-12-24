@@ -162,6 +162,25 @@ export function menuUnder(root: HTMLElement, button: HTMLElement, label: string,
   popMenu(root, label, items, at.left, at.bottom)
 }
 
+// Something to read, where a menu would be. A press outside it or Escape closes it.
+export function noteUnder(root: HTMLElement, button: HTMLElement, label: string, html: string) {
+  const at = button.getBoundingClientRect(), box = document.createElement('dialog')
+  box.dataset.moduleMenu = ''
+  box.dataset.menuNote = ''
+  box.tabIndex = -1
+  box.setAttribute('aria-label', label)
+  box.innerHTML = html
+  const close = () => { box.remove(); button.focus({ preventScroll: true }) }
+  box.oncancel = ev => { ev.preventDefault(); close() }
+  // The space around its words is its own, so a press is outside only by where it is.
+  box.onclick = ev => { ev.stopPropagation(); const r = box.getBoundingClientRect(); if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) close() }
+  root.append(box)
+  box.showModal()
+  const size = box.getBoundingClientRect()
+  box.style.left = Math.max(8, Math.min(at.left, innerWidth - size.width - 8)) + 'px'
+  box.style.top = Math.max(8, Math.min(at.bottom, innerHeight - size.height - 8)) + 'px'
+}
+
 // A Page row's menu, from its button or a right click, wherever the row is.
 export function pageMenu(root: HTMLElement, does: { open(r: Pick<ListRow, 'draft' | 'page'>): void; rename(r: Pick<ListRow, 'draft' | 'page'>): void; discard(draft: string): void; places?(r: Pick<ListRow, 'draft' | 'page'>, row: HTMLElement): [string, () => void][] }) {
   function show(row: HTMLElement, x: number, y: number) {

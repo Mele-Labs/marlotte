@@ -34,6 +34,7 @@ module.exports = function crew() {
     async take(name, { win, held, keep }) {
       if (me.offline) return { refused: 'engine' }
       if (!held || me.lost) {
+        if (!win) return { refused: 'declined' }
         me.asked++
         if (me.says === 'no') return { refused: 'declined' }
         keep({ claim: 'cl_' + ++me.seats, request: 'rq_' + me.seats })

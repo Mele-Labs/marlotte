@@ -3371,6 +3371,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-module-menu] button svg { color:var(--ink-2); flex:none; }
 .development [data-module-menu] button:focus { background:var(--selection); }
 .development [data-module-menu] button:focus-visible { outline:var(--pref-ring) solid var(--focus); outline-offset:calc(-1 * var(--pref-ring)); }
+.development dialog[data-menu-note] { max-height:92%; overflow:auto; padding:var(--talk-space-12) var(--talk-space-16); }
+.development [data-menu-note] :is(h2, h3, ul) { margin:0; padding:0; font:inherit; list-style:none; }
+.development [data-menu-note] h2 { font-weight:600; }
+.development [data-menu-note] h3 { margin-top:var(--talk-space-12); color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
+.development [data-menu-note] li { padding-top:var(--talk-space-4); }
 .development [data-module-menu] hr { margin:var(--talk-space-5) var(--talk-space-8); border:0; border-top:var(--talk-rule) solid var(--divider); }
 /* A panel beside the screen it is about, which stays in view and in use. */
 .development dialog[data-panel] { position:fixed; inset:auto var(--panel-inset) var(--panel-inset) auto; margin:0; padding:0; width:min(var(--panel-width),calc(100vw - 2 * var(--panel-inset))); max-height:calc(100dvh - 4 * var(--panel-inset)); z-index:20; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-12); box-shadow:var(--desk-shadow); overflow:hidden; }
@@ -4169,6 +4174,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .crew [data-own-thread] { padding-top: var(--talk-space-16); }
 .development [data-own-item=role] > .rich-body { max-width: 46em; }
 .development [data-own-box][data-own-box] textarea { min-height: 0; }
+.development [data-own-folder]:not(:empty) { display: flex; align-items: center; gap: var(--talk-space-12); padding-bottom: var(--talk-space-10); }
+.development [data-own-folder] p { flex: 1; min-width: 0; margin: 0; font-weight: 600; }
+.development [data-own-folder] small { display: block; font-weight: 400; }
+.development [data-own-folder] button { flex: none; }
 .development [data-own-about]:not(:empty) { padding-bottom: var(--talk-space-8); }
 .development [data-about] { display: inline-flex; align-items: center; gap: var(--talk-space-6); max-width: 100%; color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
 .development [data-about] b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }

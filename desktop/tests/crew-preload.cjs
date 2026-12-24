@@ -12,7 +12,7 @@ const { join } = require('node:path')
 
 const source = require('../preload-source.cjs').inspectionPreload()
 
-function load(chart = false, status = false, pages = false) {
+function load(chart = false, status = false, pages = false, own = false) {
   const listeners = { click: [], keydown: [], beforeinput: [], paste: [], cut: [] }, sent = [], timers = []
   const exposed = {}
   const electron = {
@@ -34,7 +34,7 @@ function load(chart = false, status = false, pages = false) {
   } }
   vm.runInNewContext(source, {
     require: id => { assert.equal(id, 'electron'); return electron },
-    process: { argv: ['electron', '.', '--operator-view', '--journal-view', ...(status ? ['--journal-only', '--crew-status'] : []), ...(chart ? ['--crew-structure'] : []), ...(pages ? ['--pages'] : [])] },
+    process: { argv: ['electron', '.', '--operator-view', '--journal-view', ...(status ? ['--journal-only', '--crew-status'] : []), ...(chart ? ['--crew-structure'] : []), ...(pages ? ['--pages'] : []), ...(own ? ['--own-sessions'] : [])] }, navigator: { userActivation: { isActive: true } },
     window, document, CSS: { escape: s => s }, setTimeout: fn => timers.push(fn), performance: { now: () => 0 }, Error, Promise, Number,
   })
   const fire = (type, event) => listeners[type].forEach(fn => fn(event))
@@ -573,4 +573,18 @@ test('a note or a report is sent only by his own press, once, with the words its
   await api.keep({})
   await api.drafts()
   assert.deepEqual(sent.slice(4).map(x => x[0]), ['report-keep', 'report-drafts'])
+})
+
+test('main is told that Send or Start was pressed only for the press of that one, once', async () => {
+  const p = load(false, false, false, true), last = () => p.sent.at(-1).slice(1)
+  const el = (tag, data, inside = {}) => ({ dataset: data, matches: s => tag === 'textarea' && s.startsWith('[data-own] textarea'), closest(s) { return s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s === '[data-id]' ? { dataset: { id: inside.id } } : s.startsWith('[data-own] button') && tag === 'button' && ['send', 'again', 'retry'].includes(data.ownAct) ? this : null } })
+  const act = async (action, more) => { await p.crew.own.act({ role: 'first-mate', action, ...more }); return last()[1] }
+  const click = (target, isTrusted = true) => p.fire('click', { isTrusted, target }), enter = more => p.fire('keydown', { isTrusted: true, key: 'Enter', target: el('textarea', {}), ...more })
+  assert.equal(await act('send'), false) // a script, with the owner about
+  for (const action of ['send', 'retry']) { click(el('button', { ownAct: action })); assert.deepEqual([await act(action), await act(action)], [true, false]) }
+  enter(); assert.equal(await act('send'), true)
+  click(el('button', { ownAct: 'again' }, { id: 'a' })); assert.deepEqual([await act('again', { id: 'b' }), await act('again', { id: 'a' })], [false, true])
+  for (const wrong of [() => click(el('button', { ownAct: 'send' }), false), () => click(el('button', { ownAct: 'more' })), () => enter({ isTrusted: false }), () => enter({ repeat: true }), () => enter({ shiftKey: true }), () => enter({ isComposing: true })]) { wrong(); assert.equal(await act('send'), false) }
+  click(el('button', { ownAct: 'send' })); assert.equal(await act('send', { role: 'engineer' }), false)
+  click(el('button', { ownAct: 'send' })); p.tick(); assert.equal(await act('send'), false) // drawn again later
 })
