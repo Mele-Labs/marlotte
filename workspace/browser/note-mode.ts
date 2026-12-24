@@ -44,8 +44,9 @@ function says(el: Element, name: string): boolean {
 // A press whose mode ended while it was down is over once it is let go and its click has passed.
 function letGo() {
   const off = new AbortController(), on = { capture: true, signal: off.signal }, end = () => setTimeout(() => off.abort())
-  for (const name of ['pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'contextmenu', 'dragstart']) window.addEventListener(name, e => { e.preventDefault(); e.stopImmediatePropagation() }, on)
+  // Before the ones that stop it, or it never hears that the button is up.
   for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, end, on)
+  for (const name of ['pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'contextmenu', 'dragstart']) window.addEventListener(name, e => { e.preventDefault(); e.stopImmediatePropagation() }, on)
   // Let go outside the window, with nothing to say so.
   window.addEventListener('pointermove', e => { if (!e.buttons) off.abort() }, on)
   window.addEventListener('pointerdown', () => off.abort(), on)

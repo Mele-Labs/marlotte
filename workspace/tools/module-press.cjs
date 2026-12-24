@@ -736,6 +736,12 @@ async function areas(browser,width,theme){
       await page.keyboard.press('Escape'); await gone(); await page.mouse.up(); await page.waitForTimeout(150)
       assert.equal(await where(),was0,'the step stays shut')
     }
+    // Nor does it keep the keys: let go without moving, Return is the app's again.
+    await begin(); await page.mouse.move(under.x+8,under.y+8); await page.mouse.down(); await page.keyboard.press('Escape'); await gone()
+    await step('wake').locator('[data-open-step]').focus(); await page.mouse.up(); await page.waitForTimeout(50)
+    await page.keyboard.press('Enter'); await until(async()=>await where()!==was0)
+    await go('nav [data-journey-row]'); await step('wake').waitFor()
+    await step('wake').evaluate(el=>el.scrollIntoView({block:'center'}))
     // The next press is the app's again.
     await page.mouse.click(under.x+8,under.y+8); await until(async()=>await where()!==was0)
     await go('nav [data-journey-row]'); await step('wake').waitFor()
