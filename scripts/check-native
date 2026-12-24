@@ -1,0 +1,30 @@
+#!/bin/sh
+# Runs the app's own modules through the native host to disposable Engines, and names each result.
+#
+#     scripts/check-native [folder for pictures]
+#
+# scripts/check-hosting-native, check-structure-native, check-release-native and check-deck-native, which share
+# a build folder. scripts/check-messaging-preview --bridge too, when crates/ or a crew file in desktop/ is not
+# as in local main. All run even when one fails, and then it ends with 1. It takes one turn of scripts/heavy.
+# Each script says what its pass does not show. It needs what they need, and uses no network.
+set -eu
+case "${1:-/}" in /*) ;; *) set -- "$PWD/$1" ;; esac
+cd "$(dirname "$0")/.."
+[ -n "${NATIVE_TURN:-}" ] || NATIVE_TURN=1 exec scripts/lane build scripts/check-native "$@"
+unset NATIVE_TURN
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+bad=0
+check() {
+    name=$1; shift
+    began=$(date +%s)
+    if "$@" > "$log" 2>&1; then said=passed; else said=FAILED bad=1; cat "$log"; fi
+    echo "$name: $said, $(($(date +%s) - began)) s"
+}
+check check-hosting-native scripts/check-hosting-native
+check check-structure-native scripts/check-structure-native desktop/structure-main.cjs
+check check-release-native scripts/check-release-native
+check check-deck-native scripts/check-deck-native "$@"
+if git diff --quiet main -- crates 'desktop/crew*'; then echo "check-messaging-preview: not needed, nothing it covers differs from main"
+else check check-messaging-preview scripts/check-messaging-preview --bridge; fi
+exit $bad

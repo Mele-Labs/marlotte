@@ -19,6 +19,8 @@ module.exports = dir => {
     return { text, ...(pictures.length ? { pictures: pictures.map(({ name, file }) => ({ name, ...(file ? { file } : {}) })) } : {}), ...(pieces.length ? { pieces: pieces.map(({ kind, text, name }) => ({ kind, text, name })) } : {}), ...same(about) }
   }
   const store = drafts.open(dir, drafts.conversations), shots = drafts.pictures(dir)
+  // Kept for the message box, and in no record yet. The one before may have had the same picture, and be done with it.
+  const pasted = new Set()
   let was = {}, unread = false, shut = false
   try { was = store.read() } catch { unread = true; shut = !store.aside() }
   // The turn each of these waited for ended with the app, so now they wait for the owner.
@@ -35,7 +37,7 @@ module.exports = dir => {
     await store.save(all)
     // Pictures nothing names any more, there or since.
     const left = new Set([...named(all), ...named(boxes.get()), ...named(boxes.coming())])
-    for (const file of named(was)) if (file && !left.has(file)) shots.drop(file)
+    for (const file of named(was)) if (file && !left.has(file) && !pasted.has(file)) shots.drop(file)
     was = all
   })
   const box = (r, all = boxes.get()) => all[r.name] ?? { text: '' }
@@ -48,6 +50,13 @@ module.exports = dir => {
   // asking about it again finds it. `onDisk` resolves to whether it is on disk, and until then it isn't so.
   const at = (r, fn) => all => ({ ...all, [r.name]: fn(box(r, all)) })
   const put = (r, fn) => boxes.change(at(r, fn)), onDisk = (r, fn) => boxes.ask(at(r, fn))
+  function picture(src) { const file = shots.keep(src); if (file) pasted.add(file); return file }
+  // `onDisk`, for what the owner has in the box or presses. From here the record keeps its pictures, unless it can't be written.
+  async function hold(r, { pictures = [] }, fn) {
+    const mine = pictures.map(p => p.file).filter(file => pasted.delete(file)), ok = await onDisk(r, fn)
+    if (!ok) for (const file of mine) pasted.add(file)
+    return ok
+  }
   const press = (id, fn) => b => ({ ...b, sent: (b.sent ?? []).flatMap(p => p.id === id ? fn(p) ?? [] : [p]) })
   // ---- What reached them ----
   // Something the owner decided elsewhere reaches a crew member in a press. The one record of that is `carried`:
@@ -73,5 +82,5 @@ module.exports = dir => {
     const all = (press?.pictures ?? []).map(p => ({ name: p.name, src: p.file && shots.read(p.file) })), missing = all.filter(p => !p.src).map(p => p.name)
     return { ...(all.length > missing.length ? { images: all.filter(p => p.src).map(p => p.src) } : {}), ...(missing.length ? { missing } : {}) }
   }
-  return { shots, known, unread, saved: () => boxes.saved(), box, sent, beyond, owing, put, onDisk, press, carried, carriedBy, delivered, shotsOf, written }
+  return { shots, picture, hold, known, unread, saved: () => boxes.saved(), box, sent, beyond, owing, put, onDisk, press, carried, carriedBy, delivered, shotsOf, written }
 }
