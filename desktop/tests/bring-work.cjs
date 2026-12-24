@@ -241,9 +241,11 @@ test('what was written since on the side that would be left out is named, with w
   fs.rmSync(moved, { force: true })
   well(run(base))
   page(base, 'new-here')
+  sql(base, `INSERT INTO reports (created_at, note) VALUES (2, 'New')`,
+    `INSERT INTO voyage_entries (id, voyage, kind, level, trust, caller_kind, caller_id, occurred_at, recorded_at, refs, body, key, call) VALUES ('en_2','reminders','goal','recorded','owner','person','owner',2,2,'[]','{}','k2','c2')`)
   const wrote = state(base)
   well(run(base, ['--back']))
-  refuses(base, /before you went back\.\nThat was a Page\. It is kept in .*copy-\d+.*\n.*scripts\/bring-work --back\n.*--anyway/)
+  refuses(base, /before you went back\.\nThat was (?=[^.]*a Page)(?=[^.]*a note)(?=[^.]*a Voyage)[^.]*\. It is kept in .*copy-\d+.*\n.*scripts\/bring-work --back\n.*--anyway/)
   // As it says.
   well(run(base, ['--back']))
   assert.deepEqual(state(base), wrote)
@@ -251,10 +253,10 @@ test('what was written since on the side that would be left out is named, with w
   page(trial, 'new-there')
   t.after(() => without('new-there'))
   refuses(base, /in the trial since you went back[^]*a Page[^]*scripts\/bring-work\n[^]*--back --anyway/, ['--back'])
-  well(run(base, ['--back', '--anyway']))
+  assert.match(well(run(base, ['--back', '--anyway'])), /\nLeft out: a Page, you wrote in the trial since you went back to it\. It is still in the trial, in .*-live\.\n$/)
   assert.deepEqual(state(base), wrote)
   well(run(base, ['--back']))
-  well(run(base, ['--anyway']))
+  assert.match(well(run(base, ['--anyway'])), /\nLeft out: (?=.*a Page)(?=.*a note)(?=.*a Voyage).* you wrote in this Marlotte before you went back\. It is in .*copy-\d+.*\n$/)
   const db = new DatabaseSync(path.join(base, 'fixture/fleet.sqlite'), { readOnly: true })
   try { assert.deepEqual(db.prepare('SELECT page FROM page_version ORDER BY page').all().map(row => row.page), [PAGE, 'new-there', 'other']) } finally { db.close() }
 })
@@ -266,9 +268,9 @@ test('with the copy of what was brought gone, it can’t tell what was written s
   const [brought] = fs.readdirSync(copies).filter(copy => fs.existsSync(path.join(copies, copy, 'brought')))
   well(run(base, ['--back']))
   fs.rmSync(path.join(copies, brought), { recursive: true })
-  refuses(base, /can’t tell whether you wrote something in the trial since[^]*copy-/, ['--back'])
-  refuses(base, /can’t tell whether you wrote something in this Marlotte before you went back/)
-  well(run(base, ['--back', '--anyway']))
+  refuses(base, /can’t tell whether you wrote something in the trial since[^]*copy-[^]*it stays in the trial, in .*-live\.\n/, ['--back'])
+  refuses(base, /can’t tell whether you wrote something in it before you went back[^]*it is in .*copy-[^]*--back --anyway\n/)
+  assert.match(well(run(base, ['--back', '--anyway'])), /\nLeft out: anything you wrote in the trial/)
   came(base)
 })
 

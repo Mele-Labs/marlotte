@@ -66,15 +66,15 @@ try {
   const said = () => { const { count } = keep.saved(path.join(base, at.home, 'fleet.sqlite')); return `It has ${count} saved ${count === 1 ? 'version' : 'versions'} of your Pages` }
   if (work.finish()) { console.log(`The last run was cut off, and is done now. ${said()}. Open Marlotte.`); process.exit(0) }
   if (given.back) {
-    const { before, holds } = work.back({ theirs, names, upgrade, anyway: given.anyway })
+    const { before, holds, left } = work.back({ theirs, names, upgrade, anyway: given.anyway })
     console.log((holds === 'brought' ? `What was brought is in Marlotte again. ${said()}.` : 'Marlotte is as it was before your work came. The trial can be used again. What you write there from now on is only there.')
-      + `\nWhat Marlotte had until now is kept in ${path.join(at.copies, before)}. To return to that, run this again.`)
+      + `\nWhat Marlotte had until now is kept in ${path.join(at.copies, before)}. To return to that, run this again.` + (left ? '\n' + left : ''))
     process.exit(0)
   }
   if (!fs.existsSync(path.join(from, 'fixture/fleet.sqlite')) || !given.from && !fs.existsSync(path.join(from, 'ready'))) refuse(`There is no whole Marlotte in ${from}`, 'Nothing was changed.')
   if (given.from && busy(path.join(from, 'fixture'))) refuse('Quit the Marlotte that uses that folder, then run this again', 'Nothing was changed.')
-  const { before } = work.bring({ from, theirs: theirs(from), names, upgrade, anyway: given.anyway, trial: given.from ? undefined : { base: from, kept } })
-  console.log(`Your work is in Marlotte. ${said()}. Open it to go on.\nTo undo this: scripts/bring-work --back\nWhat was there before is kept in ${path.join(at.copies, before)}.`)
+  const { before, left } = work.bring({ from, theirs: theirs(from), names, upgrade, anyway: given.anyway, trial: given.from ? undefined : { base: from, kept } })
+  console.log(`Your work is in Marlotte. ${said()}. Open it to go on.\nTo undo this: scripts/bring-work --back\nWhat was there before is kept in ${path.join(at.copies, before)}.` + (left ? '\n' + left : ''))
   process.exit(0)
 } catch (error) {
   if (error.said) fail(error.message + (error.detail ? '.' : ''), error.detail)

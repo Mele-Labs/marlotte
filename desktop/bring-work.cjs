@@ -165,13 +165,15 @@ function bringer(at, keep, step = () => {}) {
   /** What the owner wrote in this app, in words, or undefined. */
   const written = () => joined([...keep.rowsIn(store).filter(name => !NOT.test(name)).map(name => NAMES[name] ?? `something in ${name}`),
     ...Object.entries({ ...keep.words(base), ...answers() }).map(([file, bytes]) => wrote(file, bytes)).filter(Boolean)])
-  /** What is in a store and the files beside it that `copy` doesn't have, in words, or undefined. */
-  function since(from, files, copy, where) {
-    if (!keep.good(copy)) refuse(`Marlotte can’t tell whether you wrote something ${where}`, `The copy of what was brought is gone or can’t be read, so there is nothing to compare it with: ${path.join(copies, copy)}\nNothing was changed. To go on, and leave out what you may have written there, add --anyway.`)
+  /** What is in a store and the files beside it that `copy` doesn't have, in words, or undefined. CANT when that copy can't say. */
+  const CANT = Symbol('no copy to compare with')
+  function since(from, files, copy) {
+    if (!keep.good(copy)) return CANT
     const had = keep.listed(copy), found = Object.entries(files).filter(([file, bytes]) => !had[file]?.equals(bytes) && !/\/[a-z-]+(?<!-messages)\.own\.json$/.test(file)).map(([file, bytes]) => wrote(file, bytes)).filter(Boolean)
-    const table = keep.lost(from, keep.inCopy(copy), name => !NOT.test(name))
-    return joined([...(table ? [NAMES[table] ?? `something in ${table}`] : []), ...found])
+    const more = keep.rowsIn(from).filter(name => !NOT.test(name) && keep.lost(from, keep.inCopy(copy), one => one === name))
+    return joined([...more.map(name => NAMES[name] ?? `something in ${name}`), ...found])
   }
+  const goneCopy = copy => `The copy of what was brought is gone or can’t be read, so there is nothing to compare it with: ${path.join(copies, copy)}\nNothing was changed.`
 
   /** All of the Marlotte in `from`, for `use`, by this app's names. That folder is only read. */
   function gather(from, theirs, names, upgrade, use) {
@@ -215,12 +217,14 @@ function bringer(at, keep, step = () => {}) {
     try {
       if (trial) known(trial)
       const before = last(), said = before && stamp(before)
-      const newer = !anyway && said?.holds === 'brought' && since(keep.inCopy(before), keep.listed(before), said.brought, 'in this Marlotte before you went back')
-      if (newer) refuse('You wrote something in this Marlotte before you went back', `That was ${newer}. It is kept in ${path.join(copies, before)}, and bringing the trial again would not add it. Nothing was changed.\nTo return to it: scripts/bring-work --back\nTo bring the trial without it: scripts/bring-work --anyway`)
+      const newer = said?.holds === 'brought' ? since(keep.inCopy(before), keep.listed(before), said.brought) : undefined, where = before && path.join(copies, before)
+      if (newer === CANT && !anyway) refuse('Marlotte can’t tell whether you wrote something in it before you went back', `${goneCopy(said.brought)} If you did, it is in ${where}, and bringing the trial again would not add it.\nTo return to it: scripts/bring-work --back --anyway\nTo bring the trial without it: scripts/bring-work --anyway`)
+      if (newer && !anyway) refuse('You wrote something in this Marlotte before you went back', `That was ${newer}. It is kept in ${where}, and bringing the trial again would not add it. Nothing was changed.\nTo return to it: scripts/bring-work --back\nTo bring the trial without it: scripts/bring-work --anyway`)
+      const left = newer && `Left out: ${newer === CANT ? 'anything' : newer + ','} you wrote in this Marlotte before you went back. It is in ${where}.`
       // The files are all there by their new names, for the store's own to be found.
       return gather(from, theirs, names, upgrade, (copy, files, part) => {
         for (const [file, bytes] of Object.entries(files)) keep.write(path.join(part, file), bytes)
-        return put(copy, files, [part], { trial, moves: true })
+        return { ...put(copy, files, [part], { trial, moves: true }), left }
       })
     } finally { free() }
   }
@@ -233,12 +237,17 @@ function bringer(at, keep, step = () => {}) {
     const { holds, brought, trial: was } = stamp(before), moves = holds === 'brought'
     const trial = was && fs.existsSync(was.kept) && fs.existsSync(path.join(was.base, names.home, 'fleet.sqlite')) ? was : undefined, free = trial ? closed(trial) : () => {}
     try {
+      let left
       if (trial && moves) {
         known(trial)
-        const newer = !anyway && gather(trial.base, theirs(trial.base), names, upgrade, (copy, files) => since(copy, files, brought, 'in the trial since you went back to it'))
-        if (newer) refuse('You wrote something in the trial since you went back to it', `It has ${newer}, and that is not in what this returns to. It stays in the trial, in ${trial.base}. Nothing was changed.\nTo bring the trial as it is now: scripts/bring-work\nTo return without it: scripts/bring-work --back --anyway`)
+        let newer
+        // Asked to go on whatever is there, it does, also when that can't be read.
+        try { newer = gather(trial.base, theirs(trial.base), names, upgrade, (copy, files) => since(copy, files, brought)) } catch (error) { if (!anyway) throw error; newer = CANT }
+        if (newer === CANT && !anyway) refuse('Marlotte can’t tell whether you wrote something in the trial since you went back to it', `${goneCopy(brought)} If you did, it stays in the trial, in ${trial.base}.\nTo bring the trial as it is now: scripts/bring-work --anyway\nTo return without it: scripts/bring-work --back --anyway`)
+        if (newer && !anyway) refuse('You wrote something in the trial since you went back to it', `It has ${newer}, and that is not in what this returns to. It stays in the trial, in ${trial.base}. Nothing was changed.\nTo bring the trial as it is now: scripts/bring-work\nTo return without it: scripts/bring-work --back --anyway`)
+        left = newer && `Left out: ${newer === CANT ? 'anything' : newer + ','} you wrote in the trial since you went back to it. It is still in the trial, in ${trial.base}.`
       }
-      return { ...put(keep.inCopy(before), keep.listed(before), [keep.inCopy(before, '.')], { trial, moves, brought }), holds }
+      return { ...put(keep.inCopy(before), keep.listed(before), [keep.inCopy(before, '.')], { trial, moves, brought }), holds, left }
     } finally { free() }
   }
   return { bring, back, finish, halfway, written }
