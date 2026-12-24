@@ -22,6 +22,7 @@ let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'def
 const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf8')) : []
 const rules = new Set(), asked = new Map()
 let stopped = false, helper = null
+const signedOut = fs.existsSync(join(process.env.HOME, 'signed-out'))
 const row = x => ({ ...x, session_id: session, uuid: randomUUID() })
 // Its record of the session, in the rows the real one keeps (tests/own-session.cjs, OWN_REAL=1).
 const kept = join(process.env.HOME, '.claude/projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'))
@@ -67,10 +68,18 @@ async function tool(name, input, { suggestions, run, free }) {
   }
   try { const [content, more] = await run(input, id); result(content, more); return content } catch (error) { result(error.message, undefined, true) }
 }
-// One call to the server its --mcp-config names, started as the real one starts it.
+// One call to the server its --mcp-config names, reached as the real one reaches it.
 const servers = arg('--mcp-config') ? JSON.parse(arg('--mcp-config')).mcpServers : {}
 async function marlotte(name, args) {
-  const { command, args: argv, env } = servers.marlotte
+  const { type, command, args: argv, env } = servers.marlotte
+  if (type === 'sdk') {
+    const send = message => { const request_id = randomUUID(); return new Promise(go => { asked.set(request_id, go); say({ type: 'control_request', request_id, request: { subtype: 'mcp_message', server_name: 'marlotte', message } }) }) }
+    await send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'own-claude', version: '1' } } })
+    await send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    const { result, error } = (await send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }))?.mcp_response ?? { error: { message: 'Stopped' } }
+    if (error || result.isError) throw Error(error?.message ?? result.content[0].text)
+    return result.content[0].text
+  }
   const server = require('node:child_process').spawn(command, argv, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'ignore'] })
   const lines = require('node:readline').createInterface({ input: server.stdout })[Symbol.asyncIterator]()
   const call = async (id, method, params) => { server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); return JSON.parse((await lines.next()).value).result }
@@ -111,7 +120,15 @@ async function turn(content) {
   t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   fs.writeFileSync(memory(session), JSON.stringify(heard))
-  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read', ...(servers.marlotte && servers.marlotte.command !== '/usr/bin/false' ? ['mcp__marlotte__quiz_ask', 'mcp__marlotte__quiz_answers'] : [])], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode }))
+  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read', ...(servers.marlotte && servers.marlotte.command !== '/usr/bin/false' ? ['mcp__marlotte__quiz_ask', 'mcp__marlotte__quiz_answers'] : [])], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode, apiKeySource: fs.existsSync(join(process.env.HOME, 'own-key')) ? fs.readFileSync(join(process.env.HOME, 'own-key'), 'utf8') : 'none' }))
+  // Its sign-in is found when it starts, as the real one's is kept.
+  if (signedOut) {
+    const said = fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8') || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
+    const failed = row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] }, parent_tool_use_id: null, error: 'authentication_failed' })
+    say(failed)
+    keep({ type: 'assistant', uuid: failed.uuid, message: failed.message, isApiErrorMessage: true, error: failed.error })
+    return say(row({ type: 'result', subtype: 'success', is_error: true, result: said, usage: {} }))
+  }
   if (/^send a helper/.test(t)) {
     await tool('Agent', { description: 'Change the notes', prompt: 'change notes', subagent_type: 'general-purpose' }, { free: () => true, run: async (_, id) => {
       helper = id
@@ -161,9 +178,53 @@ async function turn(content) {
     const input = { voyage: voyageIn(t), questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) }
     await tool('mcp__marlotte__quiz_ask', input, { free: () => true, run: async () => [await marlotte('quiz_ask', input)] })
     await words('Three things would change the plan.')
+  } else if (/^New Voyage(?: in [^:]*)?: ./m.test(t)) {
+    // From a goal to a quiz, each through its own tool. The questions are the test's own.
+    const use = async (name, input) => JSON.parse(await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }))
+    const { voyage } = await use('voyage_create', { title: 'Remind students before class', brief: /^New Voyage(?: in [^:]*)?: (.*)$/m.exec(t)[1] })
+    await use('quiz_ask', { voyage, questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) })
+    await words(`I started [Remind students before class](marlotte:voyage/${voyage}). Three things would change the plan.`)
+  } else if (/My answers for|I approve the plan|I’d like changes to the plan|^start step/.test(t) && fs.existsSync(join(process.env.HOME, 'plan.json'))) {
+    // The plan is the test's own too: `first`, then `next` once changes are asked for.
+    const use = async (name, input) => { const out = await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }); return out && JSON.parse(out) }
+    const plans = JSON.parse(fs.readFileSync(join(process.env.HOME, 'plan.json'), 'utf8')), voyage = /Voyage "/.test(t) ? voyageIn(t) : 'remind-students-before-class'
+    if (/My answers for/.test(t)) {
+      const { page } = await use('page_make', { title: 'Why this plan', paragraphs: ['Reminders go to the lock screen because it is free.'], place: { kind: 'voyage', id: voyage } })
+      await use('voyage_plan', { voyage, steps: plans.first, page })
+      await words('The plan has two steps.')
+    } else if (/I’d like changes/.test(t)) {
+      await use('voyage_plan', { voyage, steps: plans.next })
+      await words('I changed the plan as you asked.')
+    } else {
+      const { plan } = JSON.parse(await marlotte('voyage_read', { voyage })), next = plan.steps.find(s => s.status === 'waiting')
+      const out = await use('voyage_step', { voyage, step: next.id, state: 'running' })
+      await words(out ? 'Started: ' + next.title : 'It has to wait for your approval.')
+    }
   } else if (/My answers for/.test(t)) {
     const input = { voyage: voyageIn(t) }, out = await tool('mcp__marlotte__quiz_answers', input, { free: () => true, run: async () => [await marlotte('quiz_answers', input)] })
     await words(JSON.parse(out).answers.map(a => a.waiting ? 'Still open: ' + a.question : a.choice ? a.choice + (a.words ? ', and you added: ' + a.words : '') : 'In your words: ' + a.words).join('\n\n'))
+  } else if (/I (changed an answer|answered a question) .*for “/.test(t)) {
+    // Which steps a change affects is the test's own too: those that name the old answer's words.
+    const voyage = voyageIn(t), was = /^Before: (.+)$/m.exec(t)[1], plan = /hold/.test(t) ? JSON.parse(await marlotte('voyage_read', { voyage })).plan : undefined
+    const steps = plan?.steps.filter(s => s.title.toLowerCase().includes(was.toLowerCase()) && !['done', 'held'].includes(s.status)) ?? []
+    for (const s of steps) {
+      const input = { voyage, step: s.id, state: 'held', why: `You changed your answer from “${was}”, so this may not be needed.` }
+      await tool('mcp__marlotte__voyage_step', input, { free: () => true, run: async () => [await marlotte('voyage_step', input)] })
+    }
+    await words(steps.length ? 'On hold: ' + steps.map(s => s.title).join(', ') + '. The rest carry on.' : 'That doesn’t change the plan.')
+  } else if (/^use /.test(t)) {
+    // One of Marlotte's tools, by name. One that changes something asks first, as the real one does.
+    const [, name, input] = /^use (\w+)(?: ([\s\S]*))?$/.exec(t)
+    await words(await tool('mcp__marlotte__' + name, JSON.parse(input ?? '{}'), { free: () => /^(voyages|pages|reports|\w+_read)$/.test(name), run: async input => [await marlotte(name, input)] }) ?? 'It failed.')
+  } else if (/^ask something too deep/.test(t)) {
+    const deep = '['.repeat(20_000) + ']'.repeat(20_000), send = (id, request) => new Promise(go => { asked.set(id, go); process.stdout.write(`{"type":"control_request","request_id":"${id}","request":${request}}\n`) })
+    const one = await send('deep-1', `{"subtype":"mcp_message","server_name":"marlotte","message":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"voyages","arguments":{"deep":${deep}}}}}`)
+    const two = await send('deep-2', `{"subtype":"can_use_tool","tool_use_id":"t-deep","tool_name":"Bash","input":{"deep":${deep}}}`)
+    await words(JSON.stringify([one?.mcp_response?.error ? 'mcp' : 'none', two === undefined ? 'error' : 'none']))
+  } else if (/^show your environment/.test(t)) {
+    await words(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|SSH_AUTH_SOCK|PATH|ANTHROPIC_\w+|CLAUDE_CODE_\w+)$/.test(k)))))
+  } else if (/^show your settings/.test(t)) {
+    await words(arg('--settings'))
   } else if (/^(make|save) a (lost )?Page/.test(t)) {
     const [name, input] = t.startsWith('make') ? ['page_make', { title: 'Plan', paragraphs: [] }] : ['page_save', { page: t.includes('lost') ? 'pg_lost' : 'pg_1', revision: 1, paragraphs: [] }]
     await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] })
@@ -212,7 +273,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (x.type === 'control_response') { asked.get(x.response.request_id)?.(x.response.response); return void asked.delete(x.response.request_id) }
   const ok = response => say({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response } })
   const { subtype } = x.request
-  if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: [{ value: 'default', displayName: 'Default', description: 'The default' }, { value: 'haiku', displayName: 'Haiku', description: 'Fastest' }], current_permission_mode: mode })
+  if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: [{ value: 'default', displayName: 'Default', description: 'The default' }, { value: 'haiku', displayName: 'Haiku', description: 'Fastest' }], current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
   else if (subtype === 'set_permission_mode') { mode = x.request.mode; ok({ mode }) }
   else if (subtype === 'set_model') { model = x.request.model; ok({ model }) }
   else if (subtype === 'interrupt') { stopped = true; for (const go of asked.values()) go(undefined); asked.clear(); ok({ still_queued: queue.map(m => m.uuid) }) }

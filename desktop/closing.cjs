@@ -71,7 +71,13 @@ function closer({ app, views, windowOf, crew, voyage, work, chat, why }) {
     confirmed = true
     return close([...views], true)
   }
+  // A page said it is ready to be seen. A quit can have taken its window by then.
+  function shown(view, show) {
+    const win = windowOf(view)
+    if (win) show(win)
+  }
   return {
+    shown,
     close,
     confirm,
     get closing() {

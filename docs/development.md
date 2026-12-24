@@ -130,6 +130,7 @@ The workspace is every folder in `crates/`.
 | `marlotte-engine` | Engine | The store, dispatch, the event log and retention, as a library |
 | `marlotte-engine-client` | Engine | Calls and the event stream over the socket, and starting the Engine when none answers |
 | `marlotte-engined` | Engine | The service: the socket listener, the event stream, the hourly sweep and the login item |
+| `marlotte-github` | Engine | Reads pull requests, their checks and their deployments through the Mac's own `gh`, and nothing else. No operation uses it yet |
 | `marlotte-cli` | Tools | The `marlotte` command |
 | `marlotte-delivery` | Tools | The update logic, which the app does not yet call to fetch updates: the release feed, download and verification, snapshot, swap and roll back. No UI |
 | `marlotte-app` | App | The app's executable: a window that names its build. From an installed bundle it also puts back a build that failed to start, restarts the Engine after an update and links the CLI |
@@ -145,6 +146,7 @@ Each entry point was read in the source at the commit that added this table. A s
 | `marlotte-engine` | `Engine::open`, `Engine::dispatch` and `Engine::subscribe` in `crates/marlotte-engine/src/engine.rs` | [Engine contract](contracts/fleet.md), [Engine API](fleet/api.md). Conflicts are open, K3 among them: see [SOURCES.md](SOURCES.md#open-conflicts) |
 | `marlotte-engine-client` | `EngineClient::connect_or_start` and `EngineClient::call` in `crates/marlotte-engine-client/src/lib.rs` | [Engine API](fleet/api.md) |
 | `marlotte-engined` | `main` in `crates/marlotte-engined/src/main.rs`, then `Server::run` in `crates/marlotte-engined/src/server.rs`; the routes in `crates/marlotte-engined/src/routes.rs` | [Engine contract](contracts/fleet.md), [Running the Engine](fleet/api.md#running-fleet). Conflicts are open: see [SOURCES.md](SOURCES.md#open-conflicts) |
+| `marlotte-github` | `Reader` in `crates/marlotte-github/src/reader.rs`; every request in `crates/marlotte-github/src/request.rs` | The approval in [product decisions](DECISIONS.md), [Engine API](fleet/api.md#crates) |
 | `marlotte-cli` | `main` in `crates/marlotte-cli/src/main.rs` | [The CLI](fleet/api.md#the-cli) |
 | `marlotte-delivery` | `Updater` and `Parts` in `crates/marlotte-delivery/src/lib.rs` | Direction only, no detailed contract. See below |
 | `marlotte-app` | `main` in `crates/marlotte-app/src/main.rs`; `Launch` in `crates/marlotte-app/src/lib.rs` | [App contract](contracts/app.md). The UI stack is open: K1 in [SOURCES.md](SOURCES.md#open-conflicts) |
@@ -170,7 +172,7 @@ Each part builds and tests on its own:
 
 | Part | Test | Run |
 |---|---|---|
-| Engine | `cargo test -p marlotte-engine-api -p marlotte-engine -p marlotte-engine-client -p marlotte-engined` | `cargo run -p marlotte-engined` (Read) |
+| Engine | `cargo test -p marlotte-engine-api -p marlotte-engine -p marlotte-engine-client -p marlotte-engined -p marlotte-github` | `cargo run -p marlotte-engined` (Read) |
 | CLI | `cargo test -p marlotte-cli` | `cargo run -p marlotte-cli -- <command>` (Verified) |
 | App | `cargo test -p marlotte-app -p marlotte -p marlotte-delivery` | `cargo run -p marlotte-app` (Read; see [The app](#the-app)) |
 

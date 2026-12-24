@@ -1,0 +1,41 @@
+'use strict'
+// The owner's own presses in this app, so what the Engine holds under the owner's name can be told from what was
+// pressed here. The app writes them (sitting.cjs), and First mate's tools read them before a step starts
+// (tools-server.cjs). `pressed` is the one test of whether they pressed something, on those words.
+// This tells apart, it does not protect. A program running as the owner can add a line here and have its own words
+// count as theirs, as one that can read the owner's credential can record in their name.
+//
+// Each press is its key and a digest of its words, one to a line. Two kinds of line stand beside them: `for`, the kind
+// of entry a press was for and the one it answers, and `saw`, the result on show at an accept and what its step asked
+// for. They are lines of their own, so a build from before them still reads the press.
+const { join } = require('node:path'), { createHash } = require('node:crypto')
+const { readText } = require('./private-files.cjs')
+
+const OWNER = 'person:owner'
+// From this line on, the app gives First mate what was decided.
+const TOLD = ['told']
+const fileIn = folder => join(folder, 'presses-v1.jsonl')
+const proof = ({ key, body }) => JSON.stringify([key, createHash('sha256').update(String(body.resolution ?? body.judgment ?? body.reason)).digest('hex')])
+const targetOf = x => x.kind + ' ' + (x.kind === 'decision' ? x.supersedes : x.body.handback ?? x.body.assignment)
+
+// What the file's text says. `add` takes one more of its lines, as the app writes it.
+function parse(text) {
+  const lines = new Set(), told = new Set(), meant = new Map(), shown = new Map()
+  function add(line) {
+    const [kind, key, target, step] = line
+    if (kind === 'for') return void meant.set(key, target)
+    if (kind === 'saw') return void shown.set(key, [...(shown.get(key) ?? []), { handback: target, step: step ?? undefined }])
+    const said = JSON.stringify(line)
+    lines.add(said)
+    if (lines.has(JSON.stringify(TOLD))) told.add(said)
+  }
+  for (const line of text.split('\n')) if (line) try { add(JSON.parse(line)) } catch { /* cut off */ }
+  return { lines, meant, add, telling: () => lines.has(JSON.stringify(TOLD)), told: entry => told.has(proof(entry)),
+    pressed: entry => entry.caller === OWNER && lines.has(proof(entry)) && (!meant.has(entry.key) || meant.get(entry.key) === targetOf(entry)),
+    saw: entry => shown.get(entry.key) ?? [] }
+}
+// Whether an entry is one of them. With no file, or none that can be read, none is.
+function read(folder) {
+  try { return parse(readText(fileIn(folder))).pressed } catch { return () => false }
+}
+module.exports = { TOLD, fileIn, parse, proof, read, targetOf }

@@ -32,6 +32,11 @@ test('an acceptance covers the result on show at the press, and nothing recorded
   // The step asked for something else by the time it was recorded.
   assert.deepEqual(of([plan, work, one, yes], [{ handback: one.id, step: asks({ title: 'Count again', outcome: 'A number' }) }]), [true, one.id, true, false])
   assert.equal(open([]).accepted(), false)
+  // Started again after it was accepted, it is under way, until a result comes of that.
+  const moved = (revision, status) => e('plan', { revision, steps: [{ ...steps[0], status }] })
+  const started = [plan, work, one, yes, moved(2, 'running')]
+  assert.deepEqual(of(started, saw(one)).at(-1), false)
+  assert.deepEqual(of([...started, back('5')], saw(one)).slice(2), [false, false])
 })
 
 const bin = process.env.MARLOTTE_BIN, real = (name, fn) => test(name, { skip: !bin && 'not run: needs MARLOTTE_BIN', timeout: 60_000 }, fn)

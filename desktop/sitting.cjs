@@ -25,6 +25,8 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const decisionText = require('./decision-text.cjs')
 const acceptance = require('./acceptance.cjs')
+const presses = require('./presses.cjs')
+const { QUESTION, still } = require('./plan-approval.cjs')
 
 const CALLER = 'person:owner'
 const SOURCE = 'owner in the desktop'
@@ -58,14 +60,21 @@ function planOf(decision, all) {
   return { entry: named.id, revision: named.body.revision, current, ...(changed ? { changed } : {}) }
 }
 
+const sameWork = (all, entry) => {
+  const live = all.filter(x => x.kind === 'plan' && !all.some(y => y.supersedes === x.id)).reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
+  return !!live && still(all, all.find(x => x.id === entry), live)
+}
+
 // The only three records this app may write, field for field.
 function permitted(input) {
-  need(exactly(input, input?.kind === 'decision' ? ['voyage', 'kind', 'level', 'supersedes', 'body'] : ['voyage', 'kind', 'level', 'body']))
+  need(exactly(input, input?.kind === 'decision' ? ['voyage', 'kind', 'level', 'supersedes', ...(input.refs ? ['refs'] : []), 'body'] : ['voyage', 'kind', 'level', 'body']))
   need(/^[a-z0-9-]{1,64}$/.test(input.voyage) && input.level === 'recorded')
   const b = input.body
   if (input.kind === 'decision') {
     need(id(input.supersedes) && exactly(b, ['question', 'status', 'resolution', 'source']) &&
       text(b.question) && b.status === 'resolved' && text(b.resolution) && b.source === SOURCE)
+    // Only the word on a plan names anything else: the plan it is about.
+    need(!input.refs || (b.question === QUESTION.question && input.refs.length === 1 && exactly(input.refs[0], ['kind', 'id']) && input.refs[0].kind === 'url' && id(input.refs[0].id)))
   } else if (input.kind === 'return') {
     need(exactly(b, ['assignment', 'handback', 'reason']) && id(b.assignment) && id(b.handback) && text(b.reason))
   } else {
@@ -143,16 +152,15 @@ function call(binding, op, input, key) {
 const LOOKUPS = 10
 
 // What the owner may say. Everything else about the record comes from the host.
-const wordsOf = body => digest(String(body.resolution ?? body.judgment ?? body.reason))
 const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
   // An answer from the card says which option is chosen, by number, or null for none. Beside an
   // option, the words may be empty.
   const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
-  // An accept or a send-back says which result was on the page.
-  const on = r?.action !== 'answer' && Object.hasOwn(r ?? {}, 'handback')
-  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(on ? ['handback'] : [])]))
-  need(!on || id(r.handback))
+  // An accept or a send-back says which result was on the page, and an answer about a plan which plan.
+  const on = r?.action !== 'answer' && Object.hasOwn(r ?? {}, 'handback'), plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
+  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(on ? ['handback'] : []), ...(plan ? ['plan'] : [])]))
+  need((!on || id(r.handback)) && (!plan || id(r.plan)))
   need(!picks || r.pick === null || (Number.isInteger(r.pick) && r.pick >= 0))
   need(id(r.target) && (text(r[WORD[r.action]], WORDS) || (picks && r.pick !== null && r.answer === '')))
   return r
@@ -167,44 +175,26 @@ function open(binding, { read, changed }) {
   check()
   // Whether the file may differ from what is kept here, because a write failed. Any later write puts it right.
   let unsaved = false
-  // Each press made here, as its key and a digest of its words, one to a line, so what the Engine holds under the
-  // owner's name can be told from what was pressed in this app. It is kept beside the crew's conversations, which every
-  // build of the app reads, as a press made in one can go to First mate from the next. Lines are only added, so two
-  // builds open at once lose none. One that couldn't be written costs only their press on Send.
-  const proofs = join(binding.crew?.hostDir ?? binding.state, 'presses-v1.jsonl'), pressed = new Set()
-  // Those made since the app began giving First mate what was decided. This line in the file says from where.
-  const TOLD = '["told"]', told = new Set()
-  // What was on show at each accept, by key: the result, and what its step asked for. A line of its own, so a build
-  // from before it still reads the press.
-  const shown = new Map(), SAW = '["saw",'
-  const seen = (key, handback, step) => shown.set(key, [...(shown.get(key) ?? []), { handback, step }])
-  // What each press was for, by key: the kind of entry and the one it answers. Kept the same way, and since later still.
-  const meant = new Map(), FOR = '["for",'
-  const targetOf = x => x.kind + ' ' + (x.kind === 'decision' ? x.supersedes : x.body.handback ?? x.body.assignment)
-  const keep = line => { try { records.append(proofs, JSON.parse(line)) } catch { /* known until the app stops */ } }
-  const proof = (key, body) => JSON.stringify([key, wordsOf(body)])
-  const prove = a => {
-    const line = proof(a.key, a.input.body), target = targetOf(a.input)
-    if (meant.get(a.key) !== target) {
-      meant.set(a.key, target)
-      keep(JSON.stringify(['for', a.key, target]))
-    }
-    if (a.input.kind === 'acceptance' && a.handback && !shown.get(a.key)?.some(x => x.handback === a.handback && x.step === a.step)) {
-      seen(a.key, a.handback, a.step)
-      keep(JSON.stringify(['saw', a.key, a.handback, a.step ?? null]))
-    }
-    // One an older build held goes from this one, so it counts from here, even when that build kept its proof.
-    if (!told.has(line)) { pressed.add(line); told.add(line); keep(line) }
-  }
-  try {
-    const kept = records.readText(proofs)
-    for (const line of kept.split('\n')) if (line.startsWith(FOR)) try { const [, key, target] = JSON.parse(line); meant.set(key, target) } catch { /* cut off */ } else if (line.startsWith(SAW)) try { const [, key, handback, step] = JSON.parse(line); seen(key, handback, step ?? undefined) } catch { /* cut off */ } else if (line) { pressed.add(line); if (pressed.has(TOLD)) told.add(line) }
-    // Cut off by a stop, the last line would spoil the next.
-    if (kept && !kept.endsWith('\n')) records.append(proofs, '')
-  } catch { /* none yet, or none that can be read */ }
+  // Each press made here (presses.cjs). It is kept beside the crew's conversations, which every build of the app reads,
+  // as a press made in one can go to First mate from the next. Lines are only added, so two builds open at once lose
+  // none. One that couldn't be written costs their press on Send, or on Approve again.
+  const proofs = presses.fileIn(binding.crew?.hostDir ?? binding.state)
+  let kept = ''
+  try { kept = records.readText(proofs) } catch { /* none yet, or none that can be read */ }
+  // Cut off by a stop, the last line would spoil the next.
+  if (kept && !kept.endsWith('\n')) try { records.append(proofs, '') } catch { /* known until the app stops */ }
+  const book = presses.parse(kept)
   // Nothing pressed here was on record when the app opened.
-  const blank = !pressed.size
-  if (!pressed.has(TOLD)) try { records.append(proofs, JSON.parse(TOLD)) } catch { /* the next start tries again */ }
+  const blank = !kept
+  const keep = line => { book.add(line); try { records.append(proofs, line) } catch { /* known until the app stops */ } }
+  if (!book.telling()) keep(presses.TOLD)
+  const prove = a => {
+    const entry = { key: a.key, body: a.input.body }, target = presses.targetOf(a.input)
+    if (book.meant.get(a.key) !== target) keep(['for', a.key, target])
+    if (a.input.kind === 'acceptance' && a.handback && !book.saw(entry).some(x => x.handback === a.handback && x.step === a.step)) keep(['saw', a.key, a.handback, a.step ?? null])
+    // One an older build held goes from this one, so it counts from here, even when that build kept its proof.
+    if (!book.told(entry)) keep(JSON.parse(presses.proof(entry)))
+  }
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
@@ -229,6 +219,22 @@ function open(binding, { read, changed }) {
         ...(a.input?.kind === 'return' ? { handback: a.input.body.handback } : {}) }))
   } catch (e) { if (e.code !== 'ENOENT') throw e }
   for (const a of actions) if (a.state === 'sending') cut.add(a)
+  // An answer that never reached the journal from another build of the app, which kept it in a slot of its own. It is
+  // shown here as not recorded and never goes by itself. It keeps its key, so it is looked up, and the same words
+  // sent again are recorded once. That build's own file is left as it is. Accepting work and
+  // sending it back stay behind for now: they need the result's own screen to be shown on.
+  if (binding.crew) {
+    const left = []
+    for (const slot of fs.readdirSync(binding.crew.hostDir).filter(x => /^sitting-[a-zA-Z0-9]{6}$/.test(x))) {
+      const other = join(binding.crew.hostDir, slot, 'pending.json')
+      if (other !== file) try {
+        const { version, actions: theirs } = records.readJson(other)
+        for (const a of version === 1 ? theirs : []) if (a.input?.kind === 'decision' && !['recorded', 'stale'].includes(a.state) && id(a.key) && id(a.target)) left.push({ ...a, input: permitted(a.input) })
+      } catch { /* that slot has none, or none that can be read */ }
+    }
+    for (const a of left.sort((a, b) => a.at < b.at ? 1 : -1)) if (!actions.some(x => x.target === a.target || x.key === a.key))
+      actions.push({ ...a, state: 'refused', reason: 'interrupted', tried: true, final: undefined })
+  }
   save(actions)
   // Held by a build that kept no proof, they were still pressed here.
   for (const a of actions) prove(a)
@@ -270,15 +276,18 @@ function open(binding, { read, changed }) {
     if (!x || all.some(y => y.supersedes === t)) return { waits: false }
     if (action.input.kind === 'decision') {
       // A quiz answer can be changed, so the owner's own answer from this app can be answered again.
-      const theirs = x.body?.status === 'resolved' && x.caller === CALLER && x.body.source === SOURCE
+      // So can whatever stands in the owner's name on a plan, once the plan is another.
+      const theirs = x.body?.status === 'resolved' && x.caller === CALLER && (x.body.source === SOURCE || !!action.input.refs)
       if (x.kind !== 'decision' || !(theirs || (x.body?.status === 'requested' && owner(x.body.waiting_on)))) return { waits: false }
-      const plan = planOf(x, all)
+      const plan = planOf(action.input.refs ? action.input : x, all)
+      // An answer about a plan is about its words. A step that only moved on since doesn't change them.
+      if (action.input.refs && plan && !plan.missing && !plan.current && sameWork(all, plan.entry)) return { waits: true }
       return plan?.current === false ? { waits: false, reason: plan.missing ? 'plan_missing' : 'plan_replaced' } : { waits: true }
     }
     const live = y => !all.some(z => z.supersedes === y.id)
     const back = all.filter(y => y.kind === 'handback' && y.body?.assignment === t && live(y)).at(-1)
     // Given out again since, so what was reported for it is history.
-    const work = acceptance.open(all, { pressed: isPress, saw })
+    const work = acceptance.open(all, book)
     if (x.kind === 'assignment' && work.deciding(x.body.step)?.id !== t) return { waits: false }
     const waiting = x.kind === 'assignment' && back &&
       // The Engine takes no send-back once anything of the assignment was accepted.
@@ -292,8 +301,6 @@ function open(binding, { read, changed }) {
   const reworded = (a, row) => !!a.step && !!row?.title && acceptance.asks(row) !== a.step
   // Whether an entry is a press made in this app, word for word, and what was on show at it. The Engine keeps a key once
   // for each caller, so anyone else can record under the owner's: it counts only as the owner, and for what it was pressed on.
-  const isPress = entry => entry.caller === CALLER && pressed.has(proof(entry.key, entry.body)) && (!meant.has(entry.key) || meant.get(entry.key) === targetOf(entry))
-  const saw = entry => shown.get(entry.key) ?? []
 
   async function reconcile(action) {
     const { entries } = await call(binding, 'voyage.entries', { voyage: action.input.voyage, key: action.key })
@@ -419,7 +426,7 @@ function open(binding, { read, changed }) {
         // Its plan's standing is of the moment, so it isn't kept.
         const { plan, ...asked } = d
         shown = asked
-        input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry,
+        input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry, ...(r.plan ? { refs: [{ kind: 'url', id: r.plan }] } : {}),
           body: { question: d.question, status: 'resolved', resolution, source: SOURCE } })
       } else {
         const a = answerable(view, r.target)
@@ -463,12 +470,13 @@ function open(binding, { read, changed }) {
       return looking ??= sent.then(() => look(view)).finally(() => { looking = undefined })
     },
     idle: () => Promise.all([busy, looking]),
-    // Whether this entry is a press made in this app, word for word. Any program on this Mac can record as the owner.
-    pressed: isPress,
-    saw,
+    // Whether this entry is a press made in this app, word for word, and what was on show at it. Any program on this
+    // Mac can record as the owner.
+    pressed: book.pressed,
+    saw: book.saw,
     blank,
     // Whether it was made in a build that would have told First mate.
-    told: entry => told.has(proof(entry.key, entry.body)),
+    told: book.told,
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
     view(view) {
@@ -479,7 +487,7 @@ function open(binding, { read, changed }) {
         // Nothing is being checked until the connection is back, and the card says so.
         ...(stands(a) === 'unknown' && view.lost === 'unreachable' ? { offline: true } : {}),
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
-        ...(a.handback ? { handback: a.handback } : {}), ...(reworded(a, view.steps?.find(s => s.assignment?.entry === a.target)) ? { reworded: true } : {}),
+        ...(a.handback ? { handback: a.handback } : {}), ...(reworded(a, view.steps?.find(s => s.assignment?.entry === a.target)) ? { reworded: true } : {}), ...(a.input.refs ? { plan: a.input.refs[0].id } : {}),
         question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.state === 'stale' ? { at: a.at } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },

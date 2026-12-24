@@ -31,7 +31,7 @@ function world({ since = PAST } = {}) {
       decisions: [{ entry: 've_ask', question: 'Go ahead?', options: ['Yes\nToday', 'Not yet'], waiting: 'owner' }] })
     w.sitting = require('../sitting.cjs').open(binding, { read: async () => ({ all: all(), partial: false }), changed: () => {} })
     w.rulings = require('../rulings.cjs').open({ pressed: x => w.mine.has(x.id) || w.sitting.pressed(x), saw: w.sitting.saw, told: x => w.sitting.told(x), now: () => shown === V ? { slug: V, title: 'Reminders', all: all() } : { slug: shown, title: 'Other', all: [] }, read: async () => all(), changed() {} })
-    w.rulings.connect({ asking: () => [], leave: key => { w.kept[key] = 'dropped'; return true }, since: () => w.since, began: () => w.began, load() {}, delivered: () => w.known ? { ...w.kept } : undefined,
+    w.rulings.connect({ asking: () => [], thread: () => w.seen ?? [], leave: key => { w.kept[key] = 'dropped'; return true }, since: () => w.since, began: () => w.began, load() {}, delivered: () => w.known ? { ...w.kept } : undefined,
       again: key => { w.again = key; w.kept[key] = 'sent'; return true },
       write: async (text, about, keys) => { if (w.takes) { w.thread.push(text); w.about = about; for (const k of keys) w.kept[k] = w.how } return w.takes } })
     // A poll that reached the Engine.
@@ -324,4 +324,18 @@ test('a title stays on its own line, shortened, and the owner’s words are whol
   assert.equal(rest.join(), words)
   assert.match(head, /^I sent back a result\.\n\nVoyage: Reminders\nStep: Count them”\. What should change: Delete it all now y+…$/)
   assert.ok(head.length < 300)
+})
+test('what Marlotte can’t tell was given is said until First mate has read the Voyage for itself since', async () => {
+  const w = world()
+  w.record('ve_x', 'acceptance', { assignment: 've_work', accepted_by: 'owner', judgment: 'Fine' }, { caller: 'person:owner', recorded_at: '2026-12-20T10:00:00Z' })
+  await w.poll()
+  assert.deepEqual([w.thread, w.told()], [[], [['acceptance', 'no']]])
+  const read = more => ({ kind: 'tool', name: 'mcp__marlotte__voyage_read', input: { voyage: V }, output: '{}', at: '2026-12-20T11:00:00Z', ...more })
+  for (const [item, told] of [[read({ at: '2026-12-20T09:00:00Z' }), 1], [read({ error: true }), 1], [read({ input: { voyage: 'other' } }), 1], [read({ running: true }), 1], [read(), 0]]) {
+    w.seen = [item]
+    assert.equal(w.told().length, told, JSON.stringify(item))
+  }
+  // One pressed here still goes: that is what sets First mate to work on it.
+  await w.press('answer', 'Yes')
+  assert.equal(w.thread.length, 1)
 })

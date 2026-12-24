@@ -824,6 +824,23 @@ const handed = a => e('handback', { assignment: a.id, outcome: 'Search built.', 
 const checked = (a, exit_code = 0, extra = {}) => e('verification', { assignment: a.id, candidate: 'abc1234', command: 'npm test ' + a.id, exit_code, run_by: 'reviewer', independent: true, ...extra }, { caller: 'agent:reviewer' })
 const accepted = a => e('acceptance', { assignment: a.id, accepted_by: 'first-mate', judgment: 'Search works.' })
 
+test('a finished step that is started again says so, not how it ended before', async () => {
+  const at = (revision, status, was) => e('plan', { revision, steps: [{ id: 's', title: 'Search', outcome: 'Finds by title', status }, { id: 't', title: 'Tidy', outcome: 'Tidy.', status: 'waiting' }] }, was ? { supersedes: was.id } : {})
+  for (const how of ['reported', 'checked', 'accepted']) {
+    const p1 = at(1, 'running'), a = assigned(), back = handed(a), more = how === 'reported' ? [] : how === 'checked' ? [checked(a)] : [checked(a), accepted(a)]
+    const p2 = at(2, 'done', p1), p3 = at(3, 'running', p2), before = [p1, a, back, ...more, p2]
+    const row = html => text(html.match(/<article data-step="s"[^]*?<\/article>/)[0])
+    assert.doesNotMatch(row(journalHTML(await revised(before))), /Started again/, how)
+    const v = await revised([...before, p3]), html = journalHTML(v)
+    assert.match(row(html), /Started again/, how); assert.doesNotMatch(row(html), /Done|Needs you|Checked by|Accepted by/, how)
+    // Nothing asks for a review of the result it had before, anywhere.
+    for (const [where, page] of Object.entries({ voyage: html, review: reviewHTML(v), step: stepHTML(v, 's') })) assert.doesNotMatch(text(page), /Review step 1|In review|Awaiting acceptance|Not accepted yet|Accept<|Pending work/, how + ' ' + where)
+    assert.doesNotMatch(text(html), /1 of 2 verified/, how)
+    // Its new result is judged as any other.
+    const next = handed(a)
+    assert.doesNotMatch(row(journalHTML(await revised([...before, p3, next]))), /Started again/, how)
+  }
+})
 test('a check of an earlier required outcome doesn’t verify a new one, and stays readable', async () => {
   const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a), ok = accepted(a)
   const before = await revised([p1, a, back, pass, ok])

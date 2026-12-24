@@ -6,6 +6,10 @@
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 // PAGES_ONLY, a pattern, runs only the parts it names.
+//
+// The parts run four at a time, each group in a process with a browser and a temporary folder of
+// its own. Those in ALONE time the typing itself, so they run after the rest with nothing beside
+// them. The other limits in seconds are many times what they take.
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
 const pageText = require('../model/page-text.ts')
 const { open, showing, v, pw, EXE } = require('./mission-press.cjs')
@@ -14,8 +18,15 @@ require('node:module').registerHooks({ resolve: (id, context, next) => next(cont
 const { pages: host } = require('../../desktop/pages-main.cjs'), { joinDraft } = require('../model/page-join.ts')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
-let failed = 0
+const GROUPS = 4, ALONE = ['typing', 'one text, only what changed']
+const group = process.env.PAGES_GROUP
+if (!group) return void lead()
+// What a part says is printed together, once it has ended.
+let said = [], failed = 0
+console.log = (...words) => { said.push(words.join(' ')) }
 const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+const tell = (about) => new Promise(go => process.send(about, go))
+process.on('disconnect', () => process.exit(1))
 const voyages = [v('harbor', 'Harbor charts', 'ship', { started: true })]
 const markup = '<img src=x onerror="window.__hit=1">'
 const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 'whole', records: [
@@ -85,7 +96,21 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     return s
   }
   const only = process.env.PAGES_ONLY && RegExp(process.env.PAGES_ONLY)
-  const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } }
+  // Every group goes through the same list. A part is run by the group that is given its number.
+  let mine = -1, number = -1
+  const next = async () => { const given = new Promise(go => process.once('message', go)); await tell({ ready: true }); mine = await given }
+  const part = async (name, fn) => {
+    if ((only && !only.test(name)) || ALONE.includes(name) !== (group === 'alone')) return
+    if (++number === 0) await next()
+    if (number !== mine) return
+    await tell({ began: name })
+    await run(name, fn)
+    await tell({ ended: name, said, failed })
+    said = []
+    failed = 0
+    await next()
+  }
+  const run = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } }
   const sound = async (name, s) => { const f = await s.fits(); check(name + ' fits, with full-size targets', f.over <= 0 && !f.wide.length && !f.small.length, f)
     const e = await s.errors(); check(name + ' raises no error', !e[0].length && !e[1], e) }
   try {
@@ -129,7 +154,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       })
       await s.block.first().click()
       const times = []
-      const type = async ms => { for (const from = Date.now(); Date.now() - from < ms;) { times.push(Date.now()); await s.page.keyboard.type(String.fromCharCode(97 + times.length % 26)); await new Promise(go => setTimeout(go, 40)) } }
+      const type = async (ms, over = () => false) => { for (const from = Date.now(); Date.now() - from < ms && !over();) { times.push(Date.now()); await s.page.keyboard.type(String.fromCharCode(97 + times.length % 26)); await new Promise(go => setTimeout(go, 40)) } }
       await type(3500)
       const said = await s.page.evaluate(() => window.__said)
       check('steady typing is kept as it goes', kept.length >= 3 && kept.every((k, i) => !i || k.text.startsWith(kept[i - 1].text)), kept.length)
@@ -138,9 +163,14 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await type(2200)
       const claims = await s.page.evaluate(() => window.__kept)
       check('it says so only of the text on disk', claims.length >= 1 && claims.every(c => kept.findLast(k => k.at <= c.at)?.text === c.text), claims)
-      const cdp = await s.page.context().newCDPSession(s.page), gone = Date.now()
+      // It crashes as he types, with half a second of letters not on disk yet.
+      const cdp = await s.page.context().newCDPSession(s.page), crashed = s.page.waitForEvent('crash').catch(() => {})
+      let gone
+      type(10000, () => gone).catch(() => {})
+      for (const from = Date.now(); Date.now() - from < 9000 && !(times.at(-1) - times[kept.at(-1).text.length] >= 500);) await new Promise(go => setTimeout(go, 5))
+      gone = Date.now()
       cdp.send('Page.crash').catch(() => {})
-      await s.page.waitForEvent('crash').catch(() => {})
+      await crashed
       const disk = JSON.parse(fs.readFileSync(path.join(folder, fs.readdirSync(folder)[0]), 'utf8')).draft.parts[0].text.length
       check('a crash loses no more than the last second', times.length > disk && gone - times[disk] <= 1200, { typed: times.length, disk, lost: gone - times[disk] })
       await s.close()
@@ -2163,7 +2193,8 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
     })
     await part('opened again, more than go at once', async () => {
       const engine = pagesEngine(), first = await visit({ engine }), { page, pane } = first, keys = page.keyboard; engine.off = true
-      for (let i = 0; i < 40; i++) { await first.list(); await pane.locator('[data-new-page]').click(); await first.title.waitFor(); await keys.type('Page ' + i); await first.block.first().click(); await keys.type('Words ' + i); await page.waitForFunction(() => document.querySelector('[data-page-editor]')?.dataset.draft === 'kept')}
+      await page.clock.install()
+      for (let i = 0; i < 40; i++) { await first.list(); await pane.locator('[data-new-page]').click(); await first.title.waitFor(); await keys.type('Page ' + i); await first.block.first().click(); await keys.type('Words ' + i); await later(first, 1); await page.waitForFunction(() => document.querySelector('[data-page-editor]')?.dataset.draft === 'kept')}
       await first.close(); engine.off = false
       const s = await visit({ engine, hostDir: first.hostDir }), left = () => fs.readdirSync(path.join(s.hostDir, 'page-drafts-v1')).length
       await s.page.clock.install(); for (let i = 0; i < 120 && left(); i++) { await later(s, 11); await s.page.waitForTimeout(60) }
@@ -2197,9 +2228,28 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
       if (await s.press.isVisible()) await s.press.click(); await s.pane.locator('[data-mine]').click(); await s.block.nth(2).click(); await keys.press('Home'); await keys.press('ArrowRight'); await keys.press('Enter'); await later(s, 9); await s.page.waitForTimeout(100)
       const e = await s.errors(); check('its marks end with it', !e[0].length && !e[1], e); await s.close()
     })
+    await part('two writers, the sidebar closed', async () => {
+      const s = await shared(['One'], { width: 390 }), other = s.engine.mateWrites('Hers', 'x'); await s.look()
+      check('a change while it is closed marks the Page\'s row, not All Pages', !await s.page.locator('nav').isVisible() && await s.page.locator(`nav [data-page="${other}"]`).getAttribute('data-by-row') === 'First mate' && await s.page.locator('[data-ship-pages]').getAttribute('data-by-row') === null)
+      await s.close()
+    })
     await part('two writers, the lists', async () => {
       const s = await shared(['One']), other = s.engine.mateWrites('Hers', 'x'); await s.look()
-      check('the sidebar says who, while a Page is open', await s.page.locator('[data-ship-pages]').getAttribute('data-by-row') === 'First mate'); await s.shoot('shared-rail')
+      // On the Page's own row, at its right, and its title gives way. All Pages says it only for one with no row there.
+      const rail = id => s.page.locator(`nav [data-rail-page][data-page="${id}"]`), all = s.page.locator('[data-ship-pages]')
+      const drawn = id => rail(id).evaluate(li => { const t = li.querySelector('[data-title]'), a = getComputedStyle(li, '::after'), r = li.getBoundingClientRect(), b = t.getBoundingClientRect(); return { says: a.content, high: r.height, room: Math.round(r.right - b.right), mark: Math.ceil(parseFloat(a.width)), cut: t.scrollWidth > t.clientWidth } })
+      const plain = await drawn(s.id), marked = await drawn(other)
+      check('the sidebar says who on the Page\'s own row, while a Page is open', marked.says === '"First mate"' && marked.high === plain.high && marked.room > marked.mark && marked.mark > 0, [plain, marked]); await s.shoot('shared-rail')
+      const still = id => rail(id).evaluate(li => { const t = li.querySelector('[data-title]').getBoundingClientRect(), a = getComputedStyle(li, '::after'); return [t.left, t.right, getComputedStyle(li).paddingRight, a.width].join() })
+      const rest = await still(other); await rail(other).hover()
+      const over = await rail(other).evaluate(li => { const r = li.getBoundingClientRect(), b = li.querySelector('[data-page-actions]').getBoundingClientRect(); return { mark: getComputedStyle(li, '::after').visibility, inside: b.right <= r.right && b.left >= li.querySelector('[data-title]').getBoundingClientRect().right } })
+      check('on hover the menu takes its place and nothing moves', await still(other) === rest && over.mark === 'hidden' && over.inside, [rest, await still(other), over]); await s.shoot('shared-rail-hover'); await s.page.mouse.move(700, 600)
+      check('and All Pages doesn\'t repeat it', await all.getAttribute('data-by-row') === null)
+      const long = s.engine.mateWrites('Everything we said about when the reminders go out', 'x'); await s.look(); const cut = await drawn(long)
+      check('a long title is cut short for it, on one line', cut.cut && cut.high === plain.high && cut.room > cut.mark, cut); await s.shoot('shared-rail-long')
+      for (let i = 0; i < 12; i++) s.engine.mateWrites('More ' + i, 'x')
+      await s.look(); check('All Pages says it for those with no row', await all.getAttribute('data-by-row') === 'First mate' && await s.page.locator('nav [data-rail-page]').count() < 12)
+      await later(s, 9); check('for a moment there too', await all.getAttribute('data-by-row') === null)
       await s.pane.locator('[data-back]').click(); await s.idle(); await later(s, 9); s.engine.mate(other, p => ({ title: 'Hers, renamed', paragraphs: p.paragraphs })); const third = s.engine.mateWrites('A third', 'x'); await s.look()
       const rows = await s.pane.locator('[data-by-row]').evaluateAll(a => a.map(x => x.querySelector('strong').textContent + ':' + x.dataset.byRow)); check('new and changed Pages show in the list, with who', rows.sort().join() === 'A third:First mate,Hers, renamed:First mate', rows); await s.shoot('shared-list')
       await later(s, 9); check('for a moment', !await s.pane.locator('[data-by-row]').count() && await s.pane.locator(`[data-page="${third}"]`).count() === 1); await s.close()
@@ -2489,6 +2539,34 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
     await browser.close()
     for (const dir of dirs) fs.rmSync(dir, { recursive: true })
   }
-  console.log(failed ? failed + ' failed' : only ? 'all passed, of the parts asked for' : 'all passed')
-  process.exit(failed ? 1 : 0)
+  await tell({ done: true })
+  process.exit(0)
 })()
+
+// Hands out the parts, prints what they say and counts what failed.
+async function lead() {
+  const { fork } = require('node:child_process'), started = Date.now()
+  let failed = 0
+  const start = (group, given) => new Promise(end => {
+    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-group-'))
+    const child = fork(__filename, process.argv.slice(2), { env: { ...process.env, PAGES_GROUP: group, TMPDIR: temporary } })
+    let at, done = false
+    child.on('message', about => {
+      if (about.ready) child.send(given.next++)
+      if (about.began) at = about.began
+      if (about.ended) { at = undefined; failed += about.failed; if (about.said.length) console.log(about.said.join('\n')) }
+      if (about.done) done = true
+    })
+    child.on('close', (code, signal) => {
+      if (!done || code) { failed++; console.log(`FAIL group ${group} stopped${at ? ' in ' + at : ''} | ${signal ?? code}`) }
+      fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 5 })
+      end()
+    })
+  })
+  const together = { next: 0 }
+  await Promise.all(Array.from({ length: GROUPS }, (_, n) => start(String(n + 1), together)))
+  await start('alone', { next: 0 })
+  console.log(`  ${Math.round((Date.now() - started) / 1000)} s`)
+  console.log(failed ? failed + ' failed' : process.env.PAGES_ONLY ? 'all passed, of the parts asked for' : 'all passed')
+  process.exit(failed ? 1 : 0)
+}

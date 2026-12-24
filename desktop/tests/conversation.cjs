@@ -96,6 +96,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   // One question, the first time in a Ship. Cancel leaves nothing behind.
   await me.says('First mate hasn’t started')
   await me.shot('1b-not-started')
+  // Its mode comes from his settings, so none is claimed before Claude Code says it.
+  assert.equal(await me.evaluate(`document.querySelector('[data-own-pick=mode]').innerText.trim()`), 'Claude Code default')
   assert.equal((await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.length, 0)
   // What they send first waits when they cancel again, and starting First mate is all it takes.
   await say('Hello')
@@ -139,8 +141,18 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await idle()
   // A helper's question stands in the open, and folds under the helper once it's answered.
   await say('send a helper')
-  await me.click('[data-own-thread] > [data-own-item=ask] [data-own-act=allow]')
+  // Allowed from the keyboard, pressed twice, with something half written: that stays where it is.
+  const allow = '[data-own-thread] > [data-own-item=ask] [data-own-act=allow]', typed = '[data-crew-composer=first-mate]'
+  await me.until(`document.querySelector('${allow}')`, 'the helper’s question')
+  await me.click(typed)
+  await me.run('type', 'Not finished')
+  await me.evaluate(`document.querySelector('${allow}').focus()`)
+  await me.run('key', ['Return'])
+  await new Promise(go => setTimeout(go, 200))
+  await me.run('key', ['Return'])
   await me.says('The helper is done.')
+  assert.equal(await me.evaluate(`document.querySelector('${typed}').value`), 'Not finished')
+  await me.evaluate(`{ const x = document.querySelector('${typed}'); x.value = ''; x.dispatchEvent(new Event('input', { bubbles: true })) }`)
   await me.click('[data-own-thread] > li:nth-last-child(2) summary')
   await me.until(`document.querySelectorAll('[data-own-inner] > li').length === 2`, 'what the helper did')
   await me.says('A helper finished:')
@@ -287,6 +299,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
     JSON.stringify({ voyage: V, kind: 'voyage', level: 'recorded', body: { title: 'Remind students before class', goal: 'Nobody forgets a class.', scope: 'ship', status: 'open' } }))
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
   const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click(await me.evaluate(`document.querySelector('[role=treeitem][data-slug=${V}]')?.getClientRects().length ? '[role=treeitem][data-slug=${V}]' : '[data-journey-row]'`)); await me.click('[data-voyage-views] [data-view=overview]'); await me.says('Nobody forgets a class.') }
+  // It can be asked for right after a restart, before First mate has been talked to.
+  await me.quit()
+  me = await open('own')
   await voyage()
   await me.click('[data-quiz-ask]')
   await me.says('Three things would change the plan.')
@@ -341,7 +356,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.says('Still open: ' + quiz[2].question)
   await idle()
   await me.shot('13-quiz-told')
-  // A change is told apart, by the owner's own press.
+  // A change goes by itself.
   await voyage()
   await me.click('[data-voyage-views] [data-view=quiz]')
   await heading('Your answers')
@@ -350,17 +365,42 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.evaluate(`document.querySelector('[data-quiz-form] textarea').select()`)
   await me.write('[data-quiz-form] textarea', 'By phone')
   await me.click('[data-quiz-answer]')
-  await me.says('First mate doesn’t have your change yet.')
-  await me.click('[data-quiz-tell]')
   await me.says('First mate has them')
   await me.click('[data-quiz-talk]')
-  await me.says('I changed an answer')
+  await me.says('Before: By post')
   await idle()
+  // A plan is made with that answer, then the owner changes it: only the step it affects is held, and says why. Approving
+  // one is First mate's to ask for, and is walked in planning.cjs.
+  const put = (caller, key, input) => marlotte('--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key, '--input', JSON.stringify({ voyage: V, level: 'recorded', ...input }))
+  const last = kind => journal().filter(x => x.kind === kind).at(-1)
+  put('agent:engineer', 'plan-1', { kind: 'plan', body: { revision: 1, steps: [{ id: 's1', title: 'Send it By phone', needs: [], status: 'waiting' }, { id: 's2', title: 'Write the message', needs: [], status: 'waiting' }] } })
+  await voyage()
+  await me.says('Send it By phone')
+  await me.click('[data-voyage-views] [data-view=quiz]')
+  await me.click('[data-quiz-go="1"]')
+  await heading(quiz[1].question)
+  await me.click('[data-quiz-choice]')
+  await me.says('Your earlier words are left out.')
+  await me.says('The plan was made with your old answer.')
+  await me.evaluate(`document.querySelector('[data-quiz-plan]').scrollIntoView({ block: 'end' })`)
+  await me.shot('13b-plan-made')
+  await me.click('[data-quiz-answer]')
+  await me.until(`document.querySelector('[data-quiz-talk]')?.getClientRects().length`, 'it to go')
+  assert.equal(given().at(-1).body.resolution, quiz[1].choices[0].choice)
+  await me.click('[data-quiz-talk]')
+  await me.says('On hold: Send it By phone. The rest carry on.')
+  await idle()
+  assert.deepEqual(last('plan').body.steps.map(s => s.status), ['held', 'waiting'])
+  await voyage()
+  await me.says('You changed your answer from “By phone”, so this may not be needed.')
+  await wait(600)
+  await me.evaluate(`[...document.querySelectorAll('[data-hold-why]')].find(x => x.getClientRects().length).scrollIntoView({ block: 'center' })`)
+  await me.shot('13c-step-on-hold')
   // On the Voyage, what was chosen is told from what was written.
   await voyage()
   await me.says('Chose Everyone with a class')
   await me.says('Note Not in August')
-  await me.says('Own words By phone')
+  await me.says('Chose ' + quiz[1].choices[0].choice)
   await me.evaluate(`document.querySelector('[data-decided]').scrollIntoView({ block: 'center' })`)
   await me.shot('14-decided')
   // A link to a Mission opens it, and one to a decision outside the quiz opens it where it is answered.
@@ -570,8 +610,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const entry = (caller, key, input) => marlotte('--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key, '--input', JSON.stringify({ voyage: N, level: 'recorded', ...input }))
   await me.click('[data-open-step=s1]')
   await me.says('Accepted by you')
-  const last = of('plan').at(-1), reworded = { ...last.body, revision: last.body.revision + 1, steps: last.body.steps.map(s => ({ ...s, title: 'Count every note' })) }
-  entry('agent:first-mate', 'reworded-1', { kind: 'plan', supersedes: last.id, body: reworded })
+  const planned = of('plan').at(-1), reworded = { ...planned.body, revision: planned.body.revision + 1, steps: planned.body.steps.map(s => ({ ...s, title: 'Count every note' })) }
+  entry('agent:first-mate', 'reworded-1', { kind: 'plan', supersedes: planned.id, body: reworded })
   await me.until(`/Changed after you accepted it[^]*When you accepted it\\s+Count them[^]*Now\\s+Count every note/.test(document.querySelector('.journey')?.innerText ?? '') && document.querySelector('[data-sitting-action=accept]')`, 'the old words, the new and Accept')
   await both('22c-reworded'); await narrow('22c-reworded')
   await me.click('[data-sitting-action=accept]')
@@ -811,6 +851,43 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await closed()
   await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
   await me.click('[data-own-open=first-mate]')
+
+  // Signed out of Claude Code, Marlotte says so once and in its own words, and the message goes again.
+  const signedOut = path.join(base, 'signed-out'), account = path.join(base, 'own-account')
+  const talk = async () => {
+    await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+    await me.until(`document.querySelector('[data-own-open=first-mate]')`, 'the list')
+  }
+  await me.quit()
+  fs.writeFileSync(signedOut, '')
+  me = await open('own')
+  await talk(); await me.click('[data-own-open=first-mate]')
+  await say('Is the clock right?')
+  await me.says('Claude Code couldn’t sign in: your claude.ai login expired. Run claude auth login in Terminal, then send this again.')
+  assert.equal(await me.evaluate(`document.querySelector('main').innerText.includes('Add funds')`), false)
+  await both('13-signed-out')
+  await talk()
+  await me.until(`document.querySelector('[data-own-open=first-mate]').innerText.includes('Claude Code couldn’t sign in')`, 'the short words')
+  await both('13-signed-out-list')
+  await me.click('[data-own-open=first-mate]')
+  fs.rmSync(signedOut)
+  await me.evaluate(`document.querySelector('[data-own-act=again]').focus()`)
+  await me.run('key', ['Return'])
+  await me.says('You said Is the clock right?')
+  await idle()
+  // The keyboard is in the message box, and the line asks for nothing more.
+  assert.equal(await me.evaluate(`document.activeElement.dataset.crewComposer`), 'first-mate')
+  assert.equal(await me.evaluate(`document.querySelector('main').innerText.includes('send this again')`), false)
+  // With no subscription to use it hasn’t started, and says what it would have used.
+  await me.quit()
+  fs.writeFileSync(account, '{"tokenSource":"none","apiKeySource":"apiKeyHelper"}')
+  me = await open('own')
+  await talk(); await me.click('[data-own-open=first-mate]')
+  await me.says('Claude Code isn’t using your subscription')
+  await both('14-no-plan')
+  fs.rmSync(account)
+  await me.click('[data-own-act=retry]')
+  await me.until(`document.querySelector('[data-own=first-mate]').dataset.state === 'idle'`, 'ready')
 
   // A new conversation starts from the menu, and what was said stays above it.
   await me.click('[data-own-act=more]')
