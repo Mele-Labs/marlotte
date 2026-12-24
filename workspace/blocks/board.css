@@ -134,7 +134,7 @@
 .development :is([data-journal], [data-home-brief]) [data-board-add]:hover { background: var(--selection); color: var(--ink); }
 .development :is([data-journal], [data-home-brief]) [data-board-add]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
 /* A line that only says something is read, not pressed. */
-.development [data-module-menu] button[data-wrap]:disabled { opacity: 1; color: var(--ink-2); }
+.development [data-module-menu] button[data-wrap]:disabled { opacity: 1; background: none; color: var(--ink-2); cursor: default; }
 
 /* What was just done, at the bottom centre of the workspace. */
 .development main:has([data-board]) { anchor-name: --board-work; }

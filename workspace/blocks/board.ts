@@ -682,7 +682,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   function addable(after?: string, at?: At): MenuItem[] {
     const have = new Set(all(core.now()).filter(b => !unseen(b.id) || !kindOf(b.kind)?.empty).map(b => b.kind)), full = all(core.now()).length >= MOST
     const more = kinds.filter(k => !(k.once && have.has(k.kind)) && (!k.choose || lent.pages) && (!k.can || k.can(host)))
-    return lasting([...more.map(k => [nameOf(k.kind), () => void add(k, after, at?.y), full, icon(k.icon)] as Row),
+    // The Pages list and one Page can stand together here.
+    return lasting([...more.map(k => [k.choose ? `One ${k.name}` : nameOf(k.kind), () => void add(k, after, at?.y), full, icon(k.icon)] as Row),
       ...(after ? [] : [
         [words.reset, () => change(core.start(), words.wasReset, { undo: words.wasReset, returns: true }), core.shipNewer() || !core.own(), icon('reset')],
         ...(!words.everywhere ? [] : [
@@ -846,7 +847,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     at(hit: Element) {
       if (!can() || 'lone' in grid.dataset || !pane.contains(hit) || !grid.getClientRects().length) return
       const id = hit.closest<HTMLElement>('[data-board-block]')?.dataset.boardBlock
-      return { customize: words.customize, add: adding, adds: (at?: At): MenuItem[] => [...(id ? [{ icon: 'grip' as const, name: `Move or size “${called(id)}”`, more: () => does(id) }] : []),
+      return { customize: words.customize, add: adding, adds: (at?: At): MenuItem[] => [...(id ? [{ icon: 'grip' as const, name: `${stays(find(core.now(), id)!) ? 'Move or size' : kindOf(find(core.now(), id)!.kind)?.once ? 'Move, size or hide' : 'Move, size or remove'} “${called(id)}”`, more: () => does(id) }] : []),
         { icon: 'plus', name: 'Add a block', more: () => addable(undefined, at) }] }
     },
     // Puts the blocks in `into`, showing sections other parts of the app draw. They stay the same elements, and only

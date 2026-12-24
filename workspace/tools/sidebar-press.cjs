@@ -64,9 +64,16 @@ const parts = {
   async 'hidden'({ visit, check, shoot }) {
     const s = await visit(); await s.choose('pages', 'Hide'); check('it goes', await s.order() === 'missions,voyages,other,crew', await s.order()); check('and says so', (await s.toast().innerText()).includes('Hid “Pages”'))
     await s.choose('missions', 'Hide'); await shoot(s, 'waits'); check('a Mission that needs him still shows, alone', (await s.order()).includes('missions') && await s.rows('missions') === 1, [await s.order(), await s.rows('missions')])
+    check('and he is told which stays, and why', /Hid “Missions”\. .+ stays while it needs you\./.test(await s.toast().innerText()) && !(await s.toast().innerText()).includes('What needs you'), await s.toast().innerText())
     await s.grip('crew').click(); check('any heading’s menu brings one back', await s.menu().getByRole('menuitem', { name: 'Show Pages' }).count() === 1 && await s.menu().getByRole('menuitem', { name: 'Show Missions' }).count() === 1); await shoot(s, 'back')
     await s.menu().getByRole('menuitem', { name: 'Show Pages' }).click(); await s.rest(); check('where it was', (await s.order()).endsWith('crew,pages'), await s.order())
     await s.choose('crew', 'Put the sidebar back'); check('and all of it goes back', await s.order() === usual && await s.rows('missions') === 2, await s.order())
+    await s.head('crew').click({ button: 'right' }); check('a right-click names hiding', await s.menu().getByRole('menuitem', { name: /^Move, size or hide “/ }).count() === 1, await s.menu().innerText()); await s.page.keyboard.press('Escape')
+    for (const width of [1440, 390]) {
+      const h = await visit({ width }); if (width < 768) { await h.page.locator('[data-rail-toggle]').click(); await h.rest() } await h.head('crew').click({ button: 'right' }); await h.menu().getByRole('menuitem', { name: 'Customize sidebar' }).click(); await h.rest(); const hint = h.menu().locator('button[data-wrap]:disabled'), paint = () => hint.evaluate(el => getComputedStyle(el).backgroundColor), rest = await hint.count() && await paint()
+      if (await hint.count()) { const b = await hint.boundingBox(); await h.page.mouse.move(b.x + 20, b.y + 10); await h.rest(); check('the hint doesn’t light up under the pointer at ' + width, await paint() === rest && /, 0\)$/.test(rest), [rest, await paint()]) }
+      await h.close()
+    }
     const t = await visit({ side: s.side({ hidden: ['voyages', 'other', 'crew', 'pages', 'missions'] }) }); check('Home and Search are always there', await t.page.locator('nav [data-place=home]').isVisible()); await t.close()
     await s.close()
   },

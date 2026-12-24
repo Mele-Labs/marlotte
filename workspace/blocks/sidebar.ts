@@ -300,9 +300,9 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   }
   const spot = (id: string) => seen().map(idOf).indexOf(id)
   function hide(id: string, away = true) {
-    const { hidden } = now(), name = nameOf(id), stays = away && rowsOf(headOf(id)!).some(r => r.querySelector(WAITS))
+    const { hidden } = now(), name = nameOf(id), stays = away ? rowsOf(headOf(id)!).filter(r => r.querySelector(WAITS)) : [], still = !stays.length ? '' : stays.length > 1 ? `${stays.length} stay while they need you.` : `${port.thing(keyOf(stays[0]))?.name || 'What needs you'} stays while it needs you.`
     if (id === 'pinned') return
-    change({ ...now(), hidden: away ? [...hidden, id] : hidden.filter(x => x !== id) }, stays ? `${name} hidden, but for what needs you` : `${name} ${away ? 'hidden' : 'shown'}`, `${away ? 'Hid' : 'Showed'} “${name}”`)
+    change({ ...now(), hidden: away ? [...hidden, id] : hidden.filter(x => x !== id) }, `${name} ${away ? 'hidden' : 'shown'}${still && '. ' + still}`, `${away ? 'Hid' : 'Showed'} “${name}”${still && '. ' + still}`)
     if (!document.activeElement || document.activeElement === document.body) (away ? first() : headOf(id)?.querySelector<HTMLElement>('[data-rail-grip]'))?.focus({ preventScroll: true })
   }
   function show(id: string, n: number, key = '') {
@@ -548,7 +548,7 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
     at(hit: Element) {
       if (!nav.contains(hit)) return
       const head = hit.closest<HTMLElement>('[data-rail-label]'), id = head && idOf(head)
-      return { customize: 'Customize sidebar', add: () => customize(), adds: (): MenuItem[] => [...(id ? [{ icon: 'grip' as const, name: `Move or size “${nameOf(id)}”`, more: () => does(id) }] : []),
+      return { customize: 'Customize sidebar', add: () => customize(), adds: (): MenuItem[] => [...(id ? [{ icon: 'grip' as const, name: `${id === 'pinned' || now().hidden.includes(id) ? 'Move or size' : 'Move, size or hide'} “${nameOf(id)}”`, more: () => does(id) }] : []),
         { icon: 'sidebar', name: 'Customize sidebar', more: hinted }] }
     },
     // What a thing's own menu offers, or nothing when it can't be pinned.

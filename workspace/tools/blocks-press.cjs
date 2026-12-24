@@ -102,7 +102,7 @@ const parts = {
   },
   async 'a Page'({ visit, check }) {
     const s = await visit(), text = () => s.block('page').innerText()
-    await s.add('Page'); await s.page.locator('[data-choose-part] [data-page]', { hasText: 'Offline' }).click()
+    await s.add('One Page'); await s.page.locator('[data-choose-part] [data-page]', { hasText: 'Offline' }).click()
     await s.page.locator('[data-at="0"]').click(); await s.page.locator('[data-at="1"]').click(); await s.page.locator('[data-choose-part] [data-add]').click(); await s.rest()
     check('a Page’s block shows the part he chose', /First line\s+Second line/.test(await text()) && !(await text()).includes('Third'), await text())
     const kept = JSON.stringify(s.engine.saved); check('only the paragraphs’ ids are kept, never their words', kept.includes(s.page1) && !kept.includes('First line'))
@@ -117,11 +117,11 @@ const parts = {
   async 'choosing a part'({ visit, check }) {
     const s = await visit({ more: Array.from({ length: 12 }, (_, i) => 'Tide table ' + (i + 1)) }), box = s.page.locator('[data-choose-part]'), on = sel => s.page.evaluate(q => !!document.activeElement?.matches(q), sel), picked = () => box.locator('[aria-pressed=true]').allInnerTexts()
     const sweep = async (a, b) => { const p = await box.locator(`[data-at="${a}"]`).boundingBox(), q = await box.locator(`[data-at="${b}"]`).boundingBox(); await s.page.mouse.move(p.x + 60, p.y + p.height / 2); await s.page.mouse.down(); await s.page.mouse.move(q.x + 90, q.y + q.height / 2, { steps: 5 }); await s.page.waitForTimeout(60); await s.page.mouse.up() }
-    await s.add('Page'); check('it starts on the first Page', await s.page.evaluate(() => document.activeElement === document.querySelector('[data-choose-part] [data-page]')))
+    await s.add('One Page'); check('it starts on the first Page', await s.page.evaluate(() => document.activeElement === document.querySelector('[data-choose-part] [data-page]')))
     await s.page.keyboard.press('Escape'); check('Escape goes back to Add a block, and adds nothing', !await box.count() && await on('[data-board-add]') && !s.engine.sets.length)
     await s.grip('plan').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu] button', { hasText: 'Add below' }).click(); await s.page.locator('[data-module-menu] button', { hasText: /^\s*Page$/ }).click()
     await s.page.keyboard.press('Escape'); check('or to the block it was asked for under', await s.grip('plan').evaluate(el => el === document.activeElement))
-    await s.add('Page'); await s.page.keyboard.type('offl'); check('typing finds a Page', await box.locator('[data-page]:visible').count() === 1 && await box.locator('[data-find]').inputValue() === 'offl', await box.innerText())
+    await s.add('One Page'); await s.page.keyboard.type('offl'); check('typing finds a Page', await box.locator('[data-page]:visible').count() === 1 && await box.locator('[data-find]').inputValue() === 'offl', await box.innerText())
     check('and the box stays as wide as it was', await box.evaluate(el => el.scrollLeft === 0 && el.scrollWidth <= el.clientWidth), await box.evaluate(el => [el.scrollLeft, el.scrollWidth, el.clientWidth]))
     await s.page.keyboard.type('zz'); check('and says when there is none', (await box.innerText()).includes('No Page has that in its name.'))
     await box.locator('[data-find]').fill('offl'); await s.page.keyboard.press('Enter'); await box.locator('[data-at]').first().waitFor()
