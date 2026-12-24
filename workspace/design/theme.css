@@ -4196,7 +4196,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-head] :is(h1, h2) { margin: 0; font-size: 1.22em; }
 .development [data-own-head] :is(h1, h2):focus { outline: 0; }
 .development [data-own-head] p { margin: 0; color: var(--ink-2); }
-.development [data-own-head] p[data-state=waiting] { color: var(--ink); font-weight: 600; }
+.development [data-own-head] p[data-state=waiting] { display: flex; align-items: center; gap: var(--talk-space-6); color: var(--ink); font-weight: 600; }
+/* Beside the name, so the name stays where it is. */
+.development [data-own-head] > div:has(> [data-state=waiting]) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--talk-space-12); }
+.development :is([data-own-head], [data-own-list]) [data-diamond] { display: inline-flex; color: var(--attention); }
+.development [data-own-list] small:has([data-diamond]) { display: flex; align-items: center; gap: var(--talk-space-6); }
 .development [data-own-head] > div { flex: 1; min-width: 0; }
 .development [data-own-head] button { flex: none; }
 .development [data-own] button { font: inherit; color: var(--ink); min-height: var(--desk-target); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; cursor: pointer; }
@@ -4328,9 +4332,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own] [data-block-menu] small { display: block; color: var(--ink-2); }
 .development [data-own-menu] i { font-style: normal; font-weight: 400; color: var(--ink-2); }
 .development [data-own] [data-own-menu] button { border-color: transparent; }
+/* What is chosen: a fill, a thin outline and a semibold name. */
+.development [data-own] [data-own-menu] [aria-checked=true] { background: var(--selection); color: var(--ink); outline: var(--talk-rule) solid var(--control-border); outline-offset: calc(-1 * var(--talk-rule)); font-weight: 600; }
+.development [data-own] [data-own-menu] [aria-checked=true] small { font-weight: 400; }
 .development [data-own] [data-own-levels] { display: flex; flex-wrap: wrap; gap: var(--talk-space-2); padding: 0 var(--talk-space-6) var(--talk-space-6); }
 .development [data-own] [data-own-levels] button { flex: 1 0 auto; width: auto; justify-content: center; padding-inline: var(--talk-space-8); color: var(--ink-2); }
-.development [data-own] [data-own-levels] [aria-checked=true] { background: var(--selection); color: var(--ink); font-weight: 600; }
 .development [data-own] [data-own-levels] [aria-checked=true]::after { content: none; }
 .development [data-own] [data-own-menu] [data-own-version] { padding: var(--talk-space-8) var(--talk-space-10) var(--talk-space-4); border-top: var(--talk-rule) solid var(--divider); }
 .development [data-own-picks] button { display: flex; align-items: center; justify-content: center; gap: var(--talk-space-6); min-width: var(--desk-target); padding: 0 var(--talk-space-8); }
@@ -4378,6 +4384,12 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-asked] { display: flex; align-items: center; margin-inline-end: calc(-1 * var(--talk-space-8)); gap: var(--talk-space-12); }
 .development [data-own-asked] strong { flex: 1; min-width: 0; max-height: 6em; overflow: auto; font-weight: 600; overflow-wrap: anywhere; }
 .development [data-own-asked] small { flex: none; }
+/* What should make him stop is in the words' own colour, right above what it is about. */
+.development [data-own-ask] :is([data-own-changed], [data-own-also], [data-own-where]) { color: var(--ink); overflow-wrap: anywhere; }
+.development [data-own-detail] > [data-own-also] { margin-top: var(--talk-space-8); }
+.development [data-own-also] { display: grid; gap: var(--talk-space-4); }
+.development [data-own-also] :is(p, ul) { margin: 0; }
+.development [data-own-hidden] { padding-inline: var(--talk-space-4); border-radius: var(--r-sm); background: var(--selection); color: var(--ink); outline: var(--talk-rule) solid var(--control-border); font: inherit; }
 /* What is long scrolls in its own space, so its buttons and Stop are always there. */
 .development [data-own-detail] { max-height: min(18em, var(--own-long, 18em)); overflow: auto; }
 .development [data-own-ask][data-own-tight] { max-height: var(--own-ask, none); overflow: auto; gap: var(--talk-space-4); padding-top: 0; }

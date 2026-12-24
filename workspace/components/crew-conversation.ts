@@ -8,6 +8,7 @@ export { roleArt } from '../design/ui'
 import { when } from './journal'
 import { plainWords } from './markdown'
 import { emptyPlace } from './life'
+import { english } from '../model/words'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
 // control characters already spelled out (first-mate-protocol.cjs shown()).
@@ -142,7 +143,7 @@ const glyphs: Record<string, [Icon, Tone, string]> = {
   working: ['running', 'ink-2', 'Working'],
   stopping: ['running', 'ink-2', 'Stopping'],
   idle: ['idle', 'success', 'Waiting for your message'],
-  waiting: ['diamond', 'attention', 'Waiting on you'],
+  waiting: ['diamond', 'attention', english.waitingOnYou],
   'didnt-start': ['refused', 'failure', "Didn't start"],
   lost: ['unknown', 'ink', 'Lost'],
   'may-still-run': ['unknown', 'ink', 'May still be running'],
