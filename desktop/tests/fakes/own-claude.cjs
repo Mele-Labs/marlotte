@@ -130,6 +130,12 @@ async function turn(content) {
   } else if (/^look at the Voyages/.test(t)) {
     await tool('mcp__marlotte__voyages', {}, { free: () => true, run: async () => [await marlotte('voyages', {})] })
     await words('Those are the Voyages.')
+  } else if (/^use /.test(t)) {
+    // One of Marlotte's tools, by name. One that changes something asks first, as the real one does.
+    const [, name, input] = /^use (\w+)(?: ([\s\S]*))?$/.exec(t)
+    await words(await tool('mcp__marlotte__' + name, JSON.parse(input ?? '{}'), { free: () => /^(voyages|pages|reports|\w+_read)$/.test(name), run: async input => [await marlotte(name, input)] }) ?? 'It failed.')
+  } else if (/^show your environment/.test(t)) {
+    await words(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|SSH_AUTH_SOCK|PATH)$/.test(k)))))
   } else if (/^(make|save) a (lost )?Page/.test(t)) {
     const [name, input] = t.startsWith('make') ? ['page_make', { title: 'Plan', paragraphs: [] }] : ['page_save', { page: t.includes('lost') ? 'pg_lost' : 'pg_1', revision: 1, paragraphs: [] }]
     await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] })

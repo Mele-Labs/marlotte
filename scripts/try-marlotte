@@ -347,7 +347,8 @@ async function lay(copy) {
     const bridge = path.join(base, 'crew_bridge.node')
     const env = { STOCK_ZIP: path.join(seed, STOCK), PACK_TOOLS: path.join(seed, 'tools') }
     await tied(process.execPath, ['desktop/package.mjs', base, 'real', 'test', 'journal', path.join(base, 'marlotte'), home, path.join(base, 'project')],
-      { ...env, CREW_CLAUDE: path.join(base, 'launch/claude'), CREW_OWN: 'claude', CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
+      { ...env, CREW_CLAUDE: path.join(base, 'launch/claude'), CREW_OWN: hidden && process.env.TRY_OWN || 'claude', // a stand-in, for tests
+         CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
     if (hidden) await tied(process.execPath, ['desktop/tests/fixtures/hidden-bundle.mjs', base], env)
     write(ready, '')
     sync(base)

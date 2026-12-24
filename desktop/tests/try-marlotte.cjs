@@ -841,3 +841,46 @@ it('5. a folder that others can write to is refused', async () => {
     try { const { code, said } = await run('open'); assert.notEqual(code, 0); assert.match(said, /Others can write to/) } finally { fs.chmodSync(at, 0o700) }
   }
 })
+
+// The sealed app as it is given to the owner, its fuses as they ship, with a stand-in for Claude Code.
+it('First mate reads and answers a note, lists Voyages and writes a Page in the packaged app', async () => {
+  const stand = path.join(HOME, 'claude'), work = path.join(HOME, 'work')
+  fs.writeFileSync(stand, `#!${process.execPath}\nrequire(${JSON.stringify(path.join(root, 'desktop/tests/fakes/own-claude.cjs'))})\n`, { mode: 0o700 })
+  fs.mkdirSync(work, { recursive: true })
+  env.TRY_OWN = stand
+  try { await does('prepare') } finally { delete env.TRY_OWN }
+  const me = await open(); await me.list()
+  await owner('reports.create', { note: 'The clock is wrong' })
+  record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
+  const act = more => me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`), page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
+  await me.step('folder', work); await me.step('answer', 'last')
+  await act({ action: 'project' })
+  await until('First mate', async () => (await page()).state === 'idle')
+  let done = 0
+  // What a tool gave, once it has been let.
+  const use = async (words, asks) => {
+    await act({ action: 'send', text: words })
+    await until('its reply to ' + words, async () => {
+      const p = await page(), waits = p.items.find(i => i.ask?.state === 'waiting')
+      if (waits) { assert.ok(asks, words); asks = false; await act({ action: 'answer', id: waits.id, behavior: 'allow' }) }
+      return p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p.items.filter(i => i.kind === 'role').length > done
+    })
+    done++
+    assert.ok(!asks, words + ' did not ask')
+    const p = await page()
+    assert.ok(!p.items.some(i => i.event === 'no-tools'))
+    return p.items.findLast(i => i.kind === 'role').text
+  }
+  assert.match(await use('use reports'), /The clock is wrong/)
+  assert.match(await use('use report_read {"report":1}'), /The clock is wrong/)
+  assert.match(await use('use report_reply {"report":1,"reply":"Fixed. It says the right time."}', true), /"replied":true/)
+  assert.ok(held(store, `SELECT body AS x FROM crew_message WHERE body LIKE 'Report 1:%'`)[0].endsWith('It says the right time.'))
+  assert.match(await use('use voyages'), /Reminders/)
+  assert.match(await use('use page_make {"title":"From First mate","paragraphs":["Hello"]}', true), /"page":/)
+  assert.ok(revisions(store).includes('From First mate'))
+  // What a terminal would give it, though this script gives the app only HOME and PATH.
+  const given = JSON.parse(await use('show your environment')), { username, shell } = os.userInfo()
+  assert.deepEqual([given.USER, given.LOGNAME, given.SHELL], [username, username, shell])
+  assert.equal(await me.quit(), 0)
+  await does('prepare')
+})
