@@ -678,7 +678,7 @@ Design goal for future review is operation compatibility.
 | `marlotte engine stop` | Stops the Engine on this Mac |
 | `marlotte engine restart` | Stops the Engine and starts it again the way it had been started |
 
-A client that finds no socket starts `marlotte-fleetd` itself: from beside its own binary, else from `PATH`. It waits up to 5 seconds for the socket. Two starts at once are safe: the second Engine finds the lock held and exits 0, and only the start whose Engine answers reports that it started one. If the Engine exits with a failure, or exits 0 having written `fleet.refused` after the start, the client reports the reason from `fleet.refused` rather than waiting out the 5 seconds. A home whose socket path would pass the 103 bytes macOS allows is refused before anything runs.
+A client that finds no socket starts `marlotte-fleetd` itself: from beside its own binary, else from `PATH`. It waits until the Engine answers or its process ends, up to 30 seconds. An Engine still alive after that is left to finish, as it may be moving its store to a newer schema, and the client says it is still starting, never that it can't start. `engine restart` waits the same way. Two starts at once are safe: the second Engine finds the lock held and exits 0, and only the start whose Engine answers reports that it started one. If the Engine exits with a failure, or exits 0 having written `fleet.refused` after the start, the client reports the reason from `fleet.refused` at once. A home whose socket path would pass the 103 bytes macOS allows is refused before anything runs.
 
 **Only an installed app runs on this Mac's own home.** On `~/Library/Application Support/Marlotte/Fleet/`, a client starts, and `install` installs, only a `marlotte-fleetd` inside an installed `Marlotte.app`: `Contents/MacOS/` with `Contents/Resources/build.json` beside it. `install` also refuses while `MARLOTTE_FLEET_HOME` is set, because the login item runs only that home. Both say to set `MARLOTTE_FLEET_HOME` to a disposable folder. This keeps a client from starting a binary `cargo` built on the daily home and its data. Running `marlotte-fleetd` directly, in the foreground, is not guarded. Connecting to an Engine that already runs is never refused.
 
@@ -739,9 +739,10 @@ Under `--json`, every failure is one object on stdout and stderr stays empty. An
 | an Engine code, such as `not_found` | The Engine | 1 |
 | `usage` | The CLI, CLI-only | 64 |
 | `unreachable` | The CLI, CLI-only: no home folder, the Engine not running and not startable, or the stream ended because the Engine stopped | 2 |
+| `starting` | The CLI, CLI-only: the Engine was started and is alive, but did not answer within 30 seconds. It was left to finish | 2 |
 | `failed` | The CLI, CLI-only: a step of `build offer` failed, such as cargo, `scripts/bundle-app` or `gh` | 1 |
 
-`usage`, `unreachable` and `failed` are not in the API's error codes: the Engine never sends them. Without `--json`, the message is the only thing on stderr. `ok` is the first key of every failure object, the Engine's included.
+`usage`, `unreachable`, `starting` and `failed` are not in the API's error codes: the Engine never sends them. Without `--json`, the message is the only thing on stderr. `ok` is the first key of every failure object, the Engine's included.
 
 When `events follow --json` ends because the Engine stopped, stderr stays empty and the `unreachable` error also carries `cursor`, the last cursor it read (or the one it started from), or null when a replay read nothing:
 
