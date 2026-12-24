@@ -63,7 +63,7 @@ const lock = path.join(kept, 'lock'), log = path.join(kept, 'log'), ready = path
 const home = path.join(base, 'fixture'), store = path.join(home, 'fleet.sqlite')
 const STOCK = '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3/electron-v45.7.0-darwin-arm64.zip'
 const { sha, wait, names, text, sync, tables, columns, rows, saved, recorded, lost, sittings, reads, words, unknown, attached, digest, write, fill, manifest, inCopy, listed, BEFORE, UNDONE, all, good, newest, trouble, format, behind: older, put, copyNow, LACKING, supervise } =
-  require('../desktop/keeper.cjs').keeper({ base, home: 'fixture', profile: 'test', ship: SHIP, copies })
+  require('../desktop/keeper.cjs').keeper({ base, home: 'fixture', profile: 'test', ship: SHIP, copies, all: false })
 // After keeper.cjs, which keeps it from saying that it is experimental.
 const { DatabaseSync } = require('node:sqlite')
 // Runs a program that ends with this command, however this one ends: the pipe it watches closes then.

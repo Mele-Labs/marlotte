@@ -288,6 +288,22 @@ test('what was written since on the side that would be left out is named, with w
   try { assert.deepEqual(db.prepare('SELECT page FROM page_version ORDER BY page').all().map(row => row.page), [PAGE, 'new-there', 'other']) } finally { db.close() }
 })
 
+test('a file that nobody here knows comes back too, and one that can’t be copied stops it before anything is emptied', () => {
+  const base = fresh(), odd = path.join(base, HOSTS, 'new-v1/words.bin')
+  well(run(base))
+  fs.mkdirSync(path.dirname(odd)); fs.writeFileSync(odd, 'nobody knows', { mode: 0o600 })
+  fs.chmodSync(odd, 0)
+  const was = every(path.join(base, HOSTS, 'own-drafts-v1')), stopped = run(base, ['--back'])
+  assert.notEqual(stopped.status, 0)
+  assert.match(stopped.stderr + stopped.stdout, /can’t be copied[^]*nothing was changed[^]*words\.bin/)
+  assert.deepEqual(every(path.join(base, HOSTS, 'own-drafts-v1')), was)
+  fs.chmodSync(odd, 0o600)
+  well(run(base, ['--back']))
+  assert.ok(!fs.existsSync(odd))
+  well(run(base, ['--back']))
+  assert.equal(fs.readFileSync(odd, 'utf8'), 'nobody knows')
+})
+
 test('answers that were sent are not called unsent, and one in any other state is', () => {
   for (const states of [['recorded', 'stale'], ['recorded', 'waiting'], ['stale', 'a state from later'], ['recorded', undefined]]) {
     const base = fresh()

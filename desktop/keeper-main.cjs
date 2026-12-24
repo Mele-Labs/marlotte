@@ -6,6 +6,7 @@ const path = require('node:path')
 const { execFile, spawnSync } = require('node:child_process')
 const { keeper } = require('./keeper.cjs')
 const { bringer } = require('./bring-work.cjs')
+const { putBack } = require('./keeper-others.cjs')
 
 process.umask(0o077)
 const port = process.parentPort
@@ -60,22 +61,21 @@ async function begin(spec) {
     const aside = path.join(spec.base, 'Set aside', new Date().toISOString().replace(/[:.]/g, '-'))
     fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
     for (const end of ['-wal', '-shm', '']) if (fs.existsSync(store + end)) fs.renameSync(store + end, path.join(aside, 'fleet.sqlite' + end))
-    const files = keep.listed(last)
-    for (const file of Object.keys(files)) if (fs.existsSync(path.join(spec.base, file))) delete files[file]
-    keep.fill(spec.base, files, keep.inCopy(last, '.'))
+    const { wanted, both } = putBack({ base: spec.base, files: keep.listed(last), aside, strange: keep.strange, write: keep.write })
+    keep.fill(spec.base, wanted, keep.inCopy(last, '.'))
     const part = store + '.part'
     fs.rmSync(part, { force: true })
     keep.write(part, fs.readFileSync(keep.inCopy(last)))
     fs.renameSync(part, store)
     keep.sync(home)
-    note = `Marlotte’s data ${wrong}. ${PUT} What was there is in ${aside}.`
+    note = `Marlotte’s data ${wrong}. ${PUT} What was there is in ${aside}.${both.length ? ` There too, as a newer one is in use: ${both.map(file => path.basename(file)).join(', ')} from that copy.` : ''}`
     say(note)
   }
   if (fs.existsSync(store)) {
     doing('copy')
     // Copied before a newer Engine changes it, whatever the updater has too.
     // After going back, later copies are held to this one and not to those from before.
-    const before = moved ? keep.put(store, keep.words(spec.base), [spec.base]) : keep.copyNow()
+    const odd = {}, before = moved ? keep.put(store, keep.words(spec.base, odd), [spec.base], odd) : keep.copyNow()
     const ran = spawnSync(spec.engine, ['upgrade', '--home', home], { env, encoding: 'utf8' })
     if (ran.status !== 0) stop('The Engine couldn’t open your data. What you wrote is still on this Mac.', (ran.stderr || 'It gave no reason.').trim().split('\n').at(-1))
     const gone = keep.lost(keep.inCopy(before), store)

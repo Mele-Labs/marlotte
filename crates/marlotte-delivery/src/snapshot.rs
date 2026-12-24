@@ -174,6 +174,20 @@ mod tests {
     }
 
     #[test]
+    fn a_file_nobody_knows_is_copied_and_one_that_cannot_be_read_fails_the_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let (data, into) = (dir.path().join("Marlotte"), dir.path().join("snapshots"));
+        let odd = data.join("Fleet.crew-hosts/marlotte/new-v1/words.bin");
+        fs::create_dir_all(odd.parent().unwrap()).unwrap();
+        fs::write(&odd, [0u8, 255, 10]).unwrap();
+        let snapshot = take(&data, &data.join("Updates"), &into, "one", NEWEST_3, SystemTime::now()).unwrap();
+        assert_eq!(fs::read(snapshot.join("Fleet.crew-hosts/marlotte/new-v1/words.bin")).unwrap(), [0u8, 255, 10]);
+        fs::set_permissions(&odd, fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(take(&data, &data.join("Updates"), &into, "two", NEWEST_3, SystemTime::now()).is_err());
+        assert_eq!(list(&into).unwrap(), [snapshot], "only the whole one is there");
+    }
+
+    #[test]
     fn only_the_newest_snapshots_are_kept() {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("Marlotte");

@@ -246,7 +246,7 @@ if (journaling) {
 if (installed) {
   crewFiles()
   journalFiles()
-  for (const name of ['installed', 'opening', 'putting-back', 'setup', 'keeper', 'keeper-main', 'bring-work', 'updates']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+  for (const name of ['installed', 'opening', 'putting-back', 'setup', 'keeper', 'keeper-others', 'keeper-main', 'bring-work', 'updates']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
 }
 if (building) {
   const engine = process.argv[6]

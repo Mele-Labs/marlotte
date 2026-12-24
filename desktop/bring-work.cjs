@@ -46,6 +46,13 @@ const movedOf = trial => path.join(trial.kept, 'moved')
 /** Whether the trial's build knows what `moved` means. */
 const knows = trial => { try { return fs.readFileSync(path.join(trial.base, 'real/Marlotte Development.app/Contents/Resources/app.asar')).includes('trial-moved.cjs') } catch (error) { if (error.code === 'ENOENT') return false; throw error } }
 
+/** What is in `base` beside its store. It is emptied after this, so nothing may be in no copy. */
+function allOf(base, keep) {
+  const odd = {}, files = keep.words(base, odd)
+  if (Object.keys(odd).length) refuse('A file in this Marlotte can’t be copied', `It would be lost, so nothing was changed. Show this to your crew:\n${Object.entries(odd).map(([file, why]) => `${path.join(base, file)}, which ${why}`).join('\n')}`)
+  return files
+}
+
 /** `at` is what keeper() is given, and `keep` what it gives back. `step` is for the tests, which stop at each one. */
 function bringer(at, keep, step = () => {}) {
   const { base, home, profile, ship, copies } = at, { BEFORE, BROUGHT } = keep
@@ -117,7 +124,7 @@ function bringer(at, keep, step = () => {}) {
 
   /** `moves` is whether the owner's work is here after this, and no longer in the trial. */
   function put(from, files, places, { trial, moves, brought }) {
-    const before = keep.put(store, keep.words(base), [base])
+    const before = keep.put(store, allOf(base, keep), [base])
     step('held')
     mark({ before })
     step('begun')
