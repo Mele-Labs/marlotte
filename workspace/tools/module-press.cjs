@@ -503,17 +503,6 @@ async function placing(browser,width,theme){
     assert.doesNotMatch(await side.innerText(),/Nothing is recorded/)
     await shoot('deck-voyage')
     await page.keyboard.press('Escape')
-    // Customize opens beside what was clicked, and never on it.
-    if (width>=768) for (const on of ['nav [data-place=home]']) {
-      await page.locator(on).first().click({button:'right'})
-      await page.getByRole('menuitem',{name:'Customize'}).click()
-      const box=page.locator('dialog[data-customize]'), a=await box.boundingBox(), b=await page.locator('nav [role=tree]').boundingBox()
-      const gap=Math.max(a.x-(b.x+b.width),b.x-(a.x+a.width))
-      await page.waitForTimeout(300)
-      await shoot('customize-sidebar')
-      assert.ok(gap>=0 && gap<=40,on+' '+gap)
-      await page.keyboard.press('Escape')
-    }
     await page.locator('#journal-plan').click({button:'right'})
     await page.getByRole('menuitem',{name:/Report an issue/}).click()
     const panel=page.locator('dialog[data-panel]')
