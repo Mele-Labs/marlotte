@@ -360,4 +360,6 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **Customize.** "customize sucks so far". It is redesigned, and the owner sees it before it is built.
 
+**Comments on Pages, and discussing them with First mate.** "On pages, I seem to have no way to select one or multiple blocks and leave a comment or have the option to discuss with first mate". In a Page, one or several blocks, or some words, can be selected, and then commented on or taken into a conversation with First mate.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
