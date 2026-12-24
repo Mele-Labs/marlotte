@@ -65,7 +65,7 @@ test('the ship moves on an accepted step, and not on one reported done or only c
   assert.equal(way(view({})), '0')
   assert.equal(way(view({ steps: [step('a', 'done'), step('b', 'running')] })), '0')
   assert.equal(way(view({ steps: [step('a', 'done', true), step('b', 'running')] })), '0')
-  const accepted = step('a', 'done', true); accepted.assignment.accepted = { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Fine.' }
+  const accepted = { ...step('a', 'done', true), accepted: true }; accepted.assignment.accepted = { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Fine.' }
   assert.equal(way(view({ steps: [accepted, step('b', 'running')] })), '0.5')
 })
 

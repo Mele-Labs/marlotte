@@ -9,8 +9,9 @@ export type Place = { key: string; kind: Kind; name: string; quote: string; was:
 export type Box = { x: number; y: number; width: number; height: number }
 // What he dragged across, in the window as it was then: the area, the box of the thing it belongs to, and what was inside.
 export type Area = { box: Box; around: Box; inside: { name: string; path: string }[] }
-// On a Page, `quote` is the paragraph it landed on.
-export type Thing = { key: string; kind: Kind; name: string; quote?: string }
+// On a Page, `quote` is the paragraph it landed on, and `block` is that line's key. In a conversation, `message` is
+// the message's own name in it.
+export type Thing = { key: string; kind: Kind; name: string; quote?: string; block?: string; message?: string }
 type Ready = Extract<JournalView, { state: 'ready' }>
 export const ready = (view: JournalView | null): Ready | undefined => view?.state === 'ready' ? view : undefined
 
@@ -40,7 +41,7 @@ export function screenOf(root: HTMLElement, view: JournalView | null, step: stri
   // A Voyage with a conversation on it is still the Voyage.
   const role = el.matches('.journey') ? undefined : el.querySelector<HTMLElement>('[data-crew-page]')?.dataset.crewPage ?? el.dataset.crewPage ?? el.querySelector<HTMLElement>('[data-own]')?.dataset.own
   if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
-  const v = ready(view), at = el.querySelector<HTMLElement>('[data-view]:not([data-voyage-views] *)')?.dataset.view ?? el.dataset.view
+  const v = ready(view), at = el.querySelector<HTMLElement>('[data-view]:not([data-voyage-views] *,[data-own])')?.dataset.view ?? el.dataset.view
   if (v && el.matches('.journey')) {
     if (at === 'step' && step) return stepOf(v, step)
     if (at && at !== 'overview') return { key: `screen:${at}:${v.voyage.slug}`, kind: 'screen', name: at === 'sitting' ? 'Sitting' : tabNames[at as Tab] ?? named }
@@ -59,6 +60,9 @@ function pageOf(el: HTMLElement): Thing {
 
 const quoteOf = (block: Element) => (block.querySelector('[data-words]')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
 
+// Each result the Voyage still shows, by its own entry and its assignment's.
+const handbacks = (v: Ready) => [...v.steps.flatMap(s => s.assignment ? [{ title: s.title, a: s.assignment }] : []), ...(v.earlier ?? []).map(x => ({ title: v.steps.find(s => s.id === x.step)?.title ?? 'an earlier step', a: x.assignment }))]
+  .flatMap(({ title, a }) => a.handback ? [{ title, ids: [a.handback.entry, a.entry] }] : [])
 // One element's own meaning, or nothing: then the element around it is asked.
 function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step: string | undefined): Thing | undefined {
   const d = el.dataset, v = ready(view)
@@ -66,9 +70,12 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   if (v && entry) {
     const asked = v.decisions.find(x => x.entry === entry)
     if (asked) return { key: `decision:${v.voyage.slug}:${entry}`, kind: 'decision', name: short(asked.question) }
-    const from = v.steps.find(s => s.assignment?.handback?.entry === entry)
-    if (from) return { key: `handback:${v.voyage.slug}:${entry}`, kind: 'handback', name: 'Work on ' + from.title }
+    // A row carries the assignment's entry, and a record the handback's own.
+    const back = handbacks(v).find(x => x.ids.includes(entry))
+    if (back) return { key: `handback:${v.voyage.slug}:${back.ids[0]}`, kind: 'handback', name: 'Work on ' + back.title }
   }
+  const talk = (d.ownItem === 'you' || d.ownItem === 'role') && el.closest<HTMLElement>('[data-own]')?.dataset.own
+  if (talk) return { key: 'role:' + talk, kind: 'role', name: person(talk), message: d.id }
   const role = d.dutyRole || d.crewPage || d.own || d.crewRail || d.homeRole
   if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
   if (v && ('homeContinue' in d || 'journeyRow' in d)) return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
@@ -79,7 +86,7 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   if (d.slug) return { key: 'voyage:' + d.slug, kind: 'voyage', name: v?.voyages?.find(x => x.slug === d.slug)?.title ?? (short(wordsOf(el)) || d.slug) }
   if (d.pageBlock) {
     const page = el.closest<HTMLElement>('[data-page-editor]'), quote = quoteOf(el)
-    return page ? { ...pageOf(page), ...(quote ? { quote } : {}) } : undefined
+    return page ? { ...pageOf(page), block: d.pageBlock, ...(quote ? { quote } : {}) } : undefined
   }
   if (d.pageEditor || d.page || d.draft) return pageOf(el)
   if (el.matches('nav [role=treeitem], [data-ship-tools] button')) {
@@ -139,8 +146,8 @@ export function find(at: { key: string; quote: string }, root: HTMLElement, view
     if (v?.voyage.slug !== slug) return
     if (kind === 'step') return (step === which ? pick('main [data-view=step]') : undefined) ??
       pick(`article[data-step="${id(which)}"],[data-route-step="${id(which)}"]:not([data-duty-role]),[data-open-step="${id(which)}"]`)
-    return pick(['decision', 'need', 'evidence'].map(a => `[data-${a}="${id(which)}"]`).join()) ??
-      pick(['open-sitting', 'open-handback'].map(a => `[data-${a}="${id(which)}"]`).join())
+    const ids = handbacks(v).find(x => x.ids.includes(which))?.ids ?? [which], any = (names: string[]) => names.flatMap(a => ids.map(x => `[data-${a}="${id(x)}"]`)).join()
+    return pick(any(['decision', 'need', 'evidence'])) ?? pick(any(['open-sitting', 'open-handback']))
   }
   if (kind === 'role') return pick(['crew-page', 'own', 'duty-role', 'home-role', 'crew-rail'].map(a => `[data-${a}="${id(rest[0])}"]`).join())
   if (kind === 'mission') return pick(`[data-mission="${id(rest[0])}"],[data-rail-mission="${id(rest[0])}"]`)
@@ -200,7 +207,7 @@ export function standing(n: { key: string; kind: Kind; name: string; was: string
     return d ? renamed(d.question, 'question') : changed('This question isn’t waiting any more.')
   }
   if (n.kind === 'handback' && v.voyage.slug === a)
-    return v.steps.some(s => s.assignment?.handback?.entry === b) ? same : gone('Newer work has taken its place.')
+    return handbacks(v).some(x => x.ids.includes(b)) ? same : gone('Newer work has taken its place.')
   if (n.kind === 'voyage' && v.voyages) {
     const x = v.voyages.find(x => x.slug === a)
     return x ? renamed(x.title, 'Voyage') : gone('This Voyage is no longer in the Ship.')

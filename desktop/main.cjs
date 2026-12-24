@@ -212,9 +212,10 @@ async function start(root) {
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
-  crewHost?.join?.(voyage?.quiz)
+  crewHost?.join?.(voyage?.quiz, voyage?.rulings)
+  if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
-  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage) : undefined
+  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage, crewHost?.work) : undefined
   if (dialogue) {
     try {
       crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
@@ -483,7 +484,7 @@ async function start(root) {
           submenu: model.commands.map((id) =>
             action(
               name(model.catalog[id].label),
-              'Cmd+' + (value(id) === '+' ? 'Plus' : value(id)),
+              (value(id).startsWith('⇧') ? 'Shift+Cmd+' : 'Cmd+') + value(id).replace('⇧', '').replace('+', 'Plus'),
               id,
             ),
           ),

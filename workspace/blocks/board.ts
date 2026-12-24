@@ -1,4 +1,4 @@
-import { popMenu } from '../browser/page-list'
+import { itemOf, popMenu, type MenuItem, type MenuRow } from '../browser/menu'
 import { icon } from '../design/ui'
 import { all, find, home, move, MOST, newId, put, reach, remove, reorder, restore, roomBeside, roomIn, showing, stacked, step, tall, TWELFTHS, widen, widths, type Arrangement, type Column, type Placed, type Spot } from './arrangement'
 import type { Host, Kind } from './block'
@@ -19,7 +19,8 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, what: string, html 
   el.innerHTML = html
   return el
 }
-type Row = Parameters<typeof popMenu>[2][number]
+type Row = MenuRow | MenuItem
+type At = { x: number; y: number }
 type Item = { el: HTMLElement; body: HTMLElement; inner: HTMLElement; handle: HTMLButtonElement; given: string; shows: ReturnType<Kind['show']> }
 
 export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again' | 'approve'> & { dress(): void }, port?: LayoutsPort, { kinds, usual, words, cover, was: stood }: Place = overview) {
@@ -627,19 +628,27 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     return { in: 'column', row, column, at: a[row][column].blocks.length }
   }
   // A menu speaks of the Voyage and the block it was opened on, and does nothing to another or to one that is gone.
-  function menu(button: HTMLElement, label: string, rows: Row[], id?: string, at?: { x: number; y: number }) {
-    const voyage = slug, box = button.getBoundingClientRect()
-    popMenu(root, label, rows.map(([name, act, ...rest]) => [name, () => {
-      if (slug !== voyage) return
-      if (!id || find(core.now(), id)) return act()
-      say(`${label} was removed somewhere else`)
-      plus.focus({ preventScroll: true })
-    }, ...rest] as Row), at?.x ?? box.left, at?.y ?? box.bottom)
+  function menu(button: HTMLElement, label: string, rows: MenuItem[], at?: At) {
+    const box = button.getBoundingClientRect()
+    popMenu(root, label, rows, at?.x ?? box.left, at?.y ?? box.bottom, { from: button, top: at ? undefined : box.top, keys: !at && button.matches(':focus-visible') })
   }
-  function adding(button: HTMLElement, after?: string, at?: { x: number; y: number }) {
+  function lasting(rows: Row[], id?: string): MenuItem[] {
+    const voyage = slug, name = id && called(id)
+    return rows.map((r): MenuItem => {
+      const x = itemOf(r)
+      return !(typeof x === 'object' && 'run' in x) ? x : { ...x, run: () => {
+        if (slug !== voyage) return
+        if (!id || find(core.now(), id)) return x.run()
+        say(`${name} was removed somewhere else`)
+        plus.focus({ preventScroll: true })
+      } }
+    })
+  }
+  const adding = (at?: At) => menu(plus, 'Add a block', addable(undefined, at), at)
+  function addable(after?: string, at?: At): MenuItem[] {
     const have = new Set(all(core.now()).filter(b => !unseen(b.id) || !kindOf(b.kind)?.empty).map(b => b.kind)), full = all(core.now()).length >= MOST
     const more = kinds.filter(k => !(k.once && have.has(k.kind)) && (!k.choose || lent.pages) && (!k.can || k.can(host)))
-    menu(button, 'Add a block', [...more.map(k => [nameOf(k.kind), () => void add(k, after, at?.y), full, icon(k.icon)] as Row),
+    return lasting([...more.map(k => [nameOf(k.kind), () => void add(k, after, at?.y), full, icon(k.icon)] as Row),
       ...(after ? [] : [
         [words.reset, () => change(core.start(), words.wasReset, { undo: words.wasReset, returns: true }), core.shipNewer() || !core.own(), icon('reset')],
         ...(!words.everywhere ? [] : [
@@ -647,33 +656,33 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
           ...(same(core.start(), usual) ? [] : [['Use Marlotte’s arrangement', () => change(usual, 'Marlotte’s arrangement', { undo: 'Back to Marlotte’s arrangement' }), same(core.now(), usual), icon('reset')]]),
           [words.everywhere, () => makeDefault(), core.shipNewer() || same(core.now(), core.start()), icon('check')],
         ]),
-        [matchMedia('(hover: none), (max-width: 47.99em)').matches ? 'Use the dots on a block to move, size or hide it.' : 'Point at a block to move, size or hide it.', () => {}, true, BLANK],
-      ] as Row[])], after, at)
+        { name: matchMedia('(hover: none), (max-width: 47.99em)').matches ? 'Use the dots on a block to move, size or hide it.' : 'Point at a block to move, size or hide it.', off: true, wrap: true, run() {} },
+      ] as Row[])], after)
   }
-  plus.onclick = () => adding(plus)
+  plus.onclick = () => adding()
   // What a block can do, a few words at a time: where it goes, how big it is, and away.
-  function more(id: string, at?: { x: number; y: number }) {
-    if (!can()) return
-    const it = items.get(id)!, block = find(core.now(), id)!, kind = kindOf(block.kind), name = called(id)
-    menu(it.handle, name, [
+  const more = (id: string) => can() && menu(items.get(id)!.handle, called(id), does(id))
+  function does(id: string): MenuItem[] {
+    const block = find(core.now(), id)!, kind = kindOf(block.kind)
+    return lasting([
       ...(kind?.rechoose && lent.pages ? [[kind.rechoose, () => void choose(id), false, icon('page')] as Row] : []),
-      ['Move', () => moving(id, at), false, icon('grip')],
-      ...(kind?.whole && narrow.matches ? [] : [['Size', () => sizing(id, at), false, icon('resize')] as Row]),
-      ['Add below', () => adding(it.handle, id, at), false, icon('plus')],
-      stays(block) ? [words.stays, () => {}, true, BLANK] : [kind?.once ? 'Hide' : 'Remove', () => drop(id), false, icon('close')],
-    ], id, at)
+      { icon: 'grip', name: 'Move', more: () => moving(id) },
+      ...(kind?.whole && narrow.matches ? [] : [{ svg: icon('resize'), name: 'Size', more: () => sizing(id) }]),
+      { icon: 'plus', name: 'Add below', more: () => addable(id) },
+      stays(block) ? { name: words.stays, off: true, wrap: true, run() {} } : [kind?.once ? 'Hide' : 'Remove', () => drop(id), false, icon('close')],
+    ], id)
   }
   // The same places the arrow keys reach.
-  function moving(id: string, at?: { x: number; y: number }) {
+  function moving(id: string): MenuItem[] {
     const it = items.get(id)!, block = find(core.now(), id)!, one = narrow.matches, list = one ? stacked(core.now()) : core.now(), rest = remove(list, id), from = home(list, id)
-    menu(it.handle, 'Move ' + called(id), (['up', 'down', ...(one ? [] : ['left', 'right'])] as ('up' | 'down' | 'left' | 'right')[]).map(key => {
+    return lasting((['up', 'down', ...(one ? [] : ['left', 'right'])] as ('up' | 'down' | 'left' | 'right')[]).map(key => {
       const to = nudge(rest, block.kind, from, key), next = one ? reorder(core.now(), all(put(rest, block, to, least, share)).map(b => b.id)) : move(core.now(), id, to, least, share)
       return [key[0].toUpperCase() + key.slice(1), () => {
         change(next, `${called(id)} moved. ${describe(to, rest)}`, { undo: `Moved “${called(id)}”` })
         it.handle.focus({ preventScroll: true })
         into(it.el)
       }, same(next, core.now()) || one && to.in !== 'column'] as Row
-    }), id, at)
+    }), id)
   }
   // Up and down pass a whole row that has one block, where the arrow keys would stop inside it first.
   function nudge(rest: Arrangement, kind: string, from: Spot, key: 'up' | 'down' | 'left' | 'right'): Spot {
@@ -686,18 +695,18 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     }
     return step(rest, kind, from, key, least, unseen)
   }
-  function sizing(id: string, at?: { x: number; y: number }) {
+  function sizing(id: string): MenuItem[] {
     const it = items.get(id)!, block = find(core.now(), id)!, name = called(id), back = () => it.handle.focus({ preventScroll: true })
     const height = (to: number, words: string) => { change(tall(core.now(), id, to), words, resized(id)); back() }
     const rows = (): Row[] => [
       ...([['Fewer rows', -1], ['More rows', 1]] as const).map(([label, by]) => { const to = row(id, by); return [label, () => height(to!, label), to === undefined, BLANK] as Row }),
       ['All rows', () => height(0, `All of ${name} shows`), !it.body.hasAttribute('data-rows'), it.body.hasAttribute('data-rows') ? BLANK : icon('check')],
     ]
-    menu(it.handle, 'Size of ' + name, [
+    return lasting([
       ...(narrow.matches ? [] : ([['Narrower', -1], ['Wider', 1]] as const).map(([label, by]) => [label, () => { wider(id, by, true); back() }, same(sized(id, by), core.now()), BLANK] as Row)),
       ...kindOf(block.kind)?.whole ? [] : kindOf(block.kind)?.rows ? rows() : [['Fit its contents', () => height(0, `${name} fits its contents`), !block.height, block.height ? BLANK : icon('check')] as Row,
       ...HEIGHTS.map(([label, points]) => [label, () => height(points, `${name}, ${label}`), points < shortest(block.kind) || block.height === points && !block.most, block.height === points ? icon('check') : BLANK] as Row)],
-    ], id, at)
+    ], id)
   }
 
   // ---- Keeping it ----
@@ -804,7 +813,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     at(hit: Element) {
       if (!can() || 'lone' in grid.dataset || !pane.contains(hit) || !grid.getClientRects().length) return
       const id = hit.closest<HTMLElement>('[data-board-block]')?.dataset.boardBlock
-      return { customize: words.customize, name: id && called(id), add: (at?: { x: number; y: number }) => adding(plus, undefined, at), change: id ? (at?: { x: number; y: number }) => more(id, at) : undefined }
+      return { customize: words.customize, add: adding, adds: (at?: At): MenuItem[] => [...(id ? [{ icon: 'grip' as const, name: `Move or size “${called(id)}”`, more: () => does(id) }] : []),
+        { icon: 'plus', name: 'Add a block', more: () => addable(undefined, at) }] }
     },
     // Puts the blocks in `into`, showing sections other parts of the app draw. They stay the same elements, and only
     // their places are the board's.

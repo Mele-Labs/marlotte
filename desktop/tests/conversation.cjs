@@ -77,7 +77,7 @@ async function open(stage) {
   await until(`document.querySelector('[data-place=home]')`, 'the app to be drawn')
   return me
 }
-test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, async t => {
+test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
   let me = await open('own')
@@ -417,15 +417,228 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const poster = marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.find(x => x.kind === 'decision')
   await back()
   await say(`[Mission](marlotte:mission/studio) [Paper](marlotte:decision/posters/${poster.id}) [Answered](marlotte:decision/${V}/${second.id})`); await idle()
-  // Recorded by another program just now, so the app reads the Engine again before it opens.
+  // Recorded by another program just now, so the app reads the Engine again before it opens. Every look it takes for
+  // a while is overtaken by another, and the press still ends at the Mission.
+  await me.run('race', 1500)
   await linkTo('mission/studio')
   await me.until(`!document.querySelector('[data-own=first-mate]')?.getClientRects().length && document.querySelector('main').innerText.includes('Print the posters')`, 'the Mission')
+  assert.ok(await me.run('raced') > 3)
   await me.shot('15-mission')
   await back()
   await linkTo('decision/posters/' + poster.id)
   await me.until(`document.querySelector('.journey[data-view=sitting]')?.getClientRects().length && document.querySelector('main').innerText.includes('Which paper should the posters use?')`, 'the decision, in the Sitting')
   await me.shot('16-decision')
+  // An ordinary decision is answered there, and First mate hears it in the owner's own words.
+  await me.click('form[data-answer] label')
+  await me.click('button[data-sitting-action=answer]')
   await back()
+  // His side of the conversation as the Engine has it, word for word.
+  const heard = async words => {
+    let last
+    for (let i = 0; i < 200; i++, await wait(50)) {
+      last = (await said()).findLast(([yours, body]) => yours && !body.startsWith('wait for me'))[1].replace(/\n\n\[(?:Open|Carries): [^]*$/, '')
+      if (last === words) return
+    }
+    assert.equal(last, words)
+  }
+  const inThisApp = async () => (await me.evaluate(`document.querySelector('main').innerText`)).includes('First mate has it')
+  await heard('I answered a question.\n\nVoyage: Print the posters\nQuestion: Which paper should the posters use?\n\nMy answer:\nMatte')
+  await idle()
+
+  // In both themes, at the size he uses.
+  const both = async name => {
+    if (!shots) return
+    await me.run('size', [1440, 900])
+    for (const value of ['fieldnotes', 'midnight']) {
+      await me.evaluate(`development.read().then(r => development.commit(r.profile.revision, { scope: 'application', id: 'theme', value: '${value}' })).then(() => 1)`)
+      await me.until(`document.documentElement.dataset.theme === '${value}'`, value)
+      // A Page fades in only once a hidden window's picture is taken, so the second one is kept.
+      await me.shot(name + '-' + value); await wait(400)
+      await me.shot(name + '-' + value)
+    }
+    await me.run('size', [1280, 900])
+  }
+
+  // From a goal to a result the owner accepted. Every record is the Engine's and every file is really written.
+  const N = 'count-the-notes', mineSaid = async words => (await page()).items.filter(i => i.kind === 'you' && i.text.includes(words)).length
+  const notes = () => marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: N })).entries
+  const counted = () => fs.readFileSync(path.join(folder, 'count.txt'), 'utf8')
+  const journey = words => me.until(`document.querySelector('.journey')?.getClientRects().length && document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, words)
+  const overview = async () => {
+    const row = `[...document.querySelectorAll('[role=treeitem][data-slug="${N}"], [data-journey-row]')].find(x => x.getClientRects().length && x.innerText.includes('Count the notes'))`
+    await me.until(row, 'the Voyage in the sidebar')
+    await me.evaluate(row + '.click()')
+    await me.click('[data-voyage-views] [data-view=overview]')
+  }
+  // The same page at the two narrower sizes, whose first screen matters most.
+  const narrow = async name => { for (const [w, h] of [[1024, 768], [390, 844]]) { await me.run('size', [w, h]); await wait(300); await me.shot(`${name}-${w}`) } await me.run('size', [1280, 900]) }
+  const result = async words => { // what First mate reported, on the step
+    await overview()
+    await me.click('[data-needs] [data-open-handback]')
+    await journey(words)
+  }
+  await say('My goal: I want to know how many notes I have.')
+  await me.says('Here is the plan.')
+  await idle()
+  await me.click('[data-own-pick=mode]')
+  await me.run('key', ['Up'])
+  await me.run('key', ['Return'])
+  await me.until(`document.querySelector('[data-own-pick=mode]').innerText.trim() === 'Manual'`, 'asking before each change')
+  const home = () => me.evaluate(`[...document.querySelectorAll('[role=treeitem], nav button')].find(x => x.innerText.trim() === 'Home').click()`)
+  await linkTo('voyage/' + N)
+  await journey('Count them')
+  await me.shot('17-goal-plan'); await narrow('17-goal-plan')
+  // Below what needs him, the plan is first at every width, and its Page is listed by name.
+  assert.ok(await me.evaluate(`document.querySelector('[data-plan-column]').compareDocumentPosition(document.querySelector('[data-side]')) & Node.DOCUMENT_POSITION_FOLLOWING`))
+  await me.evaluate(`[...document.querySelectorAll('[data-place-pages] button')].find(b => b.innerText.includes('How I’d count them')).click()`)
+  await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'How I’d count them'`, 'the Page behind the plan')
+  await me.click('.pages [data-back]')
+  await me.click('#open-quiz')
+  await heading('Shall I start?')
+  await me.click('[data-quiz-choice]')
+  await me.click('[data-quiz-answer]')
+  await me.says('First mate has them')
+  await heard('My answers for “Count the notes”:\n\nShall I start?\nStart')
+  await idle()
+  // An answer to a question is no yes to the plan.
+  assert.deepEqual([fs.existsSync(path.join(folder, 'count.txt')), notes().findLast(x => x.kind === 'plan').body.steps[0].status], [false, 'waiting'])
+  await overview()
+  await me.click('[data-approve-yes]')
+  // It stops to ask before it writes a file, and the Voyage, its step, the sidebar and Home all say so.
+  await overview()
+  await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Needs you'))`, 'the Voyage and its step need him')
+  assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /Needs you/)
+  await both('17a-asks'); await narrow('17a-asks')
+  await home()
+  await me.until(`/First mate needs your permission\\s+Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
+  assert.doesNotMatch(await me.evaluate(`document.querySelector('[data-home-work]').innerText`), /Count the notes\s+Not started/)
+  await narrow('17b-home')
+  await me.click('[data-home-needs] [data-open-asker=first-mate]')
+  await me.click('[data-own-act=always]')
+  await me.says('It’s ready for you to look at.')
+  await idle()
+  await heard('I approve the plan for “Count the notes”.')
+  const plain = counted()
+  assert.match(plain, /^\d+$/)
+  // While First mate is busy his press waits, and nothing says it has it.
+  const busy = async () => { await back(); await say('wait for me'); await me.until(`document.querySelector('[data-own=first-mate] [data-waiting] [data-own-act=allow]')`, 'First mate waiting') }
+  const free = async () => { await back(); await me.click('[data-own-act=allow]') }
+  await busy()
+  // What First mate asks waits on Home too, and its button goes to the conversation.
+  await home()
+  await me.says('First mate needs your permission')
+  await me.shot('17b-home-asks')
+  await me.click('[data-home-needs] [data-open-asker=first-mate]')
+  await me.until(`document.querySelector('[data-own=first-mate] [data-own-act=allow]')?.getClientRects().length`, 'the conversation')
+  // From the conversation one press opens the result, and nothing there is Marlotte's own shorthand.
+  await me.until(`document.querySelector('[data-own-item=result]')?.innerText.includes('count.txt now says')`, 'the result, in the conversation')
+  assert.doesNotMatch(await me.evaluate(`document.querySelector('[data-own-item=result]').innerText`), /count-the-notes|s1|[{}]/)
+  await both('17c-card')
+  await me.click('[data-own-item=result] button')
+  await me.until(`document.querySelector('.journey [data-view=step], .journey[data-view=step]')?.getClientRects().length`, 'the step')
+  await journey(`count.txt now says “${plain}”.`)
+  // Settings keeps its place on a phone, on the Voyage and on its steps.
+  const settings = async () => { await me.run('size', [390, 844]); await wait(200); const at = await me.evaluate(`(() => { const all = [...document.querySelectorAll('header button')].filter(b => b.getClientRects().length); return Math.round(Math.max(...all.map(b => b.getBoundingClientRect().right))) })()`); await me.run('size', [1280, 900]); return at }
+  const onStep = await settings()
+  await narrow('18-first-result')
+  await overview()
+  assert.equal(onStep, await settings())
+  await result(`count.txt now says “${plain}”.`)
+  // What it changed is there to see, as it was when it was reported, and opens on the lines. Nothing asks for words yet.
+  const files = () => me.evaluate(`[...document.querySelectorAll('section[data-evidence] > [data-work] [data-change-file] summary')].map(s => s.innerText.replace(/\\s+/g, ' ').trim())`)
+  assert.ok((await files()).includes('count.txt +1 −0'), JSON.stringify(await files()))
+  await me.says('What First mate checked')
+  assert.equal(await me.evaluate(`document.querySelector('[data-accept] textarea').getClientRects().length`), 0)
+  await both('18-first-result')
+  await me.click('[data-change-file][data-evidence$="-count.txt"] > summary')
+  await me.until(`document.querySelector('[data-change-file][open] [data-line=add]')?.getClientRects().length`, 'the lines')
+  await wait(400)
+  // A hidden window moves only once a picture is taken.
+  await me.shot('18b-opened'); await wait(400)
+  await me.shot('18b-opened')
+  await me.click('[data-return-open]')
+  await me.until(`document.activeElement === document.querySelector('[data-accept] textarea')`, 'the box for what should change')
+  await me.shot('18c-send-back')
+  await me.write('[data-accept] textarea', 'Say it in a sentence')
+  await me.click('button[data-sitting-action=return]')
+  await me.says('First mate gets it when it’s free.')
+  assert.equal(await inThisApp(), false)
+  assert.equal(counted(), plain)
+  await both('19-sent-back')
+  await free()
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.state === 'idle' && p.items.filter(i => i.text === 'It’s ready for you to look at.').length === 2)`, 'the second result')
+  await heard('I sent back a result.\n\nVoyage: Count the notes\nStep: Count them\n\nWhat should change:\nSay it in a sentence')
+  assert.equal(counted(), `There are ${plain} notes.`)
+  // The app closes before the second result is judged. Nothing already said is said again.
+  await me.quit()
+  me = await open('own')
+  await busy()
+  await result(`count.txt now says “There are ${plain} notes.”.`)
+  // Under the first result and his words, with only what changed since.
+  assert.deepEqual(await files(), ['count.txt +1 −1'])
+  assert.match(await me.evaluate(`document.querySelector('[data-view=step]').innerText`), new RegExp(`First result[^]*says “${plain}”[^]*You sent it back[^]*Say it in a sentence[^]*new result[^]*There are ${plain} notes`))
+  await both('20-second-result')
+  await me.click('button[data-sitting-action=accept]')
+  await me.says('First mate gets it when it’s free.')
+  await me.says('Accepted by you')
+  assert.equal(await inThisApp(), false)
+  await free()
+  await me.says('Then that’s done.')
+  await idle()
+  await heard('I accepted a result.\n\nVoyage: Count the notes\nStep: Count them')
+  await overview()
+  await me.until(`/^Accepted\\s+count.txt now says[^]*Accepted by you/.test(document.querySelector('[data-accepted-work]')?.innerText ?? '')`, 'the accepted result on the Voyage')
+  assert.equal(await me.evaluate(`/Running|In progress|Not started/.test(document.querySelector('.journey').innerText)`), false)
+  await both('21a-voyage'); await narrow('21a-voyage')
+  await me.click('[data-open-step=s1]')
+  await me.says('First mate has it.')
+  await both('21-accepted')
+  await back()
+  await idle()
+  await me.shot('22-told')
+  for (const words of ['I sent back a result.', 'I accepted a result.', 'My answers for “Count the notes”', 'I approve the plan for “Count the notes”', 'I answered a question.']) assert.equal(await mineSaid(words), 1, words)
+  const made = notes(), of = kind => made.filter(x => x.kind === kind)
+  assert.deepEqual([of('handback').length, of('return').map(x => [x.caller, x.body.reason]), of('acceptance').map(x => [x.caller, x.body.judgment])],
+    [2, [['person:owner', 'Say it in a sentence']], [['person:owner', 'Accepted.']]])
+  assert.equal(of('return')[0].body.handback, of('handback')[0].id)
+  assert.equal(of('plan').at(-1).body.steps[0].status, 'done')
+  assert.match(of('plan').at(-1).refs[0].id, /^marlotte:page\//)
+  // Reported again after he accepted it, it is his to judge again, and nothing says he accepted the new words.
+  const newer = `There are ${plain} notes, and one is empty.`
+  marlotte('--caller', 'agent:engineer', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'newer-1', '--input',
+    JSON.stringify({ voyage: N, kind: 'handback', level: 'recorded', body: { assignment: of('assignment')[0].id, outcome: newer } }))
+  await overview()
+  await me.until(`/Changed after you accepted it/.test(document.querySelector('[data-needs]')?.innerText ?? '') && !document.querySelector('[data-accepted-work]')`, 'the Voyage no longer accepted')
+  assert.equal(await me.evaluate(`[...document.querySelectorAll('[data-rail-work]')].some(x => x.innerText === 'Accepted')`), false)
+  await both('22a-changed'); await narrow('22a-changed')
+  await result(newer)
+  await me.says('Accepted work can’t be sent back. To have it changed, tell First mate.')
+  await both('22b-changed-step'); await narrow('22b-changed-step')
+  await me.click('button[data-sitting-action=accept]')
+  await me.until(`document.querySelector('[data-stands]')?.innerText.startsWith('Accepted by you')`, 'the new result accepted')
+  await overview()
+  await me.until(`document.querySelector('[data-accepted-work]')?.innerText.includes('one is empty')`, 'the Voyage accepted again')
+  // Then the step is reworded: both wordings are shown, and it is his to accept again.
+  const entry = (caller, key, input) => marlotte('--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', key, '--input', JSON.stringify({ voyage: N, level: 'recorded', ...input }))
+  await me.click('[data-open-step=s1]')
+  await me.says('Accepted by you')
+  const planned = of('plan').at(-1), reworded = { ...planned.body, revision: planned.body.revision + 1, steps: planned.body.steps.map(s => ({ ...s, title: 'Count every note' })) }
+  entry('agent:first-mate', 'reworded-1', { kind: 'plan', supersedes: planned.id, body: reworded })
+  await me.until(`/Changed after you accepted it[^]*When you accepted it\\s+Count them[^]*Now\\s+Count every note/.test(document.querySelector('.journey')?.innerText ?? '') && document.querySelector('[data-sitting-action=accept]')`, 'the old words, the new and Accept')
+  await both('22c-reworded'); await narrow('22c-reworded')
+  await me.click('[data-sitting-action=accept]')
+  await me.says('Accepted by you')
+  // A crew member's word that he accepted something is only their word.
+  const work = entry('agent:first-mate', 'claim-1', { kind: 'assignment', body: { step: 's1', holder: { role: 'engineer' } } })
+  entry('agent:engineer', 'claim-2', { kind: 'handback', body: { assignment: work.id, outcome: 'It counts drafts too.' } })
+  entry('agent:engineer', 'claim-3', { kind: 'acceptance', body: { assignment: work.id, accepted_by: 'owner', judgment: 'Fine.' } })
+  await me.says('Engineer says you accepted this, but you haven’t here.')
+  await both('22d-claimed'); await narrow('22d-claimed')
+  await me.until(`document.querySelector('.journey [data-sitting-action=accept]')`, 'Accept kept')
+  // Below it stands the earlier work, which he did accept.
+  assert.doesNotMatch(await me.evaluate(`document.querySelector('.journey [data-evidence]').innerText + document.querySelector('.journey > [data-stands]').innerText`), /Accepted by you/)
+  await back()
+  await idle()
 
   // Its program ends while the Engine is away, so nobody records it. With the Engine back, the next words go.
   engine.kill('SIGKILL')
@@ -452,9 +665,57 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.says('role was given up here')
   await idle()
   await me.shot('8a-released')
-  // Opened again his next message takes the role again, and what wasn't recorded is.
   await me.quit()
   await reopen()
+  // An answer that can't go says why, on the Voyage and on Home. Send tries again, and says it did.
+  const question = (key, question) => {
+    record('agent:engineer', key, { kind: 'decision', body: { question, options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' } })
+    return marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.findLast(x => x.kind === 'decision')
+  }
+  const posters = async () => {
+    const row = `[...document.querySelectorAll('[role=treeitem][data-slug=posters], [data-journey-row]')].find(x => x.getClientRects().length && x.innerText.includes('Print the posters'))`
+    await me.until(row, 'the posters in the sidebar'); await me.evaluate(row + '.click()'); await me.click('[data-voyage-views] [data-view=overview]')
+  }
+  question('posters-2', 'Should they fold?')
+  await posters()
+  await me.click('[data-needs] [data-open-sitting]')
+  await me.click('form[data-answer] label')
+  await me.click('button[data-sitting-action=answer]')
+  await posters()
+  const late = words => me.until(`document.querySelector('[data-untold]')?.innerText.includes(${JSON.stringify(words)})`, words)
+  await late('You answered “Should they fold?”')
+  await late('It wasn’t sent to First mate. First mate hasn’t started.')
+  await both('23-not-sent'); await narrow('23-not-sent')
+  await home()
+  // It is the fourth thing there, and three are shown.
+  await me.click('[data-home-needs] [data-needs-all]')
+  await me.until(`/You answered “Should they fold[?]”[^]*Print the posters · Not sent to First mate/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
+  await me.shot('23a-home'); await wait(400); await me.shot('23a-home')
+  await me.click('[data-home-needs] [id^=open-home-unsent]')
+  // A crew member puts something in its place. Both are shown, and he takes his back.
+  const answered = marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.findLast(x => x.kind === 'decision')
+  record('agent:engineer', 'posters-3', { kind: 'decision', supersedes: answered.id, body: { question: 'Should they fold in three?', options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' } })
+  await late('Engineer has replaced it since: “Should they fold in three?”')
+  await both('24-replaced'); await narrow('24-replaced')
+  await me.click('[data-untold] [data-quiz-press=ruling-back]')
+  await me.until(`!document.querySelector('[data-untold]')`, 'it was taken back')
+  assert.ok(!(await said()).some(([, body]) => body.includes('Should they fold?')))
+  // One that still stands goes with their Send, which starts First mate.
+  await posters()
+  await me.click('[data-needs] [data-open-sitting]')
+  await me.click('form[data-answer] label')
+  await me.click('button[data-sitting-action=answer]')
+  await posters()
+  await late('You answered “Should they fold in three?”')
+  await me.evaluate(`document.querySelector('[data-untold] [data-quiz-press=ruling]').focus()`)
+  await me.click('[data-untold] [data-quiz-press=ruling]')
+  // One he pressed Send on stays, to say what came of it, with nothing left to press.
+  await late('First mate has it.')
+  assert.ok(await me.evaluate(`!document.querySelector('[data-untold] button')`))
+  for (let n = 0; !(await said()).some(([, body]) => body.includes('Should they fold in three?')); n++) { assert.ok(n < 100, 'First mate was given it'); await wait(100) }
+  await back()
+  await idle()
+  // What wasn't recorded is, now that it holds the role again.
   await say('And now?')
   await me.says('You said And now?')
   await idle()
@@ -523,18 +784,6 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
     assert.deepEqual(shownNow.filter(i => i.text === `Killed after ${ms}.`).map(i => [i.stuck, i.unsent]), [[undefined, undefined]], 'shown once, ' + ms)
   }
 
-  // In both themes, at the size he uses.
-  const both = async name => {
-    if (!shots) return
-    await me.run('size', [1440, 900])
-    for (const value of ['fieldnotes', 'midnight']) {
-      await me.evaluate(`development.read().then(r => development.commit(r.profile.revision, { scope: 'application', id: 'theme', value: '${value}' })).then(() => 1)`)
-      await me.until(`document.documentElement.dataset.theme === '${value}'`, value)
-      await wait(400)
-      await me.shot(name + '-' + value)
-    }
-    await me.run('size', [1280, 900])
-  }
   // Beside a Voyage, ⌘J opens the same conversation, and it knows what is open.
   const beside = '[data-beside] ' + box, jay = () => me.run('key', ['j', 'meta'])
   const about = () => me.evaluate(`document.querySelector('[data-beside]:not([hidden]) [data-own-about]')?.innerText.trim() ?? null`)

@@ -122,5 +122,7 @@ export type Preferences = ReturnType<typeof preferences>
 export { change, fresh, parse, type PreferenceHost } from '../model/preferences'
 
 export { arrangements, beside, blocksKept, rail, scale, type Arrangement, type BlocksKept } from '../model/preferences'
+// Whether a key pressed in a message box sends it, as `send` has it. The other one starts a new line.
+export const sends = (ev: { key: string; shiftKey: boolean; metaKey: boolean; isComposing: boolean }, how: Scalar) => ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && (how !== 'command' || ev.metaKey)
 export { english } from '../model/words'
 export { notices } from '../model/notices'

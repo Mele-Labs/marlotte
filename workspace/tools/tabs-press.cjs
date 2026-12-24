@@ -14,7 +14,7 @@ const given = (n, more = {}) => ({ entry: 'as-s' + n, seq: 10 + n, holder: { rol
 const back = (n, outcome) => ({ entry: 'hb' + n, seq: 20 + n, ...by, outcome, refs: [], commits: ['a1b2c3d'], claims: [] })
 const report = 'Charts open from the kept tiles in 0.4 seconds with the network off.'
 const steps = [
-  { id: 's1', title: 'Keep the tiles you have looked at', outcome: 'Tiles stay on this Mac for thirty days.', status: 'done', ...by, assignment: given(1, { handback: back(1, 'Tiles are kept for thirty days.'), checks: [ran('cargo test -p charts', 0)], accepted: { ...his, acceptedBy: 'owner', judgment: 'It does what I asked.' } }) },
+  { id: 's1', title: 'Keep the tiles you have looked at', outcome: 'Tiles stay on this Mac for thirty days.', status: 'done', accepted: true, ...by, assignment: given(1, { handback: back(1, 'Tiles are kept for thirty days.'), checks: [ran('cargo test -p charts', 0)], accepted: { ...his, acceptedBy: 'owner', own: true, judgment: 'It does what I asked.' } }) },
   { id: 's2', title: 'Open a chart with no signal', outcome: 'A chart looked at before opens within a second with no signal.', status: 'running', ...by, assignment: given(2, { handback: back(2, report), checks: [ran('cargo test -p charts', 0)] }) },
   { id: 's3', title: 'Say how old a chart is', status: 'running', ...by, assignment: given(3) },
   { id: 's4', title: 'Fetch the next harbor ahead of time', status: 'queued', ...by },
@@ -62,7 +62,7 @@ const seen = (page, sel) => page.locator(sel).evaluate(el => { const r = el.getB
 for (const width of [1440, 390]) part('Tabs ' + width, async browser => {
   const s = await voyage(browser, { width, theme: width === 390 ? 'midnight' : 'fieldnotes' }), { page } = s, w = width + ': '
   check(w + 'each part with something in it has a tab, marked with what waits', (await s.tabs()).join() === 'Overview,Plan 1 of 4 accepted,Questions 2 waiting for you,Results 1 waiting for you', await s.tabs())
-  check(w + 'the Overview is lit, and is Now, then Decided', await s.lit() === 'overview' && (await page.locator('[data-journal] h2 >> visible=true').allInnerTexts()).join() === 'Now,Decided', await page.locator('[data-journal] h2 >> visible=true').allInnerTexts())
+  check(w + 'the Overview is lit, and is Needs you, Now, then Decided', await s.lit() === 'overview' && (await page.locator('[data-journal] h2 >> visible=true').allInnerTexts()).map(t => t.split('\n')[0]).join() === 'Needs you,Now,Decided', await page.locator('[data-journal] h2 >> visible=true').allInnerTexts())
   check(w + 'Decided has the latest three', await page.locator('[data-kind=decided] article:visible, [data-kind=decided] li:visible').count() === 3, await page.locator('[data-kind=decided]').innerText())
   check(w + 'a running step shows no amount', !/%|\bminutes?\b/.test(await s.text('[data-kind=now]')))
   await page.locator('#voyage-waiting').click()
@@ -155,14 +155,13 @@ for (const width of [1440, 390]) part('Sitting ' + width, async browser => {
   check(w + 'Escape goes back to the same place in it', await s.heading() === 'Sitting, 3 of 3', await s.heading())
   await page.locator('[data-result] [data-proof]').click()
   await until(page, 'step-title')
-  await page.locator('[data-view=step] [data-accept] textarea').fill('It opens at once.')
   await page.locator('[data-view=step] [data-sitting-action=accept]').click()
   await until(page, 'sitting-title')
   check(w + 'accepting in the step goes on, with focus on the Sitting’s heading', await s.heading() === '1 left for later', await s.heading())
   await page.waitForFunction(() => window.__press.sent.length === 2)
   // One wasn’t recorded: it comes back before the Sitting ends. The other was.
   const sitting = { ve_8: { state: 'refused', kind: 'decision', said: 'A month\nHalf a thought', question: old.question, decision: old } }
-  const accepted = steps.map(x => x.id !== 's2' ? x : { ...x, status: 'done', assignment: { ...x.assignment, accepted: { ...his, acceptedBy: 'owner', judgment: 'It opens at once.' } } })
+  const accepted = steps.map(x => x.id !== 's2' ? x : { ...x, status: 'done', accepted: true, assignment: { ...x.assignment, accepted: { ...his, acceptedBy: 'owner', own: true, judgment: 'Accepted.' } } })
   await page.waitForTimeout(1600)
   await s.change({ ...base, revision: 5, steps: accepted, sitting })
   await page.locator('[data-decision=ve_8]').waitFor()
@@ -284,6 +283,39 @@ part('Beside First mate', async browser => {
   check('Going through the tabs and a Sitting never draws the conversation again', same === 0, same)
   check('and what was being written in it is still there', await words.evaluate(el => (el.value ?? el.textContent)) === 'Half a message')
   await s.close()
+})
+
+part('What isn’t in a Sitting', async browser => {
+  const told = { key: 'as-s1:ve_60', kind: 'acceptance', target: 'as-s1', name: steps[0].title, how: 'no' }
+  const journal = { ...base, steps: unstarted, decisions: [harbor], asking: [{ role: 'first-mate', kind: 'permission', voyage: 'harbor' }], told: [told] }
+  const s = await voyage(browser, { journal }), { page } = s, menu = () => page.locator('[data-module-menu] button').allInnerTexts()
+  await page.locator('#voyage-waiting').click()
+  const names = await menu()
+  check('A crew member’s question and an answer First mate may not have count as waiting, and are named', await s.text('#voyage-waiting') === '3 waiting' && names.join('|').startsWith(`Go through them|First mate needs your permission|${harbor.question}|`) && /First mate may not have it/.test(names[3]) && names.length === 4, names)
+  await page.keyboard.press('Escape')
+  await s.waiting('may not have it')
+  check('its name opens the Overview on that answer, with its Send', await s.lit() === 'overview' && await s.focus() === 'told-' + told.key && await page.locator('[data-untold] [data-tell]').isVisible(), await s.focus())
+  await s.waiting('needs your permission')
+  await page.waitForTimeout(400)
+  check('and the crew member’s name opens its conversation', await page.locator('main [data-own-box]').isVisible() && !await page.locator('#journal-title:visible').count())
+  await s.close()
+})
+
+part('Needs you stays', async browser => {
+  const s = await voyage(browser), { page } = s, block = page.locator('[data-journal] [data-board-block][data-kind=needs-you]'), grip = block.locator('[data-board-handle]')
+  await grip.focus(); await page.keyboard.press('Enter'); await page.locator('[data-module-menu]').waitFor()
+  const rows = await page.locator('[data-module-menu] button').allInnerTexts()
+  check('Needs you has no Remove, and its menu says it stays', !rows.some(x => /Remove|Hide/.test(x)) && rows.some(x => x.includes('Always stays on the page')), rows)
+  await page.keyboard.press('Escape'); await grip.focus(); await page.keyboard.press('Delete'); await page.waitForTimeout(300)
+  check('and Delete leaves it there', await block.count() === 1)
+  await s.change({ ...base, revision: 5, steps: unstarted, decisions: [] }); await page.waitForTimeout(300)
+  check('With nothing waiting it takes no room, and the head counts nothing', await block.evaluate(el => el.offsetHeight) === 0 && !await page.locator('#voyage-waiting:visible').count(), await s.text('[data-journal]'))
+  await s.close()
+  // Arranged without it, before it had to stay.
+  const kept = [{ number: 1, layout: { v: 1, blocks: [{ id: 'd', kind: 'decided', shows: {}, column: 0, order: 0, width: 12, height: 0 }] } }]
+  const t = await voyage(browser, { layouts: async what => what === 'list' ? { state: 'ok', layouts: kept } : { state: 'unavailable' } })
+  check('An arrangement that left it out shows it again', await t.page.locator('[data-journal] [data-board-block][data-kind=needs-you]').isVisible(), await t.text('[data-journal]'))
+  await t.close()
 })
 
 part('Add, with no goal', async browser => {

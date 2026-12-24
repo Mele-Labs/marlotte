@@ -11,12 +11,12 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked'; ran?: number; images?: string[]; pictures?: string[]; missing?: string[] }
+  | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
   | OwnTool)
-export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; parent?: string
+export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; error?: boolean; finished?: boolean; parent?: string
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; quiz?: QuizCard }
 export type OwnPage = {
   rev: number; name: string; title: string; state: 'off' | 'starting' | 'idle' | 'working' | 'waiting'; since: string; stopping: boolean; sample: boolean
@@ -85,19 +85,21 @@ const ours: Record<string, [Icon, doing: string, did: string, to?: (x: Input) =>
 }
 const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
 
+// Its session ended before a result came, so nothing here may say that it was done.
+export const cutOff = (i: OwnTool) => i.output === undefined && !i.finished && !i.running && !i.error && i.ask?.state !== 'waiting'
 // One line that says what it did, or is doing.
 export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>): { icon: Icon; verb: string; subject: string; code?: boolean } {
-  const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), on = !!i.running || i.ask?.state === 'waiting'
+  const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), cut = cutOff(i), on = cut || !!i.running || i.ask?.state === 'waiting'
   if (i.name === 'Read') return { icon: 'file', verb: on ? 'Reading' : 'Read', subject: path, code: true }
   if (changes[i.name]) return { icon: 'doc', verb: on ? 'Editing' : i.error ? 'Didn’t edit' : i.name === 'Write' ? 'Wrote' : 'Edited', subject: path, code: true }
   if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: on ? 'Running' : 'Ran', subject: str(x.description) } : { icon: 'terminal', verb: on ? 'Running' : 'Ran', subject: first(str(x.command)), code: true }
   if (i.name === 'Grep' || i.name === 'Glob') return { icon: 'search', verb: on ? 'Searching for' : 'Searched for', subject: str(x.pattern), code: true }
   if (i.name === 'WebSearch') return { icon: 'search', verb: on ? 'Searching the web for' : 'Searched the web for', subject: str(x.query) }
   if (i.name === 'WebFetch') return { icon: 'open', verb: on ? 'Opening' : 'Opened', subject: str(x.url) }
-  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: on ? 'A helper is working:' : i.error ? 'A helper stopped:' : 'A helper finished:', subject: str(x.description) }
+  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: cut ? 'A helper was working:' : on ? 'A helper is working:' : i.error ? 'A helper stopped:' : 'A helper finished:', subject: str(x.description) }
   if (i.name === 'Skill') return { icon: 'overview', verb: on ? 'Using skill' : 'Used skill', subject: str(x.skill ?? x.command) }
   if (i.name === 'TaskCreate') return { icon: 'pending', verb: 'To do', subject: str(x.subject) }
-  if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' ? 'done' : 'pending', verb: x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
+  if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' && !cut ? 'done' : 'pending', verb: cut ? 'Updating' : x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
   if (i.name === 'ExitPlanMode') return { icon: 'overview', verb: 'Plan', subject: '' }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(i.name)
   const our = mcp?.[1] === 'marlotte' ? ours[mcp[2]] : undefined
@@ -143,20 +145,28 @@ function todos(i: OwnTool): string {
 }
 
 const SIGN_IN = 'Run <code>claude auth login</code> in Terminal'
-// What is left to do about a sign-in that failed, among all that was said. Nothing, once it was tried again.
+// First mate has it, so the sign-in works. One of Claude Code's own commands needs none.
+const through = (x: OwnItem) => x.kind === 'you' && !x.text.startsWith('/') && !x.sending && !x.queued && !x.unsent && !x.unsure && !x.stuck && x.unanswered !== 'removed'
+// A sign-in that failed is said once, by the newest, and only while it is true.
+const signedIn = (i: OwnItem, all: readonly OwnItem[]) => all.slice(all.indexOf(i) + 1).some(x => through(x) || x.kind === 'event' && x.event === 'signed-out')
+// What is left to do once the owner has signed in, among all that was said.
 function next(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnItem[]): string {
-  const n = all.indexOf(i), since = all.slice(n + 1), mine = all.slice(0, n).filter(x => x.kind === 'you').at(-1)
-  if (since.some(x => x.kind === 'event' && x.event === 'signed-out')) return ''
-  if (i.begun) return since.some(x => x.kind === 'you') ? '' : `tell ${e(title)} to carry on`
-  return mine?.kind !== 'you' || mine.sending ? '' : mine.refused ? 'send this again' : mine.unsent ? 'send your next message' : ''
+  const n = all.indexOf(i), mine = all.slice(0, n).filter(x => x.kind === 'you' && x.unanswered !== 'removed').at(-1)
+  if (i.begun) return all.slice(n + 1).some(x => x.kind === 'you') ? '' : `tell ${e(title)} to carry on`
+  return mine?.kind !== 'you' || mine.sending ? '' : mine.refused ? all.slice(0, n).filter(x => x.kind === 'you' && x.unsent).length > 1 ? 'send these again' : 'send this again' : mine.unsent ? 'send your next message' : ''
+}
+// What was being changed when it was cut off, by title where it has one.
+const halfMade = (titles: readonly string[]) => {
+  const named = [...new Set(titles.filter(Boolean))].map(t => `“${e(t)}”`)
+  return `${titles.length > 1 ? 'Changes' : 'A change'}${named.length ? ` to ${named.join(' and ')}` : ''} may be half made`
 }
 function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnItem[]): string {
   const t = e(title)
   if (i.event === 'signed-out') {
     const then = next(i, title, all)
-    return `Claude Code couldn’t sign in${i.text ? `: ${e(i.text)}` : ''}.${then ? ` ${SIGN_IN}, then ${then}.` : ''}`
+    return `Claude Code couldn’t sign in${i.text ? `: ${e(i.text)}` : ''}. ${SIGN_IN}${then ? `, then ${then}` : ''}.`
   }
-  if (i.event === 'unfinished') return `A change${i.text ? ` to “${e(i.text)}”` : ''} may be half made. Your next message tells ${t} to look before doing it again.`
+  if (i.event === 'unfinished') return `${halfMade([i.text ?? ''])}. Your next message tells ${t} to look before doing it again.`
   if (i.event === 'ignored') return `Marlotte uses only your Claude subscription, so ${t} was started without ${e(i.text ?? '')} from your shell.`
   const words: Record<string, string> = {
     failed: `${t} couldn’t finish that turn.`,
@@ -164,10 +174,31 @@ function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly
     recalled: `New conversation. ${t} was given the one above.`,
     'recalled-part': `New conversation. ${t} was given the latest part of the one above. The oldest part was too long.`,
     'no-tools': `Marlotte’s tools aren’t available in this conversation, so ${t} can’t change Voyages or Pages here.`,
+    unread: `Marlotte couldn’t read its record of what ${t} was given, so it can’t tell about some messages. The old record is kept on this Mac.`,
     unsaved: `Marlotte couldn’t save where ${t} works. The conversation is recorded, but after you reopen Marlotte ${t} starts a new conversation.`,
   }
   return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
 }
+
+// What First mate never read goes together, so the last of those has the button, and it says how many go.
+function unread(i: OwnItem & { kind: 'you' }, page: OwnPage, all: readonly OwnItem[]): string {
+  const waits = all.filter(x => x.kind === 'you' && x.unsent && !x.sending), n = waits.length, more = n > 1
+  if (more && waits.at(-1)!.id !== i.id) return `<small>${e(page.title)} hasn’t read this.</small><div data-own-stuck>${act('drop', 'Remove')}</div>`
+  return `<small>${e(page.title)} hasn’t read ${more ? 'these. They go' : 'this. It goes'} with your next message.</small><div data-own-stuck>${act('again', n > 2 ? `Send all ${n} again` : more ? 'Send both again' : 'Send again')}${act('drop', 'Remove')}</div>`
+}
+// Several that nobody can tell of are each sent by themselves, and what that does is said once.
+function doubted(i: OwnItem & { kind: 'you' }, title: string, all: readonly OwnItem[]): string {
+  const last = all.filter(x => x.kind === 'you' && x.unsure && !x.sending && !x.text.startsWith('/')).at(-1)?.id === i.id
+  return `<small>Marlotte can’t tell whether ${e(title)} has this.${last ? ` Send it again, and ${e(title)} checks what’s done first.` : ''}</small><div data-own-stuck>${act('again', 'Send again')}${act('drop', 'Remove')}</div>`
+}
+// Said once, under the last that waits.
+function upNext(i: OwnItem & { kind: 'you' }, page: OwnPage, all: readonly OwnItem[]): string {
+  if (page.state !== 'working' && page.state !== 'waiting') return '<small>Sending</small>'
+  const waits = all.filter(x => x.kind === 'you' && x.queued && !x.sending)
+  return waits.at(-1)?.id === i.id ? `<small>${e(page.title)} reads ${waits.length > 1 ? 'these' : 'this'} next</small>` : ''
+}
+// One the owner took back.
+const taken = (i: OwnItem & { kind: 'you' }, title: string) => i.undo ? `<small>Removed. ${i.doubt ? `If ${e(title)} has it, your next message says to leave it` : 'It won’t go with your next message'}.</small><div data-own-stuck>${act('undo', 'Undo')}</div>` : `<small>Removed.${i.told ? ` ${e(title)} was told to leave it.` : ''}</small>`
 
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
 // it started did, and `all` is the conversation it stands in.
@@ -176,21 +207,25 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   switch (i.kind) {
     case 'you': return li('you', `${i.about ? ownAboutHTML(i.about) : ''}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${e(i.text)}</div>`
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
-      + (i.sending ? '<small>Sending</small>' : i.queued ? `<small>${page.state === 'working' || page.state === 'waiting' ? `${e(page.title)} reads this next` : 'Sending'}</small>` : i.refused ? `<div data-own-stuck>${act('again', 'Send again')}</div>` : i.unsent ? `<small>${e(page.title)} hasn’t read this. It goes with your next message.</small>` : '')
+      + (i.sending ? '<small>Sending</small>' : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
-      + (i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
+      + (i.unanswered === 'removed' ? taken(i, page.title) : i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>${i.half ? `${halfMade(i.half)}, and this got no answer. Ask again, and ${e(page.title)} looks at what’s there first.` : `No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${messageBody(i.text)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
-    case 'event': return li('event', eventWords(i, page.title, all))
+    case 'event': return i.event === 'signed-out' && signedIn(i, all) ? li('event', '', ' hidden') : li('event', eventWords(i, page.title, all))
     case 'tool': {
       const waiting = i.ask?.state === 'waiting'
       if (i.quiz) return li('quiz', quizCard(i.quiz))
       if (i.name === 'TodoWrite') return li('todos', todos(i))
       if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${question(i)}</section>`)
+      // What was reported, and the way to it. The rest of the call is Marlotte's own.
+      if (i.name === 'mcp__marlotte__voyage_report' && !i.running && !waiting && !i.error)
+        return li('result', `<section data-quiz-line data-result-card><div><p class="journey-note">Result</p><p>${e(str(i.input.result))}</p></div><button type="button" class="primary" data-in-app="marlotte:result/${e(str(i.input.voyage))}/${e(str(i.input.step))}">See the result</button></section>`)
       const line = toolLine(i, page), delta = changes[i.name] && !i.error ? changed(i) : ''
       const summary = `${icon(i.error ? 'refused' : line.icon)}<span>${line.verb}${line.subject ? ` ${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
         + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.error ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : '')
+        + (cutOff(i) && i.ask?.state !== 'withdrawn' ? '<small>Cut off</small>' : '')
       const nested = inner.map(x => ownItemHTML(x, page, isOpen(x.id))).join('')
       return li(waiting ? 'ask' : 'tool', waiting
         ? `<section data-waiting aria-label="${e(page.title)} needs your answer"><p data-own-line>${summary}</p>${body(i, nested)}${answers(i)}</section>`

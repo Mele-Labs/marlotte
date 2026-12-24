@@ -467,6 +467,8 @@ pub enum Failure {
     Unreachable(String),
     /// There is no home folder to look for the Engine in. Exit 2.
     NoHome(String),
+    /// The Engine was started and has not answered yet; it was left to finish. Exit 2.
+    Starting(String),
     /// The command was wrong; nothing was sent. Exit 64.
     Usage(String),
     /// A stream ended because Engine went away, under `--json`; its last cursor, if it read any
@@ -483,6 +485,7 @@ impl From<ClientError> for Failure {
         match e {
             ClientError::NoHome => Failure::NoHome(e.to_string()),
             ClientError::Unreachable(message) => Failure::Unreachable(message),
+            ClientError::Starting(message) => Failure::Starting(message),
             ClientError::Rejected { error, .. } => Failure::Rejected(error),
             other => Failure::Client(other.to_string()),
         }
@@ -521,6 +524,7 @@ impl Failure {
             Failure::Client(message) => say("internal", &message, 1),
             Failure::Failed(message) => say("failed", &message, 1),
             Failure::Unreachable(message) | Failure::NoHome(message) => say("unreachable", &message, 2),
+            Failure::Starting(message) => say("starting", &message, 2),
             Failure::Usage(message) => say("usage", &message, USAGE),
             Failure::Ended(message, cursor) => {
                 out::line(&failure_json("unreachable", &message, Some(cursor.map(|cursor| cursor.to_string()))));

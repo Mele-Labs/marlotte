@@ -15,7 +15,7 @@ export const kinds: readonly Kind[] = [page, conversation, now, plan, needsYou, 
 
 const b = (id: string, kind: Kind) => ({ id, kind: kind.kind, shows: {}, height: 0, place: 0 })
 // What a Voyage shows until he arranges it.
-export const usual: Arrangement = [[{ width: 12, blocks: [b('now', now), b('decided', decided), b('pages', pages)] }]]
+export const usual: Arrangement = [[{ width: 12, blocks: [b('needs', needsYou), b('now', now), b('decided', decided), b('pages', pages)] }]]
 
 // What a page of blocks is made of, and how it speaks of itself.
 export type Place = {

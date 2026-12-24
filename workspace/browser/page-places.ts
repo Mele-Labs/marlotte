@@ -1,9 +1,9 @@
 import type { Arranged, PageChange, PagePlace } from '../application/page-editor'
-import { matching, type Item } from '../components/palette'
+import type { Item } from '../components/palette'
 import { placeId, placePagesHTML, type ListRow } from '../components/pages'
 import { expand } from '../components/rail'
 import { openRow, type PageStore } from './page-list'
-import { palette } from './palette'
+import type { MenuItem } from './menu'
 
 // Where a Page can go, named as he knows it. `ship` is the Ship's own name.
 export type Places = { ship(): string; all(): Item[]; shown(): string; open(place: PagePlace): void }
@@ -60,27 +60,19 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
     tell(undoing ? 'Undone' : does(r, change), undoing ? undefined : () => void arrange({ ...r, number: next.arrangement!.number }, back, true))
   }
 
-  // Move to: the Ship, then its Missions and Voyages, found by name.
-  let moving: ListRow | undefined
-  const chooser = palette(root, {
-    items: () => places.all().map(i => {
-      const here = placeId(moving!.place!) === i.id
-      return { ...i, ...(here && { note: 'It’s here now' }), run: () => { if (!here) void arrange(moving!, { kind: 'move', place: placeOf(i.id) }) } }
-    }),
-    groups: (all, query) => {
-      const found = query.trim() ? matching(all, query) : all
-      return found.length ? [{ name: 'Places', items: found }] : []
-    },
-    texts: () => [], read: async () => {}, gaps: () => [], blank: () => [],
-  }, { id: 'move', label: 'Move to', placeholder: 'Move to a Mission or Voyage' })
+  // Move to: the Ship, then its Missions and Voyages, found by name. Where it is now is checked.
+  const moves = (r: ListRow) => (): MenuItem[] => places.all().map(i => {
+    const here = placeId(r.place!) === i.id
+    return { icon: i.icon, name: i.title, on: here, run: () => { if (!here) void arrange(r, { kind: 'move', place: placeOf(i.id) }) } }
+  })
 
   const find = (r: { draft?: string; page?: string }) => [...store.rows(), ...store.archived()].find(x => r.page ? x.page === r.page : x.draft === r.draft)
-  function menu(named: { draft?: string; page?: string }, row: HTMLElement): [string, () => void][] {
+  function menu(named: { draft?: string; page?: string }, row?: HTMLElement): MenuItem[] {
     const r = store.places() ? find(named) : undefined
     if (!r?.page || r.number === undefined) return []
-    from = row.matches('li[tabindex]') ? row : row.querySelector<HTMLElement>('button') ?? undefined
-    if (r.archived) return [['Restore', () => void arrange(r, { kind: 'unarchive' })]]
-    return [['Move to', () => { moving = r; chooser.open('', '', from) }], ['Archive', () => void arrange(r, { kind: 'archive' })]]
+    from = !row ? undefined : row.matches('li[tabindex]') ? row : row.querySelector<HTMLElement>('button') ?? undefined
+    if (r.archived) return [{ icon: 'reset', name: 'Restore', run: () => void arrange(r, { kind: 'unarchive' }) }]
+    return [{ icon: 'move', name: 'Move to', end: name(r.place!), find: 'Find a place', more: moves(r) }, { icon: 'archive', name: 'Archive', run: () => void arrange(r, { kind: 'archive' }) }]
   }
   root.addEventListener('click', ev => {
     const page = (ev.target as Element).closest<HTMLElement>('button[data-restore]')?.dataset.restore, r = page && find({ page })
@@ -89,11 +81,13 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
 
   // A Voyage's or a Mission's own Pages, where it has room for them.
   let hosts: HTMLElement[] = [], at: PagePlace = { kind: 'ship' }
+  // Plans' Pages the list didn't have, each looked for once: another program can make one without this window being told.
+  const sought = new Set<string>()
   const paint = () => hosts.forEach(paintOne)
   function paintOne(host: HTMLElement) {
     if (!host.isConnected) return
     host.hidden = !store.places()
-    const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at)), at.kind === 'voyage' ? 'No Pages in this Voyage yet.' : '')
+    const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at) || !!r.page && r.page === host.dataset.planPage), at.kind === 'voyage' ? 'No Pages in this Voyage yet.' : '')
     if (host.innerHTML === html) return
     const held = host.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
     const again = held && (held.id ? '#' + held.id : held.dataset.page ? `[data-page="${held.dataset.page}"]` : 'button')
@@ -103,6 +97,10 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
   function fill(into: Iterable<HTMLElement>, place: PagePlace) {
     hosts = [...into]
     at = place
+    for (const { dataset: { planPage: page } } of hosts) if (page && store.places() && !sought.has(page) && !find({ page })) {
+      sought.add(page)
+      void store.refresh()
+    }
     for (const host of hosts) host.onclick = ev => {
       const b = (ev.target as Element).closest<HTMLElement>('button'), back = { label: name(place), run: () => places.open(place) }
       if (!b || b.dataset.pageActions !== undefined) return

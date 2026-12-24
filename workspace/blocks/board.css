@@ -131,7 +131,6 @@
 .development :is([data-journal], [data-home-brief]) [data-board-add] { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--home-open); padding: 0 var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
 .development :is([data-journal], [data-home-brief]) [data-board-add]:hover { background: var(--selection); color: var(--ink); }
 .development :is([data-journal], [data-home-brief]) [data-board-add]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
-.development [data-module-menu] button > svg { vertical-align: -.2em; margin-inline-end: var(--talk-space-10); color: var(--ink-2); }
 .development [data-module-menu] button:disabled { color: var(--muted); }
 
 /* What was just done, at the bottom centre of the workspace. */
