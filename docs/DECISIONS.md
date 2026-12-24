@@ -146,6 +146,7 @@ These are product direction. They do not change a contract, or approve installin
 - An open question has one place. While a quiz holds it, it is counted and answered under Quiz, and the Sitting leaves it out. First mate's reading of the owner's pictures of the trial.
 - What First mate was told of the owner's answers is known from the press that carried them. The press keeps a key for each answer in the Mac's drafts, beside the message still to go, and the answers themselves stay in the Engine.
 - When crew find something that changes an approved plan, pause the affected steps and ask. Unrelated steps continue.
+  - First mate’s choice in building it: a changed or late quiz answer goes to First mate by itself. It names the old and new answers and, after an approved plan, asks First mate to hold only the steps it changes. A step on hold must say why. The Engine’s plan has no field for that, so the reason is kept in the plan entry’s references, with no format change.
 
 **First use of the trial app.** The owner called it "severely dissapointing". What he asked for:
 

@@ -65,7 +65,8 @@ async function owner(op, input, v = 1) {
 test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   t.after(async () => { for (const p of [server, app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   engine = spawn(fleetd, { env, stdio: 'ignore' })
-  await wait(1500)
+  for (let n = 0; !fs.existsSync(path.join(home, 'private', 'owner.token')); n++) { assert.ok(n < 300 && engine.exitCode === null, 'the Engine did not start: ' + engine.exitCode); await wait(100) }
+  await wait(500)
   for (const [role, title] of [['first-mate', 'First mate'], ['engineer', 'Engineer']]) await owner('crew.register', { scope: { ship: 'marlotte' }, role, title })
   const me = await open()
   await me.run('size', [1280, 900])
@@ -269,7 +270,15 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   me.run('quit').catch(() => {})
   await gone(app)
   assert.equal((await fm.use('quiz_answers', { voyage })).done, true)
-  await fm.use('voyage_step', { voyage, step: 's1', state: 'held' })
+  await fm.refused('voyage_step', { voyage, step: 's1', state: 'held' }, /why it is on hold/)
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'held', why: 'Reminders go by email / now: “100%” sure' })
+  const holds = async () => (await fm.use('voyage_read', { voyage })).plan.steps.map(s => s.why)
+  assert.deepEqual((await holds()).filter(Boolean), ['Reminders go by email / now: “100%” sure'])
+  // Another step's change keeps the reason, and it goes when the step does.
+  await fm.use('voyage_step', { voyage, step: 's3', state: 'done' })
+  assert.equal((await holds()).filter(Boolean).length, 1)
+  await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
+  assert.equal((await holds()).filter(Boolean).length, 0)
   assert.equal((await entries(voyage)).at(-1).caller, 'agent:first-mate@marlotte')
   assert.equal(server.exitCode, null)
   server.stdin.end()

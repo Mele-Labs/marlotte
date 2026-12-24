@@ -58,7 +58,7 @@ export function quizLine(q: Quiz | undefined, slug: string, asking?: Asking): st
   if (open) return line(given + skipped ? 'First mate’s quiz' : has(n), given + skipped ? `${given} of ${n} answered${skipped ? ` · ${skipped} skipped` : ''}` : e(z.questions[0].question),
     `<button type="button" id="open-quiz" data-open-quiz class="primary">${given + skipped ? 'Continue' : 'Answer'}</button>`)
   // What First mate lacks comes before a question that is only still open.
-  if (q!.unsent) return line(z.told === 'unsure' ? 'First mate may not have your answers' : 'First mate doesn’t have ' + lacks(z.told), z.told === 'held' ? 'It gets them with your next message.' : z.told === 'unsure' ? 'Sending again won’t repeat them.' : 'They’re recorded here. Send them so it can work from them.',
+  if (q!.unsent) return line(z.told === 'unsure' ? 'First mate may not have your answers' : 'First mate doesn’t have ' + lacks(z.told), z.told === 'held' ? 'It gets them with your next message.' : z.told === 'unsure' ? 'Sending again won’t repeat them.' : (z.told === 'changed' || z.told === 'late' ? 'It’s' : 'They’re') + ' recorded in this Voyage.',
     z.told === 'held' ? '<button type="button" id="open-quiz" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button" id="open-quiz" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`)
   if (skipped) return line(skipped === 1 ? 'One question is still open' : skipped + ' questions are still open', e(z.questions[firstWaiting(z)].question), `<button type="button" id="open-quiz" data-open-quiz="${firstWaiting(z)}">Answer</button>`)
   // Finished, its answers are with the Voyage's other decisions.

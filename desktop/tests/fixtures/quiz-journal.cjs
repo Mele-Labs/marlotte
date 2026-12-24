@@ -54,7 +54,7 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
       const all = entries(), live = all.filter(x => !all.some(y => y.supersedes === x.id))
       shown = { all, view: { state: 'ready', voyage: { status: 'open', ...voyage, through: all.length }, steps: [], earlier: [],
         decisions: live.filter(x => x.body.status === 'requested').map(x => ({ entry: x.id, seq: x.seq, by: 'first-mate', question: x.body.question, options: x.body.options ?? [], recommendation: x.body.recommendation, waiting: x.body.waiting_on })),
-        decided: live.filter(x => x.body.status === 'resolved').map(x => ({ question: x.body.question, resolution: x.body.resolution })) } }
+        decided: live.filter(x => x.body.status === 'resolved').reverse().map(x => ({ entry: x.id, question: x.body.question, resolution: x.body.resolution })) } }
       host.follow()
     }
     const sitting = require('../../sitting.cjs').open(binding, { read: async () => ({ all: entries(), partial: false }),
