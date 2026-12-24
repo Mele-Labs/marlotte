@@ -510,7 +510,12 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.click('[data-quiz-choice]')
   await me.click('[data-quiz-answer]')
   await me.says('First mate has them')
-  assert.equal(fs.existsSync(path.join(folder, 'count.txt')), false) // nothing before the go-ahead
+  await heard('My answers for “Count the notes”:\n\nShall I start?\nStart')
+  await idle()
+  // An answer to a question is no yes to the plan.
+  assert.deepEqual([fs.existsSync(path.join(folder, 'count.txt')), notes().findLast(x => x.kind === 'plan').body.steps[0].status], [false, 'waiting'])
+  await overview()
+  await me.click('[data-approve-yes]')
   // It stops to ask before it writes a file, and the Voyage, its step, the sidebar and Home all say so.
   await overview()
   await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Needs you'))`, 'the Voyage and its step need him')
@@ -524,7 +529,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.click('[data-own-act=always]')
   await me.says('It’s ready for you to look at.')
   await idle()
-  await heard('My answers for “Count the notes”:\n\nShall I start?\nStart')
+  await heard('I approve the plan for “Count the notes”.')
   const plain = counted()
   assert.match(plain, /^\d+$/)
   // While First mate is busy his press waits, and nothing says it has it.
@@ -603,7 +608,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await back()
   await idle()
   await me.shot('22-told')
-  for (const words of ['I sent back a result.', 'I accepted a result.', 'My answers for “Count the notes”', 'I answered a question.']) assert.equal(await mineSaid(words), 1, words)
+  for (const words of ['I sent back a result.', 'I accepted a result.', 'My answers for “Count the notes”', 'I approve the plan for “Count the notes”', 'I answered a question.']) assert.equal(await mineSaid(words), 1, words)
   const made = notes(), of = kind => made.filter(x => x.kind === kind)
   assert.deepEqual([of('handback').length, of('return').map(x => [x.caller, x.body.reason]), of('acceptance').map(x => [x.caller, x.body.judgment])],
     [2, [['person:owner', 'Say it in a sentence']], [['person:owner', 'Accepted.']]])
