@@ -62,6 +62,13 @@ function read(file) {
 }
 /** A file of this user's with one name, that nobody else can open. */
 const plain = st => st.isFile() && st.nlink === 1 && st.uid === process.getuid() && !(st.mode & 0o7077)
+/** What setup.json says, in one of the two shapes it is ever written in. */
+function known(base) {
+  const file = path.join(base, 'setup.json'), value = read(file)
+  if (value && value.done !== true && !(Array.isArray(value.begun) && value.begun.every(name => MADE.includes(name)))) broken(file)
+  return value
+}
+const MADE = ['home', 'hosts', 'trees', 'host', 'tree', 'project']
 /** Without a record of setting the folder up, whatever is in it is someone else's. */
 function unknown({ base, profile }) {
   const found = fs.readdirSync(base).filter(name => !['lock', 'log', 'setup.json.part', profile].includes(name) && !finders(base, name))
@@ -81,7 +88,7 @@ function take(spec) {
   const file = path.join(base, 'lock'), was = there(file)
   if (was && !plain(was)) broken(file)
   // Before anything is written there. With a lock in it, another copy may be setting it up right now.
-  if (!was && !read(path.join(base, 'setup.json'))) unknown(spec)
+  if (!was && !known(base)) unknown(spec)
   const { O_RDWR, O_CREAT, O_NONBLOCK, O_NOFOLLOW } = fs.constants, O_EXLOCK = 0x20 // macOS: flock(2) as it opens
   try { return fs.openSync(file, O_RDWR | O_CREAT | O_NONBLOCK | O_NOFOLLOW | O_EXLOCK, 0o600) } catch (error) {
     if (error.code === 'EAGAIN') return undefined
@@ -140,17 +147,17 @@ function prepare(spec, enrolment, lock, step = () => {}) {
     const ran = spawnSync(enrolment, [action], { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'ignore', 'ignore', lock], timeout: 60_000 })
     return ran.status === 0
   }
-  const known = read(file)
-  if (known?.done) {
+  const said = known(base)
+  if (said?.done) {
     for (const [dir, what] of [[at.home, 'The Engine’s folder'], [at.host, 'The crew’s folder'], [at.tree, 'The crew’s work folder']])
       if (!there(dir)) refuse('Part of Marlotte’s folder is gone', `${dir}\n${what} was moved or deleted. Put it back, then open Marlotte again. ${KEEP}`)
     if (!enrol('--verify')) refuse('Marlotte’s folder isn’t the one it set up', `${base}\nOne of its folders was copied, replaced or opened to others, or the project ${repo} was. ${KEEP}`)
     return at
   }
-  if (known?.begun) undo(spec, known.begun, step)
+  if (said) undo(spec, said.begun, step)
   else unknown(spec)
   if (!at.project && !there(repo)?.isDirectory()) refuse('Marlotte can’t find its project', `${repo} isn’t there. ${KEEP}`)
-  const begun = ['home', 'hosts', 'trees', 'host', 'tree', 'project'].filter(name => at[name] && !there(at[name]))
+  const begun = MADE.filter(name => at[name] && !there(at[name]))
   step('begin')
   record(file, { begun })
   step('home')
@@ -189,6 +196,6 @@ function crew(spec, { stage, pin }) {
 }
 
 /** Whether the folder was ever set up to the end. */
-const done = base => read(path.join(base, 'setup.json'))?.done === true
+const done = base => known(base)?.done === true
 
 module.exports = { take, prepare, crew, done, Refused }

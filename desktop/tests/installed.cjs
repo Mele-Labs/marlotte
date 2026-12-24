@@ -109,7 +109,7 @@ const talking = me => ({
   async say(at, words) {
     await talking(me).type(at, words)
     await me.step('key', ['Return'])
-    await until('an answer to ' + words, async () => { const p = await talking(me).page(); return p.state === 'idle' && p.items.some(i => i.kind === 'role' && i.text.includes(words)) })
+    await until('an answer to ' + words, async () => { return (await talking(me).page()).items.some(i => i.kind === 'role' && i.text.includes(words)) })
   },
 })
 const record = (caller, input) => JSON.parse(execFileSync(path.join(app, 'Contents/MacOS/marlotte-cli'), ['--json', '--caller', caller, 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', randomUUID(), '--input', JSON.stringify({ voyage: 'reminders', level: 'recorded', ...input })],
@@ -171,6 +171,8 @@ test('an update that is offered is installed with one press, and keeps everythin
   await me.click('[data-own-open=first-mate]')
   await me.click('[data-own-notice] [data-own-act=project]')
   await talking(me).say(box, 'Before the update')
+  // An update waits for crew that is working. After it, First mate also has the answer below to read, so nothing waits for that.
+  await until('First mate is done', async () => (await talking(me).page()).state === 'idle')
   await talking(me).type(box, 'Ask Ana ab')
   // An answer that didn't reach the Engine, as the app leaves it when the Engine is away.
   record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
@@ -211,6 +213,40 @@ test('one press goes back, and later words stay', async () => {
   assert.equal(next.build, first.tag)
   assert.deepEqual(pages(), ['Half written', 'Kept words', 'Later words'])
   await next.quit()
+})
+
+// As when the Mac is restarted during an update, or a build hangs and is closed by force once nothing watches it any more.
+test('a build that hangs is put back at its next start, which says so and opens the good one', async () => {
+  const hangs = path.join(folder, 'hangs'), said = path.join(folder, 'said-while-back'), marker = path.join(base, 'Updates/launch-pending.json')
+  fs.writeFileSync(hangs, '')
+  offer(broken)
+  const me = await start()
+  await me.act('check')
+  void me.act('update', broken.tag).catch(() => {})
+  await me.closed()
+  await until('opened once', () => JSON.parse(fs.readFileSync(marker)).launches === 1)
+  for (const { pid } of processes().filter(p => p.command === '/bin/sh ' + path.join(base, 'Updates/watchdog.sh'))) process.kill(pid, 'SIGKILL')
+  sweep()
+  await until('it ended', () => !ours().length)
+  assert.ok(fs.existsSync(marker), 'nobody put it back yet')
+  const next = await start()
+  assert.equal(next.build, first.tag)
+  assert.equal(fs.readFileSync(said, 'utf8'), 'Putting Marlotte back\n')
+  assert.deepEqual(next.asked, [])
+  const view = await next.view()
+  assert.equal(view.recovery.message, "Build 3 didn't start")
+  assert.deepEqual(pages(), ['Half written', 'Kept words', 'Later words'])
+  await next.act('dismiss')
+  await next.quit()
+  const again = await start()
+  assert.equal(again.build, first.tag)
+  assert.equal((await again.view()).recovery, null)
+  await again.quit()
+  assert.equal(fs.readFileSync(said, 'utf8'), 'Putting Marlotte back\n', 'and not said again')
+  // The next test has the same build, as if it was new.
+  fs.rmSync(hangs)
+  const state = path.join(base, 'Updates/state.json')
+  fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state)), skipped: [] }))
 })
 
 test('a build that does not start is put back by itself, and says so', async () => {
