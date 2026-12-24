@@ -164,11 +164,12 @@ export function ownConversation(port: OwnPort, name: string) {
     // Pressed again before main has answered the last one: it goes next.
     if (going) { pressed.push(press); return }
     going = press
-    // Sending is reason enough to ask where. The words wait in the box, and what is there then is what goes.
+    // Sending is reason enough to ask where. The words wait in the box as he pressed them.
     if (!page.project) {
+      field.readOnly = true
       const chosen = await act({ action: 'project' })
-      Object.assign(press, { text: field.value, images, there: true })
-      if (!chosen || !says(press)) { going = undefined; pressed = []; return }
+      field.readOnly = false
+      if (!chosen) { going = undefined; pressed = []; return }
     }
     const { text, images: sent, beside } = press
     pressing = true
@@ -199,7 +200,8 @@ export function ownConversation(port: OwnPort, name: string) {
   function edited(from: number) {
     for (const p of [going, ...pressed]) if (p && (from < p.text.length || !field.value.startsWith(p.text))) p.there = false
   }
-  field.addEventListener('beforeinput', () => edited(field.selectionStart))
+  // The browser says this of typing that the box doesn't take, too.
+  field.addEventListener('beforeinput', () => { if (!field.readOnly) edited(field.selectionStart) })
 
   // ---- The menus under the box ----
   let menu: { el: HTMLElement; what: string } | undefined
