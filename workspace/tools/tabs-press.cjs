@@ -322,7 +322,7 @@ part('What isn’t in a Sitting', async browser => {
 // The head's count, its menu and the list under Needs you are one list.
 for (const width of [1440, 390]) part('Needs you is what the head counts ' + width, async browser => {
   const told = { key: 'as-s1:ve_60', kind: 'acceptance', target: 'as-s1', name: steps[0].title, how: 'no' }
-  const cases = { 'the quiz alone': { ...base, steps: unstarted, decisions: [], quiz }, 'the quiz and the rest': { ...base, quiz }, 'a plan to approve': { ...base, steps: unstarted, decisions: [], quiz: { approval: plan } },
+  const cases = { 'the quiz alone': { ...base, steps: unstarted, decisions: [], quiz }, 'the quiz and the rest': { ...base, quiz }, 'one answered and not recorded yet': { ...base, sitting: { ve_7: { state: 'held', kind: 'decision', said: 'No, ask me first', question: harbor.question, decision: harbor } } }, 'a plan to approve': { ...base, steps: unstarted, decisions: [], quiz: { approval: plan } },
     'the crew, a question and an answer not given': { ...base, steps: unstarted, decisions: [harbor], asking: [{ role: 'first-mate', kind: 'permission', voyage: 'harbor' }], told: [told] } }
   for (const [name, journal] of Object.entries(cases)) {
     const s = await voyage(browser, { width, journal, theme: width === 390 ? 'midnight' : 'fieldnotes' }), { page } = s, w = `${width}, ${name}: `

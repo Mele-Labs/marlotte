@@ -29,7 +29,7 @@ import { relight } from './patch'
 import { released } from './released'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewMembers, crewDoes, crewStanding, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
-import { asksIn, unsentIn, evidenceView, PLAIN, type Evidence, handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pagesHTML, pendingHandback, planHTML, questionsHTML, questionsShown, railVoyage, railWork, resultsHTML, sittingHTML, sittingOutcome, stepHTML, tabNames, tabsIn, waitingIn, type SittingPlace, type Tab, type Waiting, voyageRow, voyageStands, type JournalView } from '../components/journal'
+import { asksIn, unsentIn, evidenceView, PLAIN, type Evidence, handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, needsHim, needsYouShortcut, pagesHTML, pendingHandback, planHTML, questionsHTML, questionsShown, railVoyage, railWork, resultsHTML, sittingHTML, sittingOutcome, stepHTML, tabNames, tabsIn, waitingIn, type SittingPlace, type Tab, type Waiting, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { quizHTML, quizOpen, quizUnsettled, quizWaits } from '../components/quiz'
 import { attachQuiz } from './quiz'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -2470,7 +2470,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (pressed?.dataset.stepBack !== undefined) return void stepBack()
       if (pressed?.dataset.sit) return sitOn(pressed.dataset.sit === 'close')
       if (pressed?.dataset.voyageWaiting !== undefined) {
-        const waits = waitingIn(lastView), all = lastView?.state === 'ready' && !!lastView.sitting && waits.some(w => !w.sent && inSitting(w))
+        const waits = needsHim(lastView), all = lastView?.state === 'ready' && !!lastView.sitting && waits.some(inSitting)
         return menuUnder(root, pressed, 'Waiting for you', [...(all ? [['Go through them', () => void go({ view: 'sitting' })] as [string, () => void]] : []), ...waits.map(w => [w.name, () => void showWaiting(w)] as [string, () => void])])
       }
       if ((event.target as Element).closest('button[data-ask-plan]') && lastView?.state === 'ready')

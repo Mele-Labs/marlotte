@@ -1169,7 +1169,7 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
 // with how it stands, until the Engine confirms it. Waiting since, the "No recommendation"
 // line and acceptances wait on Engine data, so they are left out.
 export const diamond = '<span data-diamond>' + icon('diamond') + '</span>'
-type Card = { entry: string; question: string; note: string; open: string; subject?: Subject; sent?: true; told?: Told }
+type Card = { entry: string; question: string; note: string; open: string; subject?: Subject; told?: Told }
 // A settled row opens its card only when its question has left the Sitting's list, the one other way to it.
 // Each open row also offers Discuss and Dismiss. A dismissed row stays listed
 // and counted, with its Open and Reopen; the primary Open moves to the first row not dismissed.
@@ -1187,7 +1187,7 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
   </section>`
   const headline = viewOnly || 'Needs you'
   const states = open.map(c => c.subject ? talkState(talk, c.subject) : { collapsed: false, returned: false })
-  const lead = Math.max(0, states.findIndex((s, i) => !s.collapsed && !open[i].sent))
+  const lead = Math.max(0, states.findIndex(s => !s.collapsed))
   return `<section data-waiting data-needs-you="${viewOnly ? 'none' : open.length > 1 ? 'several' : 'one'}" aria-labelledby="journal-waiting">
     <h2 id="journal-waiting"><span>${headline}</span><span data-count>${open.length}</span>${viewOnly ? '' : '<kbd data-keycap aria-hidden="true">⌘⇧D</kbd>'}</h2>
     <ul data-needs>${open.map((c, i) => {
@@ -1330,11 +1330,15 @@ export function waitingIn(v: JournalView | null): Waiting[] {
   ]
 }
 
+// What needs him now. The head, its menu, the tabs and Needs you all take it from here, so they never differ. What he has
+// answered already stands under the list until it is recorded.
+export const needsHim = (v: JournalView | null) => waitingIn(v).filter(w => !w.sent)
+
 // The tabs there are now, each with what waits in it, or how far the plan is. `pages` is how many Pages the Voyage has.
 // `stay` is a tab kept while he is in it.
 export function tabsIn(v: JournalView | null, pages = 0, stay?: Tab): { tab: Tab; html: string }[] {
   if (v?.state !== 'ready') return []
-  const waits = waitingIn(v)
+  const waits = needsHim(v)
   const there: Record<Tab, boolean> = { overview: true, plan: !!v.steps.length, questions: !!(sittingRows(v).length || lostAnswers(v).length || askedQuiz(v.quiz) || v.decisions.some(d => !yours(d)) || rulings(v).length), results: !!cameBack(v), pages: !!pages }
   return (Object.keys(tabNames) as Tab[]).filter(t => there[t] || t === stay).map(tab => {
     const n = waits.filter(w => w.tab === tab).length
@@ -1419,7 +1423,7 @@ function lostLine(v: Ready): string {
 // A Voyage's page: its ship, its name and what waits, then the tabs, which browser/development.ts puts after the head,
 // then the tab, a step or the Sitting.
 function voyagePage(v: Ready, view: Tab | 'step' | 'sitting', body: string, attributes = ''): string {
-  const n = waitingIn(v).length
+  const n = needsHim(v).length
   return `<section class="journey" data-journal="ready"${view === 'overview' ? '' : ` data-view="${view}"`}${attributes} tabindex="-1" aria-labelledby="journal-title">
     ${sceneOf(v)}
     <div data-voyage-head><h1 id="journal-title" tabindex="-1"${view === 'overview' ? '' : ` title="${e(v.voyage.title)}"`}>${e(v.voyage.title)}</h1>
@@ -2020,19 +2024,18 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
           : [viewOnly ? 'Decision requested' : '', x.decision.recommendation ? 'Recommended: ' + e(firstLine(x.decision.recommendation)) : ''].filter(Boolean).join(' · ') }
     : { entry: x.a.entry, question: handbackName(x), open: 'data-open-handback', note: x.mine && settled.includes(x) ? pressed(x.mine)
         : [redone(x.a), v.steps.length > 1 ? reportPreview(x,shared) : ''].filter(Boolean).join(' · ') }
-  const asked = (x: Need): Card => settled.includes(x) ? { ...card(x), sent: true } : { ...card(x), subject: subject(x, v.voyage.slug) }
+  const asked = (x: Need): Card => ({ ...card(x), subject: subject(x, v.voyage.slug) })
   // What the crew has asked in its conversations comes first: that work stands still until it is answered.
   const asks = asksIn(v, v.voyage.slug)
   // One row for each thing the Voyage's head counts, in its order, so the two never differ.
-  const waits = waitingIn(v), next = quizNeed(v.quiz)?.next
+  const waits = needsHim(v), next = quizNeed(v.quiz)?.next
   const owed = waits.map((w): Card => {
     if (w.asker) return { entry: w.asker, question: w.name, note: '', open: 'data-open-asker' }
     const told = w.focus && v.told?.find(t => 'told:' + t.key === w.key)
     if (told) return { entry: w.key, question: w.name, note: '', open: '', told }
-    const x = [...open, ...settled].find(x => w.entry === ('decision' in x ? x.decision.entry : x.a.entry))
+    const x = open.find(x => w.entry === ('decision' in x ? x.decision.entry : x.a.entry))
     return x ? asked(x) : { entry: w.key, question: w.name, note: w.key === 'quiz' && next ? e(next) : '', open: 'data-open-waiting' }
   })
-  const answered = settled.filter(x => !waits.some(w => w.entry === ('decision' in x ? x.decision.entry : x.a.entry)))
   const done = acceptedHTML(v)
   const { complete, pending, checks, work } = planStanding(v), steps = v.steps.length
   const review = complete && steps === 1 ? v.steps[0].assignment : undefined
@@ -2041,7 +2044,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   const report = review?.files && review.handback && !review.accepted && !review.handback.returned ? review : undefined
   const inline = report && !sitting && owed.length === 1 && open.length === 1 && 'a' in open[0] && open[0].a === review
   const quietNeeds = quiet(v) && !owed.length, late = unsentIn(v, v.voyage.slug).length > 0
-  const requests = (!freshRead(v) || late) && quietNeeds ? '' : needsYou(owed, [...answered.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
+  const requests = (!freshRead(v) || late) && quietNeeds ? '' : needsYou(owed, [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: 'data-open-sitting', note: stood(k, p) }))], talk,
         pending ? 'The proposed change above waits for your review.' : late ? '' : undefined, viewOnly)
   // A long plan's briefing leads with First mate's note; the goal moves to the full Plan.
