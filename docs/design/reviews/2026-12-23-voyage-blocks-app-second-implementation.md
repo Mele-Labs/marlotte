@@ -55,7 +55,7 @@ No artwork changed.
 
 ## Craftsmanship checks
 
-Pictures were taken from the staged page in a hidden browser at 1440 by 800 and 390 by 800, in Midnight and Fieldnotes. They are not kept in the repository.
+Pictures were taken from the staged page in a hidden browser at 1440 by 800 to 1000 and 390 by 844, in Midnight and Fieldnotes. They are not kept in the repository.
 
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
@@ -79,7 +79,7 @@ Pictures were taken from the staged page in a hidden browser at 1440 by 800 and 
 
 ## Words and composition
 
-- Earlier findings: 1, the box names the Voyage it is in; 2, bars and Narrower and Wider; 3, the messages fill the block; 4, Pages is a block of its own, and a Crew he adds says "Nothing from the crew yet."; 6, a default's plan takes only the room it needs, also after his first change; 7, it says that keeping his replaces the other, and Use theirs can be undone; 8, focus goes to the block that came back, and Needs you says that it stays. 5 stays open.
+- Earlier findings: 1, the box names the Voyage it is in; 2, bars and Narrower and Wider; 3, the conversation fills its column and its "…" button sits at the edge, seen without messages only; 4, Pages is a block of its own, and a Crew he adds says "Nothing from the crew yet."; 6, a default's plan takes only the room it needs, also after his first change; 7, it says that keeping his replaces the other, and Use theirs can be undone; 8, focus goes to the block that came back, and Needs you says that it stays. 5 stays open.
 - Half-typed words carried to another Voyage: this reads right. The box shows the new Voyage's name directly above his words, with a way to take it off.
 - An empty Crew that takes no room: this reads right. One he adds himself still says that it is empty.
 - "Pages can't be shown here yet." appeared only because the staged page has no Engine to say which Pages belong to a Voyage.
