@@ -157,8 +157,11 @@ async function half() {
   try {
     await opened(); await accept('s3'); await tab('overview'); await needs(`“${TITLES[2]}” is only partly in the project`)
     await wide('takes out the ones that went in, then tries again.', '2-half-done')
+    // Tried again while nothing has changed, it says the same. Once it can be set right, the app does so by itself, which may
+    // be before a press.
+    await tab('overview'); await me.click('[data-needs] [data-quiz-press=bring]'); await wait(1000); await needs(`“${TITLES[2]}” is only partly in the project`)
   } finally { fs.chmodSync(work, 0o700) }
-  await tab('overview'); await me.click('[data-needs] [data-quiz-press=bring]'); await isIn('s3')
+  await isIn('s3')
   assert.equal(git('status', '--porcelain', '--untracked-files=no'), '')
 }
 async function leftOut() {
