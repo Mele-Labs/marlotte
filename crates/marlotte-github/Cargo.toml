@@ -12,6 +12,14 @@ doctest = false
 [lints]
 workspace = true
 
+[features]
+# Lets a person at a terminal name the repository themselves. Only examples/read.rs may use it.
+by-hand = []
+
+[[example]]
+name = "read"
+required-features = ["by-hand"]
+
 [dependencies]
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }

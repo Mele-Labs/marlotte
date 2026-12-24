@@ -6,6 +6,19 @@ use serde::Serialize;
 
 use crate::run;
 
+/// The repository the Engine recorded when the owner added it to a Ship. Nothing makes one yet: see the crate's own
+/// documentation for why, and what has to exist first.
+#[derive(Clone, Debug)]
+pub struct Recorded(Repository);
+
+#[cfg(any(test, feature = "by-hand"))]
+impl Recorded {
+    /// `OWNER/NAME`, as the person at the terminal typed it.
+    pub fn by_hand(typed: &str) -> Option<Self> {
+        Repository::parse(&format!("https://github.com/{typed}")).map(Self)
+    }
+}
+
 /// A repository on github.com. Only [`Repository::of`] makes one.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Repository {
@@ -22,12 +35,21 @@ pub enum NoRepository {
     NoOrigin,
     /// `origin` isn't a repository on github.com.
     NotOnGitHub,
+    /// `origin` is a repository on github.com, and not the one recorded.
+    NotTheRecordedOne,
     /// git couldn't be run, or didn't answer.
     Unreadable,
 }
 
 impl Repository {
-    pub fn of(checkout: &Path) -> Result<Self, NoRepository> {
+    /// The recorded repository, if it is still the one `checkout` belongs to.
+    pub fn of(checkout: &Path, recorded: &Recorded) -> Result<Self, NoRepository> {
+        let found = Self::origin_of(checkout)?;
+        let same = found.owner.eq_ignore_ascii_case(&recorded.0.owner) && found.name.eq_ignore_ascii_case(&recorded.0.name);
+        same.then(|| recorded.0.clone()).ok_or(NoRepository::NotTheRecordedOne)
+    }
+
+    fn origin_of(checkout: &Path) -> Result<Self, NoRepository> {
         let checkout = checkout.canonicalize().map_err(|_| NoRepository::NotACheckout)?;
         if !checkout.join(".git").exists() {
             return Err(NoRepository::NotACheckout);

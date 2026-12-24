@@ -82,6 +82,10 @@ bridge = members.get("marlotte-crew-bridge")
 if bridge and "node" not in nodes[bridge]["features"]:
     problems.append("marlotte-crew-bridge: inspect the graph with --features marlotte-crew-bridge/node")
 
+github = members.get("marlotte-github")
+if github and "by-hand" in nodes[github]["features"]:
+    problems.append("marlotte-github: by-hand is on, which lets a caller name any repository; only examples/read.rs may use it")
+
 for need in ENGINE | APP | CLI:
     if need not in members:
         problems.append(f"{need}: not a workspace member; update this script with the crate's new name")

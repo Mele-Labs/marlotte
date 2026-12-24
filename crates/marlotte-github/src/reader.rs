@@ -146,7 +146,7 @@ impl Reader {
             Err(NotRun::Refused | NotRun::Failed) => return Outcome::CouldNotRead(Unreadable::NoAnswer),
         };
         if done.code == Some(0) {
-            return Reply::new(&done.stdout).map_or_else(|outcome| outcome, parse);
+            return Reply::new(&done.stdout, false).map_or_else(|outcome| outcome, parse);
         }
         // gh's own code for "sign in first".
         if done.code == Some(4) {
@@ -163,7 +163,7 @@ impl Reader {
             Outcome::CouldNotRead(Unreadable::NoAnswer)
         } else {
             // gh exits 1 for any error in the reply, and still prints the reply.
-            Reply::new(&done.stdout).map_or_else(|outcome| outcome, parse)
+            Reply::new(&done.stdout, true).map_or_else(|outcome| outcome, parse)
         }
     }
 }

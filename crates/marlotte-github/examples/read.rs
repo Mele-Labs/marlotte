@@ -1,25 +1,29 @@
-//! Reads a checkout's pull requests from GitHub, for real, and prints the answers. With a number, also that pull
-//! request's checks and deployments.
+//! Reads a repository's pull requests from GitHub, for real, and prints the answers. With a number, also that pull
+//! request's checks and deployments. The checkout's `origin` has to be the repository named.
 //!
-//!     cargo run -p marlotte-github --example read -- CHECKOUT [NUMBER]
+//!     cargo run -p marlotte-github --features by-hand --example read -- CHECKOUT OWNER/NAME [NUMBER]
 
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::process::ExitCode;
 
-use marlotte_github::{Reader, Repository, Want};
+use marlotte_github::{Reader, Recorded, Repository, Want};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (checkout, number) = match args.as_slice() {
-        [checkout] => (checkout, None),
-        [checkout, number] if number.parse::<NonZeroU32>().is_ok() => (checkout, number.parse().ok()),
+    let (checkout, name, number) = match args.as_slice() {
+        [checkout, name] => (checkout, name, None),
+        [checkout, name, number] if number.parse::<NonZeroU32>().is_ok() => (checkout, name, number.parse().ok()),
         _ => {
-            eprintln!("usage: read CHECKOUT [NUMBER]");
+            eprintln!("usage: read CHECKOUT OWNER/NAME [NUMBER]");
             return ExitCode::from(64);
         }
     };
-    let repository = match Repository::of(Path::new(checkout)) {
+    let Some(recorded) = Recorded::by_hand(name) else {
+        eprintln!("{name:?} is not OWNER/NAME");
+        return ExitCode::from(64);
+    };
+    let repository = match Repository::of(Path::new(checkout), &recorded) {
         Ok(repository) => repository,
         Err(why) => {
             eprintln!("No repository to read: {why:?}");

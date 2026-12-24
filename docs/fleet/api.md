@@ -91,7 +91,7 @@ These are requirements and validation goals. K3 remains open. An acknowledged re
 
 The app may reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. The daemon package produces the installed executable `marlotte-fleetd`.
 
-`marlotte-github` is the only code that uses the owner's GitHub sign-in, and [his approval](../DECISIONS.md) covers those three reads. A new request there needs his approval first. It takes a checkout's folder and trusts its caller that the Ship works on it. The Engine does not record which repositories a Ship works on, so no operation can offer these reads until it does. That record needs a schema change, and [K10](../SOURCES.md#open-conflicts) is open on how a Ship binds its roots.
+`marlotte-github` is the only code that uses the owner's GitHub sign-in, and [his approval](../DECISIONS.md) covers those three reads. A new request there needs his approval first. A crew session can rewrite a checkout's `origin`, so a read also needs the repository the Engine recorded for the Ship, and refuses a checkout that belongs to another. The Engine does not keep that record yet, so no operation can offer these reads: the value they need has no constructor. The record needs a schema change, and [K10](../SOURCES.md#open-conflicts) is open on how a Ship binds its roots.
 
 <a id="where-fleet-lives"></a>
 

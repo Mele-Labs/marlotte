@@ -12,7 +12,7 @@ use tempfile::TempDir;
 
 use crate::request::{listed, Request, CHECKS, DEPLOYMENTS, PULLS};
 use crate::run::{self, NotRun};
-use crate::{Answer, Asked, Checks, NoRepository, Outcome, Pulls, Reader, Repository, Required, Theirs, Unreadable, Want};
+use crate::{Answer, Asked, Checks, NoRepository, Outcome, Pulls, Reader, Recorded, Repository, Required, Theirs, Unreadable, Want};
 
 const HEAD: &str = "1111111111111111111111111111111111111111";
 const MERGE: &str = "2222222222222222222222222222222222222222";
@@ -77,6 +77,10 @@ impl StandIn {
 
 fn ours() -> Repository {
     Repository::parse("git@github.com:Mele-Labs/marlotte.git").unwrap()
+}
+
+fn of(checkout: &Path) -> Result<Repository, NoRepository> {
+    Repository::of(checkout, &Recorded::by_hand("Mele-Labs/marlotte").unwrap())
 }
 
 fn number(n: u32) -> NonZeroU32 {
@@ -253,13 +257,13 @@ fn no_write_reaches_gh_through_any_input_a_caller_has() {
     for address in NOT_OURS_TO_READ {
         let dir = tempfile::tempdir().unwrap();
         checkout(dir.path(), address);
-        assert_eq!(Repository::of(dir.path()), Err(NoRepository::NotOnGitHub), "{address:?}");
+        assert_eq!(of(dir.path()), Err(NoRepository::NotOnGitHub), "{address:?}");
     }
     let dir = tempfile::tempdir().unwrap();
     let named = dir.path().join("$(gh pr merge 7) --method DELETE");
     fs::create_dir(&named).unwrap();
     checkout(&named, "https://user:not-a-real-password@github.com/Mele-Labs/marlotte.git");
-    let repository = Repository::of(&named).unwrap();
+    let repository = of(&named).unwrap();
     assert_eq!(repository, ours());
 
     // The number, both wants, and whatever the last answer said.
@@ -311,21 +315,36 @@ fn a_repository_is_the_checkouts_own_origin() {
         assert_eq!(Repository::parse(address), Some(ours()), "{address}");
     }
     let dir = tempfile::tempdir().unwrap();
-    assert_eq!(Repository::of(dir.path()), Err(NoRepository::NotACheckout));
-    assert_eq!(Repository::of(&dir.path().join("gone")), Err(NoRepository::NotACheckout));
+    assert_eq!(of(dir.path()), Err(NoRepository::NotACheckout));
+    assert_eq!(of(&dir.path().join("gone")), Err(NoRepository::NotACheckout));
     checkout(dir.path(), "git@github.com:Mele-Labs/marlotte.git");
-    assert_eq!(Repository::of(dir.path()), Ok(ours()));
+    assert_eq!(of(dir.path()), Ok(ours()));
     // A folder inside a checkout gives no access to its git data.
     let inside = dir.path().join("inside");
     fs::create_dir(&inside).unwrap();
-    assert_eq!(Repository::of(&inside), Err(NoRepository::NotACheckout));
+    assert_eq!(of(&inside), Err(NoRepository::NotACheckout));
     // Nor does one that only looks like a checkout.
     fs::create_dir(inside.join(".git")).unwrap();
-    assert!(Repository::of(&inside).is_err());
+    assert!(of(&inside).is_err());
 
     let bare = tempfile::tempdir().unwrap();
     assert!(Command::new("/usr/bin/git").args(["init", "-q"]).current_dir(bare.path()).status().unwrap().success());
-    assert_eq!(Repository::of(bare.path()), Err(NoRepository::NoOrigin));
+    assert_eq!(of(bare.path()), Err(NoRepository::NoOrigin));
+}
+
+#[test]
+fn an_origin_rewritten_from_a_linked_worktree_reads_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (main, linked) = (dir.path().join("main"), dir.path().join("linked"));
+    fs::create_dir(&main).unwrap();
+    checkout(&main, "git@github.com:mele-labs/Marlotte.git");
+    let git = |at: &Path, args: &[&str]| assert!(Command::new("/usr/bin/git").args(args).current_dir(at).output().unwrap().status.success(), "{args:?}");
+    git(&main, &["-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "--allow-empty", "-m", "x"]);
+    git(&main, &["worktree", "add", "-q", linked.to_str().unwrap()]);
+    // GitHub's names ignore case, and the recorded spelling is the one used.
+    assert_eq!((of(&main), of(&linked)), (Ok(ours()), Ok(ours())));
+    git(&linked, &["config", "remote.origin.url", "git@github.com:Mele-Labs/something-private.git"]);
+    assert_eq!((of(&main), of(&linked)), (Err(NoRepository::NotTheRecordedOne), Err(NoRepository::NotTheRecordedOne)));
 }
 
 // ---- Different answers stay different ----
@@ -361,6 +380,13 @@ fn each_way_of_not_reading_is_its_own_answer() {
     }
     gh.answers(&json!({"data": {"repository": "not a repository"}}));
     assert_eq!(gh.reader().checks(&ours(), number(7), Want::Again).outcome, Outcome::CouldNotRead(Unreadable::BadAnswer));
+    // A gh that failed answered nothing, whatever its reply looks like.
+    for errors in [None, Some(json!([])), Some(json!("x")), Some(json!({"type": "FORBIDDEN"})), Some(Value::Null)] {
+        let mut empty = pulls(json!([]));
+        errors.into_iter().for_each(|errors| empty["errors"] = errors);
+        gh.exits(&empty, "gh: x", 1);
+        assert_eq!(outcome_of(&gh), Outcome::CouldNotRead(Unreadable::BadAnswer), "{empty}");
+    }
     // A partly withheld answer isn't a shorter one.
     let mut part = pulls(json!([]));
     part["errors"] = json!([{"type": "FORBIDDEN", "path": ["repository", "open", "nodes", 0], "message": "x"}]);
@@ -446,6 +472,9 @@ fn checks_say_which_are_required_or_that_it_isnt_known() {
     hidden["errors"] = json!([{"type": "FORBIDDEN", "path": ["repository", "pullRequest", "baseRef", "branchProtectionRule"], "message": "x"}]);
     let Outcome::Read(found) = checks_of(&gh, &hidden, 1) else { panic!() };
     assert_eq!((found.required, found.checks.items.len()), (Required::No { seen: vec![] }, 3));
+    // Too many requests is not a hidden rule.
+    hidden["errors"][0]["type"] = json!("RATE_LIMITED");
+    assert_eq!(checks_of(&gh, &hidden, 1), Outcome::RateLimited);
 }
 
 #[test]

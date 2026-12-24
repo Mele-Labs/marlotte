@@ -347,17 +347,27 @@ pub(crate) struct Reply {
 
 impl Reply {
     /// An error about the base branch's rules leaves the checks readable. Any other fails the whole read, so a part
-    /// GitHub withheld never looks like a part that is empty.
-    pub(crate) fn new<T>(stdout: &[u8]) -> Result<Self, Outcome<T>> {
+    /// GitHub withheld never looks like a part that is empty. `failed` is whether `gh` said it failed: then a reply
+    /// that names no error is not an answer either.
+    pub(crate) fn new<T>(stdout: &[u8], failed: bool) -> Result<Self, Outcome<T>> {
         let mut body: Value = serde_json::from_slice(stdout).map_err(|_| Outcome::CouldNotRead(Unreadable::BadAnswer))?;
-        let errors = body["errors"].as_array().cloned().unwrap_or_default();
+        let errors = match body.get("errors") {
+            None => vec![],
+            Some(Value::Array(errors)) => errors.clone(),
+            Some(_) => return Err(Outcome::CouldNotRead(Unreadable::BadAnswer)),
+        };
+        if failed && errors.is_empty() {
+            return Err(Outcome::CouldNotRead(Unreadable::BadAnswer));
+        }
+        // Wherever it happened, the base branch's rules included.
+        if errors.iter().any(|error| error["type"] == "RATE_LIMITED" || error["type"] == "RATE_LIMIT") {
+            return Err(Outcome::RateLimited);
+        }
         let about_rules = |error: &Value| error["path"].as_array().is_some_and(|path| path.iter().any(|part| part == "baseRef"));
         let (rules, others): (Vec<_>, Vec<_>) = errors.into_iter().partition(about_rules);
         if !others.is_empty() {
             let any = |types: &[&str]| others.iter().any(|error| types.iter().any(|kind| error["type"] == *kind));
-            return Err(if any(&["RATE_LIMITED", "RATE_LIMIT"]) {
-                Outcome::RateLimited
-            } else if any(&["FORBIDDEN", "INSUFFICIENT_SCOPES"]) {
+            return Err(if any(&["FORBIDDEN", "INSUFFICIENT_SCOPES"]) {
                 Outcome::NotAllowed
             } else if any(&["NOT_FOUND"]) {
                 Outcome::NotFound
