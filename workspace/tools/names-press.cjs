@@ -103,10 +103,12 @@ const dirs = []
       const even = x => Math.abs(x.left - x.row) <= 1 && Math.abs(x.add - x.end) <= 1
       const all = await edges('.pages:not([hidden])'); check(at + 'All Pages: the heading, New Page and the rows share their edges', even(all), all)
       await s.rail(true); await page.locator('nav [data-place=home]').click(); await page.locator('[data-home-pages] [data-page-list]').waitFor()
-      const mine = await edges('[data-home-pages]'); check(at + 'Home: so do Pages', even(mine), mine)
+      // On a phone a block's handle has the end of its heading's line, and what adds is just before it.
+      const grip = kind => page.evaluate(kind => { const g = document.querySelector(`[data-kind=${kind}] > [data-board-handle]`); return { from: g.getBoundingClientRect().left, dots: Math.round([...g.querySelectorAll('circle')].at(-1).getBoundingClientRect().right) } }, kind)
+      const mine = await edges('[data-home-pages]'), dots = await grip('pages'); check(at + 'Home: so do Pages', width > 700 ? even(mine) : Math.abs(mine.left - mine.row) <= 1 && mine.add <= dots.from && dots.dots <= mine.end, [mine, dots])
       const work = await page.evaluate(() => { const w = document.querySelector('[data-home-work]'), x = (el, s) => Math.round(el.getBoundingClientRect()[s]), t = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() }
         return { head: Math.round(t(w.querySelector('h2')).left), folder: x(w.querySelector('h3 svg path'), 'left'), cards: [...new Set([...w.querySelectorAll('ul')].map(u => x(u.querySelector('li'), 'left')))], add: Math.round(t(w.querySelector('[data-home-head] button')).right), wide: x(w, 'right') } })
-      check(at + 'and Missions and Voyages', Math.abs(work.head - work.folder) <= 2 && work.cards.every(c => c === work.head) && Math.abs(work.add - work.wide) <= 1, work)
+      check(at + 'and Missions and Voyages', Math.abs(work.head - work.folder) <= 2 && work.cards.every(c => c === work.head) && (width > 700 ? Math.abs(work.add - work.wide) <= 1 : work.add <= (await grip('missions')).from), work)
       if (width > 700) {
         const li = page.locator('[data-home-pages] [data-page-list] li').first(); await li.scrollIntoViewIfNeeded(); await li.hover(); await page.waitForTimeout(150)
         const gap = await li.evaluate(x => { const d = document.createRange(); d.selectNodeContents(x.querySelector('[data-edited]')); return [d.getBoundingClientRect().right, x.querySelector('[data-page-actions]').getBoundingClientRect().left, x.querySelector('strong').getBoundingClientRect().right, d.getBoundingClientRect().left] })

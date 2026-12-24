@@ -13,7 +13,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', base,
   'workspace/components/missions.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
 const { missionOf, grouped, missionHTML, missionBack, missionRail, shownMission } = require(join(base, 'components/missions.js'))
-const { homeHTML, journalHTML, needsYouFocus, railVoyage, voyageStands, when } = require(join(base, 'components/journal.js'))
+const { homeHTML, journalHTML, waitingIn, railVoyage, voyageStands, when } = require(join(base, 'components/journal.js'))
 
 const early = '2026-12-10T09:00:00Z', late = '2026-12-16T21:30:00Z'
 const v = (slug, scope, more = {}) => ({ slug, title: 'Voyage ' + slug, status: 'open', recorded: early, ...(scope === undefined ? {} : { scope }), ...more })
@@ -55,26 +55,27 @@ test('a Mission\'s page lists only its Voyages, on the cards Home uses, with onl
 test('what needs the owner is said on the Voyage it is in, and only where it can be answered', () => {
   const all = [v('a', 'mission:loop'), v('b', 'mission:solo')]
   const asks = ready(all, 'a', { decisions: [{ entry: 've_1', question: 'Q?', options: [], waiting: 'owner', level: 'recorded' }] })
-  assert.match(words(missionHTML(asks, 'loop')), /Voyage a Needs you/)
+  assert.match(words(missionHTML(asks, 'loop')), /Voyage a Waiting on you/)
   assert.match(missionHTML(asks, 'loop'), /data-slug="a" aria-current="true"/)
-  assert.doesNotMatch(missionHTML(asks, 'solo'), /Needs you/)
+  assert.doesNotMatch(missionHTML(asks, 'solo'), /Needs you|Waiting on you/)
   // Read only, nothing can be answered here, so nothing is said to wait.
-  assert.doesNotMatch(missionHTML({ ...asks, sitting: undefined }, 'loop'), /Needs you/)
+  assert.doesNotMatch(missionHTML({ ...asks, sitting: undefined }, 'loop'), /Needs you|Waiting on you/)
 })
 
 test('what a crew member asks in its conversation needs the owner on Home, the card, the rail and the Voyage it is about', () => {
   const step = (id, more) => ({ id, title: 'Step ' + id, status: 'running', level: 'recorded', at: late, ...more })
   const ask = { role: 'first-mate', kind: 'permission', voyage: 'a', step: 's1' }
   const view = ready([v('a', 'ship', { started: false }), v('b', 'ship', { started: true })], 'a', { asking: [ask, ask], steps: [step('s1'), step('s2')] })
-  assert.deepEqual(view.voyages.map(r => voyageStands(view, r).word), ['Needs you', 'Running'])
-  assert.match(railVoyage(view.voyages[0], 'asked'), /^<span data-diamond>.*Voyage a<\/span><small data-rail-work>Needs you</)
+  assert.deepEqual(view.voyages.map(r => voyageStands(view, r).word), ['Waiting on you', 'Running'])
+  assert.match(railVoyage(view.voyages[0], 'asked'), /^<span data-lamp="wait"[^>]*><\/span>.*Voyage a<\/span><small data-rail-work>Waiting on you</)
   const home = homeHTML(view), page = journalHTML(view)
   assert.match(words(home), /^Needs you 1 First mate needs your permission Voyage a Open/)
   assert.match(home, /data-open-asker="first-mate" class="primary"/)
   assert.doesNotMatch(words(home), /Not started/)
   assert.match(page, /<li data-need="first-mate">.*?First mate needs your permission.*?data-open-asker="first-mate"/s)
-  assert.match(page, /data-step="s1".*?<span>Needs you<\/span>.*?data-step="s2".*?<span>In progress<\/span>/s)
-  assert.equal(needsYouFocus(view), 'open-first-mate')
+  assert.match(page, /data-step="s1".*?<span>Waiting on you<\/span>.*?data-step="s2".*?<span>In progress<\/span>/s)
+  // The Voyage's “1 waiting” names it once, and opens that conversation.
+  assert.deepEqual(waitingIn(view), [{ key: 'ask:first-mate:permission', tab: 'overview', name: 'First mate needs your permission', asker: 'first-mate' }])
   // The Engine away, the conversation is still this app's own. About no Voyage, it is on Home alone.
   assert.match(words(homeHTML({ ...view, lost: 'unreachable' })), /First mate needs your permission/)
   const loose = { ...view, asking: [{ role: 'engineer', kind: 'question' }] }
@@ -155,15 +156,15 @@ test('Home lists each question once with one primary action, and the Voyage says
   assert.equal(html.match(/class="primary"/g).length, 1)
   assert.match(html, /Keep &lt;b&gt;it&lt;\/b&gt;\?/)
   assert.equal(html.match(/data-home-report/g).length, 1)
-  assert.match(words(html), /Voyage a Needs you .*engineer · Claude · Step s1/)
+  assert.match(words(html), /Voyage a Waiting on you .*engineer · Claude · Step s1/)
   assert(!html.includes('Nothing needs you'))
 })
 
 test('a Voyage stands the same on its card and in Search', () => {
   const view = ready([v('a', 'ship', { started: true }), v('b', 'ship', { started: true, waiting: 2 }), v('c', 'ship', { started: true })], 'a')
-  assert.deepEqual(view.voyages.map(r => voyageStands(view, r).word), ['Running', 'Needs you', 'Running'])
+  assert.deepEqual(view.voyages.map(r => voyageStands(view, r).word), ['Running', 'Waiting on you', 'Running'])
   const cards = [...homeHTML(view).matchAll(/data-voyage-state[^>]*>.*?<span>([^<]+)<\/span><\/small>/gs)].map(m => m[1])
-  assert.deepEqual(cards, ['Running', 'Needs you', 'Running'])
+  assert.deepEqual(cards, ['Running', 'Waiting on you', 'Running'])
   assert.equal(voyageStands({ ...view, lost: true }, view.voyages[1]).word, 'Running')
 })
 
@@ -176,10 +177,10 @@ test('Home says what changed in another Voyage, what First mate never got, and t
   assert.match(said, /You sent back “Draw it” Voyage b · Not sent to First mate Open “Fold\?” was answered Voyage a · Marlotte can’t tell if First mate got this Open/)
   assert.match(said, /5 earlier answers may not have reached First mate “Fold &lt;it&gt;\?” in b · “Draw it” in a · 3 more This Mac has no record of what First mate was sent before [^<]+ Dismiss/)
   assert.equal(html.match(/data-home-needs.*?<\/section>/s)[0].match(/class="primary"/g).length, 1)
-  assert.equal(voyageStands(view, view.voyages[1]).word, 'Needs you')
+  assert.equal(voyageStands(view, view.voyages[1]).word, 'Waiting on you')
   // Nothing of it can be acted on from a stale read, and none of it is said with nothing to say.
   assert.doesNotMatch(words(homeHTML({ ...view, lost: 'unreachable' })), /Changed after/)
-  assert.doesNotMatch(words(homeHTML(ready([v('a', 'ship'), v('b', 'ship')], 'a'))), /Needs you|reached/)
+  assert.doesNotMatch(words(homeHTML(ready([v('a', 'ship'), v('b', 'ship')], 'a'))), /Needs you|Waiting on you|reached/)
 })
 
 test('Home names a Voyage it couldn’t check for finished work, and says nothing of one on its way', () => {
@@ -205,12 +206,13 @@ test('Home names a Voyage it couldn’t check for finished work, and says nothin
   assert.doesNotMatch(home([done, ...at('failed', 'c')], { lost: 'unreachable' }), /Count &lt;them|check/)
 })
 
-test('a finished quiz leaves the top of the Voyage, and one with anything left for the owner stays there', () => {
+test('a finished quiz waits for nothing, and one with anything left for the owner is counted in its tab', () => {
   const quiz = (answer, told) => ({ id: 'q', told, ...(['no', 'not-sent'].includes(told) ? { unsent: true } : {}), questions: [{ entry: 've_q', question: 'When?', choices: [{ choice: 'Now', recommended: true }] }], answers: [answer] })
-  const page = q => journalHTML(ready([v('a', 'ship')], 'a', { quiz: q }))
-  const done = { pick: 0, words: '', state: 'recorded' }, top = html => html.includes('data-quiz-line')
-  assert.equal(top(page(quiz(done, 'sent'))), false)
-  for (const [answer, told] of [[null], [{ skipped: true }, 'sent'], [{ ...done, state: 'waiting' }], [done, 'no'], [done, 'not-sent']]) assert.equal(top(page(quiz(answer, told))), true, JSON.stringify([answer, told]))
+  const done = { pick: 0, words: '', state: 'recorded' }, waits = q => waitingIn(ready([v('a', 'ship')], 'a', { quiz: q })).some(w => w.key === 'quiz' && w.tab === 'questions')
+  assert.equal(waits(quiz(done, 'sent')), false)
+  // One on its way needs nothing more from the owner. Questions still shows it.
+  assert.equal(waits(quiz({ ...done, state: 'waiting' })), false)
+  for (const [answer, told] of [[null], [{ skipped: true }, 'sent'], [done, 'no'], [done, 'not-sent']]) assert.equal(waits(quiz(answer, told)), true, JSON.stringify([answer, told]))
 })
 
 test('more waiting than Home shows: it offers the rest by their full count', () => {

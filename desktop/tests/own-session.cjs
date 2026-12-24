@@ -1355,6 +1355,24 @@ test('it works in the project itself when the owner chooses that', { timeout: 60
   await assert.rejects(me.act('place', { value: 'elsewhere' }))
 })
 
+test('a step in the owner’s session’s hands reads at work only during a turn: stopped, failed, crashed, or closed with the app', { timeout: 60_000, skip: real && 'needs the fake' }, async () => {
+  const { asRead, doing } = await import('../../workspace/components/at-work.ts')
+  const now = me => { asRead.crew = { state: 'ready', roles: [me.s.seat('first-mate')] }; return doing({ role: 'first-mate' }) }
+  const me = await session('hands')
+  await me.act('project')
+  const turn = async () => { await me.say('take your time'); await me.until('writing', p => p.items.some(i => i.writing)); assert.equal(now(me), 'work') }
+  await turn()
+  await me.act('stop'); await me.idle()
+  assert.equal(now(me), 'rest')
+  await me.say('reach the limit'); await me.until('the turn to fail', p => p.state === 'idle' && p.items.some(i => i.event === 'failed'))
+  assert.equal(now(me), 'rest')
+  await me.say('crash'); await me.until('the end', p => p.trouble)
+  assert.equal(now(me), 'rest')
+  await turn()
+  await me.s.close()
+  assert.equal(now(await session('hands')), 'rest')
+})
+
 test('a start or a session that fails says why, and the next message carries on', { timeout: 60_000 }, async () => {
   const me = await session('trouble')
   await me.act('project')
@@ -2016,7 +2034,7 @@ test('whatever the order, no message is lost and none is given twice', { timeout
   for (let seed = from; seed < from + seeds; seed++) {
     let x = seed * 2654435761 % 2 ** 32
     const rnd = n => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n }, any = list => list[rnd(list.length)]
-    const name = 'random-' + seed, moves = [], said = [], left = new Map(), spare = new Map(), before = new Map(), dropped = []
+    const name = 'random-' + seed, moves = [], said = [], left = new Map(), spare = new Map(), dropped = [], before = new Map()
     fs.writeFileSync(log, ''); fs.writeFileSync(path.join(home, 'handed'), ''); fs.rmSync(out, { force: true })
     let me = await session(name), crashed = false, turned
     await me.act('project')
@@ -2043,14 +2061,14 @@ test('whatever the order, no message is lost and none is given twice', { timeout
     }
     for (let n = 0; n < 14; n++) {
       // What is held is mostly gone by the next move, so one that does something about it often comes right after.
-      const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'middle', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold'])
+      const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'now', 'unhold', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold', 'middle'])
       moves.push(move)
       const act = (action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
       // Killed in the press itself, it is kept if it was written down.
       const wrote = text => me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)
       if (move === 'crash') { me.dies(1 + rnd(9)); crashed = true }
       // Killed in that very press, it was sent if the box's record has it.
-      const tell = async more => { const text = `M${said.length + dropped.length + 1}x${more}`; if ((await act('send', { text })).ok || wrote(text)) said.push(text.split(' ')[0]) }
+      const tell = async more => { const text = `M${said.length + dropped.length + 1}x${more}`; if ((await act('send', { text })).ok || me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)) said.push(text.split(' ')[0]) }
       if (['send', 'busy', 'crash'].includes(move)) await tell(move === 'busy' ? ' stay busy' : '')
       // Held until the turn is done: one or two, in a turn that goes on.
       if (move === 'hold') {
@@ -2281,7 +2299,7 @@ test('what a sign-in failed with is not shown when it is only a code', { timeout
 })
 
 test('the page says only what will help with a sign-in, a subscription or a change left half made', () => {
-  const c = shown()
+  const c = drawing()
   const page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
   const line = (all, n) => plain(c.ownItemHTML(all[n], page, false, [], () => false, all))
   const you = more => ({ id: 'y', kind: 'you', text: 'Hello', ...more }), out1 = more => ({ id: 'e', kind: 'event', event: 'signed-out', text: 'your login expired', ...more })
@@ -2953,6 +2971,7 @@ test('what waits on the owner names the Voyage and step it was on when it asked'
   ]) {
     await me.say('work through ' + JSON.stringify(calls), more); await me.asks()
     assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission', ...where }], JSON.stringify([calls, more]))
+    assert.deepEqual(me.s.seat('first-mate').on, where, 'and its row says the same')
     await answer()
   }
   // One from an earlier turn says nothing of this one.

@@ -39,6 +39,24 @@ test('an acceptance covers the result on show at the press, and nothing recorded
   assert.deepEqual(of([...started, back('5')], saw(one)).slice(2), [false, false])
 })
 
+test('a step is in the hands of whoever was given it, until they hand it back, and again once it is started again', () => {
+  let seq = 0
+  const e = (kind, body, more) => ({ id: 've_' + ++seq, seq, kind, caller: ENGINEER, body, ...more })
+  const plan = (revision, status, more) => e('plan', { revision, steps: [{ id: 's', title: 'Count', outcome: 'A number', status, ...more }] })
+  const running = plan(1, 'running'), E = { role: 'engineer', provider: 'claude' }, given = e('assignment', { step: 's', holder: { ...E, harness: 'private' } }), back = e('handback', { assignment: given.id, outcome: '3' })
+  const of = (...all) => open(all).inHand()
+  assert.deepEqual([of(), of(running), of(running, given), of(running, given, back)], [[], [], [E], []], 'and nothing else of them')
+  const no = e('return', { assignment: given.id, handback: back.id, reason: 'Again' }, { caller: OWNER })
+  assert.deepEqual(of(running, given, back, no), [], 'sent back, nobody has started it again')
+  const done = plan(2, 'done'), anew = plan(3, 'running')
+  assert.deepEqual([of(running, given, back, done), of(running, given, back, done, anew), of(running, given, back, done, anew, e('handback', { assignment: given.id, outcome: '4' }))], [[], [E], []])
+  assert.deepEqual(of(running, given, plan(4, 'running', { outcome: 'A list' })), [], 'given out for what the step no longer asks')
+  const theirs = e('assignment', { step: 's', holder: { role: 'lookout' } })
+  assert.deepEqual(of(running, given, theirs), [{ role: 'lookout' }], 'given to somebody else since')
+  assert.deepEqual(of(running, given, theirs, e('handback', { assignment: theirs.id, outcome: '5' })), [], 'and the first of them doesn’t have it back')
+  for (const status of ['waiting', 'queued', 'held', 'failed', 'done']) assert.deepEqual(of(plan(1, status), given), [], status)
+})
+
 const bin = process.env.MARLOTTE_BIN, real = (name, fn) => test(name, { skip: !bin && 'not run: needs MARLOTTE_BIN', timeout: 60_000 }, fn)
 let engine, base
 after(() => { engine?.kill('SIGKILL'); if (base) fs.rmSync(base, { recursive: true, force: true }) })
@@ -169,7 +187,7 @@ for (const [how, change, title] of [['changed', w => w.report('There are 4.'), '
   assert.equal(v.voyage.slug, slug)
   assert.deepEqual(v.voyages.find(r => r.slug === w.voyage).changed, [{ n: 1, title }])
   assert.match(words(screens.homeHTML(v)), RegExp(`Review step 1, ${title} Count the notes · Changed after you accepted it Open`))
-  assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Needs you')
+  assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Waiting on you')
 })
 real('a finished result in a Voyage that isn’t open needs them, until it is sent back, whether or not First mate’s conversation has joined', async () => {
   const w = await accepted()
@@ -182,7 +200,7 @@ real('a finished result in a Voyage that isn’t open needs them, until it is se
   const v = await look(1), home = words(screens.homeHTML(v))
   assert.deepEqual(row(v).finished, [{ n: 2, title: 'Tell the harbour', by: 'engineer' }])
   assert.match(home, /Review step 2, Tell the harbour Count the notes · Engineer handed it back Open/)
-  assert.equal(screens.voyageStands(v, row(v)).word, 'Needs you')
+  assert.equal(screens.voyageStands(v, row(v)).word, 'Waiting on you')
   w.talk()
   // Sent back, it waits for the crew. Handed in again, for them.
   w.record('return', { assignment: work, handback: back, reason: 'Shorter' }, { by: OWNER })
@@ -205,7 +223,7 @@ for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 
       assert.match(page, /Needs you/); assert.match(home, /Review step 1.*Changed after you accepted it/)
       assert.match(html, /data-sitting-action="accept"/); assert.doesNotMatch(html, /data-return-open/)
       assert.doesNotMatch(text + page, /Accepted by you/)
-      assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Needs you')
+      assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Waiting on you')
       await w.start()
     }
     assert.equal(await w.press('accept', { judgment: 'Accepted.', handback: w.first }), true)
@@ -260,8 +278,8 @@ real('once a step is given out again, its older results are history: read, and n
   const now = give()
   // The other tests' Voyages, on the same Engine, have results waiting on Home too.
   const mine = v => ({ ...v, voyages: v.voyages.filter(r => r.slug === w.voyage) })
-  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: words(screens.journalHTML(v)) + words(screens.homeHTML(mine(v))) + words(screens.reviewHTML(v)) } }
-  const forms = html => [...html.matchAll(/data-sitting="([^"]+)" data-sitting-action="accept"/g)].map(m => m[1])
+  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: words(screens.journalHTML(v)) + words(screens.homeHTML(mine(v))) + words(screens.resultsHTML(v)) } }
+  const forms = html => [...html.matchAll(/data-sitting="([^"]+)"[^>]* data-sitting-action="accept"/g)].map(m => m[1])
   // Nothing new yet: the old one is there to read, with what came after it, and nothing waits for them.
   let at = await look()
   assert.deepEqual(forms(at.html), [])
@@ -300,7 +318,7 @@ real('nothing a crew member records about the owner is shown as something they d
     const w = await accepted(), theirs = by === ENGINEER || by.startsWith('agent:first')
     w.plan({}, [{ id: 't', title: 'Tell them', outcome: 'A letter', status: 'done' }])
     const work = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), back = w.record('handback', { assignment: work, outcome: 'It is written.', claims: ['The owner read it.'] })
-    const step = async () => { const v = await w.see(); return { v, html: screens.stepHTML(v, 't'), page: words(screens.stepHTML(v, 't')) + ' | ' + words(screens.journalHTML(v)) + ' | ' + words(screens.reviewHTML(v)) + ' | ' + words(screens.homeHTML(v)) + ' | ' + JSON.stringify(deck.deckFacts(v, { kind: 'step', step: 't' })) } }
+    const step = async () => { const v = await w.see(); return { v, html: screens.stepHTML(v, 't'), page: words(screens.stepHTML(v, 't')) + ' | ' + words(screens.journalHTML(v)) + ' | ' + words(screens.resultsHTML(v)) + ' | ' + words(screens.homeHTML(v)) + ' | ' + JSON.stringify(deck.deckFacts(v, { kind: 'step', step: 't' })) } }
     // Their own accept of the other step is said to be theirs, so it is left out of what is looked for.
     const did = page => page.replaceAll(/Not by you|You accepted it|(Accepted|Checked) by you/g, '').match(/.{0,60}\b(You (sent|accepted|answered|chose|checked)|[Yy]ou, |by You|Your reason|(by|Verified by) Owner|(by|Accepted by) you)\b.{0,40}/g)
     const own = (await step()).page.match(/Accepted by you/g).length

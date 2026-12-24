@@ -437,7 +437,9 @@ function open(binding, { read, changed }) {
           body: { question: d.question, status: 'resolved', resolution, source: SOURCE } })
       } else {
         const a = answerable(view, r.target)
-        if (a?.handback && r.handback !== a.handback.entry) throw new Moved()
+        // Given out again since the page was drawn, or handed back again.
+        const replaced = !a && view.earlier?.some(x => x.assignment?.entry === r.target && x.assignment.replaced)
+        if (replaced || (a?.handback && r.handback !== a.handback.entry)) throw new Moved()
         // Only the owner's own press closes a result to them.
         need(a?.handback && !a.accepted?.own && !a.handback.returned && !(r.action === 'return' && a.final))
         if (r.action === 'accept' && row?.title) step = acceptance.asks(row)

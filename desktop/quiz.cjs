@@ -426,7 +426,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
     async startPlan(voyage, sender) {
       const v = now()?.view.voyage
       if (!talk?.asks() || v?.slug !== voyage) return false
-      return await talk.write(`Please propose a plan for “${v.title}”.`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
+      return await talk.write(`Please propose a plan for “${decision.line(v.title)}”.`, { kind: 'Voyage', id: voyage, name: v.title }, [], sender) === true
     },
     // A message that only carries what the owner answered in a quiz, in a few words: the quiz has it all.
     given(i) {

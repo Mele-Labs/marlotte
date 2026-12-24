@@ -37,7 +37,7 @@ pub fn check_home(home: &Path) -> Result<(), EngineError> {
 pub(crate) const OWNER_TOKEN: &str = "private/owner.token";
 
 /// At most this many refusal receipts a minute for one presented token, and for all tokens of one pool together
-/// (K5). Past either, the call is still refused, without a receipt. Each pool has its own total, so a flood of
+/// (K5). Counted per clock minute, so up to 120 across a turn. Past either, the call is still refused, without a receipt. Each pool has its own total, so a flood of
 /// unknown tokens cannot crowd out the receipt a replaced holder reconciles by, or a wrong owner token's.
 const RECEIPTS_PER_TOKEN_PER_MINUTE: u32 = 5;
 const RECEIPTS_PER_POOL_PER_MINUTE: u32 = 60;

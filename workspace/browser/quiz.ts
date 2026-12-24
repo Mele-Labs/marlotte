@@ -13,7 +13,6 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   failed: (text: string) => void
   read: () => Promise<void>
   open?: () => Promise<void>
-  leave?: () => void
   // First mate's conversation.
   converse: () => void
   // Only the Voyage pane has it: every card's way there goes through that one.
@@ -45,7 +44,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     host.draw()
     const quiz = pane.querySelector<HTMLElement>('[data-quiz]')
     if (quiz) quiz.dataset.step = step
-    if (quiz) host.near ? host.near(quiz) : quiz.scrollIntoView({ block: 'start' })
+    if (quiz) host.near ? host.near(quiz) : title()?.scrollIntoView({ block: 'nearest' })
     title()?.focus({ preventScroll: true })
   }
   // The question they were at is gone, so in the conversation the next one comes into view, down to its buttons.
@@ -203,7 +202,6 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (!b.closest('[data-quiz]')) return
     if (d.quizAnswer !== undefined) void send('answer', d.quizOn!)
     else if (d.quizSkip !== undefined) void send('skip', d.quizOn!)
-    else if (d.quizDone !== undefined) host.leave?.()
     else if (d.quizBack !== undefined) show({ at: current() - 1 }, 'back')
     else if (d.quizCancel !== undefined) {
       // What was given before stands, so the form goes back to it.
@@ -271,7 +269,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       if (z && place.at === undefined && firstOpen(z) >= 0) place = { ...place, at: firstOpen(z) }
       return place
     },
-    // Drawn on the Voyage's overview. `visible` is whether the owner can see it.
+    // Drawn with the plan. `visible` is whether the owner can see it.
     approving(visible: boolean): ApprovalPlace | undefined {
       const now = host.now(), at = planPlace()
       const { answer, said, words } = now?.quiz?.approval ?? {}

@@ -640,6 +640,7 @@ test('a Page is moved, archived and brought back, each from the number it was li
   const put = await host.arrange(null, page, 1, { kind: 'archive' })
   assert.deepEqual([put.arrangement.place, put.arrangement.archived], [TIDES, true])
   assert.deepEqual([(await row()).place, (await row()).number, (await row()).archived], [TIDES, 2, true])
+  assert.deepEqual([(await row()).arranged.by, (await row()).arranged.only], ['person:owner', undefined])
   assert.equal((await host.arrange(null, page, 2, { kind: 'unarchive' })).arrangement.archived, false)
   // From a number that has passed, nothing changes and the answer says what holds.
   const late = await host.arrange(null, page, 1, { kind: 'move', place: HARBOR })

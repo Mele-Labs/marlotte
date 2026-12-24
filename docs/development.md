@@ -119,7 +119,7 @@ scripts/check-guidance       # Verified, CI. Charter, source map and the paths c
 scripts/check-engine-deps    # Verified, CI. No Engine crate depends on a UI toolkit
 ```
 
-`scripts/check-guidance` checks that every path these entry docs cite exists, and that each `-p <crate>` they name is a crate in the workspace. It reads tracked files only, so `git add` a new file before you run it (Verified). `scripts/check-engine-deps` reads declared dependencies with `cargo metadata`. Its header lists what it cannot see.
+`scripts/check-guidance` checks that every path these entry docs cite exists, and that each `-p <crate>` they name is a crate in the workspace. It also checks that CI runs every crate with code behind `cfg(crew_messaging)` or `cfg(voyage_offline)` with that flag. It reads tracked files only, so `git add` a new file before you run it (Verified). `scripts/check-engine-deps` reads declared dependencies with `cargo metadata`. Its header lists what it cannot see.
 
 ## Crates
 
@@ -169,7 +169,7 @@ No contract yet says how channel enrollment, staging, the data snapshot, binary 
 
 The app and the CLI reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
 
-Each part builds and tests on its own:
+Each part builds and tests on its own. The Engine and CLI crates also hold crew code that these commands leave out: run their tests again with `RUSTFLAGS="--cfg crew_messaging"`, [as below](#speeds).
 
 | Part | Test | Run |
 |---|---|---|
@@ -342,9 +342,19 @@ The `Report 12:` at the start puts the answer on that note within a few seconds,
 
 Right-click anything and choose Below Deck, or press ⌥⌘I. It only reads: a Voyage's entries and `fleet.status` from the Engine, a Page's saved versions, the end of `fleet.log`, and the record Claude Code keeps in `~/.claude/projects` of a session that the app's own host folder names. A view asks for a Voyage or a role, never a path. Each question to the Engine leaves a receipt, so the Engine tab and a Page ask every ten seconds, and only while they are open.
 
+The panel names who made a thing, what it is joined to and what changed it, each from a record that says so (`workspace/components/about.ts`). Where a gap would mislead it says “Not recorded”. It never works a cause out from times or from words that look alike. A Page is read as its newest 30 versions and its first. `scripts/heavy scripts/check-deck-native` feeds it from a disposable Engine.
+
+Every menu is drawn by `workspace/browser/menu.ts`. What a right click offers on each kind of thing is in `workspace/browser/thing-menus.ts`, and an item the app can't do is left out. Text that can be written in keeps the Mac's own menu (`desktop/edit-menu.cjs`), with spelling first.
+
 ### Customize
 
-Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, in a `sections` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those and ignores this. Needs you and what waits on you can be moved and sized but not hidden.
+Home is made of blocks, as a Voyage's overview is (`workspace/blocks`). Point at a block for its handle: drag it, or press it to move, size or hide the block. Add a block, or a right-click, brings a hidden one back where it was. How Home stands is kept for each Ship on this Mac, in a `blocks` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those. The `sections` file from the Customize before it is only read: its order and hidden parts hold until something changes, and its sizes and spacing are left behind. Needs you and From the crew can't be hidden. The Engine keeps how a Voyage's page stands. Where a block taken off it stood is kept here, in an `away` file: without it, that block comes back at the end.
+
+The sidebar is arranged the same way (`workspace/blocks/sidebar.ts`). Point at a heading for its handle: drag it to move the section, or press it to move it, hide it or choose how many rows show. The edge under a section does the last one too. A Page, Voyage or Mission is pinned from the “…” button on its row, from its right-click menu or by dragging its row to Pinned, and Option-Up and Option-Down move it there. Whatever needs him, is open or is being worked on shows however few rows he chose, and in a hidden section what needs him still shows. With every section hidden, one Customize sidebar row is left. Each part of the app draws its own rows under its own heading, and `sidebar.ts` only orders, limits and repeats them. The choices are kept for each Ship on this Mac, in a `sidebar` file of their own. `workspace/tools/sidebar-press.cjs` presses all of it.
+
+⌘Z takes back the last change wherever it was, by one order the sidebar, Home and the Voyage share (`workspace/blocks/latest.ts`). A block that fails says so in its own place and leaves the rest of the page. A `blocks` or `sidebar` file that can't be read is said in one line and set aside whole at the next change. How Voyages were arranged in the Customize before this one is not carried over, and its file is left as it is.
+
+Every menu here is the shared one (`workspace/browser/menu.ts`). A page of blocks or the sidebar gives the right-click menu its own items through `adds`.
 
 ## Speeds
 
@@ -352,7 +362,7 @@ Right-click a section of Home, a Voyage or the sidebar and choose Customize to h
 
 | Speed | When | What runs |
 |---|---|---|
-| Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts |
+| Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts. If a crate names `crew_messaging`, run it again as `RUSTFLAGS="--cfg crew_messaging" cargo test --locked -p <crate>`: without the flag its crew tests compile to nothing and report `0 passed`, ok. `marlotte-crew-bridge` also needs `--features node` |
 | Land | A coherent change is ready: merge it into local `main`, with no pull request | The local checks for what it touches. A consequential change also gets an independent review |
 | Publish | Often, from local `main` ([owner ruling](DECISIONS.md#owner-rulings-23-dec-2026)): one batched pull request | The `ci` check, which GitHub requires on `main` |
 | Release | Nightly after a code change reaches `main` on GitHub. Beta and Stable by the owner's promotion | Signed build, migration checks and full validation |

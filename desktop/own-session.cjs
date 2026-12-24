@@ -303,7 +303,7 @@ function open(cfg, o) {
   // Its record says (own-messages.cjs), and `restate` is the only place that puts it on a line. `ran` is what Claude
   // Code began for those with no answer yet, and how it ended: killed, it can lose the end of its own record.
   // One that Claude Code has, or had. Those that never got there can stand among what it did.
-  const arrived = i => i.kind === 'you' && !i.sending && !i.queued && !i.stuck && !i.unsent && !i.unsure && i.unanswered !== 'removed'
+  const arrived = i => i.kind === 'you' && !i.sending && !i.queued && !i.stuck && !i.unsent && !i.unsure && !i.later && i.unanswered !== 'removed'
   // What was done for a message: some of it may have run even when nobody saw the end.
   // The place is right for this: a message moves to the end when it is taken, and what is done stands after it.
   function done(r, id) {
@@ -1271,7 +1271,7 @@ function open(cfg, o) {
     const { ids = {}, repeats } = r.book.get(id) ?? {}, ran = repeats ? done(r, repeats) : [], told = repeats ? r.ran.filter(t => t.of === repeats && !t.done && (t.said || t.answers)) : []
     return (repeats ? `[From Marlotte: this is ${from ? 'an' : 'the owner’s'} earlier message again. Its turn ended before an answer.]\n\n` +
       (ran.length ? quoted('done', 'what may already have run for it, so check what that did before you repeat any', (ran.length > 40 ? `(${ran.length - 40} before these)\n` : '') + ran.slice(-40).map(i => `- ${i.name} ${JSON.stringify(i.input).slice(0, 300)}`).join('\n')) : '') : '')
-      + (told.length ? quoted('told', 'what the owner answered before it ended, when you had asked them', told.map(t => t.answers ? Object.entries(t.answers).map(([q, a]) => `- ${JSON.stringify(q)}: ${JSON.stringify(a)}`).join('\n') : `- ${t.name} ${JSON.stringify(t.input).slice(0, 300)}: no. ${JSON.stringify(t.said)}`).join('\n')) : '')
+      + (told.length ? quoted('answered', 'what the owner answered when you had asked them, before it ended', told.map(t => t.answers ? Object.entries(t.answers).map(([q, a]) => `- ${JSON.stringify(q)}: ${JSON.stringify(a)}`).join('\n') : `- ${t.name} ${JSON.stringify(t.input).slice(0, 300)}: no. ${JSON.stringify(t.said)}`).join('\n')) : '')
       + (Object.values(ids).includes('unsure') ? '[From Marlotte: the owner sends this again, because nobody can tell whether you had it before. Check what is done already before you do it.]\n\n' : '')
   }
   // A message to Claude Code, once its record has the id it goes under. If that can't be written it isn't given, and waits.
@@ -1470,7 +1470,7 @@ function open(cfg, o) {
     // It couldn't sign in, and has done nothing since.
     const signedOut = r.trouble?.why === 'signed-out' || out >= 0 && !r.thread.slice(out + 1).some(i => ['role', 'tool'].includes(i.kind) || arrived(i) && !i.text.startsWith('/'))
     const status = { off: r.trouble && !['ended', 'declined'].includes(r.trouble.why) ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
-    return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, ...(sample ? { offline: true } : {}),
+    return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, ...(['working', 'waiting'].includes(r.state) ? { on: workingOn(r) } : {}), ...(sample ? { offline: true } : {}),
       thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.later && !i.from).slice(-3).map(({ kind, text, at }) => ({ kind, text: text.slice(0, 600), at })),
         ...(signedOut ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread[out]?.at ?? r.since }] : [])] }
   }
@@ -1531,12 +1531,12 @@ function open(cfg, o) {
       await Promise.race([r.line, wait(3000)])
     }))
   }
-  // The Voyage and step a crew member was working on when it asked, from its turn so far. A step is one it said it
+  // The Voyage and step a crew member was working on when it asked, or is on now, from its turn so far. A step is one it said it
   // started and hasn't said it finished. With none, the Voyage is the only one its turn was about: what it was asked
   // about, or changed. Two of them, or one it only read, leave it unsaid.
   function workingOn(r, asked) {
     const started = new Map(), acted = new Set(), named = new Set()
-    const turn = r.thread.slice(0, Math.max(0, r.thread.indexOf(asked)))
+    const turn = asked ? r.thread.slice(0, Math.max(0, r.thread.indexOf(asked))) : r.thread
     for (const { kind, name, input, about, running, error } of turn.slice(Math.max(0, turn.findLastIndex(arrived)))) {
       if (kind === 'you' && about?.kind === 'Voyage') { acted.add(about.id); named.add(about.id) }
       const tool = kind === 'tool' && !running && !error && /^mcp__marlotte__(.+)$/.exec(name)?.[1]

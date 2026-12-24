@@ -13,6 +13,9 @@ export type Arrangement = Column[][]
 export type Spot = { in: 'column'; row: number; column: number; at: number } | { in: 'side'; row: number; column: number } | { in: 'row'; row: number }
 // What an arrangement needs to know of a kind: its narrowest width in twelfths.
 export type Narrowest = (kind: string) => number
+// The share of a row a kind takes beside others, against theirs. Equal unless a page of blocks says otherwise.
+export type Share = (kind: string) => number
+const equal: Share = () => 1
 
 // As the Engine keeps it: `column` is ten times the row plus the column, and `order` a hundred times the
 // place plus the order in the column. `width` has 100 more when the height is only the most it takes.
@@ -76,13 +79,19 @@ export function remove(a: Arrangement, id: string): Arrangement {
     return [kept.map((c, i) => ({ ...c, width: was[left.indexOf(c)] + (i === to ? was[gone] : 0) }))]
   })
 }
-export function put(a: Arrangement, block: Placed, spot: Spot, least: Narrowest): Arrangement {
+export function put(a: Arrangement, block: Placed, spot: Spot, least: Narrowest, share = equal): Arrangement {
   if (spot.in === 'row') return [...a.slice(0, spot.row), [{ width: 0, blocks: [block] }], ...a.slice(spot.row)]
   return a.map((row, r) => r !== spot.row ? row
-    : spot.in === 'side' ? beside([...row.slice(0, spot.column), { width: 0, blocks: [block] }, ...row.slice(spot.column)], least)
+    : spot.in === 'side' ? beside([...row.slice(0, spot.column), { width: 0, blocks: [block] }, ...row.slice(spot.column)], least, share)
     : fit(row.map((c, n) => n !== spot.column ? c : { ...c, blocks: [...c.blocks.slice(0, spot.at), block, ...c.blocks.slice(spot.at)] }), least))
 }
-const beside = (row: Column[], least: Narrowest) => settle(row, row.map(() => TWELFTHS / row.length), least)
+function beside(row: Column[], least: Narrowest, share: Share): Column[] {
+  const parts = row.map(c => Math.max(...c.blocks.map(b => share(b.kind)))), sum = parts.reduce((x, y) => x + y, 0), exact = parts.map(x => x / sum * TWELFTHS), was = exact.map(Math.floor)
+  // What rounding leaves goes to those it took the most from.
+  const left = exact.map((x, i) => ({ i, over: x - was[i] })).sort((x, y) => y.over - x.over).slice(0, TWELFTHS - was.reduce((x, y) => x + y, 0))
+  for (const { i } of left) was[i]++
+  return settle(row, was, least)
+}
 // The design's slim column holds blocks that read well at three twelfths, and any other row at its own widths.
 function fit(row: Column[], least: Narrowest): Column[] {
   if (row.length < 2 || (row.some(c => !c.width) && narrow(row.at(-1)!, least) <= 3)) return row
@@ -97,8 +106,8 @@ export function home(a: Arrangement, id: string): Spot {
 }
 // The same arrangement back when it stays where it was. One that moves takes its place in one column from
 // where it now stands.
-export function move(a: Arrangement, id: string, spot: Spot, least: Narrowest): Arrangement {
-  return same(spot, home(a, id)) ? a : put(remove(a, id), { ...find(a, id)!, place: 0 }, spot, least)
+export function move(a: Arrangement, id: string, spot: Spot, least: Narrowest, share = equal): Arrangement {
+  return same(spot, home(a, id)) ? a : put(remove(a, id), { ...find(a, id)!, place: 0 }, spot, least, share)
 }
 // A kept arrangement, whoever wrote it, with no block smaller than it can be made here. What a row has
 // no room for goes to a row of its own under it.
@@ -225,7 +234,7 @@ export function changes(a: Arrangement, b: Arrangement): Set<string> {
   return out
 }
 // Puts a block back where it stood in `was`, by the blocks around it there that are still here.
-function back(a: Arrangement, was: Arrangement, block: Placed, least: Narrowest): Arrangement {
+function back(a: Arrangement, was: Arrangement, block: Placed, least: Narrowest, share = equal): Arrangement {
   const r = was.findIndex(row => row.some(c => c.blocks.some(b => b.id === block.id))), n = was[r].findIndex(c => c.blocks.some(b => b.id === block.id))
   const column = was[r][n].blocks, i = column.findIndex(b => b.id === block.id)
   const near = (ids: Placed[]) => { for (const { id } of ids) if (find(a, id)) return home(a, id) }
@@ -239,7 +248,11 @@ function back(a: Arrangement, was: Arrangement, block: Placed, least: Narrowest)
     if (row !== undefined) spot = roomBeside(a[row], block.kind, least) ? { in: 'side', row, column: left ? a[row].length : 0 } : { in: 'row', row: row + 1 }
     else { const before = rowOf(all(was.slice(0, r)).reverse()); spot = { in: 'row', row: before === undefined ? 0 : before + 1 } }
   }
-  return put(a, block, spot, least)
+  return put(a, block, spot, least, share)
+}
+// One he hid, back where it was. When nothing has changed since, everything is as it was then.
+export function restore(now: Arrangement, was: Arrangement, id: string, least: Narrowest, share = equal): Arrangement {
+  return JSON.stringify(remove(was, id)) === JSON.stringify(now) ? was : back(now, was, find(was, id)!, least, share)
 }
 // Takes `from` to `to` back, on top of what is there now. Undefined when there is no one way to.
 export function reverse(now: Arrangement, from: Arrangement, to: Arrangement, least: Narrowest): Arrangement | undefined {

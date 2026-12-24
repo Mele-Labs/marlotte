@@ -15,6 +15,9 @@ Fails, with one line per problem, when:
 - a contract, decision record, architecture spec file or amendment exists that docs/SOURCES.md does not list
 - an amendment (docs/amendments/A-NNN-*.md) lacks a valid Status, or is Accepted while it names no authorization,
   a file it changes does not link back to it, or a conflict it closes is still open or missing its link under Settled
+- a crate has code behind `cfg(crew_messaging)` or `cfg(voyage_offline)` and no CI step runs all its tests with that flag,
+  or no such step names a feature that one of its tests or whole files asks for. A plain `cargo test` compiles that code to
+  nothing and passes
 """
 import os
 import pathlib
@@ -141,6 +144,30 @@ if "docs/SOURCES.md" in files:
                 problems.append(f"docs/SOURCES.md: {k} must link to {name} under Settled")
             if re.search(rf"^\| {k} \|", open_part, re.M):
                 problems.append(f"docs/SOURCES.md: {k} is closed by {f} but still listed under Open conflicts")
+
+# A step that names one target or filters its tests covers only those, so it doesn't count.
+workflow = re.sub(r"^\s*#.*\n", "", (root / ".github/workflows/ci.yml").read_text(), flags=re.M)
+whole = [
+    step for step in re.split(r"^ {6}- ", workflow, flags=re.M)
+    if "cargo test" in step and not re.search(r"\s--(lib|bins?|tests?|examples?|doc|no-run)?(?=\s|$)", step.split("cargo test", 1)[1])
+]
+behind = {}
+for f in sorted(x for x in files if re.match(r"^crates/.+\.rs$", x)):
+    text = (root / f).read_text()
+    crate = re.search(r'^name = "([^"]+)"', (root / "/".join(f.split("/")[:2]) / "Cargo.toml").read_text(), re.M)[1]
+    flags, features = behind.setdefault(crate, (set(), set()))
+    flags.update(re.findall(r"\b(crew_messaging|voyage_offline)\b", "\n".join(re.findall(r".*cfg.*", text))))
+    # A feature that a whole file, or one test, asks for.
+    for gate in re.findall(r"^#!\[cfg\(.*|^ *#\[cfg\(.*(?=\n *#\[(?:tokio::)?test\b)", text, re.M):
+        features.update(re.findall(r'feature = "([^"]+)"', gate))
+for crate, (flags, features) in behind.items():
+    runs = {flag: [s for s in whole if re.search(rf"RUSTFLAGS: .*--cfg {flag}\b", s) and re.search(rf"-p {crate}(?=\s|$)", s)] for flag in flags}
+    for flag in sorted(flags):
+        if not runs[flag]:
+            problems.append(f".github/workflows/ci.yml: no step runs all of {crate} with --cfg {flag}, so its tests can pass without running")
+    for feature in sorted(features) if any(runs.values()) else []:
+        if not any(re.search(rf"--features \S*\b{feature}\b", s) for steps in runs.values() for s in steps):
+            problems.append(f".github/workflows/ci.yml: no step runs {crate}'s tests behind the feature {feature}, with the flag its other tests need")
 
 for p in problems:
     print(p)
