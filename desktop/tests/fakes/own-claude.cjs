@@ -29,13 +29,13 @@ const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf
 const rules = new Set(), asked = new Map()
 // A goal, typed in his own words or sent from the page a Voyage is started on (`starting` in own-session.cjs).
 const NEW = /^(?:New Voyage(?: in [^:\n]*)?: |\[From Marlotte: the owner is starting a new Voyage here[^\n]*\]\n\n)(.+)$/m
-let stopped = false, helper = null
+let stopped = false, helper = null, agent = 'h1'
 const signedOut = fs.existsSync(join(process.env.HOME, 'signed-out'))
 const row = x => ({ ...x, session_id: session, uuid: randomUUID() })
 // Its record of the session, in the rows the real one keeps (tests/own-session.cjs, OWN_REAL=1).
 const kept = join(process.env.HOME, '.claude/projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'))
 function keep(x, helper) {
-  const file = helper ? join(kept, session, 'subagents/agent-h1.jsonl') : join(kept, session + '.jsonl')
+  const file = helper ? join(kept, session, `subagents/agent-${agent}.jsonl`) : join(kept, session + '.jsonl')
   fs.mkdirSync(dirname(file), { recursive: true })
   fs.appendFileSync(file, JSON.stringify({ uuid: randomUUID(), timestamp: new Date().toISOString(), isSidechain: !!helper, ...x }) + '\n')
 }
@@ -159,7 +159,7 @@ async function parts(t) {
   await tests(() => { throw Error('1 test failed') })
   await words('One test fails, so I’m fixing it.')
   await change('seven')
-  await tool('Agent', { description: 'Look for other lists', prompt: 'Look for other lists', subagent_type: 'general-purpose' }, { free, run: async (_, id) => { helper = id; await read(); await read(); helper = null; return ['None', { agentId: 'h1' }] } })
+  await tool('Agent', { description: 'Look for other lists', prompt: 'Look for other lists', subagent_type: 'general-purpose' }, { free, run: async (_, id) => { helper = id; agent = 'h2'; await read(); await read(); helper = null; agent = 'h1'; return ['None', { agentId: 'h2' }] } })
   await tests(async () => { while (!fs.existsSync(held) && !stopped) await sleep(50); return ['ok'] })
   fs.rmSync(file)
   return 'Each note is kept as it is written now, and every test passes.'

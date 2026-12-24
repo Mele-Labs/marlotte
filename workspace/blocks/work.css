@@ -27,6 +27,7 @@
 .development [data-ship-lantern] > [data-lamp] { transform: scale(1.5); }
 .development [data-ship-text] { padding: var(--talk-space-12) var(--talk-space-14) calc(var(--line) + var(--talk-space-12)) calc(var(--pic) + var(--talk-space-14)); }
 .development [data-ship-head] { display: flex; align-items: baseline; line-height: var(--line); gap: var(--talk-space-12); }
+.development [data-own-item] summary :is(time, small):empty { display: none; }
 .development [data-ship-text] strong { flex: 1; min-width: 0; font-weight: 600; }
 .development [data-ship-text] :is(time, small), .development [data-own-item=work] summary small { white-space: nowrap; }
 .development [data-own-item=work] time { flex: none; color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
@@ -77,7 +78,6 @@
 /* All of it. */
 .development [data-own-item=work] summary > [data-did-mark] { display: grid; flex: none; place-items: center; width: var(--desk-glyph); height: var(--desk-glyph); }
 .development [data-own-item] summary > time { min-width: 0; }
-.development [data-own-item] summary > time:empty { display: none; }
 .development [data-did-group] > details > summary { width: 100%; }
 .development [data-did-group] > details > summary > [data-did-words] { flex: 1; color: var(--ink); }
 .development [data-did-group] > details[open] > summary > [data-did-words] { font-weight: 600; }

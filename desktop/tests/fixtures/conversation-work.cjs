@@ -3,7 +3,7 @@
 // (workspace/components/ship-card.ts), while it goes on, when it is done, and again after the app was closed.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
 const text = selector => `(document.querySelector(${JSON.stringify(selector)})?.innerText ?? '').replace(/\\s+/g, ' ').trim()`
-const card = '[data-own-item=work][data-on]', done = '[data-did-done]:last-of-type'
+const card = '[data-own-item=work][data-on]', done = '[data-did-done]'
 const lines = `[...document.querySelectorAll('[data-own-thread] > li')].filter(x => x.getClientRects().length).map(x => x.innerText.replace(/\\s+/g, ' ').trim())`
 const PARTS = [/^I’ll look at how notes are kept\. Read 1 file/, /^A note is only kept/, /^Changed 1 file, ran 1 command 1 failed, then worked/, /^One test fails, so I’m fixing it\. Changed 1 file, ran 1 command/, /^11 actions, and 2 by helpers, \d+:\d\d\. Changed 1 file$/, /^Each note is kept/]
 

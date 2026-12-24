@@ -2573,7 +2573,10 @@ if (require.main === module) (async () => {
         tool('Read', { file_path: '/example/harbor/README.md' }, 'Harbor'), tool('Bash', { command: 'npm test' }, 'ok 12'), tool('Grep', { pattern: '8:30' }, 'README.md'), tool('Glob', { pattern: '*.md' }, 'README.md'), { kind: 'role', text: rows.join('\n') }] })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator('nav').getByText('First mate', { exact: true }).last().click()
-      const steps = page.locator('[data-own-item=tool] summary >> visible=true'); await steps.first().waitFor()
+      // More than two are one line until it is opened.
+      const all = page.locator('[data-did-done] [data-work-count] >> visible=true'); await all.waitFor()
+      check(`four steps are one line above the answer ${at}`, /^4\sactions$/.test((await all.innerText()).trim()) && !await page.locator('[data-own-item=tool]').count(), await all.innerText())
+      await all.click(); const steps = page.locator('[data-own-item=tool] summary >> visible=true'); await steps.first().waitFor()
       const boxes = await steps.evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return [r.top, r.height] })), least = width < 768 ? 44 : 24
       check(`four steps are all shown, close together, each a full target ${at}`, boxes.length === 4 && boxes.every(([, h]) => h >= least) && boxes.slice(1).every(([top], i) => top - boxes[i][0] >= boxes[i][1] && top - boxes[i][0] <= least + 4), boxes)
       await steps.nth(1).click()

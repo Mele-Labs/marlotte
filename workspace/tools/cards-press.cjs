@@ -316,8 +316,10 @@ async function fades(s, name, file) {
       const thread = page.locator('[data-own-thread]'), box = page.locator('[data-own-quiz]'), plan = page.locator('[data-own-plan]'), below = page.locator('[data-own-below] button'), scroller = page.locator('[data-own-scroll]')
       const LONG = 'First mate says a good deal here, in two or three lines, so that what came before it has to give way to it in a narrow window. '.repeat(3)
       // Where it is, between First mate's name and the message box.
-      const inView = at => at.evaluate(x => { const s = x.closest('[data-own-scroll]'), r = x.getBoundingClientRect(), top = s.querySelector('[data-own-head]').getBoundingClientRect().bottom, foot = s.getBoundingClientRect().bottom; return r.top >= top - 1 && r.bottom <= foot + 1 })
-      const press = async at => { const b = await at.boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2) }
+      // A question on its way in is drawn again, and what is measured is the one that stays.
+      const stays = async look => { for (let n = 0; ; n++) { const seen = await look(); if (seen !== null || n > 20) return seen; await page.waitForTimeout(50) } }
+      const inView = at => stays(() => at.evaluate(x => { const s = x.closest('[data-own-scroll]'); if (!s) return null; const r = x.getBoundingClientRect(), top = s.querySelector('[data-own-head]').getBoundingClientRect().bottom, foot = s.getBoundingClientRect().bottom; return r.top >= top - 1 && r.bottom <= foot + 1 }))
+      const press = async at => { const b = await stays(() => at.boundingBox()); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2) }
       const top = () => scroller.evaluate(x => x.scrollTop)
       try {
         await s.talk()

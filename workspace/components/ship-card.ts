@@ -105,7 +105,7 @@ function footHTML(s: Spell, all: readonly OwnTool[], words: string, d: Draw): st
 }
 export function doneHTML(s: Spell, all: readonly OwnTool[], d: Draw): string {
   const mine = files(all), theirs = files(s.inner), n = (is: Seems) => all.filter(i => seems(i, s.cut) === is).length
-  const words = [s.cut ? 'Stopped' : '', `${actions(all.length)}${s.inner.length ? `, and ${s.inner.length} by helpers` : ''}, ${clock(ms(s.to) - ms(s.from))}`, mine || theirs ? `Changed ${some(mine, 'file')}${theirs ? `, and ${theirs} by helpers` : ''}` : '', n('refused') ? `${n('refused')} not allowed` : '', n('unknown') ? `${n('unknown')} unknown` : ''].filter(Boolean).join('. ')
+  const words = [s.cut ? 'Stopped' : '', `${actions(all.length)}${s.inner.length ? `, and ${s.inner.length} by helpers` : ''}${ms(s.to) - ms(s.from) >= 1000 ? `, ${clock(ms(s.to) - ms(s.from))}` : ''}`, mine || theirs ? `Changed ${some(mine, 'file')}${theirs ? `, and ${theirs} by helpers` : ''}` : '', n('refused') ? `${n('refused')} not allowed` : '', n('unknown') ? `${n('unknown')} unknown` : ''].filter(Boolean).join('. ')
   return `<li data-own-item="work" data-id="${e(s.id)}" data-did-done>${footHTML(s, all, whole(words), d)}</li>`
 }
 
