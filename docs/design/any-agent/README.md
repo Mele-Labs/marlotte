@@ -180,7 +180,28 @@ A UX review comes before 6, 7 and 10 land.
 
 To be tested with slice 5: an older reader keeps working with the keys there, a file without them behaves as today, and going to the other agent and back finds each one's own session.
 
-## 5. Not proven
+## 5. The Engine's key
+
+A proposal for its own piece of work, for both agents. Nothing here is built.
+
+**What it is.** 32 random bytes in `private/owner.token`, in the Engine's folder. The Engine keeps only its hash. The app's main process reads it and shows it with each call the owner makes.
+
+**What it gives.** Everything only the owner may do: give a role to a session and take it back, allow a crew member more than it has, delegate releases, record a decision or a rule as the owner's, and speak as the owner. The store then says the owner did it.
+
+**Who can read it.** Any program the same person runs, as the file's protection is by person. Codex's commands can't, under the permissions above. Claude Code's can, once a command is allowed ([compared above](#what-it-may-do)). [A-011](../../amendments/A-011-delegated-authority.md#the-interim-owner-channel) asks for two layers, a rule and a sandbox. Claude Code in the app has the first only.
+
+| Option | Stops | Doesn't stop | Costs |
+|---|---|---|---|
+| **A sandbox for Claude Code's commands** that refuses the folder, as for Codex | Commands reading it. It is the second layer A-011 already asks for | A program outside any session | Smallest. Claude Code has such a setting; how it behaves in Marlotte's sessions is unknown |
+| **A Keychain item only the signed app may open** | Other programs reading it unseen. macOS asks the person first | A person who presses Allow. Something that gets inside the app | Needs a signed app, and an answer for development builds, which are signed differently each time |
+| **The Engine hands it to the app at start,** and it is never written down | Any reading from the disk | Another program that asks first or restarts the Engine, unless the Engine can tell it is the signed app | The Engine has to check who is asking. The app and Engine start separately today, so each restart needs it again |
+| **No key: the Engine checks the caller's signature** on its socket | All of the above | Something that gets inside the app | Largest. It is what A-011 plans, after a signing experiment, with an amendment |
+
+**Suggested:** the sandbox for Claude Code first, as it needs no new trust, then the last one. The second and third also rest on the app's signature, so they are only worth it if the last is far off.
+
+**Two limits on all of this.** Until [K6](../../SOURCES.md#open-conflicts) closes, a program of the same person can call the Engine with no key and do what an unproved caller may. And a program that can write the Engine's store can replace the hash.
+
+## 6. Not proven
 
 - Anything with a signed-in account: a real reply, limits, credits, an expired sign-in as Codex words it.
 - Whether a project's own Codex settings can send the sign-in elsewhere once the project is trusted. Marlotte names the maker itself, and refuses if Codex answers with another.
