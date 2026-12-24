@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { --desk-glyph: 16px; --panel: color-mix(in srgb, var(--canvas) 93%, var(--ink)); --settled: var(--muted-deco); --scale: 1; --text: calc(15px * var(--scale)); --small: calc(13px * var(--scale)); display: grid; grid-template-columns: 232px minmax(0, 1fr); background: var(--canvas); color: var(--ink); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+body { --desk-glyph: 16px; --panel: color-mix(in srgb, var(--canvas) 93%, var(--ink)); --settled: var(--muted-deco); --scale: 1; --text: calc(15px * var(--scale)); --small: calc(13px * var(--scale)); display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: var(--canvas); color: var(--ink); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: start; cursor: pointer; }
 button:focus-visible, pre:focus-visible, textarea:focus-visible, [data-trail]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 code, pre { font-family: var(--mono); font-size: var(--small); } code { line-height: 1; }
@@ -16,7 +16,7 @@ aside [data-pick]:not(.seg) button[aria-pressed=true] { background: var(--select
 aside .seg { display: flex; border: 1px solid var(--divider); border-radius: 6px; margin: 0 8px 6px; } aside .seg button { flex: auto; width: auto; text-align: center; padding: 0 6px; border-radius: 5px; } aside .seg button[aria-pressed=true] { background: var(--selection); font-weight: 600; }
 
 main { font-size: var(--text); display: flex; flex-direction: column; min-width: 0; height: 100%; }
-.scroll { flex: 1; min-height: 0; overflow-y: auto; outline: none; overflow-anchor: none; }
+.scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; outline: none; overflow-anchor: none; }
 .thread { max-width: 768px; margin: 0 auto; padding: 32px 24px 24px; display: flex; flex-direction: column; gap: 20px; }
 [data-you] { align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: var(--r-lg); background: var(--selection); }
 [data-role] { display: grid; gap: 12px; max-width: 46em; }
@@ -50,7 +50,7 @@ pre { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var
 [data-words] { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } 
 [data-row] small, [data-log] small, [data-beside] small { flex: none; } [data-row] time, [data-log] time, [data-beside] time { flex: none; margin-inline-start: auto; } [data-row] time:empty { display: block; }
 [data-say=fail], [data-is=fail] > [data-row] [data-mark], [data-log] > li[data-is=fail] [data-mark] { color: var(--failure); } [data-say=wait], [data-say=unknown] { color: var(--attention); }
-[data-peek] { height: calc((var(--row) - 8px * var(--scale)) * 3 + 12px); margin: 4px 0 8px 26px; padding: 0 10px; border: solid var(--window); border-width: 6px 0; overflow: hidden; color: var(--ink-2); font-size: var(--small); line-height: calc(var(--row) - 8px * var(--scale)); border-radius: var(--r-md); background: var(--window); }
+[data-peek] { height: calc(var(--row) * 3 - 12px); margin: 4px 0 8px 26px; padding: 0 10px; border: solid var(--window); border-width: 6px 0; overflow: hidden; color: var(--ink-2); font-size: var(--small); line-height: calc(var(--row) - 8px); border-radius: var(--r-md); background: var(--window); }
 pre[data-diff] { white-space: pre; overflow-x: auto; } [data-diff] span { display: block; min-width: max-content; padding-inline: 4px; } [data-diff] [data-add] { background: var(--diff-add); } [data-diff] [data-del] { background: var(--diff-del); } [data-diff][data-peek] { display: block; overflow: hidden; }
 
 [data-sum] { display: flex; align-items: center; gap: 6px; width: 100%; min-height: var(--row); color: var(--ink-2); font-variant-numeric: tabular-nums; } [data-sum] span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-sum]:hover { color: var(--ink); }
@@ -90,3 +90,5 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
   [data-group] > [data-row] { flex-wrap: wrap; column-gap: 12px; position: relative; padding-inline-end: 30px; } [data-group] > [data-row] [data-words] { width: 100%; } [data-group] > [data-row] > svg { position: absolute; right: 8px; top: calc(5px + .75em - 8px); } [data-group] > [data-row] time { min-width: 0; }
 }
 @container (max-width: 34em) { [data-row] small[data-delta], [data-beside] small { display: none; } [data-now] header { align-items: flex-start; min-height: 3em; } [data-light] { margin-top: .3em; } }
+/* Large letters on a phone: the time goes under the heading, which has three lines. */
+@container (max-width: 20em) { [data-now] header { flex-wrap: wrap; align-content: flex-start; row-gap: 0; height: 6em; } [data-now] header strong { flex: 1 0 calc(100% - 40px); max-height: 4.5em; } [data-now] header time { margin-inline-start: 26px; } }

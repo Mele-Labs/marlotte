@@ -171,7 +171,7 @@
 .development [data-spark='0'] { box-shadow: 0 0 0 .09em color-mix(in srgb, var(--glass) 35%, transparent); }
 </style><style>* { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { --desk-glyph: 16px; --panel: color-mix(in srgb, var(--canvas) 93%, var(--ink)); --settled: var(--muted-deco); --scale: 1; --text: calc(15px * var(--scale)); --small: calc(13px * var(--scale)); display: grid; grid-template-columns: 232px minmax(0, 1fr); background: var(--canvas); color: var(--ink); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+body { --desk-glyph: 16px; --panel: color-mix(in srgb, var(--canvas) 93%, var(--ink)); --settled: var(--muted-deco); --scale: 1; --text: calc(15px * var(--scale)); --small: calc(13px * var(--scale)); display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: var(--canvas); color: var(--ink); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: start; cursor: pointer; }
 button:focus-visible, pre:focus-visible, textarea:focus-visible, [data-trail]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 code, pre { font-family: var(--mono); font-size: var(--small); } code { line-height: 1; }
@@ -187,7 +187,7 @@ aside [data-pick]:not(.seg) button[aria-pressed=true] { background: var(--select
 aside .seg { display: flex; border: 1px solid var(--divider); border-radius: 6px; margin: 0 8px 6px; } aside .seg button { flex: auto; width: auto; text-align: center; padding: 0 6px; border-radius: 5px; } aside .seg button[aria-pressed=true] { background: var(--selection); font-weight: 600; }
 
 main { font-size: var(--text); display: flex; flex-direction: column; min-width: 0; height: 100%; }
-.scroll { flex: 1; min-height: 0; overflow-y: auto; outline: none; overflow-anchor: none; }
+.scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; outline: none; overflow-anchor: none; }
 .thread { max-width: 768px; margin: 0 auto; padding: 32px 24px 24px; display: flex; flex-direction: column; gap: 20px; }
 [data-you] { align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: var(--r-lg); background: var(--selection); }
 [data-role] { display: grid; gap: 12px; max-width: 46em; }
@@ -221,7 +221,7 @@ pre { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var
 [data-words] { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } 
 [data-row] small, [data-log] small, [data-beside] small { flex: none; } [data-row] time, [data-log] time, [data-beside] time { flex: none; margin-inline-start: auto; } [data-row] time:empty { display: block; }
 [data-say=fail], [data-is=fail] > [data-row] [data-mark], [data-log] > li[data-is=fail] [data-mark] { color: var(--failure); } [data-say=wait], [data-say=unknown] { color: var(--attention); }
-[data-peek] { height: calc((var(--row) - 8px * var(--scale)) * 3 + 12px); margin: 4px 0 8px 26px; padding: 0 10px; border: solid var(--window); border-width: 6px 0; overflow: hidden; color: var(--ink-2); font-size: var(--small); line-height: calc(var(--row) - 8px * var(--scale)); border-radius: var(--r-md); background: var(--window); }
+[data-peek] { height: calc(var(--row) * 3 - 12px); margin: 4px 0 8px 26px; padding: 0 10px; border: solid var(--window); border-width: 6px 0; overflow: hidden; color: var(--ink-2); font-size: var(--small); line-height: calc(var(--row) - 8px); border-radius: var(--r-md); background: var(--window); }
 pre[data-diff] { white-space: pre; overflow-x: auto; } [data-diff] span { display: block; min-width: max-content; padding-inline: 4px; } [data-diff] [data-add] { background: var(--diff-add); } [data-diff] [data-del] { background: var(--diff-del); } [data-diff][data-peek] { display: block; overflow: hidden; }
 
 [data-sum] { display: flex; align-items: center; gap: 6px; width: 100%; min-height: var(--row); color: var(--ink-2); font-variant-numeric: tabular-nums; } [data-sum] span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-sum]:hover { color: var(--ink); }
@@ -261,6 +261,8 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
   [data-group] > [data-row] { flex-wrap: wrap; column-gap: 12px; position: relative; padding-inline-end: 30px; } [data-group] > [data-row] [data-words] { width: 100%; } [data-group] > [data-row] > svg { position: absolute; right: 8px; top: calc(5px + .75em - 8px); } [data-group] > [data-row] time { min-width: 0; }
 }
 @container (max-width: 34em) { [data-row] small[data-delta], [data-beside] small { display: none; } [data-now] header { align-items: flex-start; min-height: 3em; } [data-light] { margin-top: .3em; } }
+/* Large letters on a phone: the time goes under the heading, which has three lines. */
+@container (max-width: 20em) { [data-now] header { flex-wrap: wrap; align-content: flex-start; row-gap: 0; height: 6em; } [data-now] header strong { flex: 1 0 calc(100% - 40px); max-height: 4.5em; } [data-now] header time { margin-inline-start: 26px; } }
 </style>
 <body class="development">
 <aside aria-label="Prototype">
@@ -434,6 +436,8 @@ const TESTS = `npx vitest run --config packages/charts/vitest.config.ts --report
 const PHONE = `xcrun simctl boot 'iPhone 14' 2>/dev/null; xcodebuild -workspace ios/Harbor.xcworkspace -scheme Harbor -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 14' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO build && xcrun simctl install booted build/ios/Build/Products/Debug-iphonesimulator/Harbor.app && xcrun simctl launch booted app.harbor.charts --signal none --chart 12`
 
 const D = {
+  guide: ["@@ Offline", "-Charts need a signal the first time and every time after.", "+A chart opens without a signal once it has been downloaded.", "+Tiles are kept for thirty days. Pinned charts are kept until you unpin them.", "+Each chart says how old it is."],
+  log: ["@@ Unreleased", "+- Charts open with no signal, and are kept for thirty days.", "+- Each chart says how old it is.", "+- A download carries on from where it was."],
   store: ["@@ keep()", "   async keep(chart: Chart, tile: Tile) {", "-    this.memory.set(tile.key, tile)", "+    const kept = { ...tile, at: this.now() }", "+    this.memory.set(tile.key, kept)", "+    await this.disk.write(chart.id, kept)", "   }"],
   age: ["@@ age", "+export const LONGEST = 30 * DAY", "+export function age(tile: Kept, now: number) {", "+  const days = Math.floor((now - tile.at) / DAY)", "+  return days > 30 ? 'over 30 days' : days === 1 ? '1 day' : `${days} days`", "+}"],
   clear: ["@@ clear()", "-    for (const t of await this.disk.all()) if (t.at < oldest) await this.disk.remove(t)", "+    for (const t of await this.disk.all()) {", "+      if (this.pins.has(t.chart)) continue", "+      if (t.at < oldest) await this.disk.remove(t)", "+    }"],
@@ -477,7 +481,7 @@ const TURN = [
   { said: 'Trying it on a phone with no signal.', beats: [
     [Run('Build it, put it on the test iPhone and open chart 12 with no signal', PHONE, BUILD, 112, { asks: 1 })], [Run('Take a picture of chart 12', 'xcrun simctl io booted screenshot build/chart-12.png', { n: 0, end: ['Wrote build/chart-12.png'] }, 1.6)], [Read('build/chart-12.png', 0, .4)], [Run('Time how long chart 12 takes to open', 'node tools/open-time.mjs --chart 12 --signal none --times 40', { n: 40, line: i => `open ${i + 1}: ${38 + i * 5 % 9} ms`, end: ['Middle of 40: 41 ms'] }, 19)], [Edit('src/charts/view.tsx', D.view)], reads('src/charts', 'view.tsx protocol.ts'), [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ['No problems found.'] }, 8)]] },
   { said: 'Checking the Engineer’s part with mine.', joins: true, beats: [
-    [Ours('Looking at the Engineer’s report', 'Looked at the Engineer’s report')], reads('src/queue', 'queue.ts retry.ts order.ts wifi.ts index.ts'), [Run('Bring the Engineer’s commit in', 'git cherry-pick 4c1d09e', { n: 0, end: ['[charts-offline 90ab1f2] Carry a download on from where it was'] }, .6)], [Run('Run every chart test', TESTS, passed(1848, 49), 49)], edits('docs', 'charts.md downloads.md', D.age), [Read('CHANGELOG.md', 310)], [Edit('CHANGELOG.md', D.age)], [Run('Commit it', "git commit -am 'Keep charts for thirty days and say how old they are'", { n: 0, end: ['[charts-offline 17e0c55] Keep charts for thirty days and say how old they are'] }, .7)], [Ours('Reporting the result', 'Reported the result')]] },
+    [Ours('Looking at the Engineer’s report', 'Looked at the Engineer’s report')], reads('src/queue', 'queue.ts retry.ts order.ts wifi.ts index.ts'), [Run('Bring the Engineer’s commit in', 'git cherry-pick 4c1d09e', { n: 0, end: ['[charts-offline 90ab1f2] Carry a download on from where it was'] }, .6)], [Run('Run every chart test', TESTS, passed(1848, 49), 49)], [Edit('docs/charts.md', D.guide)], [Edit('docs/downloads.md', D.guide)], [Read('CHANGELOG.md', 310)], [Edit('CHANGELOG.md', D.log)], [Run('Commit it', "git commit -am 'Keep charts for thirty days and say how old they are'", { n: 0, end: ['[charts-offline 17e0c55] Keep charts for thirty days and say how old they are'] }, .7)], [Ours('Reporting the result', 'Reported the result')]] },
 ]
 const ANSWER = ['Charts now open with no signal, from what’s kept on the device. Chart 12 opened in 41 ms on the test iPhone.', 'Tiles stay for 30 days, pinned charts stay for good, and an old chart says how old it is. If the signal drops, a download carries on from the last tile that arrived.', 'All 1,848 chart tests pass. I left the old tile folder in place, as you asked.']
 
@@ -937,7 +941,8 @@ const you = t => $(`<p data-you>${esc(t)}</p>`), role = ps => $(`<div data-role>
 const ASKED = 'Make charts open with no signal. Keep what’s been downloaded for thirty days, and show how old a chart is.'
 
 scroll.addEventListener('scroll', () => { stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40 })
-const follow = () => { if (stick) scroll.scrollTop = scroll.scrollHeight }
+// With the list open he is reading, so nothing takes the page to its end.
+const follow = () => { if (stick && !card?.open?.has('card')) scroll.scrollTop = scroll.scrollHeight }
 
 function composer() {
   const ask = turn?.asking, state = ask ? 'ask' : turn?.live ? 'live' : 'idle'

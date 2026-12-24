@@ -6,7 +6,8 @@ const you = t => $(`<p data-you>${esc(t)}</p>`), role = ps => $(`<div data-role>
 const ASKED = 'Make charts open with no signal. Keep what’s been downloaded for thirty days, and show how old a chart is.'
 
 scroll.addEventListener('scroll', () => { stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40 })
-const follow = () => { if (stick) scroll.scrollTop = scroll.scrollHeight }
+// With the list open he is reading, so nothing takes the page to its end.
+const follow = () => { if (stick && !card?.open?.has('card')) scroll.scrollTop = scroll.scrollHeight }
 
 function composer() {
   const ask = turn?.asking, state = ask ? 'ask' : turn?.live ? 'live' : 'idle'

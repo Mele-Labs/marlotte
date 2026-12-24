@@ -5,7 +5,7 @@
 | Date | 2026-12-24 |
 | Stage | `proposal` |
 | Owning Job | Branch `design/tool-calls` |
-| Build | `design/tool-calls`, ef7acd46, `docs/design/tool-calls/index.html` |
+| Build | `design/tool-calls`, `docs/design/tool-calls/index.html`: ef7acd46 first, 4709f929 for the second look |
 | Reviewer | Independent `ux-reviewer` subagent |
 | Input | The dispatching brief, and `docs/design/tool-calls/README.md` |
 
@@ -15,7 +15,7 @@ This is the right direction and a clear step up: one calm card, First mate's own
 
 ## Verdict
 
-Changes required
+Changes required at 4709f929, since made (see [Resolution](#resolution)). After the second look, one Major was left, in the prototype's page rather than the card, with two Minors ([second look](#second-look-4709f929)). The first look's text below is kept as it was written.
 
 ## Findings
 
@@ -318,6 +318,74 @@ For the conversation cases: CC04 fails (finding 1), CC05 fails (findings 2 and 5
 
 A separate subagent with its own context. It had the brief, the README, the source and the renders, not the implementer's conversation. The short background it was given held none of the design's reasoning.
 
+## Second look, 4709f929
+
+Looked at live again, both themes, at 1440, 1000, 800, 768 and 390 wide, 100% and 150% text, and with motion reduced. `check.cjs`: 57 of 57, but it doesn't catch finding 15.
+
+The card is now good. The end of a turn is calm, Stop is honest, the marks read at a glance in both themes, and pressing the Engineer opens the Engineer's work. I'd be glad to see the owner get this once finding 15 is fixed.
+
+| Finding | Status | What was seen |
+|---|---|---|
+| 1 | Resolved | With a group open the group keeps its y through the end. From the held card to the answer, the answer stays at y 506. Nobody near: the card closes first, then the answer comes in at its final place. With the page fix of 15 put in by hand, scrolling past the held card closes it with no movement. The case at the very bottom is 17 |
+| 2 | Resolved | "Engineer was on: Carry a download on from where it was, Cut off" and "Run every chart test, Cut off" lead the list |
+| 3 | Resolved | Finished marks 3.05:1 to 4.58:1. Running and waiting marks are clearly edged in Fieldnotes. The red tip on a mended failure reads by shape |
+| 4 | Resolved | At 390, 768 and 800, at both text sizes, every name has the full width, three lines at most |
+| 5 | Resolved | The draft and focus come back after Allow once and Deny. After Stop, focus is in the box. The length is said, and the cut line shows there is more. This is the app's own question. One thing to know in the app: words typed as the question arrives go into "say what to do instead", so a sentence can be split in two |
+| 6 | Resolved | The finished turn shows only the refusal and the files |
+| 7 | Resolved | "Ran 17 commands", "Opened 2 web pages, 1 failed", "Couldn't open" |
+| 8 | Resolved | No animation runs after the end under the pointer, and the count changes at once |
+| 9 | Resolved | The change of scale is eased, and a finished trail ends at the text's edge |
+| 10 | Resolved | Said once, command shown once |
+| 11 | Resolved | Two lines at 390 and 100%. Crew lines still end in dots there, but a press opens them, which is enough. The enlarged case is 16 |
+| 12 | Resolved | By pointer and by Return. Focus stays on the line while it updates |
+| 13 | Resolved | 56 to 309 px over about 200 ms |
+| 14 | Resolved | Whole at 22 px |
+
+### UXR-20261224-toolcalls-15: On a wide window the page itself scrolls, and Allow once can be off the screen
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Major |
+| Surface | The prototype's page, wider than 760 |
+| Issue | The conversation pane grows with its contents instead of scrolling, so the whole document scrolls and the message box leaves the screen. The question's buttons go with it. Keeping to the newest line and noticing that the card is out of sight both depend on the pane scrolling, so neither works at these widths. It was so in ef7acd46 too, and I missed it then. |
+| Evidence | `go=ask` at 1440 x 600: the document is 777 px and Allow once ends at 690. At 1000 x 900 with 150% text, Allow once ends at 1010. `go=end` with two groups open: the document is 1,955 px. The pane's scroll and client heights are equal in each. |
+| Authority | CC02 (the box's bottom edge stays fixed), DC-A04 (submit in reach). Step 1. |
+| User impact | On a short window or with larger text the owner can miss the question. After opening a group in a long turn, the box is gone. |
+| Correction | Give the body's row a floor of zero above 760 px too: `grid-template-rows: minmax(0, 1fr)`. I put this in by hand and the box, the buttons and the scrolling were right. |
+| Acceptance criteria | At 1440 x 600 and at 1000 x 900 with 150% text the document is no taller than the window, and Allow once is on screen. `check.cjs` measures it, and repeats the reading checks of finding 1 with the pane really scrolling. |
+| Design system gap | No |
+
+### UXR-20261224-toolcalls-16: At 390 wide with 150% text the heading loses its last words, and half a line shows
+
+| | |
+|---|---|
+| Kind | Compliance |
+| Severity | Minor |
+| Surface | Work card heading, 390 wide, 150% text |
+| Issue | The heading stops after two lines with nothing to say so. Beside "Waiting on you" it reads "Trying it on a phone with no". Under the heading a sliver of the next old line shows, cut through. |
+| Evidence | `go=ask`, `go=60` and `go=lookout` with `text=1.5` at 390: the heading needs 101 or 135 px and has 68. The first old line shows 12 of its 42 px. |
+| Authority | DC03, DC-A05. Step 1. |
+| User impact | The one sentence that explains the work loses its meaning, at the size used by people who need larger text. |
+| Correction | At that width put the time or "Waiting on you" on its own line under the heading, and allow a third line in the fixed height. Show only whole old lines. |
+| Acceptance criteria | Every heading in the prototype reads in full at 390 with 150% text, and no line is cut through. |
+| Design system gap | No |
+
+### UXR-20261224-toolcalls-17: At the bottom of an open list, the arriving answer still moves what is read
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Open list, end of turn |
+| Issue | Scrolling to the end of an open list turns following back on. When the answer arrives the pane follows it, and the open group moves up. |
+| Evidence | 1440 x 700, with 15 fixed by hand, group 5 open and scrolled to the end: it goes from y 258 to 102. Scrolled part way, it stays at 475. |
+| Authority | Owner decision in the input: the page must not jump under what is being read. Step 1. |
+| User impact | Smaller than finding 1, and only at the bottom, but it is still a lost place. |
+| Correction | Don't follow while the list is open. The app's return control can bring the person to the answer. |
+| Acceptance criteria | The open group keeps its y at any scroll position when the turn ends. |
+| Design system gap | No |
+
 ## Resolution
 
-Open.
+Findings 1 to 14: resolved at 4709f929, confirmed in the second look. Findings 15 to 17: fixed after the second look by the prototype's author, and held by `check.cjs` (64 of 64). The reviewer tried the fix for 15 by hand and has not looked at the finished fixes for 15, 16 and 17.

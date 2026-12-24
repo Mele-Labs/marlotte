@@ -56,6 +56,19 @@ if (shots) fs.mkdirSync(shots, { recursive: true })
   p = await open('go=lookout&speed=0'); await p.click('[data-beside] li:nth-child(2) button'); await p.waitForTimeout(400); check('the Lookout’s line opens their place in the list', /Same order, same number of tries/.test(await p.innerText('[data-found]')))
   await p.click('[data-act=stop]'); await p.waitForTimeout(300); await p.click('[data-sum]'); await p.waitForTimeout(500); seen = await p.innerText('[data-after]'); check('Stop names what it cut off, first', /^Engineer was on[^]*Cut off[^]*Run every chart test\s+Cut off/.test(seen), seen); await p.close()
 
+  // Only the conversation scrolls, so the question's buttons are always there to press.
+  for (const [w, h, more] of [[1440, 600, ''], [1000, 900, '&text=1.5'], [1440, 900, '']]) {
+    p = await open('go=ask&speed=0' + more, w, h); await p.click('[data-sum]'); await p.waitForTimeout(300); for (const b of (await p.$$('[data-group] > [data-row]')).slice(0, 2)) await b.evaluate(x => x.click()); await p.waitForTimeout(300)
+    seen = await p.evaluate(() => { const s = document.querySelector('.scroll'); return [document.documentElement.scrollHeight <= innerHeight, document.querySelector('[data-act=allow]').getBoundingClientRect().bottom <= innerHeight, s.scrollHeight > s.clientHeight] })
+    check(`Allow once is in the window at ${w} by ${h}${more}`, seen.every(Boolean), seen); await p.close()
+  }
+  // Reading at the very end of an open list as the answer comes.
+  p = await open('go=430&speed=4'); await p.evaluate(() => { turn.allowed = true }); await p.click('[data-sum]'); await p.waitForTimeout(300); await p.click('[data-group]:nth-child(7) [data-row]'); await p.waitForTimeout(300); await pick(p, 'speed', '20'); await p.waitForFunction(() => turn.t > 545)
+  await p.evaluate(() => { const s = document.querySelector('.scroll'); s.scrollTop = s.scrollHeight }); await p.waitForTimeout(50); const e0 = await place(); await p.waitForFunction(() => !turn.live && document.querySelector('[data-role]'), null, { timeout: 40000 }); await p.waitForTimeout(700)
+  check('the answer doesn’t push away what is read at the end of the list', e0 === await place(), [e0, await place()]); await p.close()
+  // Large letters on a phone.
+  for (const at of ['ask', 'lookout', 'test']) { p = await open(`go=${at}&speed=0&text=1.5`, 390, 844); seen = await p.evaluate(() => { const h = document.querySelector('[data-now] strong'), log = document.querySelector('[data-log]').getBoundingClientRect(); return [h.scrollHeight - h.clientHeight, [...document.querySelectorAll('[data-log] > li')].map(x => x.getBoundingClientRect()).filter(b => b.bottom > log.top + 1 && b.top < log.top - 1).length] }); check(`the heading reads whole on a phone at 150%, ${at}`, seen[0] <= 1 && !seen[1], seen); await p.shot('phone-big-' + at); await p.close() }
+
   // How well a mark stands out from what it is on.
   for (const theme of ['midnight', 'fieldnotes']) {
     p = await open(`go=ask&speed=0&theme=${theme}`)
