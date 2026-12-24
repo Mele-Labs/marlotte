@@ -45,6 +45,21 @@ class Phase extends EventEmitter {
   fails() { this.takes = null; return this.end() }
 }
 
+// Why, for the log.
+function stayed({ crew, runs }) {
+  const going = [crew.length && `the crew is at work: ${crew.join(', ')}`, runs && `${runs === 1 ? 'a command' : `${runs} commands`} the owner played still ${runs === 1 ? 'runs' : 'run'}`].filter(Boolean)
+  return going.length ? ` while ${going.join(', and ')}` : ': a window has something it could not save'
+}
+
+/** Every window went, and nothing was closing Marlotte. */
+async function vanished({ app, attention, crew, voyage, work, chat, end, why }) {
+  try {
+    await Promise.all([attention?.close(), crew?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()])
+    await end?.()
+    app.exit(0)
+  } catch (error) { why?.('Marlotte did not close cleanly', error); app.exit(1) }
+}
+
 function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, note, reveal, leave, end, phase = new Phase() }) {
   let running
   let asked = []
@@ -120,9 +135,7 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
   async function outside() {
     // A quit is under way already, and has its own say.
     if (phase.at === 'outside' || phase.at === 'asked' || await close([...views], true, 'outside')) return
-    const { crew: names, runs } = still()
-    const going = [names.length && `the crew is at work: ${names.join(', ')}`, runs && `${runs === 1 ? 'a command' : `${runs} commands`} the owner played still ${runs === 1 ? 'runs' : 'run'}`].filter(Boolean)
-    note?.(going.length ? `Asked to quit from outside, and stayed open while ${going.join(', and ')}` : 'Asked to quit from outside, and stayed open: a window has something it could not save')
+    note?.(`Asked to quit from outside, and stayed open${stayed(still())}`)
   }
   // "Stop crew and quit", pressed in the sheet: false when it didn't quit.
   function confirm() {
@@ -141,6 +154,8 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
     confirm,
     outside,
     still,
+    // The last window went. While Marlotte closes, that is its own doing, and asks for nothing more.
+    gone() { if (!phase.closing && phase.closes('asked')) void vanished({ app, attention, crew, voyage, work, chat, end, why }) },
     get closing() { return phase.closing },
   }
 }

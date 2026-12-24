@@ -80,7 +80,8 @@ function offers() {
 const source = path.join(options.work, 'source')
 if (!fs.existsSync(path.join(source, '.git'))) {
   fs.mkdirSync(options.work, { recursive: true })
-  git(['clone', '--quiet', '--no-checkout', repo, source])
+  // Not file by file: Git may be packing the repository's files into others meanwhile.
+  git(['clone', '--quiet', '--no-local', '--no-checkout', repo, source])
 }
 git(['fetch', '--quiet', '--force', repo, `${MAIN}:refs/offer/main`], source)
 git(['checkout', '--quiet', '--force', '--detach', commit], source)

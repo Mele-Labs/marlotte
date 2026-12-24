@@ -77,7 +77,7 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, join
       return child = program({ it, bad, gate, closing: () => closing() })
     },
   }
-  const closers = { app, views, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look') } } : null, crew: role, why() {}, note: asked, leave: asked }
+  const closers = { app, views, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look'); if (!views.size) c.gone() } } : null, crew: role, why() {}, note: asked, leave: asked }
   it.restore = pressed(timers)
   it.gates = gates
   const { own, c } = (join ?? joined)({ spec, closers, end, views, relaunch })

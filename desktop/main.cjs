@@ -583,9 +583,7 @@ async function start(root) {
     e.preventDefault()
     if (small?.over !== false) void closing.close([...views], true)
   })
-  app.on('window-all-closed', () => {
-    if (phase.closes('asked') === 'starts') void Promise.all([attention?.close(), crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => end?.()).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
-  })
+  app.on('window-all-closed', () => closing.gone())
   if (!silent)
     app.on('activate', () => {
       if (!views.size) windowForDraft()
