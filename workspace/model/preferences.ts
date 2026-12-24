@@ -71,6 +71,13 @@ export type Arrangements = Record<string, Record<string, Arrangement>>
 // a file of its own, so a build from before it still has what Customize kept.
 type Laid = { v: 1; blocks: { id: string; kind: string; shows: Record<string, string | string[]>; column: number; order: number; width: number; height: number }[] }
 export type BlocksKept = Record<string, { home?: { number: number; layout: Laid | null; away: Record<string, Laid> } }>
+// How the sidebar stands on this Mac, by Ship: its sections in order, those hidden, how many rows each shows (0 is
+// all of them) and what is pinned. A file of its own, for the same reason.
+export type Rail = { order: string[]; hidden: string[]; counts: Record<string, number>; pins: string[] }
+export type Sidebars = Record<string, Rail>
+const railParts = ['pinned', 'missions', 'voyages', 'other', 'crew', 'pages']
+export const usualRail: Rail = { order: railParts, hidden: [], counts: {}, pins: [] }
+export const FEW: Record<string, number> = { pages: 8 }
 // The conversation beside a Page is sized the same way. Its width is kept in a file of its own
 // (desktop/profile.cjs): a build that doesn't know a preference can't open the preferences that hold it.
 export const beside = { min: 320, max: 640, step: 1, initial: 400 } as const
@@ -213,6 +220,26 @@ export function blocked(value: unknown): boolean {
   return plain(all) && Object.entries(all).every(([ship, x]) => name(ship) && keys(x, 'home') && keys(x.home, 'number', 'layout', 'away') &&
     Number.isSafeInteger(x.home.number) && (x.home.number as number) >= 0 && (x.home.layout === null || laid(x.home.layout)) &&
     plain(x.home.away) && Object.entries(x.home.away).every(([id, l]) => name(id) && laid(l)))
+}
+// One section put before another, or after the last that shows.
+export function moved(order: string[], id: string, before: string | undefined, end: string | undefined): string[] {
+  const rest = order.filter(x => x !== id), at = before ? rest.indexOf(before) : end ? rest.indexOf(end) + 1 : rest.length
+  return [...rest.slice(0, at), id, ...rest.slice(at)]
+}
+export function sidebars(value: unknown): Sidebars {
+  return typeof value === 'string' && value && railed(value) ? JSON.parse(value) : {}
+}
+export function railed(value: unknown): boolean {
+  if (value === '') return true
+  if (typeof value !== 'string' || value.length > 262_144) return false
+  let all: unknown
+  try { all = JSON.parse(value) } catch { return false }
+  const once = (v: unknown, fits: (x: unknown) => boolean, most: number): v is string[] => Array.isArray(v) && v.length <= most && new Set(v).size === v.length && v.every(fits)
+  const part = (x: unknown) => railParts.includes(x as string)
+  return plain(all) && Object.entries(all).every(([ship, x]) => /^[\w-]{1,64}$/.test(ship) && plain(x) && Object.keys(x).sort().join() === 'counts,hidden,order,pins' &&
+    once(x.order, part, railParts.length) && x.order.length === railParts.length && once(x.hidden, part, railParts.length) && !x.hidden.includes('pinned') &&
+    plain(x.counts) && Object.entries(x.counts).every(([k, n]) => part(k) && Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 9999) &&
+    once(x.pins, p => typeof p === 'string' && /^(voyage|mission|page):\S.{0,199}$/.test(p), 64))
 }
 export function valid(d: Definition, v: unknown) {
   switch (d.kind) {

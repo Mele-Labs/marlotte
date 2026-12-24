@@ -292,6 +292,12 @@ async function start(root) {
   })
   handle('preferences', () => port.preferences.snapshot())
   handle('sections', () => port.sections.read())
+  handle('sidebar', () => port.sidebar.read())
+  handle('sidebar-save', (sender, text) => {
+    const ok = port.sidebar.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('sidebar-changed', text)
+    return ok
+  })
   handle('blocks', () => port.blocks.read())
   handle('blocks-save', (sender, text) => {
     const ok = port.blocks.save(text)

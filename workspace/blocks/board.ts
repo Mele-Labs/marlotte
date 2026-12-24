@@ -5,7 +5,7 @@ import type { Host, Kind } from './block'
 import { drag, type Drag } from './drag'
 import { overview, type Place } from './kinds'
 import { arranging, type LayoutsPort } from './state'
-import { toaster } from './toast'
+import { last as recent, toaster } from './toast'
 
 // A page as blocks he can move, size, add and remove: the Voyage's overview, and Home. It knows no kind by name: what a
 // block shows is its own folder's, and what there is on which page is the `Place` it is given. `pane` holds the overview, and is redrawn whenever the Voyage is read
@@ -320,6 +320,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       return toast.show('This page can’t hold any more. Remove a block first.', [])
     }
     run = { id: more.run ?? '', at: performance.now() }
+    recent.changed = pane
     slide(() => void place(), more.from)
     say(words)
     if (more.undo) toast.show(more.undo, [['Undo', () => undo(false), '⌘Z']])

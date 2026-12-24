@@ -121,7 +121,8 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
     // Over a Page that is filed somewhere, the place is the one it is filed in.
     const filed = row?.dataset.filed && placeOf(row.dataset.filed)
     if (filed && filed.kind !== 'ship') row = nav.querySelector<HTMLElement>(filed.kind === 'mission' ? `[data-rail-mission="${CSS.escape(filed.id)}"]` : filed.id === places.shown() ? '[data-journey-row]' : `[data-slug="${CSS.escape(filed.id)}"]`)
-    if (!row || !held?.place) return
+    // Over what is pinned, it is pinned rather than filed.
+    if (!row || !held?.place || row.closest('[data-pin]')) return
     const place: PagePlace | undefined = row.dataset.railMission ? { kind: 'mission', id: row.dataset.railMission }
       : row.dataset.slug ? { kind: 'voyage', id: row.dataset.slug } : row.hasAttribute('data-journey-row') && places.shown() ? { kind: 'voyage', id: places.shown() }
       : row.matches('[data-rail-page], [data-ship-pages]') || row.querySelector(':scope > #rail-pages') ? { kind: 'ship' } : undefined

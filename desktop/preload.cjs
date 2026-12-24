@@ -72,6 +72,12 @@ contextBridge.exposeInMainWorld('development', {
     save: text => ipc.invoke('blocks-save', text),
     changed: fn => subscribe('blocks-changed', fn),
   },
+  // How the sidebar stands on each Ship, kept on this Mac.
+  sidebar: {
+    read: () => ipc.invoke('sidebar'),
+    save: text => ipc.invoke('sidebar-save', text),
+    changed: fn => subscribe('sidebar-changed', fn),
+  },
   // The owner's notes and reports, which the Engine keeps.
   ...(process.argv.includes('--reports') && { reports: {
     start: (place, id) => ipc.invoke('report-start', place, id),

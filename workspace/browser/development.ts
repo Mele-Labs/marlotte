@@ -8,12 +8,13 @@ import { board } from '../blocks/board'
 import type { LayoutsPort } from '../blocks/state'
 import { homePlace, homeUsual } from '../blocks/home'
 import { onThisMac, type KeptPort } from '../blocks/here'
+import { sidebar } from '../blocks/sidebar'
 import { menuUnder, openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
 import { pagePlaces } from './page-places'
-import { homePagesHTML, pageName } from '../components/pages'
+import { homePagesHTML, pageName, RAIL_PAGES, railPageHTML } from '../components/pages'
 import { harborScene } from '../components/life'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
@@ -60,6 +61,7 @@ declare global {
       displayed(): Promise<void>
       sections?: Pick<KeptPort, 'read'>
       blocks?: KeptPort
+      sidebar?: KeptPort
       history(): Promise<{ work?: WorkView; connection?: { account:string; plan:string; model:string; connection:string; failed?:boolean; fixture:boolean }; history: string; ship?: { id: string; name: string; history: string; destinations: Place[] } }>
       readTurn(): Promise<Snapshot | null>
       submit(text: string, revision: number): Promise<Question | false>
@@ -84,6 +86,7 @@ let blocks: ReturnType<typeof board> | undefined, homeBlocks: typeof blocks
 let placing: ReturnType<typeof pagePlaces> | undefined
 // The sidebar's rows for the Pages filed in a Mission or a Voyage.
 let filed: ReturnType<typeof railPages>['filed'] | undefined
+let side: ReturnType<typeof sidebar> | undefined
 // The Mission or Voyage a Page belongs to, by name.
 const whereName = (place: PagePlace) => placing?.name(place) ?? ''
 // The Ship's Voyages a Page can link to, and the way to one, false when it is not there.
@@ -1317,6 +1320,7 @@ async function start() {
   }
   const host = (window as Window & { offlineVoyage?: Port }).offlineVoyage
   const store = host?.journal && host.pages ? pageStore(host.pages) : undefined
+  let relisting = () => {}
   journey = attachJourney(root, canLeave, store)
   crew = attachCrew(root, canLeave)
   if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), planOf: async (page) => await host.planOf?.(page) ?? [] }, async () => {
@@ -1335,15 +1339,38 @@ async function start() {
     placing = pagePlaces(root, store, own, { ship, shown: () => journey?.shownVoyage() ?? '',
       open: place => place.kind === 'mission' ? journey?.openMission(place.id) : place.kind === 'voyage' ? journey?.openVoyage(place.id) : undefined,
       all: () => shipPlaces(ship()) })
-    filed = railPages(root, root.querySelector<HTMLElement>('nav [role=tree]')!, store, own, () => journey?.relist()).filed
+    const listing = railPages(root, root.querySelector<HTMLElement>('nav [role=tree]')!, store, own, () => journey?.relist(), () => side?.few() ?? RAIL_PAGES)
+    filed = listing.filed
+    relisting = listing.paint
     journey?.relist()
     pageMenu(root, {
       open: r => void openRow(own, r),
       rename: r => void Promise.resolve(openRow(own, r)).then(() => root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select()),
       // The draft opens, and its own Discard draft asks first.
-      places: placing.menu,
+      places: (r, row) => { const pin = r.page && side?.pin('page:' + r.page); return [...placing!.menu(r, row), ...(pin ? [pin] : [])] },
       discard: id => void own.openDraft(id).then(() => root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click()),
     })
+  }
+  const kept = window.development.sidebar
+  if (kept && host?.journal) {
+    side = sidebar(root, root.querySelector<HTMLElement>('nav [role=tree]')!, kept, {
+      pages: () => store?.rows().filter(r => !r.place || r.place.kind === 'ship').length ?? 0,
+      relist: () => relisting(),
+      thing(key) {
+        const kind = key.slice(0, key.indexOf(':')), id = key.slice(kind.length + 1)
+        if (kind === 'page') {
+          const r = store?.rows().find(r => r.page === id), at = pages?.at()
+          return r && { name: r.title.trim() || 'Untitled', html: railPageHTML(r), here: at?.page === id && !root.querySelector<HTMLElement>('main > .pages')!.hidden, open: () => void openRow(pages!, r) }
+        }
+        const row = journey?.railRow?.(kind, id), drawn = (row?.querySelector(':scope > [data-row]') ?? row)?.cloneNode(true) as HTMLElement | undefined
+        if (!drawn?.childElementCount) return
+        drawn.querySelector('[data-rail-fold]')?.remove()
+        return { name: drawn.querySelector(':scope > span:not([data-diamond], [data-glyph-slot], [data-rail-end], .visually-hidden)')?.textContent ?? '', html: drawn.innerHTML, here: !!row!.hasAttribute('aria-current'),
+          open: () => void (kind === 'mission' ? journey?.openMission(id) : journey?.openVoyage(id)) }
+      },
+    })
+    store?.listen(() => side!.look())
+    side.on(shipId, () => journey?.shownVoyage() ?? '')
   }
   if (journey) refresh()
   const toolbar = root.querySelector<HTMLButtonElement>('[data-do=settings]')!
@@ -1915,7 +1942,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   })
   let paintBrief = () => {}
   // Takes back his last change to the overview's blocks. False when there is none to take back.
-  let undo = (again: boolean) => homeBlocks?.undo(again) ?? false
+  let undo = (again: boolean) => side?.undo(again) || (homeBlocks?.undo(again) ?? false)
   let crewSeen = () => {}
   tree.append(railLabel, rail)
   if (port.journal) {
@@ -2595,7 +2622,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const shipRows = withPages(groups.ship, ship), otherRows = withPages(groups.other, other)
       // The Voyage shown keeps a row even when no list names it.
       if (!own) { ship.unshift(rail); shipRows.unshift(rail, ...under('voyage ' + shown, 2)); rail.setAttribute('aria-describedby', 'rail-voyages') }
-      arrange(tree, [railMissions, ...missions, railLabel, ...shipRows, railOther, ...otherRows], railMissions.previousElementSibling)
+      // Each under its own heading, wherever he put that (blocks/sidebar.ts).
+      for (const [head, rows] of [[railMissions, missions], [railLabel, shipRows], [railOther, otherRows]] as const) arrange(tree, rows, head)
       for (const li of tree.querySelectorAll('[data-filed]')) if (!placed.has(li)) li.remove()
       for (const [slug, li] of railItems) if (slug === shown || !listed.some(v => v.slug === slug)) { li.remove(); railItems.delete(slug); drawn.delete(li.querySelector('button')!) }
       for (const [id, li] of missionItems) if (!groups.missions.has(id)) { li.remove(); missionItems.delete(id) }
@@ -2618,7 +2646,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (port.journal) {
       if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
       actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports, deck: window.development.deck,
-        blocks: hit => homeBlocks?.at(hit) ?? blocks?.at(hit),
+        blocks: hit => side?.at(hit) ?? homeBlocks?.at(hit) ?? blocks?.at(hit),
+        sidebar: () => side?.customize(), pin: key => side?.pin(key),
         crew: () => crew?.snapshot(), page: port.pages && ((id, at) => port.pages!.read(id, at)),
         // Every Page and draft by id, or nothing when the Engine can't say.
         pages: port.pages && (async () => {
@@ -2997,7 +3026,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       ...(store ? { pages: pageBlocks(store) } : {}),
       dress: () => dress(lastView),
     }, port.layouts)
-    undo = again => overview.undo(again) || (homeBlocks?.undo(again) ?? false)
+    undo = again => side?.undo(again) || overview.undo(again) || (homeBlocks?.undo(again) ?? false)
     crewSeen = overview.refresh
     blocks = overview
     const quiz = attachQuiz(pane, port, {
@@ -3239,7 +3268,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     return { undo, select, leave, menu, open, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
       // For the palette and the crew: what is listed, and the ways in.
       finds: !!port.journal,
-      view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug, relist() { if (lastView) paintRail(lastView, shownSlug()) }, openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
+      view: () => lastView, voyages: () => lastView?.voyages ?? [], shownVoyage: shownSlug,
+      // The sidebar's own row for a Voyage or a Mission.
+      railRow: (kind: string, id: string): HTMLElement | undefined => kind === 'mission' ? missionItems.get(id) : lastView?.state === 'ready' && id === shownSlug() ? rail : railItems.get(id)?.querySelector('button') ?? undefined,
+      relist() { if (lastView) paintRail(lastView, shownSlug()) }, openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {

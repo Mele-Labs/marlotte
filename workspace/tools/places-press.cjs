@@ -127,7 +127,7 @@ const dirs = []
     s = await visit({ places: false }); await s.all(); await s.menu('Pricing')
     check('an Engine without places offers no move or archive', !/Move|Archive/.test(await s.page.locator('[data-module-menu]').innerText()))
     await s.page.keyboard.press('Escape')
-    check('no Archived list and nothing to drag', await s.page.locator('[data-archived]').isHidden() && !await s.page.locator('[draggable=true]').count())
+    check('no Archived list and nothing on the page to drag', await s.page.locator('[data-archived]').isHidden() && !await s.page.locator('main [draggable=true]').count())
     await s.page.locator('nav [data-journey-row], nav [data-slug=flags]').first().click(); await s.page.locator('.journey h1').waitFor(); await s.page.waitForTimeout(200)
     check('and no Pages on a Voyage', await s.own.isHidden())
     await s.close()

@@ -222,7 +222,7 @@ function desktop(root, model) {
   }
   const port = open(dir, model, undefined, legacy ? '' : history || 'invalid', first)
   if (!history || port.draft.snapshot().problem) ship = undefined
-  return { ...port, first, history, ship, sections: apart(dir, 'sections', '', model.arranged), blocks: apart(dir, 'blocks', '', model.blocked), beside: apart(dir, 'beside', undefined, model.besideWidth) }
+  return { ...port, first, history, ship, sections: apart(dir, 'sections', '', model.arranged), blocks: apart(dir, 'blocks', '', model.blocked), sidebar: apart(dir, 'sidebar', '', model.railed), beside: apart(dir, 'beside', undefined, model.besideWidth) }
 }
 // Profile identity. A write-once record named `profile` at the root states
 // the profile's kind and data schema. It is assessed before anything in the

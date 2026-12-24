@@ -37,3 +37,20 @@ test('two windows never write over each other, and a hidden block is known until
   assert.equal(port.was('demo', 'missions'), undefined)
   assert.equal((await port.list('')).state, 'unavailable')
 })
+
+test('the sidebar is kept in a file of its own, and only as something it can draw', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-')))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const model = await import('../../workspace/model/preferences.ts'), { usualRail, moved } = model
+  const side = (more = {}) => JSON.stringify({ demo: { ...usualRail, ...more } }), good = side({ hidden: ['pages'], counts: { voyages: 3 }, pins: ['page:pg_1', 'voyage:tides'] })
+  const open = fn => { const port = desktop(root, model); try { return fn(port) } finally { port.close() } }
+  open(port => { assert.equal(port.sidebar.read(), ''); assert.equal(port.sidebar.save(good), true) })
+  open(port => {
+    for (const bad of ['{', '[]', 7, side({ more: 1 }), side({ order: ['pages'] }), side({ hidden: ['pinned'] }), side({ hidden: ['home'] }), side({ counts: { pages: -1 } }), side({ pins: ['page:a', 'page:a'] }), side({ pins: ['role:first-mate'] }), side({ pins: Array.from({ length: 65 }, (_, i) => 'page:' + i) })])
+      assert.equal(port.sidebar.save(bad), false, String(bad).slice(0, 120))
+    assert.equal(port.sidebar.read(), good); assert.equal(port.blocks.read(), '')
+  })
+  const { order } = usualRail
+  assert.deepEqual(moved(order, 'pages', 'missions', 'crew'), ['pinned', 'pages', 'missions', 'voyages', 'other', 'crew'])
+  assert.deepEqual(moved(order, 'missions', undefined, 'crew'), ['pinned', 'voyages', 'other', 'crew', 'missions', 'pages'])
+})

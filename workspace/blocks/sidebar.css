@@ -1,0 +1,37 @@
+/* The sidebar arranged where it stands (blocks/sidebar.ts). The handle is in the room left of a heading, as on a block. */
+.development nav { --rail-bar: 3px; --rail-line: 2px; --rail-touch: 44px; --rail-reach: 10px; }
+.development nav [role=tree] { position: relative; }
+.development nav [data-rail-label] { position: relative; }
+.development nav [role=tree] [data-rail-past][data-rail-past], .development nav [data-rail-label][hidden], .development nav [data-rail-size][hidden], .development nav [data-rail-more][hidden] { display: none; }
+.development nav [data-rail-grip] {
+  position: absolute; z-index: 1; inset-block-start: calc(50% - var(--talk-space-24) / 2); inset-inline-start: calc(-1 * var(--talk-space-10));
+  display: grid; place-items: center; width: var(--board-grip); height: var(--talk-space-24); min-height: 0; padding: 0;
+  border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); cursor: grab; touch-action: none; opacity: 0;
+}
+.development nav [data-rail-on] > [data-rail-grip], .development nav [data-rail-grip]:is(:hover, :focus-visible), .development nav [data-held] > [data-rail-grip] { opacity: 1; }
+.development nav [data-rail-grip]:hover, .development nav [data-held] > [data-rail-grip] { background: var(--selection); color: var(--ink); }
+.development nav [data-rail-grip]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+/* The edge under a section, which says how many of its rows show. It takes no room of its own. */
+.development nav [data-rail-size] { position: relative; z-index: 1; height: 0; margin-block-start: calc(-1 * var(--talk-rule)); }
+.development nav [data-rail-size] > span { position: absolute; inset-inline: 0; inset-block-start: calc(-1 * var(--rail-reach) / 2); height: var(--rail-reach); display: grid; place-items: center; cursor: row-resize; touch-action: none; }
+.development nav [data-rail-size] > span::after { content: ''; width: var(--talk-space-24); height: var(--rail-bar); border-radius: var(--rail-bar); background: var(--muted); opacity: 0; }
+.development nav [data-rail-size][data-rail-on] > span::after { opacity: 1; }
+.development nav [data-rail-size]:is([data-held], :hover) > span::after { opacity: 1; background: var(--primary); }
+.development nav [data-rail-more] { color: var(--ink-2); }
+.development nav [data-rail-more][data-open] svg { rotate: .5turn; }
+.development nav [data-here] { background: var(--selection); color: var(--ink); }
+.development nav [data-pin] > button { width: 100%; }
+/* Where it will go. */
+.development nav [data-rail-line] { position: absolute; z-index: 2; inset-inline: 0; top: calc(var(--at) - var(--rail-line)); height: var(--rail-line); border-radius: var(--rail-line); background: var(--primary); pointer-events: none; }
+.development nav [data-rail-line][hidden] { display: none; }
+.development nav [data-rail-none][data-drop] { background: var(--selection); color: var(--ink); border-radius: var(--r-sm); outline: var(--pref-ring) solid var(--primary); outline-offset: calc(-1 * var(--pref-ring)); }
+.development nav [data-rail-lift] { position: fixed; z-index: 8; left: var(--left); top: var(--top); width: var(--wide); box-sizing: border-box; margin: 0; transform: translateY(var(--by, 0)); pointer-events: none; background: var(--elevated); color: var(--ink); border-radius: var(--r-sm); outline: var(--talk-rule) solid var(--control-border); list-style: none; }
+.development nav:has([data-rail-lift]) { cursor: grabbing; }
+.development nav [data-rail-lift] > [data-rail-grip] { opacity: 1; }
+/* By touch, and where the sidebar is opened over the page, the handle is always there, beside the button that adds. */
+@media (hover: none), (max-width: 47.99em) {
+  .development nav [data-rail-grip] { position: static; order: 1; margin-block: calc(-1 * var(--talk-space-10)); margin-inline-start: auto; width: var(--rail-touch); height: var(--rail-touch); opacity: 1; }
+  .development nav [data-rail-label] > :is([data-crew-chart], [data-rail-add]) { order: 2; }
+  .development nav [data-rail-label] > [data-crew-chart] { margin-inline: 0; }
+  .development nav [data-rail-size] { display: none; }
+}

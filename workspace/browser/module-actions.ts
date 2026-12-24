@@ -18,7 +18,10 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   reports?: ReportsPort
   deck?: DeckPort
   // The page of blocks that is on screen, and the one under the pointer.
-  blocks?: (hit: Element) => { customize: string; name?: string; add(at?: { x: number; y: number }): void; change?(at?: { x: number; y: number }): void } | undefined
+  blocks?: (hit: Element) => { customize: string; adds?: string; name?: string; add(at?: { x: number; y: number }): void; change?(at?: { x: number; y: number }): void } | undefined
+  // Opens the sidebar's own menu, and what pinning a thing there is called now.
+  sidebar?: () => void
+  pin?: (key: string) => [name: string, run: () => void] | undefined
   crew?: () => CrewView | undefined
   page?: PagesPort['read']
   pages?: () => Promise<Map<string, string> | undefined>
@@ -98,6 +101,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     ] : []),
     ...(below ? [{ id: 'deck', title: 'Below Deck', icon: 'layers' as const, keys: '⌥⌘I', also: 'inspect records raw session tool calls logs engine health debug', run: () => below.toggle(thingAt(pointed(), root, read(), currentStep()), back()) }] : []),
     ...(port.blocks ? [{ id: 'customize', get title() { return arranged()?.customize ?? 'Customize Home' }, icon: 'grip' as const, also: 'add a block hide show move order size layout section arrange', run: () => arranged()?.add() }] : []),
+    ...(port.sidebar ? [{ id: 'sidebar', title: 'Customize sidebar', icon: 'sidebar' as const, also: 'pin hide show move order section arrange how many', run: () => port.sidebar!() }] : []),
   ]
 
   function show(hit: Element, at?: { x: number; y: number }) {
@@ -146,11 +150,13 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       item('Report an issue', 'flag', () => void report.open(notes.aim(hit).place, from), '⇧⌘R')
       item('Notes and reports', 'review', () => void feedback(from), notes.count() ? String(notes.count()) : '')
     }
-    const block = port.blocks?.(hit)
+    const block = port.blocks?.(hit), pin = port.pin?.(thing.key)
+    if (pin) { if (notes) divide(); item(pin[0], 'pin', pin[1]) }
     if (block) {
-      if (notes) divide()
+      if (notes || pin) divide()
       if (block.change) item(`Move or size “${block.name}”`, 'grip', () => block.change!(at))
-      item('Add a block', 'plus', () => block.add(at))
+      if (block.adds) item(block.adds, 'sidebar', () => block.add(at))
+      else item('Add a block', 'plus', () => block.add(at))
     }
     if (below) { if (notes) divide(); item('Below Deck', 'layers', () => below.open(thing, from), '⌥⌘I') }
     box.append(list)

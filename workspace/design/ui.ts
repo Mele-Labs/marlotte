@@ -47,6 +47,7 @@ const P = {
   person: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5a5 5 0 0 1 10 0"/>',
   // The decision diamond, 12 pt, with a "!" cut out of it so it reads without its colour.
   diamond: '<path fill-rule="evenodd" d="M8 2 14 8 8 14 2 8zM7.25 4.9h1.5v3.7h-1.5zM7.25 9.7h1.5v1.45h-1.5z" fill="currentColor" stroke="none"/>',
+  pin: '<path d="M6 2.5h4M6.5 2.5v4L4.5 9h7l-2-2.5v-4M8 9v4.5"/>',
   sidebar: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.5 3v10"/>',
   pause: '<path d="M6 5v6M10 5v6"/>',
   stop: '<rect x="4.5" y="4.5" width="7" height="7" rx="1"/>',
