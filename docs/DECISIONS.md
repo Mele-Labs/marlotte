@@ -519,5 +519,6 @@ Nick: "There needs to be a more efficient way in Marlotte to playback. [...] you
 - Direction: what is shown, decisions, requirements, areas, Pages, steps, pull requests and outside sources are tied to each other. Nick and any agent can ask of one thing what relates to it, what still holds and what is stale.
 - Blocks are how a person and an agent meet it: a block carries what it needs, with links to what was shown and to outside sources. This joins the idea of a UI system of whole blocks, and recipes, which are recorded above.
 - First mate's reading: areas, decisions, databases, recipes and Page blocks each have links and a word for stale of their own today. One design for all of them comes before any of their storage is built, so links are stored once. A storage change still needs Nick's yes.
+- Nick, on this: "these independent pieces are great, but bringing it all together is what is going to make Marlotte stand out". So it is judged by one piece of work followed from the question to the result and back again later, in the screens there are, and not by a new screen of its own.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
