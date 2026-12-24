@@ -134,6 +134,19 @@ test('a quit asked for while it closes for an update is remembered: it asks abou
   }
 })
 
+test('a window that can’t be told to go on doesn’t keep Marlotte closing', async () => {
+  let ready = false
+  const { c, log, made } = app({ ready: () => ready })
+  const { send } = made[0]
+  made[0].send = () => { throw Error('Object has been destroyed') }
+  assert.equal(await c.close([...made], true), false)
+  assert.equal(c.closing, false)
+  Object.assign(made[0], { send })
+  ready = true
+  assert.equal(await c.close([...made], true), true)
+  assert.equal(log.at(-1), 'exit 0')
+})
+
 test('a second request from outside says nothing of its own', async () => {
   const notes = [], { c, log } = app({ notes })
   await Promise.all([c.outside(), c.outside()])

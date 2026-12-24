@@ -1,5 +1,6 @@
 import { icon, type Icon } from '../components/module-menu'
 import { when } from '../components/journal'
+import { shownCode } from '../components/command'
 import { node, press } from './reports'
 
 type Build = { tag: string; label: string }
@@ -15,10 +16,12 @@ export type UpdateView = {
   // Why the last check or press came to nothing.
   problem: Problem | null
   progress: { bytes: number; total: number } | null
-  /** `runs`: how many commands the owner played are still running. */
-  held: { crew: string[]; runs?: number; words: boolean } | null
+  /** `runs`: the commands the owner played that still run, and in whose conversation. */
+  held: { crew: string[]; runs?: { role: string; id: string; command: string }[]; words: boolean } | null
   // What it waits to do, while `waiting`.
   waitingFor?: 'restart' | 'count' | null
+  // That count is for data set aside, which would be brought back.
+  bringing?: boolean
   // Set on a new build's first launch.
   finished: { label: string } | null
   previous: Build | null
@@ -99,7 +102,7 @@ export function strip(v: UpdateView): { mark: Icon; words: string; tone?: 'ready
   const to = v.offer?.label ?? 'a build'
   if (v.state === 'downloading') return { mark: 'running', words: `Getting ${to}` }
   if (v.state === 'preparing') return { mark: 'running', words: `Checking ${to}` }
-  if (v.state === 'waiting') return { mark: 'held', words: v.waitingFor === 'count' ? v.held?.runs && !v.held.crew.length ? 'Waiting for your command' : 'Waiting for your crew' : 'Waiting to restart' }
+  if (v.state === 'waiting') return { mark: 'held', words: v.waitingFor === 'count' ? v.held?.runs?.length && !v.held.crew.length ? 'Waiting for your command' : 'Waiting for your crew' : 'Waiting to restart' }
   if (v.state === 'closing') return { mark: 'running', words: 'Restarting' }
   if (v.state === 'counting') return { mark: 'running', words: 'Checking your data' }
   if (v.leaving) return { mark: 'held', words: 'Waiting for your answer' }
@@ -122,7 +125,7 @@ export function leftBehind(w: Written): string[] {
 }
 
 export function waitingFor(held: UpdateView['held'], title: (name: string) => string, counting = false): string[] {
-  const crew = held?.crew ?? [], runs = held?.runs ?? 0, words = 'Some of your changes aren’t saved yet.'
+  const crew = held?.crew ?? [], runs = held?.runs?.length ?? 0, words = 'Some of your changes aren’t saved yet.'
   const going = [...(crew.length ? [names(crew, title)] : []), ...(runs ? [runs === 1 ? 'A command you ran is still going.' : `${runs} commands you ran are still going.`] : [])]
   const finish = runs === 1 && !crew.length ? 'it finishes' : 'they finish'
   if (counting) return [`${going.join(' ') || 'Your crew is still working.'} When ${finish}, you’ll see what would be set aside.`]
@@ -131,7 +134,7 @@ export function waitingFor(held: UpdateView['held'], title: (name: string) => st
 }
 
 // Updates, from the foot of the sidebar. `enter` puts the page shown away, or refuses.
-export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, title }: { enter(): Promise<boolean>; title(name: string): string }) {
+export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, title, toRun }: { enter(): Promise<boolean>; title(name: string): string; toRun(role: string, id: string): void }) {
   const nav = root.querySelector('nav')!, main = root.querySelector('main')!
   const foot = node('button', '', 'updates'), box = node('div', '', 'updatesPop'), told = node('p', '', 'updatesTold'), pane = node('section')
   let view: UpdateView | undefined, drawn = '', busy = false, refused = false, said = false, asked = false
@@ -166,13 +169,15 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
   const does = (text: string, run: () => void, name: string, primary = false) => {
     const b = press(text, run, primary)
     b.dataset.does = name
-    // Pressed once. Only a way out stays open meanwhile.
-    if (busy && name !== 'cancel') b.disabled = true
+    // Pressed once. Only a way out stays open meanwhile, and the way to a command that is waited for.
+    if (busy && name !== 'cancel' && !name.startsWith('run ')) b.disabled = true
     return b
   }
   const bullets = (all: string[]) => { const ul = node('ul'); ul.append(...all.map(x => node('li', x))); return ul }
   const row = (...all: HTMLElement[]) => { const el = node('div', '', 'updatesDo'); el.append(...all); return el }
-  const cancel = () => does('Cancel', () => void act('cancel'), 'cancel')
+  const cancel = (text = 'Cancel') => does(text, () => void act('cancel'), 'cancel')
+  // Beside a command that runs, “Cancel” would read as ending that.
+  const stays = (v: UpdateView) => v.waitingFor !== 'count' ? 'Don’t restart' : v.bringing ? 'Don’t bring it back' : v.returns ? 'Don’t put it back' : 'Don’t go back'
 
   function inside(v: UpdateView): HTMLElement[] {
     const h = (text: string) => node('h2', text), p = (text: string) => node('p', text)
@@ -182,7 +187,7 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     if (v.state === 'checking') return [h(v.build.label), p('Looking for a newer build')]
     if (v.state === 'counting') return [h('Checking your data'), row(cancel())]
     if (v.state === 'closing') return [h('Restarting'), p('Marlotte closes now and opens again by itself.')]
-    if (v.state === 'waiting') return [h(strip(v).words), ...waitingFor(v.held, title, v.waitingFor === 'count').map(p), row(cancel())]
+    if (v.state === 'waiting') return [h(strip(v).words), ...waitingFor(v.held, title, v.waitingFor === 'count').map(p), ...playing(v.held?.runs ?? []), row(cancel(stays(v)))]
     if (v.state === 'downloading' || v.state === 'preparing') {
       const to = v.offer?.label ?? 'the new build', bar = node('progress'), much = node('small')
       bar.setAttribute('aria-label', 'Downloaded')
@@ -207,6 +212,19 @@ export function attachUpdates(root: HTMLElement, port: UpdatesPort, { enter, tit
     }
     return [h(v.finished ? `Updated to ${v.finished.label}` : v.build.label), ...(failed.length ? failed : v.finished ? [] : [p('This is the newest build.')]),
       row(does(next(v).text, () => void act(next(v).verb, next(v).argument), 'primary')), ...more(v, !letGo(v) || v.problem?.kind === 'notBroughtBack', v.problem?.kind !== 'notBroughtBack')]
+  }
+  // Each command that is waited for, and the way to it: only the owner can end one that never ends.
+  function playing(runs: { role: string; id: string; command: string }[]): HTMLElement[] {
+    if (!runs.length) return []
+    const ul = node('ul', '', 'updatesRuns')
+    ul.append(...runs.map(({ role, id, command }) => {
+      const li = node('li'), code = node('code'), b = does('Show', () => { box.hidePopover(); toRun(role, id) }, 'run ' + id)
+      code.innerHTML = shownCode(command.length > 200 ? command.slice(0, 200) + '…' : command)
+      b.setAttribute('aria-label', `Show ${command.slice(0, 80)}`)
+      li.append(code, b)
+      return li
+    }))
+    return [ul]
   }
   // A yes to exactly what was counted. Anything written since asks again with the new counts.
   function asking(v: UpdateView, { written, state, copied, kept, resends }: NonNullable<UpdateView['leaving']>, h: (t: string) => HTMLElement, p: (t: string) => HTMLElement, failed: HTMLElement[]): HTMLElement[] {

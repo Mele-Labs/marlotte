@@ -182,7 +182,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const above = (i?: OwnItem) => i?.kind === 'tool' && i.parent && i.ask?.state !== 'waiting' ? [...items.values()].find(x => x.kind === 'tool' && x.use === i.parent) : undefined
   // In the message box, not in the conversation: what is asked of the owner now, and what waits its turn.
   const elsewhere = (i?: OwnItem) => ownInBox(i) || i?.kind === 'you' && !!i.later
-  const quotes = longQuotes(el), plays = ownPlays({ el, items, rows, opened, shown, watch, act: request => act(request) })
+  const quotes = longQuotes(el), plays = ownPlays({ el, items, rows, opened, shown, watch, near, act: request => act(request) })
   // The button that comes in place of the one just pressed with the keyboard.
   let turned: { id: string; act: string } | undefined
   // Where the keyboard goes when its button has gone. Never into something half written, which a second Return would
@@ -998,7 +998,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       void show()
     },
     // The Voyages moved, so their cards may have too.
-    voyages: () => cards.redraw(),
+    voyages: () => cards.redraw(), toRun: async (id: string) => { await read(); plays.to(id) },
     // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''

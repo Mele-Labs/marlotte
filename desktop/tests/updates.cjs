@@ -39,14 +39,14 @@ test('it waits for the crew and for unsaved words, says for whom, and never clos
 
 test('a command the owner played is waited for like the crew', async () => {
   const { own, did, now, children } = make()
-  now.runs = 1
+  now.runs = [{ role: 'first-mate', id: 'run-1', command: 'npm test' }]
   void own.act('update', BUILDS[0].tag)
   await tick()
   await ready(children[0])
-  assert.deepEqual((await own.read()).held, { crew: [], runs: 1, words: false })
+  assert.deepEqual((await own.read()).held, { crew: [], runs: now.runs, words: false })
   await tick(1100)
   assert.ok(!did.includes('quit'))
-  now.runs = 0
+  now.runs = []
   await tick(1100)
   assert.equal(children[0].wrote, 'go\n')
 })
@@ -165,8 +165,8 @@ test('going back waits for a crew member that is working, names them, and counts
   const { own, did, now, seen } = make({ status: older, crew: ['First mate'] })
   const press = own.act('count')
   await tick(1100)
-  const { state, held, waitingFor } = await own.read()
-  assert.deepEqual([state, held, waitingFor], ['waiting', { crew: ['First mate'], words: false }, 'count'])
+  const { state, held, waitingFor, bringing } = await own.read()
+  assert.deepEqual([state, held, waitingFor, bringing], ['waiting', { crew: ['First mate'], words: false }, 'count', false])
   assert.ok(!did.includes('halt'))
   await assert.rejects(own.act('update', BUILDS[0].tag), /already working/)
   assert.equal((await own.read()).problem, null, 'a second press is not a failure of the first')
@@ -368,7 +368,8 @@ test('a count that waits for the crew goes on with no window, and lets go before
   // Back before the crew has finished, nothing was lost.
   now.away = false
   await own.window()
-  assert.equal((await own.read()).waitingFor, 'count')
+  const { waitingFor, bringing } = await own.read()
+  assert.deepEqual([waitingFor, bringing], ['count', true])
   now.away = true
   now.crew = []
   await tick(1100)

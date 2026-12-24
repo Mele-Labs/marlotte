@@ -1648,7 +1648,7 @@ function open(cfg, o) {
   const work = async name => { const r = role(name); return { work: await kept.keep(r.folder, r.project) } }
   const projects = () => [...new Set([...roles.values()].map(r => r.project).filter(Boolean))]
   return { join: joinQuiz, work, projects, typed, stopped, settled, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
-    busy: () => [...roles.values()].filter(r => working(r) || played(r).length).map(r => ({ name: r.name, working: working(r), runs: played(r).map(i => i.id) })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
+    busy: () => [...roles.values()].filter(r => working(r) || played(r).length).map(r => ({ name: r.name, working: working(r), runs: played(r).map(i => i.id), commands: played(r).map(i => i.command) })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 
 // Puts the owner's sessions in front of the crew host's page calls. A role they can talk to is this

@@ -35,7 +35,7 @@ const label = tag => /^(?:local|build)-(\d+)-/.exec(tag ?? '') ? 'Build ' + /-(\
 /** What the window is told, from what the updater said last and what goes on. */
 const shows = (status, { state, problem, progress, waits, leaving, counts, finished }) => ({
   state, problem: problem ?? status?.problem ?? null, progress, held: waits, leaving,
-  waitingFor: state === 'waiting' ? counts ? 'count' : 'restart' : null,
+  waitingFor: state === 'waiting' ? counts ? 'count' : 'restart' : null, bringing: state === 'waiting' && !!counts?.name,
   build: { tag: status.build, label: status.label }, offer: status.offer ?? null, builds: status.builds, previous: status.previous ?? null,
   // The update went back already, and its data still has to.
   returns: !status.previous && !!status.dataGoesBack,
@@ -75,7 +75,7 @@ const putBack = ({ updater, data }, agreed, say, relaunch) => async () => {
 }
 
 // The crew at work, or a command the owner played that still runs.
-const going = now => now.crew.length + (now.runs ?? 0) > 0
+const going = now => now.crew.length + (now.runs?.length ?? 0) > 0
 /** Waits until nothing is going, and says what is each time that changes. `gone` ends it early. */
 async function finished({ held, gone, says, pause }) {
   for (let was; ;) {
@@ -91,7 +91,7 @@ function updates({ installed, held, quit, relaunch, phase, changed, say, front =
   const { data, program, launch } = installed
   let state = 'idle', status, problem = null, progress = null, waits = null, leaving = null, halted = false, child, timer, counting, dropped, wake, looks = 0, handed, about, letting, due
 
-  const view = () => shows(status, { state, problem, progress, waits, leaving, counts: !!counting, finished: launch.launch === 'pending' })
+  const view = () => shows(status, { state, problem, progress, waits, leaving, counts: counting && about, finished: launch.launch === 'pending' })
   const tell = () => { if (status) changed(view()) }
   const set = (next, more = {}) => { state = next; ({ progress = null, held: waits = null } = more); tell(); hold() }
   async function look(quiet) {
@@ -125,10 +125,11 @@ function updates({ installed, held, quit, relaunch, phase, changed, say, front =
 
   async function halt() {
     if (halted) return
-    await finished({ held, gone: () => dropped, says: now => set('waiting', { held: { ...now, words: false } }), pause: () => new Promise(go => { wake = go; setTimeout(go, NEXT) }) })
+    // Not while a quit is under way either: the page saves its last words then.
+    do await finished({ held, gone: () => dropped, says: now => set('waiting', { held: { ...now, words: false } }), pause: () => new Promise(go => { wake = go; setTimeout(go, NEXT) }) })
+    while (!dropped && phase.closing && await once(phase, 'open'))
     if (dropped) return
-    due = true
-    set('counting')
+    due = true; set('counting')
     if (dropped) return
     halted = true
     await installed.halt().catch(as('engineBusy'))

@@ -35,8 +35,9 @@ function program({ it, bad, gate, closing }) {
   return mine
 }
 
-/** `refuses`: how often the page isn't ready to close. `slow`: how many other steps the Engine's last stop takes. */
-function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, join } = {}) {
+/** `refuses`: how often the page isn't ready to close. `slow`: how many other steps the Engine's last stop takes. `words`:
+ *  some aren't saved. `yes`: a person who is asked leaves them behind. `stuck`: how often the Engine doesn't start again. */
+function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, words = false, yes = false, stuck = 0, join } = {}) {
   const wrong = [], log = [], gates = [], timers = new Map(), views = new Set()
   let engine = true, ended = false, child, crew = [], away = false, startable = true, closing = () => false
   // `unanswered`: a quit was asked for, and neither happened nor asked anything back.
@@ -50,46 +51,50 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, join
       if (ended) return
       ended = true
       log.push('exit ' + code)
+      if (engine && !fails) bad('the Engine still runs at the end')
       if (code && !fails) bad('closed with an error')
       if (child?.up && child.ready && !child.told && !fails) bad('closed without the update that was ready')
       if (!it.quit && !child?.told && !it.relaunched) bad('closed though nobody asked, and doesn’t open again')
-      if (it.relaunched && it.quit) bad('opens again though a person quit')
+      // Their data was put back, and it opens again on that, as an update does.
+      if (it.relaunched && it.quit && press !== 'back') bad('opens again though a person quit')
     },
   }
-  const status = { build: 'local-7-1234567', label: 'Build 7', offer: BUILD, builds: [BUILD], previous: null, kept: [{ name: 'one' }], history: [] }
+  const status = { build: 'local-7-1234567', label: 'Build 7', offer: BUILD, builds: [BUILD], previous: null, dataGoesBack: press === 'back', kept: [{ name: 'one' }], history: [] }
   const relaunch = () => { it.relaunched = true; log.push('relaunch') }
-  const page = { send(_, what) { if (what === 'crew-quit') void asked() }, async executeJavaScript() { return gate('the page gets ready', () => { if (refuses > 0) { refuses--; return false } return true }) } }
+  const page = { send(_, what) { if (what === 'crew-quit') void asked() }, async executeJavaScript() { return gate('the page gets ready', () => { if (refuses > 0) { refuses--; return false } return !words }) } }
   views.add(page)
   const role = { busy: () => crew.map(name => ({ name })), close: () => gate('the crew stops'), quit: () => gate('the crew stops') }
   const spec = {
-    held: () => gate('who is at work', () => ({ crew: [...crew], words: false })), relaunch, away: () => away || !views.size, changed() {}, say() {},
+    held: () => gate('who is at work', () => ({ crew: [...crew], words })), relaunch, away: () => away || !views.size, changed() {}, say() {},
     installed: {
       data: ['--data', '/nowhere'], program: '/updater', launch: { launch: 'normal' },
-      halt: () => gate('the Engine stops', () => { engine = false }),
+      halt() { if (closing()) bad('a count stops the Engine while the page saves its last words'); return gate('the Engine stops', () => { engine = false }) },
       resume() {
         if (ended || closing()) bad('the Engine is started while Marlotte closes')
-        return gate('the Engine starts', () => { if (!ended) engine = true })
+        return gate('the Engine starts', () => { if (stuck-- > 0) throw Error('it did not answer'); if (!ended) engine = true })
       },
-      updater: ([verb]) => gate(verb, () => verb === 'status' ? structuredClone(status) : { written: {}, state: 'seen' }),
+      updater: ([verb]) => gate(verb, () => verb === 'return' && engine ? bad('the data is put back under the Engine') : verb === 'status' ? structuredClone(status) : { written: {}, state: 'seen' }),
     },
     spawn() {
       if (!startable) { startable = true; throw Error('spawn EPERM') }
       return child = program({ it, bad, gate, closing: () => closing() })
     },
   }
-  const closers = { app, views, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look'); if (!views.size) c.gone() } } : null, crew: role, why() {}, note: asked, leave: asked }
+  const closers = { app, views, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look'); if (!views.size) c.gone() } } : null, crew: role, why() {}, note: asked, leave: () => yes || asked() }
   it.restore = pressed(timers)
   it.gates = gates
   const { own, c } = (join ?? joined)({ spec, closers, end, views, relaunch })
   closing = () => c.closing
   const tick = () => { for (const [id, go] of [...timers]) { timers.delete(id); go() } }
   const events = {
-    cancel() { if (views.size && !ended) { it.cancelling = true; void own.act('cancel').catch(() => {}); it.cancelling = false } },
+    cancel() { if (views.size && !ended) { it.pressed = it.cancelling = true; void own.act('cancel').catch(() => {}); it.cancelling = false } },
     quit() { if (!ended) { it.quit = it.unanswered = true; void c.close([...views], true) } },
     sigterm() { if (!ended) { it.quit = it.unanswered = true; void c.outside() } },
     hide() { away = true; void own.window() },
     show() { away = false; void own.window() },
     dies() { if (child?.up && !child.told) { child.up = false; child.emit('close') } },
+    reason() { if (child?.up && !child.told) { child.up = false; child.hears('{"error":"there is no room","kind":"noRoom"}\n'); child.emit('close') } },
+    words() { words = !words },
     unstartable() { startable = false },
     crew() { crew = crew.length ? [] : ['engineer'] },
     time() { tick(); void own.window() },
@@ -109,14 +114,15 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, join
     void own.read()
     await settle()
     await it.step()
-    void own.act(...(press === 'bringBack' ? ['countKept', 'one'] : ['update', BUILD.tag])).catch(() => {})
+    void own.act(...{ bringBack: ['countKept', 'one'], back: ['count'], update: ['update', BUILD.tag] }[press]).catch(() => {})
     await settle()
-    if (press === 'bringBack') it.asks = () => own.read().then(view => { if (view.leaving && view.state === 'idle' && !it.said) { it.said = true; void own.act('bringBack', { name: 'one', state: 'seen' }).catch(() => {}) } })
+    if (press !== 'update') it.asks = () => own.read().then(view => { if (view.leaving && view.state === 'idle' && !it.said) { it.said = true; void own.act(press, press === 'back' ? 'seen' : { name: 'one', state: 'seen' }).catch(() => {}) } })
   }
   /** The crew finishes, the page can close, and what is under way comes to its end. */
   it.finish = async () => {
     crew = []
     refuses = 0
+    words = false
     const still = () => gates.length || (!ended && (timers.size || (child?.up && !child.ready)))
     for (let n = 0; n < 40 && still(); n++) await it.step()
     void own.window()
@@ -128,8 +134,15 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, join
       if (closing()) bad('it never comes to an end of closing')
       if (view.state !== 'idle') bad('it stays on ' + view.state)
       const asks = view.leaving && !away
-      if (!engine && !asks) bad('the Engine stays stopped')
+      // It says so, and what to do: `engineStopped` in workspace/browser/updates.ts.
+      if (!engine && !asks && view.problem?.kind !== 'engineStopped') bad('the Engine stays stopped, and nothing says so')
+      if (it.said && !it.pressed && !child?.told && !view.leaving && !view.problem && view.state === 'idle') bad('a yes is dropped and nobody is told')
       if (engine && asks) bad('it asks with the Engine running')
+    }
+    if (!ended && !engine) {
+      event('quit')
+      for (let n = 0; n < 20 && !ended; n++) await it.step()
+      if (!ended) bad('without its Engine it can’t be quit')
     }
     it.restore()
     return wrong
@@ -161,6 +174,6 @@ async function order(plan, how) {
     return await it.finish()
   } finally { it.restore() }
 }
-const EVENTS = ['cancel', 'quit', 'sigterm', 'hide', 'show', 'dies', 'unstartable', 'crew', 'time']
+const EVENTS = ['cancel', 'quit', 'sigterm', 'hide', 'show', 'dies', 'unstartable', 'crew', 'time', 'words', 'reason']
 
 module.exports = { order, world, EVENTS }

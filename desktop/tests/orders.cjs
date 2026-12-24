@@ -8,7 +8,9 @@ const { order, EVENTS } = require('./fixtures/orders.cjs')
 const at = [...Array(14).keys()]
 // The page refuses the first quit, so a yes waits, and the Engine takes its time to stop. That is where most can go wrong.
 const WORST = { press: 'bringBack', refuses: 1, slow: 3 }
-const HOW = [WORST, { press: 'bringBack' }, { press: 'bringBack', fails: true }, { press: 'update' }, { press: 'update', refuses: 1, slow: 3 }]
+const HOW = [WORST, { press: 'back' }, { press: 'back', refuses: 1, slow: 3 }, { press: 'bringBack', yes: true, words: true }, { press: 'update', yes: true, refuses: 2 }, { press: 'bringBack', stuck: 1 }, { press: 'back', stuck: 2 }, { press: 'bringBack' }, { press: 'bringBack', fails: true }, { press: 'update' }, { press: 'update', refuses: 1, slow: 3 }]
+// The rest of them end an updater or hold a quit as one of these does.
+const FEW = EVENTS.filter(name => !['reason', 'words'].includes(name))
 
 async function all(plans, hows = HOW) {
   const wrong = new Map()
@@ -18,7 +20,7 @@ async function all(plans, hows = HOW) {
 
 test('nothing goes wrong by itself, or with one event at any wait', () => all([[], ...at.flatMap(n => EVENTS.map(name => [[n, name]]))]))
 
-test('two events, at any two waits', () => all(at.flatMap(n => at.slice(n).flatMap(m => EVENTS.flatMap(one => EVENTS.map(two => [[n, one], [m, two]])))), [WORST, { press: 'update' }]))
+test('two events, at any two waits', () => all(at.flatMap(n => at.slice(n).flatMap(m => EVENTS.flatMap(one => EVENTS.map(two => [[n, one], [m, two]])))), [WORST, { press: 'update' }, { press: 'back', yes: true, refuses: 1 }]))
 
 test('three events in a row, at one wait or the next', () => all(at.flatMap(n => [[0, 0], [1, 1], [1, 2]].flatMap(([b, c]) =>
-  EVENTS.flatMap(one => EVENTS.flatMap(two => EVENTS.map(three => [[n, one], [n + b, two], [n + c, three]]))))), [WORST]))
+  FEW.flatMap(one => FEW.flatMap(two => FEW.map(three => [[n, one], [n + b, two], [n + c, three]]))))), [WORST]))

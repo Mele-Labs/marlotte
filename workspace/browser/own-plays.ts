@@ -12,10 +12,11 @@ export type PlaysHost = {
   opened: Set<string>
   shown(): boolean
   watch(block?: HTMLElement): void
+  near(at: Element): void
   act(request: { action: string; [more: string]: unknown }): Promise<unknown>
 }
 
-export function ownPlays({ el, items, rows, opened, shown, watch, act }: PlaysHost) {
+export function ownPlays({ el, items, rows, opened, shown, watch, near, act }: PlaysHost) {
   const feedback = el.querySelector<HTMLElement>('[data-own-feedback]')!, unread = el.querySelector<HTMLElement>('[data-own-unread]')!
   // The last time each command was played, by the message it is in. A run is drawn in that command's block.
   const runs = new Map<string, OwnRun>(), runKey = (of: string, block: number) => `${of} ${block}`
@@ -62,6 +63,18 @@ export function ownPlays({ el, items, rows, opened, shown, watch, act }: PlaysHo
     for (const b of row.querySelectorAll<HTMLElement>('[data-own-act=rest]')) if (opened.has(restKey(id, b))) openRest(b)
     paint(row)
   }
+  // Brings one that runs into view, with the keyboard on what stops it.
+  function to(id: string) {
+    const block = [...rows.values()].flatMap(blocks).find(b => b.run.id === id)?.block
+    if (!block) return
+    near(block)
+    const halt = block.querySelector<HTMLElement>('[data-own-act=halt]:not([hidden])')
+    if (!halt) return
+    // A press with the mouse shows no ring by itself.
+    halt.dataset.arrived = ''
+    halt.onblur = () => { if (document.activeElement !== halt) delete halt.dataset.arrived }
+    halt.focus({ preventScroll: true })
+  }
   // Whether that key was for a command.
   function key(ev: KeyboardEvent): boolean {
     const field = ev.target as HTMLInputElement, block = field.closest<HTMLElement>('[data-own-block]'), run = block && playing(block)
@@ -91,5 +104,5 @@ export function ownPlays({ el, items, rows, opened, shown, watch, act }: PlaysHo
     if (action === 'rest' && id) { opened.add(restKey(id, b)); if (block) watch(block); openRest(b); return true }
     return false
   }
-  return { take, paint, tick, say, drawn, key, press }
+  return { to, take, paint, tick, say, drawn, key, press }
 }

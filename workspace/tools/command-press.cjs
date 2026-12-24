@@ -16,6 +16,26 @@ const states = { 'not run': undefined, running: run({ running: true, output: out
 // What the place decides is left out: its width, and where the block stands.
 const LOOKS = ['display', 'visibility', 'gap', 'flexGrow', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'marginTop', 'marginBottom', 'borderTopWidth', 'borderLeftWidth', 'borderTopColor', 'borderTopLeftRadius', 'backgroundColor', 'color', 'fontFamily', 'fontSize', 'fontWeight', 'whiteSpace', 'overflowWrap', 'overflowY', 'minHeight', 'maxHeight', 'cursor', 'textAlign']
 
+// An update that waits for a command says which, and its button goes there, to what stops it.
+async function waited(browser) {
+  for (const width of [1440, 390]) {
+    const item = (id, text, more) => ({ id, at, rev: 1, kind: 'role', text, ...more }), talk = Array.from({ length: 30 }, (_, n) => item('later' + n, 'More was said.\n\nAnd more.'))
+    const held = { crew: [], runs: [{ role: 'first-mate', id: 'r1', command }], words: false }, build = { tag: 'local-1', label: 'Build 1' }
+    const { page, context } = await open(browser, { width, theme: 'midnight', crew: { state: 'ready', roles: [{ name: 'first-mate', title: 'First mate', status: 'idle', own: true, running: true, thread: [], runs: [command] }] },
+      own: [item('i0', 'Ready.'), item('i1', '```sh\n' + command + '\n```', { commands: [command] }), run({ running: true, output: out }), ...talk],
+      updates: { state: 'waiting', waitingFor: 'restart', held, build, offer: null, problem: null, progress: null, finished: null, previous: null, leaving: null, recovery: null, aside: null, kept: [], builds: [], history: [] } })
+    if (width < 768) await page.locator('[data-rail-toggle]').click()
+    await page.locator('nav [data-updates]').click()
+    await page.locator('[data-updates-pop]').getByRole('button', { name: 'Show ' + command }).click()
+    const halt = page.locator('[data-own] [data-own-act=halt]:visible').first(), there = await halt.waitFor({ timeout: 5000 }).then(() => true, () => false)
+    await page.waitForTimeout(400)
+    const seen = there && await halt.evaluate(b => { const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { on: document.activeElement === b, ring: getComputedStyle(b).outlineStyle !== 'none', word: getComputedStyle(b, '::after').content, clear: b.contains(top), box: document.querySelector('[data-updates-pop]').matches(':popover-open') } })
+    check(`${width}: an update that waits for a command goes to it, with the keyboard and a ring on Stop, by its word`, seen && seen.on && seen.ring && /Stop/.test(seen.word) && seen.clear && !seen.box, seen)
+    if (shots) await page.screenshot({ path: path.join(shots, `waited-${width}.png`) })
+    await context.close()
+  }
+}
+
 // Run takes a press only once it has stood where it is for a moment, and one held key is one press.
 async function stands(browser) {
   for (const width of [1440, 390]) {
@@ -139,6 +159,7 @@ async function stands(browser) {
       await context.close()
     }
     await stands(browser)
+    await waited(browser)
   } catch (error) { ran++; failed++; console.log('FAIL could not go on: ' + error.stack.split('\n').slice(0, 4).join(' ')) }
   await browser.close()
   ended(ran, failed)

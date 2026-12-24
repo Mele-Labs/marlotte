@@ -47,7 +47,7 @@ class Phase extends EventEmitter {
 
 // Why, for the log.
 function stayed({ crew, runs }) {
-  const going = [crew.length && `the crew is at work: ${crew.join(', ')}`, runs && `${runs === 1 ? 'a command' : `${runs} commands`} the owner played still ${runs === 1 ? 'runs' : 'run'}`].filter(Boolean)
+  const going = [crew.length && `the crew is at work: ${crew.join(', ')}`, runs.length && `${runs.length === 1 ? 'a command' : `${runs.length} commands`} the owner played still ${runs.length === 1 ? 'runs' : 'run'}`].filter(Boolean)
   return going.length ? ` while ${going.join(', and ')}` : ': a window has something it could not save'
 }
 
@@ -73,8 +73,8 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
       const a = confirmed && asked.find((y) => y.name === x.name)
       return !a || (x.sending && !a.sending) || (x.granted && !a.granted) || x.runs?.some((id) => !a.runs?.includes(id))
     })
-  // What a quit would stop: who of the crew is at work, and how many commands the owner played are still running.
-  const still = () => ({ crew: busy().filter((x) => x.working !== false).map((x) => x.name), runs: busy().flatMap((x) => x.runs ?? []).length })
+  // What a quit would stop: who of the crew is at work, and the commands the owner played that still run.
+  const still = () => ({ crew: busy().filter((x) => x.working !== false).map((x) => x.name), runs: busy().flatMap((x) => (x.runs ?? []).map((id, n) => ({ role: x.name, id, command: x.commands?.[n] }))) })
   function ask() {
     asked = busy()
     confirmed = false
@@ -127,7 +127,7 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
       return false
     } finally {
       if (began && !exiting) confirmed = false
-      if (began) for (const v of views) v.send('menu', 'resume')
+      if (began) for (const v of views) try { v.send('menu', 'resume') } catch { /* it went */ }
       if (!exiting) phase.stays()
     }
   }

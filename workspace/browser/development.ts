@@ -1371,7 +1371,7 @@ async function start() {
     crew?.leave()
     return true
   }
-  updates = port.updates && attachUpdates(root, port.updates, { enter: async () => { const left = await leaving(); if (left) drawer(false, false); return left }, title: name => crew?.snapshot().roles.find(r => r.name === name)?.title ?? name })
+  updates = port.updates && attachUpdates(root, port.updates, { enter: async () => { const left = await leaving(); if (left) drawer(false, false); return left }, title: name => crew?.snapshot().roles.find(r => r.name === name)?.title ?? name, toRun: (role, id) => { drawer(false, false); void crew?.toRun(role, id) } })
   if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), planOf: async (page) => await host.planOf?.(page) ?? [] }, leaving,
     (listed) => store?.hear(listed), whereName, { can: () => !!crew?.own(firstMate), discuss: (about) => crew?.discuss(about), more: (line) => actions?.on(line, undefined, undefined, actions.comments()) ?? [],
     comments: () => !!actions?.comments(), comment: (...on) => actions?.comment?.(...on) })
@@ -5199,7 +5199,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let was = side.host.hidden; new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
   }
   const reader = port.own && commentReader(port.own, firstMate, (about, text) => side?.discuss(about, text))
-  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), toRun: (name: string, id: string) => visit(name).then(() => talk(name).toRun(id)), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

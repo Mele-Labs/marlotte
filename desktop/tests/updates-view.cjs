@@ -35,10 +35,11 @@ test('who is still working is named', () => {
   assert.deepEqual(waitingFor({ crew: [], words: true }, x => x), ['Some of your changes aren’t saved yet. Marlotte restarts when they are.'])
   assert.deepEqual(waitingFor({ crew: ['a'], words: false }, x => x), ['a is still working. Marlotte restarts when they finish.'])
   assert.deepEqual(waitingFor(null, x => x), [])
-  assert.deepEqual(waitingFor({ crew: [], runs: 1, words: false }, x => x), ['A command you ran is still going. Marlotte restarts when it finishes.'])
-  assert.deepEqual(waitingFor({ crew: ['a'], runs: 2, words: true }, x => x), ['a is still working.', '2 commands you ran are still going.', 'Some of your changes aren’t saved yet.', 'Marlotte restarts when all of that is done.'])
-  assert.deepEqual(waitingFor({ crew: [], runs: 1, words: false }, x => x, true), ['A command you ran is still going. When it finishes, you’ll see what would be set aside.'])
-  assert.equal(strip({ ...calm, state: 'waiting', waitingFor: 'count', held: { crew: [], runs: 1, words: false } }).words, 'Waiting for your command')
+  const one = [{ role: 'first-mate', id: 'run-1', command: 'npm test' }]
+  assert.deepEqual(waitingFor({ crew: [], runs: one, words: false }, x => x), ['A command you ran is still going. Marlotte restarts when it finishes.'])
+  assert.deepEqual(waitingFor({ crew: ['a'], runs: [...one, ...one], words: true }, x => x), ['a is still working.', '2 commands you ran are still going.', 'Some of your changes aren’t saved yet.', 'Marlotte restarts when all of that is done.'])
+  assert.deepEqual(waitingFor({ crew: [], runs: one, words: false }, x => x, true), ['A command you ran is still going. When it finishes, you’ll see what would be set aside.'])
+  assert.equal(strip({ ...calm, state: 'waiting', waitingFor: 'count', held: { crew: [], runs: one, words: false } }).words, 'Waiting for your command')
 })
 test('every failure has a plain sentence, and the updater’s own text is never in it', () => {
   const details = 'sha256 mismatch at /Users/x/updates: 512000000 bytes (https://example.invalid)', on = { build: calm.build, offer: { label: 'Build 2' } }

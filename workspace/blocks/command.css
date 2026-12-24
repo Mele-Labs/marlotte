@@ -12,6 +12,9 @@
 .development [data-own-code-head] > button { flex: none; display: grid; place-items: center; width: var(--talk-glyph); min-height: var(--talk-glyph); padding: 0; border: 0; color: var(--ink-2); }
 .development [data-own-code-head] > button:enabled:hover { color: var(--ink); }
 .development [data-own-code-head] > [data-own-act=halt] { color: var(--ink); }
+/* Come to from elsewhere, it says what it is. */
+.development [data-own-code-head] > [data-own-act=halt][data-arrived] { display: inline-flex; align-items: center; gap: var(--talk-space-4); width: auto; padding-inline: var(--talk-space-8); outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+.development [data-own-act=halt][data-arrived]::after { content: attr(aria-label); }
 .development [data-own-code-head] > [data-own-act=run] { color: var(--primary); }
 .development [data-own-code-head] > [data-own-act=run][aria-disabled=true] { color: var(--muted); background: none; cursor: default; }
 .development [data-own-code-head] > [data-own-act=run]:not([aria-disabled=true]):not([data-starting]):hover { background: var(--primary); color: var(--on-primary); }
@@ -70,3 +73,10 @@
 .development [data-own-unread] { position: absolute; inset: auto var(--talk-space-14) var(--talk-space-4); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
 .development [data-own-unread]:has(+ [data-own-feedback]:not(:empty)) { visibility: hidden; }
 .development [data-crew-quit-roles] code { min-width: 0; padding-inline-start: var(--talk-space-10); border-inline-start: var(--talk-rule) solid var(--divider); white-space: pre-wrap; overflow-wrap: anywhere; font: max(.91em, var(--desk-min-type))/1.5 var(--mono); }
+/* One that an update waits for, beside the way to it. */
+:where(.development [data-updates-runs]) button { min-height: var(--desk-row); }
+.development [data-updates-pop] [data-updates-runs] { list-style: none; padding: 0; }
+.development [data-updates-pop] [data-updates-runs] li { display: flex; gap: var(--talk-space-10); align-items: center; }
+.development [data-updates-pop] [data-updates-runs] li + li { margin-top: var(--talk-space-8); }
+.development [data-updates-pop] [data-updates-runs] code { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font: .93em/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.development [data-updates-pop] [data-updates-runs] button { flex: none; padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); }
