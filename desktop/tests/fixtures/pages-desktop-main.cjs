@@ -49,7 +49,8 @@ app.once('browser-window-created', (_, win) => {
   const steps = {
     evaluate,
     async click(selector) {
-      const at = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'nearest' })
+      // The one on show, where a hidden place has the same.
+      const at = await evaluate(`(() => { const all = [...document.querySelectorAll(${JSON.stringify(selector)})], e = all.find(e => e.getClientRects().length) ?? all[0]; e.scrollIntoView({ block: 'nearest' })
         const r = e.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
       for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
     },

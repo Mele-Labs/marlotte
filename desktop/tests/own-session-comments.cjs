@@ -3,7 +3,7 @@
 // fakes/own-claude.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path'), { randomUUID } = require('node:crypto')
-const world = require('./fakes/own-world.cjs'), { real, home, session, project, waits, killed, part, parts, comments, lines } = world
+const world = require('./fakes/own-world.cjs'), { real, home, session, project, waits, killed, part, parts, comments, lines, went } = world
 const { outside } = require('../marks.cjs')
 const only = { timeout: 90_000, skip: real && 'reads what the stand-in was given' }
 
@@ -61,8 +61,19 @@ test('one that went with a message that had no answer goes again with that messa
   await me.say('One, stay busy'); await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued))
   assert.equal(part(handed(), 'comment'), 'Which ones?')
   await killed(me)
-  assert.deepEqual(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id }), { ok: true }); await me.idle()
+  assert.deepEqual(went(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id })), { ok: true }); await me.idle()
   assert.equal(part(handed(), 'comment'), 'Which ones?')
+})
+test('asked again with later ones after it, a comment still stands right before the message it went with', only, async () => {
+  const c = comment(1, 'Which ones?'), me = await started('comments-asked-between', c)
+  await me.say('One, stay busy'); await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued))
+  await killed(me)
+  await me.crew.engine.tell('first-mate', 'elsewhere', 'Two'); await me.crew.engine.tell('first-mate', 'elsewhere too', 'Three'); await me.act('open')
+  assert.deepEqual(went(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id })), { ok: true }); await me.idle()
+  const text = handed(), at = ['Which ones?', 'this is the one the owner asks again', 'One, stay busy', 'Two', 'Three'].map(x => text.indexOf(x))
+  assert.ok(at[0] >= 0 && at.every((x, n) => !n || x > at[n - 1]), JSON.stringify([at, text]))
+  assert.equal(parts(text, 'comment'), 'Which ones?')
+  assert.equal(part(text, 'owner'), 'Three')
 })
 test('one that went with a message Claude Code lost goes with his next message', only, async () => {
   const c = comment(1, 'Which ones?'), file = me => world.bookOf(me)
@@ -182,7 +193,7 @@ test('his own message that only went along with another goes with it again in a 
       me = await session(name); const say = me.act('retry'); await me.until('it to start', p => p.state === 'idle'); go(); me.crew.engine.read = read
       await say; await me.read()
     }
-    assert.deepEqual(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id }), { ok: true }); await me.idle()
+    assert.deepEqual(went(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id })), { ok: true }); await me.idle()
     assert.equal(part(handed(), 'before')?.split('\n').at(-1), 'Three', name)
   }
 })

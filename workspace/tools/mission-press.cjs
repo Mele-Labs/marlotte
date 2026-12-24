@@ -180,7 +180,31 @@ const fitsTalk = async (page, name) => {
 // Most of what follows is about one block of the overview, so it is pressed on a page that has them all, as he could arrange
 // it. The usual overview, and where the rest is read, are in tabs-press.cjs.
 const full = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7, 0], ['plan', 0, 1, 7, 0], ['decided', 0, 2, 7, 0], ['conversation', 1, 0, 105, 440], ['crew', 1, 1, 105, 0], ['pages', 1, 2, 105, 0]].map(([kind, column, order, width, height], i) => ({ id: ['decided', 'pages'].includes(kind) ? kind : 'f' + i, kind, shows: {}, column, order, width, height })) } }] } : { state: 'unavailable' }
-module.exports = { open, showing, crew, v, crewRole, mission, until, pw, EXE }
+// Looks at every turn of the page, from now on, whether the keyboard, the words and the caret are where they are now. Drawn
+// again, a field is another element: `drawn` waits for that, as the one there before has nothing to say any more,
+// and then for six more looks, as a quick redraw can be over before the second one.
+const stays = async page => {
+  const was = await page.evaluateHandle(() => document.activeElement)
+  await page.evaluate(() => {
+    const now = () => { const a = document.activeElement; return [a.id, a.value, a.selectionStart, a.selectionEnd].join('|') }, w = window.__stays = { was: now(), strayed: [], turns: 0, on: true }, { port1, port2 } = new MessageChannel()
+    port1.onmessage = () => { if (!w.on) return; w.turns++; if (now() !== w.was) w.strayed.push(now()); port2.postMessage(0) }; port2.postMessage(0)
+  })
+  return { drawn: async () => { await page.waitForFunction(el => !el.isConnected, was); const from = await page.evaluate(() => window.__stays.turns); await page.waitForFunction(n => window.__stays.turns > n + 5, from) }, end: () => page.evaluate(() => { const w = window.__stays; w.on = false; return { ok: w.turns > 5 && !w.strayed.length, was: w.was, turns: w.turns, strayed: w.strayed.slice(0, 3) } }) }
+}
+// Typing in the step while the selection changes: the field keeps focus, its words and its caret.
+async function typesOn(page, { at, review, refresh, readThenInspect }) {
+  await readThenInspect()
+  await page.locator('[data-view=step] [data-return-open]').first().click()
+  const reason = page.locator('[data-view=step] textarea[data-draft]').first()
+  await reason.click(); await page.keyboard.type('Still reading'); await reason.evaluate(f => f.setSelectionRange(5,5))
+  const typing = await stays(page)
+  await refresh({ crewReview: { ...review, selection: 'replacement' } }, () => document.querySelector('[data-view=step]'))
+  await typing.drawn(); const there = await typing.end()
+  check(`and never leaves it, or the caret, on the way ${at}`, there.ok, there)
+  check(`a discard in the step leaves the field being typed in focused ${at}`, await reason.evaluate(f => document.activeElement === f && f.value === 'Still reading' && f.selectionStart === 5 && f.selectionEnd === 5), await focus(page))
+  await refresh({}, () => document.querySelector('[data-view=step]'))
+}
+module.exports = { open, showing, crew, v, crewRole, mission, until, pw, EXE, stays }
 if (require.main === module) (async () => {
   const openFull = (browser, o) => open(browser, { layouts: full, ...o })
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
@@ -2592,7 +2616,7 @@ if (require.main === module) (async () => {
       await goHome(page); await page.locator('#home-mission-example-alpha').click(); await until(page, 'mission-title')
       await page.locator('#mission-new-voyage').click()
       const goal = page.locator('[data-own=first-mate] textarea >> visible=true'); await goal.waitFor()
-      check(`New Voyage starts one in that Mission ${at}`, await goal.inputValue() === 'New Voyage: ' && (await about()).startsWith('Mission '), await about())
+      check(`New Voyage starts one in that Mission ${at}`, await goal.inputValue() === 'New Voyage in Example alpha: ', await goal.inputValue())
       await goal.fill('')
       await toVoyage()
       await page.waitForSelector('[data-own=first-mate] [data-about] >> visible=true')
@@ -2614,10 +2638,10 @@ if (require.main === module) (async () => {
       const about = async () => (await side.locator('[data-own-about]').innerText()).replace(/\s+/g, ' ').trim()
       const go = async name => { await page.locator('nav button, nav a', { hasText: name }).first().click(); await page.locator('#journal-title', { hasText: name }).waitFor(); await rest() }
       const sends = async () => (await pressed(page)).own.filter(a => a.action === 'send').map(a => a.text + '|' + a.about?.id)
-      await go('Tide alerts'); await page.locator('[data-voyage-ask] button').click(); await rest()
+      await go('Tide alerts'); await side.waitFor(); await field.click(); await rest()
       await go('Harbor charts'); await side.waitFor()
       check('it is about the Voyage he is on, after he asked about another', await about() === 'Voyage Harbor charts', await about())
-      await page.locator('[data-voyage-ask] button').click(); await rest(); await go('Tide alerts')
+      await go('Tide alerts')
       check('and so with the panel open', await about() === 'Voyage Tide alerts', await about())
       // Main answers a Send only when told to.
       await page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act, held = []; window.__answer = () => held.shift()?.(); own.act = async r => { if (r.action === 'send') { const go = new Promise(f => held.push(f)); const out = await act(r); await go; return out } return act(r) } })
@@ -2675,7 +2699,7 @@ if (require.main === module) (async () => {
       check(`a Voyage with no plan offers to ask for one ${at}`, await ask.count() === 1 && (await ask.boundingBox()).height >= (width < 768 ? 44 : 24), await ask.count())
       check(`it has an edge, whether or not it leads ${at}`, await ask.evaluate(b => { const edge = () => parseFloat(getComputedStyle(b).borderTopWidth) > 0 || getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)', led = edge(); b.classList.remove('primary'); const quiet = parseFloat(getComputedStyle(b).borderTopWidth) > 0; b.classList.add('primary'); return led && quiet }))
       await shoot(page, `ask-plan-${width}`)
-      check(`and has no tab for what isn’t there ${at}`, (await texts(page, '[data-voyage-views] button')).join() === 'Overview', await texts(page, '[data-voyage-views] button'))
+      check(`and has no tabs while there is only the Overview ${at}`, await page.locator('[data-voyage-views] button >> visible=true').count() === 0 && await page.locator('#journal-title').isVisible(), await texts(page, '[data-voyage-views] button'))
       await ask.click(); await talking(page)
       const said = await conversation(page)
       check(`it opens First mate about the Voyage with the request written, not sent ${at}`, said.about?.startsWith('Voyage ') && said.text === 'Please propose a plan for this Voyage.' && said.ready && !said.own.length, said)
@@ -2985,14 +3009,7 @@ if (require.main === module) (async () => {
       await forgotten('an unselected snapshot')
       await refresh({}, () => document.querySelector('[data-review-thread]'))
 
-      // Typing in the step while the selection changes: the field keeps focus, its words and its caret.
-      await readThenInspect()
-      await page.locator('[data-view=step] [data-return-open]').first().click()
-      const reason = page.locator('[data-view=step] textarea[data-draft]').first()
-      await reason.click(); await page.keyboard.type('Still reading'); await reason.evaluate(f => f.setSelectionRange(5,5))
-      await refresh({ crewReview: { ...review, selection: 'replacement' } }, () => document.querySelector('[data-view=step]'))
-      check(`a discard in the step leaves the field being typed in focused ${at}`, await reason.evaluate(f => document.activeElement === f && f.value === 'Still reading' && f.selectionStart === 5 && f.selectionEnd === 5), await focus(page))
-      await refresh({}, () => document.querySelector('[data-view=step]'))
+      await typesOn(page, { at, review, refresh, readThenInspect })
 
       // Back with a field elsewhere being typed in: the reading place returns and focus stays in the field.
       await page.locator('header [data-crumb]').click(); await thread.waitFor()

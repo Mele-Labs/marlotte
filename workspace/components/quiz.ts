@@ -22,9 +22,9 @@ export type Quiz = { passed?: string[]; unsaid?: Unsaid[]; approval?: Approval; 
 // What the pane adds: the question on show (-1 is the summary), where Change was pressed, what to say above the buttons.
 // `next` is the first question still waiting, once the quiz is there.
 // `saving` is the question whose answer is on its way, and `unsaved` are those that didn't get there, each a `change` when
-// an earlier answer stands.
+// an earlier answer stands. `begun` is there when a change they wrote hasn't been sent.
 export type Unsaved = { at: number; why: 'not-saved' | 'too-long' | 'changed'; said?: string; change?: true }
-export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean; more?: string; saving?: string; unsaved?: Unsaved[] }
+export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean; more?: string; saving?: string; unsaved?: Unsaved[]; begun?: boolean }
 
 export type Asked = Pick<Quiz, 'told' | 'unsent' | 'unrecorded' | 'plans' | 'behind' | 'approval' | 'planned' | 'held' | 'working'> & { id: string; questions: QuizQuestion[]; answers: QuizAnswer[] }
 export const askedQuiz = (q?: Quiz): Asked | undefined => q?.id && q.questions && q.answers ? q as Asked : undefined
@@ -55,7 +55,7 @@ function standing(a: QuizAnswer): string {
 }
 const row = (q: Asked, i: number, mark = '', fixed = false) => {
   const a = q.answers[i]
-  return `<li>${mark}<span data-quiz-asked>${e(q.questions[i].question)}</span><span data-quiz-said>${answered(a) ? e(saidOf(q.questions[i], a)) : 'Skipped'}${answered(a) && a.by ? `<small>Answered by ${e(a.by)}</small>` : ''}${standing(a)}</span>
+  return `<li>${mark}<span data-quiz-asked>${e(q.questions[i].question)}</span><span data-quiz-said>${answered(a) ? e(saidOf(q.questions[i], a)) : 'Skipped'}${answered(a) && a.by ? `<small>${a.by === 'someone' ? 'Recorded under your name, not pressed here' : `Answered by ${e(a.by)}`}</small>` : ''}${standing(a)}</span>
     ${fixed ? '' : `<button type="button" data-quiz-go="${i}" aria-label="${answered(a) ? 'Change' : 'Answer'}: ${e(q.questions[i].question)}">${answered(a) ? 'Change' : 'Answer'}</button>`}</li>`
 }
 
@@ -97,7 +97,7 @@ export function quizNeedHTML(q: QuizNeed, slug: string, where: string, primary: 
       <button type="button" data-quiz-open="${e(slug)}"${primary ? ' class="primary"' : ''} aria-describedby="${id}">${q.unsent ? 'Open' : q.left < q.total ? 'Continue' : 'Answer'}</button>`
 }
 
-const standings = { unknown: 'Checking whether First mate has them…', held: 'First mate gets them with your next message.', 'not-sent': 'They weren’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has them.', no: 'First mate doesn’t have them yet.', sending: 'Sending them to First mate…', waiting: 'First mate gets them when it finishes what it’s writing.', asking: 'First mate gets them once you answer its request.', late: 'First mate doesn’t have your new answer yet.', sent: 'First mate has them.', changed: 'First mate doesn’t have your change yet.', unproved: 'Marlotte can’t tell if First mate got them. Send them to be sure. Getting them twice does no harm.' }
+const standings = { unknown: 'Checking whether First mate has them.', held: 'First mate gets them with your next message.', 'not-sent': 'They weren’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has them.', no: 'First mate doesn’t have them yet.', sending: 'Sending them to First mate.', waiting: 'First mate gets them when it finishes what it’s writing.', asking: 'First mate gets them once you answer its request.', late: 'First mate doesn’t have your new answer yet.', sent: 'First mate has them.', changed: 'First mate doesn’t have your change yet.', unproved: 'Marlotte can’t tell if First mate got them. Send them to be sure. Getting them twice does no harm.' }
 // What comes after the answers, and only what is so now: a plan being made, one to read, or none yet.
 const onIt = (z: Asked) => z.told === 'sent' && (z.working === 'plan' || z.working === 'answers')
 function onward(z: Asked): string {
@@ -106,11 +106,12 @@ function onward(z: Asked): string {
   if (z.approval?.open) return 'Your plan is ready.' + held
   return z.planned ? 'Your plan is in the Voyage.' + held : z.told === 'sent' ? 'There’s no plan yet.' + (z.working === 'replying' ? ' First mate is replying to you.' : '') : ''
 }
-function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard, unsaved: Unsaved[] = []): string {
+function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard, unsaved: Unsaved[] = [], begun = false): string {
   const given = z.questions.map((_, i) => i).filter(i => answered(z.answers[i])), skipped = z.questions.map((_, i) => i).filter(i => !answered(z.answers[i]))
   const all = given.every(i => (z.answers[i] as { state: string }).state === 'recorded'), n = given.length, mine = given.every(i => !(z.answers[i] as { by?: string }).by)
   const note = (!all ? z.unrecorded ? 'Marlotte kept what you said.' : 'Some aren’t recorded yet. They’re kept on this Mac.' : n ? `${mine ? n === 1 ? 'Your decision is' : `Your ${n} decisions are` : n === 1 ? 'The decision is' : `The ${n} decisions are`} recorded in ${e(title)}.` : '')
-    + (all && z.told ? ' ' + (n ? standings[z.told] : z.told === 'sent' ? 'First mate knows, and plans with what it recommended.' : z.told === 'no' ? 'First mate doesn’t know yet.' : standings[z.told]) : '')
+    // While the page says what First mate is doing about them, that is said there alone.
+    + (all && z.told ? ' <span data-quiz-told>' + (n ? standings[z.told] : z.told === 'sent' ? 'First mate knows, and plans with what it recommended.' : z.told === 'no' ? 'First mate doesn’t know yet.' : standings[z.told]) + '</span>' : '')
     + (all && z.told === 'sent' && z.behind && !onIt(z) ? ' It hasn’t changed the plan since.' : '')
   // Once there is a plan, reading it is what comes next.
   const next = all ? onward(z) : '', plan = z.planned && !onIt(z)
@@ -121,17 +122,18 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard,
       const rec = z.questions[i].choices.filter(c => c.recommended).map(c => c.choice).join('; ')
       return row(z, i, `<span data-quiz-mark>${icon('pending')}</span>`).replace('Skipped', () => rec ? 'First mate recommended: ' + e(rec) : 'No answer')
     }).join('')}</ul></section>` : '')
-  // In the conversation it folds once the plan is there, or nothing in it can change. The plan has its own card.
-  if (card && all && !send && !unsaved.length && (plan && z.told === 'sent' || given.length === card.fixed?.length)) {
+  // In the conversation it folds as soon as the last one is answered: what comes of it has its own card.
+  const stuck = !!z.unrecorded || !!z.unsent || z.told === 'unproved' || given.some(i => (z.answers[i] as { state: string }).state === 'refused')
+  if (card && !stuck && !unsaved.length) {
     const more = [z.held?.length ? `On hold: ${z.held.map(e).join(', ')}.` : '', z.behind ? 'First mate hasn’t changed the plan since.' : ''].filter(Boolean).join(' ')
-    return `${notice}<details data-own-fold><summary id="${at}quiz-title"><strong>${n ? `${n} answer${n === 1 ? '' : 's'}` : ''}${n && skipped.length ? ', ' : ''}${skipped.length ? `${skipped.length} skipped` : ''}</strong>${icon('chev')}</summary><div>${list}</div></details>${more ? `<p data-quiz-next role="status">${more}</p>` : ''}
+    return `${notice}<details data-own-fold><summary id="${at}quiz-title"><strong>${n ? mine ? `You answered ${n} question${n === 1 ? '' : 's'}` : `${n} answer${n === 1 ? '' : 's'}` : 'You skipped every question'}${n && skipped.length ? `, ${skipped.length} skipped` : ''}</strong>${icon('chev')}</summary><div>${list}</div></details>${more ? `<p data-quiz-next role="status">${more}</p>` : ''}
       ${z.approval?.open ? `<div data-quiz-foot><button type="button" data-to-plan="${e(slug)}" data-voyage-row="way" data-slug="${e(slug)}">Read the plan</button></div>` : ''}`
   }
-  return `<div data-quiz-step>${notice}<h2 id="${at}quiz-title" tabindex="-1">${!n ? 'You skipped every question' : all && !skipped.length && !unsaved.length && !z.unsent && z.told !== 'unknown' ? 'That’s settled' : 'Your answers'}</h2>
+  return `<div data-quiz-step>${notice}<h2 id="${at}quiz-title" tabindex="-1">${!n ? 'You skipped every question' : all && !skipped.length && !unsaved.length && !begun && !z.unsent && z.told !== 'unknown' ? 'That’s settled' : 'Your answers'}</h2>
     ${note ? `<p data-quiz-note role="status">${note}</p>` : ''}
     ${next ? `<p data-quiz-next role="status">${next}</p>` : ''}
     ${list}${unsavedHTML(z, unsaved)}
-    ${card && !send ? '' : `<div data-quiz-foot>${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : ''}${plan && !card ? `<button type="button"${send ? '' : ' class="primary"'} data-quiz-open="${e(slug)}" data-quiz-plan-first>Read the plan</button>` : ''}${talk ? `<button type="button"${send || plan ? '' : ' class="primary"'} data-quiz-talk>Continue with First mate</button>` : ''}</div>`}</div>`
+    ${card && !send ? '' : `<div data-quiz-foot>${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : ''}${plan && !card ? `<button type="button"${send ? '' : ' class="primary"'} data-quiz-open="${e(slug)}" data-quiz-plan-first>Read the plan</button>` : ''}${talk ? `<button type="button"${z.told === 'held' && !plan ? ' class="primary"' : ''} data-quiz-talk>Continue with First mate</button>` : ''}</div>`}</div>`
 }
 
 // The answer that stands when a change to it wasn't saved, by its own words. A long one is under that, the rest of it one press away.
@@ -156,10 +158,11 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
   const page = (body: string, at = '') => `<section data-quiz="${e(z.id)}"${at} tabindex="-1" aria-labelledby="${on}quiz-title">${body}</section>`
   const notice = lost ? '<p data-lost role="status">Your answers stay on this Mac and are recorded when it’s back.</p>' : ''
   const next = firstOpen(z), i = place.at ?? next
-  if (i < 0) return page(summary(z, of, notice, card, place.unsaved))
+  if (i < 0) return page(summary(z, of, notice, card, place.unsaved, place.begun))
   const x = z.questions[i], a = z.answers[i], n = z.questions.length, key = 'answer-' + e(x.entry), id = on + key
   const mine = answered(a) ? a : undefined, changing = place.from !== undefined
-  const earlier = changing ? [] : z.questions.map((_, k) => k).filter(k => k < i && z.answers[k])
+  // Every other answer of theirs, whichever order they were given in. On a Voyage's page they are under Answered while one is changed.
+  const earlier = changing && !card ? [] : z.questions.map((_, k) => k).filter(k => k !== i && (k < i ? z.answers[k] : answered(z.answers[k])))
   const given = (k: number) => !!z.answers[k] || z.questions[k].entry === place.saving
   const last = !place.unsaved?.length && z.answers.every((_, k) => given(k) || k === i), recommended = x.choices.some(c => c.recommended)
   const choice = (c: QuizQuestion['choices'][number], k: number) => `<label data-quiz-choice><input type="radio" name="${id}" id="${id}-${k}" value="${k}" data-draft="${key}-${k}"${mine?.pick === k ? ' checked' : ''}>

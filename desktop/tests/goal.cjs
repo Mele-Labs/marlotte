@@ -17,6 +17,15 @@ test('First mate asks a quiz with its tool, never in a reply', () => {
   assert.deepEqual(Object.keys(require('../tools-main.cjs').session({ cli: '/c', home: '/h' }, '/b').mcpServers), ['marlotte'])
 })
 
+test('the rest of the crew do only what they are given, and ask First mate', () => {
+  const told = instructions('engineer', 'Engineer'), server = require('node:fs').readFileSync(require.resolve('../tools-server.cjs'), 'utf8')
+  for (const name of ['voyage_read', 'voyage_step', 'voyage_report']) assert.match(told, new RegExp('mcp__marlotte__' + name))
+  for (const [, name] of told.matchAll(/mcp__marlotte__(\w+)/g)) assert.match(server, new RegExp(`name: '${name}'`))
+  assert.match(told, /First mate/)
+  assert.doesNotMatch(told, /work_ready/)
+  assert.match(instructions('first-mate', 'First mate'), /puts it into the project by itself/)
+})
+
 test('“Approve” to another program’s copy of the plan’s question approves nothing, and First mate isn’t told that it did', async t_ => {
   const fs = require('node:fs'), base = fs.realpathSync(fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'goal-'))), V = 'reminders'
   t_.after(() => fs.rmSync(base, { recursive: true, force: true }))

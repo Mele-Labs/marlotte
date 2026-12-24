@@ -196,6 +196,47 @@ Read in the source on 23 Dec 2026. The app says the owner did something only whe
 2. **A send-back recorded under the owner's name with no press still takes Accept away.** It no longer says who did it.
 3. **Pages and reports go by the owner's name.** "Also written by you", "You saved another version" and "Resolved by you" are shown for any program that saves or resolves as `person:owner`. No press is kept for either.
 
+### What a row can't tell about accepted work that went in
+
+| Field | Record |
+|---|---|
+| Applies to | `inside`, `takenOut` and `standing` in `desktop/landing.cjs` |
+| Observed | Run by the delivery review in throwaway projects. Reverting the one commit inside a "Work reported" merge reads "in the project, its files have changed since", as Git records those reverts under another name. When Git has cleaned up a commit that the owner squashed away, the question about it is gone after a restart and the row says nothing |
+| Interpretation | Known and rare. Nothing is lost or merged twice. A row claims "taken out" only while Git shows it: the branch is set back to before the work, or a commit says it reverts it and the files were never back since. It is worked out anew at each look. Where only the merge of other work that brought this along was reverted, the owner is asked. Past 2,000 commits or 100 comparisons it claims nothing |
+| Revision and environment | `8cf0971b` and `94c132bd`, macOS 27.0, Git 2.54.0 |
+| Recheck when | Either is met in use |
+
+### After a squash, the next step merges against history that has lost the earlier work
+
+| Field | Record |
+|---|---|
+| Applies to | `enter`, `also` and `inside` in `desktop/landing.cjs` |
+| Observed | Tested in throwaway projects. Once the owner has squashed our merge and said the work is there, the next step is merged as Git does it. Where that step changed lines of the earlier work, it clashes, and First mate settles it once. Where the owner took the earlier work back out, it comes in again, and the row of the next step says so |
+| Interpretation | An ordinary merge can't lose accepted work on a wrong word. Bringing in only the later part did: it put a commit in the history without its files, and kept a settled clash out for good. A file that clashed isn't named as brought back, as the owner accepted how it was settled. A branch reset and committed to while the app was closed isn't seen as taken out |
+| Revision and environment | The change that added this note, macOS 27.0, Git 2.54.0 |
+| Recheck when | A clash after a squash is met often in use |
+
+### Unaccepted work that can still come in with a later step
+
+| Field | Record |
+|---|---|
+| Applies to | `under` and `shared` in `desktop/work.cjs` |
+| Observed | Run by the delivery review in throwaway projects. A later step is held when it carries an earlier result's kept commit or its last crew commit. It isn't when the earlier work was squashed or picked into a new copy, when only the first of several commits came along, or when the earlier step is on hold or was reported with no files kept |
+| Interpretation | Git's history doesn't show these, so nothing is guessed. Where a file is line for line the same as in an earlier result that isn't accepted, the later result says so before the owner accepts it. That leaves out pictures, and results too long to show whole |
+| Revision and environment | `d4bad17b`, macOS 27.0, Git 2.54.0 |
+| Recheck when | One is met in use |
+
+### Git settings that name a program, open until hosted crew can start
+
+| Field | Record |
+|---|---|
+| Applies to | `keep` and `together` in `desktop/work.cjs`, and the merge in `desktop/merge.cjs` |
+| Observed | Run in a throwaway project. A crew member's copy shares the project's own Git config, which can name a clean filter (`filter.*.clean`) or a merge driver (`merge.*.driver`). With both planted, `keep` started the program as a result was reported, before anyone accepted it. `git merge-tree` and the app's merge each started a planted merge driver. All of it is outside the crew's sandbox |
+| Interpretation | From the security review. Today it gives no new access: whoever can plant one already runs commands as the owner's user. With hosted crew the app runs outside the guard that keeps the key from a session, so a planted program could read the key |
+| Condition | Closed before `providerBlocked` in `desktop/crew-runtime.cjs` is lifted. Note the project's filter and merge settings when a crew copy is made, where crew can't write, with included files followed. If they changed by the time work is reported or merged, run nothing, show the owner what would run and let them decide. Settings in the owner's global config count as theirs. Filters stay on, as Git LFS needs them |
+| Revision and environment | `f5ecb652`, macOS 27.0, Git 2.54.0 |
+| Recheck when | The test marked to do in `desktop/tests/landing-since.cjs` passes |
+
 ## Findings documented elsewhere
 
 | Finding | Home |

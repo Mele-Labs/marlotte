@@ -272,11 +272,18 @@ const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, b
       const plan = await s.block('plan').boundingBox(), first = await s.block('needs-you').boundingBox(), talk = await s.block('conversation').boundingBox()
       check(width > 1000 ? 'beside the plan' + at : 'before the plan' + at, width > 1000 ? talk.x > plan.x + plan.width - 1 && Math.abs(talk.y - first.y) < 2 : talk.y < plan.y, [first, plan, talk])
       await box.fill('Half a'); await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
-      const left = await s.block('conversation').boundingBox(); check('opened beside, it leaves a line and not a hole' + at, (await s.block('conversation').textContent()).trim() === 'Open beside this Voyage.' && left.height < 90, [left, await s.block('conversation').textContent()])
-      await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500); check('and comes back with his words, as tall as it was' + at, await box.inputValue() === 'Half a' && Math.abs((await s.block('conversation').boundingBox()).height - talk.height) < 2, await s.block('conversation').boundingBox()); await s.close()
+      const left = await s.block('conversation').boundingBox(); check('opened beside, it leaves nothing behind' + at, (await s.block('conversation').textContent()).trim() === '' && left.height === 0, [left, await s.block('conversation').textContent()])
+      await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
+      if (width > 1000) check('and comes back with his words, as tall as it was' + at, await box.inputValue() === 'Half a' && Math.abs((await s.block('conversation').boundingBox()).height - talk.height) < 2, await s.block('conversation').boundingBox())
+      else {
+        // With room for one side, the switch in the title bar keeps the way to it.
+        const gone = await box.count() === 0 && await s.page.locator('#journal-title').isVisible(); await s.page.locator('[data-side=talk]').click(); await s.page.waitForTimeout(300)
+        check('closed, the switch brings it back with his words' + at, gone && await s.page.locator('[data-beside] textarea').inputValue() === 'Half a', gone)
+      }
+      await s.close()
     }
     const s = await visit({ crew: { state: 'none', roles: [] } }); check('without First mate it says so, and has no box', (await s.block('conversation').innerText()).includes('isn’t running in this Ship yet') && !await s.block('conversation').locator('textarea').count(), await s.block('conversation').innerText())
-    await s.page.evaluate(c => window.__press.setCrew(c), crew); await s.page.waitForTimeout(500); if (await s.page.locator('[data-beside]').isVisible()) { await s.page.locator('[data-beside-toggle]').click(); await s.page.waitForTimeout(200) }
+    await s.page.evaluate(c => window.__press.setCrew(c), crew); await s.page.waitForTimeout(500); if (await s.page.locator('[data-beside]').isVisible()) { await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(200) }
     check('and is there when they are', await s.block('conversation').locator('textarea').isVisible(), await s.block('conversation').innerText()); await s.close()
   },
   async 'the conversation grows'({ visit, check }) {
@@ -409,7 +416,7 @@ const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, b
     await go('Harbor charts'); await s.page.locator('[data-talk=discuss]').first().click(); await rest(); check('a question he asks about there is what it is about', (await tag()).startsWith('Decision Download on its own?'), await tag())
     const asked = await sent('Which?'), full = (await s.page.evaluate(() => window.__press.own)).at(-1).about; check('and First mate is told its Voyage too', asked === 'Which?,Decision,ve_7 in Voyage harbor', full)
     await s.page.locator('[data-talk=discuss]').first().click(); await rest(); await go('Tide alerts'); check('until he opens something else', await tag() === 'Voyage Tide alerts', await tag())
-    await s.page.locator('[data-voyage-ask] button').click(); await rest(); await s.page.locator('nav [data-rail-page]', { hasText: 'Offline' }).click(); await rest(); check('a Page as well', (await tag()) === 'Page Offline', await tag())
+    await s.page.locator('nav [data-rail-page]', { hasText: 'Offline' }).click(); await rest(); check('a Page as well', (await tag()) === 'Page Offline', await tag())
     await side.locator('[data-own-act=about]').click(); check('and it can be taken off', await tag() === '', await tag()); await s.close()
   },
   async 'more than the Engine keeps'({ visit, check }) {
@@ -668,14 +675,20 @@ const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, b
       const order = await s.order(); await s.page.setViewportSize({ width: 1440, height: 800 }); await s.rest()
       // Wide enough for First mate beside it, the page is the narrower for that, and is one column still.
       if (await s.page.locator('[data-beside]').isVisible()) {
-        check('with First mate beside it at 1440, it is one column in the same order' + at, await s.order() === order && await s.page.locator('[data-journal] [data-board-split] >> visible=true').count() === 0 && await over() === 1440, await s.order())
-        const words = s.page.locator('[data-beside] textarea'); await words.fill('Half a'); await s.page.locator('[data-beside-toggle]').click(); await s.rest()
+        check('with First mate beside it at 1440, it is one column in the same order, less the conversation' + at, order.includes('conversation') && (await s.order()).split(/[,/|]/).join() === order.split(/[,/|]/).filter(k => k !== 'conversation').join() && await s.page.locator('[data-journal] [data-board-split] >> visible=true').count() === 0 && await over() === 1440, await s.order())
+        const words = s.page.locator('[data-beside] textarea'); await words.fill('Half a'); await s.page.keyboard.press('Meta+j'); await s.rest()
         check('closing it gives the page its columns, and the block his words' + at, (await s.order()).includes('|') && await s.block('conversation').locator('textarea').inputValue() === 'Half a', await s.order())
-        await s.page.locator('[data-beside-toggle]').click(); await s.rest(); check('and opening it goes back to one' + at, !(await s.order()).includes('|'), await s.order())
-        await s.page.locator('[data-beside-toggle]').click(); await s.rest()
+        await s.page.keyboard.press('Meta+j'); await s.rest(); check('and opening it goes back to one' + at, !(await s.order()).includes('|'), await s.order())
+        await s.page.keyboard.press('Meta+j'); await s.rest()
       }
       check('the wide page still has its two columns' + at, (await s.order()).includes('|') || (await s.order()).startsWith('needs-you,plan'), await s.order())
-      await s.page.setViewportSize({ width, height }); await s.rest(); check('and his order is there on the way back' + at, await s.order() === order, [order, await s.order()])
+      await s.page.setViewportSize({ width, height }); await s.rest(); // With room for one side and First mate on the other, one press away, the conversation is there and not in a block too.
+      const other = s.page.locator('[data-beside-switch] [data-side=talk]'), one = await other.isVisible() && !await s.page.locator('[data-beside-switch] [data-side=both]').isVisible()
+      check('and his order is there on the way back' + at, await s.order() === (one ? order.split(',').filter(k => k !== 'conversation').join() : order), [order, await s.order()])
+      if (one) {
+        await other.click(); await s.rest(); check('with the conversation, and his words, on First mate’s side' + at, await s.page.locator('[data-beside] textarea').inputValue() === 'Half a' && await over() === width, await s.order())
+        await s.page.locator('[data-beside-switch] [data-side=page]').click(); await s.page.setViewportSize({ width: 1440, height: 800 }); await s.rest(); check('and the block is back with more room' + at, (await s.order()).includes('conversation'), await s.order())
+      }
       await s.close()
     }
   },
@@ -698,7 +711,7 @@ const only = process.argv[2]
       await page.locator('#home-continue, [data-home-voyage]').first().click()
       await page.waitForSelector('[data-journal] [data-board] >> visible=true'); await page.waitForTimeout(400)
       // The conversation stands beside a Voyage until he closes it there. Here it is a block.
-      if (await page.locator('[data-beside]').isVisible()) { await page.locator('[data-beside-toggle]').click(); await page.waitForTimeout(200) }
+      if (await page.locator('[data-beside]').isVisible()) { await page.keyboard.press('Meta+j'); await page.waitForTimeout(200) }
       const s = { page, engine, page1, block: kind => page.locator(`[data-journal] [data-board] [data-board-block][data-kind=${kind}]`), grip: kind => s.block(kind).locator('[data-board-handle]'),
         order: () => page.evaluate(() => [...document.querySelectorAll('[data-journal] [data-board-row]')].map(r => [...r.children].map(c => [...c.querySelectorAll('[data-board-block]:not([data-unseen])')].map(b => b.dataset.kind).join()).filter(Boolean).join('|')).join('/')),
         rest: () => page.waitForTimeout(300), toast: () => page.locator('[data-board-toast]'), said: () => page.locator('[data-journal] [data-board-said]').textContent(),
