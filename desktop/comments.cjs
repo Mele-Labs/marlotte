@@ -65,7 +65,6 @@ function commentsOf(list) {
     if (r.anew) {
       const said = r.thread.flatMap(i => i.kind === 'run' ? runIds(i) : [i.id])
       r.book.before(r.book.along().filter(id => !said.includes(id)))
-      r.anew = false
     }
     return r.book
   }

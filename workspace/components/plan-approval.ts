@@ -41,7 +41,7 @@ function changes(from: PlanStep[], to: PlanStep[]): string[] {
 }
 
 const reached = { unknown: 'Checking whether First mate has it…', no: 'First mate doesn’t have it yet.', changed: 'First mate doesn’t have it yet.', late: 'First mate doesn’t have it yet.', sending: 'Sending it to First mate…',
-  waiting: 'First mate gets it when it finishes what it’s writing.', asking: 'First mate gets it once you answer its request.', held: 'First mate gets it with your next message.', sent: 'First mate has it.', 'not-sent': 'It wasn’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has it. Sending again won’t repeat it.', unproved: 'Marlotte can’t tell if First mate got this. Send it to be sure. Getting it twice does no harm.' }
+  waiting: 'First mate gets it when it finishes what it’s writing.', asking: 'First mate gets it once you answer its request.', held: 'First mate gets it with your next message.', sent: 'First mate has it.', 'not-sent': 'It wasn’t sent to First mate.', unsure: 'Marlotte can’t tell whether First mate has it.', unproved: 'Marlotte can’t tell if First mate got this. Send it to be sure. Getting it twice does no harm.' }
 
 export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: string, place: ApprovalPlace = {}, at = ''): string {
   if (!a || !steps.length || planSettled(a)) return ''

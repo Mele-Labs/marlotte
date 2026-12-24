@@ -52,7 +52,8 @@ function commandsOf(o) {
     if (!command?.trim() || command.includes('\0') || r.starts?.has(id + block)) return { refused: 'state' }
     if (!folder) return { refused: 'no-folder' }
     // Only where the page said it would run. The page is drawn again, with where it would run now.
-    if (shown !== folder) { changed(); return { refused: typeof shown === 'string' && !fs.existsSync(shown) ? 'gone' : 'moved' } }
+    const elsewhere = () => { changed(); return { refused: typeof shown === 'string' && !fs.existsSync(shown) ? 'gone' : 'moved' } }
+    if (shown !== folder) return elsewhere()
     ;(r.starts ??= new Set()).add(id + block)
     try {
       let of
@@ -68,9 +69,15 @@ function commandsOf(o) {
       if (out.state === 'running') return { refused: 'state' }
       if (out.state !== 'posted' || o.closed()) return { refused: 'unrecorded' }
       r.started.ids.push(out.messages[0])
-      save(r)
+      await save(r)
       // Or a kill now would leave a command that ran and that Marlotte says never did.
-      if (r.unsaved) { r.started.ids.pop(); return { refused: 'unkept' } }
+      const moved = where(r) !== folder
+      if (r.unsaved || o.closed() || moved) {
+        r.started.ids = r.started.ids.filter(id => id !== out.messages[0])
+        // Its note may be on disk already, with another's.
+        void save(r)
+        return moved ? elsewhere() : { refused: 'unwritten' }
+      }
       const item = push(r, { id: out.messages[0], last: out.messages.at(-1), seq: out.seq, kind: 'run', of, block, folder, command, output: '', running: true, unsent: true })
       const base = shellOf({ ...process.env, HOME: o.home })
       running.set(item, runCommand({ command, folder, env: base, shell: base.SHELL }, { changed: () => touch(r, item), ended: how => commandOver(r, item, how) }))

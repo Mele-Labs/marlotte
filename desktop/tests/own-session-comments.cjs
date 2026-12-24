@@ -175,8 +175,9 @@ test('his own message that only went along with another goes with it again in a 
     if (name === 'comments-none') assert.deepEqual(await me.act('new'), { ok: true })
     else {
       // The session is gone, and a new one starts before what was said has been read.
-      const { session: id } = JSON.parse(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'))), read = me.crew.engine.read
-      await me.close(); fs.rmSync(path.join(home, '.claude', `fake-${id}.json`)); let go; const until = new Promise(done => { go = done })
+      const { read } = me.crew.engine
+      await me.close() // and all it had to write is on disk
+      const { session: id } = world.saved(path.join(me.dir, 'first-mate.own.json')); fs.rmSync(path.join(home, '.claude', `fake-${id}.json`)); let go; const until = new Promise(done => { go = done })
       me.crew.engine.read = async (...x) => { await until; return read(...x) }
       me = await session(name); const say = me.act('retry'); await me.until('it to start', p => p.state === 'idle'); go(); me.crew.engine.read = read
       await say; await me.read()
@@ -184,4 +185,40 @@ test('his own message that only went along with another goes with it again in a 
     assert.deepEqual(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id }), { ok: true }); await me.idle()
     assert.equal(part(handed(), 'before')?.split('\n').at(-1), 'Three', name)
   }
+})
+// The app is killed, and Claude Code with it, at any write of the first message to a new session. What that write was to
+// be followed by isn't on disk, as each save waits its turn. What counts is what First mate knows in the end.
+for (const slow of [0, 60]) test(`killed at any write as a new session starts${slow ? ', on a slow disk' : ''}, First mate still gets the comment, what was said before, and his message`, { ...only, timeout: 240_000 }, async () => {
+  const told = [], file = me => path.join(me.dir, 'first-mate.own.json'), memory = id => path.join(home, '.claude', `fake-${id}.json`)
+  let n = 1
+  try {
+    for (; n <= 40; n++) {
+      const name = `comments-killed-${slow}-${n}`, c = comment(1, 'Which ones?')
+      let me = await started(name, c)
+      await me.say('One'); await me.idle(); await me.close()
+      fs.rmSync(memory(world.saved(file(me)).session))
+      me = await session(name); await me.read()
+      if (slow) world.hooks.beforeSaved = f => f === file(me) ? world.wait(slow) : undefined
+      me.dies(n)
+      const { ok } = await me.s.act({ role: 'first-mate', action: 'send', text: 'Two' })
+      for (let t = 0; t < 1000 && !me.died && !me.page().items.some(i => i.kind === 'role' && /Two/.test(i.text)); t++) await world.wait(5)
+      if (!me.died) { await me.idle().catch(() => {}); await me.settled() }
+      const { died } = me
+      await me.close(); world.hooks.beforeSaved = undefined
+      if (!died) break
+      me = await session(name); await me.read(); await me.settled()
+      const two = me.order().find(i => i.text === 'Two'), at = `write ${n}, ${died}: ${waits(me)}`
+      assert.ok(two || !ok, at)
+      // He sends again whatever he is offered, and goes on.
+      const press = two?.stuck || two?.unsent || two?.unsure ? 'again' : two?.unanswered === 'no' && 'repeat'
+      if (press) { await me.act(press, { id: two.id }); await me.idle() }
+      await me.say('Three'); await me.idle()
+      const knows = JSON.parse(fs.readFileSync(memory(world.saved(file(me)).session))).join('\n'), times = words => knows.split(words).length - 1
+      told.push([times('Comment 1, in the owner’s own words'), times('One'), times('Two')])
+      assert.ok(told.at(-1)[0] && told.at(-1)[1] && (!two || told.at(-1)[2]) && /Three/.test(knows), `${at}\n${knows}`)
+      assert.deepEqual(me.page().read, [idOf(c)], at)
+      await me.close()
+    }
+  } finally { world.hooks.beforeSaved = undefined }
+  assert.ok(n > 5 && n <= 40, `every write was tried: ${n - 1}`)
 })
