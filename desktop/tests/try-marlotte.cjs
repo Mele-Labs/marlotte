@@ -450,6 +450,29 @@ it('0. a file that nothing here knows stops a new build before anything is chang
   await does('prepare'); await does('prepare')
   assert.ok(aside().some(entry => fs.existsSync(path.join(trials, entry, 'fixture.crew-hosts/marlotte/made-up-v1/words.json'))))
 })
+for (const [when, seen] of [['at once', false], ['once it has come back as not recorded', true]]) it(`0. an answer cut off by a kill is there to send again in a new build made ${when}`, async () => {
+  const words = 'Only those who asked'
+  let me = await open(); await me.list()
+  record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
+  const asked = record('agent:first-mate', { kind: 'decision', body: { question: 'Who?', options: ['Everyone', 'Nobody'], status: 'requested', waiting_on: 'owner' } })
+  const id = asked.entry ?? asked.id, box = `form[data-answer="${id}"] textarea`, press = `button[data-sitting="${id}"][data-sitting-action="answer"]`
+  const crew = path.join(base, 'fixture.crew-hosts/marlotte')
+  const actions = () => names(crew).filter(name => name.startsWith('sitting-')).flatMap(name => JSON.parse(fs.readFileSync(path.join(crew, name, 'pending.json'))).actions)
+  const show = async () => { await me.click('nav [data-place=home]'); await me.click(`[data-open-sitting="${id}"]`); await me.click(box) }
+  await show(); await me.type(words)
+  // Its Engine doesn't answer, so the answer is on its way when everything is killed.
+  const engine = spawnSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').map(line => /^\s*(\d+) (.*)$/.exec(line)).find(found => found?.[2].startsWith(path.join(base, 'marlotte-fleetd')))[1]
+  process.kill(Number(engine), 'SIGSTOP')
+  await me.click(press); await until('it is on its way', () => actions().some(a => a.state === 'sending'))
+  sweep(); await wait(500)
+  const back = async () => { me = await open(); await show(); await me.until(`/Not recorded/.test(document.querySelector('form[data-answer="${id}"] [data-sitting-state=refused]')?.textContent)`) }
+  if (seen) { await back(); assert.equal(await me.quit(), 0); assert.deepEqual(actions().map(a => a.state), ['refused']) }
+  await does('prepare')
+  await back()
+  assert.equal(await me.evaluate(`document.querySelector(${JSON.stringify(box)}).value`), words)
+  await me.click(press); await until('it is recorded', () => held(store, ENTRIES).some(body => body.includes(words) && body.includes('resolved')))
+  assert.equal(await me.quit(), 0)
+})
 it('0. an answer that has not reached the Engine comes through a new build and going back, and is then recorded', async () => {
   let me = await open(); await me.list()
   record('person:owner', { kind: 'voyage', body: { title: 'Reminders', scope: 'ship', status: 'open' } })
