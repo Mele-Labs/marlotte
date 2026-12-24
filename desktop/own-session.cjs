@@ -984,6 +984,8 @@ function open(cfg, o) {
     const pressed = sender => sender && require('electron').BrowserWindow.fromWebContents(sender)
     quiz?.connect({
       thread: () => mate.thread,
+      // The keys of what one message in it carries.
+      carries: i => [...(i.keys ?? []), ...carried(mate).filter(a => a.message === i.id || a.press === i.id).map(a => a.key)],
       // It can be asked for a quiz whenever it can be written to, as writing starts it. Only a session that
       // came up without the tool says otherwise.
       asks: () => !!(mate.project && o.tools) && (!mate.tools || mate.tools.includes(TOOL)),

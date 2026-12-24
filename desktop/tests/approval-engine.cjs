@@ -56,8 +56,9 @@ const approval = voyage => { look(voyage); return quiz.view(voyage)?.approval }
 // The owner's own press on what is on show.
 async function press(voyage, action, more = {}) {
   const a = approval(voyage)
-  assert.ok(a?.open, 'he can ' + action + ': ' + JSON.stringify(a))
-  quiz.act({ action, question: a.open, ...more }, voyage)
+  const on = a?.open ?? (action === 'approve' ? a?.anyway : undefined)
+  assert.ok(on, 'he can ' + action + ': ' + JSON.stringify(a))
+  quiz.act({ action, question: on, ...more }, voyage)
   await settle(voyage)
 }
 const steps = voyage => { const all = journal(voyage); return all.filter(x => x.kind === 'plan').at(-1).body.steps }
@@ -102,6 +103,22 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     for (const outcome of [undefined, ' ']) await fm.refused('voyage_plan', { voyage: v, steps: [{ title: 'Send it', ...(outcome ? { outcome } : {}) }] }, /“Send it” doesn’t say what the owner will have[^]*outcome/)
     await fm.refused('voyage_create', { title: 'Bare', brief: 'x', steps: [{ title: 'Send it' }] }, /outcome/)
     assert.ok(!journal(v).some(x => x.kind === 'plan'))
+  })
+  await t.test('after he asks for changes, his approval of that same plan still wins', async () => {
+    const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send] })
+    await press(v, 'change', { words: 'Why email?' }); await never(v)
+    // First mate answers him and records the same plan, which asks nothing.
+    assert.equal((await fm.use('voyage_plan', { voyage: v, steps: [send] })).approval, undefined); await never(v)
+    await press(v, 'approve'); await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
+  })
+  await t.test('a step that only moves on leaves his question where it is', async () => {
+    const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send] })
+    const { open } = approval(v), asked = () => journal(v).filter(x => x.kind === 'decision').length, n = asked()
+    await fm.use('voyage_step', { voyage: v, step: 's1', state: 'held', why: 'It waits.' })
+    assert.equal(asked(), n)
+    look(v); quiz.act({ action: 'approve', question: open }, v); await settle(v)
+    assert.equal(approval(v).answer?.choice, 'Approve')
+    await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
   })
   await t.test('approved work rewritten with approve: false', async () => {
     const v = await approved()
@@ -214,11 +231,11 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
       if (!roll(5)) {
         // Sometimes the plan he looks at has just been replaced under him.
         const a = approval(v)
-        if (a?.open) {
-          const on = shown.get(v).view.steps, yes = roll(3) > 0, late = !roll(4)
+        if (a?.open || a?.anyway) {
+          const on = shown.get(v).view.steps, yes = !a.open || roll(3) > 0, late = !roll(4)
           if (late) { await eng.call('voyage_plan', { voyage: v, steps: [clean(step(v, on))] }); check(v, 'late') }
           const count = journal(v).filter(x => /^Approve/.test(x.body.resolution)).length
-          try { quiz.act({ action: yes ? 'approve' : 'change', question: a.open, words: 'Not that.' }, v) } catch {}
+          try { quiz.act({ action: yes ? 'approve' : 'change', question: a.open ?? a.anyway, words: 'Not that.' }, v) } catch {}
           await settle(v)
           if (yes && journal(v).filter(x => /^Approve/.test(x.body.resolution)).length > count) { approvals++; latest.set(v, new Set(on.map(words))); for (const w of latest.get(v)) ever.get(v).add(w) }
         }

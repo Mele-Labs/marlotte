@@ -25,7 +25,7 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const decisionText = require('./decision-text.cjs')
 const presses = require('./presses.cjs')
-const { QUESTION } = require('./plan-approval.cjs')
+const { QUESTION, work } = require('./plan-approval.cjs')
 
 const CALLER = 'person:owner'
 const SOURCE = 'owner in the desktop'
@@ -57,6 +57,11 @@ function planOf(decision, all) {
   const inForce = upto => newest(plans.filter(p => p.seq <= upto && !plans.some(x => x.supersedes === p.id && x.seq <= upto)))
   const changed = current ? undefined : plans.findLast(p => p.seq > named.seq && inForce(p.seq - 1) === named)?.recorded_at
   return { entry: named.id, revision: named.body.revision, current, ...(changed ? { changed } : {}) }
+}
+
+const sameWork = (all, entry) => {
+  const live = all.filter(x => x.kind === 'plan' && !all.some(y => y.supersedes === x.id)).reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
+  return !!live && work(live) === work(all.find(x => x.id === entry))
 }
 
 // The only three records this app may write, field for field.
@@ -265,6 +270,8 @@ function open(binding, { read, changed }) {
       const theirs = x.body?.status === 'resolved' && x.caller === CALLER && (x.body.source === SOURCE || !!action.input.refs)
       if (x.kind !== 'decision' || !(theirs || (x.body?.status === 'requested' && owner(x.body.waiting_on)))) return { waits: false }
       const plan = planOf(action.input.refs ? action.input : x, all)
+      // An answer about a plan is about its words. A step that only moved on since doesn't change them.
+      if (action.input.refs && plan && !plan.missing && !plan.current && sameWork(all, plan.entry)) return { waits: true }
       return plan?.current === false ? { waits: false, reason: plan.missing ? 'plan_missing' : 'plan_replaced' } : { waits: true }
     }
     const live = y => !all.some(z => z.supersedes === y.id)

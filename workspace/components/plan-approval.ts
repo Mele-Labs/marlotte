@@ -6,11 +6,12 @@ import { person } from './person'
 export type PlanStep = { id: string; title: string; outcome?: string; role?: string; requires?: string[]; needs?: string[] }
 type Told = 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'
 // `asked` while the journal has the question open. `open` names the plan they can answer, always the one in force.
+// `anyway` names it too, after they asked for changes, as they can still approve it as it is.
 // `from` is the plan they approved last, or else answered, when this one differs, and `revised` says they approved one.
 // `first` is the step an approval sets going, and `undecided` the quiz's questions still open.
 // `begun` is any step that started without their word. `kept` is an answer the journal never got. `missed` is an answer
 // to a plan that had just been replaced. `told` and `unsent` are as the quiz's.
-export type Approval = { covers: string[]; asked?: true; open?: string; refused?: true; kept?: { choice?: string; words?: string }; missed?: true; from?: PlanStep[]; revised?: true; begun?: string[]; first?: { n: number; title: string; role?: string }; undecided?: string[]; told?: Told; unsent?: true
+export type Approval = { covers: string[]; asked?: true; open?: string; anyway?: string; refused?: true; kept?: { choice?: string; words?: string }; missed?: true; from?: PlanStep[]; revised?: true; begun?: string[]; first?: { n: number; title: string; role?: string }; undecided?: string[]; told?: Told; unsent?: true
   answer?: { choice?: string; words?: string; state: 'waiting' | 'recorded'; at?: string; entry?: string } }
 // What the page adds: the plan as it was last on show here when it differs from this one, whether Ask for changes is
 // open, and what to say above the buttons. `from` is that earlier one, once what changed has been opened.
@@ -49,7 +50,8 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
     const what = yes ? 'You approved this plan.' : 'You asked for changes.'
     return box(`<div><p>${said.state === 'waiting' ? yes ? 'You approved this plan. Not recorded yet.' : 'You asked for changes. Not recorded yet.' : what}</p>
       ${!yes && said.words ? `<p data-approve-words>${e(said.words)}</p>` : ''}${a.told ? note(reached[a.told]) : ''}</div>
-      ${!a.unsent && a.told !== 'unproved' ? '' : a.told === 'held' ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button"${a.unsent ? ' class="primary"' : ''} data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`}`)
+      ${!a.unsent && a.told !== 'unproved' ? '' : a.told === 'held' ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button"${a.unsent ? ' class="primary"' : ''} data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`}${a.anyway ? `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.anyway)}" data-approve-yes>Approve as it is</button>` : ''}
+      ${place.said ? `<p data-approve-said role="status">${e(place.said)}</p>` : ''}`)
   }
   if (!a.open) return ''
   const missed = a.missed ? 'The plan changed as you answered, so nothing was approved.' : a.refused ? 'Your answer wasn’t recorded. Try again.' : ''

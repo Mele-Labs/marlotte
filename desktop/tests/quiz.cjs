@@ -323,6 +323,74 @@ test('he approves the plan he sees, once, and First mate hears it once', async (
   await w.restart(); const again = talk(w.app.host, { kept: t.kept }); await w.app.idle()
   assert.deepEqual([again.thread.length, !!a().open], [0, true])
 })
+// What he pressed on a plan, and then on the one after it, with the first message not gone.
+const twice = async (how, first, second) => {
+  const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+  const press = async ([action, words]) => { w.app.host.act({ action, question: a().open, ...(words ? { words } : {}) }, V); await w.app.idle(); await w.app.idle() }
+  w.plan(V, ['Send it']); await w.app.idle()
+  Object.assign(t, { takes: false, leaves: how })
+  await press(first); const [key] = Object.keys(t.kept)
+  t.takes = true
+  w.plan(V, ['Email it']); await w.app.idle(); await press(second)
+  return { w, t, a, key, settle: async () => { await w.app.idle(); await w.app.idle() } }
+}
+test('what First mate hears last is what he decided last, whichever message goes first', async () => {
+  const yes = ['approve'], no = words => ['change', words]
+  for (const how of ['not-sent', 'unsure']) for (const [first, second, last, never] of [
+    [yes, yes, /^I approve the plan for “Reminders”\.$/, /haven’t approved/],
+    [no('Not by text.'), yes, /^I approve the plan for “Reminders”\./, undefined],
+    [yes, no('Not by email.'), /^I’d like changes to the plan for “Reminders”\.\n\nNot by email\.$/, undefined],
+    [no('Not by text.'), no('Not by email.'), /^I’d like changes to the plan for “Reminders”\.\n\nNot by email\./, undefined]]) {
+    const { w, t, a, key, settle } = await twice(how, first, second), name = [how, first[0], second[0]].join()
+    assert.match(t.heard().at(-1), last, name)
+    // Send on the old message, in the conversation or on the plan.
+    if (t.kept[key] === how) t.resend(key)
+    w.app.host.look(); await settle(); await w.app.host.send(V); await settle()
+    assert.match(t.heard().at(-1), last, name + ', then Send')
+    if (never && how === 'not-sent') assert.doesNotMatch(t.heard().join('\n'), never, name)
+    if (first[1]) assert.match(t.heard().join('\n'), /Not by text\./, name + ': his words always go')
+    const n = t.heard().length
+    w.app.host.look(); await settle()
+    assert.deepEqual([t.heard().length, a().unsent, w.app.host.brief(V)], [n, undefined, undefined], name + ': and then it is quiet')
+  }
+})
+test('an old answer he took back asks for nothing once he approves a newer plan', async () => {
+  for (const first of [{ action: 'approve' }, { action: 'change', words: 'Not by text.' }]) {
+    const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+    const says = async r => { w.app.host.act({ ...r, question: a().open }, V); await w.app.idle(); await w.app.idle() }
+    w.plan(V, ['Send it']); await w.app.idle()
+    Object.assign(t, { takes: false, leaves: 'not-sent' }); await says(first)
+    for (const k in t.kept) t.kept[k] = 'dropped'
+    t.left = []; t.takes = true
+    w.plan(V, ['Email it']); await w.app.idle(); await says({ action: 'approve' })
+    assert.deepEqual([a().told, a().unsent, w.app.host.brief(V), t.heard()], ['sent', undefined, undefined, ['I approve the plan for “Reminders”.']], first.action)
+  }
+})
+test('after he asks for changes he can still approve that plan as it is', async () => {
+  const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+  w.plan(V, ['Send it']); await w.app.idle()
+  w.app.host.act({ action: 'change', question: a().open, words: 'Why email?' }, V); await w.app.idle(); await w.app.idle()
+  // It is First mate's turn, so nothing needs him, but he can.
+  assert.deepEqual([a().answer.choice, a().open, w.app.host.brief(V), !!a().anyway], ['Ask for changes', undefined, undefined, true])
+  assert.throws(() => w.app.host.act({ action: 'change', question: a().anyway, words: 'x' }, V))
+  w.app.host.act({ action: 'approve', question: a().anyway }, V); await w.app.idle(); await w.app.idle()
+  assert.deepEqual([w.given().length, a().answer.choice, a().told, a().anyway], [2, 'Approve', 'sent', undefined])
+  assert.deepEqual(t.heard(), ['I’d like changes to the plan for “Reminders”.\n\nWhy email?', 'I approve the plan for “Reminders”.'])
+})
+test('a step that only moves on while his approval waits takes nothing from it', async () => {
+  for (const when of ['before the press', 'before it is recorded']) {
+    const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
+    w.plan(V, ['Send it', 'Write it']); await w.app.idle()
+    const { open } = a(), moves = async () => {
+      const all = w.entries(), plan = all.find(x => x.kind === 'plan')
+      w.put([...all, { ...plan, id: 've_moved', seq: 90, key: 'moved', supersedes: plan.id, body: { revision: 2, steps: plan.body.steps.map((s, i) => i ? s : { ...s, status: 'held' }) } }])
+    }
+    if (when === 'before the press') { await moves(); await w.app.idle(); w.app.host.act({ action: 'approve', question: open }, V) }
+    else { w.mode('down'); w.app.host.act({ action: 'approve', question: open }, V); await w.app.idle(); await moves(); w.mode(''); await w.app.resume() }
+    await w.app.idle(); await w.app.idle()
+    assert.deepEqual([w.given().length, a().answer?.choice, a().missed, a().open, t.heard()], [1, 'Approve', undefined, undefined, ['I approve the plan for “Reminders”.']], when)
+  }
+})
 test('a plan changed as he answered it takes nothing, and says so', async () => {
   const w = await world({ asked: false }); talk(w.app.host); w.plan(V, ['Send it']); await w.app.idle()
   // The engineer's rewrite lands after the page was read, and asks nothing.

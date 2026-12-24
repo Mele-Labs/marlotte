@@ -95,7 +95,8 @@ const requested = (v, plan_, old) => record({ voyage: v.voyage, kind: 'decision'
 async function ask(v, plan_, steps) {
   const a = approval.approvalOf(v.all ?? [], pressed), same = x => approval.work(x) === approval.work({ body: { steps } })
   const waiting = a?.now.body.status === 'requested' ? a.now : undefined
-  if (waiting?.refs.some(r => r.id === plan_)) return true
+  // A step that only moved on makes it no other plan, and their answer may be on its way.
+  if (waiting && a.plan && same(a.plan)) return true
   if (!waiting && a?.answer && same(a.answer.plan)) return false
   try { await requested(v, plan_, waiting) } catch (error) {
     // They answered as this was recorded. An answer to the same work stands; anything else is asked anew.
@@ -112,7 +113,7 @@ async function unapproved(v, step) {
   const a = approval.approvalOf(v.all ?? [], pressed), said = a?.answer, now = v.plan?.body.steps.find(s => s.id === step.id)
   if (!now || !approval.same(now, step)) return new Said(what + 'Record it with voyage_plan first, as a step that waits.')
   if (v.me !== 'first-mate') return new Said(what + 'Only First mate can ask them to. Tell First mate.')
-  if (said?.choice === approval.CHANGES && approval.work(said.plan) === approval.work(v.plan)) return new Said(what + `They asked for changes to this plan: ${said.words} Change it with voyage_plan, and they are asked again.`)
+  if (said?.choice === approval.CHANGES && approval.work(said.plan) === approval.work(v.plan)) return new Said(what + `They asked for changes to this plan: ${said.words} Change it with voyage_plan, and they are asked again. If it was only a question, answer it: they can still approve the plan as it is.`)
   try { await ask(v, v.plan.id, v.plan.body.steps) } catch { return new Said(what + 'They couldn’t be asked just now. Try again. If it still fails, say in one sentence what you want to do and that it waits for them, with no tool names and none of this message.') }
   return new Said(what + 'They are asked in the app, and only Approve there counts. Their answer comes to you as a message. Say in one sentence what you want to do and that it waits for them, in plain words with no tool names and none of this message. End your turn if nothing else can go on.')
 }
