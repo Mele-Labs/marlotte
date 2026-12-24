@@ -25,18 +25,6 @@ const actions: Record<string, Word> = {
   settings: 'settings',
 }
 const groups = ['appearance', 'labels', 'motion', 'keys', 'behavior'] as const
-// The words the desktop shows, and those it shows only with a crew. Labels lists no others,
-// so every rename there changes something on screen. first-open-press.cjs holds both lists.
-const shown: readonly Word[] = [
-  'home', 'conversations', 'settings', 'message', 'appearance', 'labels', 'motion', 'keys', 'art', 'scale', 'focus',
-  'reduce', 'feedback', 'press', 'answer', 'identity', 'open', 'larger', 'smaller', 'normal', 'midnight', 'fieldnotes', 'portraits',
-  'initials', 'standard', 'strong', 'system', 'on', 'off', 'application', 'device', 'factory', 'reset', 'inherited', 'effective',
-  'save', 'cancel', 'rename', 'previous', 'filter', 'scopeName', 'saved', 'none', 'label', 'renameHint', 'done', 'pin',
-  'shadow', 'after', 'live', 'editLabel',
-]
-const withCrew: readonly Word[] = [
-  'title', 'scope', 'send', 'behavior', 'evidence', 'next',
-]
 export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   const w = p.word,
     text = (id: Word) => e(w(id))
@@ -52,9 +40,10 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
   const desktop = root.classList.contains('development')
   let section: typeof groups[number] = 'appearance'
   let crewed = true
-  const offered = () => groups.filter(id => crewed || id !== 'behavior')
-  const listed = (id: Id) => !desktop || catalog[id].section !== 'labels' ||
-    shown.includes(catalog[id].label) || (crewed && withCrew.includes(catalog[id].label))
+  // The desktop can't yet rename every label it shows, so it offers renaming none. It has no
+  // reply that arrives with a movement either, so it lists no setting for one.
+  const offered = () => groups.filter(id => (crewed || id !== 'behavior') && !(desktop && id === 'labels'))
+  const listed = (id: Id) => !desktop || id !== 'answer'
   const symbols = ['palette', 'doc', 'overview', 'workspace', 'conversation'] as const
   function samples() {
     return '<div class="samples">' + (['midnight', 'fieldnotes'] as const).map(mode =>
@@ -282,7 +271,15 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
       box().querySelector<HTMLInputElement>('[data-alias]')?.focus()
       return
     }
-    draw(focus, message)
+    draw(focus || here(), message)
+  }
+  // Where the focus is, to find it again once Settings is drawn again.
+  function here() {
+    const el = box().querySelector<HTMLElement>(':focus'), d = el?.dataset ?? {}
+    const group = el?.parentElement?.dataset.group
+    return d.control ? '[data-control="' + d.control + '"]' : d.layer ? '[data-layer="' + d.layer + '"]'
+      : d.section ? '[data-section="' + d.section + '"]' : d.mode ? '[data-mode="' + d.mode + '"]'
+      : group ? '[data-group="' + group + '"] > summary' : el?.hasAttribute('data-filter') ? '[data-filter]' : 'button'
   }
   function handle(action: string, id: Id) {
     if (pending) return
@@ -437,22 +434,9 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
     const hint = root.querySelector<HTMLElement>('[data-hint]')
     if (hint) hint.textContent = '⌘' + p.get('search')
     if (box().open && !pending && !editing) {
-      const focused = box().querySelector<HTMLElement>(':focus')
-      const control = focused?.dataset.control
-      const layer = focused?.dataset.layer
-      const group = focused?.parentElement?.dataset.group
+      const focus = here()
       remember()
-      draw(
-        control
-          ? '[data-control="' + control + '"]'
-          : layer
-            ? '[data-layer="' + layer + '"]'
-            : group
-              ? '[data-group="' + group + '"] > summary'
-              : focused?.hasAttribute('data-filter')
-                ? '[data-filter]'
-                : 'button',
-      )
+      draw(focus)
     }
   }
   // Without a crew there are no Conversation defaults to set.
@@ -516,7 +500,7 @@ export function settings(root: HTMLElement, p: Preferences, draft: () => void) {
         return
       }
       if (renaming && (event.target as Element).closest('[data-done]')) return
-      if (event.key === 'F2' || (renaming && ['Enter', ' '].includes(event.key))) {
+      if ((event.key === 'F2' && !desktop) || (renaming && ['Enter', ' '].includes(event.key))) {
         event.preventDefault()
         event.stopImmediatePropagation()
         if (!event.repeat) invoke(event.target as Element)

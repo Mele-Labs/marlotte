@@ -4,5 +4,6 @@ import { part, type Kind } from '../block'
 export const plan: Kind = {
   kind: 'plan', name: 'Plan', icon: 'review',
   width: 4, height: { least: 160, first: 0 }, once: true, copies: true,
-  show: part('plan-column'),
+  // It is approved in one place.
+  show: part('plan-column', copy => copy.querySelector('[data-approve]')?.remove()),
 }

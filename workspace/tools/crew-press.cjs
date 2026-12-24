@@ -298,6 +298,14 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await page.locator('[data-crew-chart]').click()
       await sheet.getByText('Try again').waitFor()
       check('cyclic stored snapshot cannot be edited', await sheet.locator('li').count() === 0)
+      await sheet.getByText('Try again').focus()
+      await page.waitForTimeout(3500)
+      check('still unreadable, it keeps saying so and offering Try again', await sheet.getByText('Try again').isVisible() &&
+        await page.evaluate(() => document.activeElement.textContent) === 'Try again')
+      await page.evaluate(() => { delete window.__crew.chart.roles[0].reports_to })
+      await sheet.getByRole('button', { name: 'Edit Designer' }).waitFor({ timeout: 6000 })
+      check('readable again, it comes back by itself, and keeps the focus on the page', !await sheet.getByText('Try again').count() &&
+        await page.evaluate(() => document.activeElement.matches('[data-org-chart] h1')))
       await context.close()
     })
     await part('org chart and sidebar', async () => {
@@ -350,6 +358,9 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
           check(at + name + ': only the lines the Engine has are drawn', seen.drawn === set && seen.nested === set && !seen.ruled, seen)
           check(at + name + ': the rest are under “No reporting line yet”', seen.loose.length === many - 1 - set && (seen.heading === 'No reporting line yet') === !!seen.loose.length, seen)
           check(at + name + ': none of them wider than First mate' + (width > 1000 ? ', and side by side' : ''), seen.loose.every(x => x[2] <= seen.mate[2] + 1) && new Set(seen.loose.map(x => x[2])).size < 2 && (width < 1000 || seen.loose.length < 2 || seen.loose[0][1] === seen.loose[1][1]) && seen.wide, seen)
+          const cards = await sheet.locator('[data-chart-role]').evaluateAll(all => all.map(el => { const r = document.createRange(), lines = x => { r.selectNodeContents(x); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size }, by = el.closest('ul').getBoundingClientRect().width
+            return { name: el.dataset.chartRole, title: lines(el.querySelector('strong')), edit: [...el.querySelectorAll('button')].map(b => b.innerText.trim() ? lines(b) : 1), of: el.getBoundingClientRect().width / by } }))
+          check(at + name + ': no name or button on a card is broken over two lines', cards.every(c => c.title === 1 && c.edit.every(n => n < 2)), cards)
           await shoot(page, `org-${name}-${theme}-${width}`)
         }
         check(at + 'the page has the button’s name', await sheet.locator('h1').innerText() === 'Org chart'); await context.close()

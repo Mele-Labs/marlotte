@@ -90,7 +90,7 @@ From top to bottom:
 | What waits | The band shows |
 |---|---|
 | Nothing | One unboxed line, "Nothing needs you" |
-| One decision | The decision inline: the question, its context, the options as a radio group, the words field ("Or in your words", or "Your answer" when it has no options), then Record answer with its ⌘↵ keycap |
+| One decision | The decision inline: the question, its context, the options as a radio group, the words field ("Add a note, or answer in your words", or "Your answer" when it has no options), then Record answer with its ⌘↵ keycap |
 | Several | The one that has waited longest inline, the others as one-line rows below it, oldest first ([`needs-you-oldest-first`](design-ledger.md#needs-you-oldest-first)). A row opens its decision inline in the band |
 
 - A ⌘⇧D keycap sits beside the "Needs you" heading. On the overview, ⌘⇧D moves focus to the first option of the first open decision, or to its words field when it has no options, or to the "Nothing needs you" line. Until pull request B builds the Sitting, ⌘⇧D from any other view opens the open Voyage's overview and does the same; with no Voyage open it opens the Voyage last opened, and when none has been, it shows a short "Nothing needs you" line, announced politely, without moving focus. After that, other views open the Sitting ([`sitting-shortcut`](design-ledger.md#sitting-shortcut)).
@@ -155,7 +155,7 @@ Every section `journalHTML` draws today keeps a place. Nothing that reports stat
 
 1. The question, as the card's heading. The waiting line under it when the journal has one.
 2. The options as a radio group, each a full-width row. The one the recommendation names exactly carries "Recommended". A recommendation that names none of them reads "Recommended: …" under the question, as `journal.ts` does today.
-3. "Or in your words", or "Your answer" when there are no options.
+3. "Add a note, or answer in your words", or "Your answer" when there are no options.
 4. Record answer, with the ⌘↵ keycap from 768. It works once an option is chosen or words are typed. Pressed, it reads "Recording…" at Record answer's width, as `development.ts` holds it today.
 5. The note that answers are recorded on this app's word.
 
@@ -244,7 +244,7 @@ The words come from the Engine's step status. A step the plan calls done without
 5. A radio group, "Your answer":
    - Accept, with "Recommended" when First mate recommends it: "The step counts as done and what it allows goes live."
    - Send back: "Tell First mate what should change. The step stays open."
-6. "Or in your words".
+6. "Add a note, or answer in your words".
 7. Record answer with ⌘↵, in a footer that stays at the bottom while the page scrolls.
    - It is enabled once Accept is chosen, or once words are typed.
    - Send back without words leaves it disabled, with the hint "Say what should change."

@@ -1,6 +1,6 @@
 'use strict'
 // Main only. The owner's unsent words, kept on this Mac as they are written. Nothing here is sent, and
-// nothing here is the Engine's record. On a Voyage they are answers, reasons for a result and Discuss notes. In a
+// nothing here is the Engine's record. On a Voyage they are answers and reasons for a result. In a
 // conversation they are what is in the message box, for each crew member.
 //
 // One file of each for the Ship, in a folder of its own whose name no build changes, so
@@ -12,20 +12,23 @@ const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
 
 const LARGEST = 4 * 1024 * 1024
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x)
-// `fields` by the form field they were written in, `talk` by the Voyage, item and panel.
-const voyages = { folder: 'voyage-drafts-v1', none: { fields: {}, talk: {} }, valid: kept => plain(kept) && Object.keys(kept).sort().join() === 'fields,talk' && plain(kept.fields) && plain(kept.talk) &&
-  Object.values(kept.fields).every(x => x === true || typeof x === 'string') &&
-  Object.values(kept.talk).every(d => plain(d) && typeof d.text === 'string' && typeof d.revision === 'string' && typeof d.passage === 'string') }
+// `fields` by the form field they were written in. An earlier build also kept Discuss notes here, as `talk`.
+// They are still on this Mac: each write carries them along, and the page isn't given them.
+const voyages = { folder: 'voyage-drafts-v1', none: { fields: {} }, old: 'talk', valid: kept => plain(kept) && ['fields', 'fields,talk'].includes(Object.keys(kept).sort().join()) && plain(kept.fields) &&
+  Object.values(kept.fields).every(x => typeof x === 'boolean' || typeof x === 'string') && (kept.talk === undefined || plain(kept.talk)) }
 // By crew member, one record of the message box: what is in it, and in `sent` each press of Send that Claude Code
 // hasn't had yet. A press takes the words and pictures out of the box and into `sent` in one write, so they are
 // never in both or in neither. `asked` is set while the Engine may have it, `kept` is the Engine's id for it once
-// it does. `held` is one pressed while a hosted role was busy, which only crew-host.cjs sends: `went` is the session
-// it may have gone to. A picture is named here and its file is below; one without a file couldn't be kept.
+// it does, and `repeats` the message this one asks again. `held` is one pressed while a hosted role was busy, which only
+// crew-host.cjs sends: `went` is the session it may have gone to. `carried` is what the owner decided elsewhere that a
+// press takes to them, each by a key of its own, kept after the press has gone with the Engine's id for the message.
+// A picture is named here and its file is below; one without a file couldn't be kept.
 const ROLE = /^[a-z][a-z0-9-]{0,63}$/, FILE = /^[0-9a-f]{64}$/, ID = /^[0-9a-f-]{36}$/
 const words = d => plain(d) && typeof d.text === 'string' && (d.about === undefined || (plain(d.about) && ['kind', 'id', 'name'].every(k => typeof d.about[k] === 'string'))) &&
   (d.pictures === undefined || (Array.isArray(d.pictures) && d.pictures.length <= 20 && d.pictures.every(p => plain(p) && typeof p.name === 'string' && (p.file === undefined || FILE.test(p.file)))))
 const conversations = { folder: 'own-drafts-v1', none: {}, valid: kept => plain(kept) && Object.entries(kept).every(([role, d]) => ROLE.test(role) && words(d) &&
-  (d.sent === undefined || (Array.isArray(d.sent) && d.sent.every(p => words(p) && ID.test(p.id) && !Number.isNaN(Date.parse(p.at)) && (p.kept === undefined || ID.test(p.kept)))))) }
+  (d.sent === undefined || (Array.isArray(d.sent) && d.sent.every(p => words(p) && ID.test(p.id) && !Number.isNaN(Date.parse(p.at)) && ['kept', 'repeats'].every(k => p[k] === undefined || ID.test(p[k]))))) &&
+  (d.carried === undefined || (Array.isArray(d.carried) && d.carried.every(a => plain(a) && typeof a.key === 'string' && ID.test(a.press) && (a.message === undefined || ID.test(a.message)))))) }
 const PICTURE = /^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/
 const picture = src => { const data = typeof src === 'string' && PICTURE.exec(src)?.[1]; return !!data && data.length < 14_000_000 }
 // Each picture is a file of its own, named by what is in it and written before a record names it.
@@ -35,7 +38,7 @@ function pictures(parent) {
     keep(src) {
       if (!picture(src)) return false
       const file = createHash('sha256').update(src).digest('hex')
-      try { if (ready(parent, folder)) { if (!fs.existsSync(at(file))) writeJson(at(file), src); return file } } catch { /* said below */ }
+      try { if (ready(parent, folder)) { if (this.read(file) !== src) writeJson(at(file), src); return file } } catch { /* said below */ }
       return false
     },
     read(file) { try { const src = readJson(at(file)); return picture(src) ? src : undefined } catch { return undefined } },
@@ -52,27 +55,30 @@ function ready(parent, folder) {
 }
 
 // The report store keeps its own unsent words the same way: see report-store.cjs.
-function open(parent, { folder: name, none, valid: fits } = voyages) {
+function open(parent, { folder: name, none, old, valid: fits } = voyages) {
   const valid = kept => fits(kept) && Buffer.byteLength(JSON.stringify(kept)) <= LARGEST
   const folder = join(parent, name), file = join(folder, 'drafts.json')
+  function whole() {
+    const { at, ...kept } = readJson(file)
+    if (!Number.isSafeInteger(at) || !valid(kept)) throw Error('Unreadable drafts')
+    return kept
+  }
+  // What an earlier build kept that this one has no place for.
+  const earlier = () => { try { const kept = old && whole()[old]; return kept ? { [old]: kept } : {} } catch { return {} } }
   return {
     // Nothing kept yet is empty. A file that can't be read throws, so it is never written over.
     read() {
-      let row
-      try { row = readJson(file) } catch (error) {
+      try { const kept = whole(); if (old) delete kept[old]; return kept } catch (error) {
         if (error.code === 'ENOENT') return structuredClone(none)
         throw error
       }
-      const { at, ...kept } = row
-      if (!Number.isSafeInteger(at) || !valid(kept)) throw Error('Unreadable drafts')
-      return kept
     },
     // False when they couldn't be kept.
     keep(kept) {
       if (!valid(kept)) return false
       try {
         if (!ready(parent, folder)) return false
-        writeJson(file, { at: Date.now(), ...kept })
+        writeJson(file, { at: Date.now(), ...earlier(), ...kept })
         return true
       } catch { return false }
     },

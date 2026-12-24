@@ -10,7 +10,7 @@ exports.start = async () => {
     if (!/^\/v1\/messages(\?|$)/.test(req.url)) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"input_tokens":1}') }
     const body = JSON.parse(Buffer.concat(parts))
     const said = m => typeof m.content === 'string' ? [m.content] : m.content.filter(b => b.type === 'text').map(b => b.text)
-    const own = body.messages.filter(m => m.role === 'user').flatMap(said).map(t => /\[The owner now says:\]\n([\s\S]*)$/.exec(t)?.[1] ?? t).filter(t => /^(Hello|look at the Voyages|change notes|make a file|ask me|take your time|what have I said|send a helper|make a Page|save a (?:lost )?Page|read |cat )/.test(t))
+    const own = body.messages.filter(m => m.role === 'user').flatMap(said).map(t => (/\[The owner now says:\]\n([\s\S]*)$/.exec(t)?.[1] ?? t).replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')).filter(t => /^(Hello|look at the Voyages|change notes|make a file|ask me|take your time|what have I said|send a helper|make a Page|save a (?:lost )?Page|read |cat )/.test(t))
     const t = (own.at(-1) ?? '').trim(), last = body.messages.findLast(m => m.role === 'user')
     const results = Array.isArray(last.content) ? last.content.filter(b => b.type === 'tool_result') : []
     const system = JSON.stringify(body.system), cwd = /Primary working directory: ([^\\"]+)/.exec(system + JSON.stringify(body.messages))?.[1] ?? process.cwd()

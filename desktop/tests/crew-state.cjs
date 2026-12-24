@@ -602,3 +602,92 @@ test('role history survives a new holder but the unsent outbox stays behind', t 
   assert.throws(()=>box({roleHistory:'true'}))
   assert.deepEqual(box({}).load('thread'),saved)
 })
+
+test('a press made in one build is known to the next, by its own key and words, and nothing else is', async t => {
+  const { journal } = require('./fixtures/quiz-journal.cjs')
+  const dir = fs.realpathSync(fs.mkdtempSync(join(require('node:os').tmpdir(), 'crew-press-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const j = journal(dir), where = { home: join(dir, 'engine'), repo: join(dir, 'repo'), ship: 'demo' }
+  for (const name of ['repo', 'engine.crew-hosts/demo', 'engine.crew-worktrees/demo']) fs.mkdirSync(join(dir, name), { recursive: true, mode: 0o700 })
+  enroll(where)
+  const cli = join(dir, 'fake'), cliHash = require('node:crypto').createHash('sha256').update(fs.readFileSync(cli)).digest('hex')
+  // Each build packaged has a slot of its own, in the same crew's folder (desktop/package.mjs).
+  const build = (slot = stage(where)) => ({ slot, sitting: require('../sitting.cjs').open({ ...where, cli, cliHash, state: slot.state, crew: { ...slot, ship: where.ship } },
+    { read: async () => ({ all: j.entries(), partial: false }), changed() {} }) })
+  j.ask('v')
+  const [one, two, three] = j.entries()
+  const view = { state: 'ready', voyage: { slug: 'v', title: 'V', status: 'open', through: 3 }, steps: [], earlier: [],
+    decisions: [one, two, three].map(x => ({ entry: x.id, question: x.body.question, options: x.body.options, waiting: 'owner' })) }
+  const press = async (b, target, answer) => { b.sitting.act({ action: 'answer', target, answer }, view); await b.sitting.idle(); return j.entries().at(-1) }
+
+  const a = build(), mine = await press(a, one.id, 'Everyone')
+  const b = build()
+  assert.notEqual(b.slot.state, a.slot.state)
+  assert.equal(b.sitting.pressed(mine), true)
+  assert.equal(b.sitting.pressed({ ...mine, key: 'desktop-other' }), false, 'another entry with the same words')
+  assert.equal(b.sitting.pressed({ ...mine, body: { ...mine.body, resolution: 'Nobody' } }), false, 'other words under its key')
+
+  // Held by a build that kept no proof, and recorded once the Engine answers a later one.
+  j.mode('down'); await press(b, two.id, 'By email')
+  const file = join(b.slot.hostDir, 'presses-v1.jsonl')
+  fs.rmSync(file)
+  const c = build(b.slot)
+  j.mode(''); await c.sitting.resume(view); await c.sitting.idle()
+  const held = j.entries().at(-1)
+  assert.equal(held.body.resolution, 'By email')
+  assert.equal(build().sitting.pressed(held), true)
+
+  // A line cut off by a stop spoils only itself.
+  fs.appendFileSync(file, '["desktop-cut')
+  const last = await press(build(), three.id, 'Weekly classes')
+  assert.equal(last.body.resolution, 'Weekly classes')
+  assert.deepEqual([held, last].map(x => build().sitting.pressed(x)), [true, true])
+})
+
+test('answers two older builds each kept, and one that had landed, show once here and go only when pressed', async t => {
+  const { journal } = require('./fixtures/quiz-journal.cjs')
+  const dir = fs.realpathSync(fs.mkdtempSync(join(require('node:os').tmpdir(), 'crew-left-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const j = journal(dir), where = { home: join(dir, 'engine'), repo: join(dir, 'repo'), ship: 'demo' }
+  for (const name of ['repo', 'engine.crew-hosts/demo', 'engine.crew-worktrees/demo']) fs.mkdirSync(join(dir, name), { recursive: true, mode: 0o700 })
+  enroll(where)
+  const cli = join(dir, 'fake'), cliHash = require('node:crypto').createHash('sha256').update(fs.readFileSync(cli)).digest('hex')
+  const build = (slot = stage(where)) => ({ slot, sitting: require('../sitting.cjs').open({ ...where, cli, cliHash, state: slot.state, crew: { ...slot, ship: where.ship } },
+    { read: async () => ({ all: j.entries(), partial: false }), changed() {} }) })
+  j.ask('v')
+  const [one, two, three] = j.entries()
+  const view = () => { const open = j.entries().filter(x => x.body.status === 'requested' && !j.entries().some(y => y.supersedes === x.id))
+    return { state: 'ready', voyage: { slug: 'v', title: 'V', status: 'open', through: j.entries().length }, steps: [], earlier: [], decisions: open.map(x => ({ entry: x.id, question: x.body.question, options: x.body.options, waiting: 'owner' })) } }
+  const press = async (b, target, answer) => { b.sitting.act({ action: 'answer', target, answer }, view()); await b.sitting.idle() }
+  const settle = async b => { await b.sitting.resume(view()); await b.sitting.idle() }
+  const given = () => j.entries().filter(x => x.caller === 'person:owner').map(x => [x.supersedes, x.body.resolution])
+
+  // Each opened before the other had an answer, so neither has the other's.
+  const a = build(), b = build()
+  j.mode('down'); await press(a, one.id, 'Everyone\nNot in August'); await press(b, two.id, 'By email')
+  // The third reached the journal, and the reply never came back.
+  j.mode('lost'); await press(b, three.id, 'Workshops')
+  assert.deepEqual(given(), [[three.id, 'Workshops']])
+  const files = [a, b].map(x => fs.readFileSync(join(x.slot.state, 'pending.json'), 'utf8'))
+
+  j.mode('')
+  const c = build()
+  await settle(c); await settle(c)
+  assert.deepEqual(given(), [[three.id, 'Workshops']], 'none goes by itself, and none twice')
+  const shown = c.sitting.view(view())
+  assert.deepEqual([one, two].map(x => [shown[x.id].state, shown[x.id].said]), [['refused', 'Everyone\nNot in August'], ['refused', 'By email']])
+  assert.equal(shown[three.id].state, 'recorded')
+  // Sent, each is recorded once, under the key it always had, and is known as the owner's own press.
+  for (const x of [one, two]) await press(c, x.id, shown[x.id].said)
+  assert.deepEqual(given().slice(1), [[one.id, 'Everyone\nNot in August'], [two.id, 'By email']])
+  const keys = files.flatMap(f => JSON.parse(f).actions.map(x => x.key)).sort()
+  const mine = j.entries().filter(x => x.caller === 'person:owner')
+  assert.deepEqual(mine.map(x => x.key).sort(), keys)
+  assert.ok(mine.every(x => c.sitting.pressed(x)))
+  assert.deepEqual([a, b].map(x => fs.readFileSync(join(x.slot.state, 'pending.json'), 'utf8')), files, 'their own files are left as they were')
+  // The older builds, opened again, and the next one, record nothing more.
+  for (const again of [build(a.slot), build(b.slot), build(c.slot), build()]) { await settle(again); await settle(again) }
+  assert.equal(given().length, 3)
+  // A file that can't be read costs nobody else theirs.
+  fs.writeFileSync(join(a.slot.state, 'pending.json'), '{'); build()
+})

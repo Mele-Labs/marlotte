@@ -36,6 +36,19 @@ const lay = blocks => ({ v: 1, blocks })
 // The arrangement of a Ship that keeps no conversation on its Voyages, with the way to ask First mate in its Crew.
 const quiet = () => keeping([{ number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('p', 'plan', 0, 1, 7), B('d', 'decided', 0, 2, 7), B('w', 'crew', 1, 0, 5)]) }])
 const parts = {
+  async 'a plan to approve'({ visit, check }) {
+    const quiz = { approval: { covers: ['s1', 's2'], asked: true, open: 've_9', first: { n: 1, title: 'Keep the tiles' } } }, wanted = { ...journal, quiz, steps: journal.steps.map(s => ({ ...s, status: 'queued' })) }
+    const s = await visit({ journal: wanted }), box = s.page.locator('[data-board] [data-approve]'), inside = kind => s.block(kind).locator('[data-approve]').count()
+    check('it is asked in the Plan', await inside('plan') === 1 && await box.count() === 1)
+    const g = await s.block('decided').boundingBox()
+    await s.page.keyboard.down('Alt'); await s.drag('plan', g.x + 60, g.y + g.height - 3); await s.page.keyboard.up('Alt'); await s.rest()
+    check('a second Plan has the steps, and the asking stays in one place', await s.block('plan').count() === 2 && await s.page.locator('[data-board] article[data-step]').count() === 4 && await box.count() === 1, [await s.block('plan').count(), await box.count()])
+    for (let n = await s.block('plan').count(); n; n--) { await s.grip('plan').first().focus(); await s.page.keyboard.press('Delete'); await s.rest() }
+    check('with no Plan on the page, Needs you has it, steps and all', await inside('needs-you') === 1 && await s.block('needs-you').locator('article[data-step]').count() === 2 && !await s.block('plan').count())
+    await box.locator('[data-approve-change]').click(); await box.locator('textarea').fill('Tiles last'); await s.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: 5 }) }); await s.page.waitForTimeout(400)
+    check('and words being written there outlast a read', await box.locator('textarea').inputValue() === 'Tiles last')
+    await s.add('Plan'); await s.rest(); check('a Plan put back takes it back', await inside('plan') === 1 && await box.count() === 1 && !await s.block('needs-you').locator('[data-plan]').count()); await s.close()
+  },
   async 'no Engine for it'({ visit, check }) {
     const s = await visit({ engine: null })
     check('without an Engine that keeps arrangements, nothing offers to arrange', await s.page.locator('[data-board-handle] >> visible=true').count() === 0 && !await s.page.locator('[data-board-add]').isVisible())
@@ -226,6 +239,7 @@ const parts = {
     for (const width of [1440, 390]) {
       const s = await visit({ width, journal: bare }), at = ' at ' + width, box = s.block('conversation').locator('textarea')
       check('a new Voyage has it, ready to write in' + at, await box.isVisible() && await s.page.locator('[data-kind=conversation] [data-own-about]').innerText().then(x => x.includes('Harbor charts')) && !s.engine.sets.length, await s.order())
+      check('which Voyage it is about is one line, with its button on it' + at, await s.page.locator('[data-kind=conversation] [data-own-about] [data-about]').evaluate(el => { const a = el.querySelector('b').getBoundingClientRect(), b = el.querySelector('button').getBoundingClientRect(); return b.left >= a.right && Math.abs(a.top + a.bottom - b.top - b.bottom) < 4 }))
       const plan = await s.block('plan').boundingBox(), talk = await s.block('conversation').boundingBox()
       check(width > 1000 ? 'beside the plan' + at : 'before the plan' + at, width > 1000 ? talk.x > plan.x + plan.width - 1 && Math.abs(talk.y - plan.y) < 2 : talk.y < plan.y, [plan, talk])
       await box.fill('Half a'); await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)

@@ -5,8 +5,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), os = require('node:os'), { join } = require('node:path')
 const { open, conversations, pictures } = require('../voyage-drafts.cjs')
 
-const draft = { revision: 'r1', passage: 'Keep it?', text: 'Which one?', edited: true, about: 0, topic: '' }
-const words = { fields: { 'answer-ve_7-text': 'Two', 'answer-ve_8-1': true }, talk: { '["harbor","decision-ve_7","discuss"]': draft } }
+const words = { fields: { 'answer-ve_7-text': 'Two', 'answer-ve_8-1': true } }
 const place = t => {
   const dir = fs.mkdtempSync(join(os.tmpdir(), 'voyage-drafts-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -15,17 +14,25 @@ const place = t => {
 
 test('what was kept is there when the app opens again, readable only by its owner', t => {
   const { dir, folder, file } = place(t)
-  assert.deepEqual(open(dir).read(), { fields: {}, talk: {} })
+  assert.deepEqual(open(dir).read(), { fields: {} })
   assert.equal(open(dir).keep(words), true)
   assert.deepEqual(open(dir).read(), words)
   assert.equal(fs.statSync(folder).mode & 0o777, 0o700)
   assert.equal(fs.statSync(file).mode & 0o777, 0o600)
   assert.deepEqual(fs.readdirSync(folder), ['drafts.json'])
 })
+test('Discuss notes an earlier build kept beside them stay on this Mac', t => {
+  const { dir, folder, file } = place(t), talk = { 'reminders/ve_7/discuss': { text: 'Why?', revision: 'r1', passage: '' } }
+  fs.mkdirSync(folder, { mode: 0o700 })
+  fs.writeFileSync(file, JSON.stringify({ at: 1, fields: { a: 'One' }, talk }), { mode: 0o600 })
+  assert.deepEqual(open(dir).read(), { fields: { a: 'One' } })
+  assert.equal(open(dir).keep(words), true)
+  assert.deepEqual([open(dir).read(), JSON.parse(fs.readFileSync(file)).talk], [words, talk])
+})
 test('anything but drafts is refused, and leaves what was kept', t => {
   const { dir } = place(t), d = open(dir)
   d.keep(words)
-  for (const bad of [null, [], {}, { fields: {} }, { ...words, more: 1 }, { ...words, fields: { a: 1 } }, { ...words, talk: { a: { text: 'x' } } },
+  for (const bad of [null, [], {}, { ...words, more: 1 }, { ...words, fields: { a: 1 } },
     { ...words, fields: { a: 'x'.repeat(4 * 1024 * 1024) } }]) assert.equal(d.keep(bad), false)
   assert.deepEqual(d.read(), words)
 })
@@ -39,7 +46,7 @@ test('a folder that can\'t be written says so', t => {
   const { dir, folder } = place(t)
   open(dir).keep(words)
   fs.chmodSync(folder, 0o500)
-  try { assert.equal(open(dir).keep({ fields: {}, talk: {} }), false) } finally { fs.chmodSync(folder, 0o700) }
+  try { assert.equal(open(dir).keep({ fields: {} }), false) } finally { fs.chmodSync(folder, 0o700) }
   assert.deepEqual(open(dir).read(), words)
 })
 test('a conversation’s words are kept apart, for each crew member', t => {

@@ -6,6 +6,7 @@
 import { escape as e, icon, roleFace, seatCrew, type Icon } from '../design/ui'
 export { roleArt } from '../design/ui'
 import { when } from './journal'
+import { plainWords } from './markdown'
 import { emptyPlace } from './life'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
@@ -620,7 +621,7 @@ export function crewHomeMate(view: CrewView): string {
   // The large portrait stands beside this line, so the monogram shows only without it.
   // The last words of the conversation, which this opens again.
   const last = mate?.thread.filter(i => i.kind === 'role' || i.kind === 'you').at(-1) as { kind: string; text: string } | undefined
-  const said = mate?.messagingOnly ? '' : last?.text.replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 200)
+  const said = mate?.messagingOnly ? '' : last && plainWords(last.text).slice(0, 200)
   if (mate) return present(mate, monogram(mate.title, 'thread'), said && `<span data-home-said>${last!.kind === 'you' ? 'You: ' : ''}${e(said)}</span>`)
   const why = view.state === 'loading' || noCrew(view) ? '' : crewRailEmpty(view) ?? (view.state === 'ready' ? 'No First mate yet' : '')
   return why ? `<p role="status">${e(why)}</p>` : ''
