@@ -1627,10 +1627,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.click(2, 1); await keys.down('Shift'); await s.click(3, 1); await keys.up('Shift')
       const rope = await s.block.nth(2).boundingBox(); await mouse.move(rope.x + 10, rope.y + 8); const grip = await s.pane.locator('[data-block-grip]').boundingBox(), first = await s.block.nth(0).boundingBox()
       await mouse.move(grip.x + 8, grip.y + 12); await mouse.down(); await mouse.move(first.x, first.y - 4, { steps: 8 }); await mouse.up(); await is('a drag by the handle moves them together', [...SHOWN.slice(2, 4), ...SHOWN.slice(0, 2), ...SHOWN.slice(4)]); await has('still selected', '0,1'); await s.undo(); await is('in one step of undo', SHOWN)
-      await s.click(2, 1); await keys.down('Shift'); await s.click(4, 1); await keys.up('Shift'); await bar.getByRole('button', { name: 'Turn into' }).click(); await s.pane.getByRole('menuitemradio', { name: 'Quote' }).click()
+      await s.click(2, 1); await keys.down('Shift'); await s.click(4, 1); await keys.up('Shift'); await bar.getByRole('button', { name: 'Turn into' }).click(); await page.getByRole('menuitemradio', { name: 'Quote' }).click()
       await is('Turn into turns them all', SHOWN.with(2, 'Quote:Rope').with(3, 'Quote:Lamp oil').with(4, 'Quote:Count the lamps')); await has('and they stay selected', '2,3,4'); await s.undo()
       // Its handle selects it, and Escape leaves it so.
-      await s.click(6, 1); await s.block.nth(2).hover(); await s.pane.locator('[data-block-grip]').click(); await s.pane.getByRole('menu', { name: 'Block' }).waitFor(); await keys.press('Escape'); await has('a press on its handle selects a block', '2'); check('with its bar', await bar.waitFor({ timeout: 2000 }).then(() => true, () => false))
+      await s.click(6, 1); await s.block.nth(2).hover(); await s.pane.locator('[data-block-grip]').click(); await page.getByRole('menu', { name: 'Block' }).waitFor(); await keys.press('Escape'); await has('a press on its handle selects a block', '2'); check('with its bar', await bar.waitFor({ timeout: 2000 }).then(() => true, () => false))
       await keys.press('Shift+ArrowDown'); await has('and Shift goes on from it', '2,3'); await keys.press('Escape'); await has('until Escape', '')
       await s.click(2, 1); await keys.press('Escape'); await s.title.click(); await has('a press elsewhere lets go', ''); await sound('whole blocks', s); await s.close()
     })
@@ -1655,7 +1655,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await tag.getByRole('button').click(); check(n('and can be removed'), await quoted() === 'Page Harbor notes', await quoted()); await closed()
       // From the handle's menu, on a block written a moment ago.
       await s.click(7, 17); await keys.press('Enter'); await keys.type('Ask the pilots.'); await page.mouse.move(...await s.block.nth(8).boundingBox().then(b => [b.x + 20, b.y + 8]))
-      await s.pane.locator('[data-block-grip]').click(); await s.pane.getByRole('menuitem', { name: 'Discuss with First mate' }).click(); await field.waitFor(); await keys.type('Which ones?'); await keys.press('Enter')
+      await s.pane.locator('[data-block-grip]').click(); await page.getByRole('menuitem', { name: 'Discuss with First mate' }).click(); await field.waitFor(); await keys.type('Which ones?'); await keys.press('Enter')
       await page.waitForFunction(() => window.__press.own.filter(r => r.action === 'send').length === 2); about = (await sent())[1]
       check(n('new words are saved first, so First mate can change them'), about.passage.text === 'Ask the pilots.' && about.passage.revision > 1 && JSON.stringify(about.passage.blocks) === JSON.stringify(ids([8])) && !about.passage.behind, about); await closed()
       // The Mac's own menu, on words.
@@ -1844,15 +1844,15 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
 
 
     // "/" and the handles, with real keys and a real pointer.
-    const blocks = s => { const { page } = s, menu = s.pane.locator('[data-block-menu]'), grip = s.pane.locator('[data-block-grip]')
-      const items = () => menu.count().then(n => n ? menu.locator('button').evaluateAll(a => a.map(x => (x.querySelector('span') ?? x).firstChild.textContent).join()) : 'none')
+    const blocks = s => { const { page } = s, menu = page.locator('[data-block-menu], dialog[data-module-menu] [role=menu]'), grip = s.pane.locator('[data-block-grip]')
+      const items = () => menu.count().then(n => n ? menu.locator('button').evaluateAll(a => a.map(x => x.querySelector('span').textContent).join()) : 'none')
       const over = async i => { const b = await s.block.nth(i).boundingBox(); await page.mouse.move(b.x + 40, b.y + 8); await page.mouse.move(b.x + 42, b.y + 9); const g = await grip.boundingBox(); return [g.x + g.width / 2, g.y + g.height / 2] }
       const top = i => s.pane.locator('[data-page-block]').nth(i).evaluate(x => x.getBoundingClientRect().top)
       const drag = async (i, before, letGo = true) => { await page.mouse.move(...await over(i)); await page.mouse.down(); await page.mouse.move(700, 300); await page.mouse.move(s.wide ? 500 : 200, before < await s.block.count() ? await top(before) + 3 : 830, { steps: 5 }); await page.waitForTimeout(60); if (letGo) await page.mouse.up() }
       return { menu, grip, items, over, drag, top } }
     // One of the block menu's own, or of those under "Turn into".
     const turns = /^(Text|Heading \d|Bulleted( list)?|Numbered( list)?|To-do|Quote|Code)$/
-    const pick = async (s, item) => { const menu = s.pane.locator('[data-block-menu]'); if (turns.test(item)) await menu.first().getByText('Turn into').click(); await menu.last().getByText(item).click() }
+    const pick = async (s, item) => { const menu = s.page.locator('dialog[data-module-menu] [role=menu]'); if (turns.test(item)) await menu.first().getByText('Turn into').click(); await menu.last().getByText(item, { exact: true }).click() }
     const TURNS = 'Text,Heading 1,Heading 2,Heading 3,Quote,Bulleted list,Numbered list,To-do,Code', ALL = TURNS + ',Divider'
     for (const width of [1440, 390]) await part('slash ' + width, async () => {
       const s = await noted({ width }), { page, is } = s, keys = page.keyboard, { items, menu } = blocks(s), n = x => width + ' “/”: ' + x, last = (...rows) => [...SHOWN, ...rows]
@@ -1884,10 +1884,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
         await s.block.nth(i).scrollIntoViewIfNeeded(); await page.mouse.click(...await over(i)); let all = await boxes()
         check(n('the menu of block ' + (i + 1) + ' is all there'), all.length === 1 && within(all) && all[0].whole && (await menu.locator('button').last().isVisible()), all)
         if (!i) await s.shoot(`menu-${width}-${height}`)
-        await onto('Turn into'); await page.waitForFunction(() => document.querySelectorAll('[data-block-menu]').length === 2); await page.waitForTimeout(250); all = (await boxes()).slice(width > 700 ? 0 : 1)
+        await onto('Turn into'); if (width < 700) await page.getByRole('menuitem', { name: 'Turn into' }).click(); await page.waitForFunction(() => document.querySelectorAll('dialog[data-module-menu] [role=menu]').length === 2); await page.waitForTimeout(250); all = (await boxes()).slice(width > 700 ? 0 : 1)
         check(n('and so is “Turn into”'), within(all) && (all.at(-1).whole || height < 500), all); if (width > 700) check(n('beside it'), all[1].left >= all[0].right || all[1].right <= all[0].left, all)
         if (!i) await s.shoot(`menu-more-${width}-${height}`)
-        if (width > 700) await onto('Duplicate'); else await keys.press('Escape'); await page.waitForFunction(() => document.querySelectorAll('[data-block-menu]').length === 1, undefined, { timeout: 2000 }).catch(() => {}); check(n('which closes when he goes back'), await menu.count() === 1 && await menu.isVisible()); await keys.press('Escape'); check(n('and Escape closes the rest'), !await menu.count())
+        if (width > 700) await onto('Duplicate'); else await keys.press('Escape'); await page.waitForFunction(() => document.querySelectorAll('dialog[data-module-menu] [role=menu]').length === 1, undefined, { timeout: 2000 }).catch(() => {}); check(n('which closes when he goes back'), await menu.count() === 1 && await menu.isVisible()); await keys.press('Escape'); check(n('and Escape closes the rest'), !await menu.count())
       }
       for (const i of [1, count - 1]) {
         await s.click(i, 0); await keys.press('End'); await keys.press('Enter'); await keys.type('/'); const [box] = await boxes()
@@ -1911,11 +1911,11 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.drag(2, 1, 4, 4); await drag(3, 7); await is(n('all that is selected goes together'), order(0, 1, 5, 6, 2, 3, 4, 7), 'Bullet 5,1>To-do 7,4'); await s.undo(); await is(n('and back'), SHOWN, 'Bullet 3,1>To-do 5,4')
       await s.click(5, 4); await keys.press('Shift+Meta+ArrowUp'); await is(n('⌘⇧↑'), order(0, 1, 2, 3, 5, 4, 6, 7), 'To-do 5,4,4'); await keys.press('Shift+Meta+ArrowDown'); await keys.press('Shift+Meta+ArrowDown'); await is(n('⌘⇧↓'), order(0, 1, 2, 3, 4, 6, 5, 7), 'To-do 7,4,4'); for (let i = 0; i < 3; i++) await s.undo(); await is(n('each is one undo'), SHOWN)
       const press = async (i, item) => { await page.mouse.click(...await over(i)); if (item) await pick(s, item) }
-      await press(6); check(n('a press opens its menu'), await items() === (s.wide ? '' : 'Add below,') + 'Duplicate,Move up,Move down,Delete,Turn into', await items()); await sound(n('menu'), s); await s.shoot('block-menu-' + width)
-      await keys.press('Escape'); check(n('Escape closes it, back in the text'), await items() === 'none' && await s.at() === 'To-do 6,4,4', await s.at())
+      await press(6); check(n('a press opens its menu'), await items() === (s.wide ? '' : 'Add below,') + 'Turn into,Duplicate,Move up,Move down,Delete', await items()); await sound(n('menu'), s); await s.shoot('block-menu-' + width)
+      await keys.press('Escape'); check(n('Escape closes it, back in the text with the block selected'), await items() === 'none' && await s.at() === 'Quote 7,18,18' && await s.block.nth(6).evaluate(x => 'held' in x.parentElement.dataset), await s.at())
       for (const [i, item, want] of [[6, 'Heading 2', SHOWN.with(6, 'Heading:Fog lifts by nine.')], [5, 'Duplicate', SHOWN.toSpliced(6, 0, SHOWN[5])], [2, 'Delete', SHOWN.toSpliced(2, 1)], [3, 'Move up', order(0, 1, 3, 2, 4, 5, 6, 7)], [3, 'Move down', order(0, 1, 2, 4, 3, 5, 6, 7)]]) { await press(i, item); await is(n(item), want); await s.undo(); await is(n(item + ': one undo'), SHOWN) }
-      await press(1); await keys.press('ArrowUp'); await keys.press('ArrowRight'); check(n('“Turn into” opens a menu of its own'), await menu.count() === 2 && (await items()).endsWith(',' + TURNS), await items()); await sound(n('both menus'), s); await s.shoot('turn-into-' + width)
-      await keys.press('ArrowLeft'); check(n('and Left closes only that'), await menu.count() === 1 && (await items()).endsWith('Turn into')); await keys.press('Enter'); await keys.press('ArrowDown'); await keys.press('Enter'); await is(n('and by keys'), SHOWN.with(1, 'Heading-1:Buoys are out along the north wall.')); await s.undo()
+      await press(1); await keys.press('ArrowDown'); if (!s.wide) await keys.press('ArrowDown'); await keys.press('ArrowRight'); check(n('“Turn into” opens a menu of its own'), await menu.count() === 2 && (await items()).endsWith(',' + TURNS), await items()); await sound(n('both menus'), s); await s.shoot('turn-into-' + width)
+      await keys.press('ArrowLeft'); check(n('and Left closes only that'), await menu.count() === 1 && (await items()).endsWith('Delete')); await keys.press('Enter'); await keys.press('ArrowDown'); await keys.press('Enter'); await is(n('and by keys'), SHOWN.with(1, 'Heading-1:Buoys are out along the north wall.')); await s.undo()
       if (s.wide) { await over(3); await s.pane.locator('[data-block-add]').click() } else await press(3, 'Add below')
       await is(n('“+” adds a block below'), SHOWN.toSpliced(4, 0, 'Paragraph:'), 'Paragraph 5,0,0'); check(n('and asks what it is'), await items() === ALL); await keys.press('ArrowDown'); await keys.press('Enter'); await is(n('which it becomes'), SHOWN.toSpliced(4, 0, 'Heading-1:'), 'Heading-1 5,0,0')
       await s.undo(); await is(n('in one undo'), SHOWN); await s.close()
@@ -1944,7 +1944,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const drag = async (i, x, y) => { const at = await over(i); await page.mouse.move(...at); await page.mouse.down(); await page.mouse.move(at[0] + x / 2, at[1] + y / 2); await page.mouse.move(at[0] + x, at[1] + y, { steps: 4 }); await page.waitForTimeout(60); const beam = await s.pane.locator('[data-block-beam]').isVisible(); await page.mouse.up(); return beam }
       check(n('a drag sideways shows its level'), await drag(4, 30, 0)); await is(n('and nests it there'), [[...shows.slice(0, 4), '›Number:Two', shows[5]], '1.,,,,a.,']); await drag(4, 28, 0); await is(n('and further'), [[...shows.slice(0, 4), '››Number:Two', shows[5]], '1.,,,,i.,'])
       await drag(4, s.wide ? -56 : -36, 0); await is(n('and out again'), [[...shows.slice(0, 4), (s.wide ? '' : '›') + 'Number:Two', shows[5]], '1.,,,,' + (s.wide ? '2.' : 'a.') + ',']); for (let i = 0; i < 3; i++) await s.undo(); await is(n('each one undo'), [shows, '1.,,,,2.,'])
-      const at = await over(0); await page.mouse.click(...at); await s.pane.locator('[data-block-menu]').getByText('Delete').click(); await is(n('Delete takes what is under it'), [['Number:Two', 'Paragraph:After'], '1.,']); await s.undo()
+      const at = await over(0); await page.mouse.click(...at); await page.getByRole('menuitem', { name: 'Delete' }).click(); await is(n('Delete takes what is under it'), [['Number:Two', 'Paragraph:After'], '1.,']); await s.undo()
       await keys.press('Meta+s'); await page.waitForTimeout(80); check(n('nothing done and undone changes what is saved'), saved(id).join('|') === tree.join('|'), saved(id))
       await s.click(0, 0); await keys.press('Meta+a'); await keys.press('Meta+c'); const out = await page.evaluate(() => navigator.clipboard.readText()); check(n('copied out as Markdown'), out === '1. One\n    - In\n        - Deep\n    - Also\n2. Two\nAfter', out)
       await open(''); await s.block.first().click(); await keys.press('Meta+v'); await is(n('and pasted back'), [shows, '1.,,,,2.,'])

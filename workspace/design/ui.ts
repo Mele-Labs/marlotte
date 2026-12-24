@@ -38,6 +38,8 @@ const P = {
     '<rect x="2" y="2.5" width="5" height="3.5" rx="1"/><rect x="9" y="10" width="5" height="3.5" rx="1"/><path d="M4.5 6v5.75H9"/>',
   org: '<rect x="6" y="2" width="4" height="4" rx="1"/><rect x="2" y="10" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/><path d="M8 6v2M4 10V8h8v2"/>',
   chart: '<path d="M2.5 13.5h11M4 11l3-4 2.5 2L13 4"/>',
+  up: '<path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7"/>',
+  down: '<path d="M8 3.5v9M4.5 9 8 12.5 11.5 9"/>',
   open: '<path d="M6.5 3.5h6v6M12.5 3.5 4.5 11.5"/>',
   aim: '<circle cx="8" cy="8" r="4.5"/><path d="M8 1.5V5M8 11v3.5M1.5 8H5M11 8h3.5"/>',
   pin: '<path d="M6 2.5h4l-.5 4 2 2.5h-7l2-2.5zM8 9v4.5"/>',

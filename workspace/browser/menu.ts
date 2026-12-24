@@ -14,7 +14,8 @@ const plainly = { preventScroll: true, focusVisible: true } as FocusOptions
 
 // `head` names the thing the menu is for. `keys` says it was opened from the keyboard, so its first item is
 // chosen. `back` gives the focus back before an item does its work, for one that opens something of its own.
-export function openMenu(root: HTMLElement, label: string, items: MenuItem[], at: At, { head = '', keys = false, back = false, from }: { head?: string; keys?: boolean; back?: boolean; from?: HTMLElement } = {}) {
+// `done` runs once it has closed, whatever closed it.
+export function openMenu(root: HTMLElement, label: string, items: MenuItem[], at: At, { head = '', keys = false, back = false, from, done }: { head?: string; keys?: boolean; back?: boolean; from?: HTMLElement; done?: () => void } = {}) {
   from ??= document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined
   const box = document.createElement('dialog'), levels: { el: HTMLElement; list: HTMLElement; opener?: HTMLButtonElement }[] = [], doors = new WeakMap<Element, (keys: boolean) => void>()
   box.dataset.moduleMenu = ''
@@ -27,6 +28,7 @@ export function openMenu(root: HTMLElement, label: string, items: MenuItem[], at
     box.close()
     box.remove()
     if (home && from?.isConnected) from.focus({ preventScroll: true })
+    done?.()
   }
   const rowsOf = (el: Element) => [...el.querySelectorAll<HTMLButtonElement>('button:enabled')]
 
@@ -108,7 +110,8 @@ export function openMenu(root: HTMLElement, label: string, items: MenuItem[], at
     if (of?.find) el.style.width = el.offsetWidth + 'px'
     if (narrow()) box.dataset.inside = ''
     place(el, opener)
-    if (narrow()) box.focus({ preventScroll: true })
+    // The first list is hidden behind it, and can't have the keyboard.
+    if (narrow()) { el.tabIndex = -1; el.focus({ preventScroll: true }) }
   }
   function drop(depth: number) {
     for (const gone of levels.splice(depth)) if (gone.el !== box) gone.el.remove()

@@ -22,6 +22,7 @@ import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
 import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Passage, type Place, type Step } from './page-writer'
 import type { OwnOpen } from '../components/own-session'
+import type { MenuItem } from './menu'
 import { archivedHTML, awayHTML, backHTML, conflictHTML, wroteIt, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
@@ -292,7 +293,7 @@ const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
-export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean; planOf(page: string): Promise<string[]> }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string, mate?: { can(): boolean; discuss(about: OwnOpen): void }) {
+export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean; planOf(page: string): Promise<string[]> }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string, mate?: { can(): boolean; discuss(about: OwnOpen): void; more?(line: HTMLElement): MenuItem[] }) {
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const main = get('main'), home = get('.private'), path = get('.current')
   const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
@@ -872,7 +873,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       }, { list: linked, open: (href) => void followLink(w, href) }, () => {
         w.told = 'Nothing was pasted. This Page would be too long to save. Paste less, or split it into two Pages.'
         refreshStatus()
-      }, mate && { can: mate.can, start: (passage) => mate.discuss(discussed(w, passage)) })
+      }, mate && { discuss: { can: mate.can, start: (passage) => mate.discuss(discussed(w, passage)) }, more: mate.more })
       steps = own
       // After the text, where a notice stands at the foot of the view.
       const foot = element('div')

@@ -1,3 +1,4 @@
+import { groups, openMenu, type MenuItem } from './menu'
 import {
   changeBlock,
   cutRich,
@@ -77,9 +78,8 @@ const GRIP = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">' 
 const DRAG = 4, EDGE = 56
 // The tallest the "/" menu stands over his text. The rest scrolls.
 const SLASH = 362
-// The least room worth opening it in before looking on the other side, and how long a pointer rests
-// on an item before its own menu opens, or another's closes.
-const LEAST = 200, REST = 200
+// The least room worth opening it in before looking on the other side.
+const LEAST = 200
 // How far in one level of a list stands, in the text's own size, as `--page-indent` has it.
 const INDENT = 1.75
 export const element = <K extends keyof HTMLElementTagNameMap>(tag: K, label = '') => {
@@ -100,6 +100,8 @@ export type Links = { list(): Promise<Linked[]>; open(href: string): void }
 export type Passage = { text: string; keys: string[]; words?: true }
 // Takes a passage to First mate, while they can be asked.
 export type Discuss = { can(): boolean; start(passage: Passage): void }
+// `more` is what the app offers on any part of the window.
+export type Asks = { discuss?: Discuss; more?(line: HTMLElement): MenuItem[] }
 export type Editing = { doc: PageDocument; past: Step[]; ahead: Step[] }
 const STEPS = 500, PAUSE = 1000
 const caret = (key: string, at: number): Place => ({ anchor: { key, at }, focus: { key, at } })
@@ -405,7 +407,7 @@ function fill(el: HTMLElement, own: Rich) {
 // caret, and all an input method composes, are the browser's to put in; the block is then read back.
 // Every edit is one step of undo, or joins the typing before it in the same word.
 // With `refused`, a paste the Engine could never save is left out whole, and that is called.
-export function writer(on: Editing, changed: () => void, links: Links, refused?: () => void, discuss?: Discuss) {
+export function writer(on: Editing, changed: () => void, links: Links, refused?: () => void, asks: Asks = {}) {
   // It wraps, and still holds one line of text.
   const title = element('textarea')
   title.rows = 1
@@ -620,7 +622,8 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     return last ? [last, last.length] : [words, 0]
   }
   // Selects a place, and brings its caret into view unless told to hold still.
-  let placing = false
+  // Counts each time the caret is put somewhere.
+  let placed = 0
   function select(at: Place, still = false) {
     if (!at.anchor.key) {
       title.focus({ preventScroll: still })
@@ -629,9 +632,8 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     const spot = ({ key, at }: Point): [Node, number] => {
       return letter((shown.get(key) ?? [...shown.values()][0]).words, at)
     }
-    placing = true
     if (document.activeElement !== body) body.focus({ preventScroll: true })
-    placing = false
+    placed++
     const to = spot(at.focus)
     document.getSelection()!.setBaseAndExtent(...spot(at.anchor), ...to)
     if (!still) reveal()
@@ -944,7 +946,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     tint(undefined)
     overWords()
   }
-  const elsewhere = (e: MouseEvent) => { if (!body.contains(e.target as Node) && !tools.contains(e.target as Node)) unpick() }
+  const elsewhere = (e: MouseEvent) => { if (!body.contains(e.target as Node) && !tools.contains(e.target as Node) && !(e.target as Element).closest('[data-module-menu]')) unpick() }
   // What an act takes: the whole of the blocks selected, or else the words.
   function taken(): Place | undefined {
     const range = pickedRange(), { blocks } = now()
@@ -1018,155 +1020,87 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     shape(doc, at, next ? caret(next.key, 0) : last ? caret(last.key, last.text.length) : caret(blocks[0].key, 0))
   }
 
-  // One menu at a time. The text keeps the keyboard while one is typed into; else the menu has it.
-  type Item = { name: string; hint?: string; icon?: string; act: () => void; off?: boolean; on?: boolean; head?: string; more?: Item[]; asks?: true }
-  // `from` is the menu that a menu of its own was opened from. Both stay on screen.
-  type Menu = { el: HTMLElement; items: Item[]; at: number; done?: () => void; from?: Menu }
-  let menu: Menu | undefined, pause = 0
+  // The "/" menu. The text keeps the keyboard while it is typed into. The handle's menu is the app's own.
+  type Item = { name: string; hint?: string; icon: string; act: () => void; head?: string }
+  let menu: { el: HTMLElement; items: Item[]; at: number } | undefined
   // The "/" being written: its block, where the word after it starts, and the block "+" just added.
   let slash: { key: string; from: number; mark: number; added?: Step } | undefined
   function shut() {
     const was = menu
     menu = slash = undefined
-    clearTimeout(pause)
     if (!was) return
     was.el.remove()
-    was.from?.el.remove()
     body.removeAttribute('aria-activedescendant')
     body.removeAttribute('aria-controls')
-    ;(was.from ?? was).done?.()
   }
-  function light(n: number, on = menu) {
-    if (!on) return
-    on.at = n
-    on.el.querySelectorAll('button').forEach((b, i) => {
+  function light(n: number) {
+    if (!menu) return
+    const { el } = menu
+    menu.at = n
+    el.querySelectorAll('button').forEach((b, i) => {
       b.toggleAttribute('data-at', i === n)
-      if (b.role === 'option') b.ariaSelected = String(i === n)
+      b.ariaSelected = String(i === n)
       if (i === n) {
-        ;(slash ? body : on.el).setAttribute('aria-activedescendant', b.id)
+        body.setAttribute('aria-activedescendant', b.id)
         // Within the menu only. The text stays where it is.
-        const { el } = on, top = b.offsetTop - el.clientTop, room = 6
+        const top = b.offsetTop - el.clientTop, room = 6
         if (top - room < el.scrollTop) el.scrollTop = top - room
         else if (top + b.offsetHeight + room > el.scrollTop + el.clientHeight) el.scrollTop = top + b.offsetHeight + room - el.clientHeight
       }
     })
   }
   function fillMenu(items: Item[]) {
-    const own = menu!, { el } = own, role = slash ? 'option' : 'menuitem'
-    own.items = items
+    const { el } = menu!
+    menu!.items = items
     el.replaceChildren(...items.flatMap((item, i) => {
-      const b = element('button', item.icon ? '' : item.name)
-      if (item.icon) {
-        b.innerHTML = item.icon
-        b.append(element('span', item.name))
-      }
+      const b = element('button')
+      b.innerHTML = item.icon
+      b.append(element('span', item.name))
       b.type = 'button'
       b.id = el.id + '-' + i
-      if (item.more) {
-        b.setAttribute('aria-haspopup', 'menu')
-        b.ariaExpanded = 'false'
-      }
       b.tabIndex = -1
-      b.role = item.on === undefined ? role : 'menuitemradio'
-      if (item.on !== undefined) b.ariaChecked = String(item.on)
-      b.disabled = !!item.off
-      if (item.asks) b.dataset.discuss = ''
+      b.role = 'option'
       if (item.hint) {
         const hint = element('small', item.hint)
         hint.setAttribute('aria-hidden', 'true')
         b.append(hint)
       }
-      b.onpointermove = () => {
-        if (own.at === i || item.off) return
-        light(i, own)
-        clearTimeout(pause)
-        // A pointer on its way to the other menu passes over these.
-        if (own !== menu || item.more) pause = setTimeout(() => {
-          if (own !== menu) back()
-          if (item.more) into(i)
-        }, REST)
-      }
-      // It is open while the one it opened is.
-      b.onpointerenter = () => { if (own === menu?.from && own.at === i) clearTimeout(pause) }
-      b.onclick = () => {
-        clearTimeout(pause)
-        if (own !== menu) back()
-        take(i)
-      }
+      b.onpointermove = () => { if (menu?.at !== i) light(i) }
+      b.onclick = () => item.act()
       return item.head === undefined ? [b] : [element('strong', item.head), b]
     }))
-    light(Math.max(0, items.findIndex((x) => x.on)))
+    light(0)
   }
-  function take(n: number) {
-    const item = menu?.items[n]
-    if (item?.more) into(n)
-    else if (item && !item.off) item.act()
-  }
-  // The menu of one item, beside it, or in place of its own where there is no room beside.
-  function into(n: number) {
-    const from = menu!, item = from.items[n], b = from.el.querySelectorAll('button')[n], el = from.el.getBoundingClientRect()
-    b.ariaExpanded = 'true'
-    open(item.more!, new DOMRect(el.left, b.getBoundingClientRect().top, el.width, 0), item.name, undefined, from)
-    listen()
-  }
-  function back() {
-    const { el, from } = menu!
-    menu = from
-    from!.el.style.visibility = ''
-    from!.el.querySelector('[aria-expanded=true]')!.ariaExpanded = 'false'
-    from!.el.focus({ preventScroll: true })
-    el.remove()
-  }
-  function listen() {
-    const { el } = menu!
-    el.addEventListener('keydown', menuKeys)
-    el.addEventListener('blur', (e) => { if (!(e.relatedTarget as Element | null)?.closest('[data-block-menu]')) shut() })
-    el.focus({ preventScroll: true })
-  }
-  // Below `at`, or above it when that is where the room is, and never past an edge of the window. The
-  // "/" menu keeps off the line it is typed on, and off the title while there is room elsewhere.
-  function open(items: Item[], at: DOMRect, label: string, done?: () => void, from?: Menu) {
+  // Below `at`, or above it when that is where the room is, and never past an edge of the window. It
+  // keeps off the line it is typed on, and off the title while there is room elsewhere.
+  function open(items: Item[], at: DOMRect) {
     const el = element('div')
     el.dataset.blockMenu = ''
-    el.role = slash ? 'listbox' : 'menu'
-    el.id = from ? 'page-menu-more' : 'page-menu'
+    el.role = 'listbox'
+    el.id = 'page-menu'
     el.tabIndex = -1
-    el.ariaLabel = label
-    menu = { el, items, at: 0, done, from }
+    el.ariaLabel = 'Block type'
+    menu = { el, items, at: 0 }
     tools.append(el)
     fillMenu(items)
     const home = tools.parentElement!.getBoundingClientRect(), pane = (scroller() ?? document.documentElement).getBoundingClientRect()
-    const top = Math.max(pane.top, 0), bottom = Math.min(pane.bottom, innerHeight), gap = 4, size = el.getBoundingClientRect(), high = Math.min(size.height, slash ? SLASH : Infinity)
+    const top = Math.max(pane.top, 0), bottom = Math.min(pane.bottom, innerHeight), gap = 4, size = el.getBoundingClientRect(), high = Math.min(size.height, SLASH)
     const under = bottom - at.bottom - 2 * gap, over = at.top - top - 2 * gap, clear = Math.min(over, at.top - title.getBoundingClientRect().bottom - 2 * gap)
-    const above = slash && Math.max(under, clear) >= LEAST / 2 ? clear : over
-    const up = !from && (slash ? Math.min(high, LEAST) : high) > under && above > under
-    const most = slash ? (up ? above : under) : bottom - top - 2 * gap, tall = Math.min(high, most)
-    const right = at.right - home.left + 2, left = at.left - home.left - size.width - 2, room = Math.min(pane.right, innerWidth) - home.left - gap
-    const beside = right + size.width <= room ? right : left >= pane.left - home.left ? left : undefined
-    if (from && beside === undefined) from.el.style.visibility = 'hidden'
-    const y = from ? (beside === undefined ? from.el.getBoundingClientRect().top : at.top - 7) : up ? at.top - gap - tall : at.bottom + gap
-    const x = (from && beside) ?? Math.max(0, Math.min(at.left - home.left, home.width - size.width))
-    el.style.maxHeight = most + 'px'
-    el.style.left = x + 'px'
-    if (up && slash) el.style.bottom = home.bottom - at.top + gap + 'px'
-    else el.style.top = (slash ? y : Math.max(top + gap, Math.min(y, bottom - gap - tall))) - home.top + 'px'
+    const above = Math.max(under, clear) >= LEAST / 2 ? clear : over
+    const up = Math.min(high, LEAST) > under && above > under
+    el.style.maxHeight = (up ? above : under) + 'px'
+    el.style.left = Math.max(0, Math.min(at.left - home.left, home.width - size.width)) + 'px'
+    if (up) el.style.bottom = home.bottom - at.top + gap + 'px'
+    else el.style.top = at.bottom + gap - home.top + 'px'
     light(menu.at)
   }
   function menuKeys(e: KeyboardEvent) {
     if (!menu || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
     const { items, at } = menu, by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
-    if (by) {
-      let n = at
-      do n = (n + by + items.length) % items.length
-      while (items[n].off && n !== at)
-      light(n)
-    } else if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'ArrowRight' && items[at].more)) take(at)
-    else if (menu.from && (e.key === 'ArrowLeft' || e.key === 'Escape')) back()
-    else if (e.key === 'Escape') {
-      const typing = !!slash
-      shut()
-      if (!typing) focus(0, true)
-    } else return
+    if (by) light((at + by + items.length) % items.length)
+    else if (e.key === 'Enter' && !e.shiftKey) items[at].act()
+    else if (e.key === 'Escape') shut()
+    else return
     e.preventDefault()
     e.stopImmediatePropagation()
   }
@@ -1180,7 +1114,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     const range = document.createRange(), { words } = shown.get(at.key)!, [node, offset] = letter(words, at.mark)
     if (node instanceof Text) range.setStart(node, offset)
     const box = node instanceof Text ? range.getBoundingClientRect() : words.getBoundingClientRect()
-    open(kinds(''), new DOMRect(box.left, box.top, 0, node instanceof Text ? box.height : parseFloat(getComputedStyle(words).lineHeight)), 'Block type')
+    open(kinds(''), new DOMRect(box.left, box.top, 0, node instanceof Text ? box.height : parseFloat(getComputedStyle(words).lineHeight)))
     body.setAttribute('aria-controls', 'page-menu')
   }
   // Opens on a "/" typed at the start of a block or after a space, so never inside a path or a date.
@@ -1236,40 +1170,48 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     slashMenu({ key: to, from: 0, mark: 0, added })
   }
 
-  const turnsOf = (range: [number, number]) => TURNS.map(({ kind, name, icon }): Item => ({ name, icon, on: now().blocks.slice(range[0], range[1] + 1).every((b) => b.kind === kind), act() { shut(); turn(range, kind); focus(0, true) } }))
-  function blockMenu(key: string, at = grip.getBoundingClientRect()) {
+  const turnsOf = (range: [number, number]): MenuItem[] => TURNS.map(({ kind, name, icon }) => ({ name, svg: icon, on: now().blocks.slice(range[0], range[1] + 1).every((b) => b.kind === kind), run() { turn(range, kind); focus(0, true) } }))
+  // The app's menu, with the text ready again before an item does its work.
+  function choices(label: string, items: MenuItem[], at: DOMRect, keys: boolean, done?: () => void) {
+    const stood = place() ?? left
+    const back = (all: MenuItem[]): MenuItem[] => all.map((x) => typeof x === 'string' || !('name' in x) ? x : 'more' in x ? { ...x, more: () => back(x.more()) } : { ...x, run() { if (stood) select(stood, true); x.run() } })
+    openMenu(document.querySelector<HTMLElement>('main-host')!, label, back(items), { x: at.left, y: at.bottom, top: at.top }, { keys, from: body, done })
+  }
+  function blockMenu(key: string, at = grip.getBoundingClientRect(), keys = false) {
     const range = chosen(key), all = family(now(), range), [i, j] = all, { blocks } = now(), picked = blocks.slice(range[0], range[1] + 1)
     // They stay selected when the menu goes.
     if (!picks) pick(blocks[range[0]].key, blocks[range[1]].key)
-    const act = (does: () => void) => () => { shut(); does() }
-    shut()
     held = key
     beside()
     tint(all)
     grip.ariaExpanded = 'true'
-    open([
-      // Where there is no room for "+", it is here.
-      ...(plus.getClientRects().length ? [] : [{ name: 'Add below', act: act(() => add(key)) }]),
-      ...(discuss?.can() ? [{ name: DISCUSS, hint: '⌘⇧J', asks: true as const, act: act(() => ask(all)) }] : []),
-      { name: 'Duplicate', act: act(() => copyBelow(all)) },
-      { name: 'Move up', hint: '⌘⇧↑', off: !i, act: act(() => shift(all, -1)) },
-      { name: 'Move down', hint: '⌘⇧↓', off: j === blocks.length - 1, act: act(() => shift(all, 1)) },
-      { name: 'Delete', act: act(() => drop(all)) },
-      ...(picked.every((b) => b.kind === 'divider') ? [] : [{ name: 'Turn into', act() {}, head: '', more: turnsOf(range) }]),
-    ], at, picked.length > 1 ? picked.length + ' blocks' : 'Block', () => {
+    choices(picked.length > 1 ? picked.length + ' blocks' : 'Block', groups(
+      asks.discuss?.can() && says(all) ? [{ name: DISCUSS, icon: 'conversation', keys: '⇧⌘J', run: () => ask(all) }] : [],
+      [
+        // Where there is no room for "+", it is here.
+        ...(plus.getClientRects().length ? [] : [{ name: 'Add below', icon: 'plus' as const, run: () => add(key) }]),
+        ...(picked.every((b) => b.kind === 'divider') ? [] : [{ name: 'Turn into', svg: TURNS[0].icon, more: () => turnsOf(range) }]),
+        { name: 'Duplicate', icon: 'copy', run: () => copyBelow(all) },
+        { name: 'Move up', icon: 'up', keys: '⇧⌘↑', off: !i, run: () => shift(all, -1) },
+        { name: 'Move down', icon: 'down', keys: '⇧⌘↓', off: j === blocks.length - 1, run: () => shift(all, 1) },
+        { name: 'Delete', icon: 'trash', risk: true, run: () => drop(all) },
+      ],
+      asks.more?.(shown.get(key)!.line) ?? [],
+    ), at, keys, () => {
       held = undefined
       grip.ariaExpanded = 'false'
       tint(undefined)
       beside()
       setTimeout(overWords)
     })
-    listen()
   }
+  // Whether these blocks have words to ask about.
+  const says = (range: [number, number]) => pageParts(now()).slice(range[0], range[1] + 1).some((x) => x.text.trim())
 
   // Whole blocks as they are saved, or the words selected, or the block the caret is in.
   function ask(range = pickedRange()) {
     const at = place() ?? left, { blocks } = now()
-    if (!discuss?.can() || composing || !(range || at)) return
+    if (!asks.discuss?.can() || composing || !(range || at)) return
     const [from, to] = at ? ordered(at) : [], words = !range && !!at && !collapsed(at)
     const [i, j] = range ?? (words ? [index(now(), from!.key), index(now(), to!.key)] : family(now(), [index(now(), at!.focus.key), index(now(), at!.focus.key)]))
     const all = blocks.slice(i, j + 1), text = words ? all.map((b, n) => b.text.slice(n ? 0 : from!.at, i + n === j ? to!.at : undefined)).join('\n') : pageParts({ ...now(), blocks: all }).map((x) => x.text).join('\n')
@@ -1278,7 +1220,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     hideBar()
     // Where he comes back to.
     if (at) select(at, true)
-    discuss.start({ text, keys: all.map((b) => b.key), ...(words ? { words } : {}) })
+    asks.discuss.start({ text, keys: all.map((b) => b.key), ...(words ? { words } : {}) })
   }
 
   // What the next letter is written with, when that is not what is before it: `set` by a key.
@@ -1334,7 +1276,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     slashed(e)
   }
 
-  const press = (label: string, act: () => void) => {
+  const press = (label: string, act: (e: MouseEvent) => void) => {
     const b = element('button', label)
     b.type = 'button'
     b.onclick = act
@@ -1348,23 +1290,22 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   bar.hidden = true
   tools.append(bar)
   let pressing = false, link: Place | undefined, rests: HTMLElement | undefined, waits = 0
-  const choices = STYLES.map(({ kind, name, keys, icon }) => {
+  const styles = STYLES.map(({ kind, name, keys, icon }) => {
     const b = handle(name, `${name} (${keys})`, icon)
     b.onclick = () => toggle(kind)
     return b
   })
-  const ofBlocks = [press(DISCUSS, () => ask()), press('Turn into', () => {
+  const ofBlocks = [press(DISCUSS, () => ask()), press('Turn into', (e) => {
     const range = pickedRange()
     if (!range) return
-    open(turnsOf(range), ofBlocks[1].getBoundingClientRect(), 'Turn into', () => setTimeout(overWords))
-    listen()
+    choices('Turn into', turnsOf(range), ofBlocks[1].getBoundingClientRect(), !e.detail)
   }), press('Duplicate', () => copyBelow(pickedRange()!)), press('Delete', () => drop(pickedRange()!))]
   const ofWords = press(DISCUSS, () => ask())
   for (const b of [ofBlocks[0], ofWords]) {
     b.textContent = 'Discuss'
     b.dataset.discuss = ''
     b.ariaLabel = DISCUSS
-    b.title = DISCUSS + ' (⌘⇧J)'
+    b.title = DISCUSS + ' (⇧⌘J)'
   }
   ofBlocks[1].setAttribute('aria-haspopup', 'menu')
   function hideBar() {
@@ -1396,10 +1337,10 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     if (link && bar.contains(document.activeElement)) return
     if (!at || pressing || composing || menu || drag || !(document.activeElement === body || (range && bar.contains(document.activeElement))) || (!range && (collapsed(at) || !parts(at).length))) return hideBar()
     link = rests = undefined
-    const asks = !!discuss?.can(), all = range ? ofBlocks.slice(Number(!asks || !pageParts(now()).slice(range[0], range[1] + 1).some((x) => x.text.trim()))) : [...choices, ...(asks ? [ofWords] : [])]
+    const can = !!asks.discuss?.can(), all = range ? ofBlocks.slice(Number(!can || !says(range))) : [...styles, ...(can ? [ofWords] : [])]
     bar.ariaLabel = range ? 'Selected blocks' : 'Style'
     if (all.length !== bar.childElementCount || all.some((b, i) => bar.children[i] !== b)) bar.replaceChildren(...all)
-    STYLES.forEach(({ kind }, i) => { choices[i].ariaPressed = String(allHave(at, kind)) })
+    STYLES.forEach(({ kind }, i) => { styles[i].ariaPressed = String(allHave(at, kind)) })
     standBar(at)
   }
   // The whole of the link a place is in.
@@ -1691,9 +1632,9 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     if (last?.on && last.to !== undefined) move(span(last.keys), last.to, last.level, true)
   }
   grip.onpointercancel = grip.onlostpointercapture = () => { if (drag) letGo() }
-  grip.onclick = () => {
+  grip.onclick = (e) => {
     if (dragged) dragged = false
-    else if (!composing) menu ? shut() : blockMenu(gutter.dataset.nextTo!)
+    else if (!composing) blockMenu(gutter.dataset.nextTo!, undefined, !e.detail)
   }
 
   // One text field's typing: the browser puts it in, and it is read back here.
@@ -1852,7 +1793,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   body.addEventListener('keydown', (e) => {
     if (e.isComposing || composing || menu || drag) return
     const range = pickedRange(), { blocks } = now(), ends = range && [index(now(), picks!.from), index(now(), picks!.to)], only = !(e.metaKey || e.ctrlKey || e.altKey)
-    if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'j' && discuss?.can()) {
+    if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'j' && asks.discuss?.can()) {
       e.preventDefault()
       e.stopImmediatePropagation()
       if (!e.repeat) ask()
@@ -2040,8 +1981,8 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
   body.addEventListener('focus', () => document.addEventListener('selectionchange', chose))
   // Coming back without a press, he goes on where he was. The browser would start at the top.
   body.addEventListener('focus', () => {
-    const at = left
-    if (at && !pressing && !placing) queueMicrotask(() => { if (document.activeElement === body && [at.anchor, at.focus].every((p) => index(now(), p.key) >= 0)) select(at, true) })
+    const at = left, since = placed
+    if (at && !pressing) queueMicrotask(() => { if (since === placed && document.activeElement === body && [at.anchor, at.focus].every((p) => index(now(), p.key) >= 0)) select(at, true) })
   })
   body.addEventListener('blur', (e) => {
     document.removeEventListener('selectionchange', chose)
@@ -2049,7 +1990,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     free = false
     if (slash) shut()
     if (!bar.contains(e.relatedTarget as Node | null)) hideBar()
-    if (e.relatedTarget && !tools.contains(e.relatedTarget as Node)) unpick()
+    if (e.relatedTarget && !(e.relatedTarget as Element).closest('[data-module-menu]') && !tools.contains(e.relatedTarget as Node)) unpick()
   })
   function focus(n = 0, still = false) {
     const { blocks } = now(), b = blocks.at(n) ?? blocks[0]
@@ -2066,7 +2007,7 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     select(caret(b.key, b.text.length))
   }
   // In the middle of something that another's words must not land in.
-  const busy = () => composing || pressing || !!menu || !!drag || (!bar.hidden && bar.contains(document.activeElement))
+  const busy = () => composing || pressing || !!menu || held !== undefined || !!drag || (!bar.hidden && bar.contains(document.activeElement))
   // The same Page with someone else's edit in it. His caret stays by the same letter, and what he
   // is looking at stays where it is on screen. `find` is where a place is, if its block is gone.
   function takeIn(next: Editing, find: (at: Place) => Place) {
@@ -2112,5 +2053,5 @@ export function writer(on: Editing, changed: () => void, links: Links, refused?:
     })
     if (keys.length) fading = setTimeout(() => { if (body.isConnected) sign([], '') }, SIGNED)
   }
-  return { title, body, tools, busy, takeIn, sign, focus, end, reveal, undo, redo, where, select, name, turns, turn: turnTo, asks: () => !!discuss?.can() && document.activeElement === body && !!turns().length, ask: () => ask(), composing: () => composing }
+  return { title, body, tools, busy, takeIn, sign, focus, end, reveal, undo, redo, where, select, name, turns, turn: turnTo, asks: () => !!asks.discuss?.can() && document.activeElement === body && !!turns().length, ask: () => ask(), composing: () => composing }
 }
