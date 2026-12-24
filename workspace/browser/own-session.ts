@@ -5,6 +5,12 @@ import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../co
 import { onlyVoyageWords } from '../components/crew-conversation'
 import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
+// What was sent leaves the box, and nothing else: what he wrote after it stays, with the caret where it was in it.
+export function sentFrom(field: HTMLTextAreaElement, sent: number) {
+  const { selectionStart: from, selectionEnd: to, selectionDirection: way } = field
+  field.value = field.value.slice(sent)
+  field.setSelectionRange(Math.max(0, from - sent), Math.max(0, to - sent), way)
+}
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
@@ -348,7 +354,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (press.saved) {
       feedback.textContent = 'Saving this Page first'
       ;({ about: press.beside, behind } = await press.saved.catch(() => ({ about: undefined, behind: true })))
-      feedback.textContent = press.beside ? '' : 'Not sent: this Page couldn’t be saved, so First mate can’t read it. Your words are still here.'
+      feedback.textContent = press.beside ? '' : `Not sent: this Page couldn’t be saved, so ${page.title} can’t read it. Your words are still here.`
       if (!press.beside) { going = undefined; pressed = []; return }
     }
     const { text, images: sent, pieces: given, beside, later } = press
@@ -361,8 +367,8 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     // It is in the conversation now. What was added meanwhile is the next one's, and words he wrote over it stay whole.
     const off = press.there ? text.length : 0
     if (ok) {
-      if (behind) feedback.textContent = 'Sent, but your latest changes to this Page aren’t saved. First mate reads the last saved version.'
-      field.value = field.value.slice(off)
+      if (behind) feedback.textContent = `Sent, but your latest changes to this Page aren’t saved. ${page.title} reads the last saved version.`
+      sentFrom(field, off)
       images = images.filter(p => !sent.includes(p))
       pieces = pieces.filter(p => !given.includes(p))
       kept = ''

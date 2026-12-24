@@ -208,6 +208,14 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       await s.ripe(); await s.page.keyboard.press('Enter'); await s.rest(); check(`a moment later Return sends it, ${s.at}`, (await s.last()).text === 'Half a thought\nUse UTC')
       await s.close()
 
+      // ---- He goes on writing while a message is being sent ----
+      s = await start({ width, theme })
+      await s.page.evaluate(() => { const own = window.offlineVoyage.crew.own, act = own.act; own.act = async r => { if (r.action === 'send') await new Promise(go => window.__letGo = go); return act(r) } })
+      await s.field.fill('The first one'); await s.page.keyboard.press('Enter'); await s.page.keyboard.press('End'); await s.page.keyboard.type(' and the next'); for (let n = 0; n < 4; n++) await s.page.keyboard.press('ArrowLeft')
+      await s.page.evaluate(() => window.__letGo()); await s.rest()
+      const goesOn = await s.field.evaluate(x => [x.value, x.selectionStart, document.activeElement === x]); check(`only what was sent leaves the box, and the caret stays where it was, ${s.at}`, JSON.stringify(goesOn) === JSON.stringify([' and the next', 9, true]) && (await s.last()).text === 'The first one', goesOn)
+      await s.close()
+
       // ---- However long it is, the answers and Stop are there ----
       for (const [lines, high] of [[1], [10], [60], [500], [500, 420]]) {
         s = await start({ width, theme }); if (high) await s.page.setViewportSize({ width: width < 500 ? 360 : width, height: high })

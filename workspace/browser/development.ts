@@ -32,7 +32,7 @@ import { assignmentHTML, disposableScope, headline, running } from '../component
 import { frame } from '../components/desktop'
 import { ownListHTML, type OwnPort } from '../components/own-session'
 import type { OwnAbout } from '../components/own-session'
-import { ownConversation } from './own-session'
+import { ownConversation, sentFrom } from './own-session'
 import type { CardHost } from './own-cards'
 import { attachBeside } from './beside'
 import { conversation, type Conversation } from '../application/turn'
@@ -4589,6 +4589,26 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const all = [...pane.querySelectorAll<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)].filter(x => !x.closest('[data-voyage-contact]'))
     return all.length === 1 ? all[0] : undefined
   }
+  // Messages on their way out. `there` until their words in the box are changed.
+  const leaving = new Map<string, Set<{ text: string; there: boolean }>>()
+  const leaves = (key: string, text: string) => {
+    const one = { text, there: true }
+    leaving.set(key, (leaving.get(key) ?? new Set()).add(one))
+    return one
+  }
+  // It went, so its words go from the box and the draft. What was written after them, or over them, stays.
+  function gone(name: string, key: string, one: { text: string; there: boolean }, field?: HTMLTextAreaElement) {
+    leaving.get(key)?.delete(one)
+    if (!one.there) return
+    for (const x of leaving.get(key) ?? []) if (x.there) x.text = x.text.slice(one.text.length)
+    drafts.set(key, (drafts.get(key) ?? one.text).slice(one.text.length))
+    if (!drafts.get(key)?.trim()) writtenFor.delete(key)
+    if (key !== draftKey(name)) return
+    // The field that sent, or else the only one left for the role. Never another place's draft.
+    const left = [...main.querySelectorAll<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)].filter(x => !x.closest('[data-voyage-contact]'))
+    const now = field && left.includes(field) ? field : pageField(name) ?? (left.length === 1 ? left[0] : undefined)
+    for (const el of new Set([now, pageField(name)])) if (el?.value.startsWith(one.text)) sentFrom(el, one.text.length)
+  }
   // Each press goes out inside the press, so the preload sees the press that made it.
   function send(field: HTMLTextAreaElement) {
     const name = field.dataset.crewComposer!, text = field.value, key = draftKey(name), edit = edits.get(key) ?? 0
@@ -4614,18 +4634,18 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (r?.composer) {
       if (holding.has(key)) return
       holding.add(key)
+      const one = leaves(key, text)
       return void port!.hold(request).catch(() => false as const).then(out => {
         holding.delete(key)
-        if (!out || !out.ok || !out.id) sent(name, key, out, false)
+        if (!out || !out.ok || !out.id) {
+          leaving.get(key)?.delete(one)
+          sent(name, key, out, false)
+        }
         else {
           held.push({ id: out.id, key, name, to, text })
           said.delete(key)
-          // On disk, so out of the box. What was typed meanwhile stays.
-          const now = key === draftKey(name) && field.isConnected ? field.value : drafts.get(key) ?? text
-          const left = now.startsWith(text) ? now.slice(text.length).trimStart() : now
-          drafts.set(key, left)
-          if (!left) writtenFor.delete(key)
-          for (const el of new Set([field, pageField(name)])) if (el && key === draftKey(name)) el.value = left
+          // On disk, so out of the box.
+          gone(name, key, one, field)
           if (ask?.contains(field)) void visit(name)
         }
         render()
@@ -4633,7 +4653,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
         sendHeld()
       })
     }
-    const task = port!.act(request)
+    const one = leaves(key, text), task = port!.act(request)
     said.delete(key)
     // Said from Home: the conversation opens over the same box, and the answer comes there.
     if (ask?.contains(field)) void visit(name)
@@ -4641,18 +4661,14 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (key === draftKey(name)) sent(name, key, out, (edits.get(key) ?? 0) !== edit)
       // Only the words that went: any typed meanwhile, here or after a switch
       // of role, stay in the field and the draft, even if they read the same.
-      if (out && out.ok && (edits.get(key) ?? 0) === edit) {
-        drafts.set(key, '')
-        writtenFor.delete(key)
+      if (out && out.ok) {
+        gone(name, key, one, field)
         if (key !== draftKey(name)) return
-        // The field that sent, or else the only one left for the role. Never another place's draft.
-        const left = [...main.querySelectorAll<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)].filter(x => !x.closest('[data-voyage-contact]'))
-        const now = left.includes(field) ? field : pageField(name) ?? (left.length === 1 ? left[0] : undefined)
-        if (now) now.value = ''
-      }
+      } else leaving.get(key)?.delete(one)
       render()
       paintHome()
     }, () => {
+      leaving.get(key)?.delete(one)
       if (key !== draftKey(name)) return
       sent(name, key, false, (edits.get(key) ?? 0) !== edit)
       render()
@@ -4705,6 +4721,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (!out || !out.ok) return refresh()
       over.add(id)
       held = held.filter(x => x !== h)
+      for (const x of leaving.get(key) ?? []) x.there = false
       port!.release({ role: name, id })
       const all = [text, drafts.get(key) ?? ''].filter(Boolean).join('\n\n'), field = key === draftKey(name) ? pageField(name) : undefined
       drafts.set(key, all)
@@ -4800,8 +4817,15 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     drafts.set(key, field.value)
     edits.set(key, (edits.get(key) ?? 0) + 1)
   }
+  // Changed inside the words that are on their way: then nobody can tell which of them went, so all of it stays.
+  const changing = (ev: Event) => {
+    const field = ev.target
+    if (!(field instanceof HTMLTextAreaElement) || !field.dataset.crewComposer || field.closest('[data-voyage-contact]')) return
+    for (const x of leaving.get(draftKey(field.dataset.crewComposer)) ?? []) if (field.selectionStart < x.text.length || !field.value.startsWith(x.text)) x.there = false
+  }
   for (const el of ask ? [pane, ask] : [pane]) {
     el.addEventListener('keydown', typed)
+    el.addEventListener('beforeinput', changing)
     el.addEventListener('input', drafted)
   }
   pane.addEventListener('toggle', ev => {

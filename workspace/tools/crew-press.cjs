@@ -999,8 +999,16 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await visit(page)
       check('the retyped words stay after a switch of role', (await page.locator('textarea[data-crew-composer=architecture]').inputValue()) === 'Sixth',
         await page.locator('textarea[data-crew-composer=architecture]').inputValue())
+      // What is written after the words that are on their way is the next message, with the caret where it was.
+      await again.fill('Seventh')
+      await again.press('Enter')
+      await again.press('End')
+      await again.pressSequentially(' and more')
+      for (let n = 0; n < 4; n++) await again.press('ArrowLeft')
+      await page.waitForTimeout(800)
+      check('only what was sent leaves the box, and the caret stays', JSON.stringify(await again.evaluate(x => [x.value, x.selectionStart])) === JSON.stringify([' and more', 5]), await again.evaluate(x => [x.value, x.selectionStart]))
       const sent = (await page.evaluate(() => window.__crew.acts)).map(a => a.text)
-      check('each message went once, as typed', JSON.stringify(sent) === JSON.stringify(['First', 'Third', 'Fifth', 'Sixth']), sent)
+      check('each message went once, as typed', JSON.stringify(sent) === JSON.stringify(['First', 'Third', 'Fifth', 'Sixth', 'Seventh']), sent)
       await context.close()
     })
 
