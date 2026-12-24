@@ -235,9 +235,11 @@ test('handbacks: open ones need you beside the decisions, oldest first, and open
 test('plan glyphs: one per row from the v28 set; a waiting handback takes the diamond and "Needs you" in attention', () => {
   const step = (status, extra = {}) => ({ level: 'recorded', at, id: 's-' + status, title: 'T', status, ...extra })
   const phase = html => html.match(/<span class="phase"[\s\S]*?<\/span><\/span>/)[0]
-  const glyphs = { waiting: 'ring', queued: 'ring', running: 'running', held: 'held', failed: 'refused' }
+  const glyphs = { waiting: 'ring', queued: 'ring', held: 'held', failed: 'refused' }
   for (const [status, name] of Object.entries(glyphs))
     assert.ok(phase(journalHTML(view({ steps: [step(status)] }))).includes(icon(name)), status)
+  // One in hand is a lantern.
+  assert.match(phase(journalHTML(view({ steps: [step('running')] }))), /<span data-lamp=/)
   // Done with no passing independent check is only reported: the dashed ring with its check.
   const reported = phase(journalHTML(view({ steps: [step('done')] })))
   assert.ok(reported.includes(icon('reported')))
@@ -326,26 +328,26 @@ test('rail Voyage rows: the Engine’s status in the app’s words, a glyph only
   for (const s of ['held', 'done', 'archived', 'mystery', 'open']) for (const started of [undefined, true, false])
     assert.doesNotMatch(words(s, started) ?? '', /In motion|In progress|Waiting on you/)
   // Every row has its glyph in the same slot, ahead of the title, so the titles align.
-  const glyphs = { held: 'held', done: 'done', archived: 'archive', mystery: 'voyage' }
+  const glyphs = { archived: 'archive', mystery: 'voyage' }, lamp = (html, state) => assert.match(html, new RegExp(`^<span data-lamp="${state}"[^>]*></span><span>T</span>`))
+  for (const status of ['held', 'done']) lamp(railVoyage({ title: 'T', status }), status)
   for (const [status, name] of Object.entries(glyphs))
     assert.ok(railVoyage({ title: 'T', status }).startsWith(icon(name) + '<span>T</span>'), status)
   const open = started => railVoyage({ title: 'T', status: 'open', started })
-  assert.ok(open(true).startsWith(icon('running') + '<span>T</span>'))
-  assert.ok(open(false).startsWith(icon('ring') + '<span>T</span>'))
+  lamp(open(true), 'go')
+  lamp(open(false), 'off')
   // No record of starting: no running mark, an empty slot that keeps the title in line.
   assert.ok(open(undefined).startsWith('<span data-glyph-slot aria-hidden="true"></span><span>T</span>'))
   assert.doesNotMatch(open(undefined), /<svg/)
   // Not started only describes an open Voyage; a closed one keeps its own glyph.
-  assert.ok(railVoyage({ title: 'T', status: 'done', started: false }).startsWith(icon('done')))
-  assert.notEqual(icon('running'), icon('ring'))
+  lamp(railVoyage({ title: 'T', status: 'done', started: false }), 'done')
   // The title is whole in the markup; the rail's tip shows it when cut off, so no native title too.
   const long = 'A'.repeat(90)
   assert.match(railVoyage({ title: long, status: 'open' }), new RegExp(`<span>${long}</span>`))
   assert.doesNotMatch(railVoyage({ title: long, status: 'open' }), /title=/)
   assert.match(railVoyage({ title: '<b>', status: 'open' }), /<span>&lt;b&gt;<\/span>/)
-  // Needs you: the diamond takes the slot, and the words say so.
-  assert.doesNotMatch(railVoyage({ title: 'T', status: 'open' }), /Needs you|data-diamond/)
-  assert.match(railVoyage({ title: 'T', status: 'held' }, true), /^<span data-diamond>.*class="visually-hidden">, On hold, Needs you</s)
+  // Needs you: the call light takes the slot, and the words say so.
+  assert.doesNotMatch(railVoyage({ title: 'T', status: 'open' }), /Needs you|data-lamp="wait"/)
+  assert.match(railVoyage({ title: 'T', status: 'held' }, true), /^<span data-lamp="wait".*class="visually-hidden">, On hold, Needs you</s)
   // The open Voyage needs the owner only when its own journal says something waits: a question or a handback.
   assert.equal(journalWaiting(view({ sitting: {} })), '')
   assert.notEqual(journalWaiting(view({ sitting: {}, decisions: [decision('d1', 'A?')] })), '')

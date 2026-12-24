@@ -1431,7 +1431,7 @@ if (require.main === module) (async () => {
         const box = row.getBoundingClientRect(), state = phase.getBoundingClientRect(), title = button.getBoundingClientRect()
         const hit = (x, y) => document.elementFromPoint(x, y)?.closest('button[data-open-step]') === button
         return { id: row.dataset.step, number: row.querySelector('.step-number').textContent.trim(), words: phase.innerText.replace(/\s+/g, ' ').trim(),
-          glyphs: glyphs.length, glyphX: glyphs[0] ? Math.round(glyphs[0].getBoundingClientRect().left) : -1, top: Math.abs(state.top - title.top),
+          glyphs: glyphs.length, glyphX: glyphs[0] ? Math.round((r => r.left + r.width / 2)(glyphs[0].getBoundingClientRect())) : -1, top: Math.abs(state.top - title.top),
           lines: Math.round(title.height / parseFloat(getComputedStyle(button).lineHeight)), title: button.textContent.replace(/^Step \d+, /, '').replace(/\s+/g, ' ').trim(),
           clipped: button.scrollWidth > button.clientWidth + 1 || getComputedStyle(button).textOverflow === 'ellipsis',
           height: box.height, taps: hit(state.left + state.width / 2, state.top + state.height / 2) && hit(box.left + box.width / 2, box.top + box.height / 2) && hit(title.left + 2, title.top + title.height / 2),
@@ -1451,8 +1451,10 @@ if (require.main === module) (async () => {
       check(at_+'search combines with the status', !(await matches()).length && await page.locator('[data-plan-result]').innerText()==='No matching steps')
       await filter.selectOption({label:'In progress'})
       check(at_+'search keeps the active step', (await matches()).join()==='m4')
-      const moving = () => page.locator('[data-step=m4] .phase [data-glyph]').evaluate(el=>el.getAnimations().length)
+      const moving = () => page.locator('[data-step=m4] .phase [data-lamp]').evaluate(el=>el.getAnimations({subtree:true}).length)
       await page.emulateMedia({reducedMotion:'no-preference'})
+      await page.locator('[data-step=m4]').scrollIntoViewIfNeeded()
+      await page.waitForTimeout(200)
       check(at_+'current plan activity has motion',await moving()>0)
       await page.emulateMedia({reducedMotion:'reduce'})
       check(at_+'reduced motion leaves a static state',await moving()===0)
@@ -2032,12 +2034,12 @@ if (require.main === module) (async () => {
       const refresh = async (fields, state = 'ready') => {
         await page.evaluate(v => window.__press.setCrew(v), { state, roles: [{ ...role, ...fields }] })
       }
-      const motion = () => page.evaluate(() => { const el = document.querySelector('[data-session-readout] [data-signal] i'); return el ? getComputedStyle(el).animationName : 'none' })
+      const motion = () => page.evaluate(() => { const el = document.querySelector('[data-session-readout] [data-lamp] [data-loop]'); return !!el?.getAnimations().length })
       await page.emulateMedia({ reducedMotion: 'no-preference' })
-      await page.waitForSelector('[data-session-readout] [data-signal]')
+      await page.waitForSelector('[data-session-readout] [data-lamp] [data-loop]')
       check('context and turn counts are separate and keep zero', (await info.innerText()).includes('1,240 in · 0 out') &&
         await info.locator('meter').getAttribute('value') === '48000')
-      check('only a working session moves its signal, never the ship', await motion() === 'crew-signal' &&
+      check('only a working session moves its signal, never the ship', await motion() &&
         await page.locator('.journey [data-life=voyage]').evaluate(el => [...el.querySelectorAll('.life-picture > div')].every(piece => !piece.getAnimations().length)), await motion())
       const signalLine = page.locator('[data-role-session] strong')
       const read = {kind:'tool',name:'Read',running:true,subject:'private-path'}
@@ -2048,20 +2050,20 @@ if (require.main === module) (async () => {
       await refresh({thread:[{kind:'tool',name:'Grep',running:true}]})
       await shoot(page,'crew-activity')
       await page.emulateMedia({ reducedMotion: 'reduce' })
-      check('system reduced motion stops activity', await motion() === 'none')
+      check('system reduced motion stops activity', !await motion())
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await page.evaluate(() => document.querySelector('main-host').dataset.reduce = 'on')
-      check('in-app reduced motion stops activity', await motion() === 'none')
+      check('in-app reduced motion stops activity', !await motion())
       await page.evaluate(() => document.querySelector('main-host').dataset.reduce = 'system')
       await refresh({ status: 'waiting', usage: { input: 99, contextUsed: 100, contextLimit: 10 } })
-      check('a waiting role stops, invalid context is never inferred', await motion() === 'none' &&
+      check('a waiting role stops, invalid context is never inferred', !await motion() &&
         await info.locator('meter').count() === 0 && (await info.innerText()).includes('Context unavailable'))
       await refresh({ usage: { input: -1, output: 1.2, cacheRead: 30, cacheWrite: 10 } })
       check('invalid tokens dropped, cache counts retained', (await info.innerText()).includes('30 cache read · 10 cache write') && !(await info.innerText()).includes('-1'))
       await refresh({}, 'unreachable')
-      check('lost contact clears usage and motion', await info.count() === 0 && await motion() === 'none')
+      check('lost contact clears usage and motion', await info.count() === 0 && !await motion())
       await refresh({ name: 'unrelated' })
-      check('another role never supplies data', await info.count() === 0 && await motion() === 'none')
+      check('another role never supplies data', await info.count() === 0 && !await motion())
       await refresh({})
       await change(page, { ...rich, steps: [...rich.steps, { ...going, id: 'another', title: 'Another task' }] })
       await page.waitForSelector('[data-current-work] button[data-open-step=another]')
@@ -2076,9 +2078,9 @@ if (require.main === module) (async () => {
         await page.locator('[data-session-readout] h2').innerText() === 'Role sessions across Voyages', holders)
       await shoot(page, 'two-assignments')
       await refresh({ holding: undefined })
-      check('unverified replacement does not contribute session data', await info.count() === 0 && await motion() === 'none')
+      check('unverified replacement does not contribute session data', await info.count() === 0 && !await motion())
       await refresh({ usage: undefined, status: 'starting', since: '2026-12-22T03:00:00Z' })
-      check('a replacement session starts without old usage or activity', await info.count() === 0 && await motion() === 'none')
+      check('a replacement session starts without old usage or activity', await info.count() === 0 && !await motion())
       await change(page, { ...rich, lost: true })
       check('stale plan removes active work', !(await page.locator('[data-current-work]').count()))
       await context.close()
@@ -2181,7 +2183,7 @@ if (require.main === module) (async () => {
         const box = await nav.boundingBox()
         check('phone rail leaves one dismiss target at '+width, box.width >= width - 48 && box.width <= width - 44, box)
         const fits = await nav.evaluate(n => n.scrollWidth <= n.clientWidth &&
-          [...n.querySelectorAll('[data-row] span, [data-voyage-row] span')].every(el =>
+          [...n.querySelectorAll('[data-row] span:not([data-lamp], [data-lamp] *), [data-voyage-row] span:not([data-lamp], [data-lamp] *)')].every(el =>
             el.classList.contains('visually-hidden') || el.scrollWidth <= el.clientWidth + 1))
         check('phone rail names fit at '+width, fits)
         await page.keyboard.press('Escape')

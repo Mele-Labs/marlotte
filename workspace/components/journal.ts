@@ -1,3 +1,4 @@
+import { crewLamp, loading, voyageLamp, type Lamp } from './lamp'
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { begun, talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
@@ -318,7 +319,7 @@ function phase(s: Step): string {
     return `<span class="phase" data-tone="attention">${diamond}<span>${issue}Needs you</span></span>`
   }
   const shown = status(s), mark = shown.text === 'Reported done' ? 'reported' : stepGlyph.get(s.status)
-  return `<span class="phase"${shown.text === 'Reported done' ? ' data-reported' : ''}${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? s.status === 'running' ? '<i data-glyph>' + icon(mark) + '</i>' : icon(mark) : ''}<span>${shown.text}</span></span>`
+  return `<span class="phase"${shown.text === 'Reported done' ? ' data-reported' : ''}${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? s.status === 'running' ? voyageLamp(stepLamp(s)) : icon(mark) : ''}<span>${shown.text}</span></span>`
 }
 
 // A step's evidence, shown as the page's own content whatever the step's state. `then`
@@ -1699,7 +1700,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
       : v.state === 'outdated' ? 'The Engine is older than this version of Marlotte, so it can’t show the journal. Update the Engine and the journal appears here.'
       : 'Couldn’t read the journal.'
     return `<section class="journey" data-journal="${v?.state ?? 'loading'}" tabindex="-1" aria-labelledby="journal-title">
-      <h1 id="journal-title" tabindex="-1">Voyage</h1><p id="journal-status" tabindex="-1" role="status">${body}</p></section>`
+      <h1 id="journal-title" tabindex="-1">Voyage</h1>${v ? '' : loading()}<p id="journal-status" tabindex="-1" role="status">${body}</p></section>`
   }
   const others = v.decisions.filter(d => !yours(d))
   const { open, settled } = needs(v)
@@ -1853,21 +1854,32 @@ export function voyageState(v: { status: string; started?: boolean }): string {
 // or Not started only once voyage.list says whether it started. Until then it has no glyph,
 // no words beyond its title, and the empty slot keeps the titles aligned.
 // The rail shows a cut-off title whole on hover and focus (attachRailTitles).
-const glyph = new Map<string, Icon>([['held', 'held'], ['done', 'done'], ['archived', 'archive']])
-export const voyageMark = (v: { status: string; started?: boolean }, waits = false) => waits ? diamond
-  : v.status !== 'open' ? icon(glyph.get(v.status) ?? 'voyage')
-  : typeof v.started === 'boolean' ? icon(v.started ? 'running' : 'ring') : '<span data-glyph-slot aria-hidden="true"></span>'
+// A started Voyage's light moves, unless the record says that nobody has a step of it in hand.
+type Marked = { slug?: string; status: string; started?: boolean; activity?: Listed['activity'] }
+const settledLamp = new Map<string, Lamp>([['held', 'held'], ['done', 'done']])
+function underWay(r: Marked, v?: JournalView | null): Lamp {
+  if (v?.state !== 'ready' || v.voyage.slug !== r.slug || !freshRead(v)) return r.activity?.running === 0 ? 'lit' : 'go'
+  const now = v.steps.filter(inHand)
+  return !now.length ? v.steps.some(s => s.status === 'failed') ? 'block' : 'lit' : now.every(s => stepLamp(s) === 'review') ? 'review' : 'go'
+}
+export const voyageMark = (r: Marked, waits = false, v?: JournalView | null) => {
+  const lamp = waits ? 'wait' : r.status === 'open' ? typeof r.started !== 'boolean' ? undefined : r.started ? underWay(r, v) : 'off' : settledLamp.get(r.status)
+  return lamp ? voyageLamp(lamp, r.slug) : r.status === 'open' ? '<span data-glyph-slot aria-hidden="true"></span>' : icon(r.status === 'archived' ? 'archive' : 'voyage')
+}
+// What the light adds to the word for a Voyage's state.
+const underWayText: Partial<Record<Lamp, string>> = { review: 'In review', block: 'A step failed' }
+const stateWord = (r: Marked, v?: JournalView | null) => (r.status === 'open' && r.started && underWayText[underWay(r, v)]) || voyageState(r)
 // How a listed Voyage stands, the same on its card and in Search. The Voyage read whole says what waits
 // from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
 export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean } {
   const waits = actionable && (v?.state === 'ready' && r.slug === v.voyage.slug ? needs(v).open.length : r.waiting ?? 0) > 0
-  return { mark: voyageMark(r, waits), word: waits ? 'Needs you' : voyageState(r), waits }
+  return { mark: voyageMark(r, waits, v), word: waits ? 'Needs you' : stateWord(r, v), waits }
 }
-export function railVoyage(v: { title: string; status: string; started?: boolean; waiting?: number }, waits: boolean | 'previous' | 'listed' = false): string {
-  const status = voyageState(v)
+export function railVoyage(v: Marked & { title: string; waiting?: number }, waits: boolean | 'previous' | 'listed' = false, view?: JournalView | null): string {
+  const status = stateWord(v, view)
   const words = [status, waits === true ? 'Needs you' : ''].filter(Boolean).join(', ')
   const prior = waits === 'listed' ? `<small data-rail-work>${decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : ''
-  return voyageMark(v, !!waits) + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
+  return voyageMark(v, !!waits, view) + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
 }
 
 export const decisionCount = (n: number) => n + (n === 1 ? ' decision' : ' decisions')
@@ -1908,6 +1920,8 @@ function planSummary(v: Ready): string {
 // any omitted entries reconciled. Otherwise it says what was last recorded, in the past tense.
 export const freshRead = (v: Ready) => !v.lost && !v.partial && (!v.omitted || v.reconciled === true)
 // A running step's current assignment, while its holder hasn't handed back or been accepted.
+/** A Lookout's step is a review. */
+const stepLamp = (s: Step): Lamp => !inHand(s) ? 'lit' : s.assignment!.holder.role === 'lookout' ? 'review' : 'go'
 function inHand(s: Step): Assignment | undefined {
   const a = s.assignment
   return s.status === 'running' && a && !a.unknown && !a.changed && !a.handback && !a.accepted ? a : undefined
@@ -1978,7 +1992,7 @@ function homePhase(s: Step, actionable: boolean): string {
 export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false, start = ''): string {
   if (v?.state === 'empty' && start) return `<section data-home-work aria-labelledby="home-work"><h2 id="home-work" class="visually-hidden">Voyages</h2>
     <div data-empty-place>${emptyPlace('voyages')}<div>${start.startsWith('<button') ? '<p>Tell First mate what you want to make. It plans the first Voyage with you.</p>' : ''}${start}</div></div></section>`
-  if (v?.state !== 'ready') return `<p data-home-none role="status">${journalStatus(v)}</p>`
+  if (v?.state !== 'ready') return `${v ? '' : loading()}<p data-home-none role="status">${journalStatus(v)}</p>`
   const { open } = needs(v)
   // Needs you lists only what the owner can act on here: the host offers owner actions, this
   // app may record answers and the read is current. Anything else is named under Waiting.

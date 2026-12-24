@@ -29,7 +29,7 @@ const groups = ['appearance', 'labels', 'motion', 'keys', 'behavior'] as const
 // so every rename there changes something on screen. first-open-press.cjs holds both lists.
 const shown: readonly Word[] = [
   'home', 'conversations', 'settings', 'message', 'appearance', 'labels', 'motion', 'keys', 'art', 'scale', 'focus',
-  'reduce', 'feedback', 'press', 'answer', 'identity', 'open', 'larger', 'smaller', 'normal', 'midnight', 'fieldnotes', 'portraits',
+  'reduce', 'feedback', 'press', 'answer', 'identity', 'underway', 'atwork', 'sending', 'loading', 'open', 'larger', 'smaller', 'normal', 'midnight', 'fieldnotes', 'portraits',
   'initials', 'standard', 'strong', 'system', 'on', 'off', 'application', 'device', 'factory', 'reset', 'inherited', 'effective',
   'save', 'cancel', 'rename', 'previous', 'filter', 'scopeName', 'profile', 'saved', 'none', 'label', 'renameHint', 'done', 'pin',
   'shadow', 'after', 'live', 'editLabel',
@@ -404,7 +404,7 @@ export function settings(root: HTMLElement, p: Preferences, profile: string, dra
   }
   function apply() {
     root.dataset.reduce = String(p.get('reduce'))
-    for (const key of ['feedback', 'press', 'identity', 'answer'] as const)
+    for (const key of ['feedback', 'press', 'identity', 'answer', 'underway', 'atwork', 'sending', 'loading'] as const)
       root.toggleAttribute('data-no-' + key, !p.get(key))
     root.dataset.focus = String(p.get('focus'))
     for (const el of root.querySelectorAll<HTMLElement>('[data-word]'))

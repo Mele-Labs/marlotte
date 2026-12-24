@@ -3,6 +3,7 @@
 // host's view of each role into markup. Every press is a button whose data
 // attributes name the crew action, so the preload can tie each answer to the
 // trusted press that made it; the page wiring sends them.
+import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { escape as e, icon, roleFace, seatCrew, type Icon } from '../design/ui'
 export { roleArt } from '../design/ui'
 import { when } from './journal'
@@ -101,7 +102,10 @@ export function turnUsage(role: CrewRole): string {
 export const working = (r: CrewRole) => !!r.running && !r.messagingOnly && r.status === 'working' && !r.notice && !r.unavailable
 // Use only host-observed activity. Never infer a task from the role's plan,
 // repeat command text, or present the count as a percentage complete.
-export const activitySignal = '<span data-signal aria-hidden="true"><i></i><i></i><i></i></span>'
+export function activityLamp(r: CrewRole): string {
+  const tool = r.thread.filter(i => i.kind === 'tool' && i.running).at(-1)
+  return crewLamp(tool?.kind === 'tool' ? toolLamp(tool.name, r.name) : 'think', r.name)
+}
 export function activity(r: CrewRole): string | undefined {
   if (!working(r)) return
   let count = 0, name = ''
@@ -127,7 +131,7 @@ export function roleSession(r: CrewRole): string {
   if (!r.holding || !r.assignment || typeof r.assignment !== 'object') return ''
   const active = working(r), data = turnUsage(r)
   if (!active && !data) return ''
-  const signal = active ? activitySignal : ''
+  const signal = active ? activityLamp(r) : ''
   return `<div data-role-session><strong>${signal}${e(r.title)} session${r.assignment.harness ? ' · ' + e(r.assignment.harness) : ''}${active ? ' · ' + activity(r) : ''}</strong>${data}</div>`
 }
 
@@ -157,7 +161,11 @@ export function crewGlyph(status: string): { icon: Icon; tone: Tone; words: stri
   const [i, tone, words] = glyphs[status] ?? ['unknown', 'ink', 'Unknown']
   return { icon: i, tone, words }
 }
-const mark = (status: string) => {
+// The states that say whether someone is there, and if they need you, are a lantern. The rest are glyphs.
+const lamps: Record<string, Lamp> = { nobody: 'off', stopped: 'off', starting: 'think', checking: 'think', working: 'think', stopping: 'think',
+  idle: 'lit', waiting: 'wait', 'didnt-start': 'block' }
+const mark = (status: string, who = '') => {
+  if (Object.hasOwn(lamps, status)) return crewLamp(lamps[status], who)
   const g = crewGlyph(status)
   return `<span data-crew-glyph="${g.tone}">${icon(g.icon)}</span>`
 }
@@ -167,7 +175,7 @@ export function inboxLabel(r: Pick<CrewRole, 'messagingOnly' | 'offline'>): stri
   return r.messagingOnly ? (r.offline ? 'Test inbox' : 'Message inbox') : undefined
 }
 const inboxMark = `<span data-crew-glyph="muted">${icon('conversation')}</span>`
-const roleMark = (r: CrewRole) => r.messagingOnly ? inboxMark : mark(r.status)
+const roleMark = (r: CrewRole) => r.messagingOnly ? inboxMark : working(r) ? activityLamp(r) : mark(r.status, r.name)
 
 // Two letters for the portrait: the first two words' initials, a short
 // capitalised word ("UX") as written, or one word's first two letters.
@@ -184,7 +192,7 @@ export const onlyVoyageWords = (text: string) => /^\s*New Voyage(?: in [^:\n]*)?
 type Size = 'page' | 'thread' | 'sheet' | 'rail'
 const monogram = (title: string, size: Size) =>
   `<span class="crew-face" data-monogram data-size="${size}" aria-hidden="true">${e(initials(title))}</span>`
-export const face = (role: CrewRole, size: Size) => roleFace(role.name, monogram(role.title, size), ` data-size="${size}"`, size !== 'thread' && working(role))
+export const face = (role: CrewRole, size: Size) => roleFace(role.name, monogram(role.title, size), ` data-size="${size}"`, size !== 'thread' && (working(role) || (role.status === 'waiting' && !role.messagingOnly && 'wait')))
 
 /** Seats a Ship's crew for their portraits. Says whether one already shown may have changed. */
 export function seated({ roles }: CrewView): boolean {
@@ -195,10 +203,11 @@ export function seated({ roles }: CrewView): boolean {
 // The rail row: portrait, the role's title, then its state's glyph; the state is said
 // once, for screen readers.
 // Someone with nothing to say is only a name.
+// Nothing is said of one who is idle. Its lantern only shows the tick when a turn has just ended.
 export function crewRailRow(role: CrewRole): string {
   const words = inboxLabel(role) ?? heldSession(role) ?? (role.status === 'idle' || role.status === 'nobody' ? '' : crewGlyph(role.status).words)
   return face(role, 'rail') + `<span>${e(role.title)}</span>` + (words ? roleMark(role)
-    + `<small data-rail-work><span class="visually-hidden">, </span>${e(words)}</small>` : '')
+    + `<small data-rail-work><span class="visually-hidden">, </span>${e(words)}</small>` : role.status === 'idle' ? mark('idle', role.name) : '')
 }
 // The roster is empty. The host can't say whether this build has no crew or none has started.
 export const noCrew = (view: CrewView) => !view.roles.length && (view.state === 'none' || view.state === 'ready')
@@ -457,7 +466,7 @@ function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Correct
       : `<li data-crew-message="you"><p data-crew-who><strong>You</strong></p>${body(i)}<p data-crew-held>${waits(i, role)}</p></li>`
     case 'review': return `<li data-crew-message="role"><p data-crew-who>${roleFace('engineer', monogram('Engineer', 'thread'), ' data-size="thread"')}<strong>Engineer review</strong>${time}</p><div data-crew-body>${e(i.text)}</div>${reviewContact(i)}</li>`
     case 'role': return `<li data-crew-message="role"><p data-crew-who>${face(role, 'thread')}<strong>${e(messageAuthor(role,i.previousSession))}</strong>${time}</p>${body(i)}</li>`
-    case 'tool': return `<li data-crew-tool${i.running ? '="running"' : ''}>${icon(i.running ? 'running' : 'terminal')}`
+    case 'tool': return `<li data-crew-tool${i.running ? '="running"' : ''}>${i.running ? crewLamp(toolLamp(i.name, role.name)) : icon('terminal')}`
       + `<span>${e(i.name)}${i.subject ? ` <code>${e(i.subject)}</code>` : ''}</span>`
       + `<time>${i.running && when(i.at, now) ? 'since ' : ''}${e(when(i.at, now))}</time></li>`
     case 'event': {
@@ -594,7 +603,7 @@ export function crewComposer(role: CrewRole, said = '', read?: Read): string {
 // conversation. First mate stands apart from the rest; with no First mate, the line says why.
 export const firstMate = 'first-mate'
 const present = (r: CrewRole, before = '', after = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
-  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && r.status === 'idle' && !working(r) && !heldSession(r) ? after : `<span data-home-state>${working(r) ? activitySignal : roleMark(r)}<span>${e(inboxLabel(r) ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
+  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && r.status === 'idle' && !working(r) && !heldSession(r) ? after : `<span data-home-state>${roleMark(r)}<span>${e(inboxLabel(r) ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
 export function crewHomeMate(view: CrewView): string {
   const mate = view.roles.find(r => r.name === firstMate)
   // The large portrait stands beside this line, so the monogram shows only without it.
@@ -668,7 +677,7 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
     ? act('stop', n, icon('stop') + (localTarget(role) ? 'Stop local session' : 'Stop'), false, ` data-crew-stop aria-label="Stop ${localTarget(role) ? 'local session' : t}"`) : ''
   // Where it runs is said beside its state only when that isn't the usual place.
   const where = role.providerBlocked ? '' : role.offline ? 'Offline test · No provider connection' : role.status === 'held' ? 'Local session on this Mac' : ''
-  const state = `${working(role) ? activitySignal : mark(role.status)}<strong>${e(heldSession(role) ?? activity(role) ?? g.words)}</strong>${[stateTime(role, now), where].filter(Boolean).map(x => `<span>${e(x)}</span>`).join('')}${assignmentLine(role)}`
+  const state = `${roleMark(role)}<strong>${e(heldSession(role) ?? activity(role) ?? g.words)}</strong>${[stateTime(role, now), where].filter(Boolean).map(x => `<span>${e(x)}</span>`).join('')}${assignmentLine(role)}`
   const box = notice(role)
   const holds = !box && role.holding && when(role.holding, now) ? `<dt>Holds the role</dt><dd>Since ${e(when(role.holding, now))}</dd>` : ''
   const source = `<details data-crew-source${open ? ' open' : ''}><summary data-crew-state>${state}${icon('chevd')}</summary><dl>`
@@ -716,7 +725,7 @@ function inboxPageHTML(role: CrewRole, open: boolean, now: Date, read: Read): st
 
 // The page in place of a role, when there is no role to show.
 export function crewEmptyHTML(view: CrewView): string {
-  if (view.state === 'loading') return '<article data-crew-page><p data-crew-empty>Reading the crew…</p></article>'
+  if (view.state === 'loading') return '<article data-crew-page>' + loading() + '<p data-crew-empty>Reading the crew…</p></article>'
   if (view.state === 'unreachable' || view.state === 'unavailable')
     return '<article data-crew-page><h1 tabindex="-1">Crew</h1><p data-crew-empty>The Engine wasn\'t reached, so the crew can\'t be listed.</p></article>'
   return '<article data-crew-page>' + emptyPlace('conversations') + '<h1 tabindex="-1">No crew yet</h1><p data-crew-empty>To add First mate, open the Crew menu.</p></article>'

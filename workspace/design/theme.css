@@ -21,6 +21,13 @@
   --coordination: #8fa2f7;
   --attention: #e3b47d;
   --failure: #d98282;
+  --lamp-warm: #ffd98a;
+  --lamp-call: #f5a93f;
+  --lamp-frame: #d8b07a;
+  --lamp-dark: #46413e;
+  --lamp-flame: #fffbea;
+  --lamp-mark: #3a2208;
+  --lamp-line: #472d22;
   --focus: #8fa2f7;
   --r-sm: 4px;
   --r-md: 6px;
@@ -58,6 +65,13 @@
   --coordination: #5b4b7d;
   --attention: #8a5218;
   --failure: #9b3f2d;
+  --lamp-warm: #f5b83f;
+  --lamp-call: #e08a16;
+  --lamp-frame: #6d4a2d;
+  --lamp-dark: #e6dcc9;
+  --lamp-flame: #fffbea;
+  --lamp-mark: #fffaf0;
+  --lamp-line: #472d22;
   --focus: #586fd5;
   --r-sm: 4px;
   --r-md: 8px;
@@ -101,6 +115,7 @@
   --t-standard: 180ms;
   --t-arrival: 280ms;
   --t-crew-signal: 2.4s;
+  --t-lamp-late: .3s;
   --t-waterline: 320ms;
 }
 * {
@@ -2195,7 +2210,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development nav [aria-expanded=true] > [data-row] [data-rail-fold] svg { rotate: var(--desk-fold); }
 @media (max-width: 47.99em) { .development nav [data-rail-fold] { width: var(--desk-target); height: var(--desk-target); margin-inline-end: calc(-1 * var(--talk-space-10)); } }
 .development nav [data-row] { display: grid; grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto; gap: var(--talk-space-8); align-items: center; min-height: var(--desk-row); padding-inline: var(--talk-space-10); border-radius: var(--r-sm); }
-.development nav [role=treeitem] > span:not(.visually-hidden), .development nav [data-row] > span:not(.visually-hidden) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.development nav [role=treeitem] > span:not(.visually-hidden, [data-lamp]), .development nav [data-row] > span:not(.visually-hidden, [data-lamp]) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .development nav [role=group] { margin-inline-start: var(--desk-indent); padding-inline-start: var(--talk-space-6); border-inline-start: var(--talk-rule) solid var(--divider); }
 .development nav [data-rail-label] { margin: var(--talk-space-16) 0 var(--talk-space-4); padding-inline: var(--talk-space-10); color: var(--ink-2); font: var(--desk-label); }
 .development nav [data-diamond] { display: contents; }
@@ -2608,25 +2623,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-turn-usage] meter::-webkit-meter-bar { background: var(--divider); border: 0; }
 .development [data-role-session] { border-top: var(--talk-rule) solid var(--divider); padding-block: var(--talk-space-10); display: grid; gap: var(--talk-space-6); }
 .development [data-role-session] strong { display: flex; gap: var(--talk-space-8); align-items: center; color: var(--ink); font: var(--desk-label); }
-.development [data-signal] { display: inline-flex; align-items: center; gap: var(--talk-space-2); height: 1em; }
-.development [data-signal] i { border-radius: var(--r-md); width: var(--talk-space-2); height: .8em; background: var(--primary); }
-.development [data-signal] i:nth-child(2) { height: 1.15em; animation-delay: calc(-.25 * var(--t-crew-signal)) !important; }
-.development [data-signal] i:nth-child(3) { animation-delay: calc(-.625 * var(--t-crew-signal)) !important; }
-/* Eased by hand: nine steps between each pair is 30 a second, on the scenery's beat (browser/life.ts). */
-@keyframes crew-signal {
-  12.5%, 87.5% { opacity: .95; transform: scaleY(.92); } 25%, 75% { opacity: .82; transform: scaleY(.72); }
-  37.5%, 62.5% { opacity: .7; transform: scaleY(.53); } 50% { opacity: .65; transform: scaleY(.45); }
-}
 @keyframes crew-breathe {
   12.5%, 87.5% { opacity: .95; transform: scale(.98); } 25%, 75% { opacity: .82; transform: scale(.94); }
   37.5%, 62.5% { opacity: .7; transform: scale(.9); } 50% { opacity: .65; transform: scale(.88); }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .development:not([data-reduce=on]):not([data-no-identity]) [data-signal] i { animation: crew-signal var(--t-crew-signal) steps(9) infinite; }
-  .development:not([data-reduce=on]):not([data-no-identity]) [data-working-now] [data-crew-glyph] { animation: crew-breathe var(--t-crew-signal) steps(9) infinite; }
-}
-.development[data-reduce=off]:not([data-no-identity]) [data-signal] i { animation: crew-signal var(--t-crew-signal) steps(9) infinite; }
-.development[data-reduce=off]:not([data-no-identity]) [data-working-now] [data-crew-glyph] { animation: crew-breathe var(--t-crew-signal) steps(9) infinite; }
 /* A step, and the Review: read at the reading width. */
 .development .journey[data-journal=ready]:is([data-view=step], [data-view=review]) { max-width: var(--desk-width); }
 .development [data-view=step] [data-requirement] { border-inline-start: var(--talk-space-2) solid var(--primary); padding-inline-start: var(--talk-space-16); margin-block: var(--talk-space-16); }
@@ -2667,15 +2667,15 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-crew-crumb] > span { margin-inline: var(--talk-space-6); }
 .development nav [data-crew-rail-empty] { padding: var(--talk-space-4) var(--talk-space-10); color: var(--muted); font-size: max(.91em, var(--desk-min-type)); }
 /* A role with its own portrait carries both marks. The art setting shows one. */
-.development img[data-face][data-size] { flex: none; border-radius: 0; object-fit: contain; }
-:root[data-art=initials] .development :is(img[data-face], [data-home-portrait]),
-:root:not([data-art=initials]) .development :is(img[data-face] + [data-monogram], [data-home-hero]:has([data-home-portrait]) [data-home-mate] [data-monogram]) { display: none !important; }
+.development :is(img, picture)[data-face][data-size] { flex: none; border-radius: 0; object-fit: contain; }
+:root[data-art=initials] .development :is(:is(img, picture)[data-face], [data-home-portrait]),
+:root:not([data-art=initials]) .development :is(:is(img, picture)[data-face] + [data-monogram], [data-home-hero]:has([data-home-portrait]) [data-home-mate] [data-monogram]) { display: none !important; }
 .development .crew-face { display: inline-grid; place-content: center; flex: none; border-radius: 50%; background: var(--selection); color: var(--ink-2); font: var(--desk-monogram); }
-.development :is(.crew-face, img[data-face])[data-size=rail] { width: var(--crew-face-rail); height: var(--crew-face-rail); font-size: var(--crew-face-type); justify-self: center; }
+.development :is(.crew-face, :is(img, picture)[data-face])[data-size=rail] { width: var(--crew-face-rail); height: var(--crew-face-rail); font-size: var(--crew-face-type); justify-self: center; }
 .development nav [role=treeitem][aria-current] .crew-face { background: var(--canvas); }
-.development :is(.crew-face, img[data-face])[data-size=thread] { width: var(--crew-face-thread); height: var(--crew-face-thread); font-size: var(--crew-face-type); }
-.development :is(.crew-face, img[data-face])[data-size=page] { width: var(--crew-face-page); height: var(--crew-face-page); }
-.development :is(.crew-face, img[data-face])[data-size=sheet] { width: var(--crew-face-sheet); height: var(--crew-face-sheet); font-size: var(--crew-face-type-sheet); }
+.development :is(.crew-face, :is(img, picture)[data-face])[data-size=thread] { width: var(--crew-face-thread); height: var(--crew-face-thread); font-size: var(--crew-face-type); }
+.development :is(.crew-face, :is(img, picture)[data-face])[data-size=page] { width: var(--crew-face-page); height: var(--crew-face-page); }
+.development :is(.crew-face, :is(img, picture)[data-face])[data-size=sheet] { width: var(--crew-face-sheet); height: var(--crew-face-sheet); font-size: var(--crew-face-type-sheet); }
 .development [data-crew-glyph] { display: inline-flex; color: var(--muted); }
 .development [data-crew-glyph=ink] { color: var(--ink); }
 .development [data-crew-glyph=ink-2] { color: var(--ink-2); }
@@ -2944,7 +2944,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-voyage-chat] [data-recipient-art] { display:flex; flex:none; width:var(--crew-face-page); }
 .development [data-recipient-art]:empty { display:none; }
 .development [data-recipient-art] img { object-fit:contain; }
-.development [data-availability] [data-signal] { margin-inline-end: var(--talk-space-6); vertical-align: middle; }
+.development [data-availability] [data-lamp] { margin-inline-end: var(--talk-space-6); vertical-align: middle; }
 .development [data-availability] { margin-left:auto; font-size:var(--talk-label); color:var(--ink-2); }
 .development #voyage-role-history { margin:var(--talk-space-4) 0 var(--talk-space-8); color:var(--muted); font-size:var(--talk-label); }
 .development [data-voyage-chat] :is([data-earlier-messages],[data-latest-messages]) { color:var(--primary); font-size:var(--talk-label); min-height:var(--desk-target); }
@@ -3276,13 +3276,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 }
 .development [data-plan-tools] [data-plan-result] { color:var(--ink-2); }
 .development [data-plan] [hidden] { display:none !important; }
-@media (prefers-reduced-motion: no-preference) {
-  .development:not([data-reduce=on]) [data-current-plan] article[data-status=running] .phase:not([data-tone=attention]) > [data-glyph] {
-    display:flex;
-    animation:crew-breathe var(--t-crew-signal) steps(9) infinite;
-    color:var(--primary);
-  }
-}
 
 /* The Ship rail keeps history and diagnostics outside today's work. */
 .development [data-ship-tools] { display:grid; gap:var(--talk-space-4); margin-top:auto; padding-top:var(--talk-space-16); }
@@ -3839,7 +3832,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 }
 /* The crew in the sidebar: a face, a name and what each is doing. */
 .development nav [data-crew-rail] { position: relative; grid-template-columns: var(--crew-face-sheet) minmax(0, 1fr) auto; row-gap: 0; padding-block: var(--talk-space-6); }
-.development nav [data-crew-rail] > :is(.crew-face, img[data-face]) { grid-row: 1 / 3; width: var(--crew-face-sheet); height: var(--crew-face-sheet); font-size: var(--crew-face-type-sheet); }
+.development nav [data-crew-rail] > :is(.crew-face, :is(img, picture)[data-face]) { grid-row: 1 / 3; width: var(--crew-face-sheet); height: var(--crew-face-sheet); font-size: var(--crew-face-type-sheet); }
 .development nav [data-crew-rail] > [data-crew-glyph] { grid-area: 1 / 3 / 3; }
 .development nav [data-crew-rail]:not(:has(> [data-rail-work])) > span { grid-row: 1 / 3; }
 /* The sidebar's list goes under its foot, never cut by it. */
@@ -3954,7 +3947,84 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .life-picture [data-loop=needle] { transform-origin: 50% 50%; }
 .development .life-picture [data-loop=pennant] { transform-origin: 0 50%; }
 .development .life-picture [data-loop=quill] { transform-origin: 10% 100%; }
-.development img[data-loop=nod] { transform-origin: 50% 100%; }
+/* Lamplight (components/lamp.ts). A lantern's font size is its height, and its colours are the state's. It is drawn a little past the room it takes. */
+.development [data-lamp] { --lamp: 20px; --glass: var(--lamp-warm); --frame: var(--lamp-frame); --mark: var(--lamp-mark); display: inline-block; flex: none; position: relative; width: var(--desk-glyph); height: var(--desk-glyph); font-size: var(--lamp); line-height: 0; vertical-align: middle; pointer-events: none; }
+.development [data-lamp] > * { position: absolute; left: 0; top: 50%; width: 1em; height: 1em; margin: -.5em calc((var(--desk-glyph) - 1em) / 2); }
+.development [data-lamp] svg { display: block; width: 100%; height: 100%; overflow: visible; color: inherit; }
+.development [data-lamp] :is(.frame-line, .mark, .prompt) { fill: none; stroke: var(--frame); stroke-linecap: round; stroke-linejoin: round; }
+.development [data-lamp] .frame { fill: var(--frame); }
+.development [data-lamp] .glass { fill: var(--glass); }
+.development [data-lamp] .flame { fill: var(--lamp-flame); }
+.development [data-lamp] .mark { stroke: var(--mark); }
+.development [data-lamp] .prompt { stroke: var(--lamp-frame); }
+.development [data-lamp] .words { fill: var(--muted); opacity: .45; }
+.development [data-lamp]:is([data-lamp=off], [data-lamp=held], [data-lamp=block]) { --glass: var(--lamp-dark); --frame: var(--muted); --mark: var(--ink-2); }
+.development [data-lamp][data-lamp=block] { --frame: var(--failure); --mark: var(--failure); }
+.development [data-lamp][data-lamp=wait] { --lamp: 23px; --glass: var(--lamp-call); --frame: var(--lamp-call); }
+.development [data-lamp][data-lamp=done], .development [data-finished] { --glass: var(--primary); --frame: var(--lamp-frame); --mark: var(--canvas); }
+.development [data-lamp] [data-halo] { border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--glass) 62%, transparent), color-mix(in srgb, var(--glass) 20%, transparent) 55%, transparent); scale: 1.5; }
+.development [data-lamp][data-lamp=wait] [data-halo] { scale: 1.75; }
+.development [data-lamp][data-lamp=done] [data-halo] { opacity: .6; }
+.development [data-lamp] [data-lantern] { transform-origin: 50% 9%; }
+.development [data-crew-rail][data-status=idle] [data-lamp] > :not([data-finished]) { display: none; }
+.development [data-lamp] [data-finished] > * { position: absolute; inset: 0; }
+.development [data-lamp] [data-finished] { background: radial-gradient(closest-side, var(--canvas) 70%, transparent); }
+.development [data-lamp][data-lamp=review] [data-lantern] { font-size: .84em; translate: -.18em .06em; }
+.development [data-lamp][data-lamp=review] { margin-inline-end: var(--talk-space-8); }
+.development [data-beam] { clip-path: polygon(0 42%, 100% 4%, 100% 96%, 0 58%); background: linear-gradient(to right, var(--lamp-warm), color-mix(in srgb, var(--lamp-warm) 60%, transparent) 40%, transparent); transform-origin: 0 50%; translate: .38em .06em; }
+.development [data-lamp] [data-ember] { width: .16em; height: .16em; margin: -.55em 0 0 .42em; border-radius: 50%; background: var(--lamp-warm); }
+/* A lantern and what its light falls on. */
+.development [data-lamp]:is([data-lamp=read], [data-lamp=write], [data-lamp=run]) { width: calc(var(--desk-glyph) + 1.15em); }
+.development :is([data-own-head], [data-crew-state]) [data-lamp] { margin-inline-end: var(--talk-space-6); }
+.development [data-lamp] > [data-lines] { left: 1.1em; overflow: hidden; }
+.development [data-lines] > i { position: absolute; }
+.development [data-pass] { left: 0; width: .5em; height: .13em; border-radius: 1em; background: linear-gradient(to right, transparent, var(--lamp-warm), transparent); }
+.development [data-pass='1'] { top: .215em; } .development [data-pass='2'] { top: .465em; } .development [data-pass='3'] { top: .715em; }
+.development [data-pen] { left: 0; top: .18em; width: .2em; height: .2em; border-radius: 50%; background: var(--lamp-flame); box-shadow: 0 0 0 .07em var(--lamp-warm); }
+.development [data-cursor] { left: .5em; top: .62em; width: .4em; height: .13em; border-radius: 1em; background: var(--lamp-frame); }
+/* Beside the name of what is running, the lantern is enough. */
+.development :is([data-crew-tool], [data-own-thread]) [data-lamp] { width: var(--desk-glyph); }
+.development :is([data-crew-tool], [data-own-thread]) [data-lines] { display: none; }
+/* A spark on its way. At rest it is halfway there. */
+.development [data-lamp]:is([data-lamp=send], [data-lamp=hand], [data-lamp=report]) { --lamp: 16px; width: 2.4em; }
+.development [data-lamp][data-lamp=report] { --glass: var(--primary); }
+.development [data-lamp] > [data-flight] { width: 100%; margin-inline: 0; }
+.development [data-spark] { position: absolute; left: 0; top: .5em; width: .26em; height: .26em; border-radius: 50%; background: var(--glass); transform: translate(1.05em, -.42em); }
+.development [data-spark]:not([data-spark='0']) { opacity: 0; }
+.development [data-spark='0'] { box-shadow: 0 0 0 .09em color-mix(in srgb, var(--glass) 35%, transparent); }
+/* What is loading: its lines, unlit, and the same lines where the light is. */
+.development [data-lamp-load] { --lit-height: 4.2em; display: flex; align-items: center; gap: var(--talk-space-16); max-width: 100%; font-size: var(--desk-glyph); animation: lamp-late var(--t-standard) var(--t-lamp-late) backwards; }
+.development [data-lamp-load][hidden] { display: none; }
+@keyframes lamp-late { from { opacity: 0; } }
+.development [data-lamp-load] [data-lamp] { --lamp: 44px; width: 1em; height: 1em; }
+.development [data-lamp-load] [data-lamp] > * { margin-inline: 0; }
+.development [data-lit] { position: relative; overflow: hidden; width: 16em; height: var(--lit-height); }
+.development [data-lit] u { display: block; height: .5em; margin-bottom: .6em; border-radius: 1em; background: var(--divider); }
+.development [data-lit] > div { position: absolute; inset: .2em 0 0; }
+.development [data-lit] u:nth-child(1) { width: 6em; } .development [data-lit] u:nth-child(2) { width: 13.5em; } .development [data-lit] u:nth-child(3) { width: 11em; } .development [data-lit] u:nth-child(4) { width: 15.5em; }
+.development [data-lit] [data-pool] { --wide: 4.4em; --tall: 1.7em; inset: auto; left: calc(-1 * var(--wide)); top: calc(.2em - var(--tall)); width: calc(var(--wide) * 2); height: calc(var(--tall) * 2); mask: radial-gradient(closest-side, black 20%, transparent); background: color-mix(in srgb, var(--lamp-warm) 22%, transparent); }
+.development [data-lit] [data-pool]:is([data-pool^=orbit], [data-pool^=firefly]) { --wide: 2.4em; --tall: 1.3em; }
+.development [data-pool] > div { position: absolute; left: var(--wide); top: var(--tall); width: 16em; }
+.development [data-pool] u { background: var(--lamp-warm); }
+.development [data-pool] > i { position: absolute; left: calc(50% - .14em); top: calc(50% - .14em); width: .28em; height: .28em; border-radius: 50%; background: var(--lamp-flame); box-shadow: 0 0 0 .1em var(--lamp-warm); }
+.development [data-pool='swing'] { transform: translate(5.6em, 1.7em); } .development [data-pool='swing'] > div { transform: translate(-5.6em, -1.7em); }
+.development [data-pool='orbit-1'] { transform: translate(2em, .9em); } .development [data-pool='orbit-1'] > div { transform: translate(-2em, -.9em); }
+.development [data-pool='orbit-2'] { transform: translate(9.2em, 2.9em); } .development [data-pool='orbit-2'] > div { transform: translate(-9.2em, -2.9em); }
+.development [data-pool='firefly-1'] { transform: translate(2.6em, 1.4em); } .development [data-pool='firefly-1'] > div { transform: translate(-2.6em, -1.4em); }
+.development [data-pool='firefly-2'] { transform: translate(6em, 2.6em); } .development [data-pool='firefly-2'] > div { transform: translate(-6em, -2.6em); }
+.development [data-pool='firefly-3'] { transform: translate(9.3em, 1.3em); } .development [data-pool='firefly-3'] > div { transform: translate(-9.3em, -1.3em); }
+/* A crew member at work, in the light of their lantern (design/scenery/rig.ts). */
+.development picture[data-act] { display: block; position: relative; overflow: visible; }
+.development picture[data-act] > :is(img, svg), .development picture[data-act] i, .development picture[data-act] i > svg { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.development picture[data-act]:has(> i) > img { visibility: hidden; }
+.development picture[data-act] svg { isolation: isolate; }
+.development [data-head] { transform-origin: 51% 76%; }
+.development [data-ear=near] { transform-origin: 42.6% 44.1%; } .development [data-ear=far] { transform-origin: 58.6% 38.3%; }
+.development [data-lids] { opacity: 0; }
+.development [data-lids] path { fill: none; stroke: var(--lamp-line); stroke-width: 6; stroke-linecap: round; }
+.development .light { stop-color: var(--lamp-warm); }
+.development [data-act=wait] .light { stop-color: var(--lamp-call); }
+.development .lamplit { mix-blend-mode: soft-light; }
 /* Home opens on the harbor: across the whole pane, under the page, and gone into it at the foot. */
 .development main > .life { display: none; }
 .development main:has(> .home-brief:not([hidden])) { position: relative; }
@@ -4053,7 +4123,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-box] [data-about] { padding-inline-start: var(--talk-space-10); border-radius: var(--r-md); background: var(--elevated); }
 .development [data-own-box] [data-about] button { flex: none; display: grid; place-items: center; width: var(--talk-glyph); height: var(--talk-glyph); min-height: 0; padding: 0; border: 0; background: none; }
 .development [data-own-head] { display: flex; align-items: center; gap: var(--talk-space-12); padding-bottom: var(--talk-space-16); }
-.development [data-own-head] :is(.crew-face, img[data-face]) { width: var(--crew-face-sheet); height: var(--crew-face-sheet); }
+.development [data-own-head] :is(.crew-face, :is(img, picture)[data-face]) { width: var(--crew-face-sheet); height: var(--crew-face-sheet); }
 .development [data-own-head] :is(h1, h2) { margin: 0; font-size: 1.22em; }
 .development [data-own-head] :is(h1, h2):focus { outline: 0; }
 .development [data-own-head] p { margin: 0; color: var(--ink-2); }
@@ -4085,7 +4155,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own] summary::-webkit-details-marker { display: none; }
 .development [data-own] summary:hover { color: var(--ink); }
 .development [data-own] :is(summary, [data-own-line]) svg { flex: none; }
-.development [data-own] :is(summary, [data-own-line]) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.development [data-own] :is(summary, [data-own-line]) > span:not([data-lamp]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .development [data-own] :is(summary, [data-own-line]) small { flex: none; }
 .development [data-own] details[open] > summary > svg:last-child { transform: rotate(var(--own-open)); }
 .development [data-own-item] code { font-family: var(--mono); font-size: .92em; }

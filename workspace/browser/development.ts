@@ -12,10 +12,11 @@ import { homeCrew } from '../components/home-crew'
 import { pagePlaces } from './page-places'
 import { homePagesHTML, pageName } from '../components/pages'
 import { harborScene } from '../components/life'
+import { loading } from '../components/lamp'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
+import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
 import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -2486,7 +2487,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         lastReview.has(v.slug) || ((view?.lost || v.waiting === undefined) && lastWaiting.has(v.slug))
       const own = listed.find(v => v.slug === shown), mission = shownMission(view)
       // Until the journal is read, the Voyage's status is unknown, and the row says so.
-      rail.querySelector('[data-row]')!.innerHTML = railVoyage({ title: voyageTitle, status, started: own?.started }, waits) + (view?.state==='ready' && view.sitting ? railWork(view) : '')
+      rail.querySelector('[data-row]')!.innerHTML = railVoyage({ title: voyageTitle, status, started: own?.started, slug: own?.slug }, waits, view) + (view?.state==='ready' && view.sitting ? railWork(view) : '')
       const draw = (li: HTMLElement, html: string) => {
         if (drawn.get(li) !== html) { drawn.set(li, html); li.innerHTML = html }
       }
@@ -3855,7 +3856,7 @@ function voyageComposer(port: CrewPort) {
     const status = draft?.changed ? 'Disconnected' : pinned ? '' : inboxLabel(r) ?? (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : live || (busy ? 'Unavailable' : 'Available'))
     const state = host.querySelector<HTMLElement>('[data-availability]')!
     if (state.textContent !== status) {
-      state.innerHTML = live ? activitySignal : ''
+      state.innerHTML = live ? activityLamp(r) : ''
       state.append(status)
     }
     const exchange = host.querySelector<HTMLElement>('[data-exchange]')!
@@ -4783,7 +4784,7 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
       counts.set(label, (counts.get(label) ?? 0) + 1)
       const shown = work ? activity(r) ?? label : label
       if (state.textContent !== shown || state.dataset.rosterState !== label) {
-        state.innerHTML = work ? activitySignal : ''
+        state.innerHTML = work ? activityLamp(r) : ''
         state.append(shown)
         state.dataset.rosterState = label
       }
@@ -4952,6 +4953,7 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
     dirty = false
     body.replaceChildren()
     say('Reading the crew…')
+    body.innerHTML = loading()
     try {
       const chart = await port.read()
       if (!validateChart(chart)) throw Error()
@@ -4959,7 +4961,7 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
     } catch {
       if (generation !== mine || !page.isConnected) return
       say('Couldn’t verify the crew structure.')
-      body.append(button('Try again', load))
+      body.replaceChildren(button('Try again', load))
     }
   }
   return { page, load, refresh }

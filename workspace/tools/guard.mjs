@@ -35,9 +35,10 @@ export function inputs() {
 
 // Conservative source restrictions complement compiler resolution. This is an
 // engineering check for trusted source, not a sandbox for untrusted scripts.
+// 'navigator': names the crew role, as a key in a table.
 function checkSource(p, text) {
   if (
-    /\b(import\s*(?:\(|\/)|require\b|eval\b|Function\b|process\b|globalThis\b|fetch\b|XMLHttpRequest\b|WebSocket\b|EventSource\b|Worker\b|SharedWorker\b|navigator\b|electron\b|show\w+Picker\b)|@ts-(ignore|nocheck|expect-error)|\/\/\/\s*<reference|\\u(?:\{|[0-9a-fA-F]{4})/.test(
+    /\b(import\s*(?:\(|\/)|require\b|eval\b|Function\b|process\b|globalThis\b|fetch\b|XMLHttpRequest\b|WebSocket\b|EventSource\b|Worker\b|SharedWorker\b|navigator\b(?!': )|electron\b|show\w+Picker\b)|@ts-(ignore|nocheck|expect-error)|\/\/\/\s*<reference|\\u(?:\{|[0-9a-fA-F]{4})/.test(
       text,
     )
   )
@@ -203,7 +204,7 @@ export function checkPreferences(src) {
     throw Error('Unregistered style')
   for (const [, body] of css.matchAll(/(?:animation|transition)\s*:\s*([^;}]+)/g))
     if (
-      !['crew-breathe var(--t-crew-signal) steps(9) infinite', 'crew-signal var(--t-crew-signal) steps(9) infinite'].includes(body.trim()) &&
+      !['crew-breathe var(--t-crew-signal) steps(9) infinite', 'lamp-late var(--t-standard) var(--t-lamp-late) backwards'].includes(body.trim()) &&
       !/^(none\b|reply-arrival\s+var\(--t-arrival\)|background\s+var\(--t-feedback\)|view-arrival var\(--t-standard\)|menu-arrival var\(--t-fast\))/.test(
         body.trim(),
       )

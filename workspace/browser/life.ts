@@ -1,4 +1,5 @@
 import { drawing, type Drawn, type World } from '../components/life'
+import { lampArt, lampLoops, loadingArt, rig, turn, wave, type Lamp, type Loops } from '../components/lamp'
 
 // Draws the scenery its hosts ask for, and moves it. Each small loop is one endless animation of a
 // piece's transform or opacity on a layer of its own, so the compositor runs it and no script does.
@@ -6,15 +7,10 @@ import { drawing, type Drawn, type World } from '../components/life'
 // Each moves 30 times a second, all on the same beat. Nothing here travels a whole pixel in that time,
 // so it looks as smooth as 120 does, for a third of the work.
 const RATE = 30
-const wave = (t: number, turns = 1) => Math.sin(t * turns * 2 * Math.PI)
-/** A gesture: 0 at rest, eased to 1 over the share `slow` of the loop, held, and back. */
-function turn(t: number, slow: number, held: number) {
-  const x = t < slow ? t / slow : t < slow + held ? 1 : t < slow * 2 + held ? 1 - (t - slow - held) / slow : 0
-  return x * x * (3 - 2 * x)
-}
 // Each loop: its length in seconds, and how the piece stands and how clear it is at each share of it.
 // One em is a hundredth of the picture's width.
-const loops: Record<string, [number, (t: number) => Keyframe]> = {
+const loops: Loops = {
+  ...lampLoops,
   cloud: [160, t => ({ transform: `translateX(${wave(t) * 3}em)` })],
   gull: [46, t => ({ transform: `translate(${wave(t) * 7.5}em, ${wave(t, 5) * .4}em)` })],
   far: [24, t => ({ transform: `translateX(${wave(t) * .7}em)` })],
@@ -34,9 +30,9 @@ const loops: Record<string, [number, (t: number) => Keyframe]> = {
   needle: [8, t => ({ transform: `rotate(${wave(t) * 16 + wave(t, 4) * 3}deg)` })],
   quill: [10, t => ({ transform: `translateX(${wave(t) * 1.3}em) rotate(${wave(t, 3) * 5}deg)` })],
   idle: [11, t => ({ transform: `translateY(${wave(t, 2) * .35}em) rotate(${wave(t) * .9}deg)` })],
-  // A crew member at work, in its portrait: a small nod over the task.
-  nod: [6.4, t => ({ transform: `rotate(${turn(t, .08, .38) * 5}deg) scaleY(${1 - turn(t * 2 % 1, .11, .03) * .05})` })],
 }
+// A lantern, the lines that are loading, and a crew member's portrait.
+const LIT = '[data-lamp-of], [data-lamp-load], picture[data-act]'
 const FRAMES = 60, drawn: Record<string, Keyframe[]> = {}
 const frames = (name: string) => drawn[name] ??= Array.from({ length: FRAMES + 1 }, (_, i) => loops[name][1](i / FRAMES))
 
@@ -112,23 +108,63 @@ export function life(root: HTMLElement) {
     }
     let spare = kept.length - KEEP
     if (spare > 0) kept = kept.filter(k => k.el.isConnected || spare-- <= 0)
-    for (const face of root.querySelectorAll('img[data-loop]')) if (!watched.has(face)) { watched.set(face, ''); see(face) }
+    light()
     for (const el of moving) if (!el.isConnected) { moving.delete(el); seen.unobserve(el) }
     wind()
   }
+
+  // The world a lantern is from. Every Voyage and Ship is in the Nautical one until a look can be chosen.
+  const world: World = 'nautical'
+  // Who was working when last drawn, and when each of them finished.
+  const busy = new Map<string, number>(), DONE = 2600
+  function light() {
+    for (const el of root.querySelectorAll<HTMLElement>(LIT)) {
+      const { lamp, lampWho: who, act, who: role } = el.dataset, now = lamp ?? act ?? ''
+      if (watched.get(el) === now) continue
+      if (act) {
+        const face = el.querySelector('img')!
+        el.insertAdjacentHTML('beforeend', rig(role!, face.src))
+      } else el.innerHTML = lamp ? lampArt(lamp as Lamp, world) : loadingArt(world)
+      if (who) {
+        if (lamp !== 'lit') busy.set(who, ['think', 'read', 'write', 'run', 'review', 'hand', 'report'].includes(lamp!) ? 0 : -DONE)
+        else {
+          if (busy.get(who) === 0) busy.set(who, performance.now())
+          const since = performance.now() - (busy.get(who) ?? -DONE)
+          // A turn that ends shows its tick for a moment, wherever that crew member is drawn.
+          if (since < DONE && !quiet(el)) {
+            const tick = document.createElement('b')
+            tick.dataset.finished = ''
+            tick.innerHTML = lampArt('done', world)
+            el.append(tick)
+            const a = tick.animate([{ opacity: 1 }, { opacity: 1, offset: .8 }, { opacity: 0 }], { duration: DONE })
+            a.currentTime = since
+            a.onfinish = () => tick.remove()
+          }
+        }
+      }
+      if (!watched.has(el) && el.querySelector('[data-loop]')) see(el)
+      watched.set(el, now)
+    }
+  }
+  /** Whether what is in this host stands still: everything does, or it is of a kind someone has stopped. */
+  const quiet = (el: HTMLElement) => still() || 'no' + el.dataset.moves![0].toUpperCase() + el.dataset.moves!.slice(1) in root.dataset
 
   // Every loop counts from one start, so a piece keeps its place when the page is drawn again. One that
   // can't be seen has no animation at all: the page would run a frame for it each time the display does.
   const going = new Map<Element, Animation>()
   function wind() {
     const run = !document.hidden && !still()
+    const rests = (el: Element) => el.matches(LIT) && quiet(el as HTMLElement)
+    const hostOf = (piece: Element) => piece.closest('.life') ?? piece.closest(LIT)
     for (const [piece, a] of going)
-      if (!run || !piece.isConnected || !moving.has(piece.closest('.life') ?? piece)) { a.cancel(); going.delete(piece) }
+      if (!run || !piece.isConnected || !moving.has(hostOf(piece)!) || rests(hostOf(piece)!)) { a.cancel(); going.delete(piece) }
     if (run) for (const el of moving) {
-      const pieces = el instanceof HTMLImageElement ? [el] : el.querySelectorAll<HTMLElement>('[data-loop]')
+      if (rests(el)) continue
+      // A lantern's own pieces move together, and each lantern a little apart from the next.
+      const own = el.matches(LIT) ? [...(el as HTMLElement).dataset.lampOf ?? ''].reduce((n, c) => n + c.charCodeAt(0), 0) % 40 * 100 : undefined
       let i = 0
-      for (const piece of pieces) {
-        const name = piece.dataset.loop!, late = i++ * 1700
+      for (const piece of el.querySelectorAll<HTMLElement>('[data-loop]')) {
+        const name = piece.dataset.loop!, late = own ?? i++ * 1700
         if (going.has(piece)) continue
         const a = piece.animate(frames(name), { duration: loops[name][0] * 1000, iterations: Infinity, easing: `steps(${Math.round(loops[name][0] * RATE)})` })
         a.startTime = -late
@@ -146,7 +182,7 @@ export function life(root: HTMLElement) {
   root.addEventListener('animationstart', ({ target, animationName }) => {
     if (animationName.startsWith('crew-')) { signals.unobserve(target as Element); signals.observe(target as Element) }
   })
-  new MutationObserver(fill).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-way', 'data-reduce', 'data-no-identity', 'data-loop', 'data-world', 'data-height'] })
+  new MutationObserver(fill).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-way', 'data-reduce', 'data-no-identity', 'data-no-underway', 'data-no-atwork', 'data-no-sending', 'data-no-loading', 'data-loop', 'data-world', 'data-height'] })
   new MutationObserver(fill).observe(page, { attributes: true, attributeFilter: ['data-theme'] })
   document.addEventListener('visibilitychange', wind)
   asked.addEventListener('change', wind)

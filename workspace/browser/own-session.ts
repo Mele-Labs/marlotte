@@ -79,7 +79,8 @@ export function ownConversation(port: OwnPort, name: string) {
           if (row === at) at = at.nextElementSibling
           else thread.insertBefore(row, at)
         }
-        put(head, ownHeadHTML(next, el.dataset.view === 'beside'))
+        put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.order.flatMap(id => items.get(id) ?? [])))
+        get('[data-lamp-load]').hidden = !next.reading
         const words = ownNoticeHTML(next)
         put(notice, words)
         notice.hidden = !words
