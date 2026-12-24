@@ -115,3 +115,35 @@ function terse(t) {
   }, [])
   t.calls = less(t.calls); return t
 }
+
+// ---- The hard moments
+function later(calls, after, by) { for (const c of calls) { if (c.at > after) { c.at += by; c.to += by } if (c.calls) later(c.calls, after, by) } }
+function hold(t, after, by) { later(t.calls, after, by); for (const h of t.chapters) if (h.at > after) h.at += by; t.to += by }
+// One command that goes on and on.
+function hang(t) { const c = t.calls.find(c => c.cmd === TESTS); for (const x of t.calls) if (x.at > c.at) { x.at += 1500; x.to += 1500 } for (const h of t.chapters) if (h.at > c.at) h.at += 1500; c.to += 1500; t.to += 1500; return c }
+// A command that ended well, and then nothing for seven minutes.
+function silence(t) { const c = t.calls.findLast(c => c.cmd === TESTS && !c.fails && c.ch === 4); hold(t, c.to - .01, 420); return c }
+// Nine at work: one waits on him, one failed, one has said nothing for five minutes.
+function trouble(t) {
+  crowd(t, 9); const now = t.calls.find(c => c.asks).at + 98, crew = t.calls.filter(c => c.who), who = n => crew.find(c => c.name === n), all = [...crew, ...crew.flatMap(c => c.calls.filter(x => x.calls))]
+  const give = (c, from, x) => { c.calls = c.calls.filter(y => y.at < from && !y.calls); for (const y of c.calls) y.to = Math.min(y.to, from); c.calls.push({ ...x, id: 'c' + ++ids, ch: 0, by: c, at: from, to: from + x.s }) }
+  for (const c of all) c.to = now + 300
+  give(who('Surveyor'), now - 40, { ...Run('Put the app on the old phone', 'xcrun devicectl device install app --device old-iphone build/ios/Build/Products/Debug-iphoneos/Harbor.app', undefined, 340), waits: 1 })
+  give(who('Carpenter'), now - 75, Run('Check the label at every size', 'npx playwright test tests/charts/age-label.spec.ts --reporter=line --workers=2', { n: 0, end: ['2 failed, 14 passed'] }, 9, { fails: 1 }))
+  give(who('Quartermaster'), now - 325, Run('Fetch the library’s own tests', 'git clone --depth 1 https://example.org/maplibre-gl-js.git build/maplibre', undefined, 625))
+  t.to = Math.max(t.to, now + 320); return now
+}
+// About a hundred and fifty long commands from an agent that says nothing between them.
+function many() {
+  const at = 'cd /Users/you/harbor && source .venv/bin/activate && ', FORMS = [
+    i => [at + `NODE_ENV=test npx vitest run packages/charts/tests/${['tiles', 'queue', 'age', 'disk', 'pins'][i % 5]}/case-${i}.test.ts --reporter=verbose --pool=forks 2>&1 | tail -40`, 6],
+    i => [`/bin/zsh -lc "rg -n --hidden -g '!node_modules' 'keep(Tile|Chart)${i % 7}' packages/charts/src packages/shared/src | sort -u"`, 1],
+    i => [at + `python tools/measure_tiles.py --since 2026-11-${10 + i % 18} --by age --format table --out build/reports/tiles-${i}.txt`, 11],
+    i => [at + `export CI=1 && npx tsc --noEmit -p packages/${['charts', 'shared', 'app'][i % 3]}/tsconfig.json --incremental false`, 8],
+    i => [`/bin/zsh -lc "sed -n '${i * 3 + 1},${i * 3 + 80}p' packages/charts/src/${['tiles', 'layers', 'protocol', 'source'][i % 4]}.ts"`, .4],
+    i => [at + `xcodebuild -workspace ios/Harbor.xcworkspace -scheme Harbor -destination 'platform=iOS Simulator,name=iPhone 14' test -only-testing:HarborTests/${['Disk', 'Signal', 'Paths'][i % 3]}Tests/testCase${i}`, 24]]
+  const beats = Array.from({ length: 150 }, (_, i) => { const [cmd, s] = FORMS[(i * 5 + (i / 7 | 0)) % 6](i); return [Run('', cmd, i % 23 === 22 ? { n: 0, end: ['1 failed'] } : { n: 30, line: n => 'ok ' + (n + 1), end: ['Done'] }, s, i % 23 === 22 ? { fails: 1 } : {}), ...i % 12 === 11 ? edits('src/charts', ['tiles.ts pins.ts age.ts', 'view.tsx', 'disk.ts source.ts'][i % 3], D.store) : []] })
+  const t = plan([{ said: '', beats }]); hold(t, t.calls[70].to, 85)
+  const from = t.calls.find((c, i) => i > 96 && c.kind === 'run' && t.calls[i - 1].kind === 'run').at + .1, helper = (i, of) => { const at = from + i * .1, c = { kind: 'crew', who: '', name: 'Helper', of, asked: of + '.', answer: 'Done.', id: 'c' + ++ids, ch: 0, at, s: 0 }; Object.assign(c, plan([{ said: of + '.', beats: Array.from({ length: 30 }, (_, n) => { const [cmd, s] = FORMS[(n + i) % 6](n + i * 40); return [Run('', cmd, { n: 0, end: ['Done'] }, s)] }) }], at + 1, 5, c)); return c }
+  t.calls.push(...['Find every use of the old store', 'Measure tiles on an old phone', 'Read the map library’s notes', 'List what the tests miss'].map((of, i) => helper(i, of))); t.calls.sort((a, b) => a.at - b.at); t.to = Math.max(t.to, ...t.calls.map(c => c.to)); return t
+}

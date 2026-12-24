@@ -55,14 +55,15 @@ function load(at) {
   draft = ''; delete box.dataset.state; turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
-  turn = new Turn(set.show === 'one' ? ONE() : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
+  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
   if (set.says === 'less') terse(turn)
   if (at === 'quiet') { turn.chapters = [{ n: 0, said: '', at: 0 }]; for (const c of turn.calls) c.ch = 0 }
   const crew = turn.calls.find(c => c.who === 'engineer'), asks = turn.calls.find(c => c.asks)
-  if (at !== undefined) {
+  const hard = { hang, silence, trouble }[at]?.(turn)
+  if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
     const inner = crew.calls.find(c => c.calls), test = turn.calls.find(c => c.cmd === TESTS)
-    turn.allowed = ['end'].includes(at)
-    turn.t = { five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
+    turn.allowed = ['end', 'trouble'].includes(at)
+    turn.t = { hang: hard?.at + 1290, silence: hard?.to + 190, trouble: hard, five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
     if (at === 'stopped' || at === 'lost') turn.over = at
   }
   draw(true)

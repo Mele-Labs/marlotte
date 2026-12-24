@@ -6,26 +6,41 @@ Open [index.html](index.html). It uses the app's own theme, lantern, icons and f
 
 ## Where it stands
 
-There are two looks, under Drawn as: the ship, proposed, and the log, the first one, which the owner found too plain. **The ship has had no independent review yet.** The review below is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md).
+There are two looks, under Drawn as: the ship, proposed, and the log, the first one, which the owner found too plain. An independent review of the ship (`docs/design/reviews/2026-12-24-working-card-proposal.md` at `d1f82d00`) asked for eight changes. All eight are made here, and the same reviewer has not looked again. The review further down is of the log. What the owner turned down on the way is in [product decisions](../../DECISIONS.md).
 
 ## The ship
 
 A card 92 points tall while First mate works, and 144 while crew are out. At the left is the ship the conversation belongs to, on its own water and in its own light, fading into the card. Beside it are First mate's words, what it is doing now, and the count.
 
+**Whether it is still going.** The second line always says how the action stands, and time is counted from the last thing the session reported.
+
+| What is known | The card says |
+|---|---|
+| A command is running | "Running, 48 s" |
+| It ended | "Finished", or "Didn't work" |
+| Ten seconds and nothing has begun | "Finished. Thinking, 3 min" |
+| Five minutes on one command | "Still running, 21 min. Nothing new since 08:40", in the attention color |
+| Five minutes with nothing at all | "Finished. Thinking, 5 min. Nothing new since 08:42", in the attention color |
+| Something of First mate's failed and hasn't been put right | "1 failed", beside the count |
+
+It never says stuck. An agent sends a command's output only when it ends, so "nothing new" is all that is known.
+
+**A long command** loses its leading `cd`, environment and shell wrapper, and what only passes its output on, and is shortened in the middle. Pointing at it or reaching it with the keyboard shows the whole, without moving the page.
+
 **Whose ship.** The picture is `drawing()` in [life.ts](../../../workspace/components/life.ts), the scenery the app already has: a Voyage's own ship in a Voyage, and the Ship's own where there is none, in its world and in both themes. The lantern is that world's too. The app draws a Voyage's ship from its name today. Picking the hull, sails and paint is the [ship creator](../prototypes/voyage-creators/README.md), which isn't in the app; what is picked there would show here with no change to this design.
 
 | What really happened | What moves |
 |---|---|
-| First mate begins an action | The water goes by one stroke and the ship rides it, once |
+| First mate begins an action | The water goes by one stroke and the ship rides it, once, and then both rest ten seconds however many begin |
 | An action is running | The lantern, in the way that goes with that kind of work |
 | Crew are sent | The row for crew opens, and each comes into it |
-| Crew begin an action | Their face lifts, once |
+| Crew begin an action | Their face lifts, once, with the same rest |
 | It waits on the owner | Nothing. The lantern changes, and the words say so |
 | The turn ends | The card closes, leaving the count, what went wrong and the files changed |
 
 The ship never moves along: in a Voyage, where it stands says how far the Voyage is.
 
-**Many crew at once.** They share one row, so the card is as tall with nine as with one. Each has a face, a name and what they are doing now, crew sent by crew included. As many are shown as have room for their words, five or six at full width and two on a phone, and the rest are counted: "4 more at work", which opens the whole list. Where fewer than three would fit with words, more faces and one line of the newest work take their place.
+**Many crew at once.** They share one row, so the card is as tall with nine as with one. Each has a face, a name, a time and what they are doing now, crew sent by crew included. First is whoever waits on the owner, then what failed, then whoever has been quiet for five minutes, each with a word and how long. Nobody changes places while the pointer or the keyboard is among them. Five fit at full width and two on a phone. The rest are counted, with any trouble among them: "7 more, 1 quiet", which opens the whole list. Pressing someone who waits goes to that action. In the app it should go to their question, which this prototype doesn't draw. Where only one would fit with words, more faces and one line of the newest work take their place.
 
 **Against the principles.** [Principles](../principles.md) say to avoid "ocean backgrounds throughout working surfaces". This is a small picture on the card that is working, for as long as it works.
 
@@ -78,7 +93,7 @@ Not taken: boxes and arrows, dragging and zooming. A turn is a line, not a web.
 
 ## What the app can tell
 
-Read in `desktop/own-session.cjs`: a command's output comes only when it ends, so while it runs the card shows the command and its time. If First mate says nothing between actions, there is no heading to use. The card then says Working, and its groups go by kind. That is under Go to, "No words between actions".
+Read in `desktop/own-session.cjs`: a command's output comes only when it ends, so while it runs the card shows the command and its time. If First mate says nothing between actions, there is no heading to use. The card then says Working, and its groups keep the order of the work: a new one begins with a change, after a failure, after a minute with nothing, or at 25 actions. Each is named by what is in it and when it began, "Changed 2 files, ran 12 commands, 08:58", and opening the list opens the newest. That is under Go to, "150 long commands".
 
 First mate's short remarks between actions are messages in the conversation today. Here they become the headings. A long one should stay a message, and begin a new card after it.
 
@@ -99,7 +114,7 @@ What Codex gives was read in the schema that the installed 0.174.0 writes, offli
 | Helpers it starts itself | Nested under their line | A thread for each | "Helper", with no face, and what it was asked in place of what it is doing, so that five can be told apart. Marlotte's own crew keep name and face on any agent, as Marlotte gives them |
 | Words before an action | Text between actions | Messages between actions | "Working" |
 
-"Says less" under The agent shows the long turn with a command's words, helpers' names and web pages missing. **Not known until a live turn:** how often Codex writes a sentence between actions. Where it seldom does, the groups are long.
+"Says less" under The agent shows the long turn with a command's words, helpers' names and web pages missing. **Not known until a live turn:** how often Codex writes a sentence between actions. Where it seldom does, the groups are named by what is in them.
 
 ## Decided
 
