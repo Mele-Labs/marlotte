@@ -7,9 +7,10 @@ const need = ok => { if (!ok) throw Error('Hosting unavailable') }
 const id = (value, prefix) => typeof value === 'string' && value.startsWith(prefix) && /^[A-Za-z0-9_-]{1,64}$/.test(value.slice(prefix.length))
 
 // `agreed(role, facts)` says whether the owner has already agreed to exactly these facts, for a session
-// of their own (own-role.cjs). Without it every binding is shown and answered here. With `recovers`, a
+// of their own (own-role.cjs). Without it every binding is shown and answered here.
+// `unusual(role, facts)` is what they are asked when they haven't. With `recovers`, a
 // launch whose end the Engine didn't record is settled by `beforeResume`, as after a restart, at the next one.
-function nativeHosting({ ship, native, show, onInvalidate, beforeResume, beforeClaim, agreed, recovers }) {
+function nativeHosting({ ship, native, show, onInvalidate, beforeResume, beforeClaim, agreed, unusual, recovers }) {
   need(typeof ship === 'string' && ship && typeof native?.prepare === 'function')
   const sessions = new Map()
   const used = new WeakSet()
@@ -152,7 +153,7 @@ function nativeHosting({ ship, native, show, onInvalidate, beforeResume, beforeC
         return ticket.answer(expired() ? 'cancel' : answer)
       }
       const result = agreed?.(state.role, facts) === true ? { answer: 'bind', outcome: await finish('bind') }
-        : await dialog.ask(win, { facts, finish })
+        : await dialog.ask(win, { facts, finish, words: unusual?.(state.role, facts) })
       if (result.answer === 'cancel') return 'cancelled'
       if (result.error) return 'refresh'
       if (result.answer === 'bind' && result.outcome === 'Allowed') return 'allowed'

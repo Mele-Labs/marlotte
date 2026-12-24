@@ -600,3 +600,41 @@ test('a command plays only from a real press of its own button, or ⌘↵ in it,
   p.tick()
   assert.equal(p.sent.filter(x => x[0] === 'own-act').length, 2)
 })
+
+test('main is told that Send or Start was pressed only for the press of that one, once', async () => {
+  const p = load(false, false, false, true), last = () => p.sent.at(-1).slice(1)
+  const el = (tag, data, inside = {}) => ({ dataset: data, matches: s => tag === 'textarea' && s.startsWith('[data-own] textarea'), closest(s) { return s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s === '[data-id]' ? { dataset: { id: inside.id } } : s.startsWith('[data-own] button') && tag === 'button' && ['send', 'again', 'retry'].includes(data.ownAct) ? this : null } })
+  const act = async (action, more) => { await p.crew.own.act({ role: 'first-mate', action, ...more }); return last()[1] }
+  const click = (target, isTrusted = true) => p.fire('click', { isTrusted, target }), enter = more => p.fire('keydown', { isTrusted: true, key: 'Enter', target: el('textarea', {}), ...more })
+  assert.equal(await act('send'), false) // a script, with the owner about
+  for (const action of ['send', 'retry']) { click(el('button', { ownAct: action })); assert.deepEqual([await act(action), await act(action)], [true, false]) }
+  enter(); assert.equal(await act('send'), true)
+  click(el('button', { ownAct: 'again' }, { id: 'a' })); assert.deepEqual([await act('again', { id: 'b' }), await act('again', { id: 'a' })], [false, true])
+  for (const wrong of [() => click(el('button', { ownAct: 'send' }), false), () => click(el('button', { ownAct: 'more' })), () => enter({ isTrusted: false }), () => enter({ repeat: true }), () => enter({ shiftKey: true }), () => enter({ isComposing: true })]) { wrong(); assert.equal(await act('send'), false) }
+  click(el('button', { ownAct: 'send' })); assert.equal(await act('send', { role: 'engineer' }), false)
+  click(el('button', { ownAct: 'send' })); p.tick(); assert.equal(await act('send'), false) // drawn again later
+})
+
+test('one Return is one message, whichever way it is sent', async () => {
+  const field = { value: 'Hello', dataset: { crewComposer: 'first-mate', conversation: '', crewTarget: 'role' }, matches: s => s.startsWith('[data-own] textarea'), closest: s => s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s.startsWith('textarea[data-crew-composer]') ? field : null }
+  const old = p => p.crew.act({ action: 'send', role: 'first-mate', text: 'Hello', conversation: '' }), own = p => p.crew.own.act({ action: 'send', role: 'first-mate', text: 'Hello' })
+  const pressed = () => { const p = load(false, false, false, true); p.fire('keydown', { isTrusted: true, key: 'Enter', target: field }); return p }
+  let p = pressed(); await own(p)
+  assert.equal(p.sent.at(-1)[2], true)
+  assert.equal(await old(p), false)
+  assert.equal(await p.crew.hold({ action: 'send', role: 'first-mate', text: 'Hello', conversation: '' }), false)
+  assert.equal(p.sent.length, 1)
+  p = pressed(); await old(p); await own(p)
+  assert.deepEqual(p.sent.map(x => [x[0], x[2]]), [['crew-act', undefined], ['own-act', false]])
+  // Beside a Page, Send waits for the Page to be saved. Its press is held for that message, and for no other.
+  p = pressed()
+  const n = p.crew.own.hold('first-mate')
+  assert.equal(p.crew.own.hold('first-mate'), undefined)
+  assert.equal(await old(p), false)
+  const later = more => p.crew.own.act({ action: 'send', role: 'first-mate', text: 'Hello', held: n, ...more }).then(() => p.sent.at(-1).slice(1))
+  assert.equal((await later({ role: 'engineer' }))[1], false)
+  assert.equal((await later({ action: 'again', id: 'a' }))[1], false)
+  assert.equal(JSON.stringify(await later()), JSON.stringify([{ action: 'send', role: 'first-mate', text: 'Hello' }, true]))
+  assert.equal((await later())[1], false)
+  assert.equal(load(false, false, false, true).crew.own.hold('first-mate'), undefined)
+})

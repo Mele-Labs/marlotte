@@ -131,12 +131,16 @@ async function run(browser,width,theme){
     const step=()=>page.locator('main article[data-step=wake]')
     const overview=async()=>{ await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click()); await step().waitFor() }
     const start=()=>page.evaluate(()=>window.__press.menu('do:note'))
+    // Markers show only while he leaves notes. A press on one ends that and opens it.
+    const none=async()=>assert.equal(await page.locator('[data-note-marks] > *').count(),0,'nothing is over the app')
+    const choosing=async fn=>{ await start(); await bar.waitFor(); await fn(); if (await mode.count()) await page.keyboard.press('Escape'); await mode.waitFor({state:'detached'}); await none() }
     await overview()
     await start()
     await bar.getByText('Click anything').waitFor()
     const title=step().getByText('Resume after restart')
     await title.hover()
-    assert.match(await mode.locator('[data-note-tag]').innerText(),/Resume after restart/)
+    // Its own words are in sight, so the outline is enough.
+    assert.deepEqual([await mode.locator('[data-note-ring]').isVisible(),await mode.locator('[data-note-tag]').isVisible()],[true,false])
     await shoot('note-mode')
     await title.click()
     await write.waitFor()
@@ -167,7 +171,8 @@ async function run(browser,width,theme){
     assert.equal(kept().length,1)
     await page.keyboard.press('Escape')
     await mode.waitFor({state:'detached'})
-    await page.waitForFunction(()=>document.querySelectorAll('[data-note-marks] button').length===2)
+    await none()
+    await choosing(()=>page.waitForFunction(()=>document.querySelectorAll('[data-note-marks] button').length===2))
     crew.off=false
     await store.flush()
     await page.evaluate(()=>window.__press.tell('reports-changed'))
@@ -244,15 +249,21 @@ async function run(browser,width,theme){
 
     // A marker is in its thing, after a redraw and a restart too, and says what changed and what was answered.
     const near=async()=>{ const a=await page.locator('[data-note-marks] button:visible[aria-label*="Resume after restart"]').first().boundingBox(), b=await step().boundingBox(); return a.x<b.x+b.width && a.y<b.y+b.height && a.x+a.width>b.x && a.y+a.height>b.y }
-    await page.waitForFunction(()=>document.querySelector('[data-note-marks] button[aria-label*="Resume after restart"]:not([hidden])'))
-    for (let i=0;i<20 && !await near();i++) await new Promise(go=>setTimeout(go,50))
-    assert.ok(await near())
+    await choosing(async()=>{
+      await page.waitForFunction(()=>document.querySelector('[data-note-marks] button[aria-label*="Resume after restart"]:not([hidden])'))
+      for (let i=0;i<20 && !await near();i++) await new Promise(go=>setTimeout(go,50))
+      assert.ok(await near())
+    })
     await context.close()
     context=await visit(plan([{...steps[0],status:'running'},steps[1]]))
     await overview()
+    await none()
+    await start()
     await page.waitForFunction(()=>document.querySelector('[data-note-marks] button'))
     if (!await mark.first().isVisible()) await step().scrollIntoViewIfNeeded()
     await mark.first().click()
+    await mode.waitFor({state:'detached'})
+    await page.locator('[data-note-here]').waitFor()
     assert.match(await pop.innerText(),/It was “On hold” when you wrote this\. It’s “In progress” now\./)
     assert.equal(await pop.getByRole('button').allInnerTexts().then(x=>x.join()),'Resolve,Add another','no control that does nothing')
     await heard(2,'Fixed in build abc.')
@@ -303,7 +314,7 @@ async function run(browser,width,theme){
     await page.keyboard.press('Escape')
     await mode.waitFor({state:'detached'})
     const beside=()=>page.waitForFunction(()=>{ const m=[...document.querySelectorAll('[data-note-marks] button')].find(b=>b.title==='Which ships?' && !b.hidden), p=document.querySelector('[data-page-of] [data-words]'); return m && Math.abs(m.getBoundingClientRect().y-p.getBoundingClientRect().y)<40 })
-    await beside()
+    await choosing(beside)
     const before=kept().length
     await store.flush()
     assert.equal(kept().length,before,'it waits for the Page')
@@ -313,18 +324,18 @@ async function run(browser,width,theme){
     await page.waitForFunction(()=>document.querySelector('[data-page-of^=pg_]'))
     await store.flush()
     await page.evaluate(()=>window.__press.tell('reports-changed'))
-    await page.locator('[data-note-marks] button:visible[title="Which ships?"]').waitFor()
-    await beside()
+    await choosing(beside)
     const quoted=kept().at(-1)
     assert.deepEqual([quoted.text,quoted.at.quote.id],['Which ships?','Ships wait outside.'])
     assert.match(quoted.at.page.id,/^page:pg_/)
     await page.locator('[data-words]').first().click({position:{x:12,y:10}})
     await page.keyboard.press('End')
     await page.keyboard.type(' Always.')
+    await start()
+    const line=await page.locator('[data-words]').first().boundingBox(), spot=await mark.boundingBox()
     await mark.click()
     assert.match(await pop.innerText(),/The words it was on have changed/)
     await shoot('page-note')
-    const line=await page.locator('[data-words]').first().boundingBox(), spot=await mark.boundingBox()
     assert.ok(Math.abs(spot.y-line.y)<40,'the marker stays on its paragraph')
     await page.keyboard.press('Escape')
     log(width,'A note on a paragraph keeps its words, and says when they change')
@@ -362,14 +373,14 @@ async function run(browser,width,theme){
     await page.locator(`section.pages [data-page="${watch}"]`).click()
     await page.locator(`[data-page-of="${watch}"]`).waitFor()
     const why=page.locator('[data-note-marks] button:visible[title="Why Ana?"]')
-    await why.waitFor()
+    await choosing(()=>why.waitFor())
     engine.mate(watch,p=>({...p,paragraphs:p.paragraphs.map((x,i)=>i ? x : {...x,text:'Ana first, at six.'})}))
     await page.locator('[data-words]').nth(1).click()
     await page.keyboard.press('End')
     await page.keyboard.type(' Then Cy.')
     await page.keyboard.press('Meta+s')
     await until('joined',()=>texts(watch)==='Ana first, at six.|Ben second. Then Cy.')
-    await why.waitFor()
+    await start()
     await why.click()
     assert.match(await pop.innerText(),/The words it was on have changed/)
     await page.keyboard.press('Escape')
@@ -411,7 +422,7 @@ async function run(browser,width,theme){
     await page.evaluate(()=>window.__press.tell('reports-changed'))
     await page.evaluate(()=>document.querySelector('[data-ship-pages]').click())
     await page.locator(`section.pages [data-page="${later}"]`).click()
-    await page.locator('[data-note-marks] button:visible[title="Why Cy?"]').waitFor()
+    await choosing(()=>page.locator('[data-note-marks] button:visible[title="Why Cy?"]').waitFor())
     log(width,'Notes follow a draft left behind that is saved as the app opens again')
     assert.deepEqual(await page.evaluate(()=>[window.__press.acts,window.__press.sent,window.__press.errors,window.__press.checks||0]),[[],[],[],0])
   } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
@@ -448,13 +459,19 @@ async function placing(browser,width,theme){
     await page.keyboard.press('Escape')
     await mode.waitFor({state:'detached'})
     if (width<768) await page.locator('main').evaluate(el=>{ el.scrollTop=0 })
+    await page.mouse.move(width/2,790)
     await page.waitForTimeout(200)
+    await shoot('voyage-after')
+    assert.equal(await page.locator('[data-note-marks] > *').count(),0,'five notes left and nothing over the app')
+    const start=async()=>{ await page.evaluate(()=>window.__press.menu('do:note')); await mode.locator('[data-note-bar]').waitFor(); await page.waitForTimeout(200) }
+    const end=async()=>{ await page.keyboard.press('Escape'); await mode.waitFor({state:'detached'}) }
+    await start()
     await shoot('voyage-notes')
     const covers=await page.evaluate(()=>{
       const all=[...document.querySelectorAll('[data-note-marks] button')], out=[], r=all.map(b=>b.getBoundingClientRect()), meet=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1
       r.forEach((a,i)=>r.forEach((b,j)=>{ if (i<j&&meet(a,b)) out.push('two markers') }))
       const walk=document.createTreeWalker(document.querySelector('main-host'),NodeFilter.SHOW_TEXT), range=document.createRange()
-      while (walk.nextNode()) { const el=walk.currentNode.parentElement; if (!walk.currentNode.data.trim()||el.closest('[data-note-marks],.visually-hidden')||!el.checkVisibility({visibilityProperty:true})) continue; range.selectNodeContents(walk.currentNode); for (const x of range.getClientRects()) if (r.some(a=>meet(a,x))) out.push(walk.currentNode.data) }
+      while (walk.nextNode()) { const el=walk.currentNode.parentElement; if (!walk.currentNode.data.trim()||el.closest('[data-note-marks],[data-note-mode],.visually-hidden')||!el.checkVisibility({visibilityProperty:true})) continue; range.selectNodeContents(walk.currentNode); for (const x of range.getClientRects()) if (r.some(a=>meet(a,x))) out.push(walk.currentNode.data) }
       return out
     })
     assert.deepEqual(covers,[],'a marker covers nothing')
@@ -468,6 +485,7 @@ async function placing(browser,width,theme){
       const at=await marks.and(page.locator('[title="Why is this held?"]')).boundingBox(), end=await page.locator('main article[data-step=wake] [data-open-step]').evaluate(b=>{ const r=document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right })
       assert.ok(Math.abs(at.x-end)<=12,`${at.x} by ${end}`)
     }
+    await end()
     // One on First mate's conversation stays with it: on its own page and beside the Voyage.
     await page.locator('[data-beside-toggle]').click()
     await page.locator('[data-beside] [data-own-thread]').getByText('Ready when you are.').waitFor()
@@ -476,11 +494,13 @@ async function placing(browser,width,theme){
     await page.keyboard.press('Escape')
     await mode.waitFor({state:'detached'})
     assert.equal(crew.reports.at(-1).attached.find(a=>a.kind==='role')?.id,'role:first-mate')
-    await page.waitForTimeout(200)
+    await start()
     await shoot('beside-note')
     { const a=await marks.and(page.locator('[title="Too quiet"]')).boundingBox(), b=await page.locator('[data-beside]').boundingBox(); assert.ok(a.x>=b.x,'the marker is by the conversation') }
+    await end()
     await page.locator('[data-beside] [data-own-act=leave]').click()
     await page.locator('[data-beside]').waitFor({state:'hidden'})
+    await start()
     await marks.and(page.locator('[title="Too far from the goal"]')).click()
     assert.match(await pop.innerText(),/Too far from the goal/)
     assert.doesNotMatch(await pop.innerText(),/More rain|Example Ship/)
@@ -489,6 +509,7 @@ async function placing(browser,width,theme){
     const place={key:'voyage:build',kind:'voyage',name:'Deliver messages',quote:'',was:'',part:'',path:'',screen:'Deliver messages',marks:[],width,height:800,theme,voyage:{title:'Deliver messages',slug:'build'}}
     await host.note({},require('node:crypto').randomUUID(),'Good Voyage',place)
     await page.evaluate(()=>window.__press.tell('reports-changed'))
+    await start()
     const both=marks.filter({hasText:'2'})
     await both.click()
     assert.match(await pop.innerText(),/2 notes here[\s\S]*(Too far[\s\S]*Good Voyage|Good Voyage[\s\S]*Too far)/)
@@ -503,14 +524,21 @@ async function placing(browser,width,theme){
     assert.doesNotMatch(await side.innerText(),/Nothing is recorded/)
     await shoot('deck-voyage')
     await page.keyboard.press('Escape')
+    // With every button of the top bar and an answer, all of them still fit.
+    for (let n=1;n<=crew.reports.length;n++) crew.answer(n,'Done.')
+    await store.hear(); await page.evaluate(()=>window.__press.tell('reports-changed'))
+    await page.locator('[data-note-replies]').waitFor()
+    await page.waitForTimeout(200); await shoot('top-bar')
+    { const all=page.locator('[data-note-replies]'); assert.match(await all.innerText(),/^\d+\s+replies$/); assert.ok(await all.evaluate(b=>b.scrollWidth<=b.clientWidth+1)); assert.equal(await page.locator('main-host > header .current').isVisible(),width>=768) }
+    { const r=await page.locator('main-host > header > button:visible').evaluateAll(all=>all.map(b=>b.getBoundingClientRect()).map(b=>[b.left,b.right])); assert.ok(r.every(([a,b],i)=>a>=0 && b<=width && (!i || a>=r[i-1][1]-1)),JSON.stringify(r)) }
     // Customize opens beside what was clicked, and never on it.
-    if (width>=768) for (const on of ['#journal-plan','nav [data-place=home]']) {
+    if (width>=768) for (const on of ['nav [data-place=home]']) {
       await page.locator(on).first().click({button:'right'})
       await page.getByRole('menuitem',{name:'Customize'}).click()
-      const box=page.locator('dialog[data-customize]'), a=await box.boundingBox(), b=await page.locator(on.startsWith('nav') ? 'nav [role=tree]' : '[data-plan-column]').boundingBox()
+      const box=page.locator('dialog[data-customize]'), a=await box.boundingBox(), b=await page.locator('nav [role=tree]').boundingBox()
       const gap=Math.max(a.x-(b.x+b.width),b.x-(a.x+a.width))
       await page.waitForTimeout(300)
-      await shoot('customize-'+(on.startsWith('nav') ? 'sidebar' : 'plan'))
+      await shoot('customize-sidebar')
       assert.ok(gap>=0 && gap<=40,on+' '+gap)
       await page.keyboard.press('Escape')
     }
@@ -523,6 +551,289 @@ async function placing(browser,width,theme){
     assert.deepEqual(await page.evaluate(()=>window.__press.errors),[])
     log(width,'Each marker is on its own thing and covers nothing, and two in one place share one')
   } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
+}
+// He drags across an area to leave a note, over whatever is open, and is told quietly of an answer.
+async function areas(browser,width,theme){
+  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-areas-'))), crew=reportsEngine(), engine=pagesEngine()
+  await engine.native.savePage(JSON.stringify({title:'Harbor',paragraphs:['Ships wait outside.','Tides turn at six.','Gulls follow.']}),'one')
+  const steps=[{id:'wake',role:'engineer',status:'held',title:'Resume after restart',requires:['review']},{id:'review',role:'first-mate',status:'waiting',title:'Independent review'},{id:'tides',role:'engineer',status:'waiting',title:'Show today’s tides without a connection'}]
+  let page, context, h
+  const store=reportStore({native:crew.native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false,standing:id=>h.standing(id)})
+  const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
+  h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false,join:joinDraft,placed:(draft,page)=>store.placed(draft,page)})
+  const calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
+  const visit=async()=>{
+    await context?.close()
+    ;({page,context}=await open(browser,{width,height:800,theme,crew:null,statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
+      pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined)),feedback:(name,...args)=>host[name]({},...args)}))
+    await page.locator('header [data-note-start]').waitFor()
+  }
+  const at=selector=>page.locator(selector), shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
+  const box=async(...all)=>{ const r=[]; for (const x of all) r.push(await x.boundingBox()); const a=Math.min(...r.map(b=>b.x)), b=Math.min(...r.map(b=>b.y)); return {x:a,y:b,width:Math.max(...r.map(b=>b.x+b.width))-a,height:Math.max(...r.map(b=>b.y+b.height))-b} }
+  const drag=async(b,out=6,half)=>{
+    const x=Math.max(1,b.x-out), y=Math.max(1,b.y-out), right=Math.min(width-1,b.x+b.width+out), low=Math.min(799,b.y+b.height+out)
+    await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move((x+right)/2,(y+low)/2,{steps:4}); await page.mouse.move(right,low,{steps:4})
+    await half?.()
+    await page.mouse.up()
+    return {x,y,width:right-x,height:low-y}
+  }
+  const until=async fn=>{ for (let i=0;i<100;i++) { if (await fn()) return; await new Promise(go=>setTimeout(go,50)) } throw Error('It never came: '+fn) }
+  const near=(a,b,most=4)=>assert.ok(['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=most),JSON.stringify([a,b]))
+  const refs=(r,kind)=>r.attached.filter(a=>a.kind===kind), quiet=async()=>assert.deepEqual(await page.evaluate(()=>[String(getSelection()),document.querySelectorAll('[data-note-marks] > *').length]),['',0])
+  const begin=async()=>{ await at('header [data-note-start]').click(); await at('[data-note-bar]').getByText('Esc when you’re done.').waitFor() }
+  const saved=async n=>{ await until(()=>crew.reports.length===n); return crew.reports.at(-1) }
+  const field=()=>page.locator('[data-note-mode] textarea')
+  const gone=()=>at('[data-note-mode]').waitFor({state:'detached'})
+  const go=place=>page.evaluate(place=>document.querySelector(place).click(),place)
+  const step=id=>at(`main article[data-step=${id}]`)
+  try {
+    await visit()
+    await go('nav [data-journey-row]'); await step('wake').waitFor()
+    await shoot('way-in')
+    { const b=await at('header [data-note-start]').boundingBox(); assert.ok(b.x>0 && b.x+b.width<=width && (width>=768 || b.height>=44),JSON.stringify(b)) }
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+    // The button starts it and ends it, by the pointer or the keys.
+    const lit=()=>at('header [data-note-start]').getAttribute('aria-pressed')
+    assert.equal(await lit(),'false')
+    await begin(); assert.equal(await lit(),'true'); assert.match(await at('[data-note-bar]').innerText(),/^Drag across an area/)
+    await at('header [data-note-start]').click(); await gone(); assert.equal(await lit(),'false')
+    await at('header [data-note-start]').focus(); await page.keyboard.press('Enter'); await at('[data-note-bar]').waitFor(); await page.keyboard.press('Escape'); await gone()
+    assert.ok(await at('header [data-note-start]').evaluate(b=>document.activeElement===b))
+    // The keys alone still leave a note on a thing.
+    await page.keyboard.press('Enter'); await at('[data-note-bar]').waitFor()
+    await step('review').locator('button').first().evaluate(b=>b.focus()); await page.keyboard.press('Enter'); await page.keyboard.type('By the keys'); await field().waitFor(); await page.keyboard.press('Enter')
+    assert.equal(refs(await saved(1),'step')[0].id,'step:build:review'); assert.equal(refs(crew.reports[0],'area').length,0)
+    await page.keyboard.press('Escape'); await gone()
+
+    // Two steps, typed on at once.
+    await step('review').evaluate(el=>el.scrollIntoView({block:'center'}))
+    await begin()
+    const two=await box(step('wake'),step('review'))
+    const drawn=await drag(two,4,async()=>{ near(await at('[data-note-ring][data-area]').boundingBox(),{x:two.x-4,y:two.y-4,width:two.width+8,height:two.height+8}); assert.ok(await at('[data-note-write]').isHidden()); await shoot('dragging') })
+    await page.keyboard.type('These two say the same')
+    await field().waitFor()
+    assert.equal(await field().inputValue(),'These two say the same')
+    near(await at('[data-note-ring][data-area]').boundingBox(),drawn)
+    await shoot('area-box')
+    await quiet()
+    await page.keyboard.press('Enter')
+    let one=await saved(2)
+    const [area]=refs(one,'area'), inside=refs(one,'area-inside').map(r=>r.title).join('|')
+    assert.match(area.id,/^\d+x\d+ at \d+,\d+$/); assert.match(inside,/Resume after restart/); assert.match(inside,/Independent review/); assert.doesNotMatch(inside,/tides/)
+    assert.ok(one.picture.length>1000)
+    assert.match(refs(one,'voyage')[0]?.id ?? refs(one,'part')[0]?.id,/build/)
+    if (shots) fs.writeFileSync(path.join(shots,`${width}-${theme}-area-picture.jpg`),one.picture)
+
+    // Part of a press: a small slip is a click, Escape ends only the drag, and a line along words is an area.
+    await at('[data-note-bar]').getByText('saved').waitFor()
+    const name=await step('wake').getByText('Resume after restart').first().boundingBox()
+    await page.mouse.move(name.x+10,name.y+8); await page.mouse.down(); await page.mouse.move(name.x+14,name.y+10); await page.mouse.up()
+    await field().waitFor(); assert.equal(await at('[data-note-ring][data-area]').count(),0); await page.keyboard.press('Enter')
+    await field().waitFor({state:'hidden'})
+    await drag(two,0,async()=>{ await page.keyboard.press('Escape') })
+    assert.ok(await at('[data-note-bar]').isVisible()); assert.ok(await field().isHidden())
+    await page.mouse.move(name.x,name.y+name.height/2); await page.mouse.down(); await page.mouse.move(name.x+name.width,name.y+name.height/2,{steps:3}); await page.mouse.up()
+    await field().waitFor(); assert.equal(await at('[data-note-ring][data-area]').count(),1)
+    // Words selected past the edge of the box are not a press elsewhere.
+    await page.keyboard.type('First of two')
+    const f=await field().boundingBox()
+    await page.mouse.move(f.x+4,f.y+8); await page.mouse.down(); await page.mouse.move(f.x+f.width+40,f.y+8,{steps:3}); await page.mouse.up()
+    await page.waitForTimeout(150)
+    assert.deepEqual([await field().inputValue(),crew.reports.length],['First of two',2])
+    // An Engine that won't take it leaves the words where they are. Then another drag sends them and goes on.
+    crew.refuse=true
+    await drag(await step('tides').boundingBox(),0)
+    await at('[data-note-write]').getByText('Your words are still here').waitFor()
+    assert.deepEqual([await field().inputValue(),crew.reports.length],['First of two',2])
+    crew.refuse=false
+    await drag(await step('tides').boundingBox(),2)
+    one=await saved(3)
+    assert.equal(one.note,'First of two')
+    await until(async()=>await field().isVisible() && await field().inputValue()==='')
+    await page.keyboard.type('Half of an area'); await page.keyboard.press('Escape'); await gone(); await quiet()
+    log(width,'A drag leaves a note on an area, names what is in it, and loses no words to a slip, a refusal or the next drag')
+
+    // The button ends it with words in the box too, by the pointer or the keys. They stay, unsent.
+    const unsent=()=>Object.values(host.drafts()).map(d=>d.words)
+    for (const end of [()=>at('header [data-note-start]').click(),async()=>{ await at('header [data-note-start]').focus(); await page.keyboard.press('Space') }]) {
+      await begin()
+      assert.equal(await at('[data-note-bar]').innerText(),'Esc when you’re done.','he has left one before')
+      if (width<768) assert.ok((await at('[data-note-bar]').boundingBox()).height<48,'one row')
+      await drag(two,4); await page.keyboard.type('Half a thought'); await field().waitFor()
+      await until(()=>unsent().includes('Half a thought'))
+      await end(); await gone(); await page.waitForTimeout(150)
+      assert.equal(await at('[data-note-mode]').count(),0,'it stays off')
+      assert.deepEqual([crew.reports.length,unsent().sort()],[3,['Half a thought','Half of an area']])
+      assert.equal(await lit(),'false')
+      host.keep({},Object.fromEntries(Object.entries(host.drafts()).filter(([,d])=>d.words!=='Half a thought')))
+      await visit(); await go('nav [data-journey-row]'); await step('wake').waitFor()
+      if (width<768) await step('review').evaluate(el=>el.scrollIntoView({block:'center'}))
+    }
+    await begin(); await drag(two,4); await field().waitFor(); await at('header [data-note-start]').click(); await gone()
+    assert.deepEqual([crew.reports.length,unsent()],[3,['Half of an area']])
+    // A right click is a click here. The note stays open as the button comes up, and no menu opens.
+    await begin()
+    await step('wake').getByText('Resume after restart').first().click({button:'right'})
+    await field().waitFor(); await page.waitForTimeout(100)
+    assert.deepEqual([await field().isVisible(),await at('dialog[data-module-menu]').count()],[true,0])
+    await page.keyboard.press('Escape'); await gone()
+    // On the mark of a note it opens that note.
+    await begin()
+    await at('[data-note-marks] button').first().click({button:'right'})
+    await at('[data-note-pop]').waitFor(); await page.waitForTimeout(100); assert.ok(await at('[data-note-pop]').isVisible())
+    await page.keyboard.press('Escape'); await at('[data-note-here]').waitFor({state:'detached'}); await quiet()
+    log(width,'The button ends it and keeps his words unsent, and a right click is a click')
+
+    // Left unsent, the app closes. It goes on from the list, on the same area, and another area starts empty.
+    await visit()
+    const list=()=>at('dialog[data-panel]'), feedback=async()=>{ await page.evaluate(()=>window.__press.menu('do:feedback')); await list().locator('[data-report-list]').waitFor() }
+    await go('nav [data-journey-row]'); await step('wake').waitFor()
+    await feedback()
+    assert.equal(await list().locator('[data-report-list] > li').count(),4,'every note is listed')
+    await list().locator('summary',{hasText:'Half of an area'}).click()
+    await list().getByRole('button',{name:'Finish it'}).locator('visible=true').click()
+    await field().waitFor(); assert.equal(await field().inputValue(),'Half of an area')
+    near(await at('[data-note-ring][data-area]').boundingBox(),await step('tides').boundingBox(),8)
+    // Left, and gone on with in a window of another size: what is sent is as the picture shows it.
+    await page.keyboard.press('Escape'); await gone()
+    await page.setViewportSize({width:width-40,height:760})
+    await feedback()
+    await list().locator('summary',{hasText:'Half of an area'}).click()
+    await list().getByRole('button',{name:'Finish it'}).locator('visible=true').click()
+    await field().waitFor()
+    const ringed=await at('[data-note-ring][data-area]').boundingBox(), whole=await step('tides').boundingBox()
+    await page.keyboard.press('Enter'); await saved(4)
+    { const r=crew.reports[3], [,w,h,x,y]=refs(r,'area')[0].id.match(/^(\d+)x(\d+) at (-?\d+),(-?\d+)$/).map(Number), [,aw,ah]=refs(r,'area-on')[0].id.match(/^(\d+)x(\d+)/).map(Number)
+      near({x,y,width:w,height:h},ringed,2); near({x:0,y:0,width:aw,height:ah},{x:0,y:0,width:whole.width,height:whole.height},2)
+      assert.equal(refs(r,'window')[0].id,`${width-40}x760`) }
+    await page.setViewportSize({width,height:800})
+    assert.match(refs(crew.reports[3],'area-inside').map(r=>r.title).join(),/tides/)
+    await gone()
+    // From the list a note shows its area, also once the window is another size.
+    for (const size of [width,width-60]) {
+      await page.setViewportSize({width:size,height:800})
+      await feedback()
+      await list().locator('summary',{hasText:'These two say the same'}).click()
+      await list().locator('[data-note-go]:visible').click()
+      await at('[data-note-pop]').waitFor()
+      await page.waitForTimeout(100)
+      near(await at('[data-note-here]').boundingBox(),await box(step('wake'),step('review')),15)
+      if (size===width) await shoot('from-list')
+      await page.keyboard.press('Escape')
+      await at('[data-note-here]').waitFor({state:'detached'}); await quiet()
+    }
+    await page.setViewportSize({width,height:800})
+    log(width,'An unsent note on an area goes on after a quit, and the list points to each area')
+
+    // A press still down when he leaves is let go over the app, and does nothing there.
+    await step('wake').evaluate(el=>el.scrollIntoView({block:'center'}))
+    const under=await step('wake').locator('[data-open-step]').boundingBox(), where=()=>page.evaluate(()=>document.querySelector('.journey > :not([hidden])')?.dataset.view+location.hash)
+    const was0=await where()
+    for (const twice of [false,true]) {
+      await begin()
+      if (twice) { await page.mouse.move(under.x+under.width/2,under.y+60); await page.mouse.down(); await page.mouse.move(under.x+8,under.y+8,{steps:4}); await page.keyboard.press('Escape') }
+      else { await page.mouse.move(under.x+8,under.y+8); await page.mouse.down() }
+      await page.keyboard.press('Escape'); await gone(); await page.mouse.up(); await page.waitForTimeout(150)
+      assert.equal(await where(),was0,'the step stays shut')
+    }
+    // The next press is the app's again.
+    await page.mouse.click(under.x+8,under.y+8); await until(async()=>await where()!==was0)
+    await go('nav [data-journey-row]'); await step('wake').waitFor()
+    log(width,'A press begun while leaving notes never reaches the app')
+
+    // An answer is told of once, in the top bar, and is marked where it is read.
+    const told=()=>at('header [data-note-replies]')
+    assert.ok(await told().isHidden())
+    crew.answer(2,'They do. One is gone now.'); await store.hear(); await page.evaluate(()=>window.__press.tell('reports-changed'))
+    await told().waitFor(); assert.deepEqual([(await told().innerText()).replace(/\s+/g,' '),await told().getAttribute('aria-label')],['1 reply','1 reply'])
+    await page.waitForTimeout(200); await shoot('reply'); await quiet()
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+    await told().click()
+    await list().getByText('They do. One is gone now.').waitFor()
+    assert.equal(await list().getByText('· New').count(),1)
+    await page.waitForTimeout(300); await shoot('reply-list')
+    await told().waitFor({state:'hidden'})
+    await page.keyboard.press('Escape')
+    await visit(); await page.waitForTimeout(200)
+    assert.ok(await told().isHidden(),'seen stays seen after a restart')
+    await feedback(); assert.equal(await list().getByText('· New').count(),0); await page.keyboard.press('Escape')
+    log(width,'An answer is told of quietly until he has seen it')
+
+    // Nothing under a drag hears it: the sidebar's edge, a Page's paragraphs, a dialog, the palette, a menu.
+    let n=4
+    const leave=async(b,text,out)=>{ await drag(b,out); await page.keyboard.type(text); await field().waitFor(); await quiet(); await page.keyboard.press('Enter'); return saved(++n) }
+    if (width>=768) {
+      const rail=await at('nav').boundingBox(), edge=await at('[data-rail-edge]').boundingBox()
+      await begin()
+      one=await leave({x:edge.x+edge.width/2,y:300,width:200,height:120},'Too wide',0)
+      assert.equal((await at('nav').boundingBox()).width,rail.width)
+      // From the top bar, down across the sidebar and the page.
+      one=await leave({x:rail.width-60,y:10,width:300,height:200},'All of this',0)
+      await page.keyboard.press('Escape'); await gone()
+    }
+    await go('[data-ship-pages]')
+    await at('section.pages [data-page^=pg_]').first().click()
+    const lines=at('[data-page-of] [data-words]')
+    await lines.nth(2).waitFor()
+    const text=()=>lines.allInnerTexts().then(t=>t.join('|')), was=await text()
+    await begin()
+    one=await leave(await box(lines.nth(0),lines.nth(1)),'Join these',3)
+    assert.match(refs(one,'page')[0].id,/^page:pg_/)
+    assert.match(refs(one,'area-inside').map(r=>r.title).join('|'),/Ships wait outside\..*Tides turn at six\./)
+    assert.doesNotMatch(refs(one,'area-inside').map(r=>r.title).join('|'),/Gulls/)
+    await shoot('area-page')
+    await page.keyboard.press('Escape'); await gone()
+    assert.equal(await text(),was)
+    const start=()=>page.evaluate(()=>window.__press.menu('do:note'))
+    await page.evaluate(()=>window.__press.menu('settings'))
+    const dialog=at('dialog:modal').first()
+    await dialog.waitFor(); await start(); await at('[data-note-bar]').waitFor()
+    const d=await dialog.boundingBox()
+    one=await leave({x:d.x+20,y:d.y+20,width:Math.min(300,d.width-40),height:160},'In settings',0)
+    assert.match(refs(one,'part')[0]?.id ?? '',/^part:dialog:/)
+    await page.keyboard.press('Escape'); await gone(); assert.ok(await dialog.isVisible()); await page.keyboard.press('Escape')
+    await page.evaluate(()=>window.__press.menu('search'))
+    await dialog.waitFor(); await start(); await at('[data-note-bar]').waitFor()
+    const q=await dialog.boundingBox()
+    one=await leave({x:q.x+10,y:q.y+60,width:q.width-20,height:Math.min(120,q.height-70)},'In search',0)
+    assert.match(refs(one,'part')[0]?.id ?? '',/^part:dialog:/)
+    await shoot('area-search')
+    await page.keyboard.press('Escape'); await gone(); assert.ok(await dialog.isVisible()); await page.keyboard.press('Escape')
+    await at('main').click({button:'right',position:{x:16,y:6}})
+    const menu=at('dialog[data-module-menu]')
+    await menu.waitFor(); await start(); await at('[data-note-bar]').waitFor()
+    one=await leave(await menu.boundingBox(),'In the menu',-4)
+    assert.ok(refs(one,'area-inside').length>1)
+    await page.keyboard.press('Escape'); await gone(); assert.ok(await menu.isVisible(),'the menu heard nothing'); await page.keyboard.press('Escape')
+    await quiet()
+    assert.deepEqual(await page.evaluate(()=>[window.__press.acts,window.__press.errors]),[[],[]])
+    log(width,'A drag works over the sidebar’s edge, a Page, a dialog, the palette and a menu, and none of them hears it')
+  } finally { await context?.close(); fs.rmSync(root,{recursive:true,force:true}) }
+}
+// The same over an answer that one press gives a crew member.
+async function approving(browser,width,theme){
+  const at=new Date().toISOString(), role=(name,title,more)=>({name,title,since:at,status:'idle',busy:false,running:true,holding:at,thread:[],...more})
+  const {page,context}=await open(browser,{width,height:800,theme,crew:{state:'ready',login:'shared',roles:[role('first-mate','First mate'),role('architecture','Architecture',{status:'waiting',busy:true,composer:'busy',
+    thread:[{kind:'card',id:'c1',tool:'Bash',fields:[{name:'command',text:'cargo test'}],state:'waiting',at}]})]},feedback:async name=>name==='list' ? {state:'ok',resolves:false,unreadable:0,moved:{},reports:[]} : name==='keep' || {}})
+  try {
+    await page.evaluate(()=>document.querySelector('nav li[data-crew-rail=architecture]').click())
+    const allow=page.locator('button[data-crew-behavior=allow]')
+    await allow.waitFor()
+    const b=await allow.boundingBox(), x=b.x+b.width/2, y=b.y+b.height/2, acts=()=>page.evaluate(()=>window.__press.acts.filter(a=>a.action==='answer').length), mode=page.locator('[data-note-mode]')
+    for (const how of ['held','dragged','right']) {
+      await page.locator('header [data-note-start]').click(); await mode.waitFor()
+      const button=how==='right' ? 'right' : 'left'
+      if (how==='dragged') { await page.mouse.move(x+3,y+3); await page.mouse.down(); await page.mouse.move(x-60,y-60,{steps:4}); await page.keyboard.press('Escape'); await page.mouse.move(x,y,{steps:4}) }
+      else { await page.mouse.move(x,y); await page.mouse.down({button}) }
+      await page.keyboard.press('Escape'); await mode.waitFor({state:'detached'})
+      await page.mouse.up({button}); await page.waitForTimeout(150)
+      assert.equal(await acts(),0,how)
+      assert.equal(await page.locator('dialog[data-module-menu]').count(),0)
+    }
+    await page.mouse.click(x,y)
+    await page.waitForFunction(()=>window.__press.acts.some(a=>a.action==='answer' && a.behavior==='allow'))
+    log(width,'A press begun while leaving notes never answers a request, and the next one does')
+  } finally { await context.close() }
 }
 // Customize changes the section that was clicked, at once, and through every redraw.
 async function customize(browser,width,theme){
@@ -569,26 +880,15 @@ async function customize(browser,width,theme){
     await box.waitFor({state:'detached'})
     await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click())
     await page.locator('#journal-plan').waitFor()
-    await on('#journal-plan')
-    await press('Move up').click()
-    const [plan,needs]=await Promise.all(['[data-plan-column]','[data-waiting]'].map(s=>page.locator('main '+s).boundingBox()))
-    assert.ok(plan.y+plan.height<=needs.y)
-    await page.locator('[data-plan-column] button').last().focus()
-    await page.keyboard.press('Tab')
-    assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[data-waiting]')),'Tab follows the new order')
-    // The two columns change places whole, where there are two.
-    if (width>=1200) {
-      const at=async()=>(await Promise.all(['[data-plan-column]','[data-waiting]','[data-place-pages]'].map(s=>page.locator('main '+s).boundingBox()))).map(b=>[Math.round(b.x),Math.round(b.width)]), before=await at()
-      assert.ok(before[0][0]===before[1][0] && before[0][0]+before[0][1]<=before[2][0],String(before))
-      await press('Move right').click()
-      await shoot('voyage-columns')
-      const [plan,needs,own]=await at()
-      assert.ok(plan[0]===needs[0] && own[0]+own[1]<=plan[0] && Math.abs(plan[1]-before[0][1])<2,String([plan,needs,own]))
-      await press('Move left').click()
-      assert.deepEqual(await at(),before)
-    }
+    // A Voyage is arranged by its blocks, so there is nothing to customize on it.
+    await page.locator('#journal-plan').click({button:'right'})
+    await page.locator('dialog[data-module-menu]').waitFor()
+    assert.equal(await page.getByRole('menuitem',{name:'Customize'}).count(),0)
+    await page.keyboard.press('Escape')
     // Leaving the screen closes it.
     await page.evaluate(()=>document.querySelector('nav [data-place=home]').click())
+    await on('[data-home-pages] h2')
+    await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click())
     await box.waitFor({state:'detached'})
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
     assert.deepEqual(await page.evaluate(()=>window.__press.errors),[])
@@ -710,17 +1010,20 @@ async function unsent(browser,width,theme){
     assert.equal(at.crew.reports[0].note,'Mine')
   })
   await part('A note is resolved where it is, leaves its place, and is opened again from the list',async at=>{
-    const marks=()=>at.page.locator('[data-note-marks] button:visible').count(), list=at.page.locator('dialog[data-panel]')
+    // Markers show only while he leaves notes.
+    const shown=()=>at.page.locator('[data-note-marks] button:visible').count(), list=at.page.locator('dialog[data-panel]')
     await at.box(); await at.page.keyboard.type('Why twice?'); await at.page.keyboard.press('Enter')
     await at.until(()=>at.crew.reports.length===1); await at.page.keyboard.press('Escape')
-    await at.until(async()=>await marks()===1)
+    const marks=async n=>{ assert.equal(await shown(),0); await at.start(); await at.page.waitForTimeout(200); await at.until(async()=>await shown()===n) }
+    await marks(1)
     await at.page.locator('[data-note-marks] button:visible').click()
     const pop=at.page.locator('[data-note-pop]')
     if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-resolve.png`)})
     await pop.getByRole('button',{name:'Resolve'}).click()
     await pop.getByRole('button',{name:'Reopen'}).waitFor()
     await at.page.keyboard.press('Escape')
-    await at.until(async()=>await marks()===0)
+    await marks(0)
+    await at.page.keyboard.press('Escape')
     at.crew.resolve(1,true,'agent:first-mate@demo')
     await at.page.evaluate(()=>window.__press.menu('do:feedback'))
     await list.getByRole('heading',{name:'Resolved'}).waitFor()
@@ -735,7 +1038,7 @@ async function unsent(browser,width,theme){
     await at.page.evaluate(()=>window.__press.tell('reports-changed'))
     await at.until(async()=>await list.getByRole('button',{name:/Resolve|Reopen/}).count()===0)
     await at.page.keyboard.press('Escape')
-    await at.until(async()=>await marks()===1)
+    await marks(1)
   })
   const listing=async at=>{ await at.page.evaluate(()=>window.__press.menu('do:feedback')); const list=at.page.locator('dialog[data-panel]'); await list.locator('[data-report-list]').waitFor(); return list }
   await part('A note is sent once, however the window ends while it goes',async at=>{
@@ -791,5 +1094,5 @@ async function unsent(browser,width,theme){
 }
 ;(async()=>{
   const browser=await pw.chromium.launch({executablePath:EXE,args:['--disable-background-networking']})
-  try { for (const [width,theme] of [[1440,'midnight'],[390,'fieldnotes']]) { if (!process.env.PLACING) { await unsent(browser,width,theme); await run(browser,width,theme) } await placing(browser,width,theme); await customize(browser,width,theme) } } finally { await browser.close() }
+  try { for (const [width,theme] of [[1440,'midnight'],[390,'fieldnotes']]) { if (process.env.AREAS) { await approving(browser,width,theme); await areas(browser,width,theme); continue } if (!process.env.PLACING) { await unsent(browser,width,theme); await run(browser,width,theme) } await placing(browser,width,theme); await areas(browser,width,theme); await approving(browser,width,theme); await customize(browser,width,theme) } } finally { await browser.close() }
 })().catch(e=>{console.error(e);process.exitCode=1})

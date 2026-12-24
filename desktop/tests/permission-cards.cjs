@@ -7,6 +7,7 @@
 //
 // The card is read back to the text it stands for and compared with the request,
 // so a card that drops, alters or can't tell apart any of it fails here.
+const engineRoles = require('./fakes/roles.cjs')
 const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -25,7 +26,7 @@ let t
 const holder = { binding: 'bd_1', epoch: 1, provider: 'Synthetic', harness: 'Offline test', label: 'Marlotte on this Mac', since: '2026-12-17T00:00:00Z' }
 const reply = () => ({
   ok: true,
-  result: { roles: [{ role: { kind: 'role', id: 'cr_eng', title: 'Engineer' }, ship: SHIP, name: ROLE, holder, claims: [] }] },
+  result: engineRoles.roles([{ role: { kind: 'role', id: 'cr_eng', title: 'Engineer' }, ship: SHIP, name: ROLE, holder, claims: [] }]),
   receipt: { id: 'rc_1', op: 'crew.roles', v: 1, at: '2026-12-17T00:00:00Z', outcome: 'ok',
     caller: { kind: 'agent', id: ROLE + '@' + SHIP, via: 'socket', binding: 'bd_1', epoch: 1 } },
 })
