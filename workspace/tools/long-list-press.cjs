@@ -9,35 +9,35 @@ exports.longList = async ({ openFull, journal, v, check, until, goHome, pressed 
     window.__load = setInterval(() => { const p = window.__press, n = i++, at = 1 + n % 200
       p.change({ ...p.journal, voyages: p.journal.voyages.map((v, j) => j === at ? { ...v, inHand: Math.floor(n / 200) % 2 ? undefined : [{ role: 'crew-' + n }] } : v) }) }, 35) })
   const press = async (sel, hold = 70) => { const [x, y] = await page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, sel); await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(hold); await page.mouse.up() }
-  // Whether a press opens it, however late, and how long that takes after the release.
-  const opens = async sel => { const from = Date.now(); return await page.waitForSelector(sel + ' >> visible=true', { timeout: 8000 }).then(() => true, () => false) && Date.now() - from }
-  // How late is the app's only while the Mac has a processor to spare. Busier than that it is said, and not judged.
+  // Every press opens what was pressed, however busy the Mac: ten seconds without it is a press lost, or a page that hangs.
+  const opens = async (title, name) => { const from = Date.now(); return await page.waitForSelector(`${title}:text-is("${name}") >> visible=true`, { timeout: 10_000 }).then(() => Date.now() - from, () => undefined) }
+  // How soon is judged only below three quarters of the Mac's processors. Above that the times are its other work: they are printed, and pass nothing.
   const soon = (name, times) => {
-    const [load] = os.loadavg(), late = times.toSorted((a, b) => a - b)[times.length >> 1], said = `${late} ms, the middle of ${times.length}, at a load of ${load.toFixed(0)}`
-    if (load > os.cpus().length) return console.log(`NOTE ${name}: not judged, ${said}`)
-    check(`${name} within 400 ms`, late <= 400, said)
+    const [load] = os.loadavg(), most = os.cpus().length * .75, said = `${times.join(', ')} ms at a load of ${load.toFixed(1)}`
+    if (load >= most) return console.log(`NOTE ${name} within 400 ms: not judged at a load of ${most} or more. ${said}`)
+    check(`${name} within 400 ms`, times.every(ms => ms <= 400), said)
   }
   await page.waitForSelector('[data-open-step=s2] >> visible=true')
-  const steps = [], voyages = []
-  let landed = 0
+  const { voyage, steps: [, second, third] } = await page.evaluate(() => window.__press.journal), steps = [], voyages = []
   for (let i = 0; i < 20; i++) {
     await press('[data-open-step=s2]')
-    const opened = await opens('[data-view=step]')
-    if (opened !== false) { landed++; steps.push(opened); await page.evaluate(() => document.querySelector('header [data-crumb]').click()); await page.waitForSelector('[data-open-step=s2] >> visible=true') }
+    const ms = await opens('[data-view=step] #step-title', second.title)
+    if (ms !== undefined) steps.push(ms)
+    await page.evaluate(() => document.querySelector('header [data-crumb]')?.click()); await page.waitForSelector('[data-open-step=s2] >> visible=true')
   }
-  check('every press on a step lands while 200 Voyages load', landed === 20, landed)
+  check('every press on a step lands while 200 Voyages load', steps.length === 20, steps)
   soon('and opens it', steps)
   await page.locator('[data-open-step=s3]').first().focus()
   await page.keyboard.down('Space'); await page.waitForTimeout(120); await page.keyboard.up('Space')
-  check('and one with the keyboard', await opens('[data-view=step]') !== false)
+  check('and one with the keyboard', await opens('[data-view=step] #step-title', third.title) !== undefined)
   await goHome(page)
-  let homes = 0
   for (let i = 0; i < 10; i++) {
     await press('#home-continue')
-    const opened = await opens('[data-journal=ready]')
-    if (opened !== false) { homes++; voyages.push(opened); await goHome(page) }
+    const ms = await opens('[data-journal=ready]:not([data-view]) #journal-title', voyage.title)
+    if (ms !== undefined) voyages.push(ms)
+    await goHome(page)
   }
-  check('and on a Voyage on Home', homes === 10, homes)
+  check('and on a Voyage on Home', voyages.length === 10, voyages)
   soon('and opens that', voyages)
   await page.evaluate(() => { document.querySelector('#home-continue').dataset.probe = 'same' }); await page.waitForTimeout(400)
   check('and what stands on Home stays the same while others start work', await page.evaluate(() => document.querySelector('#home-continue').dataset.probe === 'same'))

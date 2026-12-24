@@ -7,6 +7,7 @@
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path')
 const { open, crew, pw, EXE } = require('./mission-press.cjs')
+const { buttons, low, waits } = require('./composer-measures.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
 const results = []
@@ -22,16 +23,6 @@ const question = { kind: 'tool', use: 't9', name: 'AskUserQuestion', running: tr
   { question: 'Which harbors come first?', multiSelect: true, options: [{ label: 'Oslo' }, { label: 'Bergen' }, { label: 'Tromsø' }] }] } }
 const permission = { kind: 'tool', use: 't8', name: 'Bash', running: true, input: { command: 'npm test -- tides', description: 'Run the tide tests' }, ask: { state: 'waiting', always: 'Always allow npm test', keeps: [{ words: 'Any command that starts with', code: 'npm test', rule: 'Bash(npm test *)', kept: 'folder' }] } }
 const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, input: { plan: '## Tides\n\n1. Read the time zone of each harbor.\n2. Test the two that are wrong.' }, ask: { state: 'waiting' } }
-// How tall the row of buttons is, which buttons touch, and how far each row's first ink is from the words'.
-const low = page => page.evaluate(() => {
-  const box = [...document.querySelectorAll('[data-own-box]')].find(b => b.checkVisibility()), seen = q => [...box.querySelectorAll(q)].filter(b => b.checkVisibility()), at = b => b.getBoundingClientRect()
-  const all = seen('button').filter(b => !b.closest('[data-block-menu], [data-own-levels]')), touch = []
-  for (const [n, a] of all.entries()) for (const b of all.slice(n + 1)) { const x = at(a), y = at(b); if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > -1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > -1) touch.push([a, b].map(z => z.ariaLabel || z.innerText.trim().slice(0, 30))) }
-  const ink = b => { const draws = [...b.querySelectorAll('svg :is(path, rect, circle, line, polyline)')].filter(x => at(x).width); if (b.querySelector('svg') && b.firstElementChild?.matches('svg')) return Math.min(...draws.map(x => at(x).left)); const g = document.createRange(); g.selectNodeContents(b); return g.getBoundingClientRect().left }
-  const words = box.querySelector('[data-own-frame]'), start = at(words).left + 1 + 14, first = seen('[data-own-picks] button')[0]
-  const bar = at(seen('[data-own-bar]')[0]).height, off = first ? ink(first) - start : 0, square = seen('[data-own-icon]').every(b => Math.abs(at(b).width - at(b).height) < 1)
-  return { bar, touch, off, square, fine: bar < 40 && !touch.length && Math.abs(off) <= 1.5 && square }
-})
 // The stand-in keeps what it is asked to do, and does the part of it that shows.
 const standIn = ({ models }) => {
   const p = window.__press, own = window.offlineVoyage.crew.own, m = p.mate
@@ -54,15 +45,6 @@ const standIn = ({ models }) => {
     return { ok: true }
   }
   p.tell('own')
-}
-// The same wide window under a finger: how small the row's buttons get.
-async function finger({ page, box, rest, field }, width) {
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true }); await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: true }); await rest()
-  const sizes = await box.evaluate(b => ({ finger: matchMedia('(pointer: coarse)').matches, all: [...b.querySelectorAll('[data-own-bar] button')].filter(x => x.checkVisibility()).map(x => { const r = x.getBoundingClientRect(); return Math.min(r.width, r.height) }) }))
-  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false }); await cdp.send('Emulation.clearDeviceMetricsOverride')
-  await page.setViewportSize({ width, height: 900 }); await rest(); await field.focus()
-  return sizes
 }
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
@@ -93,7 +75,7 @@ async function finger({ page, box, rest, field }, width) {
       let s = await start({ width, theme })
       check(`the row is icons with names, and the model's name, ${s.at}`, (await s.names('[data-own-bar] button')).join(' / ') === 'Add a picture, file, Page or Voyage / Model: Opus 2.1, thinking: High / Asks only if risky / Send' && (await s.box.locator('[data-own-bar]').innerText()).trim() === 'Opus 2.1', await s.names('[data-own-bar] button'))
       await s.shot('ready'); await s.sound()
-      if (width >= 768) { const x = await finger(s, width); check(`for a finger the row's buttons are 44, at any width, ${s.at}`, x.finger && x.all.length === 4 && x.all.every(y => y >= 44), x) }
+      for (const [name, did] of await buttons(s, width)) check(`${name}, ${s.at}`, did.fine, did)
       await s.page.keyboard.press('Alt+KeyM')
       const menu = s.page.locator('[data-own-menu]')
       check(`Option-M opens the models on the one in use, by its real name and once, ${s.at}`, await s.page.evaluate(() => document.activeElement.ariaChecked === 'true' && document.activeElement.innerText.startsWith('Opus 2.1 Recommended')) && !/Default|Haiku 1/.test(await menu.innerText()) && (await menu.innerText()).match(/Opus 2.1/g).length === 1, await menu.innerText())
@@ -393,7 +375,7 @@ async function finger({ page, box, rest, field }, width) {
       await fold.focus(); await s.page.keyboard.press('Enter'); const whole = s.box.locator('[data-own-read-all]').first(), cut = () => whole.locator('span').evaluate(x => x.scrollHeight > x.clientHeight + 1 && getComputedStyle(x).display !== 'block')
       const was = await cut(); await whole.focus(); await s.page.keyboard.press('Enter')
       check(`that opens, and each can be read in full with the keyboard, ${s.at}`, was && !await cut() && await whole.getAttribute('aria-expanded') === 'true' && await s.page.evaluate(() => document.activeElement.matches('[data-own-read-all]')), [was, await cut()])
-      await s.shot('unfolded'); await s.sound(); await s.close()
+      await s.shot('unfolded'); await s.sound(); await s.close(); const wait = await waits(await start({ width, theme }), permission); check(`beside what is asked one that waits is shown whole, and two are one line, ${s.at}`, wait.fine, wait)
 
       // ---- Taken out after a press ----
       s = await start({ width, theme })

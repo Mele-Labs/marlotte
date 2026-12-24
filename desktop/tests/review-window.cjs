@@ -2,6 +2,10 @@
 // Test entry copied only into a fresh review lab. Real Electron and preload.
 // Git responses, file choice, sample proposal and native approval answers are simulated.
 if (process.versions.electron) exercise()
+async function openPlanned(click,step){
+  await click('[data-voyage-views] [data-view=plan]')
+  await click('[data-plan] [data-open-step="'+step+'"]')
+}
 function exercise(){
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
@@ -92,7 +96,7 @@ async function drive(win) {
   }
   if (process.argv.includes('--recorded-proof')) {
     await click('#home-continue')
-    await click('[data-plan] [data-open-step="proof"]')
+    await openPlanned(click,'proof')
     if(process.argv.includes('--restore-runs')){
       await click('[data-run-history] summary')
       await until(()=>run('document.querySelectorAll("[data-run-history] li").length===3'),'three saved runs')

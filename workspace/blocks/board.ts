@@ -147,7 +147,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   const seen = new ResizeObserver(() => { marking ||= requestAnimationFrame(() => { marking = 0; mark() }) })
   // One that grows as things are said takes the page with it, so that what he is on stays where it was: the box he is
   // writing in, else the block under the pointer, else the one in the middle of the window.
-  let spare = 0, opened = 0, pointer: { x: number; y: number } | undefined
+  let spare = 0, owed = 0, opened = 0, pointer: { x: number; y: number } | undefined
   grid.addEventListener('pointermove', ev => { pointer = ev.pointerType === 'mouse' ? { x: ev.clientX, y: ev.clientY } : undefined })
   grid.addEventListener('pointerleave', () => { pointer = undefined; near() })
   // An edge shows when the pointer is close enough to be after it.
@@ -173,7 +173,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   const was = new WeakMap<Element, { height: number; key: string }>()
   const growing = new ResizeObserver(entries => {
     for (const { target } of entries) {
-      const body = target as HTMLElement, height = body.offsetHeight, key = [body.offsetWidth, !!body.style.maxHeight, !!body.querySelector('[data-away]')].join(), had = was.get(body)
+      const body = target as HTMLElement, height = body.getBoundingClientRect().height, key = [body.offsetWidth, !!body.style.maxHeight, !!body.querySelector('[data-away]')].join(), had = was.get(body)
       was.set(body, { height, key })
       // As it is opened, or arranged, nothing has a place to keep yet.
       if (!had?.height || !height || had.key !== key || !body.style.maxHeight || held || pulling || performance.now() - opened < 1000) continue
@@ -182,9 +182,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       const at = reading(), before = at?.getBoundingClientRect().top
       body.style.height = ''
       if (!at || before === undefined) continue
-      const moved = at.getBoundingClientRect().top - before
-      if (Math.abs(moved) < 1) continue
-      const to = scroller.scrollTop + moved
+      const to = scroller.scrollTop + at.getBoundingClientRect().top - before + owed
       scroller.scrollTop = to
       // A page too short to scroll that far gets room at its foot, and loses it again as he scrolls back.
       if (to - scroller.scrollTop > 1) {
@@ -192,6 +190,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
         room(spare - (scroller.scrollHeight - scroller.clientHeight - to))
         scroller.scrollTop = to
       }
+      // What rounding left goes into the next time, so that many small steps don't add up.
+      owed = Math.abs(to - scroller.scrollTop) < 1 ? to - scroller.scrollTop : 0
     }
   })
   scroller.addEventListener('scroll', () => {

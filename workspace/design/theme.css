@@ -4470,7 +4470,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own] [data-tip] { position: relative; }
 .development [data-own] [data-tip]::after { content: attr(data-tip) / ''; position: absolute; z-index: 4; bottom: calc(100% + var(--talk-space-6)); inset-inline-start: 0; padding: var(--talk-space-4) var(--talk-space-8); border-radius: var(--r-sm); background: var(--ink); color: var(--canvas); font: var(--desk-label); font-weight: 400; white-space: pre; pointer-events: none; visibility: hidden; }
 .development [data-own] :is([data-own-bar] > button, [data-own-now], [data-own-later], [data-own-reply])[data-tip]::after, .development [data-own] :is([data-own-now], [data-own-later], [data-own-reply]) [data-tip]::after { inset-inline: auto 0; }
-.development [data-own] [data-tip]:is(:hover, :focus-visible):not([aria-expanded=true])::after { visibility: visible; }
+:root:not([data-hints=off]) .development [data-own] [data-tip]:is(:hover, :focus-visible):not([aria-expanded=true])::after { visibility: visible; }
 @media (prefers-reduced-motion: no-preference) {
   .development:not([data-reduce=on]):not([data-no-identity]) [data-own] [data-tip]:hover:not([aria-expanded=true])::after { animation: menu-arrival var(--t-fast) var(--ease-enter) var(--t-standard) backwards; }
 }
@@ -4491,7 +4491,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-fold][aria-expanded=true] > svg { transform: rotate(var(--own-open)); }
 /* What it asks takes the place of the words, or stands over them while they are being written. */
 .development [data-own-box] [data-asking][data-writing] textarea[data-crew-composer] { max-height: max(3em, min(8em, var(--own-room, 40em) * .2)); margin-top: var(--talk-space-8); border-top: var(--talk-rule) solid var(--divider); }
-.development [data-asking] [data-own-later] { max-height: 5em; overflow: auto; }
+.development [data-asking] [data-own-later] { max-height: 7em; overflow: auto; }
 .development [data-own-frame][data-asking]:not([data-writing]) :is(textarea[data-crew-composer], [data-own-about], [data-own-pieces], [data-own-act=add]) { display: none; }
 .development [data-own-ask] { display: grid; gap: var(--talk-space-10); padding: var(--talk-space-12) var(--talk-space-14) 0; outline: 0; }
 .development [data-own-ask][hidden] { display: none; }
