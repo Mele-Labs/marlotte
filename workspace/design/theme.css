@@ -4483,7 +4483,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-approve-first] { color: var(--ink-2); }
 .development [data-approve][data-open] > [data-approve-more] { flex-basis: 100%; }
 .development [data-plan-dock] [data-approve-more] { max-height: 14em; overflow: auto; }
-.development main:has([data-plan-dock] > :not(:empty)) { scroll-padding-bottom: 8em; }
+.development main:has([data-plan-dock] :is([data-approve], [data-work])) { scroll-padding-bottom: 8em; }
 .development [data-plan-here] { position: sticky; top: var(--talk-space-12); z-index: 3; flex: none; height: 0; display: flex; justify-content: center; }
 .development [data-plan-here][hidden] { display: none; }
 .development [data-plan-here] button { display: flex; align-items: center; gap: var(--talk-space-6); height: var(--desk-row); padding-inline: var(--talk-space-14); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: var(--elevated); color: var(--ink); }
@@ -4529,7 +4529,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development[data-beside-on] .journey [data-quiz-line], .development:has([data-beside-switch]:not([hidden])) .journey [data-voyage-ask] { display: none; }
 .development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }
 .development [data-now] { display: inline-flex; align-items: center; gap: var(--talk-space-6); }
-.development :has(> [data-now]) > :is([data-rail-work], [data-home-report], [data-voyage-state], .visually-hidden):not([data-now]),
+.development :is(button, a, [data-home-continue], [data-voyage-row]):has(> [data-now]) > :is([data-rail-work], [data-home-report], [data-voyage-state], .visually-hidden):not([data-now]),
 .development :is(.home-brief, .journey, [data-own-card]) [data-home-work] li > button:has(> [data-now]) > :is([data-voyage-state], [data-home-report]) { display: none; }
 .development [data-own-later] { padding: var(--talk-space-8) var(--talk-space-6) var(--talk-space-4) var(--talk-space-14); border-bottom: var(--talk-rule) solid var(--divider); }
 .development [data-own-later] ul { list-style: none; margin: 0; padding: 0; }

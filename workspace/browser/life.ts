@@ -119,6 +119,8 @@ export function life(root: HTMLElement) {
   // Who was working when last drawn, and when each of them finished.
   const busy = new Map<string, number>(), DONE = 2600
   function light() {
+    // Asked about once all are drawn: each question about what can be seen makes the page work out its styles again.
+    const fresh: Element[] = []
     for (const el of root.querySelectorAll<HTMLElement>(LIT)) {
       const { lamp, lampWho: who, lampTurn: turn, act, who: role } = el.dataset, now = `${lamp ?? act} ${turn}`
       if (watched.get(el) === now) continue
@@ -142,9 +144,10 @@ export function life(root: HTMLElement) {
           }
         }
       }
-      if (!watched.has(el) && el.querySelector('[data-loop]')) see(el)
+      if (!watched.has(el) && el.querySelector('[data-loop]')) fresh.push(el)
       watched.set(el, now)
     }
+    fresh.forEach(see)
   }
   /** Whether what is in this host stands still: everything does, or it is of a kind someone has stopped. */
   const quiet = (el: HTMLElement) => calm() || 'no' + el.dataset.moves![0].toUpperCase() + el.dataset.moves!.slice(1) in root.dataset
