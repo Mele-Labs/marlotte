@@ -90,9 +90,14 @@ function ended(all, found) {
   }
   return changes
 }
+// One that was answered is only being read until what was said is on disk too, which is in the other file: killed between
+// the two, it is offered again, and never looks answered with no answer there.
+const unsaid = (all, news) => news.length ? { ...all, ...ended(all, Object.fromEntries(news.map(uuid => [uuid, 'taken']))) } : all
 const heard = (all, ids, yes) => ({ ...all, ...Object.fromEntries(ids.map(id => { const { lost, ...e } = all[id]; return [id, yes ? e : { ...e, lost: true }] })) })
 
-function open(file, then = () => {}) {
+// The file itself, and the one queue that writes it and the conversation file. This one goes first when it has changed,
+// and `then` writes the conversation file, and says whether that is on disk.
+function filed(file, then) {
   let was = {}, count = 0, state = 'none', kept = true, spoiled = false
   try {
     const found = records.readJson(file)
@@ -108,34 +113,51 @@ function open(file, then = () => {}) {
     try { await fs.link(file, to) } catch { await fs.rename(file, to) }
     spoiled = false
   }
-  // One queue for both files. This one goes first when it has changed, and `then` writes the conversation file.
   let there = was
+  // Answered, and not said so on disk yet.
+  const fresh = new Set()
+  async function put(messages) {
+    if (messages === there) return
+    await aside()
+    await records.saveJson(file, { version: 1, count: count + 1, messages })
+    count++
+    there = messages
+  }
   const disk = records.writer(was, async messages => {
+    const news = [...fresh]
+    let safe
     try {
-      if (messages !== there) {
-        await aside()
-        await records.saveJson(file, { version: 1, count: count + 1, messages })
-        count++
-        there = messages
-      }
-      kept = true
+      await put(unsaid(messages, news))
+      safe = kept = true
     } catch (error) {
       // What was only asked for is dropped, so the file may still have all there is.
       kept = disk.get() === there
       throw error
-    } finally { await then() }
-  }), stood = disk.get
+    } finally { safe = await then() && safe }
+    // The words of an answer are on disk now, so its message may say that it had one.
+    if (safe && news.length) try { await put(messages); for (const uuid of news) fresh.delete(uuid) } catch { kept = false }
+  })
+  return {
+    disk, fresh, state,
+    // Whether the file has all of this.
+    get kept() { return kept },
+    get count() { return count }, set count(n) { count = n },
+  }
+}
+
+function open(file, then = () => true) {
+  const rec = filed(file, then), { disk, fresh } = rec, stood = disk.get
+  let { state } = rec
   const get = id => Object.hasOwn(stood(), id) ? stood()[id] : undefined
   // One that had no answer, and then went along with that same message asked again, stands as it did if it never got there.
   const last = id => { const ids = Object.entries(get(id)?.ids ?? {}); return (ids.findLast(([, how]) => !['never', 'refused'].includes(how))?.[1] === 'unanswered' ? ids.findLast(([, how]) => how === 'unanswered') : ids.at(-1)) ?? [] }
   const how = uuid => { for (const e of Object.values(stood())) if (Object.hasOwn(e.ids, uuid)) return e.ids[uuid] }
   const book = {
     get, last, how, state,
-    get count() { return count },
+    get count() { return rec.count },
     // The conversation file is written, after any change here. Both resolve once all so far is on disk, or couldn't be.
     save: disk.save, saved: disk.saved,
-    // Whether the file has all of this.
-    get kept() { return kept },
+    get kept() { return rec.kept },
     // Where it stands. One removed is only that, whatever became of it before.
     where(id) {
       if (get(id)?.removed) return 'removed'
@@ -183,6 +205,7 @@ function open(file, then = () => {}) {
     // What became of ids, by id. It has happened, whether or not it can be written.
     settle(found) {
       const changes = ended(stood(), found)
+      for (const uuid of Object.keys(found)) if (found[uuid] === 'answered' && how(uuid) !== 'answered') fresh.add(uuid)
       return Object.keys(changes).length ? disk.change(all => ({ ...all, ...changes })) : disk.saved()
     },
     // Began on, and not in Claude Code's own record. A new conversation that was given the one before it has heard them.
@@ -192,7 +215,7 @@ function open(file, then = () => {}) {
     // couldn't be read. `counted` is the count in
     // the conversation file, and `old` what a build without this one left there.
     place(messages, rows, { counted, conversation, old, after = 0 }) {
-      const without = conversation && counted === undefined, stale = state === 'damaged' || (counted ?? 0) > count
+      const without = conversation && counted === undefined, stale = state === 'damaged' || (counted ?? 0) > rec.count
       const older = without && state === 'ok', strange = without || stale || state === 'none' && !conversation
       const { had, texts, first } = fates(rows), changes = {}
       const fate = (uuid, open = true) => { const found = had.get(uuid); return found === 'begun' ? open ? 'unanswered' : 'ended' : found === 'taken' ? open ? 'unanswered' : 'unsure' : found }
@@ -224,7 +247,7 @@ function open(file, then = () => {}) {
         }
         if (JSON.stringify(e) !== JSON.stringify(was ?? { ids: {} })) changes[id] = e
       }
-      count = Math.max(count, counted ?? 0)
+      rec.count = Math.max(rec.count, counted ?? 0)
       const damaged = state === 'damaged'
       if (damaged || Object.keys(changes).length) void disk.change(all => ({ ...all, ...changes }))
       state = 'ok'

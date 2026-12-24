@@ -200,7 +200,7 @@ function open(cfg, o) {
   // On disk soon after. What must not begin before that waits for it.
   const save = r => { r.unwritten = true; return r.book.save() }
   async function writeOwn(r) {
-    if (!r.unwritten) return
+    if (!r.unwritten) return !r.unsaved
     r.unwritten = false
     try {
       const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, started, changing, commands, limit, anew } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
@@ -209,6 +209,7 @@ function open(cfg, o) {
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
     }
+    return !r.unsaved
   }
   function role(name) {
     let r = roles.get(name)
@@ -259,6 +260,8 @@ function open(cfg, o) {
   function unneeded(r) {
     const live = r.thread.filter(i => i.unsent || i.queued || i.unsure || i.undo || i.unanswered === 'no' || i.last && r.book.where(i.id) === 'taken')
     const waits = new Set([...live, ...[...live.map(i => i.id), ...sent(r).map(p => p.repeats)].flatMap(id => companions(r, id))].map(i => i.id))
+    // What one of these asks again can be asked again itself, once this copy is taken back.
+    for (let of of [...live.map(i => r.book.get(i.id)?.repeats), ...owing(r).map(p => p.repeats)]) for (; of; of = r.book.get(of)?.repeats) waits.add(of)
     return sent(r).filter(p => p.kept && !waits.has(p.kept)).map(p => p.id)
   }
 
@@ -275,7 +278,7 @@ function open(cfg, o) {
       case 'unsure': return { unsure: true }
       case 'removed': return { unanswered: 'removed', ...(undoable(r, id) ? { undo: true, ...(Object.values(book.get(id).ids).includes('unsure') ? { doubt: true } : {}) } : book.told(id) ? { told: true } : {}) }
       // One that went along with another is asked again with that.
-      case 'unanswered': if (book.own(id).includes(how[0])) return { unanswered: book.asked(id) || sent(r).some(p => p.repeats === id) ? 'asked' : 'no', ...(book.get(id).lost ? { lost: true } : {}) }
+      case 'unanswered': if (book.own(id).includes(how[0])) return { unanswered: book.asked(id) || sent(r).some(p => !p.kept && p.repeats === id) ? 'asked' : 'no', ...(book.get(id).lost ? { lost: true } : {}) }
     }
     return {}
   }

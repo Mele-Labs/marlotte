@@ -3,7 +3,7 @@
 // fakes/own-claude.cjs. The other tests of it are in own-session.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
-const { hooks, real, base, home, project, git, signIn, session, wait, waits, bookOf, saved, became, killed, lines, inside, exact, unlost } = require('./fakes/own-world.cjs')
+const { hooks, real, base, home, project, git, signIn, session, wait, waits, bookOf, saved, became, killed, lines, inside, exact, unlost, cut } = require('./fakes/own-world.cjs')
 const one = (me, text) => me.order().find(i => i.text === text).id
 
 // Holds the next save that has this in it, until it is let go or made to fail.
@@ -335,4 +335,46 @@ test('one asked again three times, with two copies removed, waits and then goes 
     await me.act('again', { id: mine().at(-1).id }); await rest()
     assert.deepEqual(did(), ['M7x'])
   } finally { fs.rmSync(out, { force: true }); fs.rmSync(log, { force: true }); await me.close() }
+})
+
+test('one with a picture, asked again and that copy removed, can be asked again at once, picture and all', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out'), src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+  const me = await session('picture-copy'), mine = () => me.order().filter(i => /^Look/.test(i.text)), rest = async () => { await me.idle(); await me.settled() }
+  try {
+    await me.act('project'); await me.say('Hello'); await me.idle()
+    await me.say('Look, stay busy', { pictures: [{ name: 'a.png', src }] }); await me.until('it to be read', () => waits(me).some(x => /^Look.* read$/.test(x)))
+    await killed(me); await me.settled()
+    fs.writeFileSync(out, '')
+    await me.act('repeat', { id: mine()[0].id }); await rest()
+    assert.equal(mine()[0].unanswered, 'asked')
+    await me.act('drop', { id: mine()[1].id }); await me.settled()
+    assert.deepEqual(mine().map(i => i.unanswered), ['no', 'removed'])
+    fs.rmSync(out); fs.writeFileSync(path.join(home, 'handed'), '')
+    assert.deepEqual(await me.act('repeat', { id: mine()[0].id }), { ok: true }); await rest()
+    assert.deepEqual(mine().map(i => i.unanswered), ['asked', 'removed', undefined])
+    // With its picture, which is dropped once all of it has been answered.
+    assert.doesNotMatch(lines('handed').at(-1).text, /a picture the owner attached/); assert.equal(mine().at(-1).missing, undefined)
+    await me.settled(); assert.deepEqual(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))['first-mate'].sent ?? [], [])
+  } finally { fs.rmSync(out, { force: true }); await me.close() }
+})
+
+test('a message isn’t written down as answered before the answer is, so with the power gone between the two it is offered again', { timeout: 60_000, skip: real && 'the fake’s message' }, async () => {
+  let me = await session('answered-first')
+  try {
+    await me.act('project'); await me.say('Hello'); await me.idle()
+    await me.say('wait for me'); const ask = await me.asks(); await me.settled()
+    // The conversation file is being written as it was before the answer, and the answer and the end of the turn come meanwhile.
+    const save = holds(me, '"mode":"plan"'), mode = me.act('mode', { value: 'plan' })
+    await save.here
+    const allow = me.act('answer', { id: ask.id, behavior: 'allow' })
+    await me.until('the turn to end', p => p.state === 'idle')
+    const answer = me.last()
+    me.dies(1, 'first-mate-messages.own.json'); save.go()
+    for (let t = 0; t < 200 && !me.died; t++) await wait(10)
+    await Promise.allSettled([mode, allow]); await me.close()
+    assert.ok(me.died && !JSON.stringify(saved(path.join(me.dir, 'first-mate.own.json')).owed).includes(JSON.stringify(answer)), 'the answer isn’t on disk')
+    assert.ok(cut(me, 'wait for me'), 'nor in Claude Code’s own record')
+    me = await session('answered-first'); await me.read(); await me.settled()
+    assert.deepEqual(waits(me), ['Hello read', 'wait for me no'])
+  } finally { hooks.beforeSaved = undefined; await me.close() }
 })

@@ -39,6 +39,8 @@ const goes = fn => async (...args) => { going++; try { return await fn(...args) 
 records.saveJson = goes(async (file, value) => {
   const gate = [...gates].find(g => file.startsWith(g.dir + path.sep))
   if (gate?.dead) throw Error('Killed')
+  // What it was given to write, whatever changes while it is held.
+  value = JSON.parse(JSON.stringify(value))
   await beforeSaved?.(file, value)
   await saveJson(file, value)
   onSaved?.(file)
@@ -154,5 +156,13 @@ function unlost(me, i, now) {
   const x = now.find(x => x !== i && messages[x.id]?.ids[at] && !messages[x.id].went?.includes(at))
   return x?.unanswered === 'no' || x?.unanswered === 'asked' && (pressed(x.id) || copies(x.id).some(x => !went(x)))
 }
+// Claude Code lost the end of its own record too, as when the power goes: all after this message.
+function cut(me, text) {
+  const at = path.join(home, '.claude/projects'), id = saved(path.join(me.dir, 'first-mate.own.json')).session
+  const file = fs.readdirSync(at, { recursive: true }).map(f => path.join(at, f)).find(f => f.endsWith(id + '.jsonl'))
+  const rows = fs.readFileSync(file, 'utf8').trim().split('\n'), last = rows.findLastIndex(l => { const row = JSON.parse(l); return row.type === 'user' && JSON.stringify(row.message).includes(text) })
+  if (last >= 0) fs.writeFileSync(file, rows.slice(0, last + 1).join('\n') + '\n')
+  return last >= 0 && last < rows.length - 1
+}
 const hooks = { set onSaved(fn) { onSaved = fn }, set beforeSaved(fn) { beforeSaved = fn }, get beforeSaved() { return beforeSaved } }
-module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, comments, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, get provider() { return provider } }
+module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, comments, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, cut, get provider() { return provider } }

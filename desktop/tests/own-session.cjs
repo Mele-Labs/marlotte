@@ -5,7 +5,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const world = require('./fakes/own-world.cjs'), { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost } = world
+const world = require('./fakes/own-world.cjs'), { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, cut } = world
 const { uuidOf } = require('../own-messages.cjs')
 const { drawing, plain } = require('./fixtures/drawn.cjs')
 
@@ -221,7 +221,7 @@ test('a question is answered in place', { timeout: 60_000 }, async () => {
   assert.match(me.last(), /Who gets a reminder\?.*Everyone/)
 })
 
-const { withQuiz } = require('./fakes/own-listed.cjs')({ session, home, program, real, wait, waits, bookOf, saved, became })
+const { withQuiz } = require('./fakes/own-listed.cjs')({ cut, session, home, program, real, wait, waits, bookOf, saved, became })
 
 test('it starts in the mode their settings give, and the pickers change mode and model', { timeout: 60_000 }, async () => {
   const settings = path.join(home, '.claude/settings.json')
