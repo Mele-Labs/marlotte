@@ -34,6 +34,13 @@ test('an archive cut short, or with a file of zeros, is damaged', t => {
   fs.writeFileSync(archive, Buffer.from(whole).fill(0, whole.length - files['z.cjs'].length)); assert.equal(wrong(archive), 'z.cjs is not what was packed')
   fs.writeFileSync(archive, whole.subarray(0, 10)); assert.equal(wrong(archive), 'its archive has no whole list of its files')
 })
+test('an archive whose list is not one of files is damaged', t => {
+  const { archive } = made(t)
+  for (const list of ['{}', 'null', '{"files":{"a":null}}']) {
+    const head = Buffer.alloc(16); head.writeUInt32LE(8 + list.length, 4); head.writeUInt32LE(list.length, 12)
+    fs.writeFileSync(archive, Buffer.concat([head, Buffer.from(list)])); assert.equal(wrong(archive), 'its archive has no whole list of its files', list)
+  }
+})
 test('an archive that is not there, or can’t be read, is not called damaged: it throws why', t => {
   const { archive } = made(t)
   fs.chmodSync(archive, 0); assert.throws(() => wrong(archive), { code: 'EACCES' })

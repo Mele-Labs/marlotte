@@ -832,7 +832,20 @@ it('an app that was never made, or that can’t be read, is not called damaged, 
     assert.notEqual(code, 0); assert.match(said, /can’t be checked: EACCES.*nothing was changed.*prepare --name/s)
     assert.equal(fs.statSync(base).ino, ino); assert.deepEqual(aside(), beside)
   }
-  fs.chmodSync(archive, 0o644)
+  // A new app is the way out of that. With a file that nothing here knows it is refused, in words that are so.
+  const strange = path.join(base, 'fixture.crew-hosts/marlotte/what.json'); fs.writeFileSync(strange, '{}')
+  const refused = await run('prepare')
+  assert.notEqual(refused.code, 0); assert.match(refused.said, /doesn’t know.*Nothing was changed\. Its app can’t be checked, so it doesn’t open now: EACCES.*what\.json/s); assert.doesNotMatch(refused.said, /still opens/)
+  assert.equal(fs.statSync(base).ino, ino); assert.deepEqual(aside(), beside); fs.rmSync(strange)
+  await does('prepare')
+  const earlier = path.join(trials, aside().find(entry => fs.statSync(path.join(trials, entry)).ino === ino)), { ino: anew } = fs.statSync(base)
+  whole(base); whole(earlier)
+  // The one it replaced can't be gone back to while its app can't be read. It is named, and stays the one to go back to.
+  const back = await run('back')
+  assert.notEqual(back.code, 0); assert.ok(back.said.includes(`The folder is ${earlier}.`), back.said); assert.match(back.said, /earlier folder can’t be checked: EACCES.*app\.asar/s); assert.doesNotMatch(back.said, /prepare/)
+  assert.equal(fs.statSync(base).ino, anew)
+  fs.chmodSync(path.join(earlier, path.relative(base, archive)), 0o644)
+  await does('back'); assert.equal(fs.statSync(base).ino, ino); whole(base)
   me = await open(); assert.doesNotMatch(me.child.out, /Making|Putting/); assert.equal(await me.quit(), 0); assert.equal(fs.statSync(base).ino, ino)
   // The app is there without its archive, beside a file that nothing here knows.
   fs.rmSync(archive); fs.writeFileSync(path.join(base, 'fixture.crew-hosts/marlotte/what.json'), '{}')

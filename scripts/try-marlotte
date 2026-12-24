@@ -473,7 +473,9 @@ function known() {
   const bad = sittings(from).map(([dir]) => path.join(from, dir, 'pending.json')).find(file => fs.existsSync(file) && !reads(file))
   if (bad) fail(`The list of your answers that were not sent yet can’t be read, and Marlotte doesn’t open with it there. Nothing was changed.\n  ${bad}\n`
     + `Move that file somewhere safe, then run this again: mv '${bad}' ~/Desktop/\nAn answer that was in it may have to be given again.`)
-  if (found.length) fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed, and Marlotte still opens as before.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in scripts/try-marlotte, in WRITING if it is to be kept or in LEFT if it isn’t.`)
+  if (!found.length) return
+  const { gone, damaged, unread } = look(from)
+  fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed${unread ? `. Its app can’t be checked, so it doesn’t open now: ${unread}` : gone || damaged ? '' : ', and Marlotte still opens as before'}.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in scripts/try-marlotte, in WRITING if it is to be kept or in LEFT if it isn’t.`)
 }
 // Whether the app in the live folder `at` can be used. If not, one of: it is not there (`gone`), it is
 // `damaged`, or that can't be told (`unread`), with why. Only --hidden makes the one that --hidden opens.
@@ -489,7 +491,6 @@ function look(at) {
   if (error || status === null) return { unread: error?.message ?? 'codesign was stopped by ' + signal }
   return status === 0 ? {} : { damaged: `its signature does not hold (${stderr.trim().split('\n')[0].replace(app + ': ', '')})` }
 }
-const unchecked = (at, unread) => fail(`The Marlotte app in ${at} can’t be checked: ${unread}. That doesn’t mean it is damaged, and nothing was changed. Run this again. If it says the same, make the app again: ${typed('prepare')}`)
 // Leaves the newest copy holding everything, and says whether the live base can be used as it is. With
 // `anew` its app is made again in any case.
 function settle(anew) {
@@ -503,7 +504,7 @@ function settle(anew) {
   if (!last && all().length && !there) throw Error('No copy in ' + copies + ' can be read. Nothing was changed.')
   if (!whole) return { last, usable: false }
   const { gone, damaged, unread } = look(base)
-  if (unread && !anew) unchecked(base, unread)
+  if (unread && !anew) fail(`The Marlotte app in ${base} can’t be checked: ${unread}. That doesn’t mean it is damaged, and nothing was changed. Run this again. If it says the same, make the app again: ${typed('prepare')}`)
   const usable = !gone && !damaged && !unread && works(path.join(parts, 'desktop-enrollment'), '--verify')
   // Its Engine has never run.
   if (!last && !there) return { usable, gone, damaged }
@@ -873,7 +874,7 @@ const commands = {
     if (!usable) fail((gone ?? 'This Marlotte is damaged') + ', so going back could leave something behind. Nothing was changed. Open it first: ' + typed('open'))
     if (!fs.existsSync(path.join(to, 'ready')) || !fs.existsSync(was) || trouble(was)) fail(`The earlier folder is damaged. Nothing was changed. It is ${to}.`)
     const app = look(to)
-    if (app.unread) unchecked(to, app.unread)
+    if (app.unread) fail(`The app in the earlier folder can’t be checked: ${app.unread}. That doesn’t mean it is damaged, and nothing was changed. The folder is ${to}. Once its app can be read, run this again.`)
     if (app.gone || app.damaged) fail(`${app.gone ?? `The app in the earlier folder is damaged: ${app.damaged}`}. Nothing was changed. The folder is ${to}.`)
     // What the earlier one holds becomes the newest copy, so that opening it doesn't put the newer writing back.
     const copy = put(was, words(to), [to]), old = `${base}-old-${Date.now()}`
