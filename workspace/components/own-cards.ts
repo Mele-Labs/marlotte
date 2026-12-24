@@ -70,10 +70,10 @@ function quiz(c: OwnCard, at: string, place: QuizPlace, kept: KeptWords[] = []):
   // With words of theirs on it, a question is named there and not twice.
   const other = (q?: string[]) => { const rest = q?.filter(x => !kept.some(k => k.question === x)); return rest?.length ? rest : undefined }, back = other(c.back), left = other(c.left)
   const said = (q: string[], one: string, many: string) => note(`${q.length === 1 ? one : many} ${q.map(x => `“${e(x)}”`).join(' ')}`)
-  return `<section data-own-quiz aria-label="Quiz for ${e(c.title!)}">${c.quiz ? quizHTML(c.quiz, place, { slug: c.voyage, title: c.title! }, !!c.lost, { at, fixed: c.fixed }) : ''}
-    ${back ? said(back, 'First mate took back this question:', 'First mate took back these questions:') : ''}
-    ${left ? said(left, 'This was still open when the Voyage closed:', 'These were still open when the Voyage closed:') : ''}
+  return `<section data-own-quiz aria-label="Quiz for ${e(c.title!)}">${back ? said(back, 'First mate took back this question:', 'First mate took back these questions:') : ''}
     ${keptHTML(kept.filter(k => k.question))}
+    ${c.quiz ? quizHTML(c.quiz, place, { slug: c.voyage, title: c.title! }, !!c.lost, { at, fixed: c.fixed }) : ''}
+    ${left ? said(left, 'This was still open when the Voyage closed:', 'These were still open when the Voyage closed:') : ''}
     ${c.quiz || c.back || c.left ? '' : note('First mate’s questions aren’t in this Voyage.')}</section>`
 }
 

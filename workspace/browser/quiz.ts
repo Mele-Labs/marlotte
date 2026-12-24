@@ -1,9 +1,10 @@
 // The quiz in the Voyage pane: which question is on show, the owner's press and the keys.
 // The pane draws it with quizHTML and keeps what is typed, as it does for every [data-draft] field.
-import { planAsks, samePlan, type ApprovalPlace, type PlanStep, type Unsent } from '../components/plan-approval'
+import { CHANGED, planAsks, samePlan, type ApprovalPlace, type PlanStep, type Unsent } from '../components/plan-approval'
+import { settled } from './settles'
 import { askedQuiz, firstOpen, firstWaiting, type Asking, type Quiz, type QuizPlace } from '../components/quiz'
 
-type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' >
+type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
 // `after` is how often they had answered when they opened Ask for changes, so an answer given in the other place closes it.
 type PlanAt = ApprovalPlace & { shown?: PlanStep[]; after?: number }
 export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
@@ -18,13 +19,17 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   openIn?: (slug: string, there: () => void, plan?: boolean) => Promise<void>
   // In the conversation, which moves only as far as the next question needs.
   near?: (el: Element) => void
+  // The last question is answered, so what comes of it is what they follow next.
+  onward?: () => void
   // The plan as it was last on show here, by Voyage. A conversation's cards have it together: the next card is about
   // the same plan.
   plans?: Map<string, PlanAt>
-  // What they said of a plan is recorded, so it is no draft any more.
-  said?: (slug: string, words: string) => void
   // What the owner has written to First mate about this Voyage that it hasn't got, and the way to it.
   unsaid?: (slug: string) => { what: Unsent; go(): void } | undefined
+  // What they ask to change stays theirs until the journal has it: `sending` as it goes, after so many answers of theirs,
+  // and `recorded` whenever the plan is drawn, with how many there are now and the last one's words.
+  sending?: (slug: string, after: number) => void
+  recorded?: (slug: string, said: number, words: string) => void
 }) {
   let place: QuizPlace = {}, shown: string | undefined, listed: { entry: string; given: boolean }[] = [], sending = false, asked: { slug: string; now: Asking } | undefined
   const title = () => pane.querySelector<HTMLElement>('[id$=quiz-title]')
@@ -49,7 +54,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     line.textContent = text
   }
 
-  async function send(action: 'answer' | 'skip') {
+  // `question` is the one on the button, which may no longer be the one read last.
+  async function send(action: 'answer' | 'skip', question: string) {
     const now = host.now(), z = askedQuiz(now?.quiz)
     if (!z || !port.quiz || sending) return
     const i = current(), text = field()
@@ -61,19 +67,20 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     sending = true
     const was = place
     let result: Awaited<ReturnType<Send>> = false
-    try { result = await port.quiz({ action, voyage: now!.slug, question: z.questions[i].entry, ...(action === 'answer' ? { ...(pick === undefined ? {} : { pick: Number(pick) }), words } : {}) }) } catch {}
-    if (result === true) await host.read()
+    try { result = await port.quiz({ action, voyage: now!.slug, question, ...(action === 'answer' ? { ...(pick === undefined ? {} : { pick: Number(pick) }), words } : {}) }) } catch {}
+    if (result === true || result === 'changed') await host.read()
     sending = false
     // The owner went elsewhere, or another quiz arrived meanwhile.
     if (place !== was || !pane.querySelector('[data-quiz]')) return
     if (result !== true) {
-      say(result === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : 'Not saved. Your answer is still here. Try again.', true)
+      say(result === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : result === 'changed' ? CHANGED : 'Not saved. Your answer is still here. Try again.', true)
       return pane.querySelector<HTMLElement>('[id$=quiz-said]')?.focus()
     }
     const fresh = askedQuiz(host.now()?.quiz)
     if (!fresh) return
     // On to the next question still open, or back to where Change was pressed. -1 is the summary.
     show({ at: was.from ?? fresh.answers.findIndex((a, k) => !a && k !== i) })
+    if (!fresh.answers.includes(null)) host.onward?.()
   }
 
   // The plan's approval, by Voyage: the plan as it was last on show with its Approve, so that a change to it is never
@@ -86,11 +93,12 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (!now || !at || !port.quiz || sending) return
     if (action === 'change' && !words) { at.said = 'Say what should change.'; host.draw(); return pane.querySelector<HTMLElement>('[data-approve-form] textarea')?.focus() }
     sending = true
+    if (action === 'change') host.sending?.(now.slug, answered())
     let result: Awaited<ReturnType<Send>> = false
     try { result = await port.quiz({ action, voyage: now.slug, question, ...(action === 'change' ? { words } : {}) }) } catch {}
     sending = false
-    if (result === true) { if (action === 'change') host.said?.(now.slug, words); Object.assign(at, { changing: false, said: undefined, from: undefined, shown: undefined }) }
-    else at.said = result === 'too-long' ? 'Not sent. It’s too long, so shorten it.' : 'Not recorded. Look at the plan and try again.'
+    if (result === true) Object.assign(at, { changing: false, said: undefined, from: undefined, shown: undefined })
+    else at.said = result === 'too-long' ? 'Not sent. It’s too long, so shorten it.' : result === 'changed' ? CHANGED : 'Not recorded. Look at the plan and try again.'
     await host.read()
     host.draw()
   }
@@ -151,8 +159,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       return void (box && (host.near ? host.near(box) : box.scrollIntoView({ block: 'nearest' })))
     }
     if (!b.closest('[data-quiz]')) return
-    if (d.quizAnswer !== undefined) void send('answer')
-    else if (d.quizSkip !== undefined) void send('skip')
+    if (d.quizAnswer !== undefined) void send('answer', d.quizOn!)
+    else if (d.quizSkip !== undefined) void send('skip', d.quizOn!)
     else if (d.quizDone !== undefined) host.leave?.()
     else if (d.quizBack !== undefined) show({ at: current() - 1 }, 'back')
     else if (d.quizCancel !== undefined) {
@@ -180,13 +188,13 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (event.isComposing) return
     if (at.closest('[data-approve-form]') && event.key === 'Enter' && event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.repeat) {
       const go = pane.querySelector<HTMLButtonElement>('[data-approve-send]')
-      if (go) { event.preventDefault(); void settle('change', go.dataset.quizOn!) }
+      if (go) { event.preventDefault(); if (settled(go, true)) void settle('change', go.dataset.quizOn!) }
       return
     }
     if (!at.closest('[data-quiz]')) return
     if (event.key === 'Enter' && event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.repeat) {
       const go = pane.querySelector<HTMLButtonElement>('[data-quiz-answer]')
-      if (go) { event.preventDefault(); void send('answer') }
+      if (go) { event.preventDefault(); if (settled(go, true)) void send('answer', go.dataset.quizOn!) }
     } else if (event.key === 'ArrowDown' && at === title() && boxes().length) {
       // From the question straight to its choices.
       event.preventDefault()
@@ -212,9 +220,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     // Drawn on the Voyage's overview. `visible` is whether the owner can see it.
     approving(visible: boolean): ApprovalPlace | undefined {
       const now = host.now(), at = planPlace()
-      const answer = now?.quiz?.approval?.answer
-      // Answered in the other place it is open, or as the app last closed.
-      if (answer?.words) host.said?.(now!.slug, answer.words)
+      const { answer, said, words } = now?.quiz?.approval ?? {}
+      if (said && words) host.recorded?.(now!.slug, said, words)
       if (at?.changing && ((answer && !planAsks(now?.quiz?.approval)) || at.after !== answered())) at.changing = false
       if (!now || !at || !planAsks(now.quiz?.approval)) return at
       const { shown: was, after: _, ...rest } = at

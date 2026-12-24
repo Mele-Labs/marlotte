@@ -466,6 +466,8 @@ function open(cfg, o) {
         for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult)
         const by = row.toolUseResult?.agentId
         if (by) for (const x of helper(by)) each(x, blocks[0].tool_use_id)
+      } else if (row.type === 'user' && row.origin?.kind === 'task-notification') {
+        for (const [use, status] of notices(words)) came(tools.get(use), status)
       } else if (row.type === 'user' && !parent && !row.isMeta && !row.origin) {
         if (/^\[Request interrupted/.test(words)) {
           // The reply it cut short is only in the Engine.
@@ -785,6 +787,9 @@ function open(cfg, o) {
       r.mode = row.permissionMode
       r.modes = [...new Set([...(r.modes ?? MODES), r.mode])]
       state(r, r.state)
+    } else if (row.subtype === 'task_notification') {
+      const i = toolItem(r, row.tool_use_id)
+      if (came(i, row.status)) touch(r, i)
     } else if (row.subtype === 'compact_boundary') event(r, 'compacted')
   }
   const toolItem = (r, id) => id && r.thread.findLast(i => i.kind === 'tool' && i.use === id)
@@ -869,10 +874,25 @@ function open(cfg, o) {
     if (b.is_error) i.error = true
     i.output = cut(typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.type === 'text' ? x.text : `[${x.type}]`).join('\n'))
     if (Array.isArray(more?.structuredPatch) && more.structuredPatch.length) i.patch = cut(more.structuredPatch.map(h => `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n${h.lines.join('\n')}`).join('\n'))
+    // Told in fields of their own, never by what it printed: how a command it left running stands, and that one was
+    // only started. How that ends is said later (`came`).
+    const exit = more?.exitCode ?? more?.task?.exitCode
+    if (['TaskOutput', 'BashOutput'].includes(i.name) && Number.isInteger(exit)) i.exit = exit
+    if (!i.error && (more ? more.backgroundTaskId || more.isAsync === true || more.status === 'async_launched' : i.input?.run_in_background === true)) i.begun = true
     if (i.name === 'AskUserQuestion' && more?.answers) i.answers = more.answers
     if (i.name === 'TaskCreate' && more?.task?.id) r.tasks.set(String(more.task.id), i.input.subject)
     if (i.name === 'TaskUpdate') i.about = r.tasks.get(String(i.input.taskId))
   }
+  // What it left running came to an end, as Claude Code says itself.
+  const STATUS = ['completed', 'failed', 'stopped', 'killed']
+  function came(i, status) {
+    if (!i || !STATUS.includes(status)) return false
+    delete i.begun
+    i.came = status === 'killed' ? 'stopped' : status
+    return true
+  }
+  // The same in its own record: a message of its own with one of these for each.
+  const notices = text => [...text.matchAll(/<task-notification>\s*<task-id>[^<]*<\/task-id>\s*<tool-use-id>([^<]*)<\/tool-use-id>\s*(?:<output-file>[^<]*<\/output-file>\s*)?<status>(\w+)<\/status>/g)].map(([, use, status]) => [use, status])
   function finished(r, row) {
     const cutting = r.cutting, failed = row.is_error || (row.subtype && row.subtype !== 'success')
     settle(r)

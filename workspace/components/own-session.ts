@@ -18,6 +18,8 @@ export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
   | OwnTool)
 export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; finished?: boolean; error?: boolean; parent?: string
+  // `begun` is only started and left running, until its end is told in `came`. `exit` is a code the session gave.
+  begun?: true; came?: 'completed' | 'failed' | 'stopped'; exit?: number
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; card?: OwnCard }
 type Step = PlanStep & { status?: string }
 // The Voyage one call was about, as it stands now. `reading` is one the app hasn't seen listed yet, `gone` one that was
@@ -117,10 +119,10 @@ const mine = (i: OwnTool) => /^mcp__marlotte__(.+)$/.exec(i.name)?.[1]
 // What a session looks up for itself, which says nothing to the owner once it worked.
 export const chores = new Set(['ToolSearch', 'TaskList', 'TaskGet'])
 // What a program it left running printed. Reading that works even when the program failed, so the session gives its
-// exit code too, among its own marks and before anything the program printed. The program's own words are no verdict.
+// exit code too (`exit`). The program's own words are no verdict.
 const printed = new Set(['TaskOutput', 'BashOutput'])
-const exit = (i: OwnTool) => /^\s*(?:<(?!output|stdout|stderr|exit_code)(\w+)>[^<]*<\/\1>\s*)+<exit_code>\s*(-?\d+)\s*<\/exit_code>/.exec(i.output ?? '')?.[2]
-const broke = (i: OwnTool) => !!i.error || (printed.has(i.name) && Number(exit(i) ?? 0) !== 0)
+const left = (i: OwnTool) => !i.came && !i.error && (!!i.begun || i.input.run_in_background === true)
+const broke = (i: OwnTool) => !!i.error || !!i.exit || i.came === 'failed'
 const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
 
 // An action that ended has what came of it, even if that is nothing. One without never said how it ended, unless it is
@@ -146,12 +148,12 @@ function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: 
   const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), cut = cutOff(i), on = !!i.running || i.ask?.state === 'waiting' || cut
   if (i.name === 'Read') return { icon: 'file', verb: on ? 'Reading' : 'Read', subject: path, code: true }
   if (changes[i.name]) return { icon: 'doc', verb: on ? 'Editing' : i.error ? 'Didn’t edit' : i.name === 'Write' ? 'Wrote' : 'Edited', subject: path, code: true }
-  if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: '', subject: str(x.description) } : { icon: 'terminal', verb: on ? 'Running' : 'Ran', subject: first(str(x.command)), code: true }
+  if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: left(i) ? 'Started:' : '', subject: str(x.description) } : { icon: 'terminal', verb: on ? 'Running' : left(i) ? 'Started' : 'Ran', subject: first(str(x.command)), code: true }
   if (printed.has(i.name)) return { icon: 'terminal', verb: on ? 'Reading what a command printed' : 'Read what a command printed', subject: '' }
   if (i.name === 'Grep' || i.name === 'Glob') return { icon: 'search', verb: on ? 'Searching for' : 'Searched for', subject: str(x.pattern), code: true }
   if (i.name === 'WebSearch') return { icon: 'search', verb: on ? 'Searching the web for' : 'Searched the web for', subject: str(x.query) }
   if (i.name === 'WebFetch') return { icon: 'open', verb: on ? 'Opening' : 'Opened', subject: str(x.url) }
-  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: cut ? 'A helper was working:' : on ? 'A helper is working:' : i.error ? 'A helper stopped:' : 'A helper finished:', subject: str(x.description) }
+  if (i.name === 'Task' || i.name === 'Agent') return { icon: 'person', verb: cut ? 'A helper was working:' : on ? 'A helper is working:' : left(i) ? 'Started a helper:' : broke(i) || i.came === 'stopped' ? 'A helper stopped:' : 'A helper finished:', subject: str(x.description) }
   if (i.name === 'Skill') return { icon: 'overview', verb: on ? 'Using skill' : 'Used skill', subject: str(x.skill ?? x.command) }
   if (i.name === 'TaskCreate') return { icon: 'pending', verb: 'To do', subject: str(x.subject) }
   if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' && !cut ? 'done' : 'pending', verb: cut ? 'Updating' : x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
@@ -362,7 +364,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       const line = toolLine(i, page, named(i) ?? i.card?.title), failed = broke(i), delta = changes[i.name] && !i.error && !refused(i) ? changed(i) : ''
       const summary = `${icon(failed ? 'refused' : line.icon)}<span>${lineHTML(line)}</span>`
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
-        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : failed ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : '')
+        + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : failed ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : i.came === 'stopped' ? '<small>Stopped</small>' : '')
         + (cutOff(i) && !refused(i) ? '<small>Cut off</small>' : '')
       const nested = inner.map(x => ownItemHTML(x, page, isOpen(x.id), [], isOpen, all, named)).join('')
       if (!waiting && mine(i) && !i.error) return li('tool', `<p data-own-line>${summary}</p>`, i.running ? ' data-running' : '')

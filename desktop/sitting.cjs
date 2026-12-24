@@ -93,6 +93,8 @@ class TooLong extends Error { constructor() { super('Too long') } }
 class Moved extends Error {}
 // An answer that couldn't be written down, so it wasn't taken.
 class Unsaved extends Error {}
+// What the press names is no longer what is there, so nothing was written down.
+class Changed extends Error { constructor() { super('Refused: it changed') } }
 // The journal is longer than the desktop reads, so whether a target is still open can't be checked, now or later.
 class Unreadable extends Error {}
 
@@ -156,6 +158,8 @@ const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
   // An answer from the card says which option is chosen, by number, or null for none. Beside an
   // option, the words may be empty.
+  // Accept and Send back name the handback they were drawn for.
+  const result = ['accept', 'return'].includes(r?.action)
   const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
   // An accept or a send-back says which result was on the page, and an answer about a plan which plan.
   const on = r?.action !== 'answer' && Object.hasOwn(r ?? {}, 'handback'), plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
