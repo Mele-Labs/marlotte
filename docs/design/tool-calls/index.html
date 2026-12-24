@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="midnight">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool calls in a conversation</title>
+<style>:root,
+[data-theme='midnight'] {
+  --window: #0d141c;
+  --canvas: #101923;
+  --sidebar: #141f2b;
+  --elevated: #1b2936;
+  --selection: #263a46;
+  --divider: #293847;
+  --control-border: #617382;
+  --selection-edge: var(--selection);
+  --primary: #86cbbb;
+  --on-primary: #0d141c;
+  --ink: #e3e9ee;
+  --ink-2: #a4b6c4;
+  --muted: #8fa3b3;
+  --muted-deco: #718494;
+  --code: #0d141c;
+  --on-code: #e3e9ee;
+  --success: #86cbbb;
+  --execution: #83b6d9;
+  --coordination: #8fa2f7;
+  --attention: #e3b47d;
+  --failure: #d98282;
+  --lamp-warm: #ffd98a;
+  --lamp-call: #f5a93f;
+  --lamp-call-edge: #f5a93f;
+  --lamp-frame: #d8b07a;
+  --lamp-dark: #46413e;
+  --lamp-flame: #fffbea;
+  --lamp-mark: #3a2208;
+  --lamp-line: #472d22;
+  --focus: #8fa2f7;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 6px;
+  --human: #1b2936;
+  --block-head: transparent;
+  --block-bg: #141f2b;
+  --font-display:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', sans-serif;
+  --diff-add: rgba(134, 203, 187, 0.1);
+  --diff-del: rgba(217, 130, 130, 0.1);
+  --below: #070c11;
+  --below-rule: #1a2631;
+  color-scheme: dark;
+}
+[data-theme='fieldnotes'] {
+  --window: #efeae0;
+  --canvas: #f7f3ea;
+  --sidebar: #ede6d8;
+  --elevated: #ffffff;
+  --selection: #d5e4d9;
+  --divider: #d6cec0;
+  --control-border: #82857d;
+  --selection-edge: var(--primary);
+  --primary: #2e5a44;
+  --on-primary: #ffffff;
+  --ink: #1f2421;
+  --ink-2: #4c544f;
+  --muted: #5b635e;
+  --muted-deco: #7c847f;
+  --code: #1a2023;
+  --on-code: #e6ecef;
+  --success: #2e5a44;
+  --execution: #2c5e7a;
+  --coordination: #5b4b7d;
+  --attention: #8a5218;
+  --failure: #9b3f2d;
+  --lamp-warm: #f5b83f;
+  --lamp-call: #e08a16;
+  --lamp-call-edge: #8a5218;
+  --lamp-frame: #6d4a2d;
+  --lamp-dark: #e6dcc9;
+  --lamp-flame: #fffbea;
+  --lamp-mark: #fffaf0;
+  --lamp-line: #472d22;
+  --focus: #586fd5;
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 8px;
+  --human: #e8e1d2;
+  --block-head: #ede6d8;
+  --block-bg: #ffffff;
+  --font-display: 'New York', ui-serif, 'Newsreader', Georgia, serif;
+  --diff-add: rgba(46, 90, 68, 0.16);
+  --diff-del: rgba(155, 63, 45, 0.16);
+  --below: #dce1dd;
+  --below-rule: #c3ccc6;
+  color-scheme: light;
+}
+:root {
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --pref-step: 4px;
+  --pref-gap: 8px;
+
+  --pref-pad: 16px;
+  --pref-line: 1px;
+  --pref-ring: 2px;
+  --pref-control: 32px;
+  --pref-width: 480px;
+  --pref-max: 94vw;
+  --pref-height: 84vh;
+  --pref-field: 140px;
+  --pref-press: 1px;
+  --pref-arrival: 3px;
+
+  --pref-type: 14px;
+  --pref-leading: 1.43;
+  --pref-weight: 600;
+  --pref-overlay: #05090d66;
+  --t-feedback: 80ms;
+  --t-press: 100ms;
+  --t-fast: 140ms;
+  --t-standard: 180ms;
+  --t-arrival: 280ms;
+  --t-crew-signal: 2.4s;
+  --t-lamp-late: .3s;
+  --t-waterline: 320ms;
+}/* Lamplight (components/lamp.ts). A lantern's font size is its height, and its colours are the state's. It is drawn a little past the room it takes. */
+.development [data-lamp] { --lamp: 20px; --glass: var(--lamp-warm); --frame: var(--lamp-frame); --mark: var(--lamp-mark); display: inline-block; flex: none; position: relative; width: var(--desk-glyph); height: var(--desk-glyph); font-size: var(--lamp); line-height: 0; vertical-align: middle; pointer-events: none; }
+.development [data-lamp] > * { position: absolute; left: 0; top: 50%; width: 1em; height: 1em; margin: -.5em calc((var(--desk-glyph) - 1em) / 2); }
+.development [data-lamp] svg { display: block; width: 100%; height: 100%; overflow: visible; color: inherit; }
+.development [data-lamp] :is(.frame-line, .mark, .prompt) { fill: none; stroke: var(--frame); stroke-linecap: round; stroke-linejoin: round; }
+.development [data-lamp] .frame { fill: var(--frame); }
+.development [data-lamp] .glass { fill: var(--glass); }
+.development [data-lamp] .flame { fill: var(--lamp-flame); }
+.development [data-lamp] .mark { stroke: var(--mark); }
+.development [data-lamp] .prompt { stroke: var(--lamp-frame); }
+.development [data-lamp] .words { fill: var(--muted); opacity: .45; }
+.development [data-lamp]:is([data-lamp=off], [data-lamp=held], [data-lamp=block]) { --glass: var(--lamp-dark); --frame: var(--muted); --mark: var(--ink-2); }
+.development [data-lamp][data-lamp=block] { --frame: var(--failure); --mark: var(--failure); }
+.development [data-lamp][data-lamp=wait] { --lamp: 23px; --glass: var(--lamp-call); --frame: var(--lamp-call-edge); --mark: var(--lamp-line); }
+.development [data-lamp][data-lamp=done], .development [data-finished] { --glass: var(--primary); --frame: var(--lamp-frame); --mark: var(--canvas); }
+.development [data-lamp] [data-halo] { border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--glass) 62%, transparent), color-mix(in srgb, var(--glass) 20%, transparent) 55%, transparent); scale: 1.5; }
+.development [data-lamp][data-lamp=wait] [data-halo] { scale: 1.75; }
+.development [data-lamp][data-lamp=done] [data-halo] { opacity: .6; }
+.development [data-lamp] [data-lantern] { transform-origin: 50% 9%; }
+.development [data-crew-rail][data-status=idle] [data-lamp] > :not([data-finished]) { display: none; }
+.development [data-lamp] [data-finished] > * { position: absolute; inset: 0; }
+.development [data-lamp] [data-finished] { background: radial-gradient(closest-side, var(--canvas) 70%, transparent); }
+.development [data-lamp][data-lamp=review] [data-lantern] { font-size: .84em; translate: -.18em .06em; }
+.development [data-lamp][data-lamp=review] { margin-inline-end: var(--talk-space-8); }
+.development [data-beam] { clip-path: polygon(0 42%, 100% 4%, 100% 96%, 0 58%); background: linear-gradient(to right, var(--lamp-warm), color-mix(in srgb, var(--lamp-warm) 60%, transparent) 40%, transparent); transform-origin: 0 50%; translate: .38em .06em; }
+.development [data-lamp] [data-ember] { width: .16em; height: .16em; margin: -.55em 0 0 .42em; border-radius: 50%; background: var(--lamp-warm); transform: translate(.2em, -.22em); }
+.development [data-lamp] [data-ember] + [data-ember] { transform: translate(-.12em, -.04em) scale(.8); }
+/* A lantern and what its light falls on. */
+.development [data-lamp]:is([data-lamp=read], [data-lamp=write], [data-lamp=run]) { width: calc(var(--desk-glyph) + 1.15em); }
+.development :is([data-own-head], [data-crew-state], [data-home-mate], .phase, [data-voyage-state]) [data-lamp] { margin-inline-end: var(--talk-space-6); }
+.development [data-lamp] > [data-lines] { left: 1.1em; overflow: hidden; }
+.development [data-lines] > i { position: absolute; }
+.development [data-pass] { left: 0; width: .5em; height: .13em; border-radius: 1em; background: linear-gradient(to right, transparent, var(--lamp-warm), transparent); }
+.development [data-pass='1'] { top: .215em; } .development [data-pass='2'] { top: .465em; } .development [data-pass='3'] { top: .715em; }
+.development [data-pen] { left: 0; top: .18em; width: .2em; height: .2em; border-radius: 50%; background: var(--lamp-flame); box-shadow: 0 0 0 .07em var(--lamp-warm); }
+.development [data-cursor] { left: .5em; top: .62em; width: .4em; height: .13em; border-radius: 1em; background: var(--lamp-frame); }
+/* Beside the name of what is running, the lantern is enough. */
+.development :is([data-crew-tool], [data-own-thread]) [data-lamp] { width: var(--desk-glyph); }
+.development :is([data-crew-tool], [data-own-thread]) [data-lines] { display: none; }
+/* A spark on its way. At rest it is halfway there. */
+.development [data-lamp]:is([data-lamp=send], [data-lamp=hand], [data-lamp=report]) { --lamp: 16px; width: 2.4em; }
+.development [data-lamp][data-lamp=report] { --glass: var(--primary); }
+.development [data-lamp] > [data-flight] { width: 100%; margin-inline: 0; }
+.development [data-spark] { position: absolute; left: 0; top: .5em; width: .26em; height: .26em; border-radius: 50%; background: var(--glass); transform: translate(1.05em, -.42em); }
+.development [data-spark]:not([data-spark='0']) { opacity: 0; }
+.development [data-spark='0'] { box-shadow: 0 0 0 .09em color-mix(in srgb, var(--glass) 35%, transparent); }
+</style><style>* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { --desk-glyph: 16px; --panel: color-mix(in srgb, var(--canvas) 93%, var(--ink)); --settled: color-mix(in srgb, var(--canvas) 48%, var(--muted)); display: grid; grid-template-columns: 232px minmax(0, 1fr); background: var(--canvas); color: var(--ink); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: start; cursor: pointer; }
+button:focus-visible, pre:focus-visible, textarea:focus-visible, [data-trail]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+code, pre { font-family: var(--mono); font-size: 13px; }
+p { margin: 0; } h1, h2 { margin: 0; font-size: 13px; font-weight: 600; } small, time { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+svg { display: block; flex: none; } [hidden] { display: none !important; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+aside { background: var(--sidebar); border-inline-end: 1px solid var(--divider); padding: 24px 14px; overflow-y: auto; font-size: 13px; }
+aside h1 { font-size: 15px; } aside > * { padding-inline: 8px; } aside > p { color: var(--ink-2); margin: 4px 0 16px; } aside h2 { margin: 18px 0 6px; color: var(--ink-2); padding-inline: 8px; }
+aside section { padding: 0; } aside section > div, aside > div { padding: 0; }
+aside [data-pick] button { display: block; width: 100%; min-height: 30px; padding: 0 8px; border-radius: 6px; } aside [data-pick] button:hover { background: var(--elevated); }
+aside [data-pick]:not(.seg) button[aria-pressed=true] { background: var(--selection); font-weight: 600; }
+aside .seg { display: flex; border: 1px solid var(--divider); border-radius: 6px; margin: 0 8px 6px; } aside .seg button { flex: auto; width: auto; text-align: center; padding: 0 6px; border-radius: 5px; } aside .seg button[aria-pressed=true] { background: var(--selection); font-weight: 600; }
+
+main { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; outline: none; overflow-anchor: none; }
+.thread { max-width: 768px; margin: 0 auto; padding: 32px 24px 24px; display: flex; flex-direction: column; gap: 20px; }
+[data-you] { align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: var(--r-lg); background: var(--selection); }
+[data-role] { display: grid; gap: 12px; max-width: 46em; }
+.box { width: 100%; max-width: 768px; margin: 0 auto; padding: 0 24px 20px; }
+[data-composer] { display: flex; align-items: flex-end; gap: 8px; padding: 10px; border: 1px solid var(--control-border); border-radius: var(--r-lg); background: var(--elevated); }
+[data-composer] textarea { flex: 1; min-height: 32px; padding: 5px 6px; border: 0; background: none; color: inherit; font: inherit; resize: none; outline: none; } [data-composer] textarea::placeholder { color: var(--muted); opacity: 1; }
+[data-composer] button { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--control-border); border-radius: var(--r-md); } [data-composer] button:disabled { opacity: .45; cursor: default; } [data-composer] button:not(:disabled):hover, [data-ask] button:hover { background: var(--selection); }
+[data-ask] { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--control-border); border-radius: var(--r-lg); background: var(--elevated); } [data-ask] pre { max-height: 9.5em; }
+[data-ask] > div { display: flex; gap: 8px; } [data-ask] button { min-height: 32px; padding: 0 14px; border: 1px solid var(--control-border); border-radius: var(--r-md); } [data-ask] .primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600; } [data-ask] .primary:hover { background: color-mix(in srgb, var(--primary) 88%, var(--ink)); }
+pre { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--window); color: var(--ink); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; }
+
+/* The card */
+[data-card] { --row: 28px; margin-inline: -14px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--panel); transition: background-color .28s; min-width: 0; }
+[data-card][data-done], [data-card][data-few] { background: none; padding-block: 0; }
+[data-now] { overflow: hidden; }
+[data-now] header { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+[data-now] header strong { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-light] { display: block; width: 16px; height: 16px; flex: none; } [data-light] [data-lamp] { display: block; } [data-card] [data-lines] { display: none; } [data-card] [data-lamp] { width: 16px; }
+[data-now] header { overflow: visible; } [data-now] { margin: -12px -14px 0; padding: 12px 14px 0; }
+[data-asks] header time { color: var(--attention); font-weight: 600; }
+/* It keeps this height whatever happens in it. */
+[data-stage] { height: calc(var(--row) * 7 + 1px); margin: 6px 0; display: flex; flex-direction: column; }
+[data-log] { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+[data-log], [data-beside] { list-style: none; margin: 0; padding: 0; }
+[data-log] > li { flex: none; } [data-log] > li > p, [data-beside] > li, [data-row] { display: flex; align-items: baseline; gap: 10px; height: var(--row); line-height: var(--row); min-width: 0; } [data-row] > svg:last-child { align-self: center; }
+[data-log] > li { color: var(--ink-2); transition: color .6s; } [data-log] > li[data-is=run], [data-log] > li[data-is=wait] { color: var(--ink); }
+[data-log] > li[data-is=run] [data-mark], [data-beside] [data-mark] { color: var(--lamp-frame); } [data-log] > li[data-is=wait] :is([data-mark], small) { color: var(--attention); }
+[data-beside] { border-top: 1px solid var(--divider); } [data-beside]:empty { display: none; } [data-beside] b { font-weight: 600; } [data-deep] { padding-inline-start: 26px; }
+[data-mark] { flex: none; align-self: center; display: grid; place-items: center; width: 16px; height: 16px; } [data-face] { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; margin: -3px; }
+[data-words] { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-words] code { font-size: 13px; }
+[data-row] small, [data-log] small, [data-beside] small { flex: none; } [data-row] time, [data-log] time, [data-beside] time { flex: none; margin-inline-start: auto; } [data-row] time:empty { display: block; }
+[data-say=fail], [data-is=fail] > [data-row] [data-mark], [data-log] > li[data-is=fail] [data-mark] { color: var(--failure); } [data-say=wait], [data-say=unknown] { color: var(--attention); }
+[data-peek] { height: calc(var(--row) * 3 - 12px); margin: 4px 0 8px 26px; padding: 0 10px; border: solid var(--window); border-width: 6px 0; overflow: hidden; color: var(--ink-2); font-size: 13px; line-height: calc(var(--row) - 8px); border-radius: var(--r-md); background: var(--window); }
+pre[data-diff] { white-space: pre; overflow-x: auto; } [data-diff] span { display: block; min-width: max-content; padding-inline: 4px; } [data-diff] [data-add] { background: var(--diff-add); } [data-diff] [data-del] { background: var(--diff-del); } [data-diff][data-peek] { display: block; overflow: hidden; }
+
+[data-sum] { display: flex; align-items: center; gap: 6px; width: 100%; min-height: var(--row); color: var(--ink-2); font-variant-numeric: tabular-nums; } [data-sum] span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-sum]:hover { color: var(--ink); }
+[aria-expanded] > svg:last-child { transition: rotate .18s; } [aria-expanded=true] > svg:last-child { rotate: 90deg; }
+
+/* The trail */
+[data-trail] { --k: 1; display: flex; align-items: flex-end; height: 24px; padding-block: 4px; cursor: pointer; border-radius: 3px; touch-action: manipulation; }
+[data-call] { position: relative; flex: none; width: calc(var(--w) * var(--k) * 1px); height: 10px; margin-inline-start: calc(1.5px * var(--k)); border-radius: 1px; background: var(--settled); }
+[data-call]:first-child { margin: 0; } [data-call][data-next] { margin-inline-start: calc(7px * var(--k)); }
+[data-kind=read], [data-kind=search], [data-kind=web], [data-kind=marlotte] { height: 6px; } [data-kind=edit] { height: 16px; }
+[data-call]:is([data-is=run], [data-is=wait]) { background: var(--lamp-warm); box-shadow: 0 0 6px color-mix(in srgb, var(--lamp-warm) 55%, transparent); } [data-call][data-is=wait] { background: var(--lamp-call); }
+[data-call][data-is=fail] { background: var(--failure); height: 16px; } [data-call][data-mended] { background: color-mix(in srgb, var(--failure) 38%, var(--settled)); } [data-call]:is([data-is=refused], [data-is=cut], [data-is=unknown]) { background: none; border: 1px solid var(--muted); min-width: 4px; height: 16px; } [data-call][data-is=unknown] { border: 1px dashed var(--attention); }
+[data-call]::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--lamp-warm); opacity: 0; } [data-cools]::after { animation: cool 1.8s ease-out; }
+@keyframes cool { from { opacity: 1; } }
+[data-call][data-dim] { opacity: .3; } [data-call][data-at] { background: var(--ink); }
+[data-reduce=on] [data-cools]::after { animation: none; } [data-reduce=on] * { transition: none !important; }
+@media (prefers-reduced-motion: reduce) { [data-cools]::after { animation: none; } * { transition: none !important; } }
+
+/* Everything it did */
+[data-list] { margin-top: 6px; } [data-after]:not(:empty) { margin-top: 4px; }
+button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline: 8px; border-radius: var(--r-md); } button[data-row]:hover { background: var(--selection); }
+[data-row] > svg:last-child { color: var(--ink-2); } [data-row]:not(:has(time)) > svg:last-child, [data-row] > time:empty + svg { margin-inline-start: 0; } [data-row]:not(:has(time)) > small:last-of-type { margin-inline-end: auto; } [data-run] > [data-row] > [data-words] { margin-inline-end: auto; }
+[data-group] > [data-row] { height: auto; line-height: 1.5; padding-block: 5px; } [data-group] > [data-row] [data-words] { white-space: normal; margin-inline-end: auto; } [data-group] > [data-row] time { min-width: 3.2em; text-align: end; margin: 0; }
+[data-group] > [data-row][aria-expanded=true] [data-words] { font-weight: 600; }
+[data-body] { padding-inline-start: 26px; } [data-group] > [data-body] { padding: 0 0 10px 14px; margin-inline-start: 1px; border-inline-start: 1px solid var(--divider); }
+[data-behind] { display: grid; gap: 6px; padding: 6px 0 12px; } [data-behind] > p, [data-out] > p { color: var(--ink-2); font-size: 13px; } [data-behind] > p[data-quote] { color: var(--ink); font-size: 15px; } [data-behind] ul { list-style: none; margin: 0; padding: 0; } [data-out] { display: grid; gap: 6px; } [data-out] button { justify-self: start; color: var(--primary); min-height: 28px; } [data-out] button:hover { text-decoration: underline; }
+[data-behind] pre { max-height: 22em; } [data-long] { height: 22em; }
+[data-found] > [data-row] { background: var(--selection); }
+[data-few] [data-item] > [data-row] > time { margin-inline-start: 0; }
+[data-sheet] { display: grid; gap: 8px; } [data-sheet] [data-card] { margin: 0; padding: 0; }
+@media (max-width: 760px) {
+  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } aside { max-height: 27vh; border: 0; border-bottom: 1px solid var(--divider); padding: 12px; } aside > p { margin-bottom: 8px; }
+  .thread { padding: 20px 16px; } .box { padding: 0 16px 12px; } [data-card] { --row: 32px; } [data-row] small[data-delta], [data-beside] small { display: none; }
+  [data-group] > [data-row] { flex-wrap: wrap; column-gap: 12px; position: relative; padding-inline-end: 30px; } [data-group] > [data-row] [data-words] { width: 100%; } [data-group] > [data-row] > svg { position: absolute; right: 8px; top: 12px; }
+}
+</style>
+<body class="development">
+<aside aria-label="Prototype">
+  <h1>Tool calls</h1><p>A prototype with invented work. This side isn’t part of the app.</p>
+  <div data-pick="show"><button data-v="long">A long turn</button><button data-v="one">One short call</button><button data-v="kinds">Every kind and state</button></div>
+  <section data-for="long"><h2>Go to</h2><div data-pick="go"><button data-v="4">The start</button><button data-v="96">Crew at work</button><button data-v="lookout">Crew inside crew</button><button data-v="test">A long test run</button><button data-v="ask">Waiting on you</button><button data-v="end">Done</button><button data-v="stopped">Stopped</button><button data-v="lost">After a restart</button></div>
+  <h2>Speed</h2><div class="seg" data-pick="speed"><button data-v="0">Pause</button><button data-v="1">1×</button><button data-v="4">4×</button><button data-v="20">20×</button></div>
+  <h2>Groups</h2><div class="seg" data-pick="by"><button data-v="said">What it was doing</button><button data-v="kind">Kind</button></div></section>
+  <h2>Look</h2><div class="seg" data-pick="theme"><button data-v="midnight">Midnight</button><button data-v="fieldnotes">Fieldnotes</button></div>
+  <div class="seg" data-pick="reduce"><button data-v="off">Motion</button><button data-v="on">Reduced</button></div>
+</aside>
+<main><div class="scroll" tabindex="-1"><div class="thread"></div></div><div class="box"></div></main>
+<script>const P = {"settings":"<path d=\"M2 4h3m3 0h6M2 8h7m3 0h2M2 12h2m3 0h7\"/><circle cx=\"6.5\" cy=\"4\" r=\"1.5\"/><circle cx=\"10.5\" cy=\"8\" r=\"1.5\"/><circle cx=\"5.5\" cy=\"12\" r=\"1.5\"/>","palette":"<path d=\"M13 10A6 6 0 1 0 8 14c2 0 0-4 2-4z\"/><path d=\"M5 7h.2M8 5h.2M11 7h.2\"/>","home":"<path d=\"M2.5 7.2 8 2.8l5.5 4.4v6.3h-3.7V9.8H6.2v3.7H2.5z\"/>","conversation":"<path d=\"M2.5 3.5h11v7.5H8l-3 2.5V11H2.5z\"/>","workspace":"<rect x=\"2.5\" y=\"2.5\" width=\"4.5\" height=\"5\" rx=\"1\"/><rect x=\"9\" y=\"2.5\" width=\"4.5\" height=\"3\" rx=\"1\"/><rect x=\"2.5\" y=\"9.5\" width=\"4.5\" height=\"4\" rx=\"1\"/><rect x=\"9\" y=\"7.5\" width=\"4.5\" height=\"6\" rx=\"1\"/>","overview":"<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"m10.3 5.7-1.4 3.2-3.2 1.4 1.4-3.2z\"/>","engine":"<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.5\"/><path d=\"m4.6 6.4 2 1.6-2 1.6M8.2 10h3\"/>","terminal":"<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1.5\"/><path d=\"m4.6 6.4 2 1.6-2 1.6M8.2 10h3\"/>","search":"<circle cx=\"7\" cy=\"7\" r=\"4\"/><path d=\"m10 10 3.5 3.5\"/>","more":"<g fill=\"currentColor\" stroke=\"none\"><circle cx=\"3.5\" cy=\"8\" r=\"1.2\"/><circle cx=\"8\" cy=\"8\" r=\"1.2\"/><circle cx=\"12.5\" cy=\"8\" r=\"1.2\"/></g>","plus":"<path d=\"M8 3v10M3 8h10\"/>","at":"<circle cx=\"8\" cy=\"8\" r=\"2.4\"/><path d=\"M10.4 8v.9a1.8 1.8 0 0 0 3.6 0V8a6 6 0 1 0-2.4 4.8\"/>","send":"<path d=\"M8 13V3.5M4 7.2 8 3.2l4 4\"/>","close":"<path d=\"m4.5 4.5 7 7M11.5 4.5l-7 7\"/>","chevd":"<path d=\"m4 6 4 4 4-4\"/>","chev":"<path d=\"m6 4 4 4-4 4\"/>","back":"<path d=\"M10 3.5 5.5 8l4.5 4.5\"/>","file":"<path d=\"M4 2.5h5l3 3v8H4z\"/><path d=\"M9 2.5v3h3\"/>","doc":"<path d=\"M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5\"/>","page":"<path d=\"M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5\"/>","note":"<path d=\"M3 3h10v6.5L9.5 13H3z\"/><path d=\"M13 9.5H9.5V13\"/>","layers":"<path d=\"M8 2.5 13.5 5.7 8 8.9 2.5 5.7z\"/><path d=\"M2.5 8.5 8 11.7l5.5-3.2M2.5 11.2 8 14.2l5.5-3\"/>","flag":"<path d=\"M4 14V2.5h8.5l-2.2 3 2.2 3H4\"/>","folder":"<path d=\"M2.5 4h3.8l1.4 1.5h5.8v7H2.5z\"/>","repo":"<path d=\"M4 2.5h8.5v9H4.8A1.3 1.3 0 0 0 3.5 12.8V3A.5.5 0 0 1 4 2.5z\"/><path d=\"M3.5 12.8a1.3 1.3 0 0 0 1.3 1.2h7.7v-2.5\"/>","artifacts":"<path d=\"M8 2.5 13.5 5.3 8 8.1 2.5 5.3z\"/><path d=\"m2.5 8.2 5.5 2.8 5.5-2.8M2.5 11 8 13.8l5.5-2.8\"/>","diagram":"<rect x=\"2\" y=\"2.5\" width=\"5\" height=\"3.5\" rx=\"1\"/><rect x=\"9\" y=\"10\" width=\"5\" height=\"3.5\" rx=\"1\"/><path d=\"M4.5 6v5.75H9\"/>","org":"<rect x=\"6\" y=\"2\" width=\"4\" height=\"4\" rx=\"1\"/><rect x=\"2\" y=\"10\" width=\"4\" height=\"4\" rx=\"1\"/><rect x=\"10\" y=\"10\" width=\"4\" height=\"4\" rx=\"1\"/><path d=\"M8 6v2M4 10V8h8v2\"/>","chart":"<path d=\"M2.5 13.5h11M4 11l3-4 2.5 2L13 4\"/>","open":"<path d=\"M6.5 3.5h6v6M12.5 3.5 4.5 11.5\"/>","aim":"<circle cx=\"8\" cy=\"8\" r=\"4.5\"/><path d=\"M8 1.5V5M8 11v3.5M1.5 8H5M11 8h3.5\"/>","pin":"<path d=\"M6 2.5h4l-.5 4 2 2.5h-7l2-2.5zM8 9v4.5\"/>","pen":"<path d=\"m3 13 .6-2.6L10.8 3.2a1.2 1.2 0 0 1 1.7 0l.3.3a1.2 1.2 0 0 1 0 1.7L5.6 12.4z\"/>","trash":"<path d=\"M3 4.5h10M6 4.5v-2h4v2M4.2 4.5l.6 9h6.4l.6-9\"/>","copy":"<rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8\" rx=\"1.2\"/><path d=\"M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2\"/>","move":"<path d=\"M2.5 12.5v-9h3.8L7.7 5h5.8v2M6.5 10.5h7M11 8l2.5 2.5L11 13\"/>","link":"<path d=\"M6.8 9.2a2.4 2.4 0 0 0 3.4 0l2.2-2.2A2.4 2.4 0 0 0 9 3.6l-.8.8M9.2 6.8a2.4 2.4 0 0 0-3.4 0L3.6 9A2.4 2.4 0 0 0 7 12.4l.8-.8\"/>","grip":"<g fill=\"currentColor\" stroke=\"none\"><circle cx=\"5.5\" cy=\"3.5\" r=\"1.1\"/><circle cx=\"10.5\" cy=\"3.5\" r=\"1.1\"/><circle cx=\"5.5\" cy=\"8\" r=\"1.1\"/><circle cx=\"10.5\" cy=\"8\" r=\"1.1\"/><circle cx=\"5.5\" cy=\"12.5\" r=\"1.1\"/><circle cx=\"10.5\" cy=\"12.5\" r=\"1.1\"/></g>","check":"<path d=\"M4 8.5 6.5 11 12 5\"/>","reset":"<path d=\"M3.2 8a4.8 4.8 0 1 0 1.4-3.4M3.2 2.6v2.6h2.6\"/>","voyage":"<path d=\"M2.5 11.5h11l-1.6 2H4.1z\"/><path d=\"M8 2.5v8M8 3.5l4 6H8\"/>","person":"<circle cx=\"8\" cy=\"5.5\" r=\"2.5\"/><path d=\"M3 13.5a5 5 0 0 1 10 0\"/>","diamond":"<path fill-rule=\"evenodd\" d=\"M8 2 14 8 8 14 2 8zM7.25 4.9h1.5v3.7h-1.5zM7.25 9.7h1.5v1.45h-1.5z\" fill=\"currentColor\" stroke=\"none\"/>","sidebar":"<rect x=\"2.5\" y=\"3\" width=\"11\" height=\"10\" rx=\"1.5\"/><path d=\"M6.5 3v10\"/>","pause":"<path d=\"M6 5v6M10 5v6\"/>","stop":"<rect x=\"4.5\" y=\"4.5\" width=\"7\" height=\"7\" rx=\"1\"/>","archive":"<path d=\"M2.5 3.5h11v3h-11zM3.5 6.5v6h9v-6M6.5 9h3\"/>","sitting":"<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M6.3 6.4a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1M8 11.2h.01\"/>","review":"<path d=\"M2.5 4h7M2.5 8h5M2.5 12h4M9.5 11l1.8 1.8 3-3.3\"/>","ring":"<circle cx=\"8\" cy=\"8\" r=\"5.25\"/>","running":"<circle cx=\"8\" cy=\"8\" r=\"5.25\" stroke-opacity=\".6\"/><circle cx=\"8\" cy=\"8\" r=\"2.75\" fill=\"currentColor\" stroke=\"none\"/>","pending":"<circle cx=\"8\" cy=\"8\" r=\"5.25\" stroke-dasharray=\"2.75 2.75\"/>","done":"<circle cx=\"8\" cy=\"8\" r=\"5.25\"/><path d=\"m5.75 8.1 1.5 1.5 3-3.2\"/>","reported":"<circle cx=\"8\" cy=\"8\" r=\"5.25\" stroke-dasharray=\"2.75 2.75\"/><path d=\"m5.75 8.1 1.5 1.5 3-3.2\"/>","held":"<circle cx=\"8\" cy=\"8\" r=\"5.25\"/><path d=\"M6.9 6.1v3.8M9.1 6.1v3.8\"/>","refused":"<circle cx=\"8\" cy=\"8\" r=\"5.25\"/><path d=\"m6.1 6.1 3.8 3.8M9.9 6.1l-3.8 3.8\"/>","blocked":"<circle cx=\"8\" cy=\"8\" r=\"5.25\"/><path d=\"m4.3 11.7 7.4-7.4\"/>","idle":"<circle cx=\"8\" cy=\"8\" r=\"3.5\" fill=\"currentColor\" stroke=\"none\"/>","unknown":"<circle cx=\"8\" cy=\"8\" r=\"5.25\"/><path d=\"M6.6 6.7a1.45 1.45 0 1 1 2 1.3c-.4.2-.6.5-.6.9M8 10.8h.01\"/>"}, FACES = {"first-mate":"data:image/png;base64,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","engineer":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAAAXNSR0IArs4c6QAAAERlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAASKADAAQAAAABAAAASAAAAACQMUbvAAAe30lEQVR4Ae17eXTd1X3n5+37Lj1JT/vmFWzZZjMEbIc9DSEQaNM0KSRh0rRzktP0nGR6OpnJnLSE0OTMTA5poCyTkhICtJSwmh0THMCAjTE2RpYtydb6tL193+bzvU9PerYlWzaB/uNr//S7v9/vrp/73e99wJl0BoEzCJxB4AwCZxA4g8AZBM4gcAaBBRDQLfDuP+OVnp3KpeFV/M8YwGJ9yoA+0bS8psaRL5XONRh0m4xG3Vq9QVdrMhoc/hqXMTgZzmSz+UguXwjmsoV92VJhu6Gg2dE7NRX7RAdZ1dknBtDKmpqGklH7F26H5cttrf7OFd0BBBo8cNjNMJkMSKWK0OtLKBSKCEeSGBmdRl9/EEPDU/3hcPLRYklzZ28wOFA19k8k+4kAtLqx/ma3y/rDC87tat543jI01HtACkKpVOJV5qvxiRgsZgNcLrOauEajQS5XwHgwhB1vH8Lrbx+YmJ6O31Y3Fvz5NiD/iaDDTj5uGaRZ1VB3W3ur/6dfvOFTrks3nwU7KaZYLFOK3OWqABWLZ2CzGRUVCSVJcjmtOHt1Mzrb6m2RSPKqw7lCT6PV/tJ4PJ5UBT7mPx8rQCsa6v5u1YrGH/zZn1wCr9tOVtIpQBaak1arQTSWIcuZjvos4AmIFrMRbW31MBl1y/uOTJxf5/Y+PhGJpI8q/DE8fGwArW6pvylQ5/6/3/z65VqD3kCW0sJoFEW1cBKAhIKsFgMkf2zSarWIx7M4Z30HEvF068CR4IZmv7dpbCby+2PL/iGftX/IxiptrV692qiD9lufu3qDrt7vRjKZlZVXrFQpc+xdQDHotchkCxD5c2zS6TSQK5PN4/prz0dXe91luWzulq6uLuOxZf+Qzx8ZoBspx87vamyqHlR+avzq7s76Det72pHO5NQnne4kXVFYi+CmmlfGUHV7Ks/vJlJgKpVTcuyaq9dT6+ns+lTQXl12w7JAzcamJkv1u4+SP8moT950X1sb7Rrtyxs6m+5Z01rXLjX0Bv1NG8/tVuo7ny9ThKz+iRLnTwrSKQG9EEIU5TBShmVJYblcHiuXN2LlssbaUs50lbTb1eV1rm+v/662qNudNuO8E/V1Kt8+MkDuwcG4RqdPW30tt5gtzjd7Wupvd7tsF3Z3N6jJioAty5QTAwQCICAWCgLVwklPKizMaj1SD87d0KkxmAxfWd9c+yduOLdbfG3/qDHa6orZ/NTCLZz628Wl5hLb2kabZH2xMKC3ec/WO+v9mBj4nt9dpNayzapw2jknw4Z9iT2kpwyqqP1ju5fvwqYVrZbPF9HZXgeXw3J5Vmu70lbTCq3RgmwiNJUvJseOrX+6z6cMEFnp25pisZAtJp7ZczgyoDou5A8UMino7DbyiRX1dXqlsWQSMiFhGcGIOZUUXlWolZ/LAJQFtGYW1LIhOVtNCW/VDhsqlYqg8cm+3NqkqQ2pgh7FXBqlQnZo33B0Ruqsq7fXai32zRqtoceQKf3DG8PDqUpbS72fMkAolmoNNvf3dSVPdEOX6w3kMv9eyOdyJoMGdo8H8WA/vB4X2UrLFS9R8OopW/IwUMAWKI+ERcQIzBfyKJKdipyo3AvFIr8XEYul4HAYIOwkbCSXsKi0J5hWngVy+nLweW0I0VVz1rQAWS0iuWy4p7nuWp3BcKPWZNuiN5gCucTMG6aurh9geHipuMyVO2WASrns/ZzPd+yBFU6u2JXs/Mp0ZDIvGmbF8m7ERj5U/pVoo9GxGfpUIRwZniEAeYRCCaTS2bJsUlQwTyEV1S7gEQtoiYaGwAhQJpMeNqsZNT47wTZieXc9/LVOeMjGQkXGsA7d3d0YOrgPWr1pi9HdcLnR7oXO7EQmNIR8NPPP27ZtOy335JQB2jU8eXCDyfxiIR2/Vmt1c/B26J0BvcPvg1mbQiIawrbtQezYOcBF1sLnc6G2xsWVdmHNGgfBs8BsMcFMB1WvF+oihYiNI6gQlCIpqUiQxN5JZ7JIJdM0ENMIhWOYmo4gOBXFBwd2IZfNwuOxYWYmgkKphvUKKOqtsDev0esIorAz2Q2Z2PRooZh9Yo4kTjGj2P9Edda3NV6g0+nOzuXSg4Viblyfz40X9aYr7XUdv7L4uzU5yp5UZBJIh9Hot2B5VyM6OxvR1FhL+eCBlStfFq7Sy7zfpWSTUJHqvPx3fhwVGVS+CzUJeHITIZ4mFU7PRNE/MIbeA0fw4YEhRFNa5LRW6Cwu6E1iBhHsxDSiI/vuLpZS/62U0/tJkA16g7m5pNPE3jk49Ph8f4vnTgrQhs7GLVqt/mVqKcqIXLaUz0aL+UzE5WtoNzpqtKHRPqxb3YTNm3qwfFkLjTir6k1YRaihDMFJu1l8hHNfjmZHkUtCdcKasUQKfQTqlVffxa73B6Gz1qJrzXmITQ5j8IO3h/VGs1ajM7q1BqNVk4kjm0n9YGf/8A/nmj5BZkkjX9/ZcKvV1/F3Rg8NZpJyLhVDfLwPa1YG8IXrNilgZMBzWmu2QwFIlJhQS0nyfK/y8jx3ld9JFZmsUEn5zrzoPr4oC2n5Nn/NdjF3E+EtnR3sH8UzW1/Hu3uHobH4IAtLO42XAYVUBPGRD15zFLRXbBscXJKjuySANjbBkjU1v+xoOuuCQkmD9EQf/vjzG/HZz1yo3IM84zaijcRqztK1yFB2iIuRyfIiO6TTGXWlUhn1TspL2XyB9Wa1mgAmAFQ0lrgdZpNRXSZ68larSbGrxVIOsBmNRmVKkP0VC4uWk1QGCti1uxe/+vXzCEa1cAa6CV4RiZF9M+n4xKY9Q6G9qvAS/pwUoA20bCJer8Vm1V9msLt/Q3lq/IuvXo5LP30OotEEhWQUk5MhjI1TY41MYGI6inQqCxI/ndQ0ZiIx0SzQGa1qFTVarrSiBGEPXnzWcpICjtg2xElRQqlU4JzopvAuF21oCnQNrCYtNZoRNbOC38UwSm2NGx6XHRaCKMAJSEajAdMU6v987+N498MphkssSIeGfqKJ5m6ddoUyg4M4fQo6u6XFY9CX7tXq9E2chL2k1di4tpZsKl5z7Wcv1F504VnYvfsA9vceweR0XNkueRjh8Nbhks5a0CfD8OQ0Hn5lBwzeRtQ2dcFgMilbRihEkgJiVkRXvThaaM+yp7BqgdRGEaiu2EwQE0cOoLXWjZaAHzOJJGwOM1pb6qgcahAI1MLtpsZ0WBWl3vGLR/H6m/thsTtnuAhJXglNqRQvFfPRXKH4t+8NDL+lxrDAnwXVvO/IkVi0vXGnzmi+3uLvhNZAEz4+jVLwAMOfvfjdmwehMzng9DWgZW0rdPkYBvsH0bVhC5r9eiq0ATz06i40rbkYy1edxZWnhsnnEU9QZVOgCjjz3r2gICOjXFI3ufMfWU/YkOQDK1nMbrOodoQlI7EOuP1NmOh7F6uaAkg5W/H2QBDPvfoWLDQfvE4G11p8tMtasZzXf/3m9YhEHsChiYLXUdvmLZXyyE4fQToafCyfw8EFcJl7dUIWW9/e8F/0Vs8d1vplJiH3fDICLe2ejq5l8NbUcqIyEdFURezf8SIaOlaTXQzoffslfP5LN+GqKy5Brc+hbB2xlJPJDIbGpvDevsPoGxhV1rOyf44ZjsgmsZO62xuwmpqxscELO80FYR0BKMpo66HDE3hp2w5se+oRLOu5EGL7jPbvRff6zUjFIghPjtD8GIOP3s/mS9bA63PjZ794HEVHG4rJKaRmRu/OWEe+tW8fsnPdL5A5IUBSvqfZ/3mjzX2/ua7bqaUckeV3Oh1obW1RckPKiCxJJSLo3/MG4uFp/OW3/wrXXf9ZKry8sprLAljKlVVzkW309Y9h6yu7MD4ZVgBKO1JOzINlHQFcdvEaNDX4VB0Bl5/Udxlw2cLWIcHY0K8ffhIP/fI+uDw+dPV8Cma7U4iR/6nxKLviM6Po2/cu3JYCErE4wrFMsVTI/3jXwMh/lz5PlhYLuerWBGqWNfqcn9Pq9VdySCusdqe5pr4Z9XTYfT6fkifzjZdgtjoQCU3h7BUt+KtvfZMxm5yyg0TLyMorX4qDFuoQILgPhlXLmskuSYxNhEShq3JX0J76o0s3wO20s2w5cK9Tgpy+HTWVgKuAJGhiha/rWYXBw0OY5lZRoGMVF0XiTyVGE6xobfTBW+uH1uZHqmjmIqaQTcWkhUTAaa2vc5ryfoszEkwkylG9+QnN5Y6joHWdTVdTp9yuNdu7jFa3RWd2QCMeeqARDQ31anBlA3CuDWZotZJa3n/tSdx62//Amp41DGyVAToyFOTWzZSSJ/V1PrS1BpRpIBQhExbqeGzrm9jbO4QbP3sh1qxqVds9ZarTUBOFcXhonO5Gkm6KFR0dTdzpsKtxyAjEGe7vP4y/+fZ3sfy8K2GyWCm4vQrssYkw4mRr6UdHWygUCmHwUB+KefqD2ThyiXCxkIoNUWPet/PQ0N9Xz6iSP46C/H5LQVvULKda7jG5Alox3ek5Ih6LcdJZbsvYjqEefuYKz5DnHYYsvnLzV9QqCzslU2ns++AQKY7hLIcNwzQDXFTHdptVTVBAEK3WTu3DbR2soJsie2GVJFT3wf4BBW6d36tAEiEfqK+ZA0gWy1fjxe533kEoyl0Rbw37zVC7xlTkUTm9JIOJiUmaISNcS1Iz40ZagwnFbFJTyMT3aAql+0fD0cFKv9X34yio8pFRuospc/6nweW/xOhqMGopBEXVOhwOtLW1qhUSKpBEcwAH97yJC9a246+/9x3aQWUTQ7ENV1icUsUWs8ah5KuTgClAifw5Ngl7mmgwShVh23kXZr6kmcbjfXfdi2deehsrz9lEl4hx7aqZjY6OEaAJUhE3DsQTiE2WMuHxD/PZyO3dg5MP/BtoZC2SyubnAh93DU2+Fk/PfDE9feT19GS/4m2LxUJq8CqKqZ6jDCabSqBrWadSz3PN8YPEj3e8uRN7399Pr1uE7dHgSFkF3gLgCHBCUc8/uw0vvvAqLfTcgvXF+2/vbEchl1FdV4MjL9xuFxWLU4GcpWZLTRwcyyZDX909OHn/icCRusexmLzkVoqp1WG4yWx23mvyNJ5j8bVo/PW0eVqaFYspNSEFK4lzHu3fR+v6U2imdhNKkySU8/BvHsVLz72If/l/v6H1S9tk1TKCfTylVJqqvhsMBjz4r/+G17a9iocffAwJGoQXbDx31gmeL6llzGiaLLTtle3wt3TNf5jNiXXt8biVlZ0tkiZoxFH6XVPvMLma3Jb9o+Fk/LhKsy+Oo6B1HYHLXKXMWxZP4D5789qVlpoOOsJmpVrzJF1ZbVnZo5NoliLLzDcnqjhGufXs0y/i/PPXqgDYbx99mgHI3AL1j25NnkT+RCJRPLf1JVx00QZO0Ilnn3kJ01Mz6lt1DXFqhS45iurXKi9jlau8aJR53MRkQA22prV11tqO70Nv3b2uo/FvWHh+8FWtHG9JM4DL6Y/kMskGRMZqDQyKFY02jI8HMTU5pWRQTU0NKaksaCttCWQy0LnEsYp9lKbAvP3HdysZ095B/UjgjJQpMpcCNZ8AIUK+LF/mRYEshFjbQm233XontZUB/vra48Cp9CflGZZRY6gAJcCIYpmamibYEZWX8qVcUnn22SRtA+AQPcLC/2JGrmPTcQC9e2h4Kwtt3dBa05BKhTdlQqPX0Nm81FzTUle01yhVmUwmGeLsUkKvusHKwOSdDNhBdfxH116FO++4j3tlOnzuus8oCJ9+/Gm8v2cfwqEwzGYz2tpbsOWyLWhqbqLGKkdGVX0qhMuu2Iy+vn5GAbLYTBb2+jwKzOp+JZ/imHSkDqHiUhULj42N06GeKQvofBqp4MFUIZfcTrSehDb/ws7B6Q+l/k75s0A6DqBKmZ2Hp2Tr5CG5NgR8K9Ja7Xa7xe2TVcpkMoiS/H2UKaJmhVLEY1eTqyKiPAX0l758A1as7CYQJqw6awV+9MMfY+uTL6vV1rKeMEWhkMNTj2/FbT/9h7KwnZVhQlVf+sqNlGtl4C7ZfNEcgJVxyl2ocHh4hOCQQmc/CPWk02lGHKIKHEVNoRHkY1Pf2DU8/UB1/RPlFwWoutLO0ekP15mMd1I9ft/gDiienpkJweP1qGLCNgaGOSfIhjLpShIq4Dhx/sZz1Pvg+BjeokYzm+2cVGUqUtqM4cNBfLh/L0FcRmEs1naZCrlLiyuv/rRqUoxPafPYJJQ7TlVucXjmpJAAIoahyB4JpxTStOPi09sJjiz6ktP8bE5ShRbIz9OR0bFSIaMoJpFM0HBLKLBkzBa7C/2HBuZbEWR4yTfuCnG2WVriHjS3BMgiR/uHMmmThbsVyzu4i1Fk7IZyipJQmpBvEoCTaw6c2balM0UptLt6ew/C5fOzjFC0mAc5hMMR5iUyBe5ujNJgTt/K7CntbiwZoL0DE8FCJvmzXDSoBiCDDYVmZvPcxKttwIEDB5GgLODGIkophjVSlIFcQTMnTI2v2Oxr3/gSbHYjPXv6RZQrEm1MpRO47oYrsfrsVWpiMn/KZB5WKIMkQKgkH6Rt1pOLEpyyzYBDfQcxPjEDp0ciDGWARAOKKBCZJKHWXDL0/K7ByecrTS31vqAdtFjlWqfuAzpPf2yw+zwS1pAJulxOrjojeCYzBnr3Yk13O+oYvynEogokPTWGCGgNA2ZC7h1d7TiXat9ARVZT66J8asdNX78Bf/7VLyoNN8cjHATnphZgViShFI+hGA7zHkeJFFziYhjY9wMPPoyJSA7+pg4VfpHFE+tZqEioJzU5kM8kI7cEo8nDi81tsfenBNBEJJOut5vz5OnPME7ECeeVMSjuhziDyUQC4aGDuPj8c5UTytlBR89aQyGsow8nqylCvaGhDpsv20QCyOFPv/wFrD+nZ1HjkZut/EZWpcAtUqaQRObmomd7QwODuOf+h9B61kYuhFGBKqwvvpcI7UIqhPTM0GO7D4//dK7iKWSWzGKVNjPJwv2MxH1QJGWI9ghzRUV7ycZdY+cq7Hi/Fx+S5CUUIZNRQUG6KAKOsJOsrvKnWOftHbsQmmF9ajvxk1Jku+pELPmNgAgZCHvJNQuQZOX9Lx98BDRBYHW4+akcNxIFImERkhMyMyNp5DO3Vbd7KvlTBmjf5GS8mEndngmPcoA8EcZJiyoVwWgyW+FtXoG7f/0wckYG6klZcPtQkM08CqE97+3F7T/6P5Q/SWVlj40FERyfAGPeeOK3z+C+e36lyskEhK3SGeonIRj+ERbVcu9fI7yp+rLg0SeewTu9h9G+cp1aIBmDMkE4HjE+C9w4zKYiD+86MrWYmXNSrE6JxSqtmT2JXlPecDXjRQFuVyjZ4vX61GcRlAc+3I9QZBobL/s0/R6eumCYNJcroqmpASO0V37z63/H71/bgZ51Z2Hnzt20i55n3GcaN33tzyjIrTQKi6BGPy5p6FNpyKo2Buxe2v467vrlg1hx/uVqYYQyhaInae1HozESV5FOaX+8lM3cPBaJn/Z5ISHU00rrW/3Xm9yBRxmK5WA08Fi1cLk9cDGYnstmsOd3T+G6z1+Br33j60ruVBxYCV3MzEwziAX462p5IDOh2KzWX0u2KHvviw1IADAQpGef3op/uuMetK+5CK6aBsqosuaWhTh48FB57y3KIFuw9453B8a/vVh7S3l/WhQkDS+PJPqSdsMWk83dWmCEbiJ4EFPhCaTGh5VNVEuv+qVnHkdwdARr1/VQtfNAFV0A2akw0ag0MGCVyYjzq+N+lo3vZat6XgBXD15YR1wSYc2777wbd/78LvgCXfD4A8oIFFUvBurU+AjGDr7P5SogEx6bKeQiXx0P89DAR0inTUHS59pm/xUWT8NWkcDeSzchE2hF9L2d0PT1wkCNlo1HOfEcOpYvw8233IyNF21UEy2fDTo6NiQsUp2EWsrxbL2SV79/7XWGPB5SWksikhKqlRMgsiHp9PhpcvAESIY2WB2NxYFD1F7JHy01MF/d77H506YgaSgYTRzy24w9JW1ppevCi7GMVrKtuRWFjmXI+hgWZXxY4sGTI8N4eetz2P32Tm5NM9pYlrxqLLJCFTDEY69EH+O0dfoP9pfZ6Wf/hKd/+wQ0pFSfizFy1hcTI0uQUtR+cb7DqtVo2PJp6FachczAoULxUN9fjmULpy171OD4Z0m+WKXwAnct+X8/Xc7rpqM8gheKoZWHmhqaaxHnlk14zdk8PZ9Akt50ZmoS+8ZH8d5/bIU5/zjsFEIW+ll2OrEWXsJCJtFUZKcoQxMjQ8M8DzSDFF0MPd+bXR6EqRlnGHrR8Oy1ocYPa1096v1+HqRyws4DXBPcCg8lGFUkv+Ws1hvaagI/GVziIYUF5qZenTaLrWmuO4v73z8xmaxXaTR6ZNeeB11LO8wEqN7nhN9mJgCMAbObLI+kJSl/UtRkSdo8Yg9l6Qbk6I4UaI2LAI9T3eepnvUuF6wMwgtpC4tpSVU67rMLSCaCaOFddlptbNvMgwLCmjGeBRhhaCfKPgrTk9A+8yi83GgcHZ94M5FJf+8Dho8XA+Bk708LoJ72xhsNev0vHDZ3jUHPlefPmGLcXk50roHWzeMmPEFmItm7nDa4+AseB1dXwJLjdNIhrRplyJWU3ZJD39NPorMwgGafFr3BIkbdZ6Pr8sugp30kQInjL5fUFTku+2UJAh0mMGGeHklJnI0fi+EQMi8/i5V2PRqbGxkom0Fv30A6FIr+4P3h8X9kqVNO0ucppZ72wC1mo+VOgkMXjBzKFXS7RIsUMcOfHESdtcg3tEPrdNNm4ekyHiDQU7UbKItMBMhEIE2kDCPvRlLH2IvP4VrvflyzOcCJ87A4vfh7HxvCO/ZLULfxAoZos8hR1qSp/dIM4Geo7bKkuByRKqn4D+XR2Ahye3dDN3IYfh7xW7aiS81JZJv4i70HBnhWMnhXRGv6zqmy3CkJ6XXtjX9uMVrucdo9ChxRy0YjZYmZzijVrJ376Q6e4NJyjyxLIVvQ0OrlpKlyUCQoGboOCVqAUcalQ+kcxvhbsED/a/jrG2hATmbxv+8/glAsj2sv8eGJV47giLcNM6SSGW7+xVgnRYDmgaEyHz6MzPaXoXt3B3y5FOp4DlK2gAxkSRH4wn7Cpn7uqVHrnZMOhZuCkdhTRO9olXkCElmykF7XVr/JaDDe5bB7dDzPpjqXdgUgcooQkiJ/HQ25GhN/55WaQujAJKLueuRIUTrGprVkOR1VtOIVVuKJWXgslE9phijYlljQjzwbRHeTCW5TAWHx0Shv5sick5WOckcGkdv9FkwTY2jgbqs9UKe0pfhf4gyLTycHrSQJSDK+5d1ttMMKN5c0hdE9h4NL2peX+kuioNVNTV6jQfe4y+Gt1zHMUYk9k4J56kKoZ24K0qZaHh2dVTu1lC0ZRnFilCxCu0fDIA+pTktKo26Hhv5Zpu8A1jcW6eTGqLGKuGSDB+QSPHvEDk33aqXS1QwZby4QkPSrL0C/ewf82iL3970Eovy7lQpJyFjkxInFSge5alySl/PbsWj8IrtB9x41Xq8a7En+LAmgJp/j75021zVGbtlWG3R6nvgS9losyaDFyrVTrlhoZadDdB71nBBdCv6IjCdSzYgUTJjcsx+fucCJT613g2IL972SwOSqzdCLs0uqoT+FzI7twO9fQS0jmvX+GrLS0cBUj0FYX2LgwmbVSdjN4bBpJiZnzvVYSw9MRnlE9yRp8dnNVuxpaurmGcG77TYXGWc+CUuZyF4mHok7eZJT8UY4i4wETgwjRdepRO2nIUjGhgYcQS1eeIPnfXYn8dRhJ8Jnb4E50KC89vzhAWRfeAqu4BAaeBbbSmf15Ikn/CmHxK6qTrK4FmrYQi7v5aH2GA3d16q/L5Q/KUABn/1vCc4WA3ctjk1mgiO/JFxqkpiQjT8fMIWDSNKoy5sok0Socp9N07EcubaV0Hctp+azU5fTXnrrdWjeeAUBnkn0eLnlLeyzxM6EWoTNFkpWvg9OznR7baV/kSDgQmUq7044u9W1tXaGVr9gNJiPYi2pLOxNaV1pZ8l3sYHspILG5ASM+95BdjSowNAwuFXZ6ZCQavKZx2Db+w5auFlos5ePuywVHBmMGJ/V4qAywDIVmSm/PM2lvPmKyvvF7icESGvTbeBvI9ol+LRQUhM6lVHPNiKDNFGGNBTiKL71O6SGx8qIU2gXpnk87olHUEOZFWhsUPFuFR1caACLvBOBLJGDhQCqVKmlgNcbdZ+rPC92PyFAeo3uYpPRtCiZCBWdBj5qLCLDcsUcvnslcF7kLaR4SqwQHEP26UfRoMkzoF8+A3T67S9eU4BzctfXYjafFwgEaHcsnk4IEHl+rZ5qfSEUBBy5TjsJuNQ2Ho8JnVbugPzueaSf+g/U0S1x8STGqVLNseMQU2QxCpL3ouGo6ZpduVzjsXWrnxc1FDdTQ8c12jaxkCt2T3VFyQsVLDaIY8se+yzYms02/OyRCDW5Hh0eM48IU6tRPcsGgLT9kdJJ6osbQoBoCxRb2U/fYn0tCtBMXR1/I1fyxWjoLURB0mA0LqM4fTIqU6DUL89GAR75iJQpA2OStkcmphYfHQvISTiaMHXlGgv//f/1rrahHIpP/QAAAABJRU5ErkJggg==","lookout":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAAAXNSR0IArs4c6QAAADhlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAAqACAAQAAAABAAAASKADAAQAAAABAAAASAAAAACz+WTVAAAal0lEQVR4Ae1bCXRc1Xn+582+7zOa0WZZsi3Zki1ZtoQBYxtjCBCWsDlAEhzgJCENbQyEpjRtlPQkOSQlCZCWQNIeIEAKaQIBgn0Ii7HBtryAF3mTrF2jbUbbaPbt9fvvSAklIcH26HB66mvPvKf33r3z7vf+//uX+z+is+0sAmcROIvAWQTOInAWgbMI/P9EQDEX02758pdNY93d6Ye3bEkWYvyH7rzZYkkOuZ3+qqkrWh4LFWLMjzpGQQHa8ZO7FsqyfF8mHl7rdNhjg8PB48eO97x0fDjym8de2z/1UW/q/df94u7rbi8t9X/d53MUZ7PZ4FRc9cVVt31zy/uvmcv9ggH05jOPuszR9j31y2sqlEqJSKEgWaGh9mMd1Pp2a2eSDN/9wsO//s9TmcyTX7th89K6yh8ua15BJKOnVk9HWncn9+07/rlN//rcc6cy1uleqzzdjh/sd1ml7o6GhkUbTUYdZRIJymUymFSW3D4vLa5f6tAZdVc2FZmUX73/0V1PPPEETv7l9ujfXNXcUL/wmfqV9cr4cA+lIlMYLktF8+argv0961dUOP9r6/6u05LKv/zL//ssHvWZt83Xb9ZbLIYv2Z02yqVSpOB/kCCIEWVyRJJGR3VNyxXrL1vzTyee/vb3/9ovtrS0qOw2w/dqqnzqaKCTsuk0yZk0pcaHKZeOU9Pa1Q6N1vS3f22cQpwviATduMpSXbek/Ou+Yp8k52RSSBKBiyg9MU5KjZYknQ4SlSVbkZfsHk9zo8fgqf/E0a3btn2LFedP2ieLNZcsr5/3Da9DT+lkUmiXQqXGuPnbNZVU0ujQ6AJnNPn4nr7h2J8MUMADBZEgt8O2yOd1qSiXzXMPYdhcjpJd3RQ9sJ8y09MkGcyUIxVVLmukhvOav5x9t37Th83D6zV/trLEQcloDEBLpFDrIIYAh3ktDcOIsavratxFpfbLP2yMQh0vCEDhcEQjyzmIf1qQKT9pOZlXNTmVoek9OykWGCCFRk+5RJTqVjbQBRet+/GDt6xr/OBEPrW+yWk2a9br1ErKMo+pVCSpNaRQaQESngEkMR0eo+KyUior9/7fAAgkQZlUkhSwXjI/aZVGPHmlUkVqnZ7U2CYO7Kbk+DgRgyQraM1lG8z2Is8j9996pfn9IK0ostYXOQyedDolpEaJ61ldobkz0gkBSiVIazSSy+tZdeelzZb39y/0fkEkKK3WROMsMZJaPGUBECyOEk9eY7GSxmwlndlCybZWyiUTMP8SqbVaOnf9mpXZdPSe909Kp1M1eOwz3DMDCgbGJTKsGEsoJBUAQbzI7nIWOS3Gqvf3L/R+QQAaHR3pD01EcgRJwTTwpEHUai2pdAahHiqDMU/WyTilRwbFuWw6S/Nrqqm8suz2m+rK7LMTSydjdWrcVRaqJDiHeQ0SBN3CyOAg8FsO0srHHC6XMpdO+Gb7zsW2IAD1Tkp9weBEiDL5G5dJCRDAG/yBOvFkJPCHEjySCw5hsgwiXAFMunnVCn9j06IbZien06o8ErqkWdIgLTIkJQt1kxkwjCMDMAYom4yRET6XSi07Z/vOxbYgAD35eut4LBw5noWvwhLEnCHpjcIXykuUAvyqhrkH/4QnKBuNgHQ1lM3KVLGwkvwlRZ/B5MS9pFLxHDuEGfhT/GFwslCpHIDiDzoJkBgoLdwHu81qmgtgZscsCECsU+Foam80PI09eIasFggL5BlnkR1H5g6JuQSWKTMJslaqhcqwE+nxF69q2bi2CRcpdAaTNweAs5AyliJhyWDWc+CfHMDKQepyGRA4jvHw6dg0xHbuWoEAIkooVNv7A0G4KzDx8HhkSEwOHwEW8wcmzJKlVONYbFoAxGab8ayprVaaTNoL8tNUSMw/OVyfAZhZ+D0ZACJDfbPpBKQK0jSjoolYlLIKTXzu4JkR60L8wJjWvf3Eyf5+Vg/mDRAMESyY2IdnzcTNJKtQAEBMjPlEATBzkDaHw4ZLLefwfaQS8eFsNgdNYjVLCzWNhaeoo3uQJqeBBfpBFPE/R4M9PTQ4MtZfiPv/sDEKJkEtP358ciAw9suxkRFS4uZlPG2Fw00yLBs/B6FmrB74ZOKRPEDCfMM1MllIbTDVUgspeoYmKTwdEyFGeGKSTrR3U2/cTCXnf4qisTgCYfRlgMBhE2MTY7mMvv3DJleI4wUDiG8mp9L+sqMrkGArxMGlAuY95/AKq5PD3+xpy+AOiSWKG1sy/gcesjkd3r8/ssE8FE5Gjp4coF2He6l9WkOO+gtp9TUbyWwyUBQhCxCGNYSawiJG4tmDD77eOpIfbG6+CwrQ5p+9cqCrO/BSPAJVYN6BKZb8ZZQGEFkEnWyVUnAoRQDKTh/AkUHWgJMsFpNhfDpyT2NtVaOqeAHVrruIrrn9NlpSX0dSOky7t7wgwoypaJqiySwd3L2L2o51/WpuYPnjqPnw+I9/n/HesjJfv1bKbCqf55cyyHUoYe5lg5XSowFBumkAlAS3GKuqBb8wSCxRA729iuxEYM0XN11pX1q7kErmV7BLCA7LUt+JE9TdO0RlS1eSvXolkdFDo2NRsjq9RWsXuKMvtx49hhsH6RW+FRygbUe6A8tKHqysLPUsM5rhokAlVE4/5dQGivV2gYRhicA91pplAAgCnEuTBOKV0lFFlUMijZQmpdkJtTOIvlkEt3pXKS274ELylJSSyWons9NDpTVLaFFDvb/I7732/PmuVVcsX/Dmb945HC40RAVVsfzNKeS+Kd19r29/L5jLsnmGRxwPk2H+AjLUNVIKXnCauQiWCsKTt0rIPLJzwKqmsbjgKsBHgjmXYfFUZhfpdYjiI+OUg3uQDY9SaugYZQbbiMa7qbiymC6+/MINGQU9ADeCRyxoK7gE8d3tPto+vbysaDibCF89r9yv4LCAE176EqiN2UZTPR1kLS8ntZ4jdRglABTs66EsQHBWVMPjNiILqSdJi0AfkiSIHD4T54X4w67DeP9Janv7DTqxZ8/0rrd37+/oG/vHi67fhDimsG1OAOJbfONw96Eyo9rvtRsanU4LwgVYNZWOjP5S4eOwVdOxGwBnkD3iUH8PJRGGmG1mAGcSoQhnJjlRxv0Q9VI6OolQI05qk52MRRUUmkrT1q07XrzrZ1sv33Fk02BhocmPNmcA8fDrL7x6W/eR95bNK/MsNOrUIsBkHTB4fZSBFGj0kBCoYC4VIx1cAt/SVaQ0ueBAqpAUCwngJM4vsVOJfkpIVhrJ+9RoF/6WqbiqirxOa7Urc2/7W0d6oXOFb3MK0La9e1NZ2fwiROOckiJ7hUmDaUFceNIagwnzzgq+UejMpLM4hGctsRpBrSStkWKjA5SaHAWAERGLcX5bbXVTdKQPQe8w+ChI/lKvNDoemV/qqHhy99GjcOEL2+YUIL7VnuBoutT1cP1kcPScYr+b9FqmYwWpjTbwiRagcDIenrbwqiEnM1tOs2psHsFRifEgjfd10VhnG6mkDIjbAUvnITUIfWKgj8bHJnydI6Mluw93/Law8EBqCz3gB8e7fe2v717fVPXPF65eTtEU4i5fCant/hmOUYJaENRChThyVwIw0QRIbOQYSDPp3T6y+stJZ3VQeLCfJvs7Se8sIb1vHo2MRykeT5GvpKTeqVdn9xzp3P7BeziTv1m156z9ww3rr25uXvLfl1y8WimJDCPIVqUH4SI+4/QHgtWhwBC99corlEEqY82ll1JJ1QJB3GzyFQBO5JP4DgGaxHEd+sYmglBRC7KUSMjxORXIHGr5u+eeTz32yJPnvbinbR8fLkSbMwm6prHct7Kp4YUbb7nOykBwOlYC1wjmFbZdSfFEkg7s3k31q86jlWvXI6K34jSrGU877xf9YZI4xhlGbhq2crPXADg5p6CpUIgWL1moHBoIlP5+14Fn/tDvDHfmDKCNF5/3oxtv2bjWaNCIDKukyy8+sNoI5cEE4WRT+YKF5PC6kb/WCong/BFbKEE+DCTvCzDyM2VgOK8krmEsVUo6dqyd7rnrPqpbWkvFpcXzE6OBtw51DfaeITai+xx40kSfO7+xrHZZzQ2+IptQHfZjeGI8KaEyM5PUamDNtGpKJNK0/Y0d1Lpzf355h0H5AzAMFksOH2NpQbYSgbA4JiRRot7ubtLDKrYd6aDGc85VrmhqvFfMrgBfcyJB165vuPPyS1dfatCCM5g74BUDE7S8/MxKAFuuJLKH93/vIXr8sSdo776DFEumqb4BETxcALjM6MPAiM7Y5sMTTpnw0VkMp6em6dWXXqHR0WHa8IkLaTocLg92dv++c2Q8wJedSSu4BK1du1ZV7LF+0ut2COnJu3izt4gJCmngLaaIecemo9Tf1U1mqOLqC86joeEJ2tf6rlgRERcwEnwt9xOgYUQlyBkfQfY4XFmFxD9ciChy3RPjk7R6/TrNbbdd98LdN15yN3qfkRCcUefZab9/e31tWWXt4pJv+90mVRbeshrWRsLycb6J5w5p4ufCVkoBFdPSof3vUhJp2NFAP430niS320l1jctgzZCcZ9FjsmIhYp9JgMNbxGbIKvKStM5kEksioaEBWnNBM1k1WVqyuMK0aGHlxcsq/DV22fDSgZ6e03IiZ+98ZgJnvpEMUjOetjaltpDF7ce6FRJiPEkWAkgAz5MlQUgW/lAqFbSgspSiyBcpAWQsCqZC+CFA4U4MDpt3BgfRfQ6SlB0bJHUW0X46Q2OhCTItXEqXXn4prTq3mSwSjkdRNgSpK/fbqbLcc32HX3scav1N8GD+CZ3CNAsK0Hc+vXr96isu+5eGVc1kYuuFda+8ejCXoDG5MsnisLBCPHl4zOsvXkdTgV7kmMfJqDFTbd1iBKW8mgNJAzAzqOJvUDz6tLfuJA1y9Tq1gkYkOzXUNgjwbXYsEsT4NzEuMpYyMpjLG5dS7+D04jwH8k2cWhMP9NS6/Pmr7791w5XrL7/qmcZ15xvl6ZBYz+K4imMvXkHldXU5FScFpz54xkKqABaTOK4LTU5T39A4WWw2mr9oYf5HWBXFdYwo3+qMJYQkjfb2UKDtXaq7+JPAGCEL98A1MgJfUSLDKV3koySo8ImOgczWrW+f+9UHHt+bH/ijfxdEgl584K5NC6qrHqqurjCmBk/gvuJwCi2CHyAyCNijpJSROUTKQoZFI5wXHM3FDpCoHNa+XA4ruZAxRDmIyD2LmGyGnMVamxBGqKbgrxxK8cpQljcODoN3jhaPoAYJqqjRQBV5HY0B1ZrgQiTIblCqir22ZbjslAEqiBWT45OrnKqoOdTVRtHhXkwYORuzHcs7U5QY7cd94clz8ouZhyWJE3+YqFhDE34NVk6hOjksB3H9ELDANYwIS5iC+rpQo4jCByZ7BoG3A11ddPJ4O02EghQeG6H2g+/hUfC4kCK2cILMVZRCAdbh99riOOrCsKfcCiJB7/UFN8fiiQ671XRP8zlLvSqrF/WEQ5ScCpHBvwD3ClXjZaC82ECy2OFjo5JXHV47E+eElPBhcAg3Vj+sIcWjYdq37ShV1CwWQA719cGFyNDCpnPp5KEDuDxLC5YuRaaAC6zwAFh6kFLhB2DSaykraR+fjmV/mh/01L4xUmFay803W66/YeWJ+R5VUQqxkYzcM2f+tEWVAIerPvB8ecV1Zl1dgMDH8PNcdCViK5htGXkg2HBxUzxPIAeOwhoYOIrdgARWRRweLxWxOorOeUnjpW1R3ICHgCN5/sH5ENIhr2158zM3f+epp8Wgp/hVEAni30Q4VUexUFEsbqVIOEo2q5FURlgVqE5qegKrp7b8KitziAgVuBdmwGqEJgMcXgxkIZtVLT7OtMwLjgYsHM5fDOvG4GFMrvrAhcAPXjWDAinKqyWkD+d5aZoXGnfuaD02ZSp5hcc6nVYwgKZkZf9IcCJysrPHVOp3kdNupnQCS8jBADIciL6R5BJxFKc6mH8EEjxFqBfzBpt0niS2wl0R5wEOzuFbzE3O5ilTSIgAl6WFJYitJPoCGP4Nlrwc3IS3Xt0WemP7uzc/vGXfxOmAw30K5km/1nogvLT43yc6A+EQgtT6Ep9H5G14RYPVRGd1CevGBQvsJM4ClAeHJQVNqNzMuRmp4GOiMWC8P/MRYPO+kMYZN4L3eakpFaXXX34tuG//iZu+/9udO/MDnN63uK/T6/phvWTFA3dc+Zur1iy+urMngMoNJ1ltFpTH6LlyA6W901RWU0c2l5u0iOQ5KGWwuKJFOIYsEUIu+Nb4AzhZJPg/b3nnA+DJkCDmNk66DQ8MUtvBjl0H2nq+0vLsG++iwxk1/sWCt89+9gfGGu2ON4PDvSt9XiMtXuAiCxZK2XLFwdc5Jda91GZQjpWsFpS+2O1kszuwb0LVryRWPFhg8oCx1AAkELlos1LEZwGYBP8qEY/RQP+gfPjwyeDJnpGfDCYdDz789NMFWWUtOED33nqrf75p+N5yL31+SYXGUuyCqZYZFS5WwKyZgyAFMtbJYmklTae1NJE0IrmPqjLJTG5vKRX7veS0gbcAhkhsMECMGADhBD9bKw5kQxPTdPx4J/W0n6C+wYlJlavyvm///DmY81OPuQT4f+aroAD98M6bmhYXRZ9sXigtsugylEQiLJbMUDAYp0gUZcKYoBL3rgZGqL8kVJWJrd4A6UBSLZqSKBCzUO+YhrjSxQeirygrQiiBekYAwiV87ElzAURf/xD97Fdvko7itMhnoCq/nlQGQyoQMbxzrDdz1w9e2Hbgz8z3lA8VjKTvv+P6RU0L0q+uWSKVc8H45ESM4rEMDY/GaXgkgeKnLI1Ppmh8AqV08G51Bh1Mtxb5ZV41xcQhVWpljty6OFW60+TzamkwnKBDxwaIUDpjMxtAMwlR/MDFDq+1HqdJZAD8eJ9Dif4Ok5LKis3KNeeXVrgdmhuXlFcGz7n8xMEPex/koyLF8l6Qlpjoayox2L3h4QgKFFDRgXBgOJSkkRDqgVAGk4YJdjh0VF5mJp/fTBrVDBljk/dfeAv/hk09loAsijitqTLQVHUxHerO0MH2Pqoq85HZbKZoIkV7j/aQHn0NWIwswWsiEtImoWCYipCAW9FcZB2bHv63vXsveQOT6z6TCRYMoLih8p039x0PXXOezaVEvDUcSlB7D/wgxF0QFlpR76SSEsRjrF/wWWYbezlieWe22oMdScgTF2pmI1EyqzppdZWdgkkHpClAlkkLnEotTaNISwXVdLn1VFlTRB7kvx1OI1IgGBtjlbjUdEidOOP5FZSD7rv5kptqbGP/sdiV0b19LEYa5GuWVVmpvtaOGh8sCkK14pEMahDxgkskLRb8uJ7RatGQ2wl1Q3DPXMzqxg5jDvEWV3JIMONKACubi+jYsI527ThO5dYoLa+1kdWkAn0hQ8D8xP9gKRUwBNsPSC9tiz1/dUsLfuAMWkEBwtQUX71uwxoXjTxb6ch5GhYht1Omp/FIig73JpG4ilJ4KknSzC2z0Og14CN87DYd1VSZaV6ZCf4RfGck27iGiMmZa6sZNgkErzJBxbQ+6mgPkTY6RH6nGiXZGrgMnIaVUNGmpeNdKdr6nu6Lmx954bEzwEZ0LTBARC1f2Lh8sbbr9YZyjS0CLtp2ZJwOBBSkR6jR3juMXE2CLqw208p5WtJDYuIpmYIoY0liWZpfV7A5DFRRbqTKYg0ZDfCJ8E5HFplB4SMCJNZAlQbhCapA+idQ6drXTy5NCn6UDi/IwG0Anq9uH6HOYToklSy+6L6HfxU8E5AKZsXWtsiqbzYd/xKF2h8psWTdB/tT9Mw7IZqS3HT7jVfQhvOW0YqacgpBvY4OpqgT5O2zETUuNNKieWYqL9LDUnFOGpLWH6WdRyYpBXJ3mcFhehXTygyJc/AK7wjlwHZjliweJ0XSGnjoyFYi1bHnQBDZ2hzZjCrvsb5IoLV9sPVjB+jJb3ylonHsuz+drw99TSPHzSeHErSvO0oWhBNf+fw1VFJeRjqjiXzFXmpqrIUPE6R+APTeAFHfWIqcFolK3RoyaCWx/KOSuMo+R2b8vefoNAXGkuSDKqESD/wOAsc5dqhZqtTZmJAenQVvNCoAcDxLHqcBVlMpHxtSPLvvZODgxwrQQ3dctdov9WypdkWbtSjA3N4epbbBBJWW+Oi2L3yeSueVQiVQ14PcsFJrIBMKO/EyIR060kUuu40mkwbafixOJwenqcgKf8aoAoGnKJyU6aINlaQ3aump3wVoX3uMwgmZrHoFmXScSANQIHF+OY+toBrEpoXq+YsRruB9ql0dlFtWV/38s28cOPSxAfTY3117baVu6Ol5jrRHzU+7K07b2lGligTXpz93Iy2qKkWogBIXrEzwR7x6ADVwO83U0TlAkUgSkwLJIk/dPwH+IAeNT8XJqEqTw2YgdwlqiGQEoIE4wYekdzsitAdADYyxdcN7HzBQnBvgmCwL73oCBqD1eIweemEILoBDOr9pySc2XrTq7cdffqf3dEE6bT/h55tvuKJCN/iU30I6zgv2wO/Z0Z6CFGhpxbnnUH3dIlGLKME8c4iRz/EgJINuaCBRDbXz6MXAflJj3UyHJ2+GJfL6y6hh+TpqaztCCVSw1sJpxPtjNN+Ld81ITaUuDUUSOTiOMfDbFLxoLc2Dx22GlE0glOkYROE61GzpfI/go5SsNjhs6kef/1HLqk9tbkGB46m30yLpp76+aaVXGni5plSjzyC9mkQN7ptHE9B7NZkRlW+8eSPyw2qolg7vdMFHwURZJdi/4XcsOOmOkkw6cKSXVJAsliJOmepMRlp3QT3irxKyOFzks0wLSdl3dIqqy6w0z28DVxnJbtEjTLFQRlbRWBhWEJ/uYI7qK120otJJbqtBeOfhlIJWNta6QsOB5C+27Nx26vDAYp5OJ1SuRkrdS27J6FQRZWQwPDam1o2nexIOh5r8lYswOZ82nU4kcwqdMaMwu3KKsUGEqUqZ9HgNLJ3WqFDMa3YZ3B5POBpJynqUA6tR/gJmoWhWFCgqTLZ0NKlXuyPwbPZOhAf8GVuuvKjYpVGqpOXllGww+i0jA0MjL7y+J9UWQIjhcdHyJfOkzimFITsZitjNRrzLATU0ecjqGELW7mw7i8DHgcD/ANwmoM+0ZTijAAAAAElFTkSuQmCC"}
+const { lampArt, lampLoops } = (() => {
+
+                                   
+
+// The app's lantern light: how a Voyage stands, what a crew member is doing, what is loading and what is on
+// its way. Each function gives an empty, decorative host, and the words beside it say the same thing.
+// browser/life.ts draws the lantern in it, in the world it belongs to, and moves it.
+
+/** `off` hasn't started or isn't running. `lit` is there with nothing under way, so it casts no glow. `held` is put on hold. */
+                                                                                                                                                         
+/** Which of the Motion settings stops it. */
+                                              
+const host = (state      , group       , of = '') => `<span data-lamp="${state}" data-lamp-of="${escape(of)}" data-moves="${group}" aria-hidden="true"></span>`
+/** How a Voyage stands, in the world it was given. */
+const voyageLamp = (state      , slug = '') => host(state, 'underway', slug)
+/** What a crew member is doing, in the Ship's world. `turn` is `on` during a turn, and `done` where the last one ended whole. */
+const crewLamp = (state      , who = '', turn                ) => host(state, state === 'send' || state === 'hand' || state === 'report' ? 'sending' : 'atwork')
+  .replace('></span>', (who ? ` data-lamp-who="${escape(who)}"` : '') + (turn ? ` data-lamp-turn="${turn}"` : '') + '></span>')
+/** Lines that lamplight passes over until what they stand for is read. It shows no share of the way. */
+const loading = () => '<div data-lamp-load data-moves="loading" aria-hidden="true"></div>'
+
+/** What a crew member does with a tool. A Lookout's reading is a review. */
+function toolLamp(name        , role = '')       {
+  if (/^(Read|Grep|Glob|WebSearch|WebFetch|ToolSearch)$|_read$|__(voyages|pages|reports|quiz_answers)$/.test(name)) return role === 'lookout' ? 'review' : 'read'
+  if (/^(Edit|MultiEdit|Write|NotebookEdit)$|__(voyage_(create|brief|plan|step|handoff)|page_(make|save))$/.test(name)) return 'write'
+  if (name === 'Bash') return 'run'
+  if (name === 'Task' || name === 'Agent') return 'hand'
+  return /__(voyage_report|report_reply)$/.test(name) ? 'report' : 'think'
+}
+
+// ---- The drawings. Colours are classes, so a theme or a state changes them and nothing is drawn again.
+const svg = (art        ) => `<svg viewBox="0 0 32 32" focusable="false">${art}</svg>`
+const line = (d        , w        , more = '') => `<path class="frame-line" d="${d}" stroke-width="${w}"${more}/>`
+const GLASS                        = {
+  nautical: 'M10.5 10H21.5V23.5H10.5Z', space: 'M8 16.5A8 8 0 1 0 24 16.5A8 8 0 1 0 8 16.5Z', forest: 'M8.5 12H23.5C24 19 20 24.5 16 28C12 24.5 8 19 8.5 12Z' }
+// What hangs behind the glass, and what holds it.
+const FRAME                                  = {
+  nautical: ['<circle class="frame-line" cx="16" cy="4.5" r="2.5" stroke-width="1.8"/>',
+    '<path class="frame" d="M9 10.5L12.5 6.5H19.5L23 10.5ZM8.5 23H23.5V25.8Q23.5 27 22.3 27H9.7Q8.5 27 8.5 25.8Z"/>' + line('M10.7 10V23.5M21.3 10V23.5', 1.7)],
+  space: [line('M16 9V4.5M3.5 20.5C2 16.5 10 11 18 9.3C24 8 29.5 8.7 29.5 11.5', 2.1) + '<circle class="frame" cx="16" cy="3.6" r="1.8"/>',
+    line(GLASS.space, 1.7) + line('M3.5 20.5C5.5 24.5 15 23.5 21.5 20C26.5 17.3 30 14 29.5 11.5', 2.2)],
+  forest: [line('M16 7C16 4.5 17 3 19 2', 2.4),
+    line(GLASS.forest, 1.5) + '<path class="frame" d="M6 13.5C5.5 8 10 5.8 16 5.8C22 5.8 26.5 8 26 13.5Q21 12 16 12Q11 12 6 13.5Z"/>'] }
+const FLAME = '<path class="flame" d="M16 22.5C12 20.5 13 16.5 16 12.5C19 16.5 20 20.5 16 22.5Z"/>'
+const MARK                                = {
+  wait: '<path class="mark" d="M16 11V17.5" stroke-width="3.6"/><path class="mark" d="M16 22.3V22.4" stroke-width="3.9"/>',
+  done: '<path class="mark" d="M11.8 17L15 20.3L20.7 13.2" stroke-width="2.9"/>',
+  held: '<path class="mark" d="M13.9 14V20M18.1 14V20" stroke-width="2"/>',
+  block: '<path class="mark" d="M12 17H20" stroke-width="3.3"/>' }
+const lantern = (state      , world       ) => {
+  const [back, front] = FRAME[world], mark = MARK[state]
+  return svg(`${back}<path class="glass" d="${GLASS[world]}"/>${mark || state === 'off' ? '' : FLAME}${front}${mark ?? ''}`)
+}
+const bars = (at            ) => `<svg viewBox="0 0 32 32" focusable="false">${at.map(([y, w]) => `<rect class="words" y="${y}" width="${w}" height="3.6" rx="1.8"/>`).join('')}</svg>`
+const LINES = [[7, 30], [15, 22], [23, 27]]
+// What the light falls on, beside the lantern.
+const WORK                                = {
+  read: `<b data-lines>${bars(LINES)}${LINES.map(([y], i) => `<i data-pass="${i + 1}" data-loop="lamp-read-${i + 1}" data-y="${y}"></i>`).join('')}</b>`,
+  write: `<b data-lines>${bars(LINES.slice(0, 2))}<i data-pen data-loop="lamp-pen"></i></b>`,
+  run: `<b data-lines><svg viewBox="0 0 32 32" focusable="false"><path class="prompt" d="M4 9L12 16L4 23" stroke-width="3.4"/></svg><i data-cursor data-loop="lamp-morse"></i></b>` }
+const SPARK = [0, 1, 2, 3].map(n => `<i data-spark="${n}" data-loop="lamp-fly-${n}"></i>`).join('')
+
+/** A lantern's own markup. */
+function lampArt(state      , world       )         {
+  if (state === 'send' || state === 'hand' || state === 'report') return `<b data-flight>${SPARK}</b>`
+  const lit = state !== 'off' && state !== 'lit' && state !== 'held' && state !== 'block'
+  const sway = state === 'go' || state === 'read' || state === 'write' ? 'lamp-sway' : ''
+  const glow = state === 'wait' ? 'lamp-call' : state === 'run' ? 'lamp-morse' : state === 'think' ? 'lamp-breathe' : lit && state !== 'done' ? 'lamp-glow' : ''
+  const loop = (name        ) => name && ` data-loop="${name}"`
+  return (lit ? `<i data-halo${loop(glow)}></i>` : '') + (state === 'review' ? '<i data-beam data-loop="lamp-beam"></i>' : '')
+    + `<b data-lantern${loop(sway)}>${lantern(state, world)}</b>`
+    + (state === 'think' ? '<i data-ember data-loop="lamp-ember-1"></i><i data-ember data-loop="lamp-ember-2"></i>' : '') + (WORK[state] ?? '')
+}
+// Each world lights what is loading its own way: a lantern's swing, two stars in orbit, three fireflies.
+const POOLS                          = { nautical: ['swing'], space: ['orbit-1', 'orbit-2'], forest: ['firefly-1', 'firefly-2', 'firefly-3'] }
+function loadingArt(world       )         {
+  const lines = '<u></u><u></u><u></u><u></u>'
+  return `<span data-lamp="load">${`<i data-halo data-loop="lamp-glow"></i><b data-lantern${world === 'space' ? '' : ' data-loop="lamp-swing"'}>${lantern('go', world)}</b>`}</span><div data-lit><div>${lines}</div>`
+    + POOLS[world].map(p => `<div data-pool="${p}" data-loop="${p}"><div data-loop="${p}-back">${lines}</div>${world === 'nautical' ? '' : '<i></i>'}</div>`).join('') + '</div>'
+}
+
+// ---- The loops: seconds, and how the piece stands at each share of them (browser/life.ts). An em is the lantern's height.
+const wave = (t        , turns = 1) => Math.sin(t * turns * 2 * Math.PI)
+/** A gesture: 0 at rest, eased to 1 over the share `slow` of the loop, held, and back. */
+function turn(t        , slow        , held        ) {
+  const x = t < slow ? t / slow : t < slow + held ? 1 : t < slow * 2 + held ? 1 - (t - slow - held) / slow : 0
+  return x * x * (3 - 2 * x)
+}
+                                                                     
+const at = (t        , start        , slow        , held        ) => turn((t - start + 1) % 1, slow, held)
+const fade = (t        ) => Math.sin(Math.PI * t)
+const pass = (n        ) => (t        )           => { const u = Math.min(1, Math.max(0, t * 3 - n)); return { transform: `translateX(${-.5 + u * 1.5}em)`, opacity: u > 0 && u < 1 ? 1 : 0 } }
+const fly = (n        ) => (t        )           => {
+  const u = Math.min(1, Math.max(0, (t - n * .035) / .62)), k = u * u * (3 - 2 * u)
+  return { transform: `translate(${k * 2.1}em, ${-Math.sin(k * Math.PI) * .42}em) scale(${1 - n * .2})`, opacity: u > 0 && u < 1 ? Math.min(1, fade(u) * 3) * (1 - n * .24) : 0 }
+}
+const pools                                                            = {
+  swing: [7.4, t => [5.6 + wave(t, 2) * 5, 1.7 + wave(t) * .9]],
+  'orbit-1': [5, t => [5.6 + wave(t + .25) * 5, 1.9 + wave(t) * 1.3]],
+  'orbit-2': [5, t => [5.6 - wave(t + .25) * 5, 1.9 - wave(t) * 1.3]],
+  'firefly-1': [9, t => [2.6 + wave(t) * 1.9, 1.6 + wave(t, 2) * 1.1]],
+  'firefly-2': [11, t => [6 + wave(t + .3, 2) * 1.7, 2.3 + wave(t) * 1.2]],
+  'firefly-3': [8, t => [9.3 - wave(t) * 1.8, 1.7 + wave(t + .2, 2) * 1.1]] }
+// How each of the crew moves at their work. Everyone else tilts their head at it.
+const heads                                                                      = {
+  'first-mate': [7.2, t => [wave(t) * 3 - 1, 0, wave(t, 2) * .5]],
+  'navigator': [5.4, t => [1.5 + wave(t) * 2.6, wave(t) * 1.1, .6 + wave(t, 2) * .4]],
+  lookout: [6.8, t => [wave(t) * 5]],
+  engineer: [3.2, t => [wave(t) * 1.2, 0, turn(t * 2 % 1, .16, .02) * 1.8]],
+  carpenter: [2.8, t => [wave(t) * 1.6, wave(t) * 1.4]],
+  bosun: [5, t => [turn(t, .22, .2) * 4, 0, turn(t, .22, .2)]],
+  quartermaster: [6, t => [t < .72 ? Math.floor(t / .18) * 1.6 - 2.4 + turn(t % .18 / .18, .3, .4) * 1.6 : 2.4 - turn((t - .72) / .56, .5, 0) * 4.8]],
+  surveyor: [6.4, t => [turn(t, .1, .36) * -4.5, turn(t, .1, .36) * -1]],
+  other: [6.4, t => [turn(t, .1, .34) * 4.5]],
+}
+const lampLoops        = {
+  ...Object.fromEntries(Object.entries(heads).map(([who, [s, f]]) => ['head-' + who, [s, (t        ) => { const [a, x = 0, y = 0] = f(t); return { transform: `translate(${x}%, ${y}%) rotate(${a}deg)` } }]])),
+  blink: [6, t => ({ opacity: (t > .3 && t < .325) || (t > .8 && t < .825) ? 1 : 0, easing: 'step-end' })],
+  'ear-1': [6.8, t => ({ transform: `rotate(${wave(t + .06) * 3}deg)` })],
+  'ear-2': [6.8, t => ({ transform: `rotate(${wave(t + .1) * 3 - turn((t * 2 + .4) % 1, .04, .02) * 7}deg)` })],
+  'lamp-sway': [3.4, t => ({ transform: `rotate(${wave(t) * 8}deg)` })],
+  'lamp-swing': [3.7, t => ({ transform: `rotate(${wave(t) * -11}deg)` })],
+  'lamp-glow': [4.2, t => ({ opacity: .82 + wave(t, 2) * .1 + wave(t, 5) * .07 })],
+  'lamp-breathe': [4, t => ({ opacity: .62 + wave(t) * .3 })],
+  'lamp-call': [3.6, t => { const k = Math.max(at(t, .05, .045, .05), at(t, .24, .045, .07)); return { opacity: .4 + k * .6, transform: `scale(${.86 + k * .24})` } }],
+  'lamp-beam': [4.2, t => ({ transform: `rotate(${wave(t) * 30}deg)` })],
+  'lamp-morse': [2.4, t => ({ opacity: [[0, .07], [.14, .21], [.28, .5], [.6, .67]].some(([a, b]) => t >= a && t < b) ? 1 : .22 })],
+  ...Object.fromEntries([1, 2].map(n => ['lamp-ember-' + n, [3.2, (t        ) => { const u = (t + n / 2) % 1; return { transform: `translate(${wave(u) * .1}em, ${-u * .25}em) scale(${.5 + u * .6})`, opacity: fade(u) } }]])),
+  ...Object.fromEntries([1, 2, 3].map(n => ['lamp-read-' + n, [2.7, pass(n - 1)]])),
+  // It writes a line, then the next. There is no last line to reach.
+  'lamp-pen': [2.6, t => { const u = t * 2 % 1; return { transform: `translate(${u * .85}em, ${(t < .5 ? 0 : .25) + wave(t, 12) * .02}em)`, opacity: Math.min(1, fade(u) * 4) } }],
+  ...Object.fromEntries([0, 1, 2, 3].map(n => ['lamp-fly-' + n, [2.2, fly(n)]])),
+  ...Object.fromEntries(Object.entries(pools).flatMap(([name, [s, p]]) => [[name, [s, (t        ) => ({ transform: `translate(${p(t)[0]}em, ${p(t)[1]}em)` })]],
+    [name + '-back', [s, (t        ) => ({ transform: `translate(${-p(t)[0]}em, ${-p(t)[1]}em)` })]]])),
+}
+
+
+
+return { lampArt, lampLoops } })()
+// Invented work, shaped like the real thing: a turn of about 150 calls over thirteen minutes, long commands, output of
+// thousands of lines, several calls at once, and a crew member who hands part of it to another.
+// Times are in seconds. `beat` is what starts together, and what follows waits for all of it.
+const Read = (path, lines = 120, s = .3) => ({ kind: 'read', say: ['Reading', 'Read'], of: path, code: true, s, lines })
+const Find = (what, files, s = .5) => ({ kind: 'search', say: ['Searching for', 'Searched for'], of: what, code: true, s, files })
+const Web = (of, title, text, s = 2.4, more = {}) => ({ kind: 'web', say: ['Opening', 'Opened'], of, title, text, s, ...more })
+const Edit = (path, diff, s = .6, more = {}) => ({ kind: 'edit', say: ['Editing', 'Edited'], of: path, code: true, s, diff, ...more })
+const Run = (of, cmd, out, s, more = {}) => ({ kind: 'run', say: ['', ''], of, cmd, out, s, ...more })
+const Ours = (doing, did, of = '', s = .4) => ({ kind: 'marlotte', say: [doing, did], of, s })
+
+const passed = (n, s, more = []) => ({ n: n + 14, line: i => `✓ charts/${['tiles', 'queue', 'age', 'disk', 'pins'][i % 5]} › case ${i + 1} (${3 + i * 7 % 41} ms)`, end: [...more, '', ` Test Files  61 passed (61)`, `      Tests  ${n.toLocaleString('en-US')} passed (${n.toLocaleString('en-US')})`, `   Duration  ${s} s`] })
+const FAILED = { n: 1871, line: i => `✓ charts/${['tiles', 'queue', 'age', 'disk', 'pins'][i % 5]} › case ${i + 1} (${3 + i * 7 % 41} ms)`,
+  end: ['✗ charts/age › a pinned chart is never cleared', '  AssertionError: expected 0 to be 1', '    at tests/charts/age.test.ts:88:31', '✗ charts/age › an old tile says how old it is', "  AssertionError: expected '31 days' to be 'over 30 days'", '    at tests/charts/age.test.ts:104:27', '', ' Test Files  1 failed | 60 passed (61)', '      Tests  2 failed | 1,846 passed (1,848)', '   Duration  48 s'] }
+const BUILD = { n: 3412, line: i => `[${String(i + 1).padStart(4)}/3412] Compiling ${['ChartView', 'TileStore', 'DownloadQueue', 'HarborKit', 'RouteLine', 'DiskCache'][i % 6]}${i % 6 ? '' : '+Layers'}.swift (arm64)`, end: ['Linking Harbor', 'Signing Harbor.app for this Mac only', 'Built Harbor.app in 1 min 52 s'] }
+
+const SIZES = `cd packages/charts && find data/tiles -type f -name '*.pbf' -newermt '2026-11-24' -print0 | xargs -0 stat -f '%z %m %N' | sort -k2 -n | awk 'BEGIN { split("0 1048576 5242880 26214400", edge, " ") } { size += $1; n += 1; day = int((systime() - $2) / 86400); held[day] += $1 } END { printf "%d tiles, %.1f MB\\n", n, size / 1048576; for (d = 0; d <= 31; d++) if (held[d]) printf "%2d days  %8.1f MB\\n", d, held[d] / 1048576 }' && du -sh data/tiles data/pins data/index.sqlite`
+const TESTS = `npx vitest run --config packages/charts/vitest.config.ts --reporter=verbose --pool=forks --poolOptions.forks.maxForks=2 packages/charts/tests packages/shared/tests/time.test.ts packages/shared/tests/disk.test.ts -t '' --bail=0 2>&1 | tee /tmp/charts-tests.log`
+const PHONE = `xcrun simctl boot 'iPhone 14' 2>/dev/null; xcodebuild -workspace ios/Harbor.xcworkspace -scheme Harbor -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 14' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO build && xcrun simctl install booted build/ios/Build/Products/Debug-iphonesimulator/Harbor.app && xcrun simctl launch booted app.harbor.charts --signal none --chart 12`
+
+const D = {
+  store: ["@@ keep()", "   async keep(chart: Chart, tile: Tile) {", "-    this.memory.set(tile.key, tile)", "+    const kept = { ...tile, at: this.now() }", "+    this.memory.set(tile.key, kept)", "+    await this.disk.write(chart.id, kept)", "   }"],
+  age: ["@@ age", "+export const LONGEST = 30 * DAY", "+export function age(tile: Kept, now: number) {", "+  const days = Math.floor((now - tile.at) / DAY)", "+  return days > 30 ? 'over 30 days' : days === 1 ? '1 day' : `${days} days`", "+}"],
+  clear: ["@@ clear()", "-    for (const t of await this.disk.all()) if (t.at < oldest) await this.disk.remove(t)", "+    for (const t of await this.disk.all()) {", "+      if (this.pins.has(t.chart)) continue", "+      if (t.at < oldest) await this.disk.remove(t)", "+    }"],
+  view: ["@@ ChartView", "-  const tiles = useRemote(chart)", "+  const tiles = useKept(chart, useRemote)", "   return <Map tiles={tiles}>", "+    {tiles.oldest && <Age of={tiles.oldest} />}", "   </Map>"],
+  test: ["@@ age.test.ts", "+  it('a pinned chart is never cleared', async () => {", "+    pins.add('12')", "+    await store.clear(now + 40 * DAY)", "+    expect((await store.get('12')).length).toBe(1)", "+  })"],
+}
+const files = (dir, names) => names.split(' ').map(n => dir + '/' + n)
+const reads = (dir, names, lines = 90) => files(dir, names).map((f, i) => Read(f, lines + i * 37 % 210, .2 + i * 13 % 7 / 10))
+const edits = (dir, names, diff) => files(dir, names).map((f, i) => Edit(f, diff, .5 + i % 3 * .3))
+
+// What the Engineer did, and the Lookout for the Engineer.
+const LOOKOUT = [{ said: 'Comparing the new queue with the old one.', beats: [reads('src/queue', 'queue.ts retry.ts order.ts'), [Find('retryAfter', ['src/queue/retry.ts', 'src/net/fetch.ts'])], [Read('docs/downloads.md', 214)], [Run('Run the old queue’s own tests against the new one', 'npx vitest run packages/charts/tests/queue --reporter=dot', passed(212, 11), 11)], [Read('tests/queue/order.test.ts', 188)]] }]
+const ENGINEER = [
+  { said: 'Reading how a download starts.', beats: [reads('src/queue', 'queue.ts retry.ts order.ts wifi.ts'), [Find('startDownload', ['src/queue/queue.ts', 'src/app/open.ts', 'src/app/sync.ts'])], reads('src/net', 'fetch.ts signal.ts')] },
+  { said: 'The queue carries on from where it was.', beats: [[Edit('src/queue/queue.ts', D.store)], [Edit('src/queue/retry.ts', D.clear)], [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ['No problems found.'] }, 9)], edits('src/queue', 'order.ts wifi.ts index.ts', D.age), [Run('Run the queue’s tests', 'npx vitest run packages/charts/tests/queue', { n: 206, line: i => `✓ queue › case ${i + 1}`, end: ['✗ queue › waits for Wi-Fi', '  Timed out after 5000 ms', '      Tests  1 failed | 211 passed (212)'] }, 14, { fails: 1 })], [Edit('src/queue/wifi.ts', D.store)], [Run('Run the queue’s tests', 'npx vitest run packages/charts/tests/queue', passed(212, 13), 13)]] },
+  { said: 'A second look before I hand it back.', beats: [[{ kind: 'crew', who: 'lookout', name: 'Lookout', asked: 'Check the new download queue against the old one. Same order, same number of tries, and nothing lost when the signal drops.', of: 'Check the new queue against the old one', work: LOOKOUT, answer: 'Same order and same five tries. Nothing was lost in 212 cases.', s: 0 }], [Edit('docs/downloads.md', D.age)], [Run('Commit the download queue', "git add src/queue docs/downloads.md && git commit -m 'Carry a download on from where it was'", { n: 0, end: ['[charts-offline 4c1d09e] Carry a download on from where it was', ' 6 files changed, 141 insertions(+), 58 deletions(-)'] }, .8)]] },
+]
+
+const TURN = [
+  { said: 'I’ll look at how charts load today.', beats: [
+    [Run('List the charts package', 'ls -la packages/charts packages/charts/src', { n: 22, line: i => `drwxr-xr-x   ${3 + i}  staff   ${96 + i * 32}  src/part-${i + 1}`, end: ['24 items'] }, .3)],
+    reads('src/charts', 'view.tsx tiles.ts layers.ts style.ts index.ts'), [Find('fetchTile', ['src/charts/tiles.ts', 'src/net/fetch.ts', 'src/app/open.ts', 'tests/charts/tiles.test.ts']), Find('new Map<', ['src/charts/tiles.ts', 'src/charts/layers.ts'])],
+    reads('src/net', 'fetch.ts signal.ts cache.ts'), reads('src/app', 'open.ts sync.ts settings.ts start.ts routes.ts'), [Find('maxAge|expires|ttl', ['src/net/cache.ts'])], reads('src/shared', 'time.ts disk.ts paths.ts log.ts'), reads('tests/charts', 'tiles.test.ts view.test.tsx layers.test.ts helpers.ts'),
+    [Run('Count what is kept, by age', SIZES, { n: 0, end: ['18204 tiles, 611.4 MB', ' 0 days      42.0 MB', ' 1 days      39.8 MB', '12 days     208.1 MB', '29 days     321.5 MB', '612M data/tiles   18M data/pins   4.2M data/index.sqlite'] }, 7)], reads('docs', 'charts.md downloads.md', 160), [Find('IndexedDB|sqlite', ['src/shared/disk.ts', 'src/app/settings.ts', 'docs/charts.md'])], reads('src/pins', 'pins.ts store.ts menu.tsx')] },
+  { said: 'Nothing is kept after the app closes. I’m checking what the map library allows.', beats: [
+    [Web('maplibre.org/maplibre-gl-js/docs/API', 'Add a protocol', 'A protocol answers a tile’s address with bytes of your own, so a tile can come from disk before the network is asked.')],
+    [Web('developer.apple.com/documentation/foundation/filemanager', 'File system basics', 'Files that can be downloaded again belong in Caches, where the system may clear them.'), Web('forum.harbor-example.org/t/offline-tiles/118', '', 'The site refused: 403', 1.1, { fails: 1 })],
+    [Find('addProtocol', ['node_modules/maplibre-gl/dist/maplibre-gl.d.ts']), Read('node_modules/maplibre-gl/dist/maplibre-gl.d.ts', 14233, .6)], reads('src/charts', 'source.ts protocol.ts'), [Find('Caches', ['src/shared/paths.ts', 'ios/Harbor/Paths.swift'])], reads('ios/Harbor', 'Paths.swift Disk.swift'), [Find('diskUsed', ['src/shared/disk.ts', 'src/app/settings.ts'])], reads('node_modules/maplibre-gl/src/source', 'protocol.ts tile.ts cache.ts')] },
+  { said: 'The Engineer takes the download queue while I change the tile store.', beats: [
+    [Ours('Handing over a step:', 'Handed over a step:', 'Carry a download on from where it was')],
+    [{ kind: 'crew', who: 'engineer', name: 'Engineer', left: 1, of: 'Carry a download on from where it was', asked: 'If the signal drops during a download, carry on from the last tile that arrived. Try five times, waiting longer before each. Download only on Wi-Fi unless the owner said otherwise.', work: ENGINEER, answer: 'A download carries on from the last tile that arrived. The queue’s 212 tests pass, and the Lookout found the same order and the same number of tries as before.', s: 0 }],
+    [Edit('src/charts/tiles.ts', D.store)], [Edit('src/charts/age.ts', D.age)], [Edit('src/charts/tiles.ts', D.clear)], edits('src/charts', 'index.ts source.ts protocol.ts', D.store), [Find('memory.set', ['src/charts/tiles.ts'])], reads('src/charts', 'tiles.ts pins.ts'), [Edit('src/charts/pins.ts', D.clear)], reads('src/shared', 'disk.ts paths.ts'), [Edit('src/shared/disk.ts', D.store)], [Edit('src/shared/paths.ts', D.store)], [Find('disk.write', ['src/charts/tiles.ts', 'src/pins/store.ts'])], [Edit('src/pins/store.ts', D.clear)],
+    [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ["src/charts/protocol.ts(31,9): error TS2345: 'Tile' is not assignable to 'Kept'.", 'Found 1 error.'] }, 9, { fails: 1 })], [Read('src/charts/protocol.ts', 74)], [Edit('src/charts/protocol.ts', D.store)], [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ['No problems found.'] }, 8)],
+    [Run('Remove the old tile folder', 'rm -rf packages/charts/data/tiles', undefined, 0, { refused: 'Leave the old tiles. I want to compare.' })]] },
+  { said: 'Now a chart can say how old it is.', beats: [
+    reads('src/charts', 'view.tsx style.ts'), [Edit('src/charts/view.tsx', D.view)], [Edit('src/charts/age-label.tsx', D.age)], edits('src/charts', 'style.ts layers.ts', D.view), [Find('timeAgo', ['src/shared/time.ts', 'src/app/sync.ts'])], [Edit('src/shared/time.ts', D.age)], edits('src/app', 'open.ts settings.ts', D.view),
+    reads('tests/shared', 'time.test.ts disk.test.ts'), edits('tests/charts', 'age.test.ts tiles.test.ts view.test.tsx helpers.ts', D.test), [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ['No problems found.'] }, 8)], [Run('Build the app', 'npm run build --workspace packages/charts -- --mode production --sourcemap', { n: 412, line: i => `transformed src/part-${i + 1}.ts`, end: ['Built in 21 s, 1.9 MB'] }, 21)], reads('src/charts', 'view.tsx age-label.tsx age.ts'), [Edit('src/charts/age-label.tsx', D.view)], reads('src/app', 'settings.ts sync.ts routes.ts'), edits('src/app', 'sync.ts settings.ts', D.age)] },
+  { said: 'Two tests fail, so I’m fixing those.', beats: [
+    [Run('Run every chart test', TESTS, FAILED, 48, { fails: 1 })], reads('tests/charts', 'age.test.ts helpers.ts'), [Read('src/charts/tiles.ts', 141), Read('src/charts/pins.ts', 52), Find('pins.has', ['src/charts/pins.ts'])], [Edit('src/charts/tiles.ts', D.clear)], [Edit('src/charts/age.ts', D.age)], [Edit('tests/charts/age.test.ts', D.test)],
+    [Run('Run the two that failed', "npx vitest run packages/charts/tests/charts/age.test.ts -t 'pinned|how old'", passed(2, 1.4), 3)], [Run('Run every chart test', TESTS, passed(1848, 47), 47)], [Run('Look at what changed', 'git diff --stat', { n: 0, end: ['14 files changed, 412 insertions(+), 96 deletions(-)'] }, .2)]] },
+  { said: 'Trying it on a phone with no signal.', beats: [
+    [Run('Build it, put it on the test iPhone and open chart 12 with no signal', PHONE, BUILD, 112, { asks: 1 })], [Run('Take a picture of chart 12', 'xcrun simctl io booted screenshot build/chart-12.png', { n: 0, end: ['Wrote build/chart-12.png'] }, 1.6)], [Read('build/chart-12.png', 0, .4)], [Run('Time how long chart 12 takes to open', 'node tools/open-time.mjs --chart 12 --signal none --times 40', { n: 40, line: i => `open ${i + 1}: ${38 + i * 5 % 9} ms`, end: ['Middle of 40: 41 ms'] }, 19)], [Edit('src/charts/view.tsx', D.view)], reads('src/charts', 'view.tsx protocol.ts'), [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ['No problems found.'] }, 8)]] },
+  { said: 'Checking the Engineer’s part with mine.', joins: true, beats: [
+    [Ours('Looking at the Engineer’s report', 'Looked at the Engineer’s report')], reads('src/queue', 'queue.ts retry.ts order.ts wifi.ts index.ts'), [Run('Bring the Engineer’s commit in', 'git cherry-pick 4c1d09e', { n: 0, end: ['[charts-offline 90ab1f2] Carry a download on from where it was'] }, .6)], [Run('Run every chart test', TESTS, passed(1848, 49), 49)], edits('docs', 'charts.md downloads.md', D.age), [Read('CHANGELOG.md', 310)], [Edit('CHANGELOG.md', D.age)], [Run('Commit it', "git commit -am 'Keep charts for thirty days and say how old they are'", { n: 0, end: ['[charts-offline 17e0c55] Keep charts for thirty days and say how old they are'] }, .7)], [Ours('Reporting the result', 'Reported the result')]] },
+]
+const ANSWER = ['Charts now open with no signal, from what’s kept on the device. Chart 12 opened in 41 ms on the test iPhone.', 'Tiles stay for 30 days, pinned charts stay for good, and an old chart says how old it is. If the signal drops, a download carries on from the last tile that arrived.', 'All 1,848 chart tests pass. I left the old tile folder in place, as you asked.']
+
+// Gives every call its number and its times. A beat's calls start a moment apart, and thinking comes between beats.
+let ids = 0
+function plan(parts, from = 0, think = 1.8, by) {
+  let t = from; const calls = [], left = []
+  const chapters = parts.map((p, c) => {
+    if (p.joins && left.length) t = Math.max(t, ...left.map(x => x.to + 1.2))
+    const start = t; t += think * 1.4
+    p.beats.forEach((beat, b) => {
+      let end = t
+      beat.forEach((x, i) => {
+        const call = { ...x, id: 'c' + ++ids, ch: c, by, at: t + i * .12 }
+        if (x.work) { Object.assign(call, plan(x.work, call.at + 1.5, think * 3, call)); call.to += 1 } else call.to = call.at + x.s
+        calls.push(call)
+        if (x.left) left.push(call); else end = Math.max(end, call.to)
+      })
+      t = end + think * (.6 + (b * 7 + c * 3) % 5 / 4)
+    })
+    return { n: c, said: p.said, at: start }
+  })
+  return { chapters, calls, to: Math.max(t, ...left.map(x => x.to)) }
+}
+const LONG = () => plan(TURN), ONE = () => plan([{ said: '', beats: [[Run('Count the charts that are kept', "sqlite3 data/index.sqlite 'select count(*) from charts where kept = 1'", { n: 0, end: ['212'] }, 3.2)]] }], 0, .8)
+
+// The work card: what First mate is doing now in one steady place, a trail with a mark for every call, and everything
+// it did behind one press, under the words First mate said when it began on it.
+const $ = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild }
+const icon = name => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name]}</svg>`
+const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+const some = (n, one, more = one + 's') => `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+const took = s => s < 1 ? '' : s < 60 ? `${Math.floor(s)} s` : clock(s)
+const calm = () => document.documentElement.dataset.reduce === 'on' || matchMedia('(prefers-reduced-motion: reduce)').matches
+const EASE = 'cubic-bezier(.2, 0, 0, 1)'
+const FEW = 3
+
+// ---- What a call says of itself
+const ICON = { read: 'file', search: 'search', web: 'link', edit: 'pen', run: 'terminal', marlotte: 'voyage' }
+const LAMP = { read: 'read', search: 'read', web: 'read', edit: 'write', run: 'run', marlotte: 'think', crew: 'hand' }
+const on = s => s === 'run' || s === 'wait'
+const face = who => `<img data-face alt="" src="${FACES[who]}">`
+const lampHTML = state => `<span data-lamp="${state}" aria-hidden="true">${lampArt(state, 'nautical')}</span>`
+const subject = c => c.code ? `<code>${esc(c.of)}</code>` : esc(c.of)
+function words(c, s) {
+  if (c.kind === 'crew') return on(s) ? `${c.name}: ${esc(c.of)}` : `${c.name} ${s === 'ok' ? 'finished' : 'was on'}: ${esc(c.of)}`
+  const [doing, did] = c.say
+  if (c.kind === 'run') return (s === 'unknown' ? 'May have run: ' : s === 'refused' ? 'Wanted to: ' : '') + esc(c.of)
+  if (s === 'unknown') return `May have ${{ read: 'read', search: 'searched for', web: 'opened', edit: 'edited' }[c.kind] ?? 'done'} ${subject(c)}`
+  if (s === 'fail' && c.kind === 'edit') return `Didn’t edit ${subject(c)}`
+  if (s === 'refused') return `Wanted to ${{ read: 'read', search: 'search for', web: 'open', edit: 'edit' }[c.kind] ?? 'do'} ${subject(c)}`
+  return [on(s) || s === 'cut' ? doing : did, subject(c)].join(' ').trim()
+}
+const plain = (c, s) => words(c, s).replace(/<[^>]+>/g, '').replaceAll('&lt;', '<').replaceAll('&quot;', '"').replaceAll('&amp;', '&')
+const SAID = { fail: 'Didn’t work', refused: 'Not allowed', cut: 'Cut off', unknown: 'Can’t tell if it finished', wait: 'Waiting on you' }
+const sum = (d, sign) => d.filter(l => l[0] === sign).length
+const delta = c => c.diff ? `<small data-delta>+${sum(c.diff, '+')} −${sum(c.diff, '-')}</small>` : ''
+const mark = (c, s) => s === 'fail' ? icon('refused') : s === 'refused' ? icon('blocked') : s === 'unknown' ? icon('unknown') : s === 'cut' ? icon('stop') : c.kind === 'crew' ? face(c.who) : icon(ICON[c.kind])
+const line = (c, s, secs) => `<i data-mark>${mark(c, s)}</i><span data-words title="${esc(plain(c, s))}">${words(c, s)}</span>${s === 'ok' ? delta(c) : ''}${SAID[s] && !(s === 'fail' && c.kind === 'edit') ? `<small data-say="${s}">${SAID[s]}</small>` : ''}<time>${took(secs)}</time>`
+
+// ---- One run of a turn, at a moment
+class Turn {
+  constructor(plan, { small } = {}) { Object.assign(this, plan, { t: 0, over: '', allowed: false, small }) }
+  all(c = this) { return c.calls.flatMap(x => x.calls ? [x, ...this.all(x)] : [x]) }
+  begun(c = this) { return c.calls.filter(x => x.at <= this.t).sort((a, b) => a.at - b.at) }
+  state(c) {
+    if (c.refused || c.denied) return 'refused'
+    if (c.asks && !this.allowed && this.t >= c.at) return this.over ? 'refused' : 'wait'
+    if (this.t < c.to) return this.over === 'stopped' ? 'cut' : this.over === 'lost' ? 'unknown' : 'run'
+    return c.fails ? 'fail' : 'ok'
+  }
+  secs(c) { return c.refused || c.denied ? 0 : Math.max(0, Math.min(this.t, c.to) - c.at) }
+  get asking() { return !this.over && this.calls.find(c => c.asks && !this.allowed && !c.denied && this.t >= c.at) }
+  get live() { return !this.over && this.t < this.to }
+  // What he said no to never ran, and neither did what needed it.
+  deny() {
+    const c = this.asking, gone = this.calls.filter(x => x.ch === c.ch && x.at > c.at), next = this.chapters[c.ch + 1], by = next.at - c.at - 3
+    c.denied = true; this.calls = this.calls.filter(x => !gone.includes(x))
+    for (const x of this.calls) if (x.at > c.at) { x.at -= by; x.to -= by }
+    for (const h of this.chapters) if (h.at > c.at) h.at -= by
+    this.to -= by
+  }
+}
+const same = c => c.kind + ' ' + c.of
+// What failed and was never done after.
+const unmended = (turn, calls) => calls.filter(c => turn.state(c) === 'fail' && !mended(turn, c))
+
+const mended = (turn, c) => turn.state(c) === 'fail' && turn.begun().some(x => x.at > c.at && same(x) === same(c) && turn.state(x) === 'ok')
+
+// ---- What is behind a call
+const pre = (label, text, more = '') => `<p>${label}</p><pre tabindex="0"${more}>${text}</pre>`
+const outLines = o => [...Array.from({ length: o.n }, (_, i) => o.line(i)), ...o.end]
+function output(c) {
+  const n = c.out.n + c.out.end.length, end = outLines({ ...c.out, n: Math.min(c.out.n, 3), line: i => c.out.line(c.out.n - 3 + i) })
+  return n <= 12 ? pre('Output', esc(outLines(c.out).join('\n'))) : `<div data-out><p>The end of the output</p><pre tabindex="0">${esc(end.join('\n'))}</pre><button type="button" data-do="whole" data-id="${c.id}">Show all ${some(n, 'line')}</button></div>`
+}
+const diffHTML = d => `<pre tabindex="0" data-diff>${d.filter(l => !l.startsWith('@@')).map(l => `<span${l[0] === '+' ? ' data-add' : l[0] === '-' ? ' data-del' : ''}>${esc(l) || ' '}</span>`).join('')}</pre>`
+function behind(turn, c) {
+  const s = turn.state(c)
+  const why = c.refused ? `<p>You said no: “${esc(c.refused)}”</p>` : s === 'unknown' ? '<p>Marlotte closed before this said how it ended. Nothing was run again.</p>' : s === 'cut' ? '<p>You stopped it before it ended.</p>' : ''
+  if (c.kind === 'run') return why + pre('Command', esc(c.cmd)) + (c.out && (s === 'ok' || s === 'fail') ? output(c) : '')
+  if (c.kind === 'edit') return why + diffHTML(c.diff)
+  if (c.kind === 'search') return why + `<ul>${c.files.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>`
+  if (c.kind === 'web') return why + (c.title ? `<p><b>${esc(c.title)}</b></p>` : '') + `<p>${esc(c.text)}</p>`
+  if (c.kind === 'read') return why + `<p>${c.lines ? some(c.lines, 'line') : 'A picture'}</p>`
+  return why
+}
+// A stretch of looking around is one line. What changed something, or didn't work, always has its own.
+function runs(turn, calls) {
+  const out = []
+  for (const c of calls) {
+    const quiet = (c.kind === 'read' || c.kind === 'search') && turn.state(c) === 'ok', last = out.at(-1)
+    if (quiet && last?.quiet) last.calls.push(c); else out.push({ quiet, calls: [c] })
+  }
+  return out.flatMap(r => r.quiet && r.calls.length < FEW ? r.calls.map(c => ({ calls: [c] })) : [r])
+}
+const times = n => n === 1 ? 'once' : n === 2 ? 'twice' : n + ' times'
+function looked(calls) {
+  const reads = calls.filter(c => c.kind === 'read'), n = new Set(reads.map(c => c.of)).size, finds = calls.length - reads.length
+  return [reads.length ? `Read ${some(n, 'file')}` : '', finds ? `${reads.length ? 'searched' : 'Searched'} ${times(finds)}` : ''].filter(Boolean).join(', ')
+}
+const KINDS = [['run', n => `Ran ${some(n, 'command')}`], ['edit', (n, of) => `Changed ${some(of, 'file')}`], ['read', (n, of) => `Read ${some(of, 'file')}`], ['search', n => `Searched ${times(n)}`], ['web', n => `Opened ${some(n, 'web page')}`], ['crew', () => 'Handed work to the crew'], ['marlotte', n => `Used Marlotte ${times(n)}`]]
+function troubles(turn, calls) {
+  const n = k => calls.filter(c => turn.state(c) === k).length, m = calls.filter(c => mended(turn, c)).length, f = n('fail') - m, r = n('refused'), u = n('unknown')
+  return (f ? `<small data-say="fail">${f} failed</small>` : '') + (m ? `<small>${m} failed, then worked</small>` : '') + (r ? `<small data-say="refused">${r} not allowed</small>` : '') + (u ? `<small data-say="unknown">${u} unknown</small>` : '')
+}
+
+// ---- The trail: one mark for each call, in the order they began. Longer calls are wider. Nothing stands for what is to come.
+const size = s => 2.5 + Math.min(20, Math.sqrt(s) * 1.7)
+const FIT = [1, .85, .7, .6, .5, .42, .35, .28]
+class Trail {
+  constructor(turn, card) {
+    this.turn = turn; this.card = card; this.marks = new Map(); this.at = undefined
+    this.el = $('<div data-trail tabindex="0" role="slider" aria-label="Actions in order" aria-valuemin="1"></div>')
+    const which = e => { const m = e.target.closest('[data-call]'); if (m) return m.call; let best, d = 9; for (const x of this.el.children) { const r = x.getBoundingClientRect(), k = Math.abs(e.clientX - (r.left + r.right) / 2); if (k < d) { d = k; best = x.call } } return best }
+    this.el.addEventListener('pointermove', e => { this.held = true; this.point(which(e)) })
+    this.el.addEventListener('pointerleave', () => { this.held = false; this.point(); this.draw() })
+    this.el.addEventListener('click', e => { const c = which(e); if (c) card.go(c) })
+    this.el.addEventListener('keydown', e => {
+      const all = turn.begun(), i = all.indexOf(this.at), to = { ArrowRight: i + 1, ArrowUp: i + 1, ArrowLeft: i < 0 ? all.length - 1 : i - 1, ArrowDown: i < 0 ? all.length - 1 : i - 1, Home: 0, End: all.length - 1 }[e.key]
+      if (to !== undefined) { e.preventDefault(); this.point(all[Math.max(0, Math.min(all.length - 1, to))]) }
+      else if ((e.key === 'Enter' || e.key === ' ') && this.at) { e.preventDefault(); card.go(this.at) }
+      else if (e.key === 'Escape') this.point()
+    })
+    this.el.addEventListener('blur', () => this.point())
+    new ResizeObserver(() => this.fit()).observe(this.el)
+  }
+  point(c) {
+    if (this.at === c) return
+    this.at = c
+    for (const [id, m] of this.marks) m.toggleAttribute('data-at', id === c?.id)
+    this.card.count()
+    if (c) { this.el.setAttribute('aria-valuenow', this.turn.begun().indexOf(c) + 1); this.el.setAttribute('aria-valuetext', this.card.told(c)) }
+  }
+  light(calls) { for (const [id, m] of this.marks) m.toggleAttribute('data-dim', !!calls && !calls.some(c => c.id === id)) }
+  draw(first) {
+    if (this.held && !first) return
+    let ch = -1
+    const all = this.turn.begun()
+    for (const c of all) {
+      let m = this.marks.get(c.id)
+      const s = this.turn.state(c)
+      if (!m) { m = $(`<i data-call data-kind="${c.kind}"></i>`); m.call = c; if (c.ch !== ch && ch >= 0) m.setAttribute('data-next', ''); this.marks.set(c.id, m); this.el.append(m) }
+      ch = c.ch
+      const w = size(this.turn.secs(c))
+      if (m.w !== w) { m.w = w; m.style.setProperty('--w', w.toFixed(1)) }
+      if (s === 'fail') m.toggleAttribute('data-mended', mended(this.turn, c))
+      if (m.dataset.is !== s) { const was = m.dataset.is; m.dataset.is = s; if (!first && s !== 'run' && s !== 'wait' && (was || this.turn.live)) { m.setAttribute('data-cools', ''); setTimeout(() => m.removeAttribute('data-cools'), 2000) } }
+    }
+    this.el.setAttribute('aria-valuemax', all.length); if (!this.at) { this.el.setAttribute('aria-valuenow', all.length); this.el.setAttribute('aria-valuetext', some(all.length, 'action')) }
+    this.fit()
+  }
+  fit() {
+    const room = this.el.clientWidth; if (!room) return
+    let marks = 0, gaps = 0
+    for (const m of this.marks.values()) { marks += m.w; gaps += m.hasAttribute('data-next') ? 7 : 1.5 }
+    const k = FIT.find(k => (marks + gaps) * k <= room) ?? room / (marks + gaps)
+    if (k !== this.k) { this.k = k; this.el.style.setProperty('--k', k) }
+  }
+}
+
+// ---- The card
+class Card {
+  constructor(turn, { by = 'said' } = {}) {
+    this.turn = turn; this.by = by; this.open = new Set(); this.rows = new Map(); this.told_ = 0
+    this.el = $(`<section data-card aria-label="What First mate did"><div data-now><header><i data-light></i><strong></strong><time></time></header><div data-stage><ol data-log></ol><ul data-beside></ul></div></div>
+      <button type="button" data-sum data-do="card" aria-expanded="false"><span></span>${icon('chev')}</button><div data-list hidden></div><div data-after></div><p class="hidden" role="status"></p></section>`)
+    const q = s => this.el.querySelector(s)
+    Object.assign(this, { now: q('[data-now]'), light: q('[data-light]'), head: q('strong'), time: q('header time'), stage: q('[data-stage]'), log: q('[data-log]'), beside: q('[data-beside]'), sum: q('[data-sum]'), list: q('[data-list]'), after: q('[data-after]'), status: q('[role=status]') })
+    this.trail = new Trail(turn, this); this.sum.after(this.trail.el)
+    this.el.addEventListener('click', e => this.press(e))
+    this.el.addEventListener('pointerover', e => { const g = e.target.closest('[data-group]'); if (g !== this.over) { this.over = g; this.trail.light(g?.calls) } })
+    this.el.addEventListener('pointerleave', () => { this.over = undefined; this.trail.light(); if (this.wants) this.update() })
+  }
+  told(c) { const s = this.turn.state(c), t = took(this.turn.secs(c)); return [plain(c, s), SAID[s] && (mended(this.turn, c) ? 'Didn’t work, then did' : SAID[s]), t].filter(Boolean).join(' · ') }
+  count() {
+    const { turn } = this, n = turn.begun().length, at = this.trail.at
+    const say = at ? this.told(at) : turn.live || !this.done ? some(n, 'action') : `${turn.over === 'stopped' ? 'Stopped after' : turn.over === 'lost' ? 'Cut off after' : 'Worked for'} ${clock(turn.t)} · ${some(n, 'action')}`
+    const span = this.sum.firstElementChild
+    if (span.textContent !== say) span.textContent = say
+  }
+  update(first = false) {
+    const { turn } = this, calls = turn.begun(), last = calls.at(-1), ask = turn.asking
+    if (!turn.live) {
+      // It settles when nobody is pointing at it.
+      if (!this.done && !first && this.el.matches(':hover')) { this.wants = true; this.trail.draw(); this.freeze(calls); return }
+      return this.settle(first)
+    }
+    const ch = turn.chapters.findLast(c => c.at <= turn.t) ?? turn.chapters[0]
+    if (this.ch !== ch) {
+      this.ch = ch; this.head.textContent = ch.said; this.head.title = ch.said; this.status.textContent = ch.said
+      if (!first && !calm()) this.head.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE })
+    }
+    const now = ask ?? calls.findLast(c => turn.state(c) === 'run' && c.kind !== 'crew'), lamp = ask ? 'wait' : now ? LAMP[now.kind] : 'think'
+    if (this.lamp !== lamp) { this.lamp = lamp; this.light.innerHTML = lampHTML(lamp); lampsIn(this.light) }
+    this.time.textContent = ask ? 'Waiting on you' : clock(turn.t)
+    this.el.toggleAttribute('data-asks', !!ask)
+    this.side(calls); this.logs(calls, first); this.trail.draw(first); this.count()
+    if (this.open.has('card')) this.groups()
+  }
+  // Crew at work, and anything that has outlasted what began after it, keep a place of their own at the foot.
+  side(calls) {
+    const { turn } = this, long = calls.filter((c, i) => turn.state(c) === 'run' && (c.kind === 'crew' || calls.length - i > 4)), rows = []
+    const add = (c, deep) => {
+      if (c.kind !== 'crew') return rows.push({ c, deep, html: line(c, 'run', turn.secs(c)) })
+      const mine = turn.begun(c), its = mine.findLast(x => turn.state(x) === 'run') ?? mine.at(-1), inner = mine.filter(x => x.kind === 'crew' && turn.state(x) === 'run')
+      rows.push({ c, deep, html: `<i data-mark>${face(c.who)}</i><span data-words title="${esc(c.of)}"><b>${c.name}</b> ${its ? words(its.kind === 'crew' ? c : its, its.kind === 'crew' ? 'wait' : turn.state(its)).replace(c.name + ': ', '') : esc(c.of)}</span><small>${some(mine.length, 'action')}</small><time>${took(turn.secs(c))}</time>` })
+      for (const x of inner) add(x, deep + 1)
+    }
+    long.forEach(c => add(c, 0))
+    this.pinned = new Set(long)
+    const show = rows.length > 3 ? rows.slice(0, 2) : rows
+    const html = show.map(r => `<li${r.deep ? ` data-deep` : ''}>${r.html}</li>`).join('') + (rows.length > 3 ? `<li><i data-mark></i><span data-words>${rows.length - 2} more under way</span></li>` : '')
+    if (this.sideHTML !== html) { this.sideHTML = html; this.beside.innerHTML = html }
+  }
+  logs(calls, first) {
+    const { turn, log } = this, mine = calls.filter(c => !this.pinned.has(c) && c.kind !== 'crew'), show = mine.slice(-7), before = new Map([...log.children].map(x => [x, x.offsetTop]))
+    let moved = false
+    for (const [id, r] of this.rows) if (!show.some(c => c.id === id)) { r.remove(); this.rows.delete(id); moved = true }
+    for (const c of show) {
+      let r = this.rows.get(c.id)
+      const s = turn.state(c), secs = turn.secs(c), key = s + took(secs)
+      if (!r) { r = $('<li><p></p></li>'); this.rows.set(c.id, r); log.append(r); moved = true }
+      if (r.key !== key) { r.key = key; r.dataset.is = s; r.firstElementChild.innerHTML = line(c, s, secs) }
+      const peek = c === show.at(-1) ? this.peek(c, s) : ''
+      if (r.peek !== peek) { r.peek = peek; const had = r.children[1]; if (!peek) { had?.remove(); moved = true } else if (had) { had.outerHTML = peek } else { r.insertAdjacentHTML('beforeend', peek); moved = true } }
+    }
+    if (!moved || first || calm()) return
+    for (const r of log.children) {
+      const was = before.get(r)
+      if (was === undefined) r.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: EASE })
+      else if (was !== r.offsetTop) r.animate([{ transform: `translateY(${was - r.offsetTop}px)` }, { transform: 'none' }], { duration: 220, easing: EASE })
+    }
+  }
+  // Under the newest call, what it is about: the command, then the end of what it printed; the change; what was found.
+  peek(c, s) {
+    if (c.kind === 'run') return `<pre data-peek>${esc(c.out && (s === 'ok' || s === 'fail') ? c.out.end.filter(Boolean).slice(-3).join('\n') : c.cmd)}</pre>`
+    if (c.kind === 'edit') return diffHTML(c.diff.filter(l => '+-'.includes(l[0])).slice(0, 3)).replace('tabindex="0"', 'data-peek')
+    if (c.kind === 'search' && s === 'ok') return `<pre data-peek>${esc(c.files.slice(0, c.files.length > 3 ? 2 : 3).join('\n') + (c.files.length > 3 ? `\nand ${c.files.length - 2} more` : ''))}</pre>`
+    if (c.kind === 'web' && s !== 'run') return `<p data-peek>${esc(c.title ? c.title + '. ' : '')}${esc(c.text)}</p>`
+    return ''
+  }
+  freeze(calls) { for (const c of calls) { const r = this.rows.get(c.id); if (r) r.firstElementChild.innerHTML = line(c, this.turn.state(c), this.turn.secs(c)) } }
+  settle(first) {
+    if (this.done) return
+    this.done = true; this.wants = false
+    const { turn, now, el } = this, calls = turn.begun(), h = now.offsetHeight
+    el.removeAttribute('data-asks'); el.setAttribute('data-done', ''); this.trail.held = false; this.trail.draw(first); this.count()
+    this.status.textContent = this.sum.textContent
+    const end = () => { now.hidden = true }
+    if (first || calm() || !h) end(); else now.animate([{ height: h + 'px', opacity: 1 }, { height: 0, opacity: 0 }], { duration: 280, easing: EASE }).onfinish = end
+    if (this.open.has('card')) this.groups()
+    this.said()
+  }
+  // Beside the count: what failed and was never put right, what isn't known, and which files aren't as they were.
+  said() {
+    const { turn } = this, calls = turn.begun(), bad = [...unmended(turn, calls), ...calls.filter(c => turn.state(c) === 'unknown' || turn.state(c) === 'refused')]
+    const changed = calls.filter(c => c.kind === 'edit' && turn.state(c) === 'ok'), files = new Set(changed.map(c => c.of)).size
+    this.after.replaceChildren()
+    if (this.open.has('card')) return
+    this.after.append(...bad.map(c => this.call(c, 'after')))
+    if (files) {
+      const g = $(`<div data-item><button type="button" data-row data-do="fold" data-key="files" aria-expanded="false"><i data-mark>${icon('pen')}</i><span data-words>Changed ${some(files, 'file')}</span><small data-delta>+${changed.reduce((n, c) => n + sum(c.diff, '+'), 0)} −${changed.reduce((n, c) => n + sum(c.diff, '-'), 0)}</small>${icon('chev')}</button></div>`)
+      g.fill = () => changed.map(c => this.call(c, 'files')); this.after.append(g)
+    }
+  }
+  // ---- Everything, in groups
+  parts() {
+    const { turn } = this, calls = turn.begun()
+    if (this.by === 'kind') return KINDS.map(([k, say]) => { const its = calls.filter(c => c.kind === k); return { key: k, words: its.length ? say(its.length, new Set(its.map(c => c.of)).size) : '', calls: its } }).filter(p => p.calls.length)
+    return turn.chapters.filter(c => c.at <= turn.t).map(c => ({ key: 'ch' + c.n, words: c.said, calls: calls.filter(x => x.ch === c.n) })).filter(p => p.calls.length)
+  }
+  groups() {
+    this.shown ??= new Map()
+    for (const p of this.parts()) {
+      let g = this.shown.get(p.key)
+      const s = this.turn, t0 = Math.min(...p.calls.map(c => c.at)), t1 = Math.max(...p.calls.filter(c => c.kind !== 'crew').map(c => Math.min(c.to, s.t)), t0), working = s.live && p.calls.some(c => on(s.state(c)))
+      if (!g) { g = $(`<div data-item data-group><button type="button" data-row data-do="fold" data-key="${p.key}" aria-expanded="false"></button></div>`); this.shown.set(p.key, g); this.list.append(g) }
+      g.calls = p.calls
+      const html = `<span data-words>${esc(p.words)}</span>${troubles(s, p.calls)}<small>${some(p.calls.length, 'action')}</small><time>${this.by === 'said' ? took(t1 - t0) : ''}</time>${icon('chev')}`
+      if (g.html !== html) { g.html = html; g.firstElementChild.innerHTML = html }
+      // Looking around is gathered into one line only once that part is over, so nothing being read is taken away.
+      g.fill = () => { g.whole = !working && !(s.live && p.key === 'ch' + this.ch?.n); return (g.whole ? runs(s, g.calls) : g.calls.map(c => ({ calls: [c] }))).map(r => r.calls.length > 1 ? this.run(r.calls) : this.call(r.calls[0], p.key)) }
+      if (g.children[1] && !g.whole) this.grow(g, p.key)
+    }
+  }
+  // A group that is open while it goes on gets each new call at its end.
+  grow(g, key) {
+    const body = g.children[1]
+    g.calls.forEach(c => {
+      const was = body.querySelector(`[data-item="${c.id}"]`), s = this.turn.state(c), sign = s + took(this.turn.secs(c))
+      if (!was) body.append(this.call(c, key)); else if (was.sign !== sign) { was.sign = sign; was.firstElementChild.innerHTML = this.row(c) }
+    })
+  }
+  row(c) { const s = this.turn.state(c); return line(c, s, this.turn.secs(c)) + (c.kind === 'marlotte' ? '' : icon('chev')) }
+  call(c, key) {
+    const s = this.turn.state(c), has = c.kind !== 'marlotte'
+    const el = $(`<div data-item="${c.id}" data-is="${s}"><${has ? `button type="button" data-do="fold" data-key="${key}/${c.id}" aria-expanded="false"` : 'div'} data-row>${this.row(c)}</${has ? 'button' : 'div'}></div>`)
+    el.sign = s + took(this.turn.secs(c))
+    el.fill = () => c.kind === 'crew' ? this.crew(c, key) : [$(`<div data-behind>${behind(this.turn, c)}</div>`)]
+    return el
+  }
+  run(calls) {
+    const key = 'run' + calls[0].id
+    const el = $(`<div data-item data-run><button type="button" data-row data-do="fold" data-key="${key}" aria-expanded="false"><i data-mark>${icon('file')}</i><span data-words>${looked(calls)}</span>${icon('chev')}</button></div>`)
+    el.fill = () => calls.map(c => this.call(c, key)); el.has = new Set(calls.map(c => c.id))
+    return el
+  }
+  // What a crew member was asked, everything they did in the same groups, and what they answered.
+  crew(c, key) {
+    const { turn } = this, mine = turn.begun(c), out = [$(`<div data-behind><p>Asked</p><p data-quote>${esc(c.asked)}</p></div>`)]
+    for (const h of c.chapters.filter(h => h.at <= turn.t)) {
+      const its = mine.filter(x => x.ch === h.n); if (!its.length) continue
+      const g = $(`<div data-item><button type="button" data-row data-do="fold" data-key="${key}/${c.id}/${h.n}" aria-expanded="false"><span data-words>${esc(h.said)}</span>${troubles(turn, its)}<small>${some(its.length, 'action')}</small>${icon('chev')}</button></div>`)
+      g.fill = () => runs(turn, its).map(r => r.calls.length > 1 ? this.run(r.calls) : this.call(r.calls[0], key + c.id)); out.push(g)
+    }
+    if (turn.state(c) === 'ok') out.push($(`<div data-behind><p>${c.name} answered</p><p data-quote>${esc(c.answer)}</p></div>`))
+    return out
+  }
+  // ---- Presses
+  fold(item, to, quick) {
+    const row = item.firstElementChild, has = item.children[1], open = row.getAttribute('aria-expanded') === 'true'
+    if (open === to) return
+    row.setAttribute('aria-expanded', to)
+    if (to) { has?.remove(); const b = $('<div data-body></div>'); b.append(...item.fill()); item.append(b); swing(b, true, quick) }
+    else swing(has, false, quick, () => has.remove())
+  }
+  whole(to, quick) {
+    if (to === this.open.has('card')) return
+    this.sum.setAttribute('aria-expanded', to)
+    if (to) { this.open.add('card'); this.list.replaceChildren(); this.shown = undefined; this.list.hidden = false; this.groups(); if (this.done) this.said(); swing(this.list, true, quick) }
+    else { this.open.delete('card'); swing(this.list, false, quick, () => { this.list.hidden = true; this.list.replaceChildren() }); if (this.done) this.said() }
+    this.reading?.()
+  }
+  press(e) {
+    const b = e.target.closest('[data-do]'); if (!b) return
+    this.reading?.()
+    if (b.dataset.do === 'card') this.whole(!this.open.has('card'))
+    if (b.dataset.do === 'fold') this.fold(b.parentElement, b.getAttribute('aria-expanded') !== 'true')
+    if (b.dataset.do === 'whole') showAll(this.turn, b)
+  }
+  // From a mark straight to its call.
+  go(c) {
+    this.whole(true, true)
+    const g = [...this.shown.values()].find(g => g.calls.includes(c)); if (!g) return
+    this.fold(g, true, true)
+    let item = g.querySelector(`[data-item="${c.id}"]`)
+    if (!item) { const r = [...g.querySelectorAll('[data-run]')].find(r => r.has.has(c.id)); this.fold(r, true, true); item = r.querySelector(`[data-item="${c.id}"]`) }
+    if (c.kind !== 'marlotte') this.fold(item, true, true)
+    item.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' })
+    item.firstElementChild.focus?.({ preventScroll: true })
+    this.el.querySelector('[data-found]')?.removeAttribute('data-found'); item.setAttribute('data-found', '')
+  }
+  regroup(by) { this.by = by; if (this.open.has('card')) { this.list.replaceChildren(); this.shown = undefined; this.groups() } }
+}
+function showAll(turn, b) {
+  const c = turn.all().find(c => c.id === b.dataset.id), box = b.closest('[data-out]'), n = c.out.n + c.out.end.length
+  box.innerHTML = `<p>${some(n, 'line')}</p><pre tabindex="0" data-long>${esc(outLines(c.out).join('\n'))}</pre>`
+  const p = box.lastElementChild; p.scrollTop = p.scrollHeight; p.focus({ preventScroll: true })
+}
+function swing(el, to, quick, then) {
+  if (quick || calm()) return then?.()
+  const h = el.offsetHeight; el.style.overflow = 'hidden'
+  const a = el.animate([{ height: 0, opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: 200, easing: EASE, direction: to ? 'normal' : 'reverse' })
+  a.onfinish = () => { el.style.overflow = ''; then?.() }
+}
+
+// One or two calls are lines of their own. There is nothing to gather.
+class Lines {
+  constructor(turn) {
+    this.turn = turn; this.el = $('<div data-card data-few></div>'); this.items = new Map(); this.card = new Card(turn)
+    this.el.addEventListener('click', e => this.card.press(e))
+  }
+  update() {
+    for (const c of this.turn.begun()) {
+      const s = this.turn.state(c), sign = s + took(this.turn.secs(c)); let i = this.items.get(c.id)
+      if (!i) { i = this.card.call(c, 'one'); i.sign = ''; this.items.set(c.id, i); this.el.append(i) }
+      if (i.sign === sign) continue
+      const was = i.dataset.is; i.sign = sign; i.dataset.is = s; i.firstElementChild.innerHTML = this.card.row(c)
+      if (s === 'run' && c.kind !== 'crew') { const m = i.querySelector('[data-mark]'); if (!this.lamp) { this.lamp = $(lampHTML(LAMP[c.kind])); lampsIn(this.lamp) } m.replaceChildren(this.lamp) }
+      else if (was === 'run' && !calm()) i.querySelector('[data-mark]').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 })
+    }
+  }
+}
+
+// ---- The lantern's own loops, as the app plays them: only the one that is lit, only while it can be seen.
+const lampFrames = {}
+const watch = new IntersectionObserver(all => { for (const x of all) for (const a of x.target.getAnimations({ subtree: true })) x.isIntersecting ? a.play() : a.pause() })
+function lampsIn(el) {
+  if (calm()) return
+  for (const p of el.querySelectorAll('[data-loop]')) {
+    const [secs, f] = lampLoops[p.dataset.loop]
+    p.animate(lampFrames[p.dataset.loop] ??= Array.from({ length: 61 }, (_, i) => f(i / 60)), { duration: secs * 1000, iterations: Infinity })
+  }
+  watch.observe(el)
+}
+
+// The conversation around the card, and the prototype's own controls.
+const root = document.documentElement, thread = document.querySelector('.thread'), scroll = document.querySelector('.scroll'), box = document.querySelector('.box')
+const set = { show: 'long', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', go: '96', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
+let turn, card, stick = true, answered
+const you = t => $(`<p data-you>${esc(t)}</p>`), role = ps => $(`<div data-role>${ps.map(p => `<p>${esc(p)}</p>`).join('')}</div>`)
+const ASKED = 'Make charts open with no signal. Keep what’s been downloaded for thirty days, and show how old a chart is.'
+
+scroll.addEventListener('scroll', () => { stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40 })
+const follow = () => { if (stick) scroll.scrollTop = scroll.scrollHeight }
+
+function composer() {
+  const ask = turn?.asking, state = ask ? 'ask' : turn?.live ? 'live' : 'idle'
+  if (box.dataset.state === state) return
+  box.dataset.state = state
+  if (ask) {
+    box.innerHTML = `<section data-ask aria-label="Permission"><strong>Run this command?</strong><p>${esc(ask.of)}</p><pre tabindex="0">${esc(ask.cmd)}</pre><div><button type="button" class="primary" data-act="allow">Allow once</button><button type="button" data-act="deny">Deny</button></div></section>`
+  } else box.innerHTML = `<div data-composer><textarea rows="1" aria-label="Message First mate" placeholder="Message First mate"></textarea>${turn?.live ? `<button type="button" data-act="stop" aria-label="Stop" title="Stop">${icon('stop')}</button>` : `<button type="button" aria-label="Send" title="Send" disabled>${icon('send')}</button>`}</div>`
+}
+box.addEventListener('click', e => {
+  const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return
+  if (act === 'allow') turn.allowed = true
+  if (act === 'deny') turn.deny()
+  if (act === 'stop') turn.over = 'stopped'
+  if (set.speed === '0' && act !== 'stop') pick('speed', '1')
+  draw()
+})
+
+function draw(first) {
+  if (!turn) return
+  // Two calls are two lines. With the third they become the card.
+  const few = turn.calls.length < FEW || turn.begun().length < FEW && turn.live
+  if (!card || card instanceof Lines !== few) {
+    const next = few ? new Lines(turn) : new Card(turn, { by: set.by })
+    if (next instanceof Card) next.reading = () => { stick = false }
+    const was = card?.el; if (was) was.replaceWith(next.el); else thread.append(next.el)
+    card = next; card.update(true)
+    if (was && !few && !calm()) card.el.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 180 })
+  } else card.update(first)
+  if (!turn.live && !answered) {
+    answered = true
+    const said = turn.over === 'stopped' ? [] : turn.over === 'lost' ? ['Marlotte closed while I was working. I haven’t run anything again. Tell me to carry on, and I’ll look at what’s there first.']
+      : set.show === 'one' ? ['212 charts are kept on the device.'] : turn.calls.some(c => c.denied) ? ['Charts now open with no signal, from what’s kept on the device. I haven’t tried it on a phone, because you said no to that.', ...ANSWER.slice(1)] : ANSWER
+    if (said.length) { const el = role(said); thread.append(el); if (!first && !calm()) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }) }
+  }
+  composer(); follow()
+}
+function load(at) {
+  turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
+  if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
+  thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
+  turn = new Turn(set.show === 'one' ? ONE() : LONG())
+  const crew = turn.calls.find(c => c.who), asks = turn.calls.find(c => c.asks)
+  if (at !== undefined) {
+    const inner = crew.calls.find(c => c.who), test = turn.calls.find(c => c.cmd === TESTS)
+    turn.allowed = ['end'].includes(at)
+    turn.t = { lookout: inner.at + 20, test: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
+    if (at === 'stopped' || at === 'lost') turn.over = at
+  }
+  draw(true)
+}
+function kinds() {
+  const t = new Turn(LONG()); t.allowed = true; t.t = t.to
+  const c = new Card(t), all = t.calls, find = f => all.find(f), made = (x, state, secs) => { const copy = { ...x, id: x.id + state }; const own = new Card(Object.assign(new Turn({ calls: [copy], chapters: [], to: 0 }), { t: t.to, state: k => k === copy ? state : t.state(k), secs: () => secs ?? t.secs(x), all: () => [copy] })); const el = own.call(copy, state); el.addEventListener('click', e => own.press(e)); if (x.kind !== 'crew' && (state === 'run' || state === 'wait')) el.querySelector('[data-mark]').innerHTML = lampHTML(state === 'wait' ? 'wait' : LAMP[x.kind]); return el }
+  const sheet = (title, rows) => { const s = $(`<section data-sheet><h2>${title}</h2><div data-card data-few></div></section>`); s.lastElementChild.append(...rows); thread.append(s) }
+  const read = find(x => x.kind === 'read'), search = find(x => x.kind === 'search'), web = find(x => x.kind === 'web' && !x.fails), edit = find(x => x.kind === 'edit'), run = find(x => x.asks), test = find(x => x.cmd === TESTS), test2 = t.calls.findLast(x => x.cmd === TESTS), ours = find(x => x.kind === 'marlotte'), crew = find(x => x.who)
+  const each = [[read, 0], [search, 0], [web, 2], [edit, 0], [run, 74], [test2, 22], [ours, 0], [crew, 96]]
+  sheet('While it runs', each.map(([x, s]) => made(x, 'run', s)))
+  sheet('When it’s done', each.map(([x]) => made(x, 'ok')))
+  sheet('When it doesn’t go to plan', [made(test, 'fail'), made(edit, 'fail'), made(run, 'wait', 0), made(find(x => x.refused), 'refused'), made(run, 'cut', 41), made(run, 'unknown', 41)])
+  thread.querySelectorAll('[data-lamp]').forEach(lampsIn)
+}
+
+function pick(k, v) {
+  const was = set[k]; set[k] = v
+  if (k === 'theme') root.dataset.theme = v
+  if (k === 'reduce') { root.dataset.reduce = v; if (was !== v && turn && card) { const t = turn; card.el.remove(); const open = card.open?.has('card'); card = undefined; answered = true; const next = thread.children[1]; draw(true); if (next) next.before(card.el); if (open) card.whole(true, true) } else if (was !== v && set.show === 'kinds') load() }
+  if (k === 'by') card?.regroup?.(v)
+  if (k === 'show') { if (v === 'one' && set.speed === '0') pick('speed', '1'); load(v === 'long' ? set.go : undefined) }
+  if (k === 'go') load(v)
+  for (const p of document.querySelectorAll('[data-pick]')) for (const b of p.children) b.setAttribute('aria-pressed', set[p.dataset.pick] === b.dataset.v)
+  document.querySelector('[data-for=long]').hidden = set.show !== 'long'
+}
+document.querySelector('aside').addEventListener('click', e => { const b = e.target.closest('[data-pick] button'); if (b) pick(b.parentElement.dataset.pick, b.dataset.v) })
+for (const k of ['theme', 'reduce', 'by', 'speed']) pick(k, set[k])
+pick('show', set.show)
+
+let last = performance.now()
+setInterval(() => {
+  const now = performance.now(), dt = Math.min(1, (now - last) / 1000); last = now
+  if (document.hidden || !turn?.live || turn.asking || set.speed === '0') return
+  const asks = turn.calls.find(c => c.asks && !turn.allowed && !c.denied)
+  turn.t = Math.min(turn.to, asks && asks.at > turn.t ? asks.at : Infinity, turn.t + dt * (set.show === 'one' ? 1 : Number(set.speed)))
+  draw()
+}, 200)
+</script>
+</body></html>

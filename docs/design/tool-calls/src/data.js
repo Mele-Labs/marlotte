@@ -1,0 +1,89 @@
+// Invented work, shaped like the real thing: a turn of about 150 calls over thirteen minutes, long commands, output of
+// thousands of lines, several calls at once, and a crew member who hands part of it to another.
+// Times are in seconds. `beat` is what starts together, and what follows waits for all of it.
+const Read = (path, lines = 120, s = .3) => ({ kind: 'read', say: ['Reading', 'Read'], of: path, code: true, s, lines })
+const Find = (what, files, s = .5) => ({ kind: 'search', say: ['Searching for', 'Searched for'], of: what, code: true, s, files })
+const Web = (of, title, text, s = 2.4, more = {}) => ({ kind: 'web', say: ['Opening', 'Opened'], of, title, text, s, ...more })
+const Edit = (path, diff, s = .6, more = {}) => ({ kind: 'edit', say: ['Editing', 'Edited'], of: path, code: true, s, diff, ...more })
+const Run = (of, cmd, out, s, more = {}) => ({ kind: 'run', say: ['', ''], of, cmd, out, s, ...more })
+const Ours = (doing, did, of = '', s = .4) => ({ kind: 'marlotte', say: [doing, did], of, s })
+
+const passed = (n, s, more = []) => ({ n: n + 14, line: i => `✓ charts/${['tiles', 'queue', 'age', 'disk', 'pins'][i % 5]} › case ${i + 1} (${3 + i * 7 % 41} ms)`, end: [...more, '', ` Test Files  61 passed (61)`, `      Tests  ${n.toLocaleString('en-US')} passed (${n.toLocaleString('en-US')})`, `   Duration  ${s} s`] })
+const FAILED = { n: 1871, line: i => `✓ charts/${['tiles', 'queue', 'age', 'disk', 'pins'][i % 5]} › case ${i + 1} (${3 + i * 7 % 41} ms)`,
+  end: ['✗ charts/age › a pinned chart is never cleared', '  AssertionError: expected 0 to be 1', '    at tests/charts/age.test.ts:88:31', '✗ charts/age › an old tile says how old it is', "  AssertionError: expected '31 days' to be 'over 30 days'", '    at tests/charts/age.test.ts:104:27', '', ' Test Files  1 failed | 60 passed (61)', '      Tests  2 failed | 1,846 passed (1,848)', '   Duration  48 s'] }
+const BUILD = { n: 3412, line: i => `[${String(i + 1).padStart(4)}/3412] Compiling ${['ChartView', 'TileStore', 'DownloadQueue', 'HarborKit', 'RouteLine', 'DiskCache'][i % 6]}${i % 6 ? '' : '+Layers'}.swift (arm64)`, end: ['Linking Harbor', 'Signing Harbor.app for this Mac only', 'Built Harbor.app in 1 min 52 s'] }
+
+const SIZES = `cd packages/charts && find data/tiles -type f -name '*.pbf' -newermt '2026-11-24' -print0 | xargs -0 stat -f '%z %m %N' | sort -k2 -n | awk 'BEGIN { split("0 1048576 5242880 26214400", edge, " ") } { size += $1; n += 1; day = int((systime() - $2) / 86400); held[day] += $1 } END { printf "%d tiles, %.1f MB\\n", n, size / 1048576; for (d = 0; d <= 31; d++) if (held[d]) printf "%2d days  %8.1f MB\\n", d, held[d] / 1048576 }' && du -sh data/tiles data/pins data/index.sqlite`
+const TESTS = `npx vitest run --config packages/charts/vitest.config.ts --reporter=verbose --pool=forks --poolOptions.forks.maxForks=2 packages/charts/tests packages/shared/tests/time.test.ts packages/shared/tests/disk.test.ts -t '' --bail=0 2>&1 | tee /tmp/charts-tests.log`
+const PHONE = `xcrun simctl boot 'iPhone 14' 2>/dev/null; xcodebuild -workspace ios/Harbor.xcworkspace -scheme Harbor -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 14' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO build && xcrun simctl install booted build/ios/Build/Products/Debug-iphonesimulator/Harbor.app && xcrun simctl launch booted app.harbor.charts --signal none --chart 12`
+
+const D = {
+  store: ["@@ keep()", "   async keep(chart: Chart, tile: Tile) {", "-    this.memory.set(tile.key, tile)", "+    const kept = { ...tile, at: this.now() }", "+    this.memory.set(tile.key, kept)", "+    await this.disk.write(chart.id, kept)", "   }"],
+  age: ["@@ age", "+export const LONGEST = 30 * DAY", "+export function age(tile: Kept, now: number) {", "+  const days = Math.floor((now - tile.at) / DAY)", "+  return days > 30 ? 'over 30 days' : days === 1 ? '1 day' : `${days} days`", "+}"],
+  clear: ["@@ clear()", "-    for (const t of await this.disk.all()) if (t.at < oldest) await this.disk.remove(t)", "+    for (const t of await this.disk.all()) {", "+      if (this.pins.has(t.chart)) continue", "+      if (t.at < oldest) await this.disk.remove(t)", "+    }"],
+  view: ["@@ ChartView", "-  const tiles = useRemote(chart)", "+  const tiles = useKept(chart, useRemote)", "   return <Map tiles={tiles}>", "+    {tiles.oldest && <Age of={tiles.oldest} />}", "   </Map>"],
+  test: ["@@ age.test.ts", "+  it('a pinned chart is never cleared', async () => {", "+    pins.add('12')", "+    await store.clear(now + 40 * DAY)", "+    expect((await store.get('12')).length).toBe(1)", "+  })"],
+}
+const files = (dir, names) => names.split(' ').map(n => dir + '/' + n)
+const reads = (dir, names, lines = 90) => files(dir, names).map((f, i) => Read(f, lines + i * 37 % 210, .2 + i * 13 % 7 / 10))
+const edits = (dir, names, diff) => files(dir, names).map((f, i) => Edit(f, diff, .5 + i % 3 * .3))
+
+// What the Engineer did, and the Lookout for the Engineer.
+const LOOKOUT = [{ said: 'Comparing the new queue with the old one.', beats: [reads('src/queue', 'queue.ts retry.ts order.ts'), [Find('retryAfter', ['src/queue/retry.ts', 'src/net/fetch.ts'])], [Read('docs/downloads.md', 214)], [Run('Run the old queue’s own tests against the new one', 'npx vitest run packages/charts/tests/queue --reporter=dot', passed(212, 11), 11)], [Read('tests/queue/order.test.ts', 188)]] }]
+const ENGINEER = [
+  { said: 'Reading how a download starts.', beats: [reads('src/queue', 'queue.ts retry.ts order.ts wifi.ts'), [Find('startDownload', ['src/queue/queue.ts', 'src/app/open.ts', 'src/app/sync.ts'])], reads('src/net', 'fetch.ts signal.ts')] },
+  { said: 'The queue carries on from where it was.', beats: [[Edit('src/queue/queue.ts', D.store)], [Edit('src/queue/retry.ts', D.clear)], [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ['No problems found.'] }, 9)], edits('src/queue', 'order.ts wifi.ts index.ts', D.age), [Run('Run the queue’s tests', 'npx vitest run packages/charts/tests/queue', { n: 206, line: i => `✓ queue › case ${i + 1}`, end: ['✗ queue › waits for Wi-Fi', '  Timed out after 5000 ms', '      Tests  1 failed | 211 passed (212)'] }, 14, { fails: 1 })], [Edit('src/queue/wifi.ts', D.store)], [Run('Run the queue’s tests', 'npx vitest run packages/charts/tests/queue', passed(212, 13), 13)]] },
+  { said: 'A second look before I hand it back.', beats: [[{ kind: 'crew', who: 'lookout', name: 'Lookout', asked: 'Check the new download queue against the old one. Same order, same number of tries, and nothing lost when the signal drops.', of: 'Check the new queue against the old one', work: LOOKOUT, answer: 'Same order and same five tries. Nothing was lost in 212 cases.', s: 0 }], [Edit('docs/downloads.md', D.age)], [Run('Commit the download queue', "git add src/queue docs/downloads.md && git commit -m 'Carry a download on from where it was'", { n: 0, end: ['[charts-offline 4c1d09e] Carry a download on from where it was', ' 6 files changed, 141 insertions(+), 58 deletions(-)'] }, .8)]] },
+]
+
+const TURN = [
+  { said: 'I’ll look at how charts load today.', beats: [
+    [Run('List the charts package', 'ls -la packages/charts packages/charts/src', { n: 22, line: i => `drwxr-xr-x   ${3 + i}  staff   ${96 + i * 32}  src/part-${i + 1}`, end: ['24 items'] }, .3)],
+    reads('src/charts', 'view.tsx tiles.ts layers.ts style.ts index.ts'), [Find('fetchTile', ['src/charts/tiles.ts', 'src/net/fetch.ts', 'src/app/open.ts', 'tests/charts/tiles.test.ts']), Find('new Map<', ['src/charts/tiles.ts', 'src/charts/layers.ts'])],
+    reads('src/net', 'fetch.ts signal.ts cache.ts'), reads('src/app', 'open.ts sync.ts settings.ts start.ts routes.ts'), [Find('maxAge|expires|ttl', ['src/net/cache.ts'])], reads('src/shared', 'time.ts disk.ts paths.ts log.ts'), reads('tests/charts', 'tiles.test.ts view.test.tsx layers.test.ts helpers.ts'),
+    [Run('Count what is kept, by age', SIZES, { n: 0, end: ['18204 tiles, 611.4 MB', ' 0 days      42.0 MB', ' 1 days      39.8 MB', '12 days     208.1 MB', '29 days     321.5 MB', '612M data/tiles   18M data/pins   4.2M data/index.sqlite'] }, 7)], reads('docs', 'charts.md downloads.md', 160), [Find('IndexedDB|sqlite', ['src/shared/disk.ts', 'src/app/settings.ts', 'docs/charts.md'])], reads('src/pins', 'pins.ts store.ts menu.tsx')] },
+  { said: 'Nothing is kept after the app closes. I’m checking what the map library allows.', beats: [
+    [Web('maplibre.org/maplibre-gl-js/docs/API', 'Add a protocol', 'A protocol answers a tile’s address with bytes of your own, so a tile can come from disk before the network is asked.')],
+    [Web('developer.apple.com/documentation/foundation/filemanager', 'File system basics', 'Files that can be downloaded again belong in Caches, where the system may clear them.'), Web('forum.harbor-example.org/t/offline-tiles/118', '', 'The site refused: 403', 1.1, { fails: 1 })],
+    [Find('addProtocol', ['node_modules/maplibre-gl/dist/maplibre-gl.d.ts']), Read('node_modules/maplibre-gl/dist/maplibre-gl.d.ts', 14233, .6)], reads('src/charts', 'source.ts protocol.ts'), [Find('Caches', ['src/shared/paths.ts', 'ios/Harbor/Paths.swift'])], reads('ios/Harbor', 'Paths.swift Disk.swift'), [Find('diskUsed', ['src/shared/disk.ts', 'src/app/settings.ts'])], reads('node_modules/maplibre-gl/src/source', 'protocol.ts tile.ts cache.ts')] },
+  { said: 'The Engineer takes the download queue while I change the tile store.', beats: [
+    [Ours('Handing over a step:', 'Handed over a step:', 'Carry a download on from where it was')],
+    [{ kind: 'crew', who: 'engineer', name: 'Engineer', left: 1, of: 'Carry a download on from where it was', asked: 'If the signal drops during a download, carry on from the last tile that arrived. Try five times, waiting longer before each. Download only on Wi-Fi unless the owner said otherwise.', work: ENGINEER, answer: 'A download carries on from the last tile that arrived. The queue’s 212 tests pass, and the Lookout found the same order and the same number of tries as before.', s: 0 }],
+    [Edit('src/charts/tiles.ts', D.store)], [Edit('src/charts/age.ts', D.age)], [Edit('src/charts/tiles.ts', D.clear)], edits('src/charts', 'index.ts source.ts protocol.ts', D.store), [Find('memory.set', ['src/charts/tiles.ts'])], reads('src/charts', 'tiles.ts pins.ts'), [Edit('src/charts/pins.ts', D.clear)], reads('src/shared', 'disk.ts paths.ts'), [Edit('src/shared/disk.ts', D.store)], [Edit('src/shared/paths.ts', D.store)], [Find('disk.write', ['src/charts/tiles.ts', 'src/pins/store.ts'])], [Edit('src/pins/store.ts', D.clear)],
+    [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ["src/charts/protocol.ts(31,9): error TS2345: 'Tile' is not assignable to 'Kept'.", 'Found 1 error.'] }, 9, { fails: 1 })], [Read('src/charts/protocol.ts', 74)], [Edit('src/charts/protocol.ts', D.store)], [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ['No problems found.'] }, 8)],
+    [Run('Remove the old tile folder', 'rm -rf packages/charts/data/tiles', undefined, 0, { refused: 'Leave the old tiles. I want to compare.' })]] },
+  { said: 'Now a chart can say how old it is.', beats: [
+    reads('src/charts', 'view.tsx style.ts'), [Edit('src/charts/view.tsx', D.view)], [Edit('src/charts/age-label.tsx', D.age)], edits('src/charts', 'style.ts layers.ts', D.view), [Find('timeAgo', ['src/shared/time.ts', 'src/app/sync.ts'])], [Edit('src/shared/time.ts', D.age)], edits('src/app', 'open.ts settings.ts', D.view),
+    reads('tests/shared', 'time.test.ts disk.test.ts'), edits('tests/charts', 'age.test.ts tiles.test.ts view.test.tsx helpers.ts', D.test), [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ['No problems found.'] }, 8)], [Run('Build the app', 'npm run build --workspace packages/charts -- --mode production --sourcemap', { n: 412, line: i => `transformed src/part-${i + 1}.ts`, end: ['Built in 21 s, 1.9 MB'] }, 21)], reads('src/charts', 'view.tsx age-label.tsx age.ts'), [Edit('src/charts/age-label.tsx', D.view)], reads('src/app', 'settings.ts sync.ts routes.ts'), edits('src/app', 'sync.ts settings.ts', D.age)] },
+  { said: 'Two tests fail, so I’m fixing those.', beats: [
+    [Run('Run every chart test', TESTS, FAILED, 48, { fails: 1 })], reads('tests/charts', 'age.test.ts helpers.ts'), [Read('src/charts/tiles.ts', 141), Read('src/charts/pins.ts', 52), Find('pins.has', ['src/charts/pins.ts'])], [Edit('src/charts/tiles.ts', D.clear)], [Edit('src/charts/age.ts', D.age)], [Edit('tests/charts/age.test.ts', D.test)],
+    [Run('Run the two that failed', "npx vitest run packages/charts/tests/charts/age.test.ts -t 'pinned|how old'", passed(2, 1.4), 3)], [Run('Run every chart test', TESTS, passed(1848, 47), 47)], [Run('Look at what changed', 'git diff --stat', { n: 0, end: ['14 files changed, 412 insertions(+), 96 deletions(-)'] }, .2)]] },
+  { said: 'Trying it on a phone with no signal.', beats: [
+    [Run('Build it, put it on the test iPhone and open chart 12 with no signal', PHONE, BUILD, 112, { asks: 1 })], [Run('Take a picture of chart 12', 'xcrun simctl io booted screenshot build/chart-12.png', { n: 0, end: ['Wrote build/chart-12.png'] }, 1.6)], [Read('build/chart-12.png', 0, .4)], [Run('Time how long chart 12 takes to open', 'node tools/open-time.mjs --chart 12 --signal none --times 40', { n: 40, line: i => `open ${i + 1}: ${38 + i * 5 % 9} ms`, end: ['Middle of 40: 41 ms'] }, 19)], [Edit('src/charts/view.tsx', D.view)], reads('src/charts', 'view.tsx protocol.ts'), [Run('Check the types', 'npx tsc --noEmit -p packages/charts', { n: 0, end: ['No problems found.'] }, 8)]] },
+  { said: 'Checking the Engineer’s part with mine.', joins: true, beats: [
+    [Ours('Looking at the Engineer’s report', 'Looked at the Engineer’s report')], reads('src/queue', 'queue.ts retry.ts order.ts wifi.ts index.ts'), [Run('Bring the Engineer’s commit in', 'git cherry-pick 4c1d09e', { n: 0, end: ['[charts-offline 90ab1f2] Carry a download on from where it was'] }, .6)], [Run('Run every chart test', TESTS, passed(1848, 49), 49)], edits('docs', 'charts.md downloads.md', D.age), [Read('CHANGELOG.md', 310)], [Edit('CHANGELOG.md', D.age)], [Run('Commit it', "git commit -am 'Keep charts for thirty days and say how old they are'", { n: 0, end: ['[charts-offline 17e0c55] Keep charts for thirty days and say how old they are'] }, .7)], [Ours('Reporting the result', 'Reported the result')]] },
+]
+const ANSWER = ['Charts now open with no signal, from what’s kept on the device. Chart 12 opened in 41 ms on the test iPhone.', 'Tiles stay for 30 days, pinned charts stay for good, and an old chart says how old it is. If the signal drops, a download carries on from the last tile that arrived.', 'All 1,848 chart tests pass. I left the old tile folder in place, as you asked.']
+
+// Gives every call its number and its times. A beat's calls start a moment apart, and thinking comes between beats.
+let ids = 0
+function plan(parts, from = 0, think = 1.8, by) {
+  let t = from; const calls = [], left = []
+  const chapters = parts.map((p, c) => {
+    if (p.joins && left.length) t = Math.max(t, ...left.map(x => x.to + 1.2))
+    const start = t; t += think * 1.4
+    p.beats.forEach((beat, b) => {
+      let end = t
+      beat.forEach((x, i) => {
+        const call = { ...x, id: 'c' + ++ids, ch: c, by, at: t + i * .12 }
+        if (x.work) { Object.assign(call, plan(x.work, call.at + 1.5, think * 3, call)); call.to += 1 } else call.to = call.at + x.s
+        calls.push(call)
+        if (x.left) left.push(call); else end = Math.max(end, call.to)
+      })
+      t = end + think * (.6 + (b * 7 + c * 3) % 5 / 4)
+    })
+    return { n: c, said: p.said, at: start }
+  })
+  return { chapters, calls, to: Math.max(t, ...left.map(x => x.to)) }
+}
+const LONG = () => plan(TURN), ONE = () => plan([{ said: '', beats: [[Run('Count the charts that are kept', "sqlite3 data/index.sqlite 'select count(*) from charts where kept = 1'", { n: 0, end: ['212'] }, 3.2)]] }], 0, .8)

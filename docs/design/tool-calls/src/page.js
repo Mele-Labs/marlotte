@@ -1,0 +1,94 @@
+// The conversation around the card, and the prototype's own controls.
+const root = document.documentElement, thread = document.querySelector('.thread'), scroll = document.querySelector('.scroll'), box = document.querySelector('.box')
+const set = { show: 'long', speed: '1', by: 'said', theme: 'midnight', reduce: 'off', go: '96', ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }
+let turn, card, stick = true, answered
+const you = t => $(`<p data-you>${esc(t)}</p>`), role = ps => $(`<div data-role>${ps.map(p => `<p>${esc(p)}</p>`).join('')}</div>`)
+const ASKED = 'Make charts open with no signal. Keep what’s been downloaded for thirty days, and show how old a chart is.'
+
+scroll.addEventListener('scroll', () => { stick = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40 })
+const follow = () => { if (stick) scroll.scrollTop = scroll.scrollHeight }
+
+function composer() {
+  const ask = turn?.asking, state = ask ? 'ask' : turn?.live ? 'live' : 'idle'
+  if (box.dataset.state === state) return
+  box.dataset.state = state
+  if (ask) {
+    box.innerHTML = `<section data-ask aria-label="Permission"><strong>Run this command?</strong><p>${esc(ask.of)}</p><pre tabindex="0">${esc(ask.cmd)}</pre><div><button type="button" class="primary" data-act="allow">Allow once</button><button type="button" data-act="deny">Deny</button></div></section>`
+  } else box.innerHTML = `<div data-composer><textarea rows="1" aria-label="Message First mate" placeholder="Message First mate"></textarea>${turn?.live ? `<button type="button" data-act="stop" aria-label="Stop" title="Stop">${icon('stop')}</button>` : `<button type="button" aria-label="Send" title="Send" disabled>${icon('send')}</button>`}</div>`
+}
+box.addEventListener('click', e => {
+  const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return
+  if (act === 'allow') turn.allowed = true
+  if (act === 'deny') turn.deny()
+  if (act === 'stop') turn.over = 'stopped'
+  if (set.speed === '0' && act !== 'stop') pick('speed', '1')
+  draw()
+})
+
+function draw(first) {
+  if (!turn) return
+  // Two calls are two lines. With the third they become the card.
+  const few = turn.calls.length < FEW || turn.begun().length < FEW && turn.live
+  if (!card || card instanceof Lines !== few) {
+    const next = few ? new Lines(turn) : new Card(turn, { by: set.by })
+    if (next instanceof Card) next.reading = () => { stick = false }
+    const was = card?.el; if (was) was.replaceWith(next.el); else thread.append(next.el)
+    card = next; card.update(true)
+    if (was && !few && !calm()) card.el.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 180 })
+  } else card.update(first)
+  if (!turn.live && !answered) {
+    answered = true
+    const said = turn.over === 'stopped' ? [] : turn.over === 'lost' ? ['Marlotte closed while I was working. I haven’t run anything again. Tell me to carry on, and I’ll look at what’s there first.']
+      : set.show === 'one' ? ['212 charts are kept on the device.'] : turn.calls.some(c => c.denied) ? ['Charts now open with no signal, from what’s kept on the device. I haven’t tried it on a phone, because you said no to that.', ...ANSWER.slice(1)] : ANSWER
+    if (said.length) { const el = role(said); thread.append(el); if (!first && !calm()) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }) }
+  }
+  composer(); follow()
+}
+function load(at) {
+  turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
+  if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
+  thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
+  turn = new Turn(set.show === 'one' ? ONE() : LONG())
+  const crew = turn.calls.find(c => c.who), asks = turn.calls.find(c => c.asks)
+  if (at !== undefined) {
+    const inner = crew.calls.find(c => c.who), test = turn.calls.find(c => c.cmd === TESTS)
+    turn.allowed = ['end'].includes(at)
+    turn.t = { lookout: inner.at + 20, test: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
+    if (at === 'stopped' || at === 'lost') turn.over = at
+  }
+  draw(true)
+}
+function kinds() {
+  const t = new Turn(LONG()); t.allowed = true; t.t = t.to
+  const c = new Card(t), all = t.calls, find = f => all.find(f), made = (x, state, secs) => { const copy = { ...x, id: x.id + state }; const own = new Card(Object.assign(new Turn({ calls: [copy], chapters: [], to: 0 }), { t: t.to, state: k => k === copy ? state : t.state(k), secs: () => secs ?? t.secs(x), all: () => [copy] })); const el = own.call(copy, state); el.addEventListener('click', e => own.press(e)); if (x.kind !== 'crew' && (state === 'run' || state === 'wait')) el.querySelector('[data-mark]').innerHTML = lampHTML(state === 'wait' ? 'wait' : LAMP[x.kind]); return el }
+  const sheet = (title, rows) => { const s = $(`<section data-sheet><h2>${title}</h2><div data-card data-few></div></section>`); s.lastElementChild.append(...rows); thread.append(s) }
+  const read = find(x => x.kind === 'read'), search = find(x => x.kind === 'search'), web = find(x => x.kind === 'web' && !x.fails), edit = find(x => x.kind === 'edit'), run = find(x => x.asks), test = find(x => x.cmd === TESTS), test2 = t.calls.findLast(x => x.cmd === TESTS), ours = find(x => x.kind === 'marlotte'), crew = find(x => x.who)
+  const each = [[read, 0], [search, 0], [web, 2], [edit, 0], [run, 74], [test2, 22], [ours, 0], [crew, 96]]
+  sheet('While it runs', each.map(([x, s]) => made(x, 'run', s)))
+  sheet('When it’s done', each.map(([x]) => made(x, 'ok')))
+  sheet('When it doesn’t go to plan', [made(test, 'fail'), made(edit, 'fail'), made(run, 'wait', 0), made(find(x => x.refused), 'refused'), made(run, 'cut', 41), made(run, 'unknown', 41)])
+  thread.querySelectorAll('[data-lamp]').forEach(lampsIn)
+}
+
+function pick(k, v) {
+  const was = set[k]; set[k] = v
+  if (k === 'theme') root.dataset.theme = v
+  if (k === 'reduce') { root.dataset.reduce = v; if (was !== v && turn && card) { const t = turn; card.el.remove(); const open = card.open?.has('card'); card = undefined; answered = true; const next = thread.children[1]; draw(true); if (next) next.before(card.el); if (open) card.whole(true, true) } else if (was !== v && set.show === 'kinds') load() }
+  if (k === 'by') card?.regroup?.(v)
+  if (k === 'show') { if (v === 'one' && set.speed === '0') pick('speed', '1'); load(v === 'long' ? set.go : undefined) }
+  if (k === 'go') load(v)
+  for (const p of document.querySelectorAll('[data-pick]')) for (const b of p.children) b.setAttribute('aria-pressed', set[p.dataset.pick] === b.dataset.v)
+  document.querySelector('[data-for=long]').hidden = set.show !== 'long'
+}
+document.querySelector('aside').addEventListener('click', e => { const b = e.target.closest('[data-pick] button'); if (b) pick(b.parentElement.dataset.pick, b.dataset.v) })
+for (const k of ['theme', 'reduce', 'by', 'speed']) pick(k, set[k])
+pick('show', set.show)
+
+let last = performance.now()
+setInterval(() => {
+  const now = performance.now(), dt = Math.min(1, (now - last) / 1000); last = now
+  if (document.hidden || !turn?.live || turn.asking || set.speed === '0') return
+  const asks = turn.calls.find(c => c.asks && !turn.allowed && !c.denied)
+  turn.t = Math.min(turn.to, asks && asks.at > turn.t ? asks.at : Infinity, turn.t + dt * (set.show === 'one' ? 1 : Number(set.speed)))
+  draw()
+}, 200)
