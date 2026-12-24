@@ -2595,7 +2595,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (pressed?.dataset.sit) return sitOn(pressed.dataset.sit === 'close')
       if (pressed?.dataset.voyageWaiting !== undefined) {
         const waits = needsHim(lastView), all = lastView?.state === 'ready' && !!lastView.sitting && waits.some(inSitting)
-        return menuUnder(root, pressed, 'Waiting for you', [...(all ? [['Go through them', () => void go({ view: 'sitting' })] as [string, () => void]] : []), ...waits.map(w => [w.name, () => void showWaiting(w)] as [string, () => void])])
+        return menuUnder(root, pressed, 'Needs you', [...(all ? [['Go through them', () => void go({ view: 'sitting' })] as [string, () => void]] : []), ...waits.map(w => [w.name, () => void showWaiting(w)] as [string, () => void])])
       }
       if ((event.target as Element).closest('button[data-ask-plan]:not([data-quiz-press])') && lastView?.state === 'ready')
         return void crew?.start(firstMate, { about: { kind: 'Voyage', id: lastView.voyage.slug, name: lastView.voyage.title }, text: 'Please propose a plan for this Voyage.' })

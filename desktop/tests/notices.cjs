@@ -92,6 +92,20 @@ async function narrow(me, panel) {
   await me.run('size', [700, 800]); await me.keys(); await wait(200); await me.shot('7-narrow'); await me.keys(); await me.run('size', [1440, 900])
 }
 
+// With the Engine away the words are longest. In a narrow window a long name still has the row to itself.
+const LONG = 'Remind every parent when a class is moved to another day'
+async function awayNarrow(me) {
+  await me.run('size', [390, 800])
+  await me.evaluate(`[...document.querySelectorAll('nav [role=treeitem]')].findLast(b => b.textContent.includes('${LONG}')).click()`)
+  await me.until(`document.querySelector('#voyage-waiting')?.innerText.trim() === 'Needed you when last checked'`, 'the button to stop counting')
+  await wait(300)
+  const [name, button, room, over] = await me.evaluate(`(() => { const box = q => { const r = document.querySelector(q).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, wide: r.width } }
+    return [box('#journal-title'), box('#voyage-waiting'), box('[data-voyage-head]').wide, document.scrollingElement.scrollWidth > innerWidth] })()`)
+  assert.ok(button.top >= name.bottom && name.wide > room * .9 && !over, JSON.stringify([name, button, room, over]))
+  await me.shot('10-off-narrow'); await wait(300); await me.shot('10-off-narrow')
+  await me.run('size', [1440, 900])
+}
+
 test('notices', { timeout: 300_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
@@ -168,6 +182,7 @@ test('notices', { timeout: 300_000 }, async t => {
   await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
   await me.until(`document.querySelector('[data-need=quiz] #open-quiz')?.getClientRects().length`, 'the quiz’s row')
   assert.match(await me.text('[data-waiting]'), /^Needs you 1/)
+  assert.equal(await me.evaluate(`document.querySelector('#voyage-waiting').innerText.trim()`), '1 needs you')
   assert.match(await me.text('[data-now]'), /First mate has questions for you before it plans\./)
   await me.shot('5-voyage'); await wait(300); await me.shot('5-voyage')
   await me.click('#open-quiz')
@@ -286,6 +301,8 @@ test('notices', { timeout: 300_000 }, async t => {
   await me.click('header [data-do=settings]'); await me.click('dialog.prefs [data-section=appearance]'); await me.click('dialog.prefs [data-mode=fieldnotes]')
   await me.click('dialog.prefs [data-cfg=close]'); await me.keys(); await wait(200); await me.shot('9-light'); await me.keys()
 
+  record('person:owner', 'harbor-map', 'voyage', { title: LONG, goal: 'A chart for a small harbor.', status: 'open' })
+  await me.until(`document.querySelector('nav').textContent.includes('${LONG}')`, 'the new name')
   // With no Engine there is no number anywhere, and the list says how old it is.
   engine.kill('SIGKILL'); await gone(engine)
   await me.until(`document.querySelector('${mark}').innerText.trim() === '?'`, 'the mark to stop counting')
@@ -294,6 +311,7 @@ test('notices', { timeout: 300_000 }, async t => {
   assert.equal(await me.evaluate(`!!document.querySelector('${panel} [data-count], [data-home-needs] [data-count]')`), false)
   await me.shot('10-off')
   await me.keys()
+  await awayNarrow(me)
   // Something said now goes nowhere, and the list has it.
   await me.evaluate(`document.querySelector('[data-crew-rail=first-mate]').click()`)
   await me.until(`document.querySelector('${box}')?.getClientRects().length`, 'the conversation')

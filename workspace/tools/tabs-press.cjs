@@ -61,7 +61,7 @@ const seen = (page, sel) => page.locator(sel).evaluate(el => { const r = el.getB
 
 for (const width of [1440, 390]) part('Tabs ' + width, async browser => {
   const s = await voyage(browser, { width, theme: width === 390 ? 'midnight' : 'fieldnotes' }), { page } = s, w = width + ': '
-  check(w + 'each part with something in it has a tab, marked with what waits', (await s.tabs()).join() === 'Overview,Plan 1 of 4 accepted,Questions 2 waiting for you,Results 1 waiting for you', await s.tabs())
+  check(w + 'each part with something in it has a tab, marked with what waits', (await s.tabs()).join() === 'Overview,Plan 1 of 4 accepted,Questions 2 need you,Results 1 needs you', await s.tabs())
   check(w + 'the Overview is lit, and is Needs you, Now, then Decided', await s.lit() === 'overview' && (await page.locator('[data-journal] h2 >> visible=true').allInnerTexts()).map(t => t.split('\n')[0]).join() === 'Needs you,Now,Decided', await page.locator('[data-journal] h2 >> visible=true').allInnerTexts())
   check(w + 'Decided has the latest three', await page.locator('[data-kind=decided] article:visible, [data-kind=decided] li:visible').count() === 3, await page.locator('[data-kind=decided]').innerText())
   check(w + 'a running step shows no amount', !/%|\bminutes?\b/.test(await s.text('[data-kind=now]')))
@@ -72,7 +72,7 @@ for (const width of [1440, 390]) part('Tabs ' + width, async browser => {
   await s.tab('overview')
   await page.locator('#voyage-waiting').click()
   const menu = await page.locator('[data-module-menu] button').allInnerTexts()
-  check(w + '“3 waiting” first offers to go through them, then names each', await s.text('#voyage-waiting') === '3 waiting' && menu.join() === 'Go through them,' + [harbor.question, old.question, steps[1].title].join(), menu)
+  check(w + '“3 need you” first offers to go through them, then names each', await s.text('#voyage-waiting') === '3 need you' && menu.join() === 'Go through them,' + [harbor.question, old.question, steps[1].title].join(), menu)
   await page.keyboard.press('Escape')
   await s.waiting(steps[1].title)
   check(w + 'a name opens that one in its own tab, on screen', await s.lit() === 'results' && await s.focus() === 'result-as-s2' && await seen(page, '#result-as-s2'), await s.focus())
@@ -95,7 +95,7 @@ part('Plan', async browser => {
   const long = [...unstarted, ...Array.from({ length: 40 }, (_, i) => ({ id: 'x' + i, title: 'Later step ' + (i + 1), status: 'queued', ...by }))]
   const journal = { ...base, steps: long, decisions: [], quiz: { approval: plan } }
   const s = await voyage(browser, { journal }), { page } = s
-  check('A plan to approve is marked on Plan, and Overview leads to it', (await s.tabs()).includes('Plan 1 waiting for you') && /First mate wrote a plan\. It waits for you\./.test(await s.text('[data-now]')), await s.tabs())
+  check('A plan to approve is marked on Plan, and Overview leads to it', (await s.tabs()).includes('Plan 1 needs you') && /First mate wrote a plan\. It waits for you\./.test(await s.text('[data-now]')), await s.tabs())
   await page.locator('[data-now] button', { hasText: 'Read the plan' }).click()
   await page.locator('[data-approve]').waitFor()
   const first = await page.evaluate(() => { const y = s => document.querySelector(s).getBoundingClientRect().top; return [y('[data-approve]'), y('[data-step=x0]') , innerHeight] })
@@ -118,7 +118,7 @@ part('Plan', async browser => {
 
 part('Quiz', async browser => {
   const s = await voyage(browser, { journal: { ...base, quiz } }), { page } = s
-  check('A quiz waits once, with the questions', (await s.tabs()).includes('Questions 3 waiting for you'), await s.tabs())
+  check('A quiz waits once, with the questions', (await s.tabs()).includes('Questions 3 need you'), await s.tabs())
   await s.tab('questions')
   const order = await page.evaluate(() => [...document.querySelectorAll('[data-quiz], [data-sitting-card]')].map(x => x.dataset.quiz ?? x.dataset.decision))
   check('it stands above them, as one thing', order.join() === 'qz,ve_7,ve_8', order)
@@ -150,7 +150,7 @@ for (const width of [1440, 390]) part('Sitting ' + width, async browser => {
   await page.locator('[data-sitting-action=answer]').click()
   await page.locator('[data-result]').waitFor({ timeout: 1000 })
   check(w + 'an answer still being recorded doesn’t hold it up', await s.heading() === 'Sitting, 3 of 3' && await s.focus() === 'sitting-title', [await s.heading(), await s.focus()])
-  check(w + 'and still counts as waiting', await s.text('#voyage-waiting') === '3 waiting', await s.text('#voyage-waiting'))
+  check(w + 'and still counts as waiting', await s.text('#voyage-waiting') === '3 need you', await s.text('#voyage-waiting'))
   // A step opened from here goes back here. Accepted there, the Sitting goes on.
   await page.locator('[data-result] [data-proof]').click()
   await until(page, 'step-title')
@@ -309,7 +309,7 @@ part('What isn’t in a Sitting', async browser => {
   const s = await voyage(browser, { journal }), { page } = s, menu = () => page.locator('[data-module-menu] button').allInnerTexts()
   await page.locator('#voyage-waiting').click()
   const names = await menu()
-  check('A crew member’s question and an answer First mate may not have count as waiting, and are named', await s.text('#voyage-waiting') === '3 waiting' && names.join('|').startsWith(`Go through them|First mate needs your permission|${harbor.question}|`) && /First mate may not have it/.test(names[3]) && names.length === 4, names)
+  check('A crew member’s question and an answer First mate may not have count as waiting, and are named', await s.text('#voyage-waiting') === '3 need you' && names.join('|').startsWith(`Go through them|First mate needs your permission|${harbor.question}|`) && /First mate may not have it/.test(names[3]) && names.length === 4, names)
   await page.keyboard.press('Escape')
   await s.waiting('may not have it')
   check('its name opens the Overview on that answer, with its Send', await s.lit() === 'overview' && await s.focus() === 'told-' + told.key && await page.locator('[data-untold] [data-tell]').isVisible(), await s.focus())

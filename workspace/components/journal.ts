@@ -1176,7 +1176,7 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
     <ul data-needs>${open.map((c, i) => {
       if (c.told) return `<li data-need="${e(c.entry)}" data-untold>${diamond}${untoldHTML(c.told, i === lead)}</li>`
       const { collapsed, returned } = states[i], said = 'need-' + c.entry
-      const note = collapsed ? (viewOnly ? 'Dismissed for now.' : 'Dismissed for now. Still waiting on you.') : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
+      const note = collapsed ? (viewOnly ? 'Dismissed for now.' : 'Dismissed for now. Still needs you.') : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
       return `<li data-need="${e(c.entry)}"${collapsed ? ' data-dismissed' : ''}>${diamond}
       <div><p id="${e(said)}">${e(firstLine(c.question))}</p>${aside(c.question)}${note ? `<p class="journey-note">${note}</p>` : ''}</div>
       <button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}"${!viewOnly && i === lead && !collapsed ? ' class="primary"' : ''}${i || viewOnly ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">Open</button>
@@ -1323,6 +1323,9 @@ function waitingHere(v: JournalView | null): Waiting[] {
 // answered already stands under the list until it is recorded.
 export const needsHim = (v: JournalView | null) => waitingIn(v).filter(w => !w.sent)
 
+// Their number in words. One that may have changed since isn't a number.
+const needing = (n: number) => stale() ? 'Needed you when last checked' : n + (n === 1 ? ' needs you' : ' need you')
+
 // The tabs there are now, each with what waits in it, or how far the plan is. `pages` is how many Pages the Voyage has.
 // `stay` is a tab kept while he is in it.
 export function tabsIn(v: JournalView | null, pages = 0, stay?: Tab): { tab: Tab; html: string }[] {
@@ -1331,7 +1334,7 @@ export function tabsIn(v: JournalView | null, pages = 0, stay?: Tab): { tab: Tab
   const there: Record<Tab, boolean> = { overview: true, plan: !!v.steps.length, questions: !!(sittingRows(v).length || lostAnswers(v).length || askedQuiz(v.quiz) || v.decisions.some(d => !yours(d)) || rulings(v).length), results: !!cameBack(v), pages: !!pages }
   return (Object.keys(tabNames) as Tab[]).filter(t => there[t] || t === stay).map(tab => {
     const n = waits.filter(w => w.tab === tab).length
-    const mark = n ? `<small data-waits>${diamond}${stale() ? '' : n}<span class="visually-hidden"> waiting for you</span></small>`
+    const mark = n ? `<small data-waits>${diamond}${stale() ? '' : n}<span class="visually-hidden"> ${needing(n).replace(/^\d+ /, '')}</span></small>`
       : tab === 'plan' ? `<small>${acceptedIn(v)} of ${v.steps.length}<span class="visually-hidden"> accepted</span></small>` : tab === 'pages' ? `<small>${pages}</small>` : ''
     return { tab, html: `<span>${tabNames[tab]}</span>${mark}` }
   })
@@ -1361,7 +1364,7 @@ export function sittingOutcome(v: JournalView | null, entry: string): string {
 // card, its form and its row stay; only the actions fold to Reopen.
 function cardTalk(s: Subject, talk: Talk | undefined, said: string): string {
   const { collapsed, returned } = talkState(talk, s)
-  const note = collapsed ? 'Dismissed for now. Still waiting on you.' : returned ? 'Changed since you dismissed it.' : ''
+  const note = collapsed ? 'Dismissed for now. Still needs you.' : returned ? 'Changed since you dismissed it.' : ''
   return `<div data-talk-card${collapsed ? ' data-dismissed' : ''}>${note ? `<p class="journey-note">${note}</p>` : ''}${collapsed ? talkCollapsed(s, said) : talkActions(s, said)}</div>`
 }
 
@@ -1416,7 +1419,7 @@ function voyagePage(v: Ready, view: Tab | 'step' | 'sitting', body: string, attr
   return `<section class="journey" data-journal="ready"${view === 'overview' ? '' : ` data-view="${view}"`}${attributes} tabindex="-1" aria-labelledby="journal-title">
     ${sceneOf(v)}
     <div data-voyage-head><h1 id="journal-title" tabindex="-1"${view === 'overview' ? '' : ` title="${e(v.voyage.title)}"`}>${e(v.voyage.title)}</h1>
-      ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting aria-haspopup="menu">${diamond}<span>${stale() ? 'Needed you when last checked' : n + ' waiting'}</span>${icon('chevd')}</button>` : ''}</div>
+      ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting aria-haspopup="menu">${diamond}<span>${needing(n)}</span>${icon('chevd')}</button>` : ''}</div>
     ${lostLine(v)}
     ${body}
   </section>`

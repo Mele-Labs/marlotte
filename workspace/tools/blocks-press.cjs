@@ -595,7 +595,7 @@ const parts = {
     check('a block he adds shows even with nothing in it', now.includes('Nothing decided yet.') && now.includes('No update from the crew yet.'), now)
     await s.page.evaluate(d => { const p = window.__press; p.change({ ...p.journal, revision: 50, decided: d }) }, journal.decided); await s.page.waitForTimeout(400)
     await s.page.evaluate(d => { const p = window.__press; p.change({ ...p.journal, revision: 51, decisions: d }) }, journal.decisions)
-    check('what waits is always in the Voyage’s head, whatever he put on the page', await s.page.locator('#voyage-waiting').innerText().then(t => t.trim()) === '1 waiting')
+    check('what waits is always in the Voyage’s head, whatever he put on the page', await s.page.locator('#voyage-waiting').innerText().then(t => t.trim()) === '1 needs you')
     const later = await s.block('decided').innerText(); check('and fills when there is something', later.includes('Thirty days.') && !later.includes('Nothing decided'), later)
     await s.close()
   },
