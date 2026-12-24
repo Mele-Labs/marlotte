@@ -117,6 +117,14 @@ async function links(theme) {
     await link.first().hover(); await tip.waitFor()
     check(`${theme}: pointing at a link shows the Voyage it really goes to`, await tip.innerText() === 'Print the posters', await tip.innerText())
     if (shots) await s.page.screenshot({ path: path.join(shots, 'link-' + theme + '.png') })
+    // The conversation moves or is drawn again before the tip is there, as when First mate has just finished.
+    for (const [what, happens] of [['moves', el => { const list = document.createElement('div'); list.style.cssText = 'height:9px;overflow:auto'; list.innerHTML = '<p style="height:99px">'; el.parentElement.append(list); list.scrollTop = 9; setTimeout(() => list.remove(), 60) }],
+      ['is drawn again', el => el.replaceWith(el.cloneNode(true))]]) {
+      await s.page.mouse.move(5, 5); await tip.waitFor({ state: 'hidden' })
+      await link.first().hover(); await s.page.waitForTimeout(80); await link.first().evaluate(happens)
+      const there = await tip.waitFor({ timeout: 1500 }).then(() => tip.innerText(), () => 'nothing')
+      check(`${theme}: it still does when the conversation ${what} just then`, there === 'Print the posters', there)
+    }
     await s.page.mouse.move(5, 5); await tip.waitFor({ state: 'hidden' })
     await s.page.locator('[data-own-box] textarea').focus()
     for (let i = 0; i < 30 && !await link.last().evaluate(el => el === document.activeElement); i++) await s.page.keyboard.press('Shift+Tab')
