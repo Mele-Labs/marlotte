@@ -69,7 +69,7 @@ Four speeds, each with its own checks. Don't pay a slower speed's cost at a fast
 
 | Speed | When | What runs |
 |---|---|---|
-| Iterate | While you work, in your own worktree | The tests of the crate you touch (`cargo test -p <crate>`) and the two check scripts. No pull request, no review |
+| Iterate | While you work, in your own worktree | The tests of the crate you touch (`cargo test -p <crate>`), again with `RUSTFLAGS="--cfg crew_messaging"` if the crate names that flag, and the two check scripts. Without it the crew's tests compile to nothing and pass. No pull request, no review |
 | Land | A coherent change is ready: merge it into local `main` the same day, with no pull request | The local checks for what it touches, and an independent review if the change is consequential |
 | Publish | Often, from local `main` ([owner ruling](docs/DECISIONS.md#owner-rulings-23-dec-2026)): one batched pull request | `ci`, which GitHub requires |
 | Release | Nightly after code reaches `main` on GitHub; Beta and Stable by promotion | Signed build, migration checks and full validation. Promotion needs the owner |
@@ -115,6 +115,7 @@ For engineering and design agents alike. The standard is the owner's [editorial 
 | An accepted amendment names its authorization, the files it changes point to it, and the conflicts it closes are no longer open | `scripts/check-guidance` |
 | Engine crates link no UI toolkit; the app never links `marlotte-engine` or `marlotte-engined`; the app adds no store of its own beside the Engine | `scripts/check-engine-deps`, in CI. It reads declared dependencies only; its header lists what it cannot see |
 | One heavy command at a time on this Mac | `scripts/heavy`, a lock shared by every worktree. Advisory |
+| CI runs every crate behind `cfg(crew_messaging)` with that flag | `scripts/check-guidance` |
 | Guidance changes build and publish nothing | The path filter in `ci.yml` and `nightly.yml` |
 | No unsafe code | `unsafe_code = "forbid"` in `Cargo.toml` |
 | Behaviour matches the contracts | The tests, and review |
