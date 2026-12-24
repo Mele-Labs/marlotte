@@ -26,7 +26,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { asRead } from '../components/at-work'
 import { lights, relight } from './patch'
-import { released } from './released'
+import { midway, released } from './released'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewMembers, crewDoes, crewStanding, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
 import { attention, type AttentionPort, type Need } from '../application/attention'
@@ -35,7 +35,7 @@ import { missionItem, voyageItem } from './rail-rows'
 import { attachSaid } from './said'
 import { asksIn, freshRead, voyageWide, unsentIn, evidenceView, PLAIN, type Evidence, handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, actsOn, needsHim, needsYouShortcut, pagesHTML, pendingHandback, planHTML, questionsHTML, questionsShown, railVoyage, railWork, resultsHTML, sittingHTML, sittingOutcome, stepHTML, tabNames, tabsIn, waitingIn, type SittingPlace, type Tab, type Waiting, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { keptHTML, quizHTML, quizOpen, quizUnsettled, quizWaits } from '../components/quiz'
-import { attachQuiz } from './quiz'
+import { attachQuiz, sameWords, sentOff, wroteOn } from './quiz'
 import { guardAnswers } from './settles'
 import { commentReader } from './comment-threads'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -2361,7 +2361,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           const text = old.find(([k]) => k === `answer-${was}-text`)?.[1], pick = q.choices.findIndex((_, i) => drafts.get(`answer-${was}-${i}`) === true)
           for (const [k] of old) drafts.delete(k)
           // Written on while the answer was being saved, it is a change they haven't sent.
-          if ((typeof text === 'string' && text.trim() !== a.words.trim()) || (pick >= 0 && pick !== a.pick)) {
+          if ((typeof text === 'string' && wroteOn(`answer-${was}-text`, text, a.words)) || (pick >= 0 && pick !== a.pick)) {
             drafts.set(`answer-${q.entry}-text`, text ?? a.words)
             if (pick >= 0) for (const i of q.choices.keys()) drafts.set(`answer-${q.entry}-${i}`, i === pick)
           }
@@ -2373,7 +2373,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     kept(slug, unsaid = [], closed, on) {
       const all = unsaid.flatMap(x => x.entries.flatMap(entry => {
         // In the form on show, it is there already.
-        if (entry === on) return []
+        if (entry === on || x.why === 'change' && !closed && sentOff(entry, x.now)) return []
         const text = String(drafts.get(`answer-${entry}-text`) ?? '').trim(), pick = x.choices.findIndex((_, i) => drafts.get(`answer-${entry}-${i}`) === true)
         const said = [x.choices[pick], text].filter(Boolean).join('\n')
         // Just what is recorded is nothing they still had to send.
@@ -3357,7 +3357,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // A view without what a brief adds to the other Voyages in its list.
     const bare = (view: JournalView | null) => JSON.stringify(view && 'voyages' in view ? { ...view, read: 0, voyages: view.voyages?.map(v => ({ ...v, inHand: 0, oldest: 0, unread: 0 })) } : view)
     const render = (view: JournalView | null) => {
-      if (!port.journal) return
+      if (!port.journal || midway(pane, () => render(lastView))) return
       // A step no longer in the plan falls back to where it was opened, and a tab with nothing in it any more to the overview.
       if (place.view === 'step' && !(view?.state === 'ready' && view.steps.some(s => s.id === place.step))) place = place.from ?? { view: 'overview' }
       const there = tabsNow(view)
@@ -3468,7 +3468,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // An empty field kept from a question the plan outran isn't shown, so it can't take focus.
       // Send comes and goes with where it stands, so focus stays on whichever of the two is there.
       const sent = /^t(?:ell|old)-(.+)$/.exec(focusedField ?? '')?.[1]
-      const field = sent ? document.getElementById('tell-' + sent) ?? document.getElementById('told-' + sent) : focusedField ? pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)) : null
+      const field = sent ? document.getElementById('tell-' + sent) ?? document.getElementById('told-' + sent) : focusedField ? pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)) ?? sameWords(pane, active!) : null
       const again = focusedPatch || (field?.getClientRects().length && field)
         || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
         || reviewFocus
@@ -3477,7 +3477,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // The Sitting went on by itself, to the next thing.
       else if (wasInside && place.view === 'sitting' && sit?.key !== sat) titled().focus({ preventScroll: true })
       else if (wasInside && !pane.contains(document.activeElement)) pane.focus({ preventScroll: true })
-      if (typing && again instanceof HTMLTextAreaElement && again.id === focusedField) {
+      if (typing && again instanceof HTMLTextAreaElement && again === field) {
         again.setSelectionRange(typing.start, typing.end, typing.direction)
         again.scrollTop = typing.top
       }
