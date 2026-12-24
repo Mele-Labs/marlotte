@@ -460,3 +460,6 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-notes-drag-3 | Minor | While choosing: right click does nothing | open | desktop/notes-drag | [Implementation](2026-12-24-notes-drag-implementation.md) |
 | UXR-20261224-notes-drag-4 | Minor | The button in the top bar doesn't say that it is on | open | desktop/notes-drag | [Implementation](2026-12-24-notes-drag-implementation.md) |
 | UXR-20261224-notes-drag-5 | Suggestion | The words at the foot, and in the empty list | open | desktop/notes-drag | [Implementation](2026-12-24-notes-drag-implementation.md) |
+| UXR-20261224-start-asks-nothing-1 | Blocking | Conversation menu: "What First mate may do" never opens once First mate has started | open | desktop/start-asks-nothing | [Implementation](2026-12-24-start-asks-nothing-implementation.md) |
+| UXR-20261224-start-asks-nothing-2 | Minor | Permissions sheet: one run of Engine terms | open | desktop/start-asks-nothing | [Implementation](2026-12-24-start-asks-nothing-implementation.md) |
+| UXR-20261224-start-asks-nothing-3 | Minor | Message box: the Ship's folder is still in every message box | open | desktop/start-asks-nothing | [Implementation](2026-12-24-start-asks-nothing-implementation.md) |
