@@ -81,6 +81,14 @@ async function between({ check, text, quiz, NEW, HERE, own, name, at, width, usi
     s.slow(700); await press(page); await page.keyboard.type('two ', { delay: 25 }); await s.accent(1600); await page.waitForTimeout(200); await page.keyboard.type('s')
     check(`${name}: a letter with an accent is whole, though the answer was saved half way through it`, await s.value() === 'two és', await s.value())
   })
+  // Space makes a choice as it comes up, so nothing is drawn again while it is down: not when the answer before is saved,
+  // nor when the question has slid in.
+  for (const soon of [false, true]) await using(0, async (s, page) => {
+    const saved = s.hold(); if (soon) saved()
+    await press(page); await s.said(quiz[1].question); if (!soon) await page.waitForTimeout(500)
+    await s.box.locator('input').nth(1).focus(); await page.keyboard.down('Space'); saved(); await page.waitForTimeout(900); await page.keyboard.up('Space'); await page.waitForTimeout(200)
+    check(`${name}: a choice made with Space ${soon ? 'as the question slides in' : 'as the answer before is saved'} is made`, await s.box.locator('input').nth(1).isChecked() && s.given().length === 1, [await text(s.box), s.given()])
+  })
   // Away to the message box in the middle of it.
   for (const n of [0, 2]) await using(n, async (s, page) => {
     if (!own) return
@@ -121,6 +129,56 @@ async function last({ check, text, quiz, NEW, HERE, own, name, at, width, using,
   await using(2, async (s, page) => {
     s.refuse(true); await s.field.fill('Only once'); await page.waitForTimeout(700); const saved = s.hold(); await press(page); await page.keyboard.type(' a day', { delay: 30 }); saved(); await page.waitForTimeout(400)
     check(`${name}: the last one not saved, it says so and all of it is there, with the keyboard`, await s.value() === 'Only once a day' && await s.here() && /Not saved. Your answer is still here/.test(await text(s.box)), [await s.value(), await text(s.box)])
+  })
+}
+// One that wasn't saved is named until they act on it, and takes nothing they type.
+async function failed({ check, text, quiz, name, at, width, using, first }) {
+  const about = s => text(s.box.first()), line = s => text(s.box.locator('[id$=quiz-said]')), on = s => text(s.box.locator('[id$=quiz-title]')), kept = s => s.box.locator('[data-quiz-unsaved]')
+  const typedAt = s => Object.values(s.kept()).filter(x => typeof x === 'string' && x.trim())
+  // A change to an answer given before, with a later question open.
+  const change = async (s, page) => {
+    s.slow(0); await press(page); await s.said(quiz[2].question); await page.waitForTimeout(200)
+    await s.box.locator('[data-quiz-back]').click(); await s.said(quiz[1].question); await s.box.locator('input').nth(1).check(); await page.waitForTimeout(700)
+    s.refuse(true); const done = s.hold(); await press(page); await s.said(quiz[2].question)
+    return done
+  }
+  const row = `Your change wasn’t saved: “${quiz[1].question}” Your earlier answer still stands.`
+  await using(1, async (s, page) => {
+    const done = await change(s, page); await page.keyboard.type('again'); await page.waitForTimeout(500); await s.show()
+    check(`${name}: a change on its way isn’t called unsent`, !/hadn’t sent/.test(await about(s)) && await line(s) === 'Saving your last answer…', await about(s))
+    done(); await page.waitForTimeout(400)
+    check(`${name}: a change that wasn’t saved says so, and what stands, with the way back`, (await about(s)).includes(row) && !/hadn’t sent/.test(await about(s)) && await kept(s).count() === 1 && await s.box.locator('[data-kept-remove]').count() === 0, await about(s))
+    check(`${name}: nothing says that it is still being saved`, await line(s) === '' && await s.value() === 'again' && await s.here(), [await line(s), await s.value()])
+    await s.shot(`write-on-${at}-${width}-change`)
+    check(`${name}: with the way back in sight, clear of the buttons`, await kept(s).evaluate(b => { const r = b.getBoundingClientRect(); return [r.top + 3, r.bottom - 3].every(y => document.elementFromPoint(r.left + r.width / 2, y) === b) }) && await s.field.evaluate(x => x.getBoundingClientRect().top > 60))
+    await kept(s).click()
+    check(`${name}: there, the change is as they made it`, await on(s) === quiz[1].question && await s.box.locator('input').nth(1).isChecked() && await line(s) === 'Your change wasn’t saved. Your earlier answer still stands.', await about(s))
+    await s.shot(`write-on-${at}-${width}-change-back`)
+    s.refuse(false); s.slow(0); await page.waitForTimeout(700); await press(page); await s.said(quiz[2].question); await page.waitForTimeout(300)
+    check(`${name}: sent again, it is recorded, and they are where they were`, s.given().at(-1) === quiz[1].choices[1].choice && await s.value() === 'again' && !await kept(s).count() && !/hadn’t sent/.test(await about(s)), [s.given(), await about(s)])
+  })
+  await using(1, async (s, page) => {
+    (await change(s, page))(); await page.waitForTimeout(400); s.refuse(false); s.slow(0)
+    await s.box.locator('input').first().check(); await page.waitForTimeout(700); await press(page); await s.said(quiz[1].question); await page.waitForTimeout(200)
+    check(`${name}: with the rest answered it goes to that change, and isn’t done`, !/That’s settled|Your answers/.test(await about(s)) && await s.box.locator('[data-quiz-cancel]').count() === 1, await about(s))
+    await s.box.locator('[data-quiz-cancel]').click(); await s.said('That’s settled')
+    check(`${name}: given up, what was there before stands`, (await about(s)).includes(quiz[1].choices[0].choice) && !await kept(s).count() && s.given().length === 3, [s.given(), await about(s)])
+  })
+  // The first one wasn't saved. They answer the second, and type straight on.
+  await using(0, async (s, page) => {
+    s.refuse(true); let done = s.hold(); await press(page); await s.said(quiz[1].question); done(); await kept(s).waitFor()
+    s.refuse(false); await page.keyboard.type('two'); await page.waitForTimeout(700); done = s.hold(); await press(page); await page.keyboard.type('three'); await page.waitForTimeout(200); done(); await page.waitForTimeout(400)
+    check(`${name}: with one not saved, the next answer goes on to the next open question, and so does what they type`, await on(s) === quiz[2].question && await s.value() === 'three' && await s.here() && JSON.stringify(s.given()) === '["two"]', [await about(s), await s.value(), s.given()])
+    check(`${name}: and the one not saved is still named, with none of it`, await kept(s).count() === 1 && (await about(s)).includes(`Your answer wasn’t saved: “${quiz[0].question}”`) && JSON.stringify(typedAt(s)) === '["three"]', [await about(s), s.kept()])
+    // The last open one: what they type before it is saved stays there.
+    await page.waitForTimeout(700); done = s.hold(); await press(page); await page.keyboard.type(' more'); await page.waitForTimeout(200); done(); await page.waitForTimeout(400)
+    check(`${name}: typed straight on after the last open one, it stays in that box`, await on(s) === quiz[2].question && await s.value() === 'three more' && await s.here() && s.given().at(-1) === 'three', [await about(s), await s.value(), s.given()])
+    s.slow(0); await page.waitForTimeout(700); await press(page); await s.said(quiz[0].question); await page.waitForTimeout(100); await page.keyboard.type('stray'); await page.waitForTimeout(200)
+    check(`${name}: then they come to the one not saved, which takes nothing they type and isn’t done`, await s.value() === '' && await s.box.locator('input').first().isChecked() && await line(s) === 'Not saved. Your answer is still here. Try again.' && !typedAt(s).length, [await s.value(), await about(s), s.kept()])
+    await s.field.click(); await page.keyboard.type('please')
+    check(`${name}: in its box they can write`, await s.value() === 'please', await s.value())
+    await page.waitForTimeout(700); await press(page); await s.said('That’s settled')
+    check(`${name}: and sent, it is done`, s.given().at(-1).startsWith(first) && !await kept(s).count(), s.given())
   })
 }
 // Somewhere else before it is saved.
@@ -177,7 +235,7 @@ exports.writingOn = async (tools, browser) => {
     }
     const using = async (n, run, both) => { const s = await upTo(n, both); try { await run(s, s.page); check(`${name}: no errors`, !s.errors.length, s.errors) } finally { await s.close() } }
     const about = { ...tools, own, name, at, width, using, first: quiz[0].choices[0].choice }
-    await between(about); await last(about); await away(about)
+    await between(about); await last(about); await failed(about); await away(about)
   })
 }
 // Its plan isn't in the conversation, so reading it opens the Voyage it is in.

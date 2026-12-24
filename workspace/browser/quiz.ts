@@ -3,7 +3,7 @@
 import { CHANGED, UNAPPROVED, planAsks, samePlan, type ApprovalPlace, type PlanStep } from '../components/plan-approval'
 import { arrived, released, slide } from './released'
 import { settled } from './settles'
-import { askedQuiz, firstWaiting, type Asking, type Quiz, type QuizPlace, type Unsaved } from '../components/quiz'
+import { askedQuiz, firstWaiting, type Asking, type Quiz, type QuizAnswer, type QuizPlace, type Unsaved } from '../components/quiz'
 
 type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
 // An answer on its way: the question it is for, and what was in its form. `slow` once it has taken a moment, `still` once
@@ -14,21 +14,58 @@ export const sameWords = (root: Element, was: Element) => was instanceof HTMLTex
   ? [...root.querySelectorAll<HTMLTextAreaElement>('[data-quiz-form] textarea')].find(x => x.value.trim() === was.value.trim()) ?? null : null
 // Whether the words of a field are more than what was sent. With the keyboard in it, a space may be the first of more.
 export const wroteOn = (field: string, text: string, sent: string) => ((document.activeElement as HTMLElement | null)?.dataset.draft === field ? text : text.trim()) !== sent.trim()
-// The first one they haven't answered. The one being saved is as good as answered, unless it's the only one left.
-const firstLeft = (z: { questions: { entry: string }[]; answers: unknown[] }, going?: Going) => {
-  const left = z.answers.flatMap((a, i) => a ? [] : [i])
-  return left.find(i => z.questions[i].entry !== going?.entry) ?? left[0] ?? -1
-}
+// Those that weren't saved, by question, until the owner writes there again or it is. The quiz can be open in two places,
+// and both say so. `over` is the answer that stands: with another one, this is of the past.
+type Failed = Omit<Unsaved, 'at'> & { over: string }
+const unsaved = new Map<string, Failed>(), underway = new Set<string>()
+const standing = (a?: QuizAnswer) => !a ? '' : 'state' in a ? `${a.pick ?? ''} ${a.words.trim()}` : 'skipped'
+// Whether what is written at an answered question was sent, so it is on its way or said to have failed.
+export const sentOff = (entry: string, now?: { pick?: number; words: string }) => underway.has(entry) || !!now && unsaved.get(entry)?.over === standing({ ...now, state: 'recorded' })
+type Listed = { questions: { entry: string; was?: string[] }[]; answers: QuizAnswer[] }
+const names = (z: Listed, i: number) => [z.questions[i]?.entry, ...z.questions[i]?.was ?? []]
+const failure = (z: Listed | undefined, i: number) => z && names(z, i).map(x => unsaved.get(x)).find(x => x?.over === standing(z.answers[i]))
+const failedOver = (had: QuizAnswer, question: string, why: Failed['why'], said?: string) => unsaved.set(question, { why, said, over: standing(had), ...(had && 'state' in had ? { change: true as const } : {}) })
+// Written there again, or given up, it is no longer one that failed.
+const forget = (z: Listed | undefined, i: number) => { if (z) for (const x of names(z, i)) unsaved.delete(x) }
+// The first one they haven't answered, but for `but` and those that weren't saved.
+const firstOpen = (z: Listed, but?: string) => z.answers.findIndex((a, i) => !a && z.questions[i].entry !== but && !failure(z, i))
+// With none of those left, the one being saved and then what wasn't saved. -1 is the summary.
+const firstLeft = (z: Listed, going?: Going, but?: string) => [firstOpen(z, going?.entry), z.answers.findIndex((a, i) => !a && z.questions[i].entry === going?.entry),
+  z.questions.findIndex((x, i) => x.entry !== but && failure(z, i))].find(i => i >= 0) ?? -1
+// Its place. An answer that stands is there to change, or to leave as it is.
+const left = (z: Listed, going?: Going, but?: string): QuizPlace => { const at = firstLeft(z, going, but); return { at, ...(z.answers[at] ? { from: -1 } : {}) } }
 // What stands above the buttons of the question `entry`: about an answer on its way, what was said to a press, or that
 // this one wasn't saved.
-const says = (entry: string | undefined, place: QuizPlace, going?: Going, why?: Unsaved['why']): { said: string; problem?: boolean } => {
+const says = (entry: string | undefined, place: QuizPlace, going?: Going, failed?: Failed): { said: string; problem?: boolean } => {
   if (going && !going.saved && (going.still || going.slow)) return { said: `${going.still ? 'Still saving' : 'Saving'} your ${going.entry === entry ? '' : 'last '}answer${going.still ? '.' : '…'}` }
   if (place.said) return { said: place.said, problem: place.problem }
-  return why ? { said: why === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : why === 'changed' ? CHANGED : 'Not saved. Your answer is still here. Try again.', problem: true } : { said: '' }
+  if (!failed) return { said: '' }
+  return { said: failed.why === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : failed.why === 'changed' ? CHANGED : failed.change ? 'Your change wasn’t saved. Your earlier answer still stands.' : 'Not saved. Your answer is still here. Try again.', problem: true }
 }
 // `after` is how often they had answered when they opened Ask for changes, so an answer given in the other place closes it.
 type PlanAt = ApprovalPlace & { shown?: PlanStep[]; after?: number; sent?: string; more?: boolean }
 const SINCE = 'Saved. What you’ve changed since isn’t.'
+// The way back to what wasn't saved, clear of the buttons that stay at the bottom of a narrow window.
+const reveal = (pane: HTMLElement) => {
+  const back = pane.querySelector<HTMLElement>('[data-quiz-unsaved]'), foot = pane.querySelector<HTMLElement>('[data-quiz-foot]')
+  if (!back || !foot) return
+  const { top } = foot.getBoundingClientRect()
+  if (back.getBoundingClientRect().bottom <= top) return
+  back.style.scrollMarginBottom = innerHeight - top + 8 + 'px'
+  back.scrollIntoView({ block: 'nearest' })
+}
+// The card where First mate asked, and Home's row for a quiz. The conversation keeps its clicks to itself, so this hears them first.
+const opens = (openIn: (slug: string, there: () => void, plan?: boolean) => Promise<void>, first: () => void) => document.addEventListener('click', event => {
+  const b = (event.target as Element).closest?.<HTMLButtonElement>('button[data-quiz-open]')
+  if (!b) return
+  const plan = b.dataset.quizPlanFirst !== undefined
+  void openIn(b.dataset.quizOpen!, () => { if (!plan) first() }, plan)
+}, true)
+// The ring on a choice is for the keyboard. A pointer's press already shows what it chose.
+const ringed = (pane: HTMLElement) => {
+  pane.addEventListener('keydown', () => pane.toggleAttribute('data-keys', true), true)
+  pane.addEventListener('pointerdown', () => pane.removeAttribute('data-keys'), true)
+}
 export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   now: () => { slug: string; quiz?: Quiz; steps: PlanStep[] } | undefined
   draw: () => void
@@ -53,8 +90,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   written?: (slug: string) => string
 }) {
   let place: QuizPlace = {}, shown: string | undefined, listed: { entry: string; given: boolean }[] = [], sending = false, saving = false, going: Going | undefined, asked: { slug: string; now: Asking } | undefined
-  // Those that weren't saved, by question, until the owner writes there again or it is.
-  const unsaved = new Map<string, Pick<Unsaved, 'why' | 'said'>>()
+  // One that wasn't saved, where they were brought by the app: what they type goes in its box only once they go there.
+  let led: string | undefined
   const title = () => pane.querySelector<HTMLElement>('[id$=quiz-title]')
   const field = () => pane.querySelector<HTMLTextAreaElement>('[data-quiz-form] textarea')
   const boxes = () => [...pane.querySelectorAll<HTMLInputElement>('[data-quiz-form] input')]
@@ -63,6 +100,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   // when it is here.
   const show = (next: QuizPlace, step = 'on', along = true) => {
     place = next
+    led = undefined
     arrived(pane)
     host.draw()
     const quiz = pane.querySelector<HTMLElement>('[data-quiz]')
@@ -78,11 +116,11 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     host.near(quiz)
     if (document.activeElement === document.body) title()?.focus({ preventScroll: true })
   }
-  const line = (entry?: string) => says(entry, place, saving ? going : undefined, unsaved.get(entry ?? '')?.why)
+  const line = (z: Listed | undefined, i: number) => says(z?.questions[i]?.entry, place, saving ? going : undefined, failure(z, i))
   // Said in the place, so the pane drawn again still says it.
   const say = (text = '', problem = false) => {
     Object.assign(place, { said: text, problem })
-    const el = pane.querySelector<HTMLElement>('[id$=quiz-said]'), now = line(listed[current()]?.entry)
+    const el = pane.querySelector<HTMLElement>('[id$=quiz-said]'), now = line(askedQuiz(host.now()?.quiz), current())
     if (!el) return
     el.toggleAttribute('data-problem', !!now.problem)
     if (el.textContent !== now.said) el.textContent = now.said
@@ -102,10 +140,11 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     }
     const mine: Going = going = { entry: question, pick, words }, said = [pick === undefined ? '' : z.questions[i]?.choices[Number(pick)]?.choice, words].filter(Boolean).join('\n')
     saving = true
-    unsaved.delete(question)
+    underway.add(question)
+    forget(z, i)
     // The next question is there at once, to write in while this one is saved. After the last, or a change, they stay
     // here until it is.
-    const next = place.from === undefined ? firstLeft(z, going) : i, on = next >= 0 && next !== i
+    const next = place.from === undefined ? firstOpen(z, question) : i, on = next >= 0 && next !== i
     if (on) show({ at: next }); else say()
     const was = place
     // Most are saved before this has anything to say.
@@ -117,11 +156,14 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     await released()
     saving = false
     const fresh = askedQuiz(host.now()?.quiz), late = !!mine.saved && !!fresh?.questions.some((q, k) => q.entry === question && !fresh.answers[k])
-    if (!late) going = undefined
+    if (!late) { going = undefined; underway.delete(question) }
     if (result !== true) {
       // Nothing moves. They are told where they are now, with the answer.
-      unsaved.set(question, { why: result === false ? 'not-saved' : result, said: action === 'skip' ? undefined : said })
-      return host.draw()
+      failedOver(z.answers[i], question, result === false ? 'not-saved' : result, action === 'skip' ? undefined : said)
+      host.draw()
+      reveal(pane)
+      // Drawn the same as before, it still has the line that was put there meanwhile.
+      return say(place.said, place.problem)
     }
     // Where they went meanwhile, they stay.
     if (on || place !== was || !fresh || !pane.querySelector('[data-quiz]')) return say(place.said, place.problem)
@@ -131,10 +173,12 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       place = { at: was.at, from: was.from ?? -1, said: SINCE }
       return host.draw()
     }
-    // On to a question still open, or back to where Change was pressed. -1 is the summary.
+    // On to a question still open, or back to where Change was pressed, then to one that wasn't saved. -1 is the summary.
     const at = document.activeElement, along = !at || at === document.body || at === pane || (pane.contains(at) && !!at.closest('[data-quiz]'))
-    show({ at: was.from ?? fresh.answers.findIndex((a, k) => !a && k !== i) }, 'on', along)
-    if (along && !fresh.answers.includes(null)) host.onward?.()
+    const to = was.from !== undefined && was.from >= 0 ? { at: was.from } : left(fresh, undefined, fresh.questions[i]?.entry)
+    show(to, 'on', along)
+    if (failure(fresh, to.at!)) led = fresh.questions[to.at!].entry
+    if (along && to.at! < 0) host.onward?.()
   }
 
   // The plan's approval, by Voyage: the plan as it was last on show with its Approve, so that a change to it is never
@@ -212,7 +256,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     }
     if (!b.closest('[data-quiz]')) return
     if (d.quizAnswer !== undefined) void send('answer', d.quizOn!)
-    else if (d.quizUnsaved !== undefined) show({ at: Number(d.quizUnsaved) }, 'back')
+    else if (d.quizUnsaved !== undefined) show({ at: Number(d.quizUnsaved), ...(askedQuiz(host.now()?.quiz)?.answers[Number(d.quizUnsaved)] ? { from: pane.querySelector('[data-question]') ? current() : -1 } : {}) }, 'back')
     else if (d.quizSkip !== undefined) void send('skip', d.quizOn!)
     else if (d.quizBack !== undefined) show({ at: current() - 1 }, 'back')
     else if (d.quizCancel !== undefined) {
@@ -220,23 +264,16 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       for (const box of boxes()) box.checked = box.defaultChecked
       const text = field()
       if (text) text.value = text.defaultValue
-      show({ at: place.from }, 'back')
+      const z = askedQuiz(host.now()?.quiz)
+      forget(z, current())
+      show(place.from! < 0 && z ? left(z) : { at: place.from }, 'back')
     } else if (d.quizGo !== undefined) show({ at: Number(d.quizGo), from: pane.querySelector('[data-question]') ? current() : -1 })
   })
-  // The card where First mate asked, and Home's row for a quiz. The conversation keeps its clicks to itself, so this hears them first.
-  const { openIn } = host
-  if (openIn) document.addEventListener('click', event => {
-    const b = (event.target as Element).closest?.<HTMLButtonElement>('button[data-quiz-open]')
-    if (!b) return
-    const plan = b.dataset.quizPlanFirst !== undefined
-    void openIn(b.dataset.quizOpen!, () => { if (!plan) place = { next: true } }, plan)
-  }, true)
-  // The ring on a choice is for the keyboard. A pointer's press already shows what it chose.
-  pane.addEventListener('keydown', () => pane.toggleAttribute('data-keys', true), true)
-  pane.addEventListener('pointerdown', () => pane.removeAttribute('data-keys'), true)
+  if (host.openIn) opens(host.openIn, () => { place = { next: true } })
+  ringed(pane)
   pane.addEventListener('input', event => {
     if (!(event.target as Element).closest('[data-quiz-form]')) return
-    unsaved.delete(listed[current()]?.entry)
+    forget(askedQuiz(host.now()?.quiz), current())
     // Still true as they write on.
     say(place.said === SINCE ? SINCE : '')
   })
@@ -253,7 +290,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (event.key === 'Enter' && event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.repeat) {
       const go = pane.querySelector<HTMLButtonElement>('[data-quiz-answer]')
       if (go) { event.preventDefault(); if (saving || settled(go, true)) void send('answer', go.dataset.quizOn!) }
-    } else if (at.matches('[id$=quiz-title], [id$=quiz-said]') && field() && letter) {
+    } else if (at.matches('[id$=quiz-title], [id$=quiz-said]') && field() && letter && led !== listed[current()]?.entry) {
       // They write on, so what they write goes where they can see it. The key itself lands there too.
       const box = field()!
       box.focus()
@@ -281,10 +318,10 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       else if (z && on && !on.given && on.entry !== sent && z.answers[place.at!] && !pane.querySelector('[data-quiz]')?.contains(document.activeElement)) place = {}
       listed = z?.questions.map((x, i) => ({ entry: x.entry, given: !!z.answers[i] })) ?? []
       // Kept on the question on show, so an answer arriving doesn't move the page by itself.
-      if (z && place.at === undefined && firstLeft(z, going) >= 0) place = { ...place, at: firstLeft(z, going) }
+      if (z && place.at === undefined && firstLeft(z, going) >= 0) place = { ...place, ...left(z, going) }
       const here = z?.questions[place.at!]?.entry
-      return { ...place, ...line(here), saving: going?.entry, unsaved: z?.questions.flatMap((x, at) => {
-        const not = x.entry === here || z.answers[at] ? undefined : unsaved.get(x.entry)
+      return { ...place, ...line(z, place.at!), saving: going?.entry, unsaved: z?.questions.flatMap((x, at) => {
+        const not = x.entry === here ? undefined : failure(z, at)
         return not ? [{ at, ...not }] : []
       }) }
     },

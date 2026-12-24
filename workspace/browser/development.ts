@@ -35,7 +35,7 @@ import { missionItem, voyageItem } from './rail-rows'
 import { attachSaid } from './said'
 import { asksIn, freshRead, voyageWide, unsentIn, evidenceView, PLAIN, type Evidence, handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, actsOn, needsHim, needsYouShortcut, pagesHTML, pendingHandback, planHTML, questionsHTML, questionsShown, railVoyage, railWork, resultsHTML, sittingHTML, sittingOutcome, stepHTML, tabNames, tabsIn, waitingIn, type SittingPlace, type Tab, type Waiting, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { keptHTML, quizHTML, quizOpen, quizUnsettled, quizWaits } from '../components/quiz'
-import { attachQuiz, sameWords, wroteOn } from './quiz'
+import { attachQuiz, sameWords, sentOff, wroteOn } from './quiz'
 import { guardAnswers } from './settles'
 import { commentReader } from './comment-threads'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -2373,7 +2373,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     kept(slug, unsaid = [], closed, on) {
       const all = unsaid.flatMap(x => x.entries.flatMap(entry => {
         // In the form on show, it is there already.
-        if (entry === on) return []
+        if (entry === on || x.why === 'change' && !closed && sentOff(entry, x.now)) return []
         const text = String(drafts.get(`answer-${entry}-text`) ?? '').trim(), pick = x.choices.findIndex((_, i) => drafts.get(`answer-${entry}-${i}`) === true)
         const said = [x.choices[pick], text].filter(Boolean).join('\n')
         // Just what is recorded is nothing they still had to send.

@@ -10,7 +10,7 @@ window.addEventListener('pointerdown', press, true)
 for (const name of ['pointerup', 'pointercancel', 'contextmenu']) window.addEventListener(name, release, true)
 // A release the page never heard of, such as one over a native menu.
 window.addEventListener('pointermove', e => { if (down && !e.buttons) release() }, true)
-window.addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat && (e.target as Element).closest?.('button, summary')) press() }, true)
+window.addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat && (e.target as Element).closest?.('button, summary, input:is([type=radio], [type=checkbox])')) press() }, true)
 window.addEventListener('keyup', e => { if (e.key === ' ') release() }, true)
 window.addEventListener('blur', free)
 window.addEventListener('click', free)
@@ -43,7 +43,7 @@ export const midway = (el: Element, draw: () => void) => {
   const wrote = !!writing && el.contains(writing), on = sliding(el)
   if (!wrote && !on.length) return false
   after.set(el, draw)
-  // Out of sight nothing moves, so it isn't waited for long.
-  if (!wrote) void Promise.race([Promise.allSettled(on.map(a => a.finished)), new Promise(done => setTimeout(done, 400))]).then(() => { arrived(el); go(el) })
+  // Out of sight nothing moves, so it isn't waited for long. Nor is it drawn under a press.
+  if (!wrote) void Promise.race([Promise.allSettled(on.map(a => a.finished)), new Promise(done => setTimeout(done, 400))]).then(released).then(() => { arrived(el); go(el) })
   return true
 }
