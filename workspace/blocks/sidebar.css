@@ -20,7 +20,7 @@
 .development nav [data-rail-more] { color: var(--ink-2); }
 .development nav [data-rail-more][data-open] svg { rotate: .5turn; }
 .development nav [data-here] { background: var(--selection); color: var(--ink); }
-.development nav [data-pin] > button { width: 100%; }
+.development nav [data-pin] > [data-voyage-row] { width: 100%; }
 /* Where it will go. */
 .development nav [data-rail-line] { position: absolute; z-index: 2; inset-inline: 0; top: calc(var(--at) - var(--rail-line)); height: var(--rail-line); border-radius: var(--rail-line); background: var(--primary); pointer-events: none; }
 .development nav [data-rail-line][hidden] { display: none; }
@@ -34,4 +34,26 @@
   .development nav [data-rail-label] > :is([data-crew-chart], [data-rail-add]) { order: 2; }
   .development nav [data-rail-label] > [data-crew-chart] { margin-inline: 0; }
   .development nav [data-rail-size] { display: none; }
+}
+/* A Voyage's and a Mission's own menu, where a Page's row has it. */
+.development nav :is(li:has(> [data-rail-do]), [data-pin]) { position: relative; }
+.development nav [data-rail-do] {
+  --door: var(--talk-space-24); --beside: var(--talk-space-6);
+  position: absolute; inset-block-start: var(--talk-space-4); inset-inline-end: var(--beside); display: grid; place-items: center; width: var(--door); height: var(--door); min-height: 0; padding: 0;
+  border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); opacity: 0;
+}
+.development nav [data-rail-mission] > [data-rail-do] { --beside: calc(var(--talk-space-24) + var(--talk-space-10)); }
+.development nav [data-rail-do]:hover { background: var(--selection); color: var(--ink); }
+.development nav [data-rail-do]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+.development nav :is(li:not([data-rail-mission]):hover, [data-row]:hover, :focus-visible) ~ [data-rail-do], .development nav li:not([data-rail-mission]):is(:hover, :focus-visible) > [data-rail-do], .development nav [data-rail-mission]:focus-visible > [data-rail-do], .development nav [data-rail-do]:is(:hover, :focus-visible) { opacity: 1; }
+.development nav li:not([data-rail-mission]):is(:hover, :focus-within, :focus-visible) > :is([data-voyage-row], [data-row]):has(~ [data-rail-do]) { padding-inline-end: calc(var(--talk-space-24) + var(--talk-space-10)); }
+.development nav [data-rail-mission] > [data-row]:hover [data-rail-fold], .development nav [data-rail-mission]:has(> [data-rail-do]:is(:hover, :focus-visible)) > [data-row] [data-rail-fold], .development nav [data-rail-mission]:focus-visible > [data-row] [data-rail-fold] { margin-inline-start: var(--talk-space-24); }
+.development nav [data-pin]:has(> [data-rail-do]):not(:has(> [data-voyage-row])):is(:hover, :focus-within, :focus-visible) { padding-inline-end: calc(var(--talk-space-24) + var(--talk-space-10)); }
+.development nav [data-rail-all] { color: var(--ink-2); }
+@media (hover: none), (max-width: 47.99em) {
+  .development nav [data-rail-do][data-rail-do] { --door: var(--rail-touch); --beside: 0; inset-block-start: var(--top, 0); opacity: 1; }
+  .development nav [data-rail-mission] > [data-rail-do] { --beside: var(--rail-touch); --top: var(--talk-space-4); }
+  .development nav [data-pin]:has(> [data-rail-do]):not(:has(> [data-voyage-row])) { padding-inline-end: var(--rail-touch); }
+  .development nav li:not([data-rail-mission]) > :is([data-voyage-row], [data-row]):has(~ [data-rail-do]) { padding-inline-end: var(--rail-touch); }
+  .development nav [data-rail-mission] > [data-row] [data-rail-fold][data-rail-fold] { margin-inline-start: var(--rail-touch); }
 }

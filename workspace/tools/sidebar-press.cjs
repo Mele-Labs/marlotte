@@ -121,6 +121,34 @@ const parts = {
     await s.choose('voyages', 'Hide'); check('hidden, what needs him still shows', await names(s) === 'paper,asked' && (await s.order()).includes('voyages'), await names(s)); await shoot(s, 'stays-hidden')
     await s.close()
   },
+  async 'pinning from a button'({ visit, check, shoot }) {
+    for (const width of [1440, 390]) {
+      const s = await visit({ width }), on = width + ': ', pins = () => s.page.evaluate(() => [...document.querySelectorAll('nav [data-pin]')].map(x => x.dataset.pin).join())
+      if (width < 768) { await s.page.locator('[data-rail-toggle]').click(); await s.rest() }
+      for (const [kind, key, host] of [['Voyage', 'voyage:ship-one', 'li:not([data-pin]):has(> [data-slug=ship-one])'], ['Mission', 'mission:example-alpha', '[data-rail-mission=example-alpha]']]) {
+        const door = s.page.locator(`nav ${host} > [data-rail-do]`), lit = () => door.evaluate(x => getComputedStyle(x).opacity === '1')
+        if (width > 768) { check(on + `a ${kind}’s button is quiet until he points`, !await lit()); await door.locator('xpath=..').hover({ position: { x: 40, y: 12 } }); await s.rest() }
+        const b = await door.boundingBox(); check(on + `a ${kind} has a button he can see`, await lit() && (width > 768 || b.width >= 44 && b.height >= 44), b)
+        await door.click(); await s.page.locator('[data-module-menu] button', { hasText: 'Pin to sidebar' }).click(); await s.rest(); check(on + 'which pins it', (await pins()).includes(key), await pins())
+      }
+      await shoot(s, 'pinned-' + width)
+      const pinned = s.page.locator('nav [data-pin="voyage:ship-one"]'); if (width > 768) await pinned.hover()
+      await pinned.locator('[data-rail-do]').click(); await s.page.locator('[data-module-menu] button', { hasText: 'Unpin' }).click(); await s.rest(); check(on + 'and the pin’s own takes it away', await pins() === 'mission:example-alpha', await pins()); await s.close()
+    }
+    const k = await visit(); await k.page.locator('nav [data-slug=ship-one]').focus(); await k.page.keyboard.press('Tab'); check('Tab goes from a row to its button', await k.page.evaluate(() => document.activeElement.matches('[data-rail-do]') && document.activeElement.parentElement.querySelector('[data-slug]').dataset.slug === 'ship-one'))
+    await k.page.keyboard.press('ArrowLeft'); check('Left goes back to the row', await k.page.evaluate(() => document.activeElement.dataset.slug === 'ship-one')); await k.page.keyboard.press('Tab'); await k.page.keyboard.press('Enter'); await k.rest()
+    check('Return opens the menu with its first item chosen, and not the Voyage', await k.menu().count() === 1 && await k.page.evaluate(() => !!document.activeElement.closest('[data-module-menu]')) && await k.page.locator('.journey').isHidden())
+    await k.page.keyboard.press('Escape'); check('Escape goes back to the button', await k.page.evaluate(() => document.activeElement.matches('[data-rail-do]'))); await k.close()
+  },
+  async 'nothing left to point at'({ visit, check, shoot }) {
+    for (const width of [1440, 390]) {
+      const s = await visit({ width, side: arranged({ hidden: ['missions', 'other', 'crew', 'pages'] }), journal: showing([v('here', 'Example Voyage', 'ship', { started: true })], 'here', { decisions: [], steps: [] }) }), row = s.page.locator('nav [data-rail-all]')
+      if (width < 768) { await s.page.locator('[data-rail-toggle]').click(); await s.rest() }
+      check(width + ': it isn’t there while a heading is', await row.isHidden()); await s.grip('voyages').focus(); await s.page.keyboard.press('Delete'); await s.rest()
+      check(width + ': with every section hidden, one row says how to bring them back, and has the keyboard', await s.order() === '' && await row.isVisible() && await row.evaluate(x => x === document.activeElement), await s.order()); await shoot(s, 'none-' + width)
+      await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu] button', { hasText: 'Show Voyages' }).click(); await s.rest(); check(width + ': and it does', await s.order() === 'voyages' && await row.isHidden(), await s.order()); await s.close()
+    }
+  },
   async 'not kept'({ visit, check }) {
     const s = await visit(); await s.page.evaluate(() => { window.__press.unkept = true }); await s.choose('pages', 'Hide'); check('it says it couldn’t be kept', (await s.toast().allInnerTexts()).join().includes('couldn’t be kept')); await s.page.evaluate(() => { window.__press.unkept = false }); await s.toast().getByRole('button', { name: 'Try again' }).click(); await s.rest(); check('and Try again keeps it', JSON.parse(await s.kept()).ship.hidden.join() === 'pages')
     const other = await visit({ side: JSON.stringify({ other: { order: ['pinned', 'pages', 'missions', 'voyages', 'other', 'crew'], hidden: [], counts: {}, pins: [] } }) }); check('another Ship’s is not this one’s', await other.order() === usual, await other.order()); await other.close()

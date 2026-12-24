@@ -15,7 +15,7 @@ type Row = Parameters<typeof popMenu>[2][number]
 const BLANK = '<svg width="16" height="16" aria-hidden="true"></svg>'
 const WAITS = '[data-diamond], [data-crew-glyph=attention]'
 // What stays however few show, though not in a hidden section: what is open, and where crew are at work.
-const STAYS = '[aria-current], [data-working-now], [data-at-work]'
+const STAYS = '[aria-current], [data-working-now], [data-at-work], [data-now]'
 const SHOW = [3, 8, 15]
 const within = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n))
 
@@ -39,12 +39,22 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   hint.setAttribute('role', 'none')
   hint.dataset.railNone = ''
   hint.textContent = 'Drop here to pin'
+  // The way back when nothing is left to point at.
+  const none = document.createElement('li')
+  none.className = 'nav'
+  none.tabIndex = -1
+  none.setAttribute('role', 'treeitem')
+  none.dataset.railAll = ''
+  none.innerHTML = icon('sidebar') + '<span>Customize sidebar</span>'
+  none.hidden = true
+  none.onclick = () => { const r = none.getBoundingClientRect(); customize({ x: r.left, y: r.bottom }) }
   const say = (words: string) => { said.textContent = words }
   const pins = railHead('rail-pinned', 'Pinned')
   tree.querySelector('[data-rail-label]')!.before(pins)
   pins.after(hint)
   nav.append(said)
-  const toast = toaster(root, () => grips()[0]?.focus({ preventScroll: true }))
+  const first = () => grips()[0] ?? none
+  const toast = toaster(root, () => first().focus({ preventScroll: true }))
 
   // A heading and everything under it, up to the next heading.
   const heads = () => [...tree.children].filter((x): x is HTMLElement => x instanceof HTMLElement && x.dataset.railLabel !== undefined)
@@ -53,7 +63,7 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   const nameOf = (id: string) => headOf(id)?.firstElementChild?.textContent ?? ''
   const under = (head: HTMLElement) => {
     const list: HTMLElement[] = []
-    for (let x = head.nextElementSibling as HTMLElement | null; x && x.dataset.railLabel === undefined; x = x.nextElementSibling as HTMLElement | null) if (x !== line) list.push(x)
+    for (let x = head.nextElementSibling as HTMLElement | null; x && x.dataset.railLabel === undefined; x = x.nextElementSibling as HTMLElement | null) if (x !== line && x !== none) list.push(x)
     return list
   }
   const shows = (el: HTMLElement) => !el.hidden && el.dataset.railPast === undefined
@@ -99,6 +109,34 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
     size.onpointerdown = ev => { if (ev.button === 0 && ev.isPrimary && !held) pull(id, size, ev) }
     ;(under(head).at(-1) ?? head).after(rest, size)
   }
+  // A Voyage's and a Mission's own menu, on a button he can see. A Page's row has one already.
+  const doors = () => [...tree.querySelectorAll<HTMLButtonElement>('[data-rail-do]')]
+  const rowOf = (el: Element) => { const li = el.parentElement!; return li.matches('[role=treeitem]') ? li : li.querySelector<HTMLElement>(':scope > [role=treeitem]')! }
+  function door(li: HTMLElement) {
+    let b = li.querySelector<HTMLButtonElement>(':scope > [data-rail-do]')
+    if (!b) {
+      b = document.createElement('button')
+      b.type = 'button'
+      b.dataset.railDo = ''
+      b.title = 'Actions'
+      b.setAttribute('aria-haspopup', 'menu')
+      b.innerHTML = icon('more')
+      b.onclick = ev => {
+        ev.stopPropagation()
+        // The menu a right-click on the row opens, or the one its keys do.
+        const row = rowOf(b!), { left, bottom } = b!.getBoundingClientRect(), on = { bubbles: true, cancelable: true }
+        row.dispatchEvent(ev.detail ? new MouseEvent('contextmenu', { ...on, clientX: left, clientY: bottom }) : new KeyboardEvent('keydown', { ...on, key: 'F10', shiftKey: true }))
+      }
+      // The keys here are the button's, and not the row's it stands in.
+      b.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') ev.stopPropagation(); if (ev.key === 'ArrowLeft') { ev.preventDefault(); ev.stopPropagation(); rowOf(b!).focus() } }
+      b.addEventListener('focusin', ev => ev.stopPropagation())
+      li.append(b)
+    }
+    const row = rowOf(b), words = 'Actions for ' + ((row.querySelector(':scope > [data-row]') ?? row).querySelector(':scope > span:not([data-diamond], [data-glyph-slot], [data-rail-end], .visually-hidden)')?.textContent ?? 'this')
+    if (b.getAttribute('aria-label') !== words) b.setAttribute('aria-label', words)
+  }
+  // From a row, Tab goes to its own button.
+  const stops = () => { for (const b of doors()) b.tabIndex = rowOf(b).tabIndex }
   const past = (el: HTMLElement, is: boolean) => el.toggleAttribute('data-rail-past', is)
   const place = (el: Element, after: Element | null) => { if (after ? after.nextElementSibling !== el : tree.firstElementChild !== el) tree.insertBefore(el, after ? after.nextElementSibling : tree.firstElementChild) }
 
@@ -140,17 +178,24 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
       head.toggleAttribute('data-rail-on', pointed === id)
     }
     pins.toggleAttribute('data-rail-on', pointed === 'pinned')
+    none.hidden = seen().length > 0
+    if (tree.lastElementChild !== none) tree.append(none)
+    // What is open lights up once: in its usual place, or among the pins when that is out of sight.
+    const lit = [...tree.querySelectorAll('[aria-current]')].some(x => !x.closest('[hidden], [data-rail-past]'))
+    for (const [key, { row }] of drawn) row.toggleAttribute('data-here', !lit && !!port.thing(key)?.here)
+    for (const el of tree.querySelectorAll<HTMLElement>('li:has(> [data-voyage-row]), [data-journey-row], [data-rail-mission], [data-pin^="mission:"]')) door(el)
     for (const el of tree.querySelectorAll<HTMLElement>('[data-slug], [data-journey-row], [data-rail-mission]')) if (!el.draggable) el.draggable = true
     // One handle is in the tab order, and the arrows go between them.
-    const all4 = grips(), stop = all4.find(g => g === document.activeElement) ?? all4.find(g => g.tabIndex === 0) ?? all4[0]
+    const all4 = grips(), stop = all4.find(g => g === document.activeElement) ?? all4[0]
     for (const g of tree.querySelectorAll<HTMLElement>('[data-rail-grip]')) g.tabIndex = g === stop ? 0 : -1
     if (focused?.isConnected && document.activeElement !== focused && focused.checkVisibility()) focused.focus({ preventScroll: true })
     rove(tree)
+    stops()
     watch.takeRecords()
     busy = false
   }
   const watch = new MutationObserver(paint)
-  const watching = () => watch.observe(tree, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'aria-current', 'data-working-now', 'data-at-work'] })
+  const watching = () => watch.observe(tree, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'aria-current', 'data-working-now', 'data-at-work', 'data-now'] })
 
   // What he pinned. It keeps its own place too, so these are second rows for the same things.
   const drawn = new Map<string, { li: HTMLElement; row: HTMLElement; html: string }>()
@@ -186,7 +231,6 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
         drawn.set(key, had = { li, row, html: '' })
       }
       if (had.html !== it.html) had.row.innerHTML = had.html = it.html
-      had.row.toggleAttribute('data-here', it.here)
       place(had.li, after)
       after = had.li
     }
@@ -248,7 +292,7 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
     const { hidden } = now(), name = nameOf(id), stays = away && rowsOf(headOf(id)!).some(r => r.querySelector(WAITS))
     if (id === 'pinned') return
     change({ ...now(), hidden: away ? [...hidden, id] : hidden.filter(x => x !== id) }, stays ? `${name} hidden, but for what needs you` : `${name} ${away ? 'hidden' : 'shown'}`, `${away ? 'Hid' : 'Showed'} “${name}”`)
-    if (!document.activeElement || document.activeElement === document.body) (away ? grips()[0] : headOf(id)?.querySelector<HTMLElement>('[data-rail-grip]'))?.focus({ preventScroll: true })
+    if (!document.activeElement || document.activeElement === document.body) (away ? first() : headOf(id)?.querySelector<HTMLElement>('[data-rail-grip]'))?.focus({ preventScroll: true })
   }
   function show(id: string, n: number, key = '') {
     const most = n >= total(id) && key ? 0 : n, words = most ? `${most} show` : 'All show'
@@ -257,16 +301,17 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   }
 
   // The handle's menu, a few words at a time, and under it what is true of the whole sidebar.
+  const touch = () => matchMedia('(hover: none), (max-width: 47.99em)').matches
   const whole = (): Row[] => [
     ...now().hidden.filter(id => headOf(id) && !headOf(id)!.hidden).map(id => [`Show ${nameOf(id)}`, () => hide(id, false), false, icon('plus')] as Row),
     ['Put the sidebar back', () => change({ ...usualRail, pins: now().pins }, 'The sidebar is as it was made', 'Put the sidebar back'), JSON.stringify({ ...now(), pins: [] }) === JSON.stringify(usualRail), icon('reset')],
-    [matchMedia('(hover: none), (max-width: 47.99em)').matches ? 'Use the dots on a heading to move, size or hide it.' : 'Point at a heading to move, size or hide it.', () => {}, true, BLANK],
   ]
   function menu(id: string | undefined, label: string, rows: Row[], at?: At) {
     const by = (id && headOf(id) || seen()[0] || tree).getBoundingClientRect()
     popMenu(root, label, rows, at?.x ?? by.left, at?.y ?? by.bottom)
   }
-  const customize = (at?: At) => menu(undefined, 'Customize sidebar', whole(), at)
+  const customize = (at?: At) => menu(undefined, 'Customize sidebar', [...whole(),
+    [`${touch() ? 'Use the dots on' : 'Point at'} a heading to move, size or hide it. Use a row’s menu to pin it.`, () => {}, true, BLANK]], at)
   function more(id: string, at?: At) {
     const to = spot(id), many = seen().length, name = nameOf(id), focus = () => headOf(id)?.querySelector<HTMLElement>('[data-rail-grip]')?.focus({ preventScroll: true })
     menu(id, name, [
@@ -463,7 +508,7 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
     if (id !== pointed) { pointed = id; paint() }
   })
   tree.addEventListener('pointerleave', () => { if (pointed) { pointed = ''; paint() } })
-  tree.addEventListener('focusin', ev => { if ((ev.target as Element).matches('[data-rail-grip]')) paint() })
+  tree.addEventListener('focusin', ev => { if ((ev.target as Element).matches('[data-rail-grip]')) paint(); else stops() })
   // The change he made last is the one ⌘Z takes back, here or on the page beside it.
   document.addEventListener('keydown', ev => {
     if (last.changed !== tree || !(ev.metaKey || ev.ctrlKey) || ev.altKey || ev.key.toLowerCase() !== 'z' || ev.defaultPrevented) return
