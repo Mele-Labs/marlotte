@@ -943,8 +943,8 @@ function stands(t: Told): string {
   return [t.again ? `Still not sent. You tried at ${e(when(t.again))}.` : t.over || t.how === 'not-sent' ? standsWithMate['not-sent'] : standsWithMate.no, whyNot[t.why ?? ''] ?? ''].filter(Boolean).join(' ')
 }
 const openMate = (t: Told) => whyNot[t.why ?? ''] && ['no', 'lost', 'not-sent'].includes(t.how) ? '<button type="button" data-open-asker="first-mate">Open First mate</button>' : ''
-// What gets an answer to First mate leads: its Open while it can't be given anything, or Send.
-const waysTo = (t: Told, lead = true) => { const open = openMate(t), first = (s: string) => lead ? s.replace('<button ', '<button class="primary" ') : s; return open ? first(open) + backButton(t) + tellButton(t) : backButton(t) + first(tellButton(t)) }
+// What gets an answer to First mate leads: its Open while it can't be given anything, or Send, which also starts one that hasn't started.
+const waysTo = (t: Told, lead = true) => { const open = openMate(t), first = (s: string) => lead ? s.replace('<button ', '<button class="primary" ') : s; return open && t.why !== 'declined' ? first(open) + backButton(t) + tellButton(t) : backButton(t) + first(tellButton(t)) + open }
 const tellButton = (t: Told) => [...STUCK, 'dropped'].includes(t.how)
   ? `<button type="button" id="tell-${e(t.key)}" data-quiz-press="ruling" data-quiz-on="${e(t.key)}" data-tell aria-label="Send to First mate: ${e(t.name)}">Send to First mate</button>` : ''
 // Who did it is said only of a press this app knows.

@@ -806,12 +806,13 @@ test('what First mate hasn’t been given is said on the overview, with Send onl
   // A crew member's words in its place stand under the owner's own, with both ways on.
   const over = row({ words: 'Bigger <type>', over: { by: 'first-mate', words: 'Moved on' } })
   assert.match(text(over), /You sent back “Say &lt;when&gt;”.*“Bigger &lt;type&gt;”.*First mate has replaced it since: “Moved on”.*It wasn’t sent to First mate\./s)
-  // One button leads: Send, or First mate's own Open while nothing can reach it. No other on the page does.
+  // One button leads: Send, or First mate's own Open while Send can't start it. No other on the page does.
   const leads = page => [...page.matchAll(/<button[^>]*class="primary"[^>]*>([^<]*)/g)].map(m => m[1])
   const bare = { ...v, steps: [], sitting: {}, unsent: [{ voyage: v.voyage.slug, kind: 'return', name: 'x', how: 'not-sent' }] }
-  for (const [why, lead] of [[undefined, 'Send to First mate'], ['declined', 'Open First mate']]) {
+  for (const [why, lead] of [[undefined, 'Send to First mate'], ['declined', 'Send to First mate'], ['engine', 'Open First mate']]) {
     const page = journalHTML({ ...bare, told: [{ ...told('not-sent'), ...(why ? { why } : {}) }, { ...told('no'), key: 've_c:ve_d' }] })
     assert.deepEqual(leads(page), [lead])
+    if (why) assert.match(page, why === 'declined' ? /data-quiz-press="ruling"[^]*data-open-asker/ : /data-open-asker[^]*data-quiz-press="ruling"/)
     assert.doesNotMatch(text(page), /Nothing needs you/)
   }
   assert.match(over, /data-quiz-press="ruling-back" data-quiz-on="ve_a:ve_b".*data-quiz-press="ruling" data-quiz-on="ve_a:ve_b"/s)
