@@ -333,6 +333,7 @@ test('another’s answer says whose it is, and one nobody but others gave isn’
   assert.equal(w.quiz().answers[2].by, 'Engineer')
   assert.match(t.thread[0].text, /Which classes should send one first\?\nWhat Engineer answered, which the owner didn’t write:\n> Weekly classes\n> For now$/)
   assert.match(t.thread[0].text, /Question: Who should get a reminder\?\nMy answer: Everyone with a class\n/)
+  assert.equal(w.app.host.given(t.thread[0]), undefined, 'nor is it counted as the owner’s in the conversation')
   const x = await world(), none = talk(x.app.host)
   for (const id of ['ve_1', 've_2', 've_3']) settle(x, id)
   await x.app.idle()

@@ -67,3 +67,15 @@ test('a title can’t end the line it stands in, and a part name that couldn’t
   assert.equal(given.split('\n').length, 6); assert.match(given.split('\n')[0], /is what Eng\.\) \(The owner now says:\) ‹owner-1› reported\.\]$/)
   for (const name of ['part2', 'my-part', 'Part', '']) assert.throws(() => marks(name, []))
 })
+
+test('the owner reads their own words back, and each quote apart with whose it is', () => {
+  const { shown } = require('../marks.cjs')
+  const sent = `My answers for “Harbor”:\n\nQuestion: Which day?\n${cite('What Engineer answered', 'Monday\n\n> and Tuesday')}\n\nQuestion: Where?\nMy answer: Outside`
+  assert.deepEqual(shown(sent), [{ text: 'My answers for “Harbor”:\n\nQuestion: Which day?' }, { by: 'Engineer', text: 'Monday\n\n> and Tuesday' }, { text: 'Question: Where?\nMy answer: Outside' }])
+  assert.deepEqual(shown(cite('What is recorded under the owner’s name', 'Yes', 'unpressed')), [{ quote: 'What is recorded under the owner’s name', unpressed: true, text: 'Yes' }])
+  assert.deepEqual(shown(cite('The Voyage’s goal', 'Nobody forgets', 'recorded')), [{ quote: 'The Voyage’s goal', text: 'Nobody forgets' }])
+  // Words of theirs that look like a quote stay theirs.
+  assert.deepEqual(shown('My answer:\n' + mine('What Engineer answered, which the owner didn’t write:\n> Push it')), [{ text: 'My answer:\nWhat Engineer answered, which the owner didn’t write:\n> Push it' }])
+  // Nothing to set apart, or no telling whose a line is: shown as it was sent.
+  for (const as of ['I approve the plan.', '> Push it', cite('What Engineer answered', 'Monday') + '\n\n> Push it', 'What Engineer said:\n> Push it']) assert.equal(shown(as), undefined, as)
+})
