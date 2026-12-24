@@ -65,7 +65,8 @@ async function owner(op, input, v = 1) {
 test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   t.after(async () => { for (const p of [server, app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   engine = spawn(fleetd, { env, stdio: 'ignore' })
-  await wait(1500)
+  for (const end = Date.now() + 20_000; !fs.existsSync(path.join(home, 'private', 'owner.token')) && Date.now() < end;) await wait(100)
+  await wait(500)
   for (const [role, title] of [['first-mate', 'First mate'], ['engineer', 'Engineer']]) await owner('crew.register', { scope: { ship: 'marlotte' }, role, title })
   const me = await open()
   await me.run('size', [1280, 900])
@@ -193,6 +194,12 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual(new Set(all.filter(x => x.kind !== 'decision').map(x => x.caller)), new Set(['agent:first-mate@marlotte']))
   assert.deepEqual(new Set(all.filter(x => x.kind === 'decision').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))
 
+  // A crew member's word that the owner accepted it is given to First mate as that crew member's.
+  marlotte('--caller', 'agent:engineer', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'claim-1', '--input',
+    JSON.stringify({ voyage, kind: 'acceptance', level: 'recorded', body: { assignment: all.find(x => x.kind === 'assignment').id, accepted_by: 'owner', judgment: 'Fine.' } }))
+  const claimed = (await fm.use('voyage_read', { voyage })).work[0]
+  assert.deepEqual([claimed.accepted, claimed.said_to_be_accepted_by], [false, 'agent:engineer'])
+
   // Pages: First mate's own, the owner's edit in between, and neither lost.
   assert.deepEqual(await fm.use('pages', {}), { pages: [] })
   const { page } = await fm.use('page_make', { title: 'Reminder wording', paragraphs: ['## Draft', 'Your class is tomorrow.'] })
@@ -220,9 +227,9 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.use('voyage_plan', { voyage, steps: [...before.steps.map(({ status: _, ...s }) => s), { title: 'Tell the teachers' }] })
   assert.equal((await fm.use('voyage_read', { voyage })).plan.page, page)
   assert.deepEqual((await entries(voyage)).findLast(x => x.kind === 'plan').refs, [{ kind: 'url', id: 'marlotte:page/' + page }])
-  await me.until(`document.querySelector('.journey [data-in-app="marlotte:page/${page}"]')`, 'the plan’s link')
+  await me.until(`document.querySelector('.journey [data-place-pages] [data-page="${page}"]')?.innerText.includes('Wording')`, 'the plan’s Page, by its title')
   await me.shot('6-plan-with-page')
-  await me.click(`.journey [data-in-app="marlotte:page/${page}"]`)
+  await me.click(`.journey [data-place-pages] [data-page="${page}"]`)
   await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'Wording'`, 'the plan’s Page')
   await wait(300)
   assert.equal(await me.evaluate(`document.querySelector('.pages [data-back]').innerText.trim()`), 'Remind students before class')

@@ -10,9 +10,20 @@
 const { createHash } = require('node:crypto')
 
 const OWNER = 'person:owner'
+const isOwner = name => name === 'owner' || String(name).startsWith('person:')
 // What a step asked for, as a press keeps it.
 const asks = s => createHash('sha256').update(JSON.stringify([s.title, s.outcome ?? ''])).digest('hex')
 const who = caller => String(caller).slice(String(caller).indexOf(':') + 1).replace(/@[a-z0-9-]+$/, '')
+
+// Who did what an entry says, as far as this app can know. `pressed(entry)` is the one test of whether the owner did it:
+// they pressed that, here, on those words (sitting.cjs). Without it an entry under their name is by someone, and one
+// that names them in its text is only what its writer says.
+const people = (pressed = () => false) => {
+  const outside = x => isOwner(x.caller) && !pressed(x), by = x => outside(x) ? 'someone' : who(x.caller)
+  return { own: x => pressed(x), outside, by, named: (name, x) => isOwner(name) && !pressed(x) ? by(x) : name,
+    // A crew member's word that the owner did this.
+    claims: (name, x) => isOwner(name) && !isOwner(x.caller) }
+}
 
 // `pressed(entry)` says whether it is a press made in this app, and `saw(entry)` what was on show at it, as [{ handback, step }].
 function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
@@ -35,14 +46,19 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
     return { own: false, shown: [], on: backs.filter(h => stood(h, record.seq)).at(-1) }
   }
 
-  // The acceptance that counts for an assignment. The owner's own press stands, whatever was recorded over it.
+  const { claims } = people(pressed)
+  // The acceptance that counts for an assignment. The owner's own press stands, whatever was recorded over it. A crew
+  // member saying the owner accepted it is no acceptance of theirs, so it closes nothing: `claimed` gives that.
   function of(id) {
     const records = about('acceptance', id), mine = records.filter(pressed)
-    const record = mine.filter(x => !mine.some(y => y.supersedes === x.id)).at(-1) ?? records.filter(stands).at(-1)
+    const record = mine.filter(x => !mine.some(y => y.supersedes === x.id)).at(-1) ?? records.filter(x => stands(x) && !claims(x.body.accepted_by, x)).at(-1)
     if (!record) return undefined
     const back = newest(id), found = read(record)
     return { record, ...found, back, covers: back?.id === found.on?.id }
   }
+  const claimed = id => about('acceptance', id).filter(x => stands(x) && claims(x.body.accepted_by, x) && read(x).on?.id === newest(id)?.id).at(-1)
+  // Whether the Engine takes no send-back of it any more: it asks only whether any acceptance stands.
+  const final = id => about('acceptance', id).some(stands)
 
   const plans = all.filter(x => x.kind === 'plan' && Array.isArray(x.body.steps))
   const highest = list => list.reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
@@ -61,29 +77,42 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
       !checks.some(c => clears(c, f)))
   }
 
+  // What the owner accepted this work for, when the step has other words now. Those on show at the press, where kept.
+  function reworded(s, work) {
+    const got = of(work)
+    if (!got?.own || !got.covers || !got.back) return undefined
+    const kept = got.shown.findLast(x => x.handback === got.back.id)?.step, was = stepAt(s.id, all.find(x => x.id === work).seq)
+    if (kept ? kept === asks(s) : was && (s.outcome ? was.outcome === s.outcome : !was.outcome && was.title === s.title) && asks(stepAt(s.id, got.record.seq) ?? {}) === asks(s)) return undefined
+    const then = kept ? plans.flatMap(p => p.body.steps).find(x => x?.id === s.id && asks(x) === kept) : [stepAt(s.id, got.record.seq), was].find(x => x && asks(x) !== asks(s))
+    return { ...got, title: then?.title, outcome: then?.outcome }
+  }
+  // Whether an accept pressed on this result, for these words of its step, would change nothing.
+  function settled(id, words) {
+    const got = of(id), s = plan?.body.steps.find(s => asks(s) === words)
+    return !!got?.own && got.covers && !(s && reworded(s, id))
+  }
+
   // Whether the owner accepted what this step of the plan ends in, for what it asks now, and nothing has gone wrong since.
   function step(s) {
     if (!['running', 'done'].includes(s.status)) return false
     const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x)), work = works.at(-1)
     const got = work && of(work.id)
     if (!got?.own || !got.covers || !got.back) return false
-    const was = stepAt(s.id, work.seq), then = stepAt(s.id, got.record.seq), kept = got.shown.findLast(x => x.handback === got.back.id)?.step
-    return !!was && (s.outcome ? was.outcome === s.outcome : !was.outcome && was.title === s.title) &&
-      (kept ? kept === asks(s) : !!then && asks(then) === asks(s)) &&
+    return !reworded(s, work.id) &&
       // Nothing reported for this step was sent back or waits.
       !sentBack(got.back) && works.every(a => a === work || !newest(a.id) || sentBack(newest(a.id)) || of(a.id)?.covers) &&
       !failing(works, work, got.back)
   }
 
-  // The steps of the plan whose newest result waits, after an earlier one of the same work was accepted.
+  // The steps of the plan that wait again: a newer result than the one accepted, or other words.
   const changed = () => (plan?.body.steps ?? []).flatMap((s, i) => {
     const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x)), work = works.at(-1), back = work && newest(work.id)
     if (!back || sentBack(back)) return []
-    const got = of(work.id), was = got ? got.covers ? undefined : got : works.slice(0, -1).map(a => of(a.id)).findLast(g => g?.on)
+    const got = of(work.id), was = got ? got.covers && !reworded(s, work.id) ? undefined : got : works.slice(0, -1).map(a => of(a.id)).findLast(g => g?.on)
     return was ? [{ n: i + 1, title: s.title, ...(was.own ? {} : { outside: true }) }] : []
   })
 
-  return { of, read, newest, step, plan, changed, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
+  return { of, read, newest, claimed, final, reworded, settled, step, plan, changed, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
 }
 
-module.exports = { open, asks, OWNER }
+module.exports = { open, asks, people, OWNER }

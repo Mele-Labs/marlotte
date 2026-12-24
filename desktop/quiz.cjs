@@ -63,7 +63,7 @@ function open({ sitting, now, changed: tell }) {
       const p = presses[r.now.id], { body } = r.asked, given = (said, state) => ({ ...decision.readAnswer(body.options, said), state })
       const answer = p && !['refused', 'stale'].includes(p.state) ? given(p.said, p.state === 'recorded' ? 'recorded' : 'waiting')
         : p ? given(p.said, 'refused')
-        : r.now.body.status === 'resolved' ? { ...given(r.now.body.resolution, 'recorded'), ...(r.now.caller === OWNER ? {} : { by: named(r.now.caller) }) }
+        : r.now.body.status === 'resolved' ? { ...given(r.now.body.resolution, 'recorded'), ...(sitting.pressed(r.now) ? {} : { by: r.now.caller === OWNER ? 'someone' : named(r.now.caller) }) }
         : skipped.has(r.now.id) ? { skipped: true } : null
       // Named by the entry an answer now would supersede.
       // Only an answer the journal has, or a skip, is one to give First mate.
@@ -76,7 +76,7 @@ function open({ sitting, now, changed: tell }) {
   // ---- What First mate was given ----
   function words({ shown, answer: a }) {
     if (a.skipped) return 'Skipped.' + (shown.recommended ? ' You recommended: ' + shown.recommended : '')
-    return (a.by ? `Answered by ${a.by}, not by me: ` : '') + [a.choice, a.words].filter(Boolean).join('\n')
+    return (a.by === 'someone' ? 'Recorded under my name, not pressed in this app: ' : a.by ? `Answered by ${a.by}, not by me: ` : '') + [a.choice, a.words].filter(Boolean).join('\n')
   }
   // The answers First mate hasn't been given, and whether each has an earlier one it was.
   function missing(z, given) {

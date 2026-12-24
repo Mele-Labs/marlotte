@@ -273,11 +273,13 @@ function open(binding, { read, changed }) {
     const waiting = x.kind === 'assignment' && back &&
       // The Engine takes no send-back once anything of the assignment was accepted.
       (action.input.kind === 'return' ? !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y))
-        : !acceptance.open(all, { pressed: isPress, saw }).of(t)?.covers) &&
+        : !acceptance.open(all, { pressed: isPress, saw }).settled(t, action.step)) &&
       !all.some(y => y.kind === 'return' && y.body?.handback === back.id && live(y))
     return { waits: !!waiting && back.id === action.handback }
   }
 
+  // An accept of a step, `row`, that says something else now.
+  const reworded = (a, row) => !!a.step && !!row?.title && acceptance.asks(row) !== a.step
   // Whether an entry is a press made in this app, word for word, and what was on show at it.
   const isPress = entry => pressed.has(proof(entry.key, entry.body)), saw = entry => shown.get(entry.key) ?? []
 
@@ -302,7 +304,7 @@ function open(binding, { read, changed }) {
     if (a.input.kind === 'decision') return view.decisions.some(d => d.entry === a.target && owner(d.waiting)) ? undefined : 'closed'
     const x = answerable(view, a.target)
     if (!x?.handback) return 'gone'
-    return x.accepted ? 'accepted' : x.handback.returned ? 'returned' : x.handback.entry !== a.handback ? x.handback.entry : undefined
+    return x.accepted?.own || (a.input.kind === 'return' && x.final) ? 'accepted' : x.handback.returned ? 'returned' : x.handback.entry !== a.handback ? x.handback.entry : undefined
   }
 
   // An answer that may still reach the journal late is only looked up, never sent again, and only so often,
@@ -385,12 +387,13 @@ function open(binding, { read, changed }) {
     // The owner's request. One action per target at a time: a second press while
     // one is sending, held or unknown sends nothing and returns the first.
     // Accepting and sending back share their target, the assignment. One
-    // recorded for an earlier handback no longer holds it once a newer one is shown.
+    // recorded for an earlier handback, or for other words of the step, no longer holds it once a newer one is shown.
     act(raw, view) {
       const r = request(raw)
       const shownBack = answerable(view, r.target)?.handback?.entry
+      const row = view?.steps?.find(s => s.assignment?.entry === r.target)
       const first = actions.find(a => a.target === r.target && !['refused', 'stale'].includes(a.state) &&
-        !(a.state === 'recorded' && a.input.kind !== 'decision' && a.handback !== shownBack))
+        !(a.state === 'recorded' && a.input.kind !== 'decision' && (a.handback !== shownBack || reworded(a, row))))
       if (first) return first.key
       need(view?.state === 'ready')
       // The decision as it was shown, so its card keeps its shape once answered.
@@ -410,8 +413,8 @@ function open(binding, { read, changed }) {
       } else {
         const a = answerable(view, r.target)
         if (r.handback !== undefined && r.handback !== a?.handback?.entry) throw new Moved()
-        need(a?.handback && !a.accepted && !a.handback.returned && !(r.action === 'return' && a.acceptedBefore?.final))
-        const row = view.steps.find(s => s.assignment === a)
+        // Only the owner's own press closes a result to them.
+        need(a?.handback && !a.accepted?.own && !a.handback.returned && !(r.action === 'return' && a.final))
         if (r.action === 'accept' && row?.title) step = acceptance.asks(row)
         // The handback shown, kept here for an accept too, though its record names only the assignment.
         handback = a.handback.entry
@@ -465,7 +468,7 @@ function open(binding, { read, changed }) {
         // Nothing is being checked until the connection is back, and the card says so.
         ...(stands(a) === 'unknown' && view.lost === 'unreachable' ? { offline: true } : {}),
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
-        ...(a.handback ? { handback: a.handback } : {}),
+        ...(a.handback ? { handback: a.handback } : {}), ...(reworded(a, view.steps?.find(s => s.assignment?.entry === a.target)) ? { reworded: true } : {}),
         question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.state === 'stale' ? { at: a.at } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },

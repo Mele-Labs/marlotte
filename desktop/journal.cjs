@@ -168,8 +168,10 @@ function fold(voyage, brief, journal, check) {
   const byId = new Map(journal.all.map(x => [x.id, x]))
   const superseded = new Set(journal.all.map(x => x.supersedes).filter(Boolean))
   // `by` is always who recorded the entry. What an entry's body says about who did
-  // the work (run_by, accepted_by) is a claim and keeps its own field.
-  const source = x => x ? { level: x.level, by: who(x.caller), agent: x.caller.startsWith('agent:'), at: x.recorded_at } : { level: null }
+  // the work (run_by, accepted_by) is a claim and keeps its own field. The owner is named only for their own press here
+  // (acceptance.cjs): `outside` is one recorded under their name without it.
+  const people = acceptance.people(check.pressed)
+  const source = x => x ? { level: x.level, by: people.by(x), agent: x.caller.startsWith('agent:'), at: x.recorded_at, ...(people.outside(x) ? { outside: true } : {}) } : { level: null }
   const latest = (kind, test) => journal.all.filter(x => x.kind === kind && !superseded.has(x.id) && test(x.body)).at(-1)
 
   // What the owner pressed in this app stands, whatever another program recorded under their name after it.
@@ -180,8 +182,7 @@ function fold(voyage, brief, journal, check) {
 
   // What stands accepted, and of which result (acceptance.cjs).
   const work = acceptance.open(journal.all, check.pressed && { pressed: check.pressed, saw: check.saw })
-  const taken = got => ({ acceptedBy: got.record.body.accepted_by, judgment: got.record.body.judgment, ...source(got.record),
-    ...(got.record.caller === acceptance.OWNER && !got.own ? { outside: true } : {}) })
+  const taken = got => ({ acceptedBy: people.named(got.record.body.accepted_by, got.record), judgment: got.record.body.judgment, ...source(got.record), ...(got.own ? { own: true } : {}) })
 
   // Listed only for a handback that names pictures or videos.
   const media = back => {
@@ -199,7 +200,7 @@ function fold(voyage, brief, journal, check) {
       ...(returned ? { returned: { reason: returned.body.reason, ...source(returned), ...(returned.caller === acceptance.OWNER && !check.pressed?.(returned) ? { outside: true } : {}) } } : {}) }
   }
 
-  function assignment(id, deciding) {
+  function assignment(id, step) {
     const x = byId.get(id)
     if (!x) return undefined
     const b = x.body
@@ -207,16 +208,18 @@ function fold(voyage, brief, journal, check) {
       maybe(b.holder.provider, 128) && maybe(b.holder.harness, 128) && maybe(b.branch, 256))
     const got = work.of(id), back = work.newest(id)
     if (got) need(text(got.record.body.accepted_by, 128) && text(got.record.body.judgment))
+    // Accepted for what the step no longer says, so it waits for them again.
+    const old = step && !journal.partial ? work.reworded(step, id) : undefined, claim = work.claimed(id)
     // What was accepted before this: an earlier result of the same work, even one corrected since, or of the step's work before it.
-    const prior = got || !deciding ? undefined : live.filter(a => a.body.step === b.step && a.seq < x.seq).map(a => work.of(a.id)).findLast(g => g?.on)
-    const past = got ? got.covers ? undefined : got : prior
+    const prior = got || !step ? undefined : live.filter(a => a.body.step === b.step && a.seq < x.seq).map(a => work.of(a.id)).findLast(g => g?.on)
+    const past = got ? got.covers && !old ? undefined : got : prior
     const backs = journal.all.filter(h => h.kind === 'handback' && h !== back && (h === past?.on || (!superseded.has(h.id) && h.body.assignment === id)))
     const checks = journal.all.filter(v => v.kind === 'verification' && v.body.assignment === id && !superseded.has(v.id))
       .map(v => {
         const c = v.body
         need(text(c.run_by, 128) && text(c.candidate, 128) && text(c.command, 2048) &&
           Number.isSafeInteger(c.exit_code) && typeof c.independent === 'boolean')
-        return { entry:v.id, ranBy: c.run_by, candidate: c.candidate, command: c.command, exit: c.exit_code,
+        return { entry:v.id, ranBy: people.named(c.run_by, v), candidate: c.candidate, command: c.command, exit: c.exit_code,
           independent: c.independent, refs: refs(v.refs, check), ...source(v) }
       }).reverse()
     const named = [...(b.branch ? [{ kind: 'branch', id: b.branch }] : []), ...(back?.body.commits ?? []).map(c => ({ kind: 'commit', id: c })),
@@ -230,9 +233,13 @@ function fold(voyage, brief, journal, check) {
       // What came before it for the same work, oldest first.
       ...(backs.length ? { before: backs.map(handed) } : {}),
       checks,
-      accepted: got?.covers ? taken(got) : undefined,
-      // Accepted, and reported again since. `final` when the Engine takes no send-back of this work any more.
-      ...(back && past ? { acceptedBefore: { ...taken(past), ...(past.on ? { handback: past.on.id } : {}), ...(got ? { final: true } : {}) } } : {}),
+      accepted: got?.covers && !old ? taken(got) : undefined,
+      // Who says the owner accepted this, with no press of theirs here.
+      ...(claim && !(got?.own && got.covers) ? { claimed: source(claim) } : {}),
+      // The Engine takes no send-back of this work any more.
+      ...(back && work.final(id) ? { final: true } : {}),
+      // Accepted, and reported again since, or its step reworded: `asked` is what it was accepted for.
+      ...(back && past ? { acceptedBefore: { ...taken(past), ...(past.on ? { handback: past.on.id } : {}), ...(old ? { asked: { title: old.title, outcome: old.outcome } } : {}) } } : {}),
     }
   }
 
@@ -283,7 +290,7 @@ function fold(voyage, brief, journal, check) {
     const failure = live.filter(a => a.id === x.id || (a.body.step === x.body.step && ['same', 'unknown'].includes(basis(a))))
       .flatMap(a => checks(a).filter(v => v.body.exit_code !== 0 && v.seq > Math.max(since, passed(a) ?? 0)))
       .sort((a, b) => a.seq - b.seq).at(-1)
-    return failure && { ranBy: failure.body.run_by, other: failure.body.assignment !== x.id, ...source(failure) }
+    return failure && { ranBy: people.named(failure.body.run_by, failure), other: failure.body.assignment !== x.id, ...source(failure) }
   }
   const steps = planned.map(s => {
     need(text(s.id, 128) && text(s.title, 1024) && maybe(s.outcome, 4096) && maybe(s.role, 128) && list(s.needs, 64) &&
@@ -291,7 +298,7 @@ function fold(voyage, brief, journal, check) {
     return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, status: s.status, ...source(planEntry),
       // Nothing is called accepted from a journal read in part.
       ...(planEntry && !journal.partial && work.step(s) ? { accepted: true } : {}),
-      assignment: assignment(deciding(s.id), true) }
+      assignment: assignment(deciding(s.id), s) }
   })
   // Assignments that decide no step above: the step was retired, changed or assigned again, or
   // the brief left it out. Each keeps its record, and none counts toward a step. `step` is the
@@ -328,7 +335,8 @@ function fold(voyage, brief, journal, check) {
   if (brief.handoff) {
     const h = { ...brief.handoff, ...byId.get(brief.handoff.entry)?.body }
     need(text(h.from, 128) && text(h.next, 1024) && list(h.in_flight, 64) && list(h.questions, 64))
-    handoff = { from: h.from, next: h.next, inFlight: h.in_flight ?? [], questions: h.questions ?? [], ...source(byId.get(h.entry)) }
+    const wrote = byId.get(h.entry)
+    handoff = { from: wrote ? people.named(h.from, wrote) : h.from, next: h.next, inFlight: h.in_flight ?? [], questions: h.questions ?? [], ...source(byId.get(h.entry)) }
   }
   const o = brief.omitted
   need(o && ['steps', 'assignments', 'decisions', 'handbacks'].every(k => Number.isSafeInteger(o[k])))

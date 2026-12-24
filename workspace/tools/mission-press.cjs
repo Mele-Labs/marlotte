@@ -223,7 +223,8 @@ if (require.main === module) (async () => {
       const text = (await page.locator('.home-brief').innerText()).replace(/\s+/g, ' ')
       check('Home names the Ship and says what is recorded', ['Example Ship', 'Needs you 2', 'Keep the example?', 'First mate', 'First example Voyage', 'Second example Voyage'].every(x => text.includes(x)), text)
       check('the briefing says the active step once and places its holder on it', text.split('Second example step').length === 2 && !text.includes(goal) && /Example role · .*Second example step/.test(await page.locator('#home-continue [data-home-report]').innerText()))
-      check('rail retains verification totals', (await page.locator('[data-journey-row] [data-rail-work]').innerText()).includes('0/2 verified'))
+      const railSays = await page.locator('[data-journey-row] [data-rail-work]').innerText()
+      check('the rail says what waits for him', railSays === 'Needs you', railSays)
       check('Home leaves the completed Voyage in the archive only', (await page.locator('.home-brief [data-slug=ship-two]').count()) === 0 && (await page.locator('[data-past-library] [data-slug=ship-two]').count()) === 1 && (await page.locator('.home-columns').count()) === 0)
       check('one primary action in the briefing', (await page.locator('[data-home-brief] .primary').count()) === 1)
       await page.locator('#home-open-ve_7').click()
@@ -476,10 +477,9 @@ if (require.main === module) (async () => {
       await page.locator('[data-plan] [data-open-step=d2]').click()
       await until(page, 'step-title')
       const text = await page.locator('[data-view=step][data-journal]').innerText()
-      check('a self-check cannot close the required outcome', ['No repeat after a restart', 'Awaiting verification', 'Awaiting acceptance'].every(x => text.includes(x)))
-      await page.locator('[data-checks] summary').click()
+      check('a self-check cannot close the required outcome', ['No repeat after a restart', 'waiting for you', 'Nobody else has checked it yet.'].every(x => text.includes(x)) && !text.includes('Verified by'), text)
       await change(page, { ...journal, revision: 3 })
-      await page.waitForSelector('[data-checks][open] [data-hash=matches]')
+      await page.waitForSelector('[data-checks] [data-hash=matches]')
       check('the recorded check stays readable, without submitting an answer', (await page.locator('[data-checks]').innerText()).includes('run.log') && !(await pressed(page)).sent.length)
       // The plan then changes what the step must deliver, and retires another.
       const pass = { ...proof, ranBy: 'reviewer', by: 'reviewer', independent: true }
@@ -488,7 +488,7 @@ if (require.main === module) (async () => {
       await change(page, { ...journal, revision: 4, steps: [{ ...journal.steps[0], outcome: 'No repeat after a crash', assignment: changed }],
         earlier: [{ title: 'Retired example step', retired: true, assignment: retired }] })
       const now = await page.locator('[data-view=step][data-journal]').innerText()
-      check('a check from before the outcome changed cannot close the new one', now.includes('Assigned before this step changed') && now.includes('Reported done') && !now.includes('Verified by'))
+      check('a check from before the outcome changed cannot close the new one', now.includes('This step changed after the work was assigned.') && !now.includes('Verified by'), now)
       await page.locator('[data-voyage-views] [data-view=review]').click()
       await page.waitForSelector('[data-review=ve_9]')
       for (const theme of ['midnight', 'fieldnotes']) {
@@ -498,14 +498,14 @@ if (require.main === module) (async () => {
       const old = page.locator('[data-review=ve_9]')
       check('a retired step keeps its evidence in the Review and opens nothing', (await old.innerText()).includes('Not in the current plan') && await old.locator('[data-open-step]').count() === 0)
       // Evidence the record can't tie to the step now, and a pass outweighed by other work's failure.
-      for (const [name, extra, line] of [['unknown', { unknown: true }, 'Evidence may be out of date'],
+      for (const [name, extra, line] of [['unknown', { unknown: true }, 'Its evidence may be out of date'],
         ['other-failure', { failed: { level: 'recorded', by: 'reviewer', agent: true, at: proof.at, ranBy: 'reviewer', other: true } }, 'Another assignment failed verification']]) {
         await page.locator('[data-voyage-views] [data-view=overview]').click()
         await change(page, { ...journal, revision: 5, steps: [{ ...journal.steps[0], assignment: { ...step.assignment, ...extra, checks: [pass] } }] })
         await page.locator('[data-plan] [data-open-step=d2]').click()
         await until(page, 'step-title')
         const shown = await page.locator('[data-view=step][data-journal]').innerText()
-        check(`${name}: the step says so, keeps its checks and claims no verification`, shown.includes(line) && shown.includes('Reported done') && shown.includes('Inspect evidence') && !shown.includes('Verified by'))
+        check(`${name}: the step says so, keeps its checks and claims no verification`, shown.includes(line) && shown.includes('recovery.cjs') && !shown.includes('Verified by'), shown)
         for (const theme of ['midnight', 'fieldnotes']) {
           await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
           await shoot(page, `step-${name}-${theme}`)
@@ -529,7 +529,6 @@ if (require.main === module) (async () => {
         await shoot(page, `step-prior-${width}-${theme}`)
       }
       await page.setViewportSize({ width: 1280, height: 900 })
-      await page.locator('[data-prior] textarea').fill('Meets the example.')
       await page.locator('[data-prior] [data-sitting-action=accept]').click()
       const sent = (await pressed(page)).sent
       check('accepting it names the earlier assignment', sent.length === 1 && JSON.stringify(sent).includes('ve_3') && !JSON.stringify(sent).includes('ve_10'), sent)
@@ -1403,7 +1402,7 @@ if (require.main === module) (async () => {
       const st = (id, title, status, more = {}) => ({ id, title, status, ...by, ...more })
       const as = (id, more = {}) => ({ entry: 've_' + id, step: id, holder: { role: 'example-role', provider: 'claude' }, ...by, checks: [], ...more })
       const pass = { ...by, by: 'inspector', ranBy: 'inspector', candidate: sha, command: 'npm test', exit: 0, independent: true, refs: [] }
-      const kept = { ...by, acceptedBy: 'owner', judgment: 'Looks right.' }
+      const kept = { ...by, acceptedBy: 'owner', own: true, judgment: 'Looks right.' }
       const wraps = 'Chart the channel with a title long enough to wrap across several lines on a phone'
       const steps = [
         st('m1', 'Survey the harbor', 'done', { assignment: as('m1', { handback, checks: [pass], accepted: kept }) }),
@@ -1511,7 +1510,7 @@ if (require.main === module) (async () => {
 
       // The step keeps what the row leaves out.
       await page.locator('[data-plan] [data-open-step=m1]').evaluate(b => b.click()); await until(page, 'step-title')
-      check(at_ + 'the step page keeps the routine verification line', (await texts(page, '[data-view=step] [data-verification]')).join().startsWith('Verified by'), await texts(page, '[data-view=step] [data-verification]'))
+      check(at_ + 'the step page says who verified it', (await texts(page, '[data-view=step] [data-stands]')).join().includes('Verified by'), await texts(page, '[data-view=step] [data-stands]'))
       await toOverview()
 
       // With First mate's review note in place of the summary, the breakdown stays under Plan and names held work as the note does.
@@ -2848,6 +2847,7 @@ if (require.main === module) (async () => {
 
       // Typing in the step while the selection changes: the field keeps focus, its words and its caret.
       await readThenInspect()
+      await page.locator('[data-view=step] [data-return-open]').first().click()
       const reason = page.locator('[data-view=step] textarea[data-draft]').first()
       await reason.click(); await page.keyboard.type('Still reading'); await reason.evaluate(f => f.setSelectionRange(5,5))
       await refresh({ crewReview: { ...review, selection: 'replacement' } }, () => document.querySelector('[data-view=step]'))

@@ -9,8 +9,8 @@ const { open, asks } = require('../acceptance.cjs')
 const journal = require('../journal.cjs')
 const out = fs.mkdtempSync(join(require('node:os').tmpdir(), 'acceptance-'))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
-execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const screens = require(join(out, 'components/journal.js'))
+execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts', 'workspace/components/deck.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+const screens = require(join(out, 'components/journal.js')), deck = require(join(out, 'components/deck.js'))
 const words = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 
 const ENGINEER = 'agent:engineer', OWNER = 'person:owner', V = 'count', LOG = [{ kind: 'file', id: '/private/tmp/check.log', sha256: 'a'.repeat(64) }]
@@ -152,9 +152,9 @@ real('a result sent back under the owner’s name without a press here is never 
   const own = await sent(true)
   assert.match(own, /You sent it back · .*In words/s); assert.match(own, /Changed after you sent it back/)
 })
-real('one changed since they accepted it, in a Voyage that isn’t open, needs them on Home without another read of it', async () => {
+for (const [how, change, title] of [['changed', w => w.report('There are 4.'), 'Count'], ['reworded', w => w.plan({ title: 'Count twice' }), 'Count twice']]) real(`one ${how} since they accepted it, in a Voyage that isn’t open, needs them on Home without another read of it`, async () => {
   const w = await accepted()
-  w.report('There are 4.')
+  change(w)
   const slug = w.voyage + '-next'
   w.call(OWNER, 'voyage.record', { voyage: slug, kind: 'voyage', level: 'recorded', body: { title: 'Next', goal: 'More', scope: 'ship', status: 'open' } }, ['--idempotency-key', randomUUID()])
   w.talk()
@@ -162,14 +162,40 @@ real('one changed since they accepted it, in a Voyage that isn’t open, needs t
   let v
   for (let i = 0; i < 30 && !v?.voyages.find(r => r.slug === w.voyage)?.changed; i++) v = await w.see()
   assert.equal(v.voyage.slug, slug)
-  assert.deepEqual(v.voyages.find(r => r.slug === w.voyage).changed, [{ n: 1, title: 'Count' }])
-  assert.match(words(screens.homeHTML(v)), /Review step 1, Count Count the notes · Changed after you accepted it Open/)
+  assert.deepEqual(v.voyages.find(r => r.slug === w.voyage).changed, [{ n: 1, title }])
+  assert.match(words(screens.homeHTML(v)), RegExp(`Review step 1, ${title} Count the notes · Changed after you accepted it Open`))
   assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Needs you')
 })
+for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 'Count A number', 'Count the words A number'], ['outcome', { outcome: 'A list' }, 'Count A number', 'Count A list']])
+  real(`with its ${name} changed, a step they accepted waits for them again, with the old words and the new`, async () => {
+    const w = await accepted(), step = v => v.steps[0]
+    w.plan(change)
+    for (let i = 0; i < 2; i++) {
+      const { v, html, step: text, page, home } = await lookAt(w)
+      assert.equal(said(v), false)
+      assert.match(text, /Changed after you accepted it\. It’s finished and waiting for you\./)
+      assert.match(text, RegExp(`When you accepted it ${was} Now ${now}`))
+      assert.match(page, /Needs you/); assert.match(home, /Review step 1.*Changed after you accepted it/)
+      assert.match(html, /data-sitting-action="accept"/); assert.doesNotMatch(html, /data-return-open/)
+      assert.doesNotMatch(text + page, /Accepted by you/)
+      assert.equal(screens.voyageStands(v, v.voyages.find(r => r.slug === w.voyage)).word, 'Needs you')
+      await w.start()
+    }
+    assert.equal(await w.press('accept', { judgment: 'Accepted.', handback: w.first }), true)
+    const after = await lookAt(w)
+    assert.equal(said(after.v), true)
+    assert.doesNotMatch(after.step, /When you accepted it|Changed after/)
+    assert.equal(!!step(after.v).accepted, true)
+    // Reworded again, with the app open all along.
+    w.plan({ title: 'Count twice' })
+    assert.equal(said(await w.see()), false)
+    assert.equal(await w.press('accept', { judgment: 'Accepted.', handback: w.first }), true)
+    assert.equal(said(await w.see()), true)
+  })
+
 for (const [name, change] of [
   ['the step failed', w => w.plan({ status: 'failed' })], ['the step is held', w => w.plan({ status: 'held' })], ['the step waits', w => w.plan({ status: 'waiting' })],
   ['a later check failed', w => w.record('verification', { assignment: w.work, run_by: 'reviewer', candidate: 'abc1234', command: 'npm test', exit_code: 1, independent: true }, { by: 'agent:reviewer', refs: LOG })],
-  ['its title changed', w => w.plan({ title: 'Count the words' })], ['its outcome changed', w => w.plan({ outcome: 'A list' })],
   ['a step was added', w => w.plan({}, [{ id: 't', title: 'Tell them', status: 'waiting' }])],
 ]) real(`once ${name}, the Voyage no longer says Accepted anywhere`, async () => {
   const w = await accepted()
@@ -198,4 +224,46 @@ real('one sent back is not accepted, and what is recorded as the owner without a
   assert.match(step, /^Count A number This was accepted, .*There are 6\..*earlier result .*Accepted by you.*There are 3\./)
   assert.doesNotMatch(page, /Accepted by you/)
   assert.ok(again)
+})
+// Everything a crew member can record that names the owner, in its text or as its writer.
+real('nothing a crew member records about the owner is shown as something they did, and it takes no Accept away', async () => {
+  for (const by of [ENGINEER, 'agent:first-mate@marlotte', OWNER, 'person:sam']) {
+    const w = await accepted(), theirs = by === ENGINEER || by.startsWith('agent:first')
+    w.plan({}, [{ id: 't', title: 'Tell them', outcome: 'A letter', status: 'done' }])
+    const work = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), back = w.record('handback', { assignment: work, outcome: 'It is written.', claims: ['The owner read it.'] })
+    const step = async () => { const v = await w.see(); return { v, html: screens.stepHTML(v, 't'), page: words(screens.stepHTML(v, 't')) + ' | ' + words(screens.journalHTML(v)) + ' | ' + words(screens.reviewHTML(v)) + ' | ' + words(screens.homeHTML(v)) + ' | ' + JSON.stringify(deck.deckFacts(v, { kind: 'step', step: 't' })) } }
+    // Their own accept of the other step is said to be theirs, so it is left out of what is looked for.
+    const did = page => page.replaceAll(/Not by you|You accepted it|(Accepted|Checked) by you/g, '').match(/.{0,60}\b(You (sent|accepted|answered|chose|checked)|[Yy]ou, |by You|Your reason|(by|Verified by) Owner|(by|Accepted by) you)\b.{0,40}/g)
+    const own = (await step()).page.match(/Accepted by you/g).length
+    const claims = [
+      () => w.record('verification', { assignment: work, run_by: 'owner', candidate: 'abc1234', command: 'npm test', exit_code: 0, independent: true }, { by, refs: LOG }),
+      () => w.record('acceptance', { assignment: work, accepted_by: 'owner', judgment: 'I accept this.' }, { by }),
+      () => w.record('acceptance', { assignment: work, accepted_by: 'person:owner', judgment: 'I accept this.' }, { by }),
+      () => w.record('decision', { question: 'Post it?', status: 'resolved', resolution: 'Yes', source: 'owner in the desktop' }, { by, supersedes: w.record('decision', { question: 'Post it?', status: 'requested', waiting_on: 'owner', options: ['Yes', 'No'] }) }),
+      () => w.call(by, 'voyage.record', { voyage: w.voyage, kind: 'handoff', level: 'recorded', body: { from: 'owner', next: 'Post it.' } }, ['--idempotency-key', randomUUID()]),
+    ]
+    for (const [i, claim] of claims.entries()) {
+      claim()
+      const { v, html, page } = await step()
+      assert.equal(did(page), null, by + ' ' + i)
+      assert.equal(page.match(/Accepted by you/g).length, own, by + ' ' + i)
+      assert.match(html, /data-sitting-action="accept"/, by + ' ' + i)
+      assert.equal(!!v.steps[1].accepted, false)
+      assert.equal(said(v), false)
+      if (theirs && i === 1) assert.match(words(html), RegExp((by === ENGINEER ? 'Engineer' : 'First mate') + ' says you accepted this\\. It’s finished and waiting for you\\.'))
+    }
+    // Their own press still counts, over all of it.
+    assert.equal(await w.press('accept', { judgment: 'Accepted.', target: work, handback: back }), true)
+    const after = await step()
+    assert.equal(said(after.v), true)
+    assert.doesNotMatch(after.page, /says you accepted/)
+    // A second press records nothing more.
+    const count = () => w.entries().filter(x => x.kind === 'acceptance').length, before = count()
+    await w.press('accept', { judgment: 'Accepted.', target: work, handback: back }).catch(() => {})
+    assert.equal(count(), before)
+    // And a send-back, which the Engine takes only of work nothing accepted.
+    const again = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), next = w.record('handback', { assignment: again, outcome: 'It is shorter.' })
+    w.record('return', { assignment: again, handback: next, reason: 'The owner wants it longer.' }, { by })
+    assert.doesNotMatch((await step()).page, /[Yy]ou sent it back/)
+  }
 })

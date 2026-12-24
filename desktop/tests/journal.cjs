@@ -357,13 +357,12 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
   fixture(); mode('')
   const v = (await opened()).read().journal
   const r = s => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, holder: { role: 'first-mate', provider: 'anthropic' },
-    accepted: { ...s.assignment.accepted, acceptedBy: 'owner', by: 'first-mate-claude' } } } : s
+    accepted: { ...s.assignment.accepted, acceptedBy: 'ux-principal', by: 'first-mate-claude' } } } : s
   const html = whole({ ...v, steps: v.steps.map(r) })
   assert.match(text(html), /data-step="r1".*data-assignment>First mate · Claude<\/p>/s)
-  // The owner reads as you, as "Needs you" does.
-  assert.match(text(html), /data-verification>Awaiting verification · Accepted by you · reported by First mate \(Claude\)</)
+  assert.match(text(html), /data-verification>Awaiting verification · Accepted by UX Principal · reported by First mate \(Claude\)</)
   // Who accepted is said in that line; the receipts give the reason, and who reported it.
-  assert.match(html, /<h3>Your reason<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
+  assert.match(html, /<h3>Reason<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
   // A holder reads by its alias with the role in the title; an alias that names its provider isn't followed by it.
   const as = (holder) => text(journalHTML({ ...v, steps: v.steps.map(s => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, holder } } : s) }))
   assert.match(as({ role: 'engine', alias: 'r1-implementer', provider: 'anthropic' }), /data-step="r1".*data-assignment>R1 implementer · Claude<\/p>/s)
@@ -698,7 +697,7 @@ test('a handback sent back reads as sent back, with the newest reason and who se
   const { read } = await opened()
   const v = read().journal
   const a = v.steps.find(s => s.assignment?.entry === d1.id).assignment
-  assert.deepEqual(a.handback.returned, { reason: 'Screens and tests missing.', level: 'recorded', by: 'owner', agent: false, at, outside: true })
+  assert.deepEqual(a.handback.returned, { reason: 'Screens and tests missing.', level: 'recorded', by: 'someone', agent: false, outside: true, at })
   assert.equal(a.accepted, undefined, 'Sent back is not accepted')
   const html = whole(v)
   // No press made in this app is known here, so it doesn't say who.
@@ -815,7 +814,7 @@ const planned = (revision, ...steps) => e('plan', { revision, steps: steps.map((
 const assigned = (step = 's') => e('assignment', { step, holder: { role: 'builder' } })
 const handed = a => e('handback', { assignment: a.id, outcome: 'Search built.', commits: ['abc1234'], claims: [] }, { caller: 'agent:builder' })
 const checked = (a, exit_code = 0, extra = {}) => e('verification', { assignment: a.id, candidate: 'abc1234', command: 'npm test ' + a.id, exit_code, run_by: 'reviewer', independent: true, ...extra }, { caller: 'agent:reviewer' })
-const accepted = a => e('acceptance', { assignment: a.id, accepted_by: 'owner', judgment: 'Search works.' })
+const accepted = a => e('acceptance', { assignment: a.id, accepted_by: 'first-mate', judgment: 'Search works.' })
 
 test('a check of an earlier required outcome doesn’t verify a new one, and stays readable', async () => {
   const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a), ok = accepted(a)

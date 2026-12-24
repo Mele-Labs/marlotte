@@ -89,6 +89,8 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
 
   // A Voyage's or a Mission's own Pages, where it has room for them.
   let host: HTMLElement | null = null, at: PagePlace = { kind: 'ship' }
+  // Plans' Pages the list didn't have, each looked for once: another program can make one without this window being told.
+  const sought = new Set<string>()
   function paint() {
     if (!host?.isConnected) return
     host.hidden = !store.places()
@@ -103,6 +105,11 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
     host = into
     at = place
     if (!host) return
+    const page = host.dataset.planPage
+    if (page && store.places() && !sought.has(page) && !find({ page })) {
+      sought.add(page)
+      void store.refresh()
+    }
     host.onclick = ev => {
       const b = (ev.target as Element).closest<HTMLElement>('button'), back = { label: name(place), run: () => places.open(place) }
       if (!b || b.dataset.pageActions !== undefined) return

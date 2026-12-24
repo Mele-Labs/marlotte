@@ -93,6 +93,7 @@ const complaint = 'Ask a second pilot.'
     await part('after a send back', async () => {
       const first = handback('ve_4', 'First try.'), s = await open(browser, view([step('d1', 've_3', first)]))
       await s.step('d1')
+      await s.page.locator('[data-return-open]').click()
       await s.page.locator(reason).fill(complaint)
       await s.page.locator('[data-sitting-action=return]').click()
       const said = { ve_3: { state: 'recorded', kind: 'return', said: complaint, handback: 've_4' } }
@@ -101,17 +102,14 @@ const complaint = 'Ask a second pilot.'
       check('the next result has an empty reason box', await s.words(reason) === '', await s.words(reason))
       await s.page.locator('[data-sitting-action=accept]').click()
       await s.page.waitForTimeout(80)
-      check('Accept asks why, and records nothing by itself', s.sent.length === 1 && await s.page.locator('[data-accept] [data-invalid]').isVisible(), s.sent)
-      await s.page.locator(reason).fill('Both pilots agree.')
-      await s.page.locator('[data-sitting-action=accept]').click()
-      await s.page.waitForTimeout(80)
-      check('and the approval is what was written for it', JSON.stringify(s.sent[1]) === JSON.stringify({ action: 'accept', target: 've_3', judgment: 'Both pilots agree.' }), s.sent[1])
+      check('Accept records it in one press, with none of the words written before', JSON.stringify(s.sent.slice(1)) === JSON.stringify([{ action: 'accept', target: 've_3', judgment: 'Accepted.', handback: 've_5' }]), s.sent)
       await s.close()
     })
     // A newer result arrives while a reason is being written.
     await part('a newer result while writing', async () => {
       const s = await open(browser, view([step('d1', 've_3', handback('ve_4', 'First try.'))]))
       await s.step('d1')
+      await s.page.locator('[data-return-open]').click()
       await s.page.locator(reason).fill(complaint)
       await s.push(view([step('d1', 've_3', handback('ve_5', 'Second try.'))]))
       const card = await s.page.locator('[data-accept]').innerText()
@@ -144,10 +142,12 @@ const complaint = 'Ask a second pilot.'
     await part('⌘↵ on a result', async () => {
       const s = await open(browser, view([step('d1', 've_3', handback('ve_4', 'First try.'))]))
       await s.step('d1')
+      await s.page.locator('[data-return-open]').click()
       await s.page.locator(reason).fill(complaint)
       await s.page.keyboard.press('Meta+Enter')
       await s.page.waitForTimeout(120)
       check('⌘↵ in the reason accepts nothing and says no failure', !s.sent.length && !(await s.page.locator('[data-accept]').innerText()).includes('Not recorded'), s.sent)
+      await s.page.locator('[data-return-close]').click()
       await s.page.locator('[data-sitting-action=accept]').focus()
       await s.page.keyboard.press('Enter')
       await s.page.waitForTimeout(120)
@@ -193,7 +193,7 @@ const complaint = 'Ask a second pilot.'
     await part('opened again', async () => {
       const journal = view([step('d1', 've_3', handback('ve_4', 'First try.')), step('d2', 've_13', handback('ve_14', 'Other.'))], [ask('ve_7', 'One chart or two?'), ask('ve_8', 'Keep the light?')])
       let s = await open(browser, journal)
-      await s.step('d1'); await s.page.locator(reason).pressSequentially(complaint)
+      await s.step('d1'); await s.page.locator('[data-return-open]').click(); await s.page.locator(reason).pressSequentially(complaint)
       await s.sitting()
       await s.page.locator('[data-choose=ve_7]').click(); await s.page.locator(answer).pressSequentially('Two, by tide')
       await s.page.locator('[data-choose=ve_8]').click(); await s.page.locator('#answer-ve_8-1').check()
@@ -228,9 +228,8 @@ const complaint = 'Ask a second pilot.'
       s.evidence = ticket => { s.asked.push(ticket); return ticket.startsWith('file') ? { title: 'run.log', text: '<b>ok 1</b>\n' + long }
         : ticket.startsWith('commit') ? { title: 'Move the buoy', sha: commit, at, message: 'Move the buoy\n\nBy the tide.', cut: false, files: [{ path: 'chart.txt', added: 1, deleted: 1, lines: ['@@ -1 +1 @@', '-a', '+' + long] }] } : null }
       await s.step('d1')
-      await s.page.locator('details[data-checks] > summary').click()
-      const name = t => s.page.locator(`[data-checks] [data-open-evidence="${t}"]`), sheet = s.page.locator('dialog[data-evidence-view]')
-      check(width + ' only what opens is a button', await s.page.locator('[data-checks] [data-open-evidence]').count() === 3, await s.page.locator('[data-checks]').innerHTML())
+      const name = t => s.page.locator(`[data-named] [data-open-evidence="${t}"]`), sheet = s.page.locator('dialog[data-evidence-view]')
+      check(width + ' only what opens is a button', await s.page.locator('[data-named] [data-open-evidence]').count() === 3, await s.page.locator('[data-named]').innerHTML())
       const fits = async what => { const r = await s.page.evaluate(() => { const d = document.querySelector('dialog[data-evidence-view]'); return [document.documentElement.scrollWidth - innerWidth, d.scrollWidth - d.clientWidth] }); check(width + ' ' + what + ' fits', r.every(n => n <= 0), r) }
       await name('commit ' + commit).click(); await sheet.waitFor()
       const shown = await sheet.innerText()
@@ -252,7 +251,7 @@ const complaint = 'Ask a second pilot.'
       check(width + ' each press asked once', s.asked.length === 3, s.asked)
       await s.page.evaluate(() => document.querySelector('[data-open-evidence]').click()); await s.page.waitForTimeout(80)
       check(width + ' a script opens nothing', s.asked.length === 3, s.asked)
-      if (shots) { await s.page.keyboard.press('Escape'); await s.page.locator('[data-checks]').screenshot({ path: path.join(shots, 'evidence-' + width + '.png') }) }
+      if (shots) { await s.page.keyboard.press('Escape'); await s.page.locator('[data-named]').screenshot({ path: path.join(shots, 'evidence-' + width + '.png') }) }
       await s.close()
     })
     await part('words that can’t be kept', async () => {

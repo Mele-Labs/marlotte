@@ -224,6 +224,12 @@ test('another’s answer says whose it is, and one nobody but others gave isn’
   for (const id of ['ve_1', 've_2', 've_3']) settle(x, id)
   await x.app.idle()
   assert.equal(none.thread.length, 0)
+  // Written under the owner's name with no press of this app's, it isn't said to be theirs either.
+  const y = await world(), told = talk(y.app.host)
+  settle(y, 've_3', 'person:owner'); await y.app.idle()
+  await y.answer(0, 0); await y.answer(1, 0); await y.app.idle()
+  assert.equal(y.quiz().answers[2].by, 'someone')
+  assert.match(told.thread[0].text, /\nRecorded under my name, not pressed in this app: Weekly classes\nFor now$/)
 })
 test('a shortened answer and a question asked again are new to First mate', async () => {
   const w = await world(), t = talk(w.app.host)

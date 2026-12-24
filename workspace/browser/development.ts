@@ -2524,7 +2524,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         // Send back share the form, so neither can be pressed while one is in flight. The
         // pressed one keeps focus, so the redraw can put it on what became of the press;
         // a disabled button would drop it to the page.
-        const others = [...form.querySelectorAll<HTMLButtonElement>('button[data-sitting]')].filter(b => b !== sit)
+        const others = [...form.querySelectorAll<HTMLButtonElement>('button[data-sitting], [data-return-open], [data-return-close]')].filter(b => b !== sit)
         sit.style.minWidth = sit.offsetWidth + 'px'
         for (const b of others) b.disabled = true
         sit.setAttribute('aria-disabled', 'true')
@@ -3130,7 +3130,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         note.className = 'journey-note'
         note.dataset.earlierWords = ''
         note.textContent = 'You wrote this about an earlier result: “' + earlier + '”'
-        text.after(note)
+        text.form!.append(note)
       }
       // The same snapshot, word for word, takes back what was open and focused in it. A
       // different one, other work, another Voyage or lost access starts as drawn.
