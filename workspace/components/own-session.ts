@@ -101,10 +101,11 @@ const ours: Record<string, [Icon, (x: Input, name: string | undefined, i: OwnToo
 const mine = (i: OwnTool) => /^mcp__marlotte__(.+)$/.exec(i.name)?.[1]
 // What a session looks up for itself, which says nothing to the owner once it worked.
 const chores = new Set(['ToolSearch', 'TaskList', 'TaskGet'])
-// What a program it left running printed. Reading that works even when the program failed, so its own first line or
-// its exit code says so.
+// What a program it left running printed. Reading that works even when the program failed, so the session gives its
+// exit code too, among its own marks and before anything the program printed. The program's own words are no verdict.
 const printed = new Set(['TaskOutput', 'BashOutput'])
-const broke = (i: OwnTool) => !!i.error || (printed.has(i.name) && (/<exit_code>\s*(-?\d+)/.exec(i.output ?? '')?.[1] ?? (/^\s*(?:Error: )?(?:Exit code -?[1-9]|FAIL(?:ED|URE)?\b)/.test(i.output ?? '') ? '1' : '0')) !== '0')
+const exit = (i: OwnTool) => /^\s*(?:<(?!output|stdout|stderr|exit_code)(\w+)>[^<]*<\/\1>\s*)+<exit_code>\s*(-?\d+)\s*<\/exit_code>/.exec(i.output ?? '')?.[2]
+const broke = (i: OwnTool) => !!i.error || (printed.has(i.name) && Number(exit(i) ?? 0) !== 0)
 const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
 
 // An action that ended has what came of it, even if that is nothing. One without never said how it ended, unless it is
