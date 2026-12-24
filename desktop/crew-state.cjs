@@ -1,6 +1,8 @@
 'use strict'
 // Main only. Enrollment belongs to the installation, never to the packager.
 // A slot records directory identities, not a copy of mutable crew state.
+// An identity is the file number at a real path. The record also has the disk's number, which macOS hands out anew at
+// each start of the Mac, so it is read past and never compared. crates/marlotte-approvals/…/desktop/roots.rs does the same.
 const fs = require('node:fs')
 const { basename, dirname, join, sep, resolve } = require('node:path')
 const { daily } = require('./journal.cjs')
@@ -14,7 +16,7 @@ function directory(path, privateDir = true) {
   need(st.isDirectory() && fs.realpathSync.native(path) === path)
   need(st.uid === BigInt(process.getuid()))
   if (privateDir) need((st.mode & 0o7777n) === 0o700n)
-  return [st.dev.toString(), st.ino.toString()]
+  return st.ino.toString()
 }
 
 function layout({ home, ship, repo }) {
@@ -35,16 +37,25 @@ function layout({ home, ship, repo }) {
   return { hostDir, worktrees, hosts, ids }
 }
 
+// What the record holds: these directories, then the Ship, the home and the project. No path is longer than macOS allows.
+const DIRECTORIES = 8, RECORD = 16384
+
 function enrolled(config) {
   const found = layout(config)
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
   const fd = fs.openSync(join(found.hostDir, 'desktop-roots-v2'), O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
   try {
     const st = fs.fstatSync(fd)
-    const expected = Buffer.from(JSON.stringify(found.ids))
-    need(st.isFile() && st.uid === process.getuid() && st.nlink === 1 && (st.mode & 0o7777) === 0o600)
-    const data = Buffer.alloc(expected.length + 1)
-    need(fs.readSync(fd, data) === expected.length && data.subarray(0, expected.length).equals(expected))
+    need(st.isFile() && st.uid === process.getuid() && st.nlink === 1 && (st.mode & 0o7777) === 0o600 && st.size <= RECORD)
+    const data = Buffer.alloc(RECORD + 1)
+    const said = data.subarray(0, fs.readSync(fd, data)), kept = JSON.parse(said)
+    // Whole, byte for byte, but for the disk numbers, which are taken as the record has them.
+    const expected = found.ids.map((id, n) => {
+      if (n >= DIRECTORIES) return id
+      need(typeof kept[n][0] === 'string' && /^[0-9]{1,20}$/.test(kept[n][0]))
+      return [kept[n][0], id]
+    })
+    need(said.equals(Buffer.from(JSON.stringify(expected))))
   } finally { fs.closeSync(fd) }
   return found
 }

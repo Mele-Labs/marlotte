@@ -9,15 +9,17 @@
 // THE ORDER, first to last. Each step stops the ones after it.
 //     hold     one app has the folder, whichever copy of the app it is
 //     launch   marlotte-update puts a build that did not start back, before anything is opened
-//     setup    the folder is made, or checked
+//     setup    the folder is made, or checked. Until it is, Electron has a private temporary folder: its own choice would be
+//              the daily app's. So a folder that is refused has nothing written in it, and no log either
 //     keep     the Engine starts, on exactly this folder and with nothing of the app's environment
 //     confirm  once the window is up, marlotte-update is told that this build works
 // Quitting goes the other way: the window, the crew, the Engine, the last copy, and then an update if one waits.
 const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
-const { execFile } = require('node:child_process')
+const { execFile, spawnSync } = require('node:child_process')
 const setup = require('./setup.cjs')
+const startup = require('./startup.cjs')
 
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 const spec = pkg => pkg.installed
@@ -28,38 +30,58 @@ function inside(resources) {
   return { engine: bin('marlotte-fleetd'), cli: bin('marlotte-cli'), update: bin('marlotte-update'), enrolment: bin('desktop-enrollment'), launcher: path.join(resources, 'launch', 'claude') }
 }
 
-let held, keeper
+let held, keeper, launch
 const waiting = new Map()
 let last = 0
 
+const privately = dir => { const st = fs.lstatSync(dir, { throwIfNoEntry: false }); return !!st?.isDirectory() && st.uid === process.getuid() && !(st.mode & 0o077) && fs.realpathSync.native(dir) === dir }
+
 /** Before Electron opens any file of its own. The same answers as startup.launch, for main.cjs. */
-function begin(pkg, { paths, lock }) {
-  const { base, profile } = spec(pkg), root = path.join(base, profile)
+function begin(pkg, { where, paths, lock }) {
+  const it = spec(pkg), { base, profile } = it, root = path.join(base, profile)
+  let aside, made
+  try { aside = startup.holding(where); made = fs.lstatSync(aside) } catch {
+    // Electron's own choice is the daily app's folder, so nothing may run.
+    return { action: 'exit', code: 4, diagnostic: { refused: 'unavailable', stage: 'initial' }, cleanup() {} }
+  }
+  const cleanup = () => { startup.release(aside, made, where) }
+  paths(aside)
   try {
-    held = setup.take(base)
+    held = setup.take(it)
     if (held === undefined) {
-      if (fs.existsSync(root)) { paths(root); lock() }
-      return { action: 'busy' }
+      // The one that has it comes forward.
+      if (privately(root)) { paths(root); lock(); paths(aside) }
+      return { action: 'busy', cleanup }
     }
+    const own = inside(process.resourcesPath)
+    // The programs beside the bridge are held to what was packaged, as the bridge is.
+    const whole = () => { for (const name of ['cli', 'engine', 'enrolment', 'launcher']) if (digest(own[name]) !== it.pins[name]) throw Error('This copy of Marlotte isn’t as it was made') }
+    const first = !setup.done(base)
+    if (first) { whole(); setup.prepare(it, own.enrolment, held) }
+    // Before the check, so that a damaged update is still put back.
+    launch = answer(spawnSync(own.update, ['launch', '--data', base], updating()))
+    if (!['normal', 'pending'].includes(launch.launch)) return { action: 'busy', cleanup }
+    if (!first) { whole(); setup.prepare(it, own.enrolment, held) }
     if (!fs.existsSync(root)) fs.mkdirSync(root, { mode: 0o700 })
-    const st = fs.lstatSync(root)
-    if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077) || fs.realpathSync.native(root) !== root) throw Object.assign(new setup.Refused('Marlotte’s folder isn’t private'), { detail: root })
-  } catch (error) { return { action: 'problem', error } }
+    if (!privately(root)) throw Object.assign(new setup.Refused('Marlotte’s folder isn’t private'), { detail: root })
+  } catch (error) { return { action: 'problem', error, cleanup } }
   paths(root)
   // The folder is this app's already. This has a second press on its icon bring the window forward.
   lock()
-  return { action: 'open', root, cleanup() {} }
+  return { action: 'open', root, cleanup }
 }
 
-/** One command of the updater, whole. */
-function updater(program, args) {
-  return new Promise((resolve, reject) => execFile(program, args, { env: { HOME: require('node:os').userInfo().homedir, PATH: '/usr/bin:/bin' }, timeout: 120_000, maxBuffer: 1 << 24, encoding: 'utf8' }, (error, out) => {
-    let line
-    try { line = JSON.parse(out.trim().split('\n').at(-1)) } catch { /* it said nothing */ }
-    if (error || !line) return reject(Object.assign(Error(line?.error ?? 'Marlotte’s updater didn’t answer'), { line }))
-    resolve(line)
-  }))
+const updating = () => ({ env: { HOME: require('node:os').userInfo().homedir, PATH: '/usr/bin:/bin' }, timeout: 120_000, maxBuffer: 1 << 24, encoding: 'utf8' })
+function answer({ status, stdout }) {
+  let line
+  try { line = JSON.parse(stdout.trim().split('\n').at(-1)) } catch { /* it said nothing */ }
+  if (status !== 0 || !line) throw Object.assign(Error(line?.error ?? 'Marlotte’s updater didn’t answer'), { line })
+  return line
 }
+/** One command of the updater, whole. */
+const updater = (program, args) => new Promise((resolve, reject) => execFile(program, args, updating(), (error, stdout) => {
+  try { resolve(answer({ status: error ? 1 : 0, stdout })) } catch (failed) { reject(failed) }
+}))
 
 const GONE = 'The part of Marlotte that keeps your writing stopped'
 const ask = (op, input) => new Promise((resolve, reject) => {
@@ -68,17 +90,9 @@ const ask = (op, input) => new Promise((resolve, reject) => {
   keeper.postMessage({ id: last, op, input })
 })
 
-/** The rest of the order above. Resolves to undefined when this app is to quit without a word. */
+/** The rest of the order above. */
 async function open(pkg, { fork, say, tell, gone }) {
   const it = spec(pkg), own = inside(process.resourcesPath), data = ['--data', it.base]
-  // The programs beside the bridge are held to what was packaged, as the bridge is.
-  const whole = () => { for (const name of ['cli', 'engine', 'enrolment', 'launcher']) if (digest(own[name]) !== it.pins[name]) throw Error('This copy of Marlotte isn’t as it was made') }
-  const first = !setup.done(it.base)
-  if (first) { whole(); setup.prepare(it, own.enrolment) }
-  // Before the check, so that a damaged update is still put back.
-  const launch = await updater(own.update, ['launch', ...data])
-  if (!['normal', 'pending'].includes(launch.launch)) return
-  if (!first) { whole(); setup.prepare(it, own.enrolment) }
   keeper = fork(path.join(__dirname, 'keeper-main.cjs'))
   keeper.on('message', message => {
     if (message.say) return say(message.say)
