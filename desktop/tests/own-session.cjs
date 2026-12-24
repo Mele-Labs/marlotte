@@ -2028,9 +2028,9 @@ function ranOnce(plays, say) {
   assert.ok(marks.length <= plays && new Set(marks).size === marks.length, `he pressed play ${plays} times, and it ran ${marks.length} times, ${say()}`)
 }
 // The next message takes along every command that hasn't gone.
-async function lastOf(me, said, settle, say) {
+async function lastOf(me, said, dropped, settle, say) {
   await me.until('the commands to end', () => !runsOf(me).some(i => i.running))
-  said.push(`M${said.length + 1}x`); await me.say(said.at(-1)); await settle()
+  said.push(`M${said.length + dropped.length + 1}x`); await me.say(said.at(-1)); await settle()
   assert.deepEqual(runsOf(me).filter(i => i.unsent), [], say())
   return runsOf(me).length
 }
@@ -2136,7 +2136,7 @@ test('whatever the order, no message or played command is lost, and none is give
     }
     await settle(); check()
     assert.ok(!mine().some(i => i.unsent), `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${JSON.stringify(me.page().trouble)}`)
-    ran += await lastOf(me, said, settle, say); check()
+    ran += await lastOf(me, said, dropped, settle, say); check()
     await reopen(); check()
     await me.close()
     gone += dropped.length
