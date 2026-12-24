@@ -463,9 +463,13 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await both('13-signed-out-list')
   await me.click('[data-own-open=first-mate]')
   fs.rmSync(signedOut)
-  await me.click('[data-own-act=again]')
+  await me.evaluate(`document.querySelector('[data-own-act=again]').focus()`)
+  await me.run('key', ['Return'])
   await me.says('You said Is the clock right?')
   await idle()
+  // The keyboard is in the message box, and the line asks for nothing more.
+  assert.equal(await me.evaluate(`document.activeElement.dataset.crewComposer`), 'first-mate')
+  assert.equal(await me.evaluate(`document.querySelector('main').innerText.includes('send this again')`), false)
   // With no subscription to use it hasn’t started, and says what it would have used.
   await me.quit()
   fs.writeFileSync(account, '{"tokenSource":"none","apiKeySource":"apiKeyHelper"}')

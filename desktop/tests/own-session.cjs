@@ -895,21 +895,84 @@ test('a sign-in that fails is said once, by Marlotte, and the message goes again
   } finally { fs.rmSync(out, { force: true }) }
 })
 
+test('what a sign-in failed with is not shown when it is only a code', { timeout: 60_000, skip: real && 'the real one needs a login that fails' }, async () => {
+  const me = await session('signed-out-code'), out = path.join(home, 'signed-out')
+  await me.act('project')
+  try {
+    for (const [n, said] of ['Failed to authenticate. API Error: 401 {"type":"error","error":{"type":"authentication_error"}}', 'API Error: 401 {"type":"error"}', 'Please run /login · API Error: 401'].entries()) {
+      fs.writeFileSync(out, said)
+      await me.say('Hello ' + n)
+      await me.idle()
+      assert.equal(me.order().at(-1).event, 'signed-out')
+      assert.equal(me.order().at(-1).text, undefined)
+    }
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
+test('the page says only what will help with a sign-in, a subscription or a change left half made', () => {
+  const out = fs.mkdtempSync(path.join(home, 'page-'))
+  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/own-session.ts'], { cwd: path.join(__dirname, '../..'), stdio: 'inherit' })
+  const c = require(path.join(out, 'components/own-session.js'))
+  const plain = html => html.replace(/<[^>]+>/g, '')
+  const page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
+  const line = (all, n) => plain(c.ownItemHTML(all[n], page, false, [], () => false, all))
+  const you = more => ({ id: 'y', kind: 'you', text: 'Hello', ...more }), out1 = more => ({ id: 'e', kind: 'event', event: 'signed-out', text: 'your login expired', ...more })
+  const start = 'Claude Code couldn’t sign in: your login expired.', run = ' Run claude auth login in Terminal, then '
+  assert.equal(line([you({ unsent: true, refused: true }), out1()], 1), start + run + 'send this again.')
+  assert.equal(line([you({ unsent: true }), out1()], 1), start + run + 'send your next message.') // opened again, with no button
+  assert.equal(line([you(), out1()], 1), start) // it has gone since
+  assert.equal(line([you({ unsent: true, refused: true }), out1(), out1({ id: 'f' })], 1), start) // the last one says it
+  assert.equal(line([you(), out1({ begun: true })], 1), start + run + 'tell First mate to carry on.')
+  assert.equal(line([you(), out1({ begun: true }), you({ id: 'z' })], 1), start)
+
+  const notice = said => plain(c.ownNoticeHTML({ ...page, trouble: { why: 'no-plan', said } }))
+  for (const [said, name] of [['/login managed key', 'your Claude Console sign-in'], ['bedrock', 'bedrock']])
+    assert.ok(notice(said).includes(`It would use ${name}, which can be billed separately, so First mate isn’t running. Run claude auth login in Terminal and choose your subscription, then try again.`), notice(said))
+
+  const half = text => plain(c.ownItemHTML({ id: 'u', kind: 'event', event: 'unfinished', text }, page, false))
+  assert.equal(half('Reminders'), 'A change to “Reminders” may be half made. Your next message tells First mate to look before doing it again.')
+  assert.equal(half(undefined), 'A change may be half made. Your next message tells First mate to look before doing it again.')
+})
+
+const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID',
+  ...['BEDROCK', 'VERTEX', 'FOUNDRY', 'MANTLE', 'ANTHROPIC_AWS', 'ANTHROPIC_GOOGLE_CLOUD', 'GATEWAY'].map(name => 'CLAUDE_CODE_USE_' + name)]
+const HANDED = ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR']
 test('only his subscription is used: a key in his shell is left out by name, and nothing is sent without a subscription', { timeout: 60_000 }, async () => {
   const me = await session('plan')
-  process.env.ANTHROPIC_API_KEY = 'THE-KEY-ITSELF'
+  const shell = real ? ['ANTHROPIC_API_KEY'] : [...PAID, ...HANDED]
+  for (const name of shell) process.env[name] = 'THE-KEY-ITSELF'
   try {
     await me.act('project')
     await me.say(real ? 'Hello' : 'show your environment')
     await me.idle()
-    assert.deepEqual(me.order().filter(i => i.event).map(i => [i.event, i.text]), [['ignored', 'ANTHROPIC_API_KEY']])
+    const [told, ...more] = me.order().filter(i => i.event)
+    assert.deepEqual([told.event, told.text.split(/, | and /).sort(), more], ['ignored', shell.toSorted(), []])
     assert.doesNotMatch(JSON.stringify(me.page()), /THE-KEY-ITSELF/)
     if (!real) {
       const given = JSON.parse(me.last())
-      assert.equal(given.ANTHROPIC_API_KEY, undefined)
-      assert.ok(!fs.existsSync(given.ANTHROPIC_CONFIG_DIR))
+      for (const name of shell) assert.equal(given[name], undefined, name)
+      assert.ok(given.ANTHROPIC_CONFIG_DIR && !fs.existsSync(given.ANTHROPIC_CONFIG_DIR))
+      // A project's settings can name one too, even while it runs. These come before those.
+      await me.say('show your settings')
+      await me.idle()
+      const { apiKeyHelper, env } = JSON.parse(me.last())
+      assert.equal(apiKeyHelper, '')
+      assert.deepEqual(env, { ...Object.fromEntries(PAID.map(name => [name, ''])), ANTHROPIC_CONFIG_DIR: given.ANTHROPIC_CONFIG_DIR })
+      // A turn that says it began on a key is stopped.
+      const key = path.join(home, 'own-key')
+      fs.writeFileSync(key, 'apiKeyHelper')
+      try {
+        await me.say('Hello')
+        const p = await me.until('it to stop', p => p.trouble && p.state === 'off' && p)
+        assert.deepEqual([p.trouble.why, p.trouble.said], ['no-plan', 'apiKeyHelper'])
+        assert.ok(!me.order().some(i => i.event === 'cut')) // the owner didn’t stop it
+      } finally { fs.rmSync(key) }
+      await me.act('retry')
+      await me.say('And this')
+      await me.idle()
+      assert.match(me.last(), /And this/)
     }
-  } finally { delete process.env.ANTHROPIC_API_KEY }
+  } finally { for (const name of shell) delete process.env[name] }
   // Signed out, or on something else: it stops before the message is given to anyone.
   const other = await session('no-plan'), n = provider?.seen.length
   const without = real ? [[() => fs.rmSync(login), 'signed-out']] : [
