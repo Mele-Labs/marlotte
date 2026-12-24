@@ -89,14 +89,15 @@ async function open() {
       await run('click', '[data-wanted]')
     },
     key: (...key) => run('key', key),
+    // Home is arranged in blocks too and stays in the page behind, so all of these ask in the Voyage.
     async voyage() {
       await me.click('nav [data-journey-row]')
-      await until(`document.querySelector('[data-board] [data-board-block]')?.getClientRects().length && !document.querySelector('[data-board][data-fixed]')`, 'the overview')
+      await until(`document.querySelector('[data-journal] [data-board] [data-board-block]')?.getClientRects().length && !document.querySelector('[data-journal] [data-board][data-fixed]')`, 'the overview')
     },
     // The ids in each column of each row, as drawn.
-    shows: () => evaluate(`[...document.querySelectorAll('[data-board-row]')].map(r => [...r.children].map(c => [...c.querySelectorAll(':scope > [data-board-block]')].map(b => b.dataset.kind)))`),
+    shows: () => evaluate(`[...document.querySelectorAll('[data-journal] [data-board-row]')].map(r => [...r.children].map(c => [...c.querySelectorAll(':scope > [data-board-block]')].map(b => b.dataset.kind)))`),
     async lift(kind, ...keys) {
-      await evaluate(`document.querySelector('[data-board-block][data-kind="${kind}"] [data-board-handle]').focus()`)
+      await evaluate(`document.querySelector('[data-journal] [data-board-block][data-kind="${kind}"] [data-board-handle]').focus()`)
       for (const key of keys) await me.key(...key)
     },
     toast: () => evaluate(`document.querySelector('[data-board-toast]')?.innerText ?? ''`),
@@ -128,42 +129,42 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
 
   await step('arranged by keyboard and menu, quit, opened: still arranged', async () => {
     const start = await me.shows()
-    await me.lift('plan', ['Down', 'alt'])
+    await me.lift('now', ['Down', 'alt'])
     await saved(1)
-    await me.click('[data-board-add]')
-    await me.press('Page'); await me.press('Tide tables'); await me.press('Add the whole Page')
+    await me.click('[data-journal] [data-board-add]')
+    await me.press('One Page'); await me.press('Tide tables'); await me.press('Add the whole Page')
     const { layout, by } = await saved(2)
     assert.equal(by, 'person:owner')
     assert.deepEqual(layout.blocks.find(b => b.kind === 'page').shows, { page })
-    await me.until(`/Low water is at six/.test(document.querySelector('[data-kind=page]')?.innerText)`, 'the Page’s words')
-    // One key sizes the plan, above. This lifts it, moves it past the Page and puts it down.
+    await me.until(`/Low water is at six/.test(document.querySelector('[data-journal] [data-kind=page]')?.innerText)`, 'the Page’s words')
+    // One key sizes what is under way, above. This lifts it, moves it down and puts it down.
     const was = await me.shows()
-    await me.lift('plan', ['Space'], ['Down'], ['Space'])
+    await me.lift('now', ['Space'], ['Down'], ['Space'])
     await saved(3)
     before = await me.shows()
     assert.notDeepEqual(was, start)
     assert.notDeepEqual(before, was)
     await me.quit()
     me = await open(); await me.voyage()
-    await me.until(`document.querySelector('[data-kind=page]')`)
+    await me.until(`document.querySelector('[data-journal] [data-kind=page]')`)
     assert.deepEqual(await me.shows(), before)
     await me.shoot('2-again')
   })
 
   await step('a quit right after a change loses nothing', async () => {
-    await me.lift('plan', ['Up', 'alt'])
+    await me.lift('now', ['Up', 'alt'])
     before = await me.shows()
     await me.quit()
     await saved(4)
     me = await open(); await me.voyage()
-    await me.until(`document.querySelector('[data-kind=page]')`)
+    await me.until(`document.querySelector('[data-journal] [data-kind=page]')`)
     assert.deepEqual(await me.shows(), before)
   })
 
   await step('two at once: his stays on screen, both are offered, and either can be had', async () => {
     const { layout } = await kept('harbor'), theirs = { v: 1, blocks: layout.blocks.filter(b => b.kind !== 'page') }
     assert.equal(other({ voyage: 'harbor', base: 4, layout: theirs }).state, 'saved')
-    await me.lift('plan', ['Down', 'alt'])
+    await me.lift('now', ['Down', 'alt'])
     await me.until(`/also arranged somewhere else/.test(document.querySelector('[data-board-toast]')?.innerText)`, 'told of it')
     before = await me.shows()
     assert.ok(before.flat(2).includes('page'))
@@ -175,12 +176,12 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
     assert.deepEqual(await me.shows(), before)
     // And the other way round.
     assert.equal(other({ voyage: 'harbor', base: 6, layout: theirs }).state, 'saved')
-    await me.lift('plan', ['Up', 'alt'])
+    await me.lift('now', ['Up', 'alt'])
     await me.press('Use theirs')
-    await me.until(`!document.querySelector('[data-kind=page]')`, 'theirs')
+    await me.until(`!document.querySelector('[data-journal] [data-kind=page]')`, 'theirs')
     assert.equal((await kept('harbor')).number, 7)
     // The late one is told, not written over his.
-    await me.lift('plan', ['Down', 'alt'])
+    await me.lift('now', ['Down', 'alt'])
     await saved(8)
     const late = other({ voyage: 'harbor', base: 7, layout: theirs })
     assert.deepEqual([late.state, late.saved.number], ['conflict', 8])
@@ -188,7 +189,7 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
 
   await step('with the Engine stopped: he is told, a quit asks, and trying again saves it', async () => {
     await stop()
-    await me.lift('plan', ['Up', 'alt'])
+    await me.lift('now', ['Up', 'alt'])
     before = await me.shows()
     await me.until(`/isn’t saved/.test(document.querySelector('[data-board-toast]')?.innerText)`, 'told')
     await me.shoot('4-away')
@@ -202,24 +203,24 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
   })
 
   await step('a Page block follows its Page, and keeps showing one that was archived', async () => {
-    await me.click('[data-board-add]')
-    await me.press('Page'); await me.press('Tide tables'); await me.press('Add the whole Page')
+    await me.click('[data-journal] [data-board-add]')
+    await me.press('One Page'); await me.press('Tide tables'); await me.press('Add the whole Page')
     await saved(10)
     const { version } = { version: await owner('pages.read', { ship: 'fixture', page }) }
     await owner('pages.save', { ship: 'fixture', change: { kind: 'edit', page, base: version.revision, title: 'Tide tables', paragraphs: [...version.paragraphs, { text: 'Neaps on Friday.' }] } })
     await me.quit(); me = await open(); await me.voyage()
-    await me.until(`/Neaps on Friday/.test(document.querySelector('[data-kind=page]')?.innerText)`, 'what was added')
+    await me.until(`/Neaps on Friday/.test(document.querySelector('[data-journal] [data-kind=page]')?.innerText)`, 'what was added')
     await owner('pages.arrange', { ship: 'fixture', page, base: 0, change: { kind: 'archive' } })
     await me.quit(); me = await open(); await me.voyage()
-    await me.until(`/Neaps on Friday/.test(document.querySelector('[data-kind=page]')?.innerText)`, 'the archived Page')
-    assert.match(await me.evaluate(`document.querySelector('[data-kind=page]').innerText`), /^\s*Tide tables/)
+    await me.until(`/Neaps on Friday/.test(document.querySelector('[data-journal] [data-kind=page]')?.innerText)`, 'the archived Page')
+    assert.match(await me.evaluate(`document.querySelector('[data-journal] [data-kind=page]').innerText`), /^\s*Tide tables/)
     await me.shoot('5-archived')
   })
 
   await step('the conversation in a block is Home’s own, on one unsent message', async () => {
-    await me.click('[data-board-add]')
+    await me.click('[data-journal] [data-board-add]')
     await me.press('First mate conversation')
-    const box = '[data-board-block][data-kind=conversation] textarea'
+    const box = '[data-journal] [data-board-block][data-kind=conversation] textarea'
     await me.click(box)
     await me.run('type', 'Is the channel deep enough')
     await me.shoot('6-conversation')
