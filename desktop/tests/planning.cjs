@@ -12,8 +12,8 @@ const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const { wait, start, open, stop } = require('./fixtures/desktop-walk.cjs')({ electron, fleetd, base, shots, env, home })
 const V = 'remind-students-before-class'
-const first = [{ title: 'Show it on the lock screen', outcome: 'A reminder shows on a phone.' }, { title: 'Write the message', outcome: 'You can read the words.' }]
-const next = [{ id: 's1', title: 'Show it on the lock screen', outcome: 'A reminder shows on a phone.' }, { id: 's2', title: 'Write the message in both languages', outcome: 'You can read the words.' }]
+const first = [{ title: 'Show it on the lock screen', outcome: 'A reminder shows on a phone.', role: 'first-mate' }, { title: 'Write the message', outcome: 'You can read the words.', role: 'first-mate' }]
+const next = [{ id: 's1', title: 'Show it on the lock screen', outcome: 'A reminder shows on a phone.', role: 'first-mate' }, { id: 's2', title: 'Write the message in both languages', outcome: 'You can read the words.', role: 'first-mate' }]
 test('planning', { timeout: 240_000 }, async t => {
   t.after(stop)
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))

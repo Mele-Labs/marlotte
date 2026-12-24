@@ -95,7 +95,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   // A Voyage with its brief and plan shows at once, without a restart or a press.
   assert.deepEqual(await fm.use('voyages', {}), { missions: {}, voyages_without_a_mission: [] })
   const { voyage } = await fm.use('voyage_create', { title: 'Remind students before class', brief: 'Fewer students forget their class.', mission: 'Studio calendar',
-    steps: [{ title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { title: 'Send the first one', outcome: 'One reminder arrives.', role: 'engineer', needs: ['s1'] }] })
+    steps: [{ title: 'Choose how reminders arrive', outcome: 'One way is chosen.', role: 'first-mate' }, { title: 'Send the first one', outcome: 'One reminder arrives.', role: 'engineer', needs: ['s1'] }] })
   assert.equal(voyage, 'remind-students-before-class')
   await me.until(`[...document.querySelectorAll('nav li')].some(li => /studio-calendar|Remind students/.test(li.textContent))`, 'the Voyage in the rail', 2000)
   await me.evaluate(`document.querySelector('[data-journey-row]').click()`)
@@ -129,7 +129,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await recorded()
   assert.equal(await openApproval(), undefined)
   await fm.use('voyage_step', { voyage, step: 's1', state: 'running' })
-  const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.' }, { id: 's3', title: 'Write the message', outcome: 'You can read it.' }] })
+  const planned = await fm.use('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.', role: 'first-mate' }, { id: 's3', title: 'Write the message', outcome: 'You can read it.', role: 'first-mate' }] })
   assert.deepEqual(planned.steps.map(s => [s.id, s.status]), [['s1', 'running'], ['s3', 'waiting']])
   assert.match(planned.approval, /asked to approve/)
   await me.says('Write the message', 2000)
@@ -274,7 +274,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   const linked = await fm.use('voyage_plan', { voyage, page })
   assert.deepEqual([linked.page, linked.steps], [page, before.steps])
   await fm.use('voyage_step', { voyage, step: 's3', state: 'running' })
-  await fm.use('voyage_plan', { voyage, steps: [...before.steps.map(({ status: _, ...s }) => s), { title: 'Tell the teachers', outcome: 'Each has a note.' }] })
+  await fm.use('voyage_plan', { voyage, steps: [...before.steps.map(({ status: _, ...s }) => s), { title: 'Tell the teachers', outcome: 'Each has a note.', role: 'first-mate' }] })
   assert.equal((await fm.use('voyage_read', { voyage })).plan.page, page)
   assert.deepEqual((await entries(voyage)).findLast(x => x.kind === 'plan').refs, [{ kind: 'url', id: 'marlotte:page/' + page }])
   await me.until(`document.querySelector('.journey [data-in-app="marlotte:page/${page}"]')`, 'the plan’s link')

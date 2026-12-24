@@ -9,7 +9,8 @@
 // of entry a press was for and the one it answers, and `saw`, the result on show at an accept and what its step asked
 // for. They are lines of their own, so a build from before them still reads the press.
 // A `go` line says the crew may start on an approved plan by itself (handover.cjs): the approval's key, and the step the
-// owner pressed Start on, or null when they approved the plan in a build that says so. Without one, nobody starts.
+// owner pressed Start on, or null when they approved the plan in a build that says so, with when. `again`
+// says they had taken the step back. Without such a line, nobody starts.
 const { join } = require('node:path'), { createHash } = require('node:crypto')
 const { readText } = require('./private-files.cjs')
 
@@ -24,9 +25,9 @@ const targetOf = x => x.kind + ' ' + (x.kind === 'decision' ? x.supersedes : x.b
 function parse(text) {
   const lines = new Set(), told = new Set(), meant = new Map(), shown = new Map(), goes = new Map()
   function add(line) {
-    const [kind, key, target, step] = line
+    const [kind, key, target, step, again] = line // `step` is the time in a `go` line
     if (kind === 'for') return void meant.set(key, target)
-    if (kind === 'go') return void goes.set(key, [...(goes.get(key) ?? []), target ?? null])
+    if (kind === 'go') return void goes.set(key, [...(goes.get(key) ?? []), { step: target ?? null, at: step, ...(again ? { again } : {}) }])
     if (kind === 'saw') return void shown.set(key, [...(shown.get(key) ?? []), { handback: target, step: step ?? undefined }])
     const said = JSON.stringify(line)
     lines.add(said)

@@ -1106,7 +1106,7 @@ setTimeout(() => {
   const set = to => { fs.writeFileSync(held + '.new', to); fs.renameSync(held + '.new', held) }
   return { cli, hold: n => set(String(n)), go: () => fs.rmSync(held), lose: () => set('lose'), begun: () => fs.statSync(came).size, kept: () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(x => JSON.parse(x).kind) }
 }
-const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known' }] }
+const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known', role: 'first-mate' }] }
 const asking = (name, args) => ({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })
 
 test('a change whose tools stopped is never said to have failed, and a read can be tried again', { timeout: 30_000 }, async () => {
@@ -2217,7 +2217,7 @@ test('a step Marlotte hands over is no message of the owner’s, starts its crew
   const approve = () => { journal = [...journal, row(2, 'decision', 'agent:first-mate@marlotte', { question: QUESTION.question, options: QUESTION.choices.map(c => c.choice), status: 'requested' }, { refs: [{ kind: 'url', id: 've_1' }] }),
     row(3, 'decision', 'person:owner', { question: QUESTION.question, status: 'resolved', resolution: 'Approve' }, { key: 'press', supersedes: 've_2', refs: [{ kind: 'url', id: 've_1' }] })] }
   const connect = me => {
-    const h = require('../handover.cjs').open({ every: () => [{ slug: 'tides', title: 'Tides', all: journal }], closed: () => false, pressed: x => x.id === 've_3', saw: () => [], goes: x => x.key === 'press' ? [null] : [], go() {}, changed() {}, later: 0 })
+    const h = require('../handover.cjs').open({ every: () => [{ slug: 'tides', title: 'Tides', all: journal }], closed: () => false, pressed: x => x.id === 've_3', saw: () => [], goes: x => x.key === 'press' ? [{ step: null, at: new Date().toISOString() }] : [], go() {}, changed() {}, later: 0 })
     me.crew.onAssign = ({ step, role }) => { journal = [...journal, row(journal.length + 1, 'assignment', 'agent:first-mate@marlotte', { step, holder: { role } })] }
     me.s.join({ connect() {}, look() {}, follow() {}, card() {} }, undefined, h)
     return h

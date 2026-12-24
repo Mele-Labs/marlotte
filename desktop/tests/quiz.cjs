@@ -484,7 +484,7 @@ test('Approve pressed here lets the crew start; one an earlier build took doesnâ
     // As the earlier build left it: the press and its proof, and nothing of the crew.
     if (early) { fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('\n').filter(l => !l.startsWith('["go"')).join('\n')); w.mode('') }
     await w.restart(); talk(w.app.host); await w.app.resume(); await w.app.idle()
-    assert.deepEqual([w.given().at(-1).body.resolution, may()], ['Approve', early ? [] : [null]])
+    assert.deepEqual([w.given().at(-1).body.resolution, may().map(g => [g.step, Date.now() - Date.parse(g.at) < 60_000])], ['Approve', early ? [] : [[null, true]]])
     assert.equal(presses.read(w.state)(w.given().at(-1)), true)
   }
 })

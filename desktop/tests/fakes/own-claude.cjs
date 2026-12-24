@@ -204,7 +204,7 @@ async function turn(content) {
   } else if (/^\[From Marlotte, not the owner\.\]\n/.test(t) && fs.existsSync(HANDING)) await handed(t)
   else if (/^I accepted a result\./m.test(t) && fs.existsSync(HANDING) || /^bring it in/m.test(t)) await bring(t)
   else if (/^My goal: /.test(t)) {
-    const { voyage } = await use('voyage_create', { title: 'Count the notes', brief: t.slice(9), steps: [{ title: 'Count them', outcome: 'count.txt has the number.' }] })
+    const { voyage } = await use('voyage_create', { title: 'Count the notes', brief: t.slice(9), steps: [{ title: 'Count them', outcome: 'count.txt has the number.', role: 'first-mate' }] })
     const { page } = await use('page_make', { title: 'How I’d count them', paragraphs: ['One line is one note.'] })
     await use('voyage_plan', { voyage, page })
     await use('quiz_ask', { voyage, questions: [{ question: 'Shall I start?', choices: [{ choice: 'Start' }, { choice: 'Not yet' }] }] })

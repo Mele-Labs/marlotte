@@ -15,6 +15,7 @@ const presses = require('./presses.cjs')
 const acceptance = require('./acceptance.cjs')
 const { refTo } = require('./work.cjs')
 const { planPage } = require('./ship-search.cjs')
+const { CREW } = require('./goal.cjs')
 
 const { cli: CLI, home: HOME, binding: BINDING, presses: PRESSES } = workerData ?? {}
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
@@ -119,8 +120,10 @@ async function unapproved(v, step) {
   return new Said(what + 'They are asked in the app, and only Approve there counts. Their answer comes to you as a message. Say in one sentence what you want to do and that it waits for them, in plain words with no tool names and none of this message. End your turn if nothing else can go on.')
 }
 async function plan(v, steps, { page, reasons } = {}) {
-  const old = v.plan, was = hold.carry(old?.refs, steps, reasons), before = new Map(old?.body.steps.map(s => [s.id, s])), ok = approval.approves(v.all ?? [], pressed)
-  const early = steps.find(s => approval.starts(before.get(s.id), s) && !ok(s))
+  const old = v.plan, was = hold.carry(old?.refs, steps, reasons), before = new Map(old?.body.steps.map(s => [s.id, s])), ok = approval.approves(v.all ?? [], pressed), wait = approval.paused(v.all ?? [], pressed)
+  // Nothing new starts while they want it changed. One this crew member was given before that is under way.
+  const theirs = s => (v.all ?? []).some(x => x.kind === 'assignment' && x.body.step === s.id && x.body.holder.role === v.me && !v.all.some(y => y.kind === 'handback' && y.body.assignment === x.id))
+  const early = steps.find(s => approval.starts(before.get(s.id), s) && (wait && !theirs(s) || !ok(s)))
   if (early) throw await unapproved(v, early)
   const refs = page ? [...was.filter(r => !planPage({ refs: [r] })), { kind: 'url', id: 'marlotte:page/' + page }] : was
   let entry, asked_
@@ -169,6 +172,12 @@ function outline(steps, was = [], past = []) {
   if (unsaid && gone.length) throw new Said(`Is “${unsaid.title}” one of the steps already in the plan? These would be dropped: ${gone.map(s => `${s.id} “${s.title}”`).join(', ')}. If it is one of them, give it that id. If it is new, give it an id that no step has had, such as ${next()}. Nothing was recorded.`)
   const lost = made.flatMap(s => s.needs ?? []).find(id => !all.has(id))
   if (lost) throw new Said(`No step has the id ${lost}, which another step needs. Nothing was recorded.`)
+  // They approve who does each step too. One recorded without that before this can stay as it is.
+  const open = made.find(s => !s.role && !(kept.has(s.id) && !kept.get(s.id).role && approval.same(kept.get(s.id), s)))
+  if (open) throw new Said(`“${open.title}” doesn’t say who does it. Name ${Object.keys(CREW).join(' or ')}. Nothing was recorded.`)
+  // One that can't be started would stand still after they approve it. A step that is over keeps whoever did it.
+  const idle = made.find(s => s.role && s.status !== 'done' && !Object.hasOwn(CREW, slug(s.role, 64)))
+  if (idle) throw new Said(`Marlotte can’t start ${idle.role}, so “${idle.title}” would never begin. Those who can do a step here are ${Object.keys(CREW).join(' and ')}. Name one of them. Nothing was recorded.`)
   return made
 }
 
@@ -199,7 +208,7 @@ const L = (items, description) => ({ type: 'array', items, description })
 const O = (properties, required = [], description) => ({ type: 'object', ...(description ? { description } : {}), properties, required, additionalProperties: false })
 const VOYAGE = S('The Voyage’s id, from voyages.')
 const STEP = O({ id: S('Keep the id of a step that is already in the plan. For a new one leave it out, or give one that no step has had when you drop another step.'), title: S('Short and plain.'), outcome: S('What the owner will be able to see or try when it is done, in a sentence. Every step needs one.'),
-  role: S('Who does it, such as first-mate or engineer. They see this before they approve.'), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }) }, ['title'])
+  role: S(`Who does it: ${Object.keys(CREW).join(' or ')}. They see this before they approve.`), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }) }, ['title'])
 
 const PAGE = S('The Page’s id, from pages.')
 const BLOCK = 'One paragraph. Start it with ## for a heading, - for a bullet, 1. for a number, - [ ] for a to-do or > for a quote. **bold**, *italic*, ~~struck~~, `code` and [links](https://…) work in it.'
@@ -334,7 +343,8 @@ const tools = [
         throw new Said(`Nobody gave you “${now.title}”, so it can’t go on the Voyage as its result. ${told ? 'First mate has been told what you did, and decides whether it becomes part of the plan.' : 'First mate couldn’t be told.'} Tell the owner in your reply what you did and where it is${told ? '' : ', and that First mate doesn’t know yet'}.`)
       }
       // Where the app can't keep the files, the result is recorded without them and its screen says so.
-      const { work } = await app({ op: 'work', role: v.me }, 60_000).catch(() => ({}))
+      const { work, missing } = await app({ op: 'work', role: v.me, commits }, 60_000).catch(() => ({}))
+      if (missing) throw new Said(`Not in your copy’s history: ${missing.join(', ')}. Name only commits that are on your branch there, or leave them out. No result was recorded.`)
       await record({ voyage, kind: 'handback', ...(work ? { refs: [refTo(work)] } : {}), body: { assignment, outcome: result, ...(checked?.length ? { claims: checked } : {}), ...(commits?.length ? { commits } : {}) } })
       return { voyage, step, recorded: true, waiting_on: 'owner' }
     } },
