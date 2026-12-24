@@ -350,11 +350,10 @@ async function start(root) {
   })
   ipcMain.on('ready', (e) => {
     if (!trusted(e)) return
-    const win = BrowserWindow.fromWebContents(e.sender)
-    // Quit before it was ready to be seen.
-    if (!win) return
-    if (!silent) win.show()
-    else win.rendered = true
+    closing.shown(e.sender, (win) => {
+      if (!silent) win.show()
+      else win.rendered = true
+    })
   })
   const closing = require('./closing.cjs').closer({
     app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat, why,
