@@ -2,7 +2,7 @@ import { arrangements, sectionSizes, type Arrangement, type Arrangements, type L
 import { node, press, sidePanel } from './reports'
 import { shown } from './things'
 
-// The sections a screen is made of, in the order it draws them. `always` is never hidden, because the
+// The sections a screen is made of, in the order it draws them. A Voyage's are blocks (blocks/board.ts). `always` is never hidden, because the
 // crew waits on it. `fixed` stays where it is.
 type Section = { id: string; name: string; at: string; always?: true; fixed?: true }
 type Screen = { id: string; name: string; at: string; sections: Section[] }
@@ -15,17 +15,6 @@ const screens: Screen[] = [
     { id: 'missions', name: 'Missions and Voyages', at: '[data-home-work]' },
     { id: 'duties', name: 'Crew', at: '[data-home-duties]' },
     { id: 'pages', name: 'Pages', at: '[data-home-pages]' },
-  ] },
-  { id: 'voyage', name: 'Voyages', at: 'main [data-journal=ready]:not([data-view]) > [data-columns]', sections: [
-    { id: 'needs', name: 'Needs you', at: '[data-waiting]', always: true },
-    { id: 'progress', name: 'In progress', at: '[data-progress-view]' },
-    { id: 'plan', name: 'Plan', at: '[data-plan-column]' },
-    { id: 'update', name: 'Crew update', at: '[data-handoff]' },
-    { id: 'decided', name: 'Decided', at: '[data-decided]' },
-    { id: 'ask', name: 'Message First mate', at: '[data-voyage-ask]' },
-    { id: 'pages', name: 'Pages', at: '[data-place-pages]' },
-    { id: 'record', name: 'Past record', at: '[data-past-record]' },
-    { id: 'visuals', name: 'Visual evidence', at: '[data-visuals]' },
   ] },
   { id: 'sidebar', name: 'Sidebar', at: '.shell > nav', sections: [{ id: 'sidebar', name: 'Sidebar', at: '[role=tree]', always: true, fixed: true }] },
 ]
@@ -60,15 +49,10 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
     if (row.some((el, i) => el !== [...brief.children].filter(x => row.includes(x as HTMLElement))[i])) for (const el of row) moveTo(brief, el, null)
   }
   function draw() {
-    const rules: string[] = [], tokens = getComputedStyle(root), moved: string[] = []
+    const rules: string[] = [], tokens = getComputedStyle(root)
     for (const screen of screens) {
       const { order, parts } = mine(screen)
       if (screen.id === 'home') settle(screen, order)
-      else if (order) {
-        moved.push(screen.id)
-        order.forEach((id, i) => { const s = screen.sections.find(x => x.id === id); if (s && !s.fixed) rules.push(`${within(screen, s)}{order:${i + 1}}`) })
-        if (screen.id === 'voyage' && beside(screen, order[0])) moved.push('side-first')
-      }
       for (const s of screen.sections) {
         const look = parts[s.id]
         if (!look) continue
@@ -84,8 +68,6 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
     }
     if (chosen) rules.push(`${within(chosen.screen, chosen.section)}{outline:var(--pref-ring) solid var(--attention);outline-offset:var(--talk-space-6);scroll-margin-top:var(--talk-space-16);border-radius:var(--r-sm)}`)
     sheet.replaceSync(rules.join('\n'))
-    if (moved.length) root.dataset.arranged = moved.join(' ')
-    else delete root.dataset.arranged
   }
   // The newest choice is the one kept. What he sees changes at once.
   async function keep(next: Arrangements) {
@@ -119,8 +101,6 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
     return change(screen, now)
   }
 
-  // A Voyage's sections stand in two columns. The one whose section comes first in the order is on the left.
-  const beside = (screen: Screen, id: string) => { const s = screen.sections.find(x => x.id === id); return !!s && !!element(screen, s)?.closest('[data-side]') }
   const element = (screen: Screen, s: Section) => root.querySelector<HTMLElement>(`${screen.at} ${s.at}`)
   // Those this screen has now, as they stand on it. One he hid is still here to bring back.
   function present(screen: Screen) {
@@ -131,25 +111,21 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
   // The section on either side that this one can change places with, and what that is called.
   function moves(screen: Screen, s: Section) {
     if (s.fixed) return []
-    const row = present(screen).filter(x => !x.fixed), side = screen.id === 'voyage' && getComputedStyle(element(screen, s)!.parentElement!).gridTemplateColumns.trim().split(/\s+/).length > 1
-    const own = beside(screen, s.id), near = row.filter(x => beside(screen, x.id) === own), far = row.filter(x => !near.includes(x))
-    // The columns change places whole.
-    const left = near.includes(row[0]), across = side && far.length ? [{ name: 'Move left', to: left ? undefined : [...near, ...far] }, { name: 'Move right', to: left ? [...far, ...near] : undefined }] : []
-    const set = side ? near : row, i = set.indexOf(s)
-    if (set.length < 2) return across
+    const set = present(screen).filter(x => !x.fixed), i = set.indexOf(s)
+    if (set.length < 2) return []
     const swap = (by: number) => {
       let j = i + by
       while (set[j] && mine(screen).parts[set[j].id]?.hide) j += by
       const other = set[j]
-      return other && row.map(x => x === s ? other : x === other ? s : x)
+      return other && set.map(x => x === s ? other : x === other ? s : x)
     }
-    return [{ name: 'Move up', to: swap(-1) }, { name: 'Move down', to: swap(1) }, ...across]
+    return [{ name: 'Move up', to: swap(-1) }, { name: 'Move down', to: swap(1) }]
   }
 
   // The section an element is in, on a screen that has any.
   function at(hit: Element): { screen: Screen; section?: Section } | undefined {
     for (const screen of screens) {
-      const place = hit.closest(screen.id === 'home' ? '.home-brief' : screen.id === 'voyage' ? '[data-journal=ready]:not([data-view])' : 'nav')
+      const place = hit.closest(screen.id === 'home' ? '.home-brief' : 'nav')
       if (!place) continue
       const section = screen.sections.find(s => { const el = element(screen, s); return el?.contains(hit) })
       if (present(screen).length) return { screen, section }

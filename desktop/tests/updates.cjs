@@ -12,8 +12,8 @@ function make({ status = {}, launch = { launch: 'normal' }, crew = [], words = f
   const did = [], seen = [], now = { crew, words }, children = []
   const all = { build: 'local-7-1234567', label: 'Build 7', offer: BUILDS[0], builds: BUILDS, previous: null, kept: [], history: [], ...status }
   const own = updates({
-    installed: { data: ['--data', '/base'], program: '/updater', launch, halt: async () => { did.push('halt') }, resume: async () => { did.push('resume') },
-      async updater([verb, ...args]) { did.push([verb, ...args.slice(2)].join(' ')); if (refuse === verb) throw Error('refused'); return verb === 'status' ? all : verb === 'count' ? count : {} } },
+    installed: { data: ['--data', '/base'], program: '/updater', launch, halt: async () => { did.push('halt') }, resume: async () => { did.push('resume'); if (now.stuck) throw Error('it did not answer') },
+      async updater([verb, ...args]) { did.push([verb, ...args.slice(2)].join(' ')); if (refuse === verb) throw Object.assign(Error('refused'), { line: { kind: 'engineBusy', error: 'refused' } }); return verb === 'status' ? all : verb === 'count' ? count : {} } },
     held: async () => structuredClone(now), quit: async () => { did.push('quit'); if (quits) await own.go(); return quits }, relaunch: () => did.push('relaunch'), changed: view => seen.push(view), say() {},
     spawn(program, args, options) {
       const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), unref() {}, kill() { child.emit('close') } })
@@ -49,6 +49,7 @@ test('it waits for the crew and for unsaved words, says for whom, and never clos
   await ready(children[0])
   const view = await own.read()
   assert.equal(view.state, 'waiting')
+  assert.equal(view.waitingFor, 'restart')
   assert.deepEqual(view.held, { crew: ['First mate'], words: true })
   await tick(1100)
   assert.ok(!did.includes('quit'))
@@ -91,11 +92,11 @@ test('an update that fails says why, and can be pressed again', async () => {
   const { own, children } = make()
   const press = own.act('update', BUILDS[0].tag)
   await tick()
-  children[0].say({ error: 'The build was damaged' })
+  children[0].say({ error: 'no room at /somewhere', kind: 'noRoom', needed: 9, free: 4 })
   await tick()
   children[0].emit('close')
   const view = await press
-  assert.equal(view.problem, 'The build was damaged')
+  assert.deepEqual(view.problem, { kind: 'noRoom', details: 'no room at /somewhere', needed: 9, free: 4 })
   assert.equal(view.state, 'idle')
   void own.act('update', BUILDS[0].tag)
   await tick()
@@ -136,19 +137,34 @@ test('a no starts the Engine again, and a count that fails does too', async () =
   const fails = make({ status: older, refuse: 'count' })
   await assert.rejects(fails.own.act('count'), /refused/)
   assert.deepEqual(fails.did.slice(-3), ['halt', 'count', 'resume'])
+  assert.deepEqual((await fails.own.read()).problem, { kind: 'engineBusy', details: 'refused' })
+})
+
+test('an Engine that does not start again is told apart, and the next press tries again', async () => {
+  const { own, did, now } = make({ status: older })
+  await own.act('count')
+  now.stuck = true
+  await assert.rejects(own.act('cancel'), /did not answer/)
+  assert.deepEqual((await own.read()).problem, { kind: 'engineStopped', details: 'it did not answer' })
+  now.stuck = false
+  assert.equal((await own.act('cancel')).problem, null)
+  assert.deepEqual(did.slice(-2), ['resume', 'resume'])
 })
 
 test('cancelled while it counts, no question comes up and the Engine runs again', async () => {
-  const { own, did } = make({ status: older })
-  await own.read()
-  const press = own.act('count')
-  const view = await own.act('cancel')
-  await press
-  assert.equal(view.leaving, null)
-  assert.equal(view.state, 'idle')
-  assert.deepEqual(did.slice(-3), ['halt', 'count', 'resume'])
-  await assert.rejects(own.act('back', 'seen'), /Look at what/)
-  assert.equal((await own.act('count')).leaving.state, 'seen', 'and it can be asked again')
+  for (const [at, after] of [['halt', ['halt', 'resume']], ['count', ['halt', 'count', 'resume']]]) {
+    const { own, did } = make({ status: older })
+    await own.read()
+    const press = own.act('count')
+    while (did.at(-1) !== at) await Promise.resolve()
+    const view = await own.act('cancel')
+    await press
+    assert.equal(view.leaving, null)
+    assert.equal(view.state, 'idle')
+    assert.deepEqual(did.slice(did.indexOf('halt')), after)
+    await assert.rejects(own.act('back', 'seen'), /Look at what/)
+    assert.equal((await own.act('count')).leaving.state, 'seen', 'and it can be asked again')
+  }
 })
 
 test('the view says when only the data has still to go back', async () => {
@@ -157,10 +173,38 @@ test('the view says when only the data has still to go back', async () => {
   assert.equal((await make().own.read()).returns, false)
 })
 
-test('the Engine is not stopped under a crew member that is working', async () => {
+test('going back waits for a crew member that is working, names them, and counts once they finish', async () => {
+  const { own, did, now, seen } = make({ status: older, crew: ['First mate'] })
+  const press = own.act('count')
+  await tick(1100)
+  const { state, held, waitingFor } = await own.read()
+  assert.deepEqual([state, held, waitingFor], ['waiting', { crew: ['First mate'], words: false }, 'count'])
+  assert.ok(!did.includes('halt'))
+  await assert.rejects(own.act('update', BUILDS[0].tag), /already working/)
+  assert.equal((await own.read()).problem, null, 'a second press is not a failure of the first')
+  now.crew = []
+  const asked = await press
+  assert.deepEqual([asked.leaving.state, asked.waitingFor], ['seen', null])
+  assert.equal(seen.find(view => view.state === 'waiting').waitingFor, 'count', 'told so from the start')
+  assert.deepEqual(seen.map(view => view.state).slice(-4), ['counting', 'waiting', 'counting', 'idle'])
+})
+
+test('cancelled while it waits for the crew, the Engine was never stopped', async () => {
   const { own, did } = make({ status: older, crew: ['First mate'] })
-  await assert.rejects(own.act('count'), /crew has finished/)
-  assert.ok(!did.includes('halt') && !did.includes('resume'))
+  const press = own.act('count')
+  await tick()
+  const view = await own.act('cancel')
+  await press
+  assert.deepEqual([view.state, view.leaving, view.problem], ['idle', null, null])
+  assert.ok(!did.includes('halt') && !did.includes('resume') && !did.includes('count'))
+})
+
+test('a build that did not start is named, and is new until the window has shown it', async () => {
+  const { own, did, all } = make({ status: { recovery: 'Build 8 didn’t start', restored: 'Build 7', failed: 'Build 8', unseen: true } })
+  assert.deepEqual((await own.read()).recovery, { kind: 'didNotStart', failed: 'Build 8', unseen: true, message: 'Build 8 didn’t start', label: 'Build 7' })
+  all.unseen = false
+  assert.equal((await own.act('seen')).recovery.unseen, false)
+  assert.deepEqual(did, ['status', 'seen', 'status'])
 })
 
 test('what was written since the count is shown anew, and the old answer no longer counts', async () => {

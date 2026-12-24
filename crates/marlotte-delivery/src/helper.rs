@@ -1,10 +1,12 @@
 //! The updater as a program beside the desktop app, which has no network of its own and cannot replace itself while it
 //! runs. It answers with one JSON object a line. [`run`] is the whole of `marlotte-update`:
 //!
+//!     marlotte-update ahead   --data <dir>                  what `launch` has to do, before it is asked to
 //!     marlotte-update launch  --data <dir>                  first, before the app opens anything
 //!     marlotte-update confirm --data <dir>                  once its window is up
 //!     marlotte-update engine  --data <dir> --pid <pid>      each time the app has started its Engine
 //!     marlotte-update status  --data <dir> [--channel local]
+//!     marlotte-update seen    --data <dir>                  the window has opened for `recovery` by itself
 //!     marlotte-update dismiss --data <dir>                  the person has read `recovery`
 //!     marlotte-update count   --data <dir> [--name <name>]   with the Engine stopped: what going back would leave
 //!     marlotte-update return  --data <dir> --agreed <state>  before the Engine starts, after a failed upgrade
@@ -13,11 +15,18 @@
 //! whole, and `state`, which is what they agree to. That is the data's exact state, so when anything has changed since, the
 //! answer is an error with all three anew, to ask again. `status` only says with `dataGoesBack` whether to count.
 //!
+//! Every error has a `kind`, which the window has its own sentence for: see [`UpdateError::kind`]. `error` is the detail.
+//!
 //! `aside` names data that a failed way back left aside, for the person to bring back with `kept`. `launch` and `status`
 //! both have it until then, whether or not `message` was dismissed.
 //!
-//! After `launch` ends, open nothing unless it answered `normal` or `pending`. With `rolledBack` the previous build is back
-//! and opened, and with `replaced` another program has put a build in this one's place: quit at once.
+//! `ahead` changes nothing and answers `clear`, `busy` while another program puts a build in place, or what `launch` has to
+//! put back, which can take a minute: `back` is the earlier build after an update that didn't start, and `return` the later
+//! one, or its data, after going back didn't work.
+//!
+//! After `launch` ends, open nothing unless it answered `normal` or `pending`. With `rolledBack` the previous build is back,
+//! and with `replaced` another program has put a build in this one's place. Neither is opened by `launch`, as the app that
+//! asks still holds its folder: it lets go of that, opens the app that is installed now, and quits.
 //!
 //!     marlotte-update rollback --data <dir> --app <bundle>  what the watchdog runs, from the previous build's bundle
 //!     marlotte-update offer --data <dir> --from <dir>       what scripts/offer-build runs, from the build it made
@@ -30,8 +39,8 @@
 //!     marlotte-update back    --data <dir> --app-pid <pid> [--agreed <state>]
 //!     marlotte-update kept    --data <dir> --app-pid <pid> --name <name> --agreed <state>
 
-use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
@@ -39,7 +48,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::stage::says_the_same;
-use crate::{local_number, offer_here, run_number, Build, Change, Channel, Config, Engine, Held, Launch, Manifest, Op, Parts, Since, UpdateError, Updater};
+use crate::{Ahead, local_number, offer_here, run_number, Build, Change, Channel, Config, Engine, Held, Launch, Manifest, Op, OpenNew, Parts, Relaunch, Since, UpdateError, Updater};
 
 /// What the helper asks of the Mac beside [`Parts`]. `System` is the real one; tests pass their own.
 pub trait Host {
@@ -83,6 +92,21 @@ impl Engine for AppsOwn {
     fn start(&self) -> Result<(), String> {
         Ok(())
     }
+}
+
+/// For `launch`. The app that asks opens the build that was put back, once it has let go of its folder.
+struct AppOpens;
+
+impl Relaunch for AppOpens {
+    fn relaunch(&self, _app: &Path) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn watch(&self, script: &Path) -> io::Result<()> {
+        OpenNew.watch(script)
+    }
+
+    fn exit(&self) {}
 }
 
 const QUIT_WAIT: Duration = Duration::from_secs(60);
@@ -134,14 +158,19 @@ fn parse(args: &[String]) -> Result<Args, String> {
 pub fn run(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<(), String> {
     let result = command(args, app, build, host, input, out);
     if let Err(error) = &result {
-        say(out, &match error {
-            Failure::Update(UpdateError::WrittenSince(since)) => {
-                let mut line = leaving(Some(since));
-                line["error"] = Value::from(error.to_string());
-                line
+        let mut line = match error {
+            Failure::Update(UpdateError::WrittenSince(since)) => leaving(Some(since)),
+            _ => json!({}),
+        };
+        line["error"] = Value::from(error.to_string());
+        line["kind"] = Value::from("unknown");
+        if let Failure::Update(error) = error {
+            line["kind"] = Value::from(error.kind());
+            if let UpdateError::NotEnoughSpace { needed, free, .. } = error {
+                (line["needed"], line["free"]) = (Value::from(*needed), Value::from(*free));
             }
-            _ => json!({ "error": error.to_string() }),
-        });
+        }
+        say(out, &line);
     }
     result.map_err(|error| error.to_string())
 }
@@ -181,9 +210,22 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
         Some(app) if command == "rollback" && app.is_absolute() => app,
         Some(_) => return Err(Failure::Usage("--app is only for rollback, and a full path".into())),
     };
-    let updater = Updater::new(Config::new(args.data.clone(), app.clone()), build, host.parts());
+    let mut parts = host.parts();
+    if command == "launch" {
+        parts.relaunch = Box::new(AppOpens);
+    }
+    let updater = Updater::new(Config::new(args.data.clone(), app.clone()), build, parts);
     let needs = |what: &str| format!("{command} needs {what}");
     match command.as_str() {
+        "ahead" => {
+            let ahead = match updater.ahead()? {
+                Ahead::Clear => "clear",
+                Ahead::Back => "back",
+                Ahead::Return => "return",
+                Ahead::Busy => "busy",
+            };
+            say(out, &json!({ "ahead": ahead }));
+        }
         "launch" => {
             let (launch, message) = match updater.on_launch()? {
                 Launch::Normal => ("normal", updater.recovery().map(|recovery| recovery.message())),
@@ -209,7 +251,7 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             // What is on this Mac is worth showing even when a channel cannot be read.
             let (builds, problem) = match updater.check(args.channel) {
                 Ok(check) => (check.builds, None),
-                Err(error) => (Vec::new(), Some(error.to_string())),
+                Err(error) => (Vec::new(), Some(json!({ "kind": error.kind(), "details": error.to_string() }))),
             };
             let had = changes_in(&app);
             let builds: Vec<Value> = builds.iter().rev().map(|build| offered(build, &had)).collect();
@@ -224,6 +266,8 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
                 "previous": updater.previous_build().map(|tag| json!({ "tag": tag, "label": label(&tag) })),
                 "dataGoesBack": updater.data_goes_back()?,
                 "recovery": recovery.as_ref().map(|recovery| recovery.message()),
+                "failed": recovery.as_ref().map(|recovery| label(&recovery.failed)),
+                "unseen": recovery.as_ref().is_some_and(|recovery| !recovery.seen),
                 "restored": recovery.as_ref().map(|recovery| label(&recovery.restored)),
                 "aside": updater.aside(),
                 "kept": kept,
@@ -249,6 +293,10 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             says_the_same(&app, &manifest)?;
             let offer = offer_here(&args.data, &from, &manifest).map_err(|error| error.to_string())?;
             say(out, &json!({ "offered": manifest.build, "label": label(build), "offer": offer }));
+        }
+        "seen" => {
+            updater.recovery_seen()?;
+            say(out, &json!({ "seen": true }));
         }
         "dismiss" => {
             updater.dismiss_recovery()?;

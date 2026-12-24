@@ -272,6 +272,10 @@ async function keep() {
     if (!hidden) spawn('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'activate', '-e', 'display alert (item 1 of argv) message (item 2 of argv) as critical', '-e', 'end run', title, message], { detached: true, stdio: 'ignore' })
       .on('error', error => say('No alert was shown: ' + error.message)).unref()
   }
+  // This Ship is this repository, so its folder is the main checkout, until the owner chooses another.
+  const common = spawnSync('/usr/bin/git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))) }).stdout?.trim()
+  const crew = path.join(base, `fixture.crew-hosts/${SHIP}`)
+  try { fs.mkdirSync(crew, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(crew, 'own-project.json'), JSON.stringify({ project: fs.realpathSync(common ? path.dirname(common) : root) }), { flag: 'wx', mode: 0o600 }) } catch (error) { if (error.code !== 'EEXIST') say('The Ship’s folder was not set: ' + error.message) }
   let app
   const keeping = await supervise({ engine: path.join(base, 'marlotte-fleetd'), env: engineEnv, every: EVERY, say, tell, by: 'scripts/try-marlotte',
     gone: () => app?.kill('SIGUSR2') }) // main.cjs has the window say so

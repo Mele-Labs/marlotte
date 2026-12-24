@@ -18,7 +18,7 @@ test.after(() => { for (const dir of [base, work]) fs.rmSync(dir, { recursive: t
 execFileSync('/usr/bin/ditto', ['-x', '-k', path.join(inputs, '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3/electron-v45.7.0-darwin-arm64.zip'), path.join(work, 'electron')])
 const contents = path.join(work, 'electron/Electron.app/Contents'), electron = path.join(contents, 'MacOS/Electron')
 // The enrolment that no longer holds. The updater has nothing to put back.
-const programs = { 'marlotte-fleetd': 'exit 1', 'marlotte-cli': 'exit 1', 'marlotte-update': `echo '{"launch":"normal"}'`, 'desktop-enrollment': 'exit 1' }
+const programs = { 'marlotte-fleetd': 'exit 1', 'marlotte-cli': 'exit 1', 'marlotte-update': `echo '{"ahead":"clear","launch":"normal"}'`, 'desktop-enrollment': 'exit 1' }
 const digest = {}
 fs.mkdirSync(path.join(contents, 'Resources/launch'))
 for (const [file, does] of [...Object.entries(programs).map(([name, does]) => ['MacOS/' + name, does]), ['Resources/launch/claude', 'exit 1']]) {

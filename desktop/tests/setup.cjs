@@ -174,6 +174,16 @@ test('the folder for answers not sent yet is chosen once, and only by a name in 
   }
 })
 
+test('the crew works in this Ship’s own project, until the owner chooses another', t => {
+  const at = place(t), file = path.join(at.base, 'Fleet.crew-hosts/marlotte/own-project.json')
+  open(at)
+  setup.project(at.spec)
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { project: at.spec.repo })
+  fs.writeFileSync(file, JSON.stringify({ project: '/another' }))
+  setup.project(at.spec)
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { project: '/another' })
+})
+
 test('what Finder left in a half-made folder goes with it', t => {
   for (const dir of ['Fleet', 'Fleet.crew-hosts', 'Fleet.crew-worktrees/marlotte']) {
     const at = place(t)
@@ -202,6 +212,9 @@ test('a damaged, linked or shared record or lock is refused in words, and left a
   for (const [name, make] of Object.entries({
     'setup.json, cut short': file => fs.writeFileSync(file, '{"do', { mode: 0o600 }),
     'setup.json, not a record': file => fs.writeFileSync(file, 'null', { mode: 0o600 }),
+    'setup.json, a number for a list': file => fs.writeFileSync(file, '{"begun":7}', { mode: 0o600 }),
+    'setup.json, a name it never made': file => fs.writeFileSync(file, '{"begun":["home","other"]}', { mode: 0o600 }),
+    'setup.json, neither': file => fs.writeFileSync(file, '{}', { mode: 0o600 }),
     'setup.json, a link': (file, mine) => fs.symlinkSync(mine, file),
     'setup.json, a second name': (file, mine) => fs.linkSync(mine, file),
     'setup.json, a folder': file => fs.mkdirSync(file, { mode: 0o700 }),

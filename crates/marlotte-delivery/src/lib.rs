@@ -47,7 +47,7 @@ pub use cli_link::{install_cli_link, CliLink};
 pub use error::UpdateError;
 pub use feed::{local_number, offer_here, run_number, Build, Change, Channel, Check, Checked, Http, Manifest, Rejected, Ureq};
 pub use engine::{Engine, EngineRestart, BUNDLED_ENGINED};
-pub use install::{Aside, Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
+pub use install::{Ahead, Aside, Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
 pub use older::{Older, StepDown};
 pub use paths::{data_dir, installed_app, offers_dir, BUNDLE_ID, DESKTOP_ID, FEED, SIGNER_SHA1};
@@ -385,6 +385,32 @@ impl Updater {
         self.restart(Op::Revert, &previous, true)
     }
 
+    /// What [`on_launch`](Self::on_launch) has before it, without doing any of it or waiting for anyone. The app asks first, so
+    /// that it can say so in a window: putting a build or its data back can take a minute.
+    pub fn ahead(&self) -> Result<Ahead, UpdateError> {
+        let back = |revert| if revert { Ahead::Return } else { Ahead::Back };
+        let _settling = match self.hold(&self.settling, &self.layout.settling(), false) {
+            Err(UpdateError::UnderWay) => return Ok(Ahead::Busy),
+            held => held?,
+        };
+        if self.bundle != install::inode(&self.layout.app) {
+            return Ok(Ahead::Clear);
+        }
+        if let Some(pending) = read_json::<Pending>(&self.layout.pending()) {
+            return Ok(match Standing::of(&pending, &self.layout, &self.running) {
+                Standing::Opened | Standing::Undoing if self.running != pending.previous => back(pending.revert),
+                Standing::Undone => back(pending.revert),
+                _ => Ahead::Clear,
+            });
+        }
+        // Data that goes back at this start. Once anything was written it stays aside, and no start takes long over it.
+        let goes = match (self.aside(), self.state().aside) {
+            (Some(_), Some(SetAside { aside, .. })) => store::state(&self.live())? == aside.state,
+            _ => false,
+        };
+        Ok(if goes { Ahead::Return } else { Ahead::Clear })
+    }
+
     /// Call first thing at launch, before any window opens. A new build's second launch without
     /// [`confirm_healthy`](Self::confirm_healthy) means its first did not start properly: the previous build is put
     /// back and relaunched, and the new one is skipped.
@@ -567,6 +593,14 @@ impl Updater {
         read_json(&self.layout.recovery())
     }
 
+    /// The window has opened for this recovery by itself. It is told until it is dismissed, and the next one starts anew.
+    pub fn recovery_seen(&self) -> Result<(), UpdateError> {
+        match self.recovery() {
+            Some(recovery) if !recovery.seen => Ok(write_json(&self.layout.recovery(), &Recovery { seen: true, ..recovery })?),
+            _ => Ok(()),
+        }
+    }
+
     pub fn dismiss_recovery(&self) -> Result<(), UpdateError> {
         Ok(remove(&self.layout.recovery())?)
     }
@@ -696,14 +730,14 @@ impl Updater {
         Ok(previous)
     }
 
-    fn exchange_data(&self, copy: &Path, from: &Path, lock: fs::File) -> Result<(), UpdateError> {
+    fn exchange_data(&self, copy: &Path, from: &Path, lock: store::Lock) -> Result<(), UpdateError> {
         let copy = Copy { store: copy, from, label: &self.running, then: None };
         Ok(exchange::prepare(&self.layout, lock, copy, SystemTime::now())?.swap()?)
     }
 
     /// Stops the Engine and runs `then` with its lock, if the data is still in the state that was `agreed` to. If it is not,
     /// the error is what to `ask` now. When any of it fails, the Engine is started again.
-    fn with_engine_stopped(&self, engine: &dyn Engine, agreed: &str, ask: &dyn Fn() -> Result<Since, UpdateError>, then: impl FnOnce(fs::File) -> Result<(), UpdateError>) -> Result<(), UpdateError> {
+    fn with_engine_stopped(&self, engine: &dyn Engine, agreed: &str, ask: &dyn Fn() -> Result<Since, UpdateError>, then: impl FnOnce(store::Lock) -> Result<(), UpdateError>) -> Result<(), UpdateError> {
         let live = self.live();
         let unchanged = || match store::state(&live)? {
             now if now == older::live_state(agreed) => Ok(()),
@@ -711,10 +745,10 @@ impl Updater {
         };
         unchanged()?;
         if let Ok(pid) = engine.pid() {
-            engine.stop(pid).map_err(|cause| UpdateError::EngineRestartFailed { cause: format!("stopping Engine {pid}: {cause}") })?;
+            engine.stop(pid).map_err(|cause| UpdateError::EngineBusy { cause: format!("stopping Engine {pid}: {cause}") })?;
         }
         // One that did not answer may still be there, and nothing is started beside it.
-        let lock = store::lock(&live)?;
+        let lock = store::lock(&live).map_err(|error| UpdateError::EngineBusy { cause: error.to_string() })?;
         // Something may have been written up to the moment it stopped.
         let result = unchanged().and_then(|()| then(lock));
         if result.is_err() {

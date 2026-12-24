@@ -111,8 +111,9 @@ fn going_back_is_one_step_when_nothing_would_be_left_behind() {
     *world.launches.0.borrow_mut() = Default::default();
     run(&world, &["launch"]);
     run(&world, &["confirm"]);
-    let (none, _) = run_on(&world, Some(0), "go\n", &["back", "--app-pid", "42"]);
+    let (none, said) = run_on(&world, Some(0), "go\n", &["back", "--app-pid", "42"]);
     assert_eq!(none.unwrap_err(), "no previous build is kept");
+    assert_eq!(said, [json!({ "error": "no previous build is kept", "kind": "noEarlier" })]);
 }
 
 #[test]
@@ -131,6 +132,7 @@ fn going_back_over_an_upgrade_asks_with_numbers_first_while_the_app_is_open() {
     let (result, said) = run_on(&world, Some(0), "go\n", &["back", "--app-pid", "42"]);
     assert!(result.is_err());
     assert_eq!(said.len(), 1, "it was never ready");
+    assert_eq!(said[0]["kind"], "writtenSince");
     let written = said[0]["written"].clone();
     assert_eq!(written, json!({ "pages": 2, "voyages": 0, "messages": 0, "reports": 0, "decisions": 0, "rules": 0, "more": false }));
     let count = run(&world, &["count"]);
@@ -186,11 +188,40 @@ fn a_build_that_did_not_start_is_in_the_history_and_is_told_until_it_is_dismisse
     assert_eq!(world.installed(), "local-9-abcdef0");
     let status = run(&world, &["status"]);
     assert_eq!((&status["recovery"], &status["restored"]), (&json!("Build 10 didn't start"), &json!("Build 9")));
+    assert_eq!((&status["failed"], &status["unseen"], &status["builds"]), (&json!("Build 10"), &json!(true), &json!([])), "it is not offered again");
+    run(&world, &["seen"]);
+    run(&world, &["launch"]);
+    let status = run(&world, &["status"]);
+    assert_eq!((&status["recovery"], &status["unseen"]), (&json!("Build 10 didn't start"), &json!(false)), "shown once, and still told");
     let history: Vec<Value> = status["history"].as_array().unwrap().iter().map(|entry| json!([entry["op"], entry["label"], entry["outcome"]])).collect();
     assert_eq!(history, [json!(["recovered", "Build 9", "ok"]), json!(["failed", "Build 10", "failed"]), json!(["install", "Build 10", "ok"])]);
     assert_eq!(run(&world, &["dismiss"]), json!({ "dismissed": true }));
     let status = run(&world, &["status"]);
     assert_eq!((&status["recovery"], &status["history"][1]["label"]), (&Value::Null, &json!("Build 10")));
+}
+
+#[test]
+fn a_launch_says_first_what_it_has_to_do_and_leaves_opening_the_build_to_the_app() {
+    let world = world();
+    let ahead = || run(&world, &["ahead"])["ahead"].clone();
+    assert_eq!(ahead(), "clear");
+    run(&world, &APPLY);
+    assert_eq!(ahead(), "clear");
+    assert_eq!(run(&world, &["launch"])["launch"], "pending", "asking first is not a start");
+    assert_eq!((ahead(), ahead()), (json!("back"), json!("back")));
+    let held = world.updater("local-10-abcdef0");
+    let marker = fs::read(world.data().join("Updates/launch-pending.json")).unwrap();
+    let settling = fs::File::open(world.data().join("Updates/settling.lock")).unwrap();
+    settling.lock().unwrap();
+    assert_eq!(ahead(), "busy");
+    drop((settling, held));
+    assert_eq!(fs::read(world.data().join("Updates/launch-pending.json")).unwrap(), marker);
+    *world.launches.0.borrow_mut() = Default::default();
+    let said = run(&world, &["launch"]);
+    assert_eq!((&said["launch"], &said["message"]), (&json!("rolledBack"), &json!("Build 10 didn't start")));
+    assert_eq!(world.installed(), "local-9-abcdef0");
+    assert!(world.launches.0.borrow().relaunched.is_empty(), "the app still has its folder");
+    assert_eq!(ahead(), "clear");
 }
 
 #[test]
@@ -253,8 +284,10 @@ fn data_left_aside_by_a_failed_way_back_is_said_until_it_is_back() {
     // The older Engine changes the data only by starting, and the older build never confirms.
     run(&world, &["launch"]);
     store().execute_batch("CREATE TABLE crew_alias (session)").unwrap();
+    assert_eq!(run(&world, &["ahead"])["ahead"], "return");
     assert_eq!(run(&world, &["launch"])["launch"], "rolledBack");
     assert_eq!(world.installed(), "local-10-abcdef0");
+    assert_eq!(run(&world, &["ahead"])["ahead"], "clear", "what was written since keeps it aside, however often it opens");
 
     let said = run(&world, &["launch"]);
     assert_eq!((&said["launch"], &said["message"]), (&json!("normal"), &json!("Build 9 didn't start")));

@@ -6,7 +6,7 @@
 //! the files themselves whether the step was taken. If it was, the store that came out is put with the kept ones. If not,
 //! the copy is dropped, except in the one case the person agreed to and a kill cut short: see [`resume`].
 
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -61,11 +61,11 @@ pub(crate) struct Ready<'a> {
     /// What the swap sets aside.
     pub aside: Aside,
     /// Keeps every Engine out until this is dropped.
-    _lock: File,
+    _lock: store::Lock,
 }
 
 /// Makes the copy and records the exchange. `lock` is the Engine's.
-pub(crate) fn prepare<'a>(layout: &'a Layout, lock: File, copy: Copy, now: SystemTime) -> io::Result<Ready<'a>> {
+pub(crate) fn prepare<'a>(layout: &'a Layout, lock: store::Lock, copy: Copy, now: SystemTime) -> io::Result<Ready<'a>> {
     tidy(layout)?;
     let (live, incoming) = (layout.data.join(STORE), layout.incoming());
     let mut kept = format!("{}-{}", stamp(now), copy.label);

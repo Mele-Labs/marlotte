@@ -91,6 +91,8 @@ contextBridge.exposeInMainWorld('development', {
       return ok ? ipc.invoke('report-resolve', number, resolved) : Promise.resolve({ state: 'failed' })
     },
     list: () => ipc.invoke('report-list'),
+    seen: () => ipc.invoke('report-seen'),
+    see: all => ipc.invoke('report-see', all),
     show: number => ipc.invoke('report-show', number),
     changed: fn => subscribe('reports-changed', fn),
   } }),

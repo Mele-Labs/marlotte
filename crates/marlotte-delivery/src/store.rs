@@ -78,11 +78,21 @@ pub(crate) fn copy(from: &Path, to: &Path) -> io::Result<()> {
     crate::snapshot::sync(to)
 }
 
+/// Let go of by name, not only by closing the file: a program that is just being started has a copy of every open file
+/// for a moment, and would hold the lock that long.
+pub(crate) struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// The lock a running Engine holds on its home, taken so that none starts until it is dropped. An error when one runs.
-pub(crate) fn lock(live: &Path) -> io::Result<File> {
+pub(crate) fn lock(live: &Path) -> io::Result<Lock> {
     let lock = OpenOptions::new().create(true).truncate(false).write(true).open(live.with_file_name("fleet.lock"))?;
     match lock.try_lock() {
-        Ok(()) => Ok(lock),
+        Ok(()) => Ok(Lock(lock)),
         Err(TryLockError::WouldBlock) => Err(io::Error::other("the Engine is still running")),
         Err(TryLockError::Error(error)) => Err(error),
     }

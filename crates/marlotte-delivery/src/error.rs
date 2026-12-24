@@ -30,12 +30,31 @@ pub enum UpdateError {
     Io { cause: String },
     /// The Engine a switch replaced could not be stopped, or the new one could not be started.
     EngineRestartFailed { cause: String },
+    /// An Engine or another program has the data open. Nothing was changed.
+    EngineBusy { cause: String },
 }
 
 impl UpdateError {
     /// One line for the operation log's `cause`.
     pub fn cause(&self) -> String {
         self.to_string()
+    }
+
+    /// What the window says a sentence of its own for. `cause` is the detail under it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::CheckFailed { .. } => "offline",
+            Self::DownloadInterrupted { .. } => "interrupted",
+            Self::NotEnoughSpace { .. } => "noRoom",
+            Self::ShaMismatch { .. } | Self::UnpackFailed { .. } => "damaged",
+            Self::SignatureMismatch { .. } => "notMarlotte",
+            Self::NoPreviousBuild => "noEarlier",
+            Self::WrittenSince(_) => "writtenSince",
+            Self::UnderWay => "underWay",
+            Self::EngineBusy { .. } => "engineBusy",
+            Self::EngineRestartFailed { .. } => "engineStopped",
+            Self::Io { .. } => "unknown",
+        }
     }
 }
 
@@ -65,7 +84,7 @@ impl fmt::Display for UpdateError {
                 if written.more { " and more" } else { "" }
             ),
             Self::UnderWay => write!(f, "another update is under way; nothing was changed"),
-            Self::Io { cause } => write!(f, "{cause}"),
+            Self::Io { cause } | Self::EngineBusy { cause } => write!(f, "{cause}"),
             Self::EngineRestartFailed { cause } => write!(f, "Engine restart failed: {cause}"),
         }
     }

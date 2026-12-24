@@ -58,10 +58,30 @@ if (plan.action === 'exit') {
   process.exit(plan.code)
 } else if (plan.action === 'busy') {
   // Another Marlotte has this folder, from here or from another copy of the app, and it comes forward. Or an update
-  // was put back, and that build is open already.
+  // was put back, and that build is opening.
   plan.cleanup()
   app.exit(0)
   process.exit(0)
+} else if (plan.action === 'back') {
+  const { page, title, failed: unable } = require('./putting-back.cjs')(plan.ahead)
+  let win
+  app.on('window-all-closed', () => {})
+  // Nothing stops it halfway, and nothing here is for a person to press. app.exit asks nobody.
+  app.on('before-quit', e => e.preventDefault())
+  app.whenReady().then(() => {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [] }]))
+    win = new BrowserWindow({ width: 380, height: 170, useContentSize: true, title, titleBarStyle: 'hidden', show: false, closable: false, minimizable: false, maximizable: false, resizable: false, fullscreenable: false,
+      webPreferences: { sandbox: true, contextIsolation: true, javascript: false, partition: 'back' } })
+    win.setWindowButtonVisibility(false)
+    if (!silent) win.once('ready-to-show', () => win.show())
+    void win.loadURL(page)
+    return plan.settle()
+  }).then(() => 0, async error => {
+    // It says that Marlotte opens by itself.
+    win?.destroy()
+    await failed(error.unsettled ? Object.assign(error, unable) : error)
+    return 1
+  }).then(code => { plan.cleanup(); app.exit(code) })
 } else if (plan.action === 'problem') {
   app.whenReady().then(() => failed(plan.error)).finally(() => { plan.cleanup(); app.exit(1) })
 } else if (plan.action === 'open') {
@@ -90,7 +110,7 @@ function why(what, error) {
 function note(line) {
   const fs = require('node:fs')
   try {
-    if (installed && plan.action === 'open' && logFile === undefined) {
+    if (installed && ['open', 'back'].includes(plan.action) && logFile === undefined) {
       const file = join(pkg.installed.base, 'log')
       const { O_WRONLY, O_CREAT, O_APPEND, O_TRUNC, O_NOFOLLOW } = fs.constants
       logFile = fs.openSync(file, O_WRONLY | O_CREAT | O_NOFOLLOW | ((fs.lstatSync(file, { throwIfNoEntry: false })?.size ?? 0) > 1 << 20 ? O_TRUNC : O_APPEND), 0o600)
@@ -248,9 +268,10 @@ async function start(root) {
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
-  crewHost?.join?.(voyage?.quiz)
+  crewHost?.join?.(voyage?.quiz, voyage?.rulings)
+  if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
-  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage) : undefined
+  const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage, crewHost?.work) : undefined
   if (dialogue) {
     try {
       crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
@@ -393,9 +414,9 @@ async function start(root) {
     })
   })
   let up
-  const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).some(Boolean)
+  const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).filter(Boolean)
   const update = mine && require('./updates.cjs').updates({ installed: mine, say: note, changed: (view) => broadcast('updates-changed', view),
-    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: await unkept([...views]) }), quit: () => closing.close([...views], true), relaunch: () => app.relaunch() })
+    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: (await unkept([...views])).length > 0 }), quit: () => closing.close([...views], true), relaunch: () => app.relaunch() })
   if (update) {
     handle('updates-read', () => update.read())
     handle('updates-act', (_, verb, argument) => update.act(verb, argument))
@@ -408,9 +429,13 @@ async function start(root) {
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
   async function close(list, quit) {
     if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
-    if (!await unkept(list)) return
+    const left = await unkept(list)
+    if (!left.length) return
+    // Only how a Voyage is arranged, when no words are at stake.
+    const words = left.some(u => u !== 'arrangement')
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
-      message: 'Quit without your latest words?', detail: 'Marlotte can’t save them. Copy them out first, or they are lost.' })
+      message: words ? 'Quit without your latest words?' : 'Quit without saving how you arranged this Voyage?',
+      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'It opens as it was saved last.' })
     if (response !== 1) return
     await Promise.allSettled([crewHost?.close(), voyage?.close()])
     await end?.()
@@ -435,7 +460,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? [...(mine ? ['--updates'] : []), '--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? [...(mine ? ['--updates'] : []), '--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasLayouts ? ['--layouts'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
