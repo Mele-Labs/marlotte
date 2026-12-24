@@ -67,10 +67,16 @@ export {
 // The owner's Pages through the trusted host, which holds the keys, the drafts on this
 // Mac and every unanswered save. This view names a draft and sends its text.
 export type PageDraft = { id: string; page: string | null; base: number; title: string; parts: PagePart[] }
-export type ListedPage = { page: string; title: string; revision: number; saved_at: string; by?: string }
-export type ListedDraft = { id: string; page: string | null; title: string; at: number; pending: boolean; conflict: boolean }
+// What a Page belongs to. A Page nobody has moved belongs to its Ship.
+export type PagePlace = { kind: 'ship' } | { kind: 'mission' | 'voyage'; id: string }
+export type PageChange = { kind: 'move'; place: PagePlace } | { kind: 'archive' | 'unarchive' }
+export type Arranged = { state: 'arranged' | 'conflict' | 'unknown' | PageTrouble; code?: string; arrangement?: { number: number; place: PagePlace; archived: boolean } }
+// Where it is and the number a change is made from, when the Engine can hold that.
+type Placed = { place?: PagePlace; number?: number; archived?: boolean }
+export type ListedPage = Placed & { page: string; title: string; revision: number; saved_at: string; by?: string }
+export type ListedDraft = { id: string; page: string | null; title: string; at: number; pending: boolean; conflict: boolean; his?: true; place?: PagePlace }
 export type PageTrouble = 'unavailable' | 'unsupported' | 'refused'
-export type PageList = { state: 'ok' | PageTrouble; pages?: ListedPage[]; drafts: ListedDraft[]; unreadable: number | null }
+export type PageList = { state: 'ok' | PageTrouble; pages?: ListedPage[]; places?: boolean; drafts: ListedDraft[]; unreadable: number | null }
 export type PageSaid = {
   state: 'saved' | 'conflict' | 'unknown' | PageTrouble | 'unsent' | 'unkept' | 'stale'
   pending?: boolean
@@ -93,7 +99,8 @@ export type PagesPort = {
   // The saved Pages alone, without the drafts.
   latest(): Promise<{ state: 'ok'; pages: ListedPage[] } | PageUnread>
   read(page: string, revision?: number): Promise<PageFound>
-  draft(id: string): Promise<{ state: 'ok'; draft: PageDraft; pending: boolean; conflict: PageVersion | null } | { state: 'gone' | 'failed' }>
+  // `his` when his own typing or press already let that text out, so it can go without another.
+  draft(id: string): Promise<{ state: 'ok'; draft: PageDraft; pending: boolean; conflict: PageVersion | null; his?: true } | { state: 'gone' | 'failed' }>
   // `from` is the revision the draft stood on, once a newer one was joined into it.
   keep(draft: PageDraft, from?: number): Promise<{ state: 'kept' | 'stale' | 'failed' }>
   // `agreed` is the revision the owner was asked about, or true to discard whatever the Engine has.
@@ -101,6 +108,10 @@ export type PagesPort = {
   useSaved(draft: PageDraft): Promise<{ state: 'ok' | 'earlier'; version: PageVersion } | { state: 'failed' } | PageUnread>
   // Without a press of Save, only words the owner has just written go out. Others are `unsent`.
   save(draft: PageDraft, mine?: boolean): Promise<PageSaid>
+  // `base` is the number of the arrangement he saw. Offered only when `list` says `places`.
+  arrange?(page: string, base: number, change: PageChange): Promise<Arranged>
+  // Where a Page not yet saved will belong.
+  place?(draft: string, place: PagePlace): Promise<{ state: 'kept' | 'failed' }>
   // Opens a web or email address outside Marlotte. False for any address but the one just pressed.
   follow(address: string): Promise<boolean>
   // Told at once when another revision was joined into the text on screen.

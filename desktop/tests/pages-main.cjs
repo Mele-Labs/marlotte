@@ -629,6 +629,85 @@ test('a start clears only what its own interrupted writes left', async t => {
   assert.ok(f.files().includes(left))
 })
 
+const TIDES = { kind: 'voyage', id: 'tides' }, HARBOR = { kind: 'mission', id: 'harbor' }
+const arranges = f => f.engine.calls.filter(c => c[0] === 'arrange')
+
+test('a Page is moved, archived and brought back, each from the number it was listed with', async t => {
+  const f = setup(t, pagesEngine('demo', 2, true)), host = f.host(), page = f.engine.write('Plan', 'x')
+  const row = async () => (await host.list()).pages[0]
+  assert.deepEqual([(await host.list()).places, (await row()).place, (await row()).number, (await row()).archived], [true, { kind: 'ship' }, 0, false])
+  assert.equal((await host.arrange(null, page, 0, { kind: 'move', place: TIDES })).state, 'arranged')
+  const put = await host.arrange(null, page, 1, { kind: 'archive' })
+  assert.deepEqual([put.arrangement.place, put.arrangement.archived], [TIDES, true])
+  assert.deepEqual([(await row()).place, (await row()).number, (await row()).archived], [TIDES, 2, true])
+  assert.equal((await host.arrange(null, page, 2, { kind: 'unarchive' })).arrangement.archived, false)
+  // From a number that has passed, nothing changes and the answer says what holds.
+  const late = await host.arrange(null, page, 1, { kind: 'move', place: HARBOR })
+  assert.deepEqual([late.state, late.arrangement.place, late.arrangement.number], ['conflict', TIDES, 3])
+})
+
+test('a lost answer to a move is asked for once more under its key, and moves once', async t => {
+  const f = setup(t, pagesEngine('demo', 2, true)), page = f.engine.write('Plan', 'x')
+  f.engine.lose = 'reply'
+  assert.equal((await f.host().arrange(null, page, 0, { kind: 'move', place: TIDES })).state, 'arranged')
+  const [first, second, ...more] = arranges(f)
+  assert.deepEqual([first, more, f.engine.where(page).number], [second, [], 1])
+  f.engine.native.arrangePage = async () => ({ state: 'unknown' })
+  assert.equal((await f.host().arrange(null, page, 1, { kind: 'archive' })).state, 'unknown')
+})
+
+test('a view names a place by its kind and slug, and nothing else reaches the Engine', async t => {
+  const f = setup(t, pagesEngine('demo', 2, true)), host = f.host(), page = f.engine.write('Plan', 'x')
+  for (const [at, base, change] of [['../x', 0, { kind: 'archive' }], [page, -1, { kind: 'archive' }], [page, 0.5, { kind: 'archive' }], [page, 0, { kind: 'delete' }], [page, 0, undefined],
+    [page, 0, { kind: 'archive', ship: 'other' }], [page, 0, { kind: 'move' }], [page, 0, { kind: 'move', place: { kind: 'ship', id: 'other' } }], [page, 0, { kind: 'move', place: { kind: 'voyage', id: '' } }],
+    [page, 0, { kind: 'move', place: { kind: 'page', id: page } }]]) assert.equal((await host.arrange(null, at, base, change)).state, 'refused')
+  assert.equal(host.place(null, '../x', TIDES).state, 'failed')
+  assert.equal(host.place(null, randomUUID(), { kind: 'voyage' }).state, 'failed')
+  f.stopped = true
+  assert.equal((await host.arrange(null, page, 0, { kind: 'archive' })).state, 'unavailable')
+  assert.deepEqual([arranges(f), f.files()], [[], []])
+})
+
+test('a Page begun in a Voyage is saved into it, through a lost answer and a restart', async t => {
+  const f = setup(t, pagesEngine('demo', 2, true)), host = f.host(), plan = write('Plan', 'One')
+  assert.equal(host.place(null, plan.id, TIDES).state, 'kept')
+  assert.equal(host.keep(null, plan).state, 'kept')
+  assert.deepEqual((await f.host().list()).drafts.map(d => d.place), [TIDES])
+  // The Page is saved, and the Engine goes before it can be moved.
+  const { arrangePage } = f.engine.native
+  f.engine.native.arrangePage = async () => ({ state: 'unavailable' })
+  const { version } = await host.save(null, plan)
+  assert.equal(f.engine.where(version.page).number, 0)
+  f.engine.native.arrangePage = arrangePage
+  const list = await f.host().list()
+  assert.deepEqual([list.pages[0].place, list.drafts, f.files()], [TIDES, [], []])
+  // Moved on by hand since, it isn't sent back.
+  f.engine.move(version.page, { kind: 'move', place: HARBOR })
+  assert.deepEqual((await f.host().list()).pages[0].place, HARBOR)
+})
+
+test('a discarded Page takes its place with it, and an orphaned place is cleared at a start', async t => {
+  const f = setup(t, pagesEngine('demo', 2, true)), host = f.host(), plan = write('Plan', 'One')
+  host.place(null, plan.id, TIDES)
+  host.keep(null, plan)
+  assert.equal(f.files().length, 2)
+  await host.discard(null, plan.id)
+  assert.deepEqual(f.files(), [])
+  host.place(null, randomUUID(), TIDES)
+  const next = f.host(), other = write('Other', 'x')
+  next.keep(null, other)
+  assert.deepEqual(f.files(), [other.id + '.json'])
+})
+
+test('an Engine without places lists as before, and moves nothing', async t => {
+  const f = setup(t), host = f.host(), page = f.engine.write('Plan', 'x')
+  const list = await host.list()
+  assert.deepEqual([list.state, 'places' in list, 'place' in list.pages[0]], ['ok', false, false])
+  assert.equal((await host.arrange(null, page, 0, { kind: 'archive' })).state, 'unsupported')
+  delete f.engine.native.arrangePage
+  assert.equal((await host.arrange(null, page, 0, { kind: 'archive' })).state, 'unsupported')
+})
+
 test('one window is all the app allows, which Pages drafts rely on', () => {
   const main = fs.readFileSync(join(__dirname, '..', 'main.cjs'), 'utf8')
   assert.ok(main.includes('if (views.size >= (codex || work || journey ? 1 : 2)'),
@@ -677,7 +756,7 @@ test('a save that meets an edit of another block is given both, joined, and no c
   const said = await host.save(null, mine)
   assert.deepEqual([said.state, said.by, said.from, said.current.revision], ['conflict', 'agent:first-mate@demo', version, 2])
   assert.deepEqual([said.joined.id, said.joined.base, said.joined.parts.map(p => p.text)], [mine.id, 2, ['One, mine', 'Two, hers']])
-  assert.deepEqual(host.draft(null, mine.id), { state: 'ok', draft: mine, pending: false, conflict: null })
+  assert.deepEqual(host.draft(null, mine.id), { state: 'ok', draft: mine, pending: false, conflict: null, his: true })
   assert.deepEqual(host.keep(null, said.joined, 1), { state: 'kept' })
   assert.equal((await host.save(null, said.joined)).version.revision, 3)
 })
@@ -700,6 +779,86 @@ test('only his choice settles a conflict over one block', async t => {
   // His press goes over the version he was shown, and a newer one is asked about in its turn, never joined.
   const over = await host.save(null, mine, true)
   assert.deepEqual([over.state, 'joined' in over, host.draft(null, mine.id).conflict.revision], ['conflict', false, 3])
+})
+
+// What the window does with the drafts it finds as it opens, by the desktop's word alone.
+async function takeUp(host) {
+  const { drafts } = await host.list()
+  for (const { id, his, conflict } of drafts) if (his && !conflict) {
+    let next = host.draft(null, id).draft
+    for (let i = 0; next && i < 4; i++) {
+      const said = await host.save(null, next)
+      if (said.joined) host.keep(null, said.joined, said.from.revision, true)
+      const left = host.draft(null, id)
+      next = left.state === 'ok' && left.his && !left.conflict ? left.draft : undefined
+    }
+  }
+}
+
+test('a draft is known as his only by the word of the preload, and only as he left it', async t => {
+  const f = setup(t), host = f.host(), { version } = await host.save(null, write('Plan', 'One')), mine = from(version, 'Mine')
+  const his = async () => [host.draft(null, mine.id).his, (await f.host().list()).drafts[0].his]
+  assert.deepEqual(host.keep(null, mine), { state: 'kept' })
+  for (const word of [undefined, false, 1, 'true', {}]) { host.keep(null, mine, undefined, word); assert.deepEqual(await his(), [undefined, undefined], String(word)) }
+  host.keep(null, mine, undefined, true); assert.deepEqual(await his(), [true, true])
+  host.keep(null, mine); assert.deepEqual(await his(), [true, true], 'the same text kept again is still his')
+  // Text he left before and has since changed is not his again because a script keeps it once more.
+  const cut = { ...mine, parts: [{ ...mine.parts[0], text: 'Min' }] }
+  host.keep(null, cut, undefined, true); assert.deepEqual(await his(), [true, true])
+  host.keep(null, mine); assert.deepEqual(await his(), [undefined, undefined], 'older words put back')
+  host.keep(null, cut); assert.deepEqual(await his(), [undefined, undefined], 'nor by going back and forth')
+  // Other words, blocks, title or revision under the same name are not, as when an older build writes them.
+  for (const change of [{ title: 'Other' }, { parts: [{ ...mine.parts[0], text: 'Mallory' }] }, { parts: [] }, { parts: [{ ...mine.parts[0], id: null }] }]) {
+    host.keep(null, mine, undefined, true); host.keep(null, { ...mine, ...change }); assert.deepEqual(await his(), [undefined, undefined], JSON.stringify(change))
+  }
+  const file = join(f.hostDir, 'page-drafts-v1', mine.id + '.json'), row = () => JSON.parse(fs.readFileSync(file, 'utf8'))
+  host.keep(null, mine, undefined, true)
+  assert.deepEqual(Object.keys(row()).sort(), ['at', 'conflict', 'draft', 'pending', 'ship'], 'a build from before permits reads the draft as ever')
+  fs.writeFileSync(file, JSON.stringify({ ...row(), draft: { ...mine, title: 'Written by an older build' } })); assert.deepEqual(await his(), [undefined, undefined])
+  // Without permits, and with a broken one, a draft opens and waits.
+  const permit = join(f.hostDir, 'page-permits-v1', mine.id + '.json')
+  for (const body of ['', '{}', '[1]', 'null']) { host.keep(null, mine, undefined, true); fs.writeFileSync(permit, body); assert.deepEqual([host.draft(null, mine.id).state, await his()], ['ok', [undefined, undefined]], body) }
+  host.keep(null, mine, undefined, true); fs.unlinkSync(file); await f.host().list(); assert.equal(fs.existsSync(permit), false, 'a permit goes with its draft')
+  assert.deepEqual(host.keep(null, mine, undefined, true), { state: 'kept' })
+  await host.save(null, mine); assert.deepEqual([f.files(), fs.readdirSync(join(f.hostDir, 'page-permits-v1'))], [[], []])
+})
+
+// The app stops for good at every write to this Mac and on either side of every save. After each
+// stop it opens again, and what he had kept goes out once, or waits if it is a real conflict.
+for (const story of ['new', 'edit', 'joined', 'typed on', 'clash']) test('killed at each step: ' + story, async t => {
+  for (let stop = 0, reached = true; reached; stop++) {
+    const f = setup(t), first = story === 'new' ? undefined : (await f.host().save(null, write('Plan', 'One', 'Two'))).version
+    if (story === 'joined') f.engine.mate(first.page, p => ({ paragraphs: [p.paragraphs[0], { ...p.paragraphs[1], text: 'Two hers' }] }))
+    if (story === 'clash') f.engine.mate(first.page, p => ({ paragraphs: [{ ...p.paragraphs[0], text: 'One hers' }, p.paragraphs[1]] }))
+    reached = false
+    let count = 0
+    const step = () => { if (count++ >= stop) { reached = true; throw Error('killed') } }, real = {}, { savePage } = f.engine.native
+    for (const name of ['mkdirSync', 'renameSync', 'unlinkSync']) { real[name] = fs[name]; fs[name] = (...args) => { step(); return real[name](...args) } }
+    f.engine.native.savePage = async (...args) => { step(); const said = await savePage(...args); step(); return said }
+    const host = f.host(), a = first ? from(first, 'One mine', 'Two') : write('Plan', 'One mine', 'Two'), b = { ...a, parts: [{ ...a.parts[0], text: 'One mine too' }, a.parts[1]] }
+    const kept = []
+    try {
+      for (const d of [a, b]) if (host.keep(null, d, undefined, true).state === 'kept') kept.push(d.parts[0].text)
+      if (story === 'typed on') f.engine.during = () => { host.keep(null, { ...b, parts: [{ ...b.parts[0], text: 'One mine too, and on' }, b.parts[1]] }, undefined, true) }
+      const said = await host.save(null, b)
+      if (said.joined && host.keep(null, said.joined, 1, true).state === 'kept') await host.save(null, said.joined)
+    } finally { Object.assign(fs, real); f.engine.native.savePage = savePage; f.engine.during = undefined }
+    const again = f.host(), before = again.draft(null, a.id), at = story + ' ' + stop
+    await takeUp(again); await takeUp(f.host())
+    const all = [...f.engine.pages.values()].map(v => v.map(x => x.version.paragraphs.map(p => p.text))), last = all[0]?.at(-1)
+    assert.ok(all.length <= 1, at + ': one Page')
+    if (story === 'clash') {
+      assert.deepEqual(last, ['One hers', 'Two'], at)
+      if (kept.length) assert.match(again.draft(null, a.id).draft.parts[0].text, /^One mine/, at)
+      continue
+    }
+    const texts = all.flat().map(x => x.join('|')); assert.equal(new Set(texts).size, texts.length, at + ': nothing twice ' + texts)
+    if (before.state === 'ok') assert.equal(before.his, true, at + ': it is known as his')
+    assert.equal(again.draft(null, a.id).state, 'gone', at + ': nothing waits for him')
+    if (kept.length) assert.match(last[0], /^One mine/, at)
+    if (kept.length === 2) assert.match(last[0], /^One mine too/, at)
+    if (kept.length && story === 'joined') assert.equal(last[1], 'Two hers', at)
+  }
 })
 
 test('text that would be too long joined is his to choose about', async t => {
@@ -735,11 +894,11 @@ test('every Pages request goes through the trusted gate', async () => {
   assert(gate && wiring)
   const handlers = new Map(), reached = [], url = 'development://local/index.html'
   const frame = { url }, sender = { mainFrame: frame }
-  const names = ['list', 'latest', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save']
+  const names = ['list', 'latest', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save', 'arrange', 'place']
   vm.runInNewContext(gate + wiring, { Error, url, log: { traced: (_, run) => run() }, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
     crewHost: { hasPages: true }, followLink: () => reached.push('link'), runtime: { pages: Object.fromEntries(names.map(name => [name, () => reached.push(name)])) } })
-  // The eight, and the one that opens a link.
-  assert.equal(handlers.size, 9)
+  // The ten, and the one that opens a link.
+  assert.equal(handlers.size, 11)
   assert(handlers.has('page-link'))
   const stranger = { mainFrame: frame }
   for (const [key, fn] of handlers) {

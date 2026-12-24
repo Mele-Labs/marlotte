@@ -13,6 +13,7 @@ import {
   type PageFound,
   type ListedPage,
   type PageList,
+  type PagePlace,
   type PageSaid,
   type PagesPort,
   type PageVersion,
@@ -20,7 +21,7 @@ import {
 import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
 import { element, SIGNED, tooLong, writer, type Editing, type Linked, type Place, type Step } from './page-writer'
-import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
+import { archivedHTML, awayHTML, backHTML, conflictHTML, wroteIt, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
   b.type = 'button'
@@ -149,6 +150,8 @@ type Writing = Editing & {
   id: string
   page: string | null
   base: number
+  // Where a new one was begun.
+  place?: PagePlace
   saved?: string
   // That revision, once it was read here.
   ground?: PageVersion
@@ -288,7 +291,7 @@ const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
-export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void) {
+export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string) {
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const main = get('main'), home = get('.private'), path = get('.current')
   const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
@@ -347,11 +350,27 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   let list: PageList | undefined
   let asked = 0, turn = 0
   let refreshStatus = () => {}
+  // Who saved each version that met a draft. The version itself doesn't say, so it is asked for once.
+  const writers = new Map<string, string | undefined>()
+  function wrote(w: Writing): string | undefined {
+    const { page, revision } = w.conflict!, key = page + ':' + revision
+    const by = writers.get(key) ?? list?.pages?.find((p) => p.page === page && p.revision === revision)?.by
+    if (by || writers.has(key)) return by
+    writers.set(key, undefined)
+    void port.read(page, revision).then((said) => {
+      if (said.state !== 'ok' || !said.by) return
+      writers.set(key, said.by)
+      if (w !== shown || w.conflict?.page !== page || w.conflict.revision !== revision) return
+      refreshStatus()
+      const why = pane.querySelector('[data-why]'), who = pane.querySelector('[data-wrote]')
+      if (why && who) [why.textContent, who.textContent] = [twoVersions(w.base, w.conflict, said.by), wroteIt(said.by)]
+    }, () => {})
+  }
   let steps: Omit<ReturnType<typeof writer>, 'title' | 'body' | 'tools'> | undefined
 
   // Drafts are kept one at a time, in order.
   let keeping = Promise.resolve()
-  let timer = 0, rest = 0
+  let timer = 0, rest = 0, timed: Writing | undefined
   const keep = (w: Writing) => (keeping = keeping.then(async () => {
     const text = textOf(w)
     if ((w.kept !== text || w.from !== undefined) && (dirty(w) || w.kept !== undefined)) {
@@ -409,12 +428,16 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (w === shown) refreshStatus()
     else if (!shown && !pane.hidden) drawRows()
   }
-  const hush = () => {
+  // Only for the draft being typed in: another one's save leaves its words to be kept.
+  const hush = (w = timed) => {
+    if (w !== timed) return
     clearTimeout(timer)
     clearTimeout(rest)
     timer = rest = 0
   }
   const soon = (w: Writing) => {
+    if (timed !== w) hush()
+    timed = w
     timer ||= setTimeout(() => {
       timer = 0
       void keep(w)
@@ -426,7 +449,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     }, KEEP)
   }
   const now = (w: Writing) => {
-    hush()
+    hush(w)
     return keep(w)
   }
   const cancel = (w: Writing) => {
@@ -505,7 +528,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       }
       if (!dirty(w)) return
     }
-    hush()
+    hush(w)
     cancel(w)
     w.since = undefined
     if (w.gone) {
@@ -552,6 +575,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         // The desktop gives what the two began from only when they join.
         w.conflict = said.state === 'conflict' ? (said.from && !from ? undefined : said.current) : ['unsent', 'unkept', 'stale'].includes(said.state) ? from : undefined
         w.pending = said.pending ?? w.pending
+        if (said.state === 'conflict' && said.current && said.by) writers.set(said.current.page + ':' + said.current.revision, said.by)
         w.note = w.missed = said.state === 'conflict' ? '' : notSaved(said)
         w.old = said.state === 'unsupported'
         w.gone = false
@@ -610,7 +634,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (w.old) return (w.pending ? 'Not confirmed as saved. ' : '') + 'This Engine needs an update before it can save Pages.' +
       (onMac(w) ? ' Your draft is safe on this Mac.' : '') + ' After the update, open this Page again to save.'
     if (w.pending) return (w.note || 'Not confirmed as saved.') + (onMac(w) ? ' Your text is safe on this Mac. Trying again won’t make a second copy.' : '')
-    if (w.conflict && steps) return 'Not saved. ' + twoVersions(w.base, w.conflict) + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
+    if (w.conflict && steps) return 'Not saved. ' + twoVersions(w.base, w.conflict, wrote(w)) + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (w.note) return w.note + (missed(w) && onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (over(w)) return 'This Page is too long to save. Shorten it or split it in two.' + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (asks(w)) return 'Draft on this Mac. Press Save to save this Page.'
@@ -745,9 +769,12 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       box.dataset.pageEditor = press.dataset.pageSave = w.id
       box.dataset.pageOf = w.page ?? ''
       box.dataset.page = w.page + ':' + w.base
+      const put = awayHTML(w.page && list?.pages?.find((p) => p.page === w.page && p.archived) ? w.page : '')
+      if (away.innerHTML !== put) away.innerHTML = put
       steps?.name()
       press.textContent = w.pending ? 'Try again' : w.conflict ? 'Compare versions' : w.gone ? 'Save as a new Page' : 'Save'
       press.toggleAttribute('data-new', !!w.gone || !!w.conflict)
+      press.classList.toggle('primary', !!w.conflict && !w.pending)
       if (w.gone || w.conflict) press.setAttribute('aria-describedby', status.id)
       else press.removeAttribute('aria-describedby')
       // With nothing to save there is no Save, and the caret goes back to the text.
@@ -766,20 +793,23 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         if (held) write()
       }
     }
+    // One he put away says so while it is open, with the way back.
+    const away = element('span')
+    away.dataset.pageAway = ''
     const does = element('div')
     does.dataset.draftDoes = ''
     does.append(...(compared ? [resume] : [drop, press]))
     const state = element('div')
     state.dataset.pageState = ''
     state.append(status, does)
-    bar.append(leave)
+    bar.append(leave, away)
     if (compared) bar.append(state)
     // More presses where the button was leave focus on the answer.
     for (const el of [bar, state]) el.addEventListener('mousedown', (e) => { if (ask.isConnected && !(e.target as Element).closest('button')) e.preventDefault() })
     box.append(bar)
     if (compared && w.conflict) {
       const choice = element('div')
-      choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.base, w.conflict)
+      choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.base, w.conflict, wrote(w))
       choice.querySelector<HTMLButtonElement>('[data-page-save]')!.onclick = () => save(w, true)
       choice.querySelector<HTMLButtonElement>('[data-use-saved]')!.onclick = () => void takeSaved(w)
       // Down the Page a place at a time, in your draft and then in the saved version.
@@ -973,7 +1003,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       more = false
       const said = await port.latest().catch(() => undefined)
       looked = Date.now()
-      if (said?.state === 'ok' && !stopped) await hear(said.pages).catch(() => {})
+      if (said?.state === 'ok' && !stopped) {
+        await hear(said.pages).catch(() => {})
+        void takeUp()
+      }
     } while (more)
     asking = false
     pace()
@@ -986,11 +1019,13 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   async function hear(pages: ListedPage[]) {
     const before = known, now = new Map(pages.map((p) => [p.page, p.revision]))
     known = now
+    // Where one belongs can change with no new revision.
+    if (list?.state === 'ok') list = { ...list, pages }
     heard(pages)
+    if (!shown && !pane.hidden) drawRows()
     const mine = (p: ListedPage) => p.by === 'person:owner' && [...live.values()].some((w) => w.sending)
     const fresh = before ? pages.filter((p) => p.revision > Math.max(before.get(p.page) ?? 0, own.get(p.page) ?? 0) && !mine(p)) : []
     if (fresh.length || (before && [...before.keys()].some((page) => !now.has(page)))) {
-      if (list?.state === 'ok') list = { ...list, pages }
       for (const p of fresh) {
         const who = WHO(p.by) ?? (p.by ? 'Changed elsewhere' : 'Changed')
         news.set(p.page, who)
@@ -999,7 +1034,6 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
           signRows()
         }, SIGNED)
       }
-      if (!shown && !pane.hidden) drawRows()
       signRows()
     }
     await catchUp()
@@ -1095,12 +1129,19 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
 
   // Pages save themselves, so a row says Draft only of one that couldn't be, or waits for his Save.
   const unsaved = () => [...live.values()].filter((w) => dirty(w) || w.sending).map((w) => ({ id: w.id, page: w.page, title: w.doc.title,
-    pending: w.pending && !w.sending, trouble: stopped || trouble(w) || !!asks(w), note: w.failed ? 'Not saved' : undefined }))
+    pending: w.pending && !w.sending, place: w.place, trouble: stopped || trouble(w) || !!asks(w), note: w.failed ? 'Not saved' : undefined }))
   function drawRows() {
     const box = pane.querySelector<HTMLElement>('[data-page-list]')
     if (!box) return
-    const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, unsaved())
-    const html = pageRowsHTML(rows)
+    const all = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, unsaved()), rows = all.filter((r) => !r.archived), put = all.filter((r) => r.archived)
+    const html = pageRowsHTML(rows, where)
+    const away = pane.querySelector<HTMLDetailsElement>('[data-archived]')!, kept = put.length ? archivedHTML(put, where) : ''
+    if (away.innerHTML !== kept) {
+      const held = away.contains(document.activeElement)
+      away.innerHTML = kept
+      if (held) (away.querySelector('summary') ?? pane.querySelector<HTMLElement>('h1'))!.focus({ preventScroll: true })
+    }
+    away.hidden = !put.length
     if (box.innerHTML !== html) {
       const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-page-list] button')?.dataset
       box.innerHTML = html
@@ -1109,7 +1150,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     signRows()
     box.hidden = !rows.length
     pane.querySelector<HTMLElement>('.life')!.hidden = !!rows.length || list?.state !== 'ok'
-    const told = stopped ? STOPPED : listTold(list, rows.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
+    const told = stopped ? STOPPED : listTold(list, all.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
     if (said.textContent !== told) said.textContent = told
     said.toggleAttribute('data-stopped', stopped)
     pane.querySelector<HTMLElement>('[data-again]')!.hidden = !list || list.state === 'unsupported' || (list.state === 'ok' && list.unreadable === 0)
@@ -1131,12 +1172,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     again.dataset.again = ''
     const box = element('ul')
     box.dataset.pageList = ''
-    box.onclick = (e) => {
+    const away = element('details')
+    away.dataset.archived = ''
+    box.onclick = away.onclick = (e) => {
       const at = (e.target as Element).closest<HTMLElement>('button')?.dataset
       if (at?.draft) void openDraft(at.draft)
       else if (at?.page) void openPage(at.page)
     }
-    pane.replaceChildren(head, said, again, box)
+    pane.replaceChildren(head, said, again, box, away)
     said.insertAdjacentHTML('beforebegin', emptyPlace('pages'))
     drawRows()
     if (focus) h1.focus({ preventScroll: true })
@@ -1150,6 +1193,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (mine !== asked) return
     list = next
     if (!shown && !pane.hidden) drawRows()
+    else if (shown) refreshStatus()
     await listed(next)
   }
   // The list says what is new as well as asking for that alone would.
@@ -1183,13 +1227,46 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   }
   // The Page each draft was saved as.
   const made = new Map<string, string>()
+  function drafted({ draft: d, pending, conflict, his }: Extract<Awaited<ReturnType<PagesPort['draft']>>, { state: 'ok' }>): Writing {
+    const doc = blank(restorePage('draft', d.title, d.parts))
+    const w: Writing = { ...d, doc, past: [], ahead: [], filed: true, note: '', failed: false, pending, misses: 0, after: 0, conflict: conflict ?? undefined, asks: !his }
+    w.kept = textOf(w)
+    return w
+  }
+  // What he wrote before the app last closed goes out by itself, once the Engine answers.
+  let waiting = true
+  async function takeUp() {
+    if (!waiting || stopped || pane.inert) return
+    const now = await port.list().catch(() => undefined)
+    if (now?.state !== 'ok' || !waiting) return
+    waiting = false
+    for (const d of now.drafts) {
+      const busy = () => live.has(d.id) || (d.page !== null && [...live.values()].some((w) => w.page === d.page))
+      if (!d.his || d.conflict || !d.title.trim() || busy()) continue
+      const said = await port.draft(d.id).catch(() => undefined)
+      // He may have opened it meanwhile, and then it goes from there.
+      if (said?.state !== 'ok' || !said.his || said.conflict || busy() || stopped || pane.inert) continue
+      const w = drafted(said)
+      live.set(w.id, w)
+      auto(w)
+      await w.sending
+      if (!w.sending) settled(w)
+      // The Engine has gone again. That one is tried again by itself, and the rest after the next answer.
+      if (w.misses) {
+        waiting = true
+        break
+      }
+    }
+  }
   async function openDraft(id: string, from?: Back): Promise<void> {
-    const held = live.get(id), mine = turn
+    const mine = turn
+    let held = live.get(id)
     const said = held ? undefined : await port.draft(id).catch(() => ({ state: 'failed' as const }))
     // A row can outlast its draft: one just saved opens as its Page.
     if (mine === turn && said?.state === 'gone' && made.has(id)) return openPage(made.get(id)!, from)
     if (mine !== turn || !(await enter())) return
     back = from
+    held ??= live.get(id)
     if (held) {
       show(held)
       void look()
@@ -1200,11 +1277,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       await refresh()
       return lost(said?.state === 'gone' ? 'That draft is gone. It was saved or discarded.' : 'Couldn’t open that draft. Try again.')
     }
-    const { draft: d, pending, conflict } = said
-    const doc = blank(restorePage('draft', d.title, d.parts))
-    const w: Writing = { ...d, doc, past: [], ahead: [], filed: true, note: '', failed: false, pending, misses: 0, after: 0, conflict: conflict ?? undefined, asks: true }
-    w.kept = textOf(w)
-    show(recall(w))
+    show(recall(drafted(said)))
     void look()
   }
   // A Page with a draft on this Mac opens that draft, so there is never a second one.
@@ -1231,7 +1304,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   // What a link can go to in Marlotte.
   async function linked(): Promise<Linked[]> {
     const said = await port.list().catch(() => undefined)
-    return [...(said?.pages ?? []).map((p) => ({ href: 'marlotte:page/' + p.page, name: p.title, what: 'Page' })),
+    return [...(said?.pages ?? []).filter((p) => !p.archived).map((p) => ({ href: 'marlotte:page/' + p.page, name: p.title, what: 'Page' })),
       ...voyages.list().map((v) => ({ href: 'marlotte:voyage/' + v.slug, name: v.title, what: 'Voyage' }))]
   }
   async function followLink(w: Writing, href: string) {
@@ -1242,10 +1315,15 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     w.told = own ? 'That Voyage isn’t in Marlotte any more.' : 'Couldn’t open that link.'
     if (w === shown) refreshStatus()
   }
-  async function create(title = '', source = '') {
+  // In a Mission or a Voyage it belongs there from the start, and leads back to it.
+  async function create(title = '', source = '', at?: PagePlace, from?: Back) {
     if (!(await enter())) return
-    back = undefined
+    back = from
     const w = writing()
+    if (at && at.kind !== 'ship') {
+      // Unless this Mac kept that, it begins in the Ship and says so by where it is listed.
+      if ((await port.place?.(w.id, at).catch(() => undefined))?.state === 'kept') w.place = at
+    }
     if (title) w.doc = renamePage(source ? insertBlock(w.doc, 0, 'quote', source) : w.doc, title)
     show(w)
     if (title) {
@@ -1296,7 +1374,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   window.addEventListener('blur', () => { if (shown && timer) void now(shown) })
   window.addEventListener('focus', () => void (!pane.hidden && !shown ? refresh() : look()))
   return {
-    create, openPage, openDraft, undo, changed,
+    create, openPage, openDraft, undo, changed, refresh,
     // Puts the caret at a paragraph of the Page on screen, and brings it into view.
     goTo(paragraph: string) {
       const key = shown?.doc.blocks.find((b) => b.id === paragraph)?.key
@@ -1306,6 +1384,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     },
     // The Page on screen, and every one whose words aren't all saved.
     at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
+    // The Page shown, once the Engine has it.
+    open: () => !pane.hidden && shown?.page ? { kind: 'Page' as const, id: shown.page, name: shown.doc.title.trim() || 'Untitled' } : undefined,
     turns: () => (steps && !covered() ? steps.turns() : []),
     turn: (kind: string) => { if (steps && !covered()) steps.turn(kind) },
     // Nothing typed after the last keep can be lost to a quit.

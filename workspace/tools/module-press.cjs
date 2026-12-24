@@ -254,7 +254,7 @@ async function run(browser,width,theme){
     if (!await mark.first().isVisible()) await step().scrollIntoViewIfNeeded()
     await mark.first().click()
     assert.match(await pop.innerText(),/It was “On hold” when you wrote this\. It’s “In progress” now\./)
-    assert.equal(await pop.getByRole('button').allInnerTexts().then(x=>x.join()),'Add another','no control that does nothing')
+    assert.equal(await pop.getByRole('button').allInnerTexts().then(x=>x.join()),'Resolve,Add another','no control that does nothing')
     await heard(2,'Fixed in build abc.')
     await pop.getByText('Fixed in build abc.').waitFor()
     await shoot('note')
@@ -376,6 +376,43 @@ async function run(browser,width,theme){
     await until('the unsent words are on the Page',()=>{ const all=Object.values(host.drafts()); return all.some(d=>d.words==='Half a' && d.place.key==='page:'+watch) })
     await shoot('page-joined')
     log(width,'Notes follow a Page saved as he left it, and one joined with First mate’s edit')
+
+    // The Engine is away as he writes and notes, and the app closes. Opened again, it saves what was left, and the notes go with it.
+    await page.locator('section.pages [data-back]').click()
+    await page.locator('section.pages').getByRole('button',{name:'New Page'}).click()
+    const {savePage}=engine.native, left=new Set(engine.pages.keys())
+    engine.native.savePage=async()=>({state:'unavailable'})
+    await page.locator('[aria-label="Page title"]').fill('Left')
+    await page.locator('[data-words]').first().click()
+    await page.keyboard.type('Cy first.')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Dee second.')
+    await start()
+    await page.locator('[data-words]').first().click()
+    await write.waitFor()
+    await page.keyboard.type('Why Cy?')
+    await page.keyboard.press('Enter')
+    await page.locator('[data-words]').nth(1).click()
+    await write.waitFor()
+    await page.keyboard.type('Half of Dee')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await mode.waitFor({state:'detached'})
+    await until('both are kept',()=>Object.values(host.drafts()).some(d=>d.words==='Half of Dee') && h.list && fs.readdirSync(path.join(drafts,'page-drafts-v1')).length>0)
+    await context.close()
+    assert.equal([...engine.pages.keys()].some(id=>!left.has(id)),false)
+    engine.native.savePage=savePage
+    context=await visit()
+    await until('the draft left behind is saved',()=>[...engine.pages.keys()].some(id=>!left.has(id)))
+    const later=[...engine.pages.keys()].find(id=>!left.has(id))
+    await until('its unsent words are on the Page',()=>Object.values(host.drafts()).some(d=>d.words==='Half of Dee' && d.place.key==='page:'+later))
+    await store.flush()
+    assert.deepEqual([kept().at(-1).text,kept().at(-1).at.page.id],['Why Cy?','page:'+later])
+    await page.evaluate(()=>window.__press.tell('reports-changed'))
+    await page.evaluate(()=>document.querySelector('[data-ship-pages]').click())
+    await page.locator(`section.pages [data-page="${later}"]`).click()
+    await page.locator('[data-note-marks] button:visible[title="Why Cy?"]').waitFor()
+    log(width,'Notes follow a draft left behind that is saved as the app opens again')
     assert.deepEqual(await page.evaluate(()=>[window.__press.acts,window.__press.sent,window.__press.errors,window.__press.checks||0]),[[],[],[],0])
   } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
 }
@@ -386,7 +423,7 @@ async function placing(browser,width,theme){
   const store=reportStore({native:crew.native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false})
   const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
   const under=deck({engine:below.engine,...below.session(root,'engineer'),log:history(),app:{build:'abc',profile:'test',pid:7,runtime:'45',engineHome:null,folder:'/example'}})
-  const {page,context}=await open(browser,{width,height:800,theme,crew:null,statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
+  const {page,context}=await open(browser,{width,height:800,theme,own:true,crew:{state:'ready',roles:[{name:'first-mate',title:'First mate',status:'idle',own:true,running:true,thread:[]}]},statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
     feedback:(name,...args)=>name.startsWith('deck-') ? under[name.slice(5)]({},...args.map(x=>x??undefined)) : host[name]({},...args)})
   const mode=page.locator('[data-note-mode]'), write=mode.locator('textarea'), pop=page.locator('[data-note-pop]'), marks=page.locator('[data-note-marks] button:visible')
   const shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
@@ -424,6 +461,26 @@ async function placing(browser,width,theme){
     // Each touches, or is a few points from, the corner of its own thing.
     const by=async(name,selector)=>{ const a=await marks.and(page.locator(`[title="${name}"]`)).boundingBox(), b=await page.locator(selector).first().boundingBox(); return a.x<=b.x+b.width+8 && a.x+a.width>=b.x-8 && a.y<=b.y+b.height+8 && a.y+a.height>=b.y-8 }
     for (const [name,selector] of [['More rain here','main [data-journal=ready] [data-life=voyage]'],['Too far from the goal','main h1:visible'],['Smaller, please','[data-rail-toggle]'],...(width<768 ? [] : [['Say what this filters','#journal-plan'],['Why is this held?','main article[data-step=wake]']])]) assert.ok(await by(name,selector),name)
+    // In a row as wide as its column, it is by the words.
+    if (width>=768) {
+      await page.evaluate(()=>{ const b=document.querySelector('main article[data-step=wake] [data-open-step]'); b.style.width='100%'; b.style.textAlign='left'; b.style.justifyContent='flex-start'; dispatchEvent(new Event('resize')) })
+      await page.waitForTimeout(100)
+      const at=await marks.and(page.locator('[title="Why is this held?"]')).boundingBox(), end=await page.locator('main article[data-step=wake] [data-open-step]').evaluate(b=>{ const r=document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right })
+      assert.ok(Math.abs(at.x-end)<=12,`${at.x} by ${end}`)
+    }
+    // One on First mate's conversation stays with it: on its own page and beside the Voyage.
+    await page.locator('[data-beside-toggle]').click()
+    await page.locator('[data-beside] [data-own-thread]').getByText('Ready when you are.').waitFor()
+    await page.evaluate(()=>window.__press.menu('do:note'))
+    await note('[data-beside] [data-own-thread]','Too quiet')
+    await page.keyboard.press('Escape')
+    await mode.waitFor({state:'detached'})
+    assert.equal(crew.reports.at(-1).attached.find(a=>a.kind==='role')?.id,'role:first-mate')
+    await page.waitForTimeout(200)
+    await shoot('beside-note')
+    { const a=await marks.and(page.locator('[title="Too quiet"]')).boundingBox(), b=await page.locator('[data-beside]').boundingBox(); assert.ok(a.x>=b.x,'the marker is by the conversation') }
+    await page.locator('[data-beside] [data-own-act=leave]').click()
+    await page.locator('[data-beside]').waitFor({state:'hidden'})
     await marks.and(page.locator('[title="Too far from the goal"]')).click()
     assert.match(await pop.innerText(),/Too far from the goal/)
     assert.doesNotMatch(await pop.innerText(),/More rain|Example Ship/)
@@ -469,10 +526,11 @@ async function placing(browser,width,theme){
 }
 // Customize changes the section that was clicked, at once, and through every redraw.
 async function customize(browser,width,theme){
-  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'customize-press-'))), engine=pagesEngine()
+  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'customize-press-'))), engine=pagesEngine('demo',2,true)
   await engine.native.savePage(JSON.stringify({title:'Harbor',paragraphs:['Ships wait.']}),'one')
-  const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false}), calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
+  const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false}), calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save,arrange:h.arrange,place:h.place}
   const {page,context}=await open(browser,{width,height:900,theme,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
+  const shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
   const box=page.locator('dialog[data-customize]'), press=name=>box.getByRole('button',{name,exact:true})
   const on=async selector=>{ await page.locator(selector).first().click({button:'right'}); await page.getByRole('menuitem',{name:'Customize'}).click(); await box.waitFor() }
   const order=()=>page.evaluate(()=>['needs','work','pages'].map(n=>[n,document.querySelector(`[data-home-${n}]`).getBoundingClientRect()]).filter(([,r])=>r.height).sort((a,b)=>a[1].y-b[1].y).map(([n])=>n))
@@ -639,6 +697,34 @@ async function unsent(browser,width,theme){
     await at.field.focus(); await at.page.keyboard.press('Enter')
     await at.until(()=>at.crew.reports.length===1)
     assert.equal(at.crew.reports[0].note,'Mine')
+  })
+  await part('A note is resolved where it is, leaves its place, and is opened again from the list',async at=>{
+    const marks=()=>at.page.locator('[data-note-marks] button:visible').count(), list=at.page.locator('dialog[data-panel]')
+    await at.box(); await at.page.keyboard.type('Why twice?'); await at.page.keyboard.press('Enter')
+    await at.until(()=>at.crew.reports.length===1); await at.page.keyboard.press('Escape')
+    await at.until(async()=>await marks()===1)
+    await at.page.locator('[data-note-marks] button:visible').click()
+    const pop=at.page.locator('[data-note-pop]')
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-resolve.png`)})
+    await pop.getByRole('button',{name:'Resolve'}).click()
+    await pop.getByRole('button',{name:'Reopen'}).waitFor()
+    await at.page.keyboard.press('Escape')
+    await at.until(async()=>await marks()===0)
+    at.crew.resolve(1,true,'agent:first-mate@demo')
+    await at.page.evaluate(()=>window.__press.menu('do:feedback'))
+    await list.getByRole('heading',{name:'Resolved'}).waitFor()
+    await list.locator('summary',{hasText:'Why twice?'}).click()
+    await list.getByText('Resolved by First mate').waitFor()
+    await at.page.waitForTimeout(400)
+    if (shots) await at.page.screenshot({path:path.join(shots,`${width}-${theme}-resolved.png`)})
+    await list.getByRole('button',{name:'Reopen'}).click()
+    await list.getByRole('button',{name:'Resolve',exact:true}).waitFor()
+    // An Engine without the call offers neither.
+    at.crew.resolves=false
+    await at.page.evaluate(()=>window.__press.tell('reports-changed'))
+    await at.until(async()=>await list.getByRole('button',{name:/Resolve|Reopen/}).count()===0)
+    await at.page.keyboard.press('Escape')
+    await at.until(async()=>await marks()===1)
   })
   const listing=async at=>{ await at.page.evaluate(()=>window.__press.menu('do:feedback')); const list=at.page.locator('dialog[data-panel]'); await list.locator('[data-report-list]').waitFor(); return list }
   await part('A note is sent once, however the window ends while it goes',async at=>{

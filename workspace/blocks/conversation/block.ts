@@ -1,6 +1,7 @@
 import type { Kind } from '../block'
 
 export const said = {
+  beside: 'Open beside this Voyage.',
   loading: 'Looking for First mate',
   none: 'First mate isn’t running in this Ship yet.',
   unreachable: 'The Engine isn’t answering, so this conversation can’t be shown.',

@@ -378,9 +378,10 @@ function decode(line, finals, validateInit, sessionId) {
 const line = value => JSON.stringify(value) + '\n'
 function need(ok, what) { if (!ok) throw TypeError(what) }
 
-function encodeUser(text) {
+// `key` is the message's own id. Claude Code writes it in its record of the session.
+function encodeUser(text, key) {
   need(typeof text === 'string' && text.trim() !== '' && Buffer.byteLength(text) <= MAX_LINE / 2, 'message text')
-  return line({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })
+  return line({ type: 'user', ...(key ? { uuid: key } : {}), message: { role: 'user', content: [{ type: 'text', text }] } })
 }
 
 // Allow once or deny. There is no "always" here by design.
@@ -544,10 +545,10 @@ function session(max = MAX_LINE, expect, validateInit) {
       answered.add(request)
       return { line: encodePermission(request, behavior) }
     },
-    send(text) {
+    send(text, key) {
       if (refused) return { refused: 'session' }
       try {
-        const line = encodeUser(text)
+        const line = encodeUser(text, key)
         activeTurn = true
         declared = undefined
         waitingForInit = !!validateInit

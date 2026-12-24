@@ -139,6 +139,26 @@ test('the crew’s answers show on their reports, and each report is read from t
   assert.equal(engine.asked, asked)
 })
 
+test('one the crew resolves or reopens is told of, with an answer or without', async t => {
+  const { engine, store, host } = make(t)
+  await host.note({}, randomUUID(), 'One', place())
+  await host.list()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let told = 0
+  const pass = async ms => { t.mock.timers.tick(ms); for (let i = 0; i < 20; i++) await new Promise(setImmediate) }
+  t.after(store.watch(() => { told++ }))
+  await pass(0)
+  for (let i = 0; i < 6; i++) await pass(5000)
+  assert.equal(told, 0, 'nothing has changed')
+  for (const resolved of [true, false]) {
+    engine.resolve(1, resolved, 'agent:first-mate')
+    for (let i = 0; i < 3 && !told; i++) await pass(5000)
+    assert.equal(told, 1)
+    assert.equal(!!(await host.list()).reports[0].resolved, resolved)
+    told = 0
+  }
+})
+
 test('an issue holds what was shown, and leaves out what the owner left out', async t => {
   const { engine, root, host } = make(t)
   fs.writeFileSync(path.join(root, 'fleet.log'), 'line one\nsecret=abc123\n', { mode: 0o600 })
@@ -287,6 +307,116 @@ test('notes on a Page follow it when he left as it was saved, and when that save
   }
 })
 
+test('notes on a draft left behind follow it when it is saved as the app opens again', async t => {
+  const { pages } = require('../pages-main.cjs'), { pagesEngine } = require('./fakes/pages-engine.cjs')
+  // Never saved, or saved by a run that could not move the notes and then stopped.
+  for (const made of [false, true]) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), crew = reportsEngine(), engine = pagesEngine(), folder = path.join(root, 'report-drafts-v1')
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const open = () => {
+      const common = { ship: 'demo', hostDir: root, check() {}, submit: write => write(), stopped: () => false }
+      const writer = pages({ ...common, native: engine.native, placed: (draft, page) => store.placed(draft, page) }), store = reportStore({ ...common, native: crew.native, standing: writer.standing })
+      return { writer, store, host: reports({ store, build: { version: '1' }, log: history(), capture: async () => null }) }
+    }
+    const draft = { id: randomUUID(), page: null, base: 0, title: 'Harbor', parts: [{ key: 'draft:1', id: null, text: 'Ships wait.' }] }, id = randomUUID()
+    const at = key => place({ kind: 'page', key, name: 'Harbor', quote: 'Ships wait.', part: '', path: '' }), half = key => ({ [key + '\nShips wait.\n']: { key: id, words: 'Half', at: '2026-12-23T10:00:00Z', place: at(key) } })
+    const unsent = () => JSON.parse(fs.readFileSync(path.join(folder, 'drafts.json'))).drafts
+    let app = open()
+    app.writer.keep({}, draft, undefined, true)
+    assert.equal((await app.host.note({}, randomUUID(), 'Which?', at('page:' + draft.id))).state, 'waiting')
+    app.host.keep({}, half('page:' + draft.id))
+    if (made) {
+      fs.chmodSync(folder, 0o500)
+      await app.writer.save({}, draft)
+      fs.chmodSync(folder, 0o700)
+      assert.deepEqual(unsent(), half('page:' + draft.id))
+    }
+    // Opened again, it is saved before the window has asked for a single note. Then the app stops.
+    app = open()
+    const [left] = (await app.writer.list()).drafts
+    if (made) assert.equal(left, undefined, 'the Page has all of it already')
+    else {
+      assert.deepEqual([left.id, left.his], [draft.id, true])
+      assert.equal((await app.writer.save({}, app.writer.draft({}, draft.id).draft)).state, 'saved')
+    }
+    const key = 'page:' + [...engine.pages.keys()][0]
+    assert.deepEqual([...engine.pages.values()].map(all => all.length), [1], 'saved once')
+    assert.deepEqual([unsent(), (await app.writer.list()).drafts], [half(key), []])
+    app = open()
+    assert.deepEqual(app.host.drafts(), half(key))
+    await app.store.flush(true)
+    assert.deepEqual(crew.reports.map(r => [r.note, r.attached.find(a => a.kind === 'page').id]), [['Which?', key]])
+  }
+})
+
+test('a draft stays while its notes can’t be moved to its Page, whatever asks for it to go', async t => {
+  const { pages } = require('../pages-main.cjs'), { pagesEngine } = require('./fakes/pages-engine.cjs')
+  for (const then of ['saved again', 'listed', 'opened again', 'opened again, the Engine away']) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), crew = reportsEngine(), engine = pagesEngine(), folder = path.join(root, 'report-drafts-v1')
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const open = () => {
+      const common = { ship: 'demo', hostDir: root, check() {}, submit: write => write(), stopped: () => false }
+      const writer = pages({ ...common, native: engine.native, placed: (draft, page) => store.placed(draft, page) }), store = reportStore({ ...common, native: crew.native, standing: writer.standing })
+      return { writer, store, host: reports({ store, build: { version: '1' }, log: history(), capture: async () => null }) }
+    }
+    const draft = { id: randomUUID(), page: null, base: 0, title: 'Harbor', parts: [{ key: 'draft:1', id: null, text: 'Ships wait.' }] }, id = randomUUID()
+    const at = key => place({ kind: 'page', key, name: 'Harbor', quote: 'Ships wait.', part: '', path: '' }), half = key => ({ [key + '\nShips wait.\n']: { key: id, words: 'Half', at: '2026-12-23T10:00:00Z', place: at(key) } })
+    const unsent = () => JSON.parse(fs.readFileSync(path.join(folder, 'drafts.json'))).drafts, file = path.join(root, 'page-drafts-v1', draft.id + '.json')
+    let app = open()
+    app.writer.keep({}, draft, undefined, true)
+    app.host.keep({}, half('page:' + draft.id))
+    // The unsent words can't be written as the Page is saved, nor as the window tidies up after it.
+    fs.chmodSync(folder, 0o500)
+    const { version } = await app.writer.save({}, draft), key = 'page:' + version.page
+    assert.equal((await app.writer.discard({}, draft.id)).state, 'failed', then)
+    assert.equal((await app.writer.discard({}, draft.id, true)).state, 'failed')
+    assert.equal(JSON.parse(fs.readFileSync(file)).draft.page, version.page)
+    assert.deepEqual(unsent(), half('page:' + draft.id))
+    if (then.startsWith('opened')) app = open()
+    await app.writer.list()
+    assert.ok(fs.existsSync(file), 'not yet')
+    fs.chmodSync(folder, 0o700)
+    if (then === 'saved again') {
+      const kept = app.writer.draft({}, draft.id).draft
+      assert.equal((await app.writer.save({}, { ...kept, title: 'Harbor watch' })).state, 'saved')
+    } else {
+      const { readPage } = engine.native
+      if (then.endsWith('away')) {
+        engine.native.readPage = async () => ({ state: 'unavailable' })
+        await app.writer.list()
+        assert.deepEqual([unsent(), fs.existsSync(file)], [half(key), true])
+        engine.native.readPage = readPage
+      }
+      assert.deepEqual((await app.writer.list()).drafts, [])
+    }
+    assert.deepEqual([unsent(), fs.existsSync(file)], [half(key), false], then)
+    // The window hasn't heard of the Page, and sends one more note on the draft.
+    assert.equal((await app.host.note({}, randomUUID(), 'Late', at('page:' + draft.id))).state, 'saved')
+    assert.equal(crew.reports.at(-1).attached.find(a => a.kind === 'page').id, key)
+  }
+})
+
+test('a note sent as the window tidies up goes to the Page, not to the draft that went', async t => {
+  const { pages } = require('../pages-main.cjs'), { pagesEngine } = require('./fakes/pages-engine.cjs')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), crew = reportsEngine(), engine = pagesEngine()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const common = { ship: 'demo', hostDir: root, check() {}, submit: write => write(), stopped: () => false }
+  const writer = pages({ ...common, native: engine.native, placed: (draft, page) => store.placed(draft, page) }), store = reportStore({ ...common, native: crew.native, standing: writer.standing })
+  const host = reports({ store, build: { version: '1' }, log: history(), capture: async () => null })
+  const draft = { id: randomUUID(), page: null, base: 0, title: 'Harbor', parts: [{ key: 'draft:1', id: null, text: 'Ships wait.' }] }, on = place({ kind: 'page', key: 'page:' + draft.id, name: 'Harbor', quote: 'Ships wait.', part: '', path: '' })
+  const sent = () => crew.reports.at(-1).attached.find(a => a.kind === 'page').id
+  writer.keep({}, draft)
+  const { version } = await writer.save({}, draft)
+  assert.equal((await writer.discard({}, draft.id)).state, 'dropped')
+  assert.equal((await host.note({}, randomUUID(), 'At once', on)).state, 'saved')
+  assert.equal(sent(), 'page:' + version.page)
+  // One that waited in its file goes there too.
+  const key = randomUUID(), outbox = path.join(root, 'report-outbox-v1'), row = { ship: 'demo', key, at: 1, refused: false, draft: draft.id, input: { note: 'Later', attached: crew.reports[0].attached.map(a => a.kind === 'page' ? { ...a, id: 'page:' + draft.id } : a) } }
+  fs.writeFileSync(path.join(outbox, key + '.json'), JSON.stringify(row), { mode: 0o600 })
+  await store.flush()
+  assert.deepEqual([crew.reports.length, sent()], [2, 'page:' + version.page])
+})
+
 test('unsent words are sent in one write, whatever their own file says and whenever the app stops', async t => {
   const engine = reportsEngine(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), file = path.join(root, 'report-drafts-v1/drafts.json')
   const key = randomUUID(), one = (words, id = key) => ({ a: { key: id, words, at: '2026-12-23T10:00:00Z', place: place() } }), outbox = path.join(root, 'report-outbox-v1')
@@ -344,6 +474,29 @@ test('another Ship’s report is neither shown nor pictured', async t => {
   // Should the bridge not refuse it, this app still does.
   engine.ship = null
   assert.deepEqual([await host.show({}, 1), await store.picture(1), (await host.list()).reports], [{ state: 'failed' }, null, []])
+})
+
+test('a report is resolved and opened again once for each press, and an Engine without it offers neither', async t => {
+  const { engine, host } = make(t)
+  await host.note({}, randomUUID(), 'One', place())
+  engine.lose = 'reply'
+  assert.deepEqual(await host.resolve({}, 1, true), { state: 'ok', resolved: true })
+  assert.equal(new Set(engine.keys).size, 1, 'a lost answer is asked again with the same key')
+  let listed = await host.list()
+  assert.deepEqual([listed.resolves, listed.reports[0].resolved], [true, { by: 'person:owner', at: '2026-12-23T10:30:00Z' }])
+  assert.deepEqual(await host.resolve({}, 1, false), { state: 'ok', resolved: false })
+  assert.equal((await host.list()).reports[0].resolved, null)
+  assert.notEqual(engine.keys[0], engine.keys.at(-1))
+  // First mate can too, and it shows though the report was read before.
+  engine.resolve(1, true, 'agent:first-mate@demo')
+  assert.equal((await host.list()).reports[0].resolved.by, 'agent:first-mate@demo')
+  for (const bad of [[0, true], ['1', true], [1, 'yes']]) assert.equal((await host.resolve({}, ...bad)).state, 'failed')
+  engine.off = true
+  assert.equal((await host.resolve({}, 1, false)).state, 'unavailable')
+  engine.off = false
+  engine.resolves = false
+  listed = await host.list()
+  assert.deepEqual([listed.resolves, listed.reports[0].resolved], [false, null])
 })
 
 test('a bad note, a folder others can read, and a log that is a link are refused', async t => {

@@ -46,7 +46,7 @@ export type Host = {
     open(page: string, paragraph?: string): void
   }
   // Puts the one conversation with a crew member in `el`, or says why it can't.
-  conversation(role: string, el: HTMLElement): 'here' | 'loading' | 'none' | 'unreachable'
+  conversation(role: string, el: HTMLElement): 'here' | 'beside' | 'loading' | 'none' | 'unreachable'
 }
 // A section of the Voyage as it is already drawn. Only one block can hold it, so a second view of the
 // same section shows a copy, taken again whenever the section changes.

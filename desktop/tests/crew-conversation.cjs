@@ -27,7 +27,7 @@ const buttons = html => [...html.matchAll(/<button\b[^>]*>/g)].map(m => m[0])
 test('each state has a glyph, a tone and words, and an unknown state says so', () => {
   const expect = {
     nobody: ['ring', 'muted', 'Nobody holds this'], working: ['running', 'ink-2', 'Working'],
-    idle: ['idle', 'ink-2', 'Waiting for your message'], waiting: ['diamond', 'attention', 'Waiting on you'],
+    idle: ['idle', 'success', 'Waiting for your message'], waiting: ['diamond', 'attention', 'Waiting on you'],
     'didnt-start': ['refused', 'failure', "Didn't start"], lost: ['unknown', 'ink', 'Lost'],
     held: ['blocked', 'muted', 'Held by another session'], interrupted: ['blocked', 'muted', 'Interrupted'],
   }
@@ -272,13 +272,13 @@ test('Stop shows only while the role runs and not while it already stops', () =>
   assert.doesNotMatch(c.crewPageHTML(role({ running: false }), false, now), /data-crew-action="stop"/)
 })
 
-test('the composer says why it is closed and is disabled whenever the host closes it', () => {
-  const said = (composer, status = 'idle') => c.crewPlaceholder(role({ composer, status }))
+test('the box always takes words, and says why they can’t be sent yet', () => {
+  const said = (composer, status = 'idle') => c.crewPlaceholder(role({ composer, status, running: ['starting', 'busy'].includes(composer) }))
   assert.equal(said(undefined), 'Message Architecture')
   assert.equal(said('nobody'), 'Start Architecture to send a message')
-  assert.equal(said('starting'), 'Architecture is starting')
+  assert.equal(said('starting'), 'Message Architecture')
   assert.equal(said('stopping'), 'Architecture is stopping')
-  assert.equal(said('busy', 'working'), 'You can write again when this turn ends')
+  assert.equal(said('busy', 'working'), 'Message Architecture')
   assert.equal(said('busy', 'waiting'), 'Answer the request above first')
   assert.equal(said('lost'), 'Start a new session to send a message')
   assert.equal(said('interrupted'), 'Resume to send a message')
@@ -289,9 +289,20 @@ test('the composer says why it is closed and is disabled whenever the host close
   const open = c.crewPageHTML(role(), false, now)
   assert.doesNotMatch(open.match(/<textarea[^>]*>/)[0], /disabled/)
   assert.doesNotMatch(buttons(open).find(b => /data-crew-action="send"/.test(b)), /disabled/)
-  const shut = c.crewPageHTML(role({ composer: 'busy', status: 'working' }), false, now)
-  assert.match(shut.match(/<textarea[^>]*>/)[0], /disabled/)
-  assert.match(buttons(shut).find(b => /data-crew-action="send"/.test(b)), /disabled/)
+  const busy = c.crewPageHTML(role({ composer: 'busy', status: 'working', running: true }), false, now)
+  for (const part of [busy.match(/<textarea[^>]*>/)[0], buttons(busy).find(b => /data-crew-action="send"/.test(b))]) assert.doesNotMatch(part, /disabled|data-crew-shut/)
+  const stopped = c.crewPageHTML(role({ composer: 'stopped', status: 'stopped' }), false, now)
+  assert.doesNotMatch(stopped.match(/<textarea[^>]*>/)[0], /disabled/)
+  assert.match(stopped.match(/<textarea[^>]*>/)[0], /data-crew-shut/)
+  assert.match(buttons(stopped).find(b => /data-crew-action="send"/.test(b)), /disabled/)
+  const kept = (more, r = {}) => c.crewPageHTML(role({ composer: 'busy', status: 'working', running: true, ...r, thread: [{ kind: 'you', text: 'Then this', held: 'k3', ...more }] }), false, now)
+    .match(/<p data-crew-held>(.*?)<\/p>/)[1].replace(/<button type="button" data-crew-action="([^"]*)" data-crew-role="architecture" data-crew-id="k3">([^<]*)<\/button>/g, ' [$1 $2]')
+  assert.equal(kept({}), 'Sends when this turn ends [take-back Take back]')
+  const left = { stuck: 'not-sent', to: 'role' }, off = { composer: 'stopped', status: 'stopped', running: false }
+  assert.equal(kept(left), 'Not sent [resend Send] [take-back Take back]')
+  assert.equal(kept(left, off), 'Not sent [take-back Take back]', 'no Send while it could go nowhere')
+  assert.equal(kept({ ...left, to: 'local:' }), 'Not sent [take-back Take back]', 'the session it was for is gone')
+  assert.equal(kept({ stuck: 'unsure', to: 'role' }), 'May not have been sent [resend Send]')
 })
 
 test('the said line carries the last press’s outcome, escaped, as a status', () => {
@@ -557,7 +568,7 @@ test('offline role pages disclose the blocked provider before expanding details'
 test('an unresolved role closes the composer, and the recipient follows what the host says', () => {
   const html = c.crewComposer(role({ composer: 'checking', status: 'checking', running: true }))
   assert.match(html, /Checking who holds/)
-  assert.match(html, /<textarea[^>]* disabled>/)
+  assert.match(html, /<textarea[^>]* data-crew-shut>/)
   assert.match(html, /data-crew-action="send"[^>]* disabled/)
   // Another session holds the role while this one's request waits.
   const waiting = c.crewComposer(role({ status: 'waiting', notice: 'claim', running: true, local: true, generation: 4, assignment: { harness: 'Codex', label: 'Another' } }))

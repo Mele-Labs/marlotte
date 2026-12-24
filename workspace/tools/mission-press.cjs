@@ -73,7 +73,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       }), { argv: ['--operator-view', '--journal-view', ...(pages ? ['--pages'] : [])] })
       if (pages) window.offlineVoyage.pages = api.pages
       window.offlineVoyage.recheck = api.recheck
-      return { ...host, act: api.crew.act, ...(window.readDialogueView ? { read: api.crew.read } : {}) }
+      return { ...host, act: api.crew.act, hold: api.crew.hold, release: api.crew.release, ...(window.readDialogueView ? { read: api.crew.read } : {}) }
     }
     window.__heard = {}
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
@@ -114,7 +114,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     // First mate's own session, idle, with one reply already in it, or the lines given.
     if (own) {
       const now = new Date().toISOString(), items = own === true ? [{ id: 'i1', at: now, rev: 1, kind: 'role', text: 'Ready when you are.' }] : own
-      window.offlineVoyage.crew.own = { changed: () => () => {}, files: async () => [], act: async r => { p.acts.push(r); return { ok: true } },
+      window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, changed: () => () => {}, files: async () => [], act: async r => { p.acts.push(r); return { ok: true } },
         page: async () => ({ rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(i => i.id), items }) }
     }
@@ -334,8 +334,8 @@ if (require.main === module) (async () => {
       check('Home keeps a draft from the session that replaced its own', (await sentTo()).length === 3 && (await field.inputValue()) === 'For the first one' && replaced.includes('earlier local session'), replaced)
       const off = { ...crew, roles: [crewRole('first-mate', 'First mate', 'stopped', { composer: 'stopped' })] }
       await page.evaluate(v => window.__press.setCrew(v), off)
-      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').disabled)
-      check('with First mate stopped, the composer is off and the conversation is still a press away', (await page.locator('[data-home-ask] button').isDisabled()) && await page.locator('#home-crew-first-mate').isEnabled())
+      await page.waitForFunction(() => 'crewShut' in document.querySelector('[data-home-ask] textarea').dataset)
+      check('with First mate stopped, nothing can be sent and the conversation is still a press away', (await page.locator('[data-home-ask] button').isDisabled()) && await page.locator('#home-crew-first-mate').isEnabled())
       await page.evaluate(() => window.__press.setCrew({ state: 'unreachable', roles: [] }))
       await page.waitForFunction(() => !document.querySelector('[data-home-ask] textarea'))
       check('an unreachable crew says so, with no composer', (await page.locator('[data-home-mate]').innerText()).includes('not reached'), await page.locator('[data-home-mate]').innerText())
@@ -2004,7 +2004,7 @@ if (require.main === module) (async () => {
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [vacant, engineer] })
       await setup.click()
       await field.waitFor()
-      check('setup opens the vacant role without starting crew or filling a draft', await field.isDisabled() && await field.inputValue() === '' && !(await pressed(page)).acts.length)
+      check('setup opens the vacant role without starting crew or filling a draft', await page.locator('section.crew [data-crew-action=send]').isDisabled() && await field.inputValue() === '' && !(await pressed(page)).acts.length)
       await page.locator('[data-crew-return]').click()
       await setup.click()
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [mate] })

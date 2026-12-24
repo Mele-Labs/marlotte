@@ -2,8 +2,9 @@
 //! their threads with the owner. The caller names no Ship, credential or path.
 use super::{DesktopHost, PageError};
 use marlotte_engine_api::{
-    AttachmentKind, CreateReport, Created, ErrorCode, ListReports, ListThreads, ReadThread, ReportList,
-    ReportShown, Report, ReportsCreate, ReportsList, ReportsShow, ShowReport, ThreadShown, ThreadsList,
+    AttachmentKind, CatalogueList, CreateReport, Created, ErrorCode, ListReports, ListReportsV2, ListThreads,
+    NoInput, Operation, ReadThread, Report, ReportListV2, ReportRowV2, ReportShown, ReportStateNow, ReportsCreate,
+    ReportsList, ReportsListV2, ReportsResolve, ReportsShow, ResolveReport, ShowReport, ThreadShown, ThreadsList,
     ThreadsRead, MAX_ATTACHMENT_BYTES, OWNER_PARTY,
 };
 use serde::Serialize;
@@ -18,6 +19,14 @@ pub struct Answer {
     pub at: String,
     /// The role's title.
     pub from: String,
+}
+
+/// `resolves` when this Engine lists the call that resolves a report. The states are null when it doesn't.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Listed {
+    #[serde(flatten)]
+    pub list: ReportListV2,
+    pub resolves: bool,
 }
 
 /// `answers` is None while nothing was posted since `cursor`.
@@ -53,11 +62,28 @@ impl DesktopHost {
 
     /// Newest first. `before` is the last reply's `next_before`. A row says nothing of what its report
     /// holds, because it doesn't say which Ship the report is for.
-    pub async fn list_reports(&self, before: Option<u64>) -> Result<ReportList, PageError> {
-        let limit = Some(ListReports::MAX_LIMIT);
-        let mut list = self.read_page_op::<ReportsList>(ListReports { limit, before, channel: None }).await?;
-        list.reports.iter_mut().for_each(|row| row.summary = None);
-        Ok(list)
+    pub async fn list_reports(&self, before: Option<u64>) -> Result<Listed, PageError> {
+        // Asked each time, because the Engine can be upgraded or rolled back under the app.
+        let known = self.read_page_op::<CatalogueList>(NoInput {}).await?.operations;
+        let has = |name: &str, v: u32| known.iter().any(|op| op.name == name && op.v == v);
+        let resolves = has(ReportsResolve::NAME, ReportsResolve::V) && has(ReportsListV2::NAME, ReportsListV2::V);
+        let input = ListReports { limit: Some(ListReports::MAX_LIMIT), before, channel: None };
+        let mut list = if resolves {
+            self.read_page_op::<ReportsListV2>(ListReportsV2::from(input)).await?
+        } else {
+            let old = self.read_page_op::<ReportsList>(input).await?;
+            let row = |row| ReportRowV2 { row, state: None, state_by: None, state_at: None };
+            ReportListV2 { reports: old.reports.into_iter().map(row).collect(), next_before: old.next_before }
+        };
+        list.reports.iter_mut().for_each(|r| r.row.summary = None);
+        Ok(Listed { list, resolves })
+    }
+
+    /// Resolves a report of this Ship, or opens it again. After `Unknown`, send the same under the same key.
+    pub async fn resolve_report(&self, report: u64, resolved: bool, key: String) -> Result<ReportStateNow, PageError> {
+        self.show_report(report).await?;
+        let now = self.send_page::<ReportsResolve>(&ResolveReport { report, resolved }, Some(key)).await?;
+        (now.report == report).then_some(now).ok_or(PageError::Unknown)
     }
 
     /// Another Ship's report is refused as one that isn't there.

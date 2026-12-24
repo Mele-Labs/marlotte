@@ -62,7 +62,7 @@ export function missionHTML(v: JournalView | null, id: string): string {
     ${known ? '' : `<p role="status">${journalStatus(v)}</p>`}
     ${all ? `<section data-home-work aria-labelledby="mission-voyages"><div data-home-head><h2 id="mission-voyages">Voyages</h2><span data-mission-start hidden></span></div>
       <ul>${all.map(r => voyageCard(v, r, actionable, `id="group-voyage-${e(r.slug)}" data-voyage-row data-slug="${e(r.slug)}"${r.slug === shown ? ' aria-current="true"' : ''}`)).join('')}</ul></section>
-    <section data-voyage-ask hidden></section>` : v?.voyages ? emptyPlace('voyages') + '<p>No Voyages recorded in this Mission.</p>' : ''}
+    <div data-mission-with><section data-place-pages hidden></section><section data-voyage-ask hidden></section></div>` : v?.voyages ? emptyPlace('voyages') + '<p>No Voyages recorded in this Mission.</p>' : ''}
   </section>`
 }
 

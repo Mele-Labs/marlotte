@@ -14,7 +14,7 @@ function supply(bootstrap) {
 }
 
 function connect(journal, native, show = (win, options) => require('electron').dialog.showMessageBox(win, options), integrity) {
-  const cfg = { ...journal.crew, home: journal.home, repo: journal.repo, state: journal.state }
+  const cfg = { ...journal.crew, cli: journal.cli, home: journal.home, repo: journal.repo, state: journal.state }
   const { ship, home, hostDir, repo, worktrees } = cfg
   function check() {
     if (integrity) integrity.checkPlan()
@@ -91,6 +91,13 @@ function connect(journal, native, show = (win, options) => require('electron').d
       if (!offline) throw Error('Provider work is unavailable')
     },
   })
+  // The owner's own sessions hold their roles through a hosting of their own, with no offline review
+  // to wait for: they start nothing but the owner's own program.
+  let own
+  if (cfg.own !== undefined) {
+    const engine = require('./own-engine.cjs').engine({ cli: cfg.cli, home, native, submit })
+    own = { engine, roles: require('./own-role.cjs').roles({ ship, native, engine, show: display, check, submit }) }
+  }
   let registry
   function reserve() {
     check()
@@ -331,9 +338,8 @@ function connect(journal, native, show = (win, options) => require('electron').d
   function menu(focused, review, refresh) {
     const item = (label, action) => ({ label, click: () => run(focused(), action) })
     return { label: 'Crew', submenu: [
-      item('Add First mate…', roles.firstMate), item('Add Engineer…', roles.engineer),
-      // A session of the owner's own holds no role, so there is no request to review.
-      ...(cfg.own ? [] : [item('Review First mate…', win => hosting.review('first-mate', win)),
+      // A session of the owner's own adds its role and is given it in one press, when it first starts.
+      ...(cfg.own ? [] : [item('Add First mate…', roles.firstMate), item('Add Engineer…', roles.engineer), item('Review First mate…', win => hosting.review('first-mate', win)),
         item('Review Engineer…', win => hosting.review('engineer', win))]),
       ...require('./release-main.cjs').releaseItems({
         native, ship, check, display, item,
@@ -363,6 +369,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
     join: (...args) => require('./model/page-join.js').joinDraft(...args) })
   const reports = require('./report-store.cjs').reportStore({ ...common, standing: pages?.standing })
   return {
+    own,
     threads(role) { check(); return hosting.threads(role) },
     arm(input, signalInbox) {
       check()
@@ -422,7 +429,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
         return true
       },
     },
-    stop() { stopped = true; offline?.stop(); exchange?.close(); abort?.abort(); roles.stop(); hosting.stop(); return Promise.allSettled([...pending]) },
+    stop() { stopped = true; offline?.stop(); exchange?.close(); abort?.abort(); roles.stop(); own?.roles.stop(); hosting.stop(); return Promise.allSettled([...pending]) },
   }
 }
 
@@ -438,9 +445,11 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     await integrity.checkEngine()
     runtime = connect(journal, integrity.native, undefined, integrity)
   }
-  // The owner's own sessions, when the packager turned them on.
-  const own = journal.crew.own === undefined ? undefined : require('./own-session.cjs').serve(journal, handle, broadcast)
-  const crew = require('./crew-host.cjs').serve(journal, own?.handle ?? handle, broadcast, quit, runtime?.hosting, pinMessage)
+  // For anything that knows a Page was just saved. The window then reads it at once.
+  const pagesChanged = page => { if (runtime?.pages) broadcast('pages-changed', page) }
+  // The owner's own sessions, when the packager turned them on. They need the enrolled Engine.
+  const own = runtime?.own && require('./own-session.cjs').serve(journal, handle, broadcast, { ...runtime.own, pagesChanged })
+  const crew = require('./crew-host.cjs').serve(journal, own?.handle ?? handle, broadcast, quit, runtime?.hosting, pinMessage, !own)
   const host = !own ? crew : { ...crew, hasOwn: true, busy: () => [...crew.busy(), ...own.busy()],
     close: () => Promise.all([crew.close(), own.close()]), quit: () => Promise.all([crew.quit(), own.close()]) }
   if (!runtime) return host
@@ -459,13 +468,13 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     handle('pages-discard', pages.discard)
     handle('pages-use-saved', pages.useSaved)
     handle('pages-save', pages.save)
+    handle('pages-arrange', pages.arrange)
+    handle('pages-place', pages.place)
   }
   if (runtime.layouts) {
     handle('layouts-list', runtime.layouts.list)
     handle('layouts-set', runtime.layouts.set)
   }
-  // For anything that knows a Page was just saved. The window then reads it at once.
-  const pagesChanged = page => { if (runtime.pages) broadcast('pages-changed', page) }
   return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, hasLayouts: !!runtime.layouts, pagesChanged, reports: runtime.reports, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
     close() { return Promise.all([runtime.stop(), host.close()]) },
     quit() { return Promise.all([runtime.stop(), host.quit()]) },

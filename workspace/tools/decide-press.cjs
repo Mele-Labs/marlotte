@@ -77,7 +77,7 @@ async function open(browser, journal, { dir = folder(), width = 1180, theme = 'm
   s.push = async next => { s.journal = next; await page.evaluate(() => window.__changed()); await page.waitForTimeout(120) }
   s.step = async id => { await page.locator(`button[data-open-step=${id}] >> visible=true`).click(); await page.waitForSelector('[data-view=step] [data-accept]') }
   s.back = async () => { await page.locator('nav [data-view=overview] >> visible=true').first().click(); await page.waitForSelector('[data-view=overview] >> visible=true') }
-  s.sitting = async () => { await page.locator('nav li[data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
+  s.sitting = async () => { await page.locator('[data-voyage-views] [data-view=sitting]').click(); await page.waitForSelector('[data-sitting-card]') }
   s.words = sel => page.locator(sel).inputValue()
   s.close = async () => { check('no error on the page', !s.errors.length, s.errors); await context.close() }
   return s
@@ -155,7 +155,6 @@ const complaint = 'Ask a second pilot.'
     })
     for (const [width, theme] of [[1180, 'midnight'], [390, 'fieldnotes']]) await part('an option and words ' + width, async () => {
       const s = await open(browser, view([], [ask('ve_7', 'One chart or two?')]), { width, theme })
-      if (width < 1024) await s.page.locator('[data-rail-toggle]').click()
       await s.sitting()
       const option = s.page.locator('#answer-ve_7-0'), said = () => s.page.locator('[data-replaced]').innerText()
       const shot = async name => { if (shots) await s.page.screenshot({ path: path.join(shots, name + '-' + width + '.png') }) }

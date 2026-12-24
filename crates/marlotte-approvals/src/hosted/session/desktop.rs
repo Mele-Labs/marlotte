@@ -1,5 +1,7 @@
 //! Desktop pilot only. The supervisor and native main must agree on one
 //! stable private directory before either a new claim or a resume.
+mod conversation;
+mod left_over;
 mod layouts;
 mod pages;
 mod recipient;
@@ -8,7 +10,7 @@ mod reports;
 mod roots;
 mod structure;
 use super::{threads::outbox::Store, Approvals, Outcome, Session, Start};
-pub use pages::PageError;
+pub use pages::{ListedPages, PageError};
 pub use release::HolderError;
 pub use reports::{Answer, Answers};
 use std::{path::Path, sync::Arc};

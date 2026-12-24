@@ -99,13 +99,64 @@ async fn another_ships_report_is_neither_shown_nor_pictured_nor_told_of() {
             assert_eq!(host.report_picture(7).await, Err(refused), "{named:?}");
         }
     }
-    let base = Base::new();
-    let host = base.host(base.client().with_owner_token(TOKEN));
-    let row = json!({ "report": 7, "created_at": "a", "channel": null, "version": null, "sent_by": null, "summary": "Private",
-        "has_screenshot": false, "expired": false, "note": null });
-    stand_in(&base.home(), move || reply("reports.list", json!({ "reports": [row], "next_before": null })));
-    let list = host.list_reports(None).await.unwrap();
-    assert_eq!(list.reports[0].summary, None);
+}
+
+#[tokio::test]
+async fn a_list_says_whether_this_engine_can_resolve_and_tells_no_summary() {
+    let op = |name: &str, v: u32| json!({ "name": name, "v": v, "permission": null, "mutating": false, "input_schema": {}, "result_schema": {} });
+    let old = vec![op("reports.list", 1)];
+    let new = vec![op("reports.list", 1), op("reports.list", 2), op("reports.resolve", 1)];
+    for (known, v, resolves) in [(old, 1, false), (new, 2, true)] {
+        let base = Base::new();
+        let host = base.host(base.client().with_owner_token(TOKEN));
+        let mut row = json!({ "report": 7, "created_at": "a", "channel": null, "version": null, "sent_by": null, "summary": "Private",
+            "has_screenshot": false, "expired": false, "note": null });
+        if resolves {
+            row["state"] = json!("resolved");
+            row["state_by"] = json!("agent:first-mate@fixture");
+            row["state_at"] = json!("b");
+        }
+        let turn = std::sync::atomic::AtomicUsize::new(0);
+        let asked = stand_in(&base.home(), move || match turn.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            0 => reply("catalogue.list", json!({ "operations": known.clone() })),
+            _ => {
+                let mut said = reply("reports.list", json!({ "reports": [row.clone()], "next_before": null }));
+                said["receipt"]["v"] = json!(v);
+                said
+            }
+        });
+        let listed = host.list_reports(None).await.unwrap();
+        assert_eq!(asked.lock().unwrap()[1]["v"], v);
+        assert_eq!((listed.resolves, listed.list.reports[0].state.is_some()), (resolves, resolves));
+        assert_eq!(listed.list.reports[0].row.summary, None);
+    }
+}
+
+#[tokio::test]
+async fn a_report_is_resolved_only_in_this_ship() {
+    for (ship, sent) in [(SHIP, true), ("elsewhere", false)] {
+        let base = Base::new();
+        let host = base.host(base.client().with_owner_token(TOKEN));
+        let report = json!({
+            "report": 7, "created_at": "a", "note": "Look", "build": null, "part": null, "voyage": null, "attached": [{ "kind": "ship", "id": ship }],
+            "sent_by": { "kind": "person", "id": "owner", "via": "socket", "authenticated": true }, "attachments": [], "expired": false,
+        });
+        let turn = std::sync::atomic::AtomicUsize::new(0);
+        let asked = stand_in(&base.home(), move || match turn.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            0 => reply("reports.show", report.clone()),
+            _ => reply("reports.resolve", json!({ "report": 7, "state": "resolved", "state_by": "person:owner", "state_at": "b" })),
+        });
+        let said = host.resolve_report(7, true, "k-1".into()).await;
+        let calls = asked.lock().unwrap().clone();
+        if sent {
+            assert_eq!(said.unwrap().state_by.as_deref(), Some("person:owner"));
+            assert_eq!((&calls[1]["op"], &calls[1]["idempotency_key"]), (&json!("reports.resolve"), &json!("k-1")));
+            assert_eq!(calls[1]["input"], json!({ "report": 7, "resolved": true }));
+        } else {
+            assert_eq!(said, Err(PageError::Refused { code: ErrorCode::NotFound }));
+            assert_eq!(calls.len(), 1);
+        }
+    }
 }
 
 #[tokio::test]

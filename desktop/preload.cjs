@@ -31,8 +31,10 @@ function subscribe(name, fn) {
 // A note or a report goes out on his own press, once, with the words its box held then: Return, a press
 // on something else, or the report's button. A script in the page can still change what a box holds
 // before he presses, as it can on a Page.
-let sending
+let sending, settling
 function sends(event) {
+  // Resolve and Reopen name their report, and each goes once for each press of its button.
+  if (event.type === 'click') settling = event.isTrusted ? event.target.closest?.('button[data-report-resolve]:enabled')?.dataset.reportResolve : undefined
   if (!event.isTrusted || event.repeat || event.isComposing || (event.type === 'keydown' && event.key !== 'Enter')) return
   const key = event.type === 'keydown', note = document.querySelector('[data-note-mode] textarea')
   const report = event.target.closest?.('dialog[data-panel]')?.querySelector('textarea[data-report-words]')
@@ -78,6 +80,11 @@ contextBridge.exposeInMainWorld('development', {
     // Unsent words, kept on this Mac. Neither sends anything, so neither needs a press.
     drafts: () => ipc.invoke('report-drafts'),
     keep: all => ipc.invoke('report-keep', all),
+    resolve(number, resolved) {
+      const ok = settling === number + ':' + resolved
+      settling = undefined
+      return ok ? ipc.invoke('report-resolve', number, resolved) : Promise.resolve({ state: 'failed' })
+    },
     list: () => ipc.invoke('report-list'),
     show: number => ipc.invoke('report-show', number),
     changed: fn => subscribe('reports-changed', fn),
@@ -89,5 +96,11 @@ contextBridge.exposeInMainWorld('development', {
     sessions: () => ipc.invoke('deck-sessions'),
     session: (role, span) => ipc.invoke('deck-session', role, span),
     entry: (role, at) => ipc.invoke('deck-entry', role, at),
+  },
+  // How wide the conversation beside a Page is, kept on this Mac.
+  beside: {
+    read: () => ipc.invoke('beside'),
+    save: width => ipc.invoke('beside-save', width),
+    changed: fn => subscribe('beside-changed', fn),
   },
 })

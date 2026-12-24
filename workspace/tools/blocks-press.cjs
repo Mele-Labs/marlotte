@@ -142,10 +142,10 @@ const parts = {
     const steps = Array.from({ length: 6 }, (_, i) => ({ id: 's' + i, title: 'Step number ' + i, status: 'queued', ...by }))
     for (const [width, height] of [[1440, 800], [1100, 800], [390, 844]]) {
       const s = await visit({ width, height, journal: { ...journal, steps }, engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12, 160), B('p', 'plan', 0, 1, 12, 160), B('d', 'decided', 0, 2, 12)]) }]) }), at = ' at ' + width
-      const body = s.block('plan').locator('[data-board-body]'), cut = () => body.evaluate(el => [el.hasAttribute('data-above'), el.hasAttribute('data-below'), getComputedStyle(el).maskImage !== 'none'].join())
+      const body = s.block('plan').locator('[data-board-body]'), cut = () => body.evaluate(el => [el.hasAttribute('data-above'), el.hasAttribute('data-below'), getComputedStyle(el).maskImage !== 'none'].join()), settles = async want => { for (let i = 0; i < 20 && await cut() !== want; i++) await s.page.waitForTimeout(50); return await cut() === want }
       check('a shortened Plan fades where it is cut' + at, await cut() === 'false,true,true', await cut())
-      await body.evaluate(el => { el.scrollTop = 40 }); await s.page.waitForTimeout(80); check('at both edges in the middle' + at, await cut() === 'true,true,true', await cut())
-      await body.evaluate(el => { el.scrollTop = 9999 }); await s.page.waitForTimeout(80); check('and not at its end' + at, await cut() === 'true,false,true', await cut())
+      await body.evaluate(el => { el.scrollTop = 40 }); check('at both edges in the middle' + at, await settles('true,true,true'), await cut())
+      await body.evaluate(el => { el.scrollTop = 9999 }); check('and not at its end' + at, await settles('true,false,true'), await cut())
       check('one that fits has no fade' + at, await s.block('decided').locator('[data-board-body]').evaluate(el => getComputedStyle(el).maskImage === 'none'))
       const wide = await s.page.evaluate(() => { const m = document.querySelector('main'), over = [m, ...document.querySelectorAll('[data-board-body]')].filter(el => { el.scrollLeft = 50; const moved = el.scrollLeft; el.scrollLeft = 0; return moved && getComputedStyle(el).overflowX !== 'hidden' }); return [document.documentElement.scrollWidth, m.scrollWidth - m.clientWidth, over.length] })
       check('and nothing slides sideways' + at, wide.join() === `${width},0,0`, wide)

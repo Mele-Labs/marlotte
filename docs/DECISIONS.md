@@ -168,7 +168,9 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 - The plan has a Voyage's main column. Overview, Sitting and Review are on the Voyage, not in the sidebar, so the tree is a Mission and its Voyages.
 - One column holds the box, Needs you, the Missions and Pages, on Home, in the conversation and on a Voyage. A Mission's page shows its Voyages as the same cards.
 - An idle crew member is only a name in the sidebar, and a role nobody holds isn't listed, except First mate.
-- A Voyage marks the step in progress where it stands in the plan, and its side column has the conversation with First mate. Pages join it once the Engine can record which Voyage a Page belongs to.
+- A Voyage marks the step in progress where it stands in the plan, and its side column has the conversation with First mate. Its own Pages are under that.
+- A Page belongs to its Ship, a Mission or a Voyage. It is moved by dragging it onto one in the sidebar, or by Move to in its menu. The sidebar lists a filed Page under its Mission or Voyage, and the Ship's own under Pages. A Mission's and a Voyage's page list theirs too, and New Page there makes one that belongs there. All Pages lists every one and says where it is.
+- A Page is archived, never deleted. Archive and Move to can be undone at once, and archived Pages stay in a list under All Pages, each with Restore. Search leaves them out. An Engine that can't record a Page's place shows none of this.
 - Needs you offers Discuss, which opens First mate with the question, and Dismiss in a menu. Words already drafted in Explain or Clarify stay readable.
 - A Mission's page is built like a Voyage's: its place in the Ship, a scene, what it is for, its Voyages on the cards Home uses, New Voyage and a way to ask First mate about it. The counts line and "Start here" are gone. The sidebar marks the Mission alone.
 - A Voyage's goal no longer has a line under it for who reported it. A record that came another way still says so.
@@ -242,5 +244,27 @@ First mate's working rules from this, which the owner has not ruled on separatel
 - Each block is live and shows the thing itself: a First mate block is the same conversation, and a Page block changes when the Page does.
 - What waits on the owner stays visible: "Needs you" can be moved and not removed.
 - This is the first use of the whole blocks he described above, in place of the quiz trial. It comes in the copy after the next one, so the next one isn't held up.
+
+**Pages hold databases with live fields.** "The pages should be able to have databases like Notion except with more rich data. Like a database of PRs with real time fields, or a database of requirements with real time status and progress, or anything".
+
+**What an agent fills in carries its recipe.** "if an agent fills in a page with data, just like our below deck idea, the blocks in that page should also get a recipe for how to rebuild it so future agents don't have to guess."
+
+**A command in a conversation has a play button.** "conversations need to have simple things like when an agent presents a command for me To run I should get a play button to run it".
+
+**A Voyage can adapt while it is under way.** "Sometimes during a voyage, later in the voyage things come up and you need to adapt": "sub plans for follow up work", "production support (rescue voyages)", "monitoring and feature flag enablement". "We need to be able to support rich features like this".
+
+First mate's working rules from these, which the owner has not ruled on separately:
+
+- The Engine keeps databases and recipes. Databases are general, and pull requests and requirements are the first two uses, not special cases in the code.
+- A live field shows its real source and when it was last read. When the source can't be reached it shows the last value and its age, never a guess.
+- A requirement's status comes from its checks and evidence where it has them. Nobody types "done" over a failing check.
+- A recipe names its sources and the steps that made the block, and holds no secret. Rebuilding never replaces words the owner wrote without showing him both.
+- The play button runs exactly the command shown, on the owner's press, with no second question. Its output stays with the command, and First mate can read it.
+- Follow-up work gets its own plan, linked to the step it came from. The approved plan stays as he approved it.
+- The play button goes into the next copy if it is ready, and doesn't hold it up. The others come after it. Databases and recipes need a storage change, so a separate upgrade with its own approval for his data.
+
+**No browser-style toggles.** On the triangle beside "Inspect evidence", which is the browser's own: "I hate this toggle style. We can do better". First mate's reading: no fold anywhere in the app shows the browser's triangle, every fold uses one Marlotte control, and evidence for a result he's asked to accept is shown on the screen, not folded away.
+
+**Small animations show what is happening.** The owner asked for "beautiful ambient animations for the app that fit it's customizable worlds", and then said what they meant: "loading and working animations and little animations that voyages are in progress when you're looking at lists, or that things are in flight, or if a lookout is reviewing things, animations for the characters and crews." This adds to [Crew art](#crew-art). Moving scenery is not what was asked for.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)

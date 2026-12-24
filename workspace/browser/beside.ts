@@ -1,0 +1,43 @@
+// The conversation with First mate beside what the owner has open: a Page, a Voyage or a Mission.
+// It is the same conversation as everywhere else, moved here while it shows.
+import type { OwnAbout } from '../components/own-session'
+
+type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnAbout): void; start(): void }
+export function attachBeside(root: HTMLElement, o: { talk(): Conversation | undefined; open(): OwnAbout | undefined; elsewhere(): void }) {
+  const main = root.querySelector('main')!, button = root.querySelector<HTMLButtonElement>('[data-beside-toggle]')!
+  const host = document.createElement('aside')
+  host.dataset.beside = ''
+  host.id = 'beside'
+  host.setAttribute('aria-label', 'Conversation with First mate')
+  host.hidden = true
+  main.after(host)
+  // It stays wanted while the owner goes from one Page to the next, and through places it doesn't stand beside.
+  let wanted = false, from: Element | null = null
+  function sync() {
+    const about = o.open(), talk = o.talk(), shows = wanted && !!about && !!talk
+    button.hidden = !about || !talk
+    button.setAttribute('aria-expanded', String(shows))
+    host.hidden = !shows
+    if (!shows) return
+    talk.beside(about)
+    if (!host.contains(talk.el)) talk.place(host, 'beside', close)
+  }
+  function close() {
+    const back = host.contains(document.activeElement)
+    wanted = false
+    sync()
+    if (back) (from instanceof HTMLElement && from.isConnected && from.getClientRects().length ? from : main).focus({ preventScroll: true })
+  }
+  function toggle() {
+    if (!o.open() || !o.talk()) return o.elsewhere()
+    if (wanted) return close()
+    from = document.activeElement
+    wanted = true
+    sync()
+    o.talk()!.start()
+  }
+  button.onclick = toggle
+  new MutationObserver(sync).observe(main, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] })
+  sync()
+  return { host, toggle, sync }
+}
