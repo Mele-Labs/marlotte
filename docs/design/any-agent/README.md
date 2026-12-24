@@ -2,7 +2,7 @@
 
 Proposed, 24 December 2026. The owner's direction the same day: "Marlotte is multi provider/harness. Absolutely unacceptable." Today every session Marlotte starts is Claude Code. That was never decided. This is how Codex becomes a full second, and how a third joins without touching the rest.
 
-The Codex side is built and tested in `desktop/agents/codex/` (slice 1), and so is the check on names (slice 2). The app doesn't use either yet: every session it starts is still Claude Code.
+The Codex side is built and tested in `desktop/agents/codex/` (slice 1), and so is the check on names (slice 2). Claude Code's side is written in `desktop/agents/claude/`, ready for slices 3 and 4. The app doesn't use either yet: every session it starts is still Claude Code.
 
 ## How each claim is known
 
@@ -63,6 +63,7 @@ Codex is driven through `codex app-server`: JSON lines over its own input and ou
 | Edit freely | `acceptEdits` | Its folder; asks beyond it; the person |
 | Plan | `plan` | Reads, in plan mode; the person |
 | Auto | `auto` | Its folder; asks beyond it; Codex's own reviewer |
+
 Codex's four are set by Marlotte, and go with every turn. The person's own Codex default isn't one of them, as it can be full access.
 
 **Least asking, compared.**
@@ -76,12 +77,12 @@ So Claude Code has the exposure that keeps full access out for Codex, and has it
 
 The least-asking choice on Codex that keeps the key out is a fifth mode, **Work anywhere**: change files anywhere on the Mac and use the network, never ask, with only the folders Marlotte names refused. It is built and **not offered**: it is missing from what the app is told can be chosen, and choosing it is refused, until a security review has judged it.
 
-`desktop/tests/agent-codex-reach.cjs` tries each permission with the installed Codex's own sandbox and a made-up key (run). Each way to the key is first shown to work with no sandbox.
+`desktop/tests/agent-codex-reach.cjs` tries each permission with the installed Codex's own sandbox and a made-up key (run). Reading it directly, through launchd and through an app are each first shown to work with no sandbox.
 
 | Try | With no sandbox | In all three permissions |
 |---|---|---|
-| Read the key by its path, or by one with `..` | Reads it | Refused |
-| A second name for it, or moving its folder or the one above | | Refused |
+| Read the key by its path, or by one with `..` | Reads it by its path | Refused |
+| A second name for it, or moving its folder or the one above | Not tried | Refused |
 | Have launchd read it (`launchctl submit`) | Reads it | Refused |
 | Have an app read it (`open`) | Reads it | Refused |
 
@@ -133,7 +134,7 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 **Choosing.** Each role has its own agent, so First mate can be on one and Engineer on the other in one Voyage. The model menu lists the models under each agent that is installed; picking one under the other moves the conversation there. The new one is told what was said so far, exactly as a new session is told today, and the line in the conversation names both. Going back returns to that agent's own session, and tells it what was said since.
 
-**A third** is one more folder and a line in the list. The shared tests run against every folder's stand-in.
+**A third** is one more folder and a line in the list. `desktop/agents/shape.cjs` says exactly what each gives and tells, and `desktop/tests/agents.cjs` runs one list against every folder's stand-in. Both agents pass it (stand-in).
 
 `CODEX_REAL=1` runs eight of the tests in `desktop/tests/agent-codex.cjs` with the installed Codex 0.174.0 in place of the stand-in, offline and with no account: starting, writing a reply, joining a turn, stopping, going back, allowing and refusing a command, showing an edit, and Marlotte's tools. They pass. The account and the limits are made up there, and its limits on commands are off.
 

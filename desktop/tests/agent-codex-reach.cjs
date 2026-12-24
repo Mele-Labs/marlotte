@@ -2,7 +2,8 @@
 // What a command can reach under each permission Codex is started with. With CODEX_REAL=1 it runs the installed Codex's
 // own sandbox (`codex sandbox`), which asks no model and needs no account. The key is a made-up file. The stand-in has
 // no sandbox, so without that nothing here runs.
-// Each way to the key is first shown to work with no sandbox, so a refusal is the sandbox's and not a broken try.
+// Reading it directly, through launchd and through an app are first shown to work with no sandbox, so a refusal of those
+// is the sandbox's and not a broken try.
 const { test, after } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawnSync, execFileSync } = require('node:child_process')
 const { find, launch } = require('../agents/codex/launch.cjs')
