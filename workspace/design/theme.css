@@ -4078,10 +4078,16 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .journey [data-place-pages] [data-page-list] { margin: 0 calc(-1 * var(--talk-space-10)); padding: 0; list-style: none; }
 .development [data-board-inner] > [data-place-pages] { margin-top: var(--talk-space-24); }
 .development [data-place-pages] > p { margin: var(--talk-space-8) 0 0; color: var(--ink-2); }
-.development [data-kind=pages] [data-page-list] li > button:first-child { grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; padding-inline-end: calc(var(--desk-row) + var(--talk-space-8)); }
-.development [data-kind=pages] [data-page-list] :is([data-edited], [data-note]) { grid-column: 2 / -1; justify-self: start; padding-inline-start: 0; }
-.development [data-kind=pages] [data-page-list] li:has(> [data-page-actions]) [data-edited][data-edited] { translate: none; }
-.development [data-kind=pages] [data-page-list] li:is(:hover, :has([data-page-actions]:focus-visible)) [data-edited][data-edited] { visibility: visible; }
+.development [data-journal] [data-kind=pages] [data-page-list] li > button:first-child { grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; padding-inline-end: calc(var(--desk-row) + var(--talk-space-8)); }
+.development [data-journal] [data-kind=pages] [data-page-list] :is([data-edited], [data-note]) { grid-column: 2 / -1; justify-self: start; padding-inline-start: 0; }
+.development [data-journal] [data-kind=pages] [data-page-list] li:has(> [data-page-actions]) [data-edited][data-edited] { translate: none; }
+.development [data-journal] [data-kind=pages] [data-page-list] li:is(:hover, :has([data-page-actions]:focus-visible)) [data-edited][data-edited] { visibility: visible; }
+@container briefing (max-width: 30em) {
+  .development [data-home-brief] [data-kind=pages] [data-page-list] li > button:first-child { grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; padding-inline-end: calc(var(--desk-row) + var(--talk-space-8)); }
+  .development [data-home-brief] [data-kind=pages] [data-page-list] :is([data-edited], [data-note]) { grid-column: 2 / -1; justify-self: start; padding-inline-start: 0; }
+  .development [data-home-brief] [data-kind=pages] [data-page-list] li:has(> [data-page-actions]) [data-edited][data-edited] { translate: none; }
+  .development [data-home-brief] [data-kind=pages] [data-page-list] li:is(:hover, :has([data-page-actions]:focus-visible)) [data-edited][data-edited] { visibility: visible; }
+}
 /* Selecting a Mission marks its own row, not everything inside it. */
 [data-theme='fieldnotes'] .development nav [role=treeitem][aria-expanded][aria-current] { outline: 0; }
 .development nav [role=treeitem][aria-expanded][aria-current] > [role=group] { font-weight: 400; }
