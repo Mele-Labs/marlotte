@@ -162,10 +162,12 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 | For Claude Code | How | Known from |
 |---|---|---|
-| Hooks off until a yes | `disableAllHooks: true` in Marlotte's settings file, which wins over the project's | Documentation |
-| Servers off until a yes | Each name in `disabledMcpjsonServers`, in the same file. It holds whatever the project approves | Documentation |
-| `CLAUDE.md`, rules and skills stay | Neither setting is said to touch them, and the project's settings are still read | Inferred |
-| Nothing new while it runs | A `ConfigChange` hook of Marlotte's refuses to load changed project settings. Otherwise a new hook works at once, without a new session | Documentation |
+| Hooks off until a yes | `disableAllHooks: true` in Marlotte's settings file, which wins over the project's | Measured |
+| Servers off until a yes | Each name in `disabledMcpjsonServers`, in the same file. It holds whatever the project approves | Measured |
+| `CLAUDE.md` and skills stay | With both of those, `CLAUDE.md` was read and the project's skill was there | Measured |
+| Nothing new while it runs | A `ConfigChange` hook of Marlotte's refuses to load changed project settings. Without it, a hook added during a session ran in that session | Measured |
+
+Measured means 2.1.351 on a real account, started as Marlotte starts it.
 
 `--setting-sources user` and `--bare` would be simpler, but they drop the project's `CLAUDE.md` and skills, and `--bare` can't use the subscription. `--strict-mcp-config` also drops the person's own servers.
 
@@ -176,7 +178,19 @@ The host starts the program, as it does now, behind the pipe that holds it until
 - A yes covers files that a program names, as for Codex, and not what those load.
 - A project's `env` and its other helper commands, such as `awsAuthRefresh`, are used in this kind of session too (documentation). They have to be in the question, and no switch for them alone was found. A skill's own hooks run when it is used; whether `disableAllHooks` stops those isn't said.
 
-**A crew member could add one.** Codex may write `.mcp.json` and `.claude/settings.json` in its copy (run, its sandbox by itself), so what a Codex Engineer writes there Claude Code would start. Claude Code's documentation says that it asks before it writes those two, except in the mode where it judges for itself. It doesn't say that of a script that a hook or server already names, so an edit to one runs at the next hook, with no question where edits are allowed. The question above has to compare those files at every start.
+**A crew member could add one.** Codex may write `.mcp.json` and `.claude/settings.json` in its copy (run, its sandbox by itself), so what a Codex Engineer writes there Claude Code would start. This is what Claude Code does with the same files in its copy (measured, 2.1.351):
+
+| It writes | Asks each time | Allows edits | Judges for itself |
+|---|---|---|---|
+| `.mcp.json`, `.claude/settings.json`, and `.claude/settings.local.json` by a command | Asks | Asks | Writes, no question |
+| A skill | Asks | Asks | Writes, no question |
+| A script that a server already names | Asks | Writes, no question | Writes, no question |
+
+- **Until slice 5:** Marlotte's settings file gets two `ask` rules, for `.mcp.json` and `.claude/settings*.json`, on the branch `desktop/ask-before-programs`. Claude Code's documentation says that such a rule asks in the last mode too. Whether these two do, and whether they catch a file written by a command, has not been tried yet.
+- **Known limit until slice 5:** a script that a hook or server already names can be edited with no question in the last two modes. It runs the next time that hook or server starts.
+- **Skills are left alone.** They are words for the agent, and not programs that start by themselves.
+
+The question above has to compare the settings files and the scripts they name at every start.
 
 **A third** is one more folder and a line in the list. `desktop/agents/shape.cjs` says exactly what each gives and tells, and `desktop/tests/agents.cjs` runs one list against every folder's stand-in. Both agents pass it (stand-in).
 
@@ -254,7 +268,7 @@ A proposal for its own piece of work, for both agents. Nothing here is built.
 
 ## 6. Not proven
 
-- That Claude Code starts without a project's programs and keeps `CLAUDE.md` and skills, and what a crew member can write without a card. Both can be tried on a real account with a script that exists.
+- That Claude Code asks before it changes `.mcp.json` or its settings files when it judges for itself, by an edit or by a command. The rules are written and a script to try them exists.
 - Anything with a signed-in account: a real reply, limits, credits, an expired sign-in as Codex words it.
 - Commands under Codex's sandbox inside a turn, and committing from a copy there. The sandbox was tried by itself.
 - How often a real account leaves credits out of its reports, and which other limits it has. Marlotte takes both the careful way, so it could refuse or stop a turn it needn't.
