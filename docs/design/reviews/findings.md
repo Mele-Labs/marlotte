@@ -517,3 +517,14 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-result-loop-newest-1 | Major | Step page: after a few rounds, the result he is judging is under the window | resolved | desktop/result-loop-next | [Implementation](2026-12-24-result-loop-newest-implementation.md) |
 | UXR-20261224-result-loop-newest-2 | Minor | Step page: "First mate has it." reads as if it were about the new result | resolved | desktop/result-loop-next | [Implementation](2026-12-24-result-loop-newest-implementation.md) |
 | UXR-20261224-result-loop-newest-3 | Minor | Voyage: Ask First mate for a plan no longer looks like a button | resolved | desktop/result-loop-next | [Implementation](2026-12-24-result-loop-newest-implementation.md) |
+| UXR-20261224-settings-1 | Blocking | Settings, largest text and narrow: setting names break into single letters | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-settings-2 | Major | Settings: "Undo" doesn't undo the last change, or say what it goes back to | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-settings-3 | Major | Settings: "Only this Ship" can leave every other Ship changed | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-settings-4 | Major | Settings: some change only this Ship and don't say so | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-settings-5 | Major | Settings: "From their next conversation" is lost with two Ships | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-settings-6 | Major | Settings: "What I've changed" misses other crew members and other Ships | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-settings-7 | Minor | Settings: the list of sections is long for what is behind it | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-settings-8 | Minor | Settings search: dead ends for likely words | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-settings-9 | Minor | Settings: some names need a second read | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-settings-10 | Minor | Settings: the way to make one Ship different is hidden until pointed at | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
+| UXR-20261224-settings-11 | Suggestion | Settings: things the owner has asked for that have no place yet | open | design/settings | [Proposal](2026-12-24-settings-proposal.md) |
