@@ -60,8 +60,10 @@ test('a step that stands still says why and needs the owner, and one that goes o
     [{ state: 'under', status: 'done', placed: false, why: 'half', of: ['“Old”'] }, /This waits for “Old”, which is only partly in the project\./, false],
     [{ state: 'apart', status: 'done', placed: false, why: 'attributes', on: '.gitattributes', branch: 'main', command: 'git merge --no-ff 0123456789ab', leave: 've_1' }, /changes \.gitattributes, .* yours to merge\. On main, run this in the project: git merge --no-ff 0123456789ab Copy Leave it out/, true],
     [{ state: 'apart', status: 'done', placed: false, why: 'gone', leave: 've_1' }, /can’t find the accepted work any more/, true],
-    [{ state: 'apart', status: 'done', placed: false, there: 've_1', bring: 've_1', leave: 've_1', why: 'rewritten', branch: 'main' }, /Marlotte can’t tell whether the work is still there\. It’s there ?Put it in ?Leave it out/, true],
+    [{ state: 'apart', status: 'done', placed: false, there: 've_1', bring: 've_1', leave: 've_1', why: 'rewritten', branch: 'main' }, /Marlotte can’t tell whether the work is still there\. main no longer has its merge in its history, as after a rebase or a squash\. It’s there ?Put it in ?Leave it out/, true],
     [{ state: 'there', status: 'done', placed: false, bring: 've_1' }, /You said the work is in the project\. Put it in/, false],
+    [{ state: 'apart', status: 'done', placed: false, there: 've_1', leave: 've_1', why: 'reverted', branch: 'main' }, /Marlotte can’t tell whether the work is still there\. The merge that brought this in was reverted\. It’s there ?Leave it out/, true],
+    [{ state: 'taken', status: 'done', placed: false, branch: 'main', bring: 've_1' }, /taken out since\. Put it in/, false],
     [{ state: 'left', status: 'done', placed: false, bring: 've_1' }, /You said to leave this out\. Put it in/, false],
     [{ state: 'taken', status: 'done', placed: false, branch: 'main' }, /The work was in main, and has been taken out since\./, false],
     [{ state: 'accepted', status: 'done', placed: true, branch: 'main', also: ['“Send the reminder”'] }, /on main\. This also put in “Send the reminder”\./, false],
@@ -133,6 +135,20 @@ test('a result leads with its first paragraph, and the rest stands as separate p
   const { stepHTML } = require(join(out, 'components/journal.js')), v = view({ status: 'done' })
   v.steps[0].assignment = { entry: 'a', step: 's1', holder: { role: 'engineer' }, checks: [], caller: 'agent:first-mate', handback: { entry: 'h', outcome: 'It arrives.\n\nNo sound <yet>.\n\nTry it on a phone.', claims: [], commits: [], refs: [] } }
   assert.match(stepHTML(v, 's1'), /<p data-outcome>It arrives\.<\/p><ul data-outcome-more><li>No sound &lt;yet&gt;\.<\/li><li>Try it on a phone\.<\/li><\/ul>/)
+})
+test('the conversation’s plan card has Approve only under every step of that plan', () => {
+  const titles = ['Read the tides', 'Show them', 'Delete the old records'], steps = titles.map((title, i) => ({ id: 's' + i, title, role: 'engineer', status: 'waiting' }))
+  const card = (on, plan) => ownCardHTML({ kind: 'tool', id: 't', name: 'mcp__marlotte__voyage_plan', input: {}, card: { voyage: 'v', title: 'Tides', state: 'open', plan: { steps, approval: { covers: [], asked: true, open: 'p2' } } } }, ['plan'], { at: 'x', quiz: {}, plan, on })
+  // Its words not sent, as after a first press of Approve, with the Voyage beside or not, and after they answered in words.
+  for (const on of [undefined, 'beside', 'said']) for (const plan of [{}, { unsaid: 'typed' }, { seen: steps.slice(0, 2) }, { unsaid: 'typed', seen: steps.slice(0, 2) }, { changing: true }]) {
+    const html = card(on, plan), at = html.search(/data-approve-yes|data-quiz-press="approve"/), named = JSON.stringify([on, plan])
+    assert.equal(at > 0, !plan.seen && !plan.changing && (on !== 'beside' || !!plan.unsaid), named)
+    if (at > 0) for (const t of titles) assert.ok(html.indexOf(t) > 0 && html.indexOf(t) < at, named + ' ' + t)
+  }
+})
+test('the line for a plan names its Voyage, not the Page it links', () => {
+  const { pageNamed } = require(join(out, 'components/own-cards.js')), names = new Map([['pg_1', 'Why this plan']]), i = name => ({ kind: 'tool', id: 't', name: 'mcp__marlotte__' + name, input: { page: 'pg_1' } })
+  assert.deepEqual(['voyage_plan', 'voyage_brief', 'quiz_ask', 'page_read', 'page_save'].map(name => pageNamed(i(name), names)), [undefined, undefined, undefined, 'Why this plan', 'Why this plan'])
 })
 test('Now and the folded plan say who is on a step, only while their session says so', () => {
   const step = { id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'engineer', status: 'queued' }

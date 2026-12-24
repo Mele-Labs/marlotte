@@ -24,7 +24,8 @@ export function pageNames(all: readonly OwnItem[]): Map<string, string> {
   }
   return names
 }
-export const pageNamed = (i: OwnTool, names: Map<string, string>) => names.get(pageOf(i))
+// A plan can name its Page too, and its line is about the Voyage.
+export const pageNamed = (i: OwnTool, names: Map<string, string>) => own(i)?.startsWith('page') ? names.get(pageOf(i)) : undefined
 
 // Which lines are cards. Each thing has one, where it was made or changed last. An earlier one is a line.
 export function cardParts(all: readonly OwnItem[]): Map<string, CardPart[]> {
@@ -54,17 +55,17 @@ const gone = (c: OwnCard) => note(`${c.title ? `“${e(c.title)}”` : 'This Voy
 const named = (c: OwnCard, i: OwnTool) => c.title ?? (str(i.input.title) || undefined)
 
 // The steps, who does each and what it comes to, then the owner's word on them. Approved, they fold to a line.
-// With the Voyage open beside the conversation the plan is read and approved there, so here it is a line. Once the
-// owner has answered it in words the whole card is here, for Approve stands only under the steps it approves.
+// With the Voyage open beside the conversation the plan is read and approved there, so here it is a line with the way to it. Once the
+// owner has answered it in words, or pressed Approve with words unsent, the whole card is here: Approve stands only
+// under the steps it approves.
 function plan(c: OwnCard, at: string, place?: ApprovalPlace, kept: KeptWords[] = [], on?: 'beside' | 'said'): string {
   const { steps, page, approval } = c.plan!, n = steps.length
   const list = `<ol>${steps.map(s => `<li><span>${e(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? '', needsHTML(s, steps)].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${e(s.outcome)}</small>` : ''}</li>`).join('')}</ol>`
   const link = page ? `<button type="button" data-own-link data-in-app="marlotte:page/${e(page)}">Read the plan’s Page</button>` : ''
   const head = `Plan for ${e(c.title!)}`, count = `${n} step${n === 1 ? '' : 's'}`
   const whole = on === 'said' && !place?.seen && !approval?.kept && !approval?.missed && !approval?.refused && !place?.said
-  if (on && planAsks(approval) && !place?.changing && !c.lost && !(whole && !place?.unsaid)) {
-    return `<section data-own-plan data-own-brief aria-label="${head}"><p><strong>${head}</strong>${place?.unsaid ? '' : `<small>${count}, for you to approve</small>`}</p>
-      ${place?.unsaid ? approvalHTML(approval, steps, c.voyage, place, at) : ''}</section>`
+  if (on && planAsks(approval) && !place?.changing && (!place?.unsaid || place.seen) && !c.lost && !whole) {
+    return `<section data-own-plan data-own-brief aria-label="${head}"><p><strong>${head}</strong><small>${place?.seen ? 'This plan changed' : `${count}, for you to approve`}</small></p><button type="button" data-quiz-open="${e(c.voyage)}" data-quiz-plan-first>Read the plan</button></section>`
   }
   const body = planSettled(approval) ? `<details data-own-fold><summary><strong>${head}</strong><small>${e(!c.lost && onNow(steps) || `Approved · ${count}`)}</small>${icon('chev')}</summary><div>${list}${link}</div></details>`
     : `<p><strong>${head}</strong></p>${list}${link}`

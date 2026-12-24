@@ -128,6 +128,18 @@ async function refused(browser) {
       const s = await looked(page); check('Try again takes a press the moment it has moved, and never looks unready', await b.innerText() === 'Try again' && await moved() === 'bring' && !s.unready && s.ys.length > 1, [await moved(), s])
       await context.close()
     }
+    // Three answers side by side in the plan, each doing something else to his project: a thumb must hit the one it means.
+    for (const width of [390, 1440]) {
+      const hand = { role: 'engineer', state: 'apart', why: 'rewritten', branch: 'main', there: 've_9', bring: 've_9', leave: 've_9' }
+      const { page, context } = await open(browser, { width, height: 844, journal: journal(null, 'Sounding 2', { steps: [{ id: 's1', title: 'Sounding 1', role: 'engineer', status: 'done', placed: false, hand, ...by }, { id: 's2', title: 'Sounding 2', status: 'waiting', ...by }] }) })
+      if (width === 390) await page.locator('[data-rail-toggle]').click()
+      await page.locator('nav [role=treeitem]', { hasText: 'Harbor map' }).click(); await page.locator('[data-voyage-views] [data-view=plan]').click()
+      const row = page.locator('[data-moves] button >> visible=true'); await row.first().waitFor(); await page.waitForTimeout(400)
+      const at = await row.evaluateAll(all => all.map(b => { const r = b.getBoundingClientRect(); return [b.innerText, r.left, r.right, r.height] }))
+      check(`${width}: the plan’s three answers are ${width === 390 ? 'tall enough for a thumb and ' : ''}clear of each other`, at.length === 3 && at.every(([, , , h]) => h >= (width === 390 ? 44 : 28)) && at.every((b, i) => !i || b[1] - at[i - 1][2] >= 8), at)
+      if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/${width}-three-answers.png` })
+      await context.close()
+    }
     await rule(browser)
     await writing(browser)
     await refused(browser)

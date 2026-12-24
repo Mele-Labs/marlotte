@@ -164,6 +164,8 @@ function searchable(plan: HTMLElement, view: Extract<JournalView, { state: 'read
   const result = plan.querySelector<HTMLElement>('[data-plan-result]')!
   const clear = plan.querySelector<HTMLButtonElement>('[data-plan-clear]')!
   const reason = plan.querySelector<HTMLElement>('[data-plan-pause]')
+  // Approve is for every step, so it isn't offered while the search hides some.
+  const approval = plan.querySelector('[data-approve-yes]')?.closest<HTMLElement>('[data-approve]'), unseen = plan.querySelector<HTMLElement>('[data-plan-unseen]')
   const rows = Array.from(plan.querySelectorAll<HTMLElement>('article[data-step]'), (el, i) => {
     const s = view.steps[i]
     const status = el.querySelector('.phase')?.textContent?.trim() ?? ''
@@ -194,10 +196,17 @@ function searchable(plan: HTMLElement, view: Extract<JournalView, { state: 'read
       if (held && held.previousElementSibling !== reason) held.before(reason)
     }
     clear.hidden = result.hidden = !query && !filter
+    const out = rows.length - count
+    if (approval) approval.hidden = !!out
+    if (unseen) {
+      unseen.hidden = !approval || !out
+      unseen.firstElementChild!.textContent = unseen.hidden ? '' : `${out} step${out === 1 ? ' is' : 's are'} hidden by your ${query ? 'search' : 'filter'}.`
+    }
     result.textContent = count ? count + ' of ' + rows.length + ' steps' : 'No matching steps'
   }
   input.oninput = select.onchange = apply
   clear.onclick = () => { input.value = select.value = ''; apply(); input.focus() }
+  if (unseen) unseen.querySelector('button')!.onclick = clear.onclick
   plan.querySelectorAll<HTMLButtonElement>('[data-plan-jump]').forEach(jump => {
     jump.onclick = () => { input.value = select.value = ''; apply() }
   })
@@ -3249,7 +3258,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       slug: shownSlug, go, observe, editing, select, paintBrief, paintRail, placeTabs, keep, say: (text, how) => say(text, how),
       // The Voyage just read, from its top.
       show(next) { found = undefined; place = next; scroll = 0; render(lastView); paintRail(lastView, shownSlug()); select() },
-      followNew: async slug => port.followNew?.(slug), planShown: slug => quiz.shown(slug),
+      followNew: async slug => port.followNew?.(slug),
       under: at => void pages?.under(at).then(() => placing?.paint()),
     }
     const arrives = planArrives(desk), { beneathPlan, coming } = arrives

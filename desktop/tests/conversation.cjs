@@ -861,7 +861,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     const words = `Killed after ${ms}.`, pictured = ms % 4 === 0
     await me.write(box, words)
     if (pictured) await paste()
-    await wait(60)
+    // In the box means kept, however busy this Mac is.
+    for (let n = 0; ; n++) { const b = JSON.parse(fs.readFileSync(saved, 'utf8'))['first-mate']; if (b?.text === words && (b.pictures?.length ?? 0) === (pictured ? 1 : 0)) break; assert.ok(n < 200, 'the box to be kept: ' + JSON.stringify(b)); await wait(30) }
     me.run('key', ['Return']).catch(() => {})
     await wait(ms)
     app.kill('SIGKILL')
