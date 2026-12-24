@@ -564,4 +564,11 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - First mate's reading: a program decides all of this. No agent is started and no log is read until a failure stands.
 - First mate's reading: it is tried on the recorded history of real pull requests first, then runs without telling anyone, and starts telling the crew when it has raised no false alarm.
 
+**The crew has seven roles, and their temporary helpers are deckhands.** Owner, 24 December, after the clip of `design/whole-crew` (3218fa90), asked "Shall I use these seven role names, and 'deckhands' for the helpers?": "Yes, use those role names and deckhands".
+
+- The roles: First mate, Navigator, Carpenter, Lookout, Surveyor, Quartermaster and Bosun. Any role can run on any agent.
+- Engineer becomes Carpenter, Inspector becomes Lookout, and UX Principal and Architecture become Navigator, each with its own brief.
+- An existing conversation with Engineer carries on under the new name. Nothing stored changes.
+- First mate's reading: the names arrive together with the whole crew, after the version being finished now.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
