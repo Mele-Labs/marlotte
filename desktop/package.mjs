@@ -66,6 +66,7 @@ for (const id of ['preferences', 'words'])
 for (const id of ['main', 'closing', 'edit-menu', 'page-link', 'profile', 'location', 'startup', 'conversation', 'reports', 'deck'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
 emit('private-files.cjs', read(desktop + '/private-files.cjs'))
+emit('acceptance.cjs', read(desktop + '/acceptance.cjs')) // deck needs it in every build
 emit('parts.json', JSON.stringify(createRequire(import.meta.url)('./reports.cjs').partsIndex(
   [...snapshot].filter(([file]) => /^(browser|components|blocks)\/.*\.ts$/.test(file)).map(([file, data]) => [file, data.toString()]))))
 emit('preload.cjs', sourceOnly ? createRequire(import.meta.url)('./preload-source.cjs').inspectionPreload() : read(desktop + '/preload.cjs'))
@@ -224,7 +225,7 @@ if (journaling) {
   emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))
-  emit('acceptance.cjs', read(desktop + '/acceptance.cjs'))
+  emit('marks.cjs', read(desktop + '/marks.cjs'))
   emit('quiz.cjs', read(desktop + '/quiz.cjs'))
   emit('rulings.cjs', read(desktop + '/rulings.cjs'))
   emit('voyage-drafts.cjs', read(desktop + '/voyage-drafts.cjs'))
@@ -352,6 +353,10 @@ emit(
 <dialog class="prefs" aria-labelledby="pref-title"></dialog><dialog class="scope"></dialog></main-host>
 <script src="page.js"></script></html>`,
 )
+// A file that is always loaded and was left out would only show when the app opens.
+for (const file of fs.readdirSync(stage).filter(name => name.endsWith('.cjs')))
+  for (const [, needs] of read(stage + '/' + file).toString().matchAll(/^(?:const|let|var) .*?require\('\.\/([\w-]+\.cjs)'\)/gm))
+    assert(fs.existsSync(stage + '/' + needs), file + ' needs ' + needs + ', which is not in this build')
 if (sourceOnly && !bridge && !namedStatus) process.exit(0)
 const { prepareBundle } = await import('./development-bundle.mjs')
 const { sign, archive, seal, a, plist } = await prepareBundle({

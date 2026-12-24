@@ -1,3 +1,4 @@
+import { loading } from './lamp'
 import { escape as e, icon } from '../design/ui'
 import { MARKS, numeral, ordinals, readBlock, stretches, type Stretch, type ListedPage, type PageFound, type PageList, type PagePlace, type PageSaid, type PageTrouble, type PageVersion } from '../application/page-editor'
 import { ago, clock, when } from './journal'
@@ -108,7 +109,7 @@ export function homePagesHTML(list: PageList | undefined, all: ListRow[], where?
   const rows = all.slice(0, 4)
   const told = listTold(list, rows.length).join(' ')
   return `<div data-home-head><h2 id="home-pages">Pages</h2><button type="button" id="home-new-page" data-new-page>${newPageHTML}</button></div>`
-    + (told ? `<p role="status">${told}</p>` : '') + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows, where)}</ul>` : '')
+    + (list ? '' : loading()) + (told ? `<p role="status">${told}</p>` : '') + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows, where)}</ul>` : '')
 }
 
 // The place each block differs at, counted down both versions together, or 0 where they agree.

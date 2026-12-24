@@ -239,7 +239,7 @@ test('only a resolved decision, an acceptance and a return, field for field, are
   for (const r of [{ action: 'return', target: 've_1', reason: 'no' }, { action: 'accept', target: 've_1', judgment: 'ok' }, { action: 'accept', target: 've_1', judgment: 'ok', handback: 've 2' }])
     assert.throws(() => sitting.request(r), /Refused/, JSON.stringify(r))
   for (const r of [{ action: 'return', target: 've_1', judgment: 'no' }, { action: 'return', target: 've_1', reason: '  ' },
-    { action: 'return', target: 've_1', reason: 'x'.repeat(2001) }, { action: 'return', target: 've_1', reason: 'no', handback: 've 2' }, { action: 'answer', target: 've_1', answer: 'Yes', handback: 've_2' }, { action: 'return', target: 've_1', reason: 'no', assignment: 've_2' },
+    { action: 'return', target: 've_1', reason: 'x'.repeat(2001), handback: 've_2' }, { action: 'return', target: 've_1', reason: 'no', handback: 've 2' }, { action: 'answer', target: 've_1', answer: 'Yes', handback: 've_2' }, { action: 'return', target: 've_1', reason: 'no', handback: 've_2', assignment: 've_2' },
     { action: 'reject', target: 've_1', reason: 'no' }, { action: 'answer', target: 've_1', answer: 'Yes', kind: 'plan' },
     { action: 'accept', target: 've 1', judgment: 'ok' }, { action: 'answer', target: 've_1', answer: '' }, null, 'answer'])
     assert.throws(() => sitting.request(r), /Refused/, JSON.stringify(r))
@@ -536,7 +536,7 @@ test('an earlier handback of a step assigned again is history, and a press on it
     const words = action === 'accept' ? { judgment: 'Meets the brief.' } : { reason: 'Redo it.' }
     // The newer assignment has nothing handed back, so nothing to answer.
     await assert.rejects(async () => h.act({ action, target: b.id, ...words }), /Refused/)
-    await assert.rejects(async () => h.act({ action, target: a.id, ...words }), /Refused/)
+    assert.equal(await h.act({ action, target: a.id, ...words }), 'changed')
     await h.settle()
     assert.deepEqual(s.records(), [])
     assert.deepEqual(h.read().sitting, {})

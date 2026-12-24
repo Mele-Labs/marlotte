@@ -71,6 +71,12 @@ app.once('browser-window-created', (_, win) => {
     choose([label, inner]) { let x = popped.items.find(i => i.label === label); if (inner) x = x.submenu.items.find(i => i.label === inner); x.click(undefined, win, wc) },
     type: text => wc.insertText(text),
     // A real Return also sends the character, which is what starts a new line.
+    // Scrolled by hand, up to the top.
+    async top(selector) {
+      const at = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+      // One turn of the wheel goes a page at most.
+      for (let n = 0; n < 20 && await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollTop`); n++) { wc.sendInputEvent({ type: 'mouseWheel', ...at, deltaX: 0, deltaY: 100000, canScroll: true }); await sleep(300) }
+    },
     key([keyCode, ...modifiers]) { for (const type of ['keyDown', ...(keyCode === 'Return' ? ['char'] : []), 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers }) },
     async shot(file) { await sleep(300); fs.writeFileSync(file, (await wc.capturePage()).toPNG()) },
     state: () => ({ visible: win.isVisible(), focused: win.isFocused(), version: process.versions.electron }),

@@ -60,7 +60,7 @@ Apply [Everything is a setting](DECISIONS.md#everything-is-a-setting) as each fe
 | Rust | 1.98.1, installed with Homebrew, no rustup | Verified |
 | Rust | 1.90, the `rust-version` every crate declares | Unverified. No build has used 1.90 |
 | Xcode | Command Line Tools only. Full Xcode isn't needed, because gpui compiles its shaders at run time (`crates/marlotte/Cargo.toml`) | Verified |
-| `python3` | Needed by one test in `crates/marlotte`. Also runs `scripts/check-guidance` and `scripts/check-engine-deps` | Verified with 3.14 |
+| `python3` | Needed by one test in `crates/marlotte`. Also runs `scripts/check-guidance`, `scripts/check-engine-deps` and `scripts/check-limits` | Verified with 3.14 |
 | Network | The first build downloads crates from crates.io | Verified |
 
 ### Linux
@@ -119,7 +119,7 @@ scripts/check-guidance       # Verified, CI. Charter, source map and the paths c
 scripts/check-engine-deps    # Verified, CI. No Engine crate depends on a UI toolkit
 ```
 
-`scripts/check-guidance` checks that every path these entry docs cite exists, and that each `-p <crate>` they name is a crate in the workspace. It reads tracked files only, so `git add` a new file before you run it (Verified). `scripts/check-engine-deps` reads declared dependencies with `cargo metadata`. Its header lists what it cannot see.
+`scripts/check-guidance` checks that every path these entry docs cite exists, and that each `-p <crate>` they name is a crate in the workspace. It also checks that CI runs every crate with code behind `cfg(crew_messaging)` or `cfg(voyage_offline)` with that flag. It reads tracked files only, so `git add` a new file before you run it (Verified). `scripts/check-engine-deps` reads declared dependencies with `cargo metadata`. Its header lists what it cannot see.
 
 ## Crates
 
@@ -169,7 +169,7 @@ No contract yet says how channel enrollment, staging, the data snapshot, binary 
 
 The app and the CLI reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
 
-Each part builds and tests on its own:
+Each part builds and tests on its own. The Engine and CLI crates also hold crew code that these commands leave out: run their tests again with `RUSTFLAGS="--cfg crew_messaging"`, [as below](#speeds).
 
 | Part | Test | Run |
 |---|---|---|
@@ -342,6 +342,10 @@ The `Report 12:` at the start puts the answer on that note within a few seconds,
 
 Right-click anything and choose Below Deck, or press ⌥⌘I. It only reads: a Voyage's entries and `fleet.status` from the Engine, a Page's saved versions, the end of `fleet.log`, and the record Claude Code keeps in `~/.claude/projects` of a session that the app's own host folder names. A view asks for a Voyage or a role, never a path. Each question to the Engine leaves a receipt, so the Engine tab and a Page ask every ten seconds, and only while they are open.
 
+The panel names who made a thing, what it is joined to and what changed it, each from a record that says so (`workspace/components/about.ts`). Where a gap would mislead it says “Not recorded”. It never works a cause out from times or from words that look alike. A Page is read as its newest 30 versions and its first. `scripts/heavy scripts/check-deck-native` feeds it from a disposable Engine.
+
+Every menu is drawn by `workspace/browser/menu.ts`. What a right click offers on each kind of thing is in `workspace/browser/thing-menus.ts`, and an item the app can't do is left out. Text that can be written in keeps the Mac's own menu (`desktop/edit-menu.cjs`), with spelling first.
+
 ### Customize
 
 Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, in a `sections` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those and ignores this. Needs you and what waits on you can be moved and sized but not hidden.
@@ -352,7 +356,7 @@ Right-click a section of Home, a Voyage or the sidebar and choose Customize to h
 
 | Speed | When | What runs |
 |---|---|---|
-| Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts |
+| Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts. If a crate names `crew_messaging`, run it again as `RUSTFLAGS="--cfg crew_messaging" cargo test --locked -p <crate>`: without the flag its crew tests compile to nothing and report `0 passed`, ok. `marlotte-crew-bridge` also needs `--features node` |
 | Land | A coherent change is ready: merge it into local `main`, with no pull request | The local checks for what it touches. A consequential change also gets an independent review |
 | Publish | Often, from local `main` ([owner ruling](DECISIONS.md#owner-rulings-23-dec-2026)): one batched pull request | The `ci` check, which GitHub requires on `main` |
 | Release | Nightly after a code change reaches `main` on GitHub. Beta and Stable by the owner's promotion | Signed build, migration checks and full validation |
@@ -365,10 +369,18 @@ Local `main` is the branch in this Mac's repository. Every worktree shares it, s
 
 1. Merge local `main` into your branch and resolve conflicts there. Keep both sides' landed work.
 2. Run the local checks for what changed, on the merged result. Record a failure that `main` already has; never hide it.
-3. Commit, then run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
-4. First mate tells the running agents, who merge `main` at their next safe point.
+3. Commit, then run `scripts/check-limits --at HEAD --base main`. Land only when it exits 0.
+4. Run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
+5. First mate tells the running agents, who merge `main` at their next safe point.
 
-Don't check `main` out in a worktree, because Git would then refuse step 3. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
+`scripts/check-limits` in step 3 holds files and functions to [limits.json](../limits.json). It takes a few seconds and names each file or function, the limit and what to do. Nothing makes anyone run it, so a landing that skips the step is caught only by CI, when `main` is next published.
+
+- It needs Lizard at the version in `scripts/lizard.txt`: `uv tool install "$(cat scripts/lizard.txt)"`. Without it, or with another version, the check exits 2 and says "could not check". That is never a pass, so don't land on it.
+- After making something smaller, run it with `--record FILE...` and commit the lower cap. A renamed file, or a function moved to another file, carries its cap the same way; name both files at once for a move, even if one is gone. Without files, `--record` lowers every cap in the repository, including room that open branches still need.
+- When two finished branches each grew the same thing, their sum can pass its cap. First mate, while landing the second, runs `scripts/check-limits --raise "why" FILE...` and commits the result. It raises the caps to exactly today's sizes, refuses anything `main` doesn't have yet, and keeps the reason in `limits.json`. The landing run and CI print each raise as `RAISED`. Nobody else raises a cap. The check can't tell a raise written into `limits.json` by hand, so read each `RAISED` line.
+- CI compares with the last published `main`, so it sees several landings as one change. Raises and recorded moves hold there too. A file renamed and then rewritten across several landings may no longer look like a rename to Git, and CI then reports its cap as new.
+
+Don't check `main` out in a worktree, because Git would then refuse step 4. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
 
 ## Several worktrees and agents at once
 

@@ -403,6 +403,44 @@ test('Stop crew and quit marks busy roles Interrupted; the next open says so and
   await until(() => role(again).status === 'idle')
 })
 
+test('a step in hand reads at work only while its session is in a turn: crashed, stopped, or closed with the app', async () => {
+  const { asRead, doing } = await import('../../workspace/components/at-work.ts')
+  const now = h => { asRead.crew = h.view(); return doing({ role: 'first-mate' }) }
+  const turn = async h => {
+    await until(() => role(h).status === 'idle')
+    assert.equal(now(h), 'rest')
+    await h.act({ role: 'first-mate', action: 'send', text: 'scenario term' })
+    await until(() => role(h).status === 'working' && !role(h).notice)
+    assert.equal(now(h), 'work')
+  }
+  roster(['first-mate'])
+  const sups = [], supervisor = o => { const s = require('../first-mate-supervisor.cjs').supervisor(o); sups.push(s); return s }
+  const cfg = config(), h = host(cfg, { supervisor })
+  await until(() => h.view().state === 'ready')
+  assert.equal(now(h), 'unknown', 'Nobody here holds it')
+  await h.act({ role: 'first-mate', action: 'start' })
+  approve('first-mate')
+  await turn(h)
+  // Its own program dies under it.
+  process.kill(sups[0].pid, 'SIGKILL')
+  await until(() => role(h).status !== 'working')
+  await until(() => now(h) !== 'work')
+  assert.equal(now(h), 'rest', role(h).status)
+  await h.act({ role: 'first-mate', action: 'new' })
+  await turn(h)
+  await h.act({ role: 'first-mate', action: 'stop' })
+  assert.deepEqual([role(h).status, now(h)], ['stopped', 'rest'])
+  await h.act({ role: 'first-mate', action: 'resume' })
+  await turn(h)
+  // The app closes in the middle of it, and is opened again.
+  await h.quit()
+  open.splice(open.indexOf(h), 1)
+  const again = host(cfg)
+  assert.notEqual(now(again), 'work')
+  await until(() => again.view().state === 'ready')
+  assert.deepEqual([role(again).status, now(again)], ['interrupted', 'rest'])
+})
+
 test('a role that fails before it is ready is Didn’t start, and Try again starts it again', async () => {
   roster(['first-mate'])
   const cfg = { ...config(), claude: join(root, 'missing-claude') }
@@ -425,8 +463,10 @@ test('the package carries every module the crew app requires', () => {
   const list = pkg.match(/for \(const name of (\[[^\]]*'crew-host'[^\]]*\])\) emit/)
   assert.ok(list, 'package.mjs names the crew modules in one list')
   const packed = new Set(JSON.parse(list[1].replace(/'/g, '"')).map(n => n + '.cjs'))
-  for (const name of ['journal.cjs', 'sitting.cjs', 'acceptance.cjs', 'quiz.cjs', 'rulings.cjs', 'voyage-drafts.cjs', 'private-files.cjs', 'past-voyages.cjs', 'decision-text.cjs', 'plan-hold.cjs', 'plan-approval.cjs', 'presses.cjs', 'ship-search.cjs', 'result-media.cjs', 'evidence-files.cjs', 'work.cjs']) {
+  for (const name of ['journal.cjs', 'sitting.cjs', 'acceptance.cjs', 'quiz.cjs', 'rulings.cjs', 'voyage-drafts.cjs', 'private-files.cjs', 'past-voyages.cjs', 'decision-text.cjs', 'plan-hold.cjs', 'plan-approval.cjs', 'presses.cjs', 'ship-search.cjs', 'result-media.cjs', 'evidence-files.cjs', 'work.cjs', 'marks.cjs']) {
     assert.ok(pkg.includes(`emit('${name}'`), name)
+    // They are packed without a crew too, so none may open with a file from the crew list.
+    for (const [, need] of fs.readFileSync(join(desktop, name), 'utf8').matchAll(/^const .*require\('\.\/([\w-]+)\.cjs'\)/gm)) assert.ok(!packed.has(need + '.cjs') || pkg.includes(`emit('${need}.cjs'`), `${name} needs ${need}`)
     packed.add(name)
   }
   const seen = new Set(), queue = ['crew-runtime.cjs'] // Where main.cjs starts a crew app.

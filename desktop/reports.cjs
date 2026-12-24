@@ -11,20 +11,49 @@ const { O_NOFOLLOW, O_NONBLOCK, O_RDONLY } = fs.constants
 const WORDS = 8000, LINES = 60, TAIL = 64 * 1024
 const HOME = os.userInfo().homedir
 
+// A key of letters, numbers and slashes, as AWS makes them: it changes between small, capital and number far more often
+// than a path does.
+const mixed = s => { let n = 0; for (let i = 1; i < s.length; i++) if (kindOf(s[i]) && kindOf(s[i - 1]) && kindOf(s[i]) !== kindOf(s[i - 1])) n++; return n >= 10 }
+const kindOf = c => /[a-z]/.test(c) ? 'a' : /[A-Z]/.test(c) ? 'A' : /\d/.test(c) ? '1' : ''
+const VALUE = String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s"']+)`, SCHEME = '(?:(?:bearer|basic|digest|token)[ \\t]+)?', NAMED = 'key|token|secret|password|passwd|passcode|passphrase|credential'
+// Where a password stands after a space: in a .netrc, and in a command.
+const SPACED = [
+  RegExp(String.raw`\b((?:machine|default|login|account)\b[^\n]{0,200}?\bpassword[ \t]+)` + VALUE, 'gi'),
+  /^([ \t]*password[ \t]+)\S+(?=[ \t]*$)/gim,
+  // In a sentence only what doesn't read as a word goes.
+  /\b((?:[Pp]ass(?:word|wd|code|phrase)|PASSWORD)[ \t]+)(?=\S*(?:\d|[a-z][A-Z]|[!#$%^&*+=~@]\S))\S+/g,
+  RegExp(String.raw`\b(sshpass\b[^\n|;&]{0,200}?[ \t]-p[ \t]*)` + VALUE, 'g'),
+  RegExp(String.raw`\b((?:mysql\w*|mariadb[\w-]*)\b[^\n|;&]{0,400}?[ \t]-p)(?!ort[ \t=]+\d)(?=\S)` + VALUE, 'g'),
+  RegExp(String.raw`\b((?:set(?:[ \t]+--?[\w-]+)+|setenv)[ \t]+\w*(?:${NAMED}|pass|pwd|auth)\w*[ \t]+)` + VALUE, 'gi'),
+  // As a list or a record is written out in a text.
+  RegExp(String.raw`(--?[\w-]{0,40}(?:${NAMED}|pass|pwd|auth)\\*["'],\s*)(?:\\*"[^"\n]*"|\\*'[^'\n]*')`, 'gi'),
+  RegExp(String.raw`((?<![\w])(?:[\w-]{0,40}[_-])?(?:pass|pwd|auth)\\*["']\s*:\s*)(?:\\*"[^"\n]*"|\\*'[^'\n]*')`, 'gi'),
+  RegExp(String.raw`((?<!\w)[\w-]{0,40}[a-z](?:Pass|Pwd|Auth)\\*["']?\s*[:=]\s*)(?:\\*"[^"\n]*"|\\*'[^'\n]*'|[^\s"',;}\\]+)`, 'g'),
+  /((?:-u|--user|--proxy-user)\\*["'],\s*)\\*["'](?!\d+:\d+\\*["'])[^\s"':]+:[^"'\n]+["']/g,
+  // A number after it is a count, as of tests that pass.
+  RegExp(String.raw`(?<![\w-])((?:[\w-]{0,40}[_-])?(?:pass|pwd|auth):[ \t]+)(?!\d+(?![^\s,;}]))(?![/~.])` + SCHEME + String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;}]+)`, 'gi'),
+  // A folder is no password: PWD is also where a command runs.
+  RegExp(String.raw`(?<![\w-])((?:[\w-]{0,40}[_-])?(?:pass|pwd|auth)=)(?![/~.])` + SCHEME + VALUE, 'gi'),
+]
 const uniform = s => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s) || /^(?:[a-z]+_)?[0-9A-HJKMNP-TV-Z]{26}$/.test(s)
 // Takes out what looks like a key, a token, a password or an address. Ids stay: they are how a
 // report is followed up.
 function scrub(text) {
   let s = String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
   if (HOME.length > 1) s = s.split(HOME).join('~')
-  return s
+  return SPACED.reduce((t, find) => t.replace(find, '$1[removed]'), s)
     .replace(/-----BEGIN [^-]*-----[\s\S]*?(?:-----END [^-]*-----|$)/g, '[removed]')
     .replace(/\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{6,}/g, '[removed]')
     .replace(/\b(?:gh[opusr]_|github_pat_|xox[a-z]-|AKIA|ASIA|AIza|glpat-|npm_)[A-Za-z0-9_-]{4,}/g, '[removed]')
     .replace(/\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)*/g, '[removed]')
     .replace(/\b(bearer|basic)\s+[A-Za-z0-9+/=._-]{8,}/gi, '$1 [removed]')
     .replace(/(:\/\/)[^\s/@]+@/g, '$1[removed]@')
-    .replace(/((?:key|token|secret|password|passwd|passcode|authorization|credential|cookie)[\w-]*["']?\s*[=:]\s*)(?!\[removed\])(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi, '$1[removed]')
+    .replace(/\b(authorization\\*["']?\s*[=:]\s*\\*["']?)(?:[a-z][\w-]*[ \t]+)?[^\s"'\\,]+/gi, '$1[removed]')
+    .replace(/\b((?:set-)?cookie\\*["']?\s*:\s*\\*["']?)[^\n"'\\]+/gi, '$1[removed]')
+    .replace(/(\s(?:-u|--user|--proxy-user)[ =]["']?)(?!\d+:\d+\b)[^\s"':]+:[^\s"']+/g, '$1[removed]')
+    .replace(/((?<![\w-])--?[\w-]{0,40}(?:password|passwd|passcode|passphrase|token|secret|key|credentials?)[ \t]+)(?!-)(?:"[^"\n]*"|'[^'\n]*'|[^\s"']+)/gi, '$1[removed]')
+    .replace(/((?:key|token|secret|password|passwd|passcode|passphrase|authorization|credential|cookie)[\w-]*\\*["']?\s*[=:]\s*)(?!\\*["']?\[removed\])(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(\\+["'])[^\n]{0,4000}?\2|[^\s,;}]+)/gi, '$1[removed]')
+    .replace(/(?<![A-Za-z0-9+/=_.-])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_.-])/g, run => mixed(run) ? '[removed]' : run)
     .replace(/[^\s@<>()]{1,256}@[^\s@<>()]+\.[A-Za-z]{2,}/g, '[removed]')
     .replace(/\/Users\/[^/\s]+/g, '~')
     .replace(/[A-Za-z0-9+/_=-]{24,}/g, run => run.split('/').some(part =>

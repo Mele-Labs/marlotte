@@ -63,6 +63,7 @@ if (process.argv.includes('--operator-view')) {
     // Reads only, and names nothing, so it needs no press.
     actions.records = () => ipc.invoke('journal-records')
     actions.planOf = page => ipc.invoke('journal-plan-of', page)
+    actions.naming = page => ipc.invoke('journal-naming', page)
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
     // Only a Voyage First mate has just recorded, which the host checks. Nothing else opens without a press.
     actions.followNew = slug => ipc.invoke('journal-follow-new', slug)
@@ -167,7 +168,7 @@ if (process.argv.includes('--operator-view')) {
     }
     const named = action => ['again', 'repeat'].includes(action)
     const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, named(action) ? at.closest('[data-id]')?.dataset.id : undefined])
-    // An answer names the request it is for, and what it says. The second press of a double-click is for no one.
+    // An answer names the request it is for, as the page does (its item and which of its requests), and what it says. The second press of a double-click is for no one.
     const answerOf = (at, says) => { const ask = at.closest('[data-own-ask]'); return ask?.dataset.request && JSON.stringify(['answer', at.closest('[data-own]')?.dataset.own, ask.dataset.request, says]) }
     const ANSWERS = { allow: 'allow', always: 'always', deny: 'deny', instead: 'deny', answers: 'allow' }
     window.addEventListener('click', event => starts(event, at => {
@@ -182,7 +183,7 @@ if (process.argv.includes('--operator-view')) {
       // Return in the reply, or on an option of a question.
       if (at.matches?.('[data-own-ask] :is([data-own-words], [data-own-choice]):enabled')) return answerOf(at, at.closest('[data-own-ask]').querySelector('[data-own-act=answers]') ? 'allow' : 'deny')
     }) }, true)
-    const start = ({ action, role, id, behavior }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id, behavior] : [action, role, named(action) ? id : undefined]); if (ok) started = undefined; return ok }
+    const start = ({ action, role, id, request, behavior }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id + ' ' + request, behavior] : [action, role, named(action) ? id : undefined]); if (ok) started = undefined; return ok }
     // Send beside a Page waits for the Page to be saved, so its press is held for that one message, for a while.
     const held = new Map()
     let last = 0

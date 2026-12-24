@@ -404,7 +404,11 @@ fn left(error: ClientError) -> Left {
     match error {
         ClientError::Closed { reason, .. } if reason == "binding_ended" => Left::Ended,
         ClientError::Rejected { error, .. } if error.details["reason"] == "binding_ended" => Left::Ended,
-        ClientError::Closed { .. } | ClientError::Unreachable(_) | ClientError::Transport(_) => Left::Lost,
+        ClientError::Closed { .. }
+        | ClientError::Unreachable(_)
+        | ClientError::NotAnswering(_)
+        | ClientError::OutcomeUnknown(_)
+        | ClientError::Transport(_) => Left::Lost,
         other => panic!("{other:?}"),
     }
 }

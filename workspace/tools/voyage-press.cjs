@@ -21,6 +21,7 @@ const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-re
 const X = {}
 async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voyage-press-')), j = journal(dir)
+  delete X.kept
   let page, lost = false, rev = 1, n = 0
   const told = () => void page?.evaluate(() => { window.__changed?.(); window.__own?.() }).catch(() => {})
   const here = { slug: HERE, title: 'Remind students before class', recorded: at }, there = { slug: NEW, title: COOL, recorded: at }, third = { slug: 'light-the-harbour', title: 'Light the harbour', recorded: at }, scoped = { slug: 'in-a-mission', title: 'Paint the hull', recorded: at, scope: 'mission:boat', missionTitle: 'The boat' }
@@ -209,14 +210,14 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       check(at + 'and on the Voyage, where the steps will be', await work.isVisible() && /Sending your answers to First mate/.test(await text(work)), await work.count() && await text(work))
       // One clock for the whole wait, and Stop beside it as a button
       const seconds = async () => (await page.locator('.journey [data-work-time]').textContent()).split(':').reduce((a, b) => a * 60 + Number(b), 0)
-      await page.waitForTimeout(2200); const waited = await seconds()
+      await until(() => document.querySelector('.journey [data-work-time]').textContent.split(':').reduce((a, b) => a * 60 + Number(b), 0) >= 2); const waited = await seconds()
       await side('talk'); await s.mate('working')
       const stopRow = where => page.locator(where + ' [data-work]').evaluate(x => { const r = q => x.querySelector(q).getBoundingClientRect(), t = r('[data-work-time]'), b = r('[data-work-stop]'), c = getComputedStyle(x.querySelector('[data-work-stop]')); return { apart: Math.abs((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2), line: parseFloat(c.borderTopWidth) > 0 && c.borderTopColor !== 'rgba(0, 0, 0, 0)' } })
       const fine = r => r.apart <= 2 && r.line
       const inTalk = await stopRow('[data-beside]'); check(at + 'Stop is a button on the clock’s row, in the conversation', fine(inTalk), inTalk)
       await side('page'); const onPage = await stopRow('.journey'); check(at + 'and on the Voyage', fine(onPage), onPage)
       check(at + 'the clock doesn’t go back when First mate begins', waited >= 2 && await seconds() >= waited, [waited, await seconds()])
-      check(at + 'both cards have moving bars', await page.locator('[data-beside] [data-own-work] [data-signal]').count() === 1 && await work.locator('[data-signal]').count() === 1)
+      check(at + 'both cards have a lantern lit', await page.locator('[data-beside] [data-own-work] [data-lamp]').count() === 1 && await work.locator('[data-lamp]').count() === 1)
       // A minute with nothing new is said while the card's end stays in view
       await side('talk'); await s.mate('working', '', { heard: new Date(Date.now() - 57500).toISOString() })
       const quietly = await until(() => /Nothing new for a minute/.test(document.querySelector('[data-beside] [data-own-work] [data-work-quiet]')?.textContent ?? '')); await page.waitForTimeout(150)
@@ -266,7 +267,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       check(at + 'no line says where the conversation is', !/Open beside this Voyage/.test(await page.locator('.journey').first().innerText()))
       await s.mate('working')
       const names = [await page.locator('.journey [data-meta]').first().textContent(), await page.locator('nav [data-journey-row]').first().textContent()]
-      check(at + 'it is a plan to approve everywhere, while First mate finishes its reply', names.every(x => /Plan to approve/.test(x) && !/Being planned|Not started|Needs you/.test(x)), names)
+      check(at + 'it is a plan to approve everywhere, while First mate finishes its reply', names.every(x => /Plan to approve/.test(x) && !/Being planned|Not started|Waiting on you/.test(x)), names)
       await s.mate('idle')
       check(at + 'his own words are kept under it', (await own.innerText()).includes('Only for the winter.') && await page.locator('p[data-plan-page] >> visible=true').count() === 1)
 
@@ -350,7 +351,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       await page.evaluate(() => document.querySelector('[data-place=home], [data-link=home]').click()); await page.waitForTimeout(400)
       const needs = page.locator('[data-home-needs]')
       check(at + 'Home has it under Needs you, with a way in', /First mate couldn’t finish the plan/.test(await needs.innerText().catch(() => '')) && await needs.locator('button', { hasText: 'Open' }).count() >= 1, await main.innerText())
-      check(at + 'and the sidebar marks it', await page.locator('nav [role=treeitem]', { hasText: 'Light the harbour' }).first().evaluate(x => /Needs you/.test(x.textContent)), await page.locator('nav').textContent())
+      check(at + 'and the sidebar marks it', await page.locator('nav [role=treeitem]', { hasText: 'Light the harbour' }).first().evaluate(x => /Waiting on you/.test(x.textContent)), await page.locator('nav').textContent())
       // From a Mission
       await s.list([s.here, s.there, s.third, s.scoped]); await s.show()
       await page.evaluate(() => document.querySelector('nav [data-rail-mission] [data-row], nav [data-rail-mission]').click()); await page.waitForTimeout(400)
@@ -380,8 +381,8 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(at + 'a plan that arrives leaves the line he writes where it was', Math.abs(await top() - was) <= 2, [was, await top()])
         const here = w.page.locator('[data-plan-here] button >> visible=true'), told = await here.count(); check(at + 'and says so, with a press that goes to it', told === 1)
         if (told) {
-          await w.mate('idle'); await w.page.locator('.journey [data-approve-yes] >> visible=true').first().evaluate(x => x.click()); await w.page.waitForTimeout(500)
-          check(at + 'and goes once he has answered the plan', w.calls.some(c => c[1]?.action === 'approve') && !await here.count(), await here.count())
+          await w.mate('idle'); await w.page.locator('.journey [data-approve-yes] >> visible=true').first().click(); await w.page.waitForTimeout(500)
+          check(at + 'and goes once he has answered the plan', w.calls.some(c => c[1]?.action === 'approve') && !await here.count(), [await here.count(), w.calls.slice(-3), await w.page.locator('.journey [data-approve]').first().innerText().catch(() => '')])
           w.j.plan(HERE, Array.from({ length: 9 }, (_, i) => ({ ...steps[i % 3], title: 'Step ' + (i + 1) })), {}); await own.scrollIntoViewIfNeeded(); await w.show(); await w.page.waitForTimeout(700)
         }
         if (await here.count()) { await here.click(); await w.page.waitForTimeout(500); check(at + 'which goes to the plan', await w.page.locator('#journal-plan').evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.top < 400 }) && !await here.count()) }

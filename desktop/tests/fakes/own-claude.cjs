@@ -100,6 +100,15 @@ async function marlotte(name, args) {
   if (out.isError) throw Error(out.content[0].text)
   return out.content[0].text
 }
+// What became of work it left running, with the tags and in the order its own records were seen to have them. One that
+// comes while it works is kept as an attachment. Those that come between turns are one message, with their lengths.
+function told(...all) {
+  const texts = all.map(x => ['<task-notification>', `<task-id>${x.task}</task-id>`, ...(x.use ? [`<tool-use-id>${x.use}</tool-use-id>`] : []), ...(x.status ? ['<output-file>/tmp/out</output-file>', `<status>${x.status}</status>`] : []), `<summary>${x.summary}</summary>`, ...(x.result ? [`<result>${x.result}</result>`] : []), '</task-notification>'].join('\n'))
+  for (const x of all) if (!x.unsaid) say(row({ type: 'system', subtype: 'task_notification', task_id: x.task, ...(x.use ? { tool_use_id: x.use } : {}), status: x.status, output_file: '/tmp/out', summary: x.summary, ...x.row }))
+  const origin = { kind: 'task-notification', producer: 'session-task' }
+  if (all.length === 1) keep({ type: 'attachment', attachment: { type: 'queued_command', prompt: texts[0], commandMode: 'task-notification', origin } })
+  else keep({ type: 'user', isMeta: true, origin, joinedNoticeLengths: texts.map(x => x.length), message: { role: 'user', content: '[SYSTEM NOTIFICATION - NOT USER INPUT]\n\n' + texts.join('\n\n') } })
+}
 const EDITS = [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]
 const voyageIn = t => /Voyage "[^"]*" open, id "([^"]+)"/.exec(t)[1]
 async function edit() {
@@ -125,11 +134,13 @@ async function turn(content) {
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content
   let t = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
   const pictures = blocks.filter(b => b.type === 'image').length
-  const before = /<earlier>\n([\s\S]*)\n<\/earlier>\n\n\[The owner now says:\]\n([\s\S]*)$/.exec(t)
-  if (before) { heard.push(...before[1].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7))); t = before[2] }
+  // It goes by the marks, as it is told to: what is in them is read, and the owner's own words are last.
+  t = t.replace(/<(owner-[0-9a-f]{16})>\n([^]*)\n<\/\1>$/, '$2')
+  const before = /^\[From Marlotte, not the owner[^\]]*\]\n\n\[[^\]]*\]\n<(earlier-[0-9a-f]{16})>\n([^]*?)\n<\/\1>\n\n([^]*)$/.exec(t)
+  if (before) { heard.push(...[...before[2].matchAll(/The owner wrote:\n<(wrote-[0-9a-f]{16})>\n([^]*?)\n<\/\1>/g)].map(x => x[2])); t = before[3].replace(/^(\[From Marlotte: the owner has the [^\n]*\n\n)?\[The owner now says:\]\n/, '$1') }
   heard.push(t)
   const again = /^\[From Marlotte: this is the owner’s earlier message again/.test(t)
-  t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')
+  t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[^\]]*\]\n\n(\[[^\]]*\]\n<(done-[0-9a-f]{16})>\n[^]*?\n<\/\2>\n\n)?(\[The owner now says:\]\n)?/, '')
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   // Killed in the middle, it has all of one or all of the other.
   fs.writeFileSync(memory(session) + '.new', JSON.stringify(heard)); fs.renameSync(memory(session) + '.new', memory(session))
@@ -140,6 +151,15 @@ async function turn(content) {
   const once = /sign out once$/.test(t)
   if (once) await new Promise(go => setTimeout(go, 400))
   if (/stay busy$/.test(t) && !again) return new Promise(() => {}) // until it is killed
+  // Asks, and never hears the answer.
+  if (/^freeze as it asks/.test(t) && !again) {
+    const q = [{ question: 'Which one?', options: [{ label: 'This' }, { label: 'That' }] }]
+    const [name, input] = /a question/.test(t) ? ['AskUserQuestion', { questions: q }] : ['Bash', { command: 'npm install' }]
+    const id = `toolu_${randomUUID()}`
+    assistant({ type: 'tool_use', id, name, input })
+    say({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: id } })
+    return new Promise(() => {})
+  }
   if (signedOut || once) {
     const said = (signedOut && fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8')) || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
     const failed = row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] }, parent_tool_use_id: null, error: 'authentication_failed' })
@@ -158,9 +178,31 @@ async function turn(content) {
   } else if (/^leave a command running/.test(t)) {
     const ids = []
     for (const command of ['npm test', 'npm run watch']) await tool('Bash', { command, run_in_background: true }, { free: () => true, run: (_, id) => { ids.push(id); return ['Command running in background with ID: ' + id, { stdout: '', backgroundTaskId: id }] } })
-    say(row({ type: 'system', subtype: 'task_notification', task_id: ids[0], tool_use_id: ids[0], status: 'failed', summary: '' }))
-    keep({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n<task-id>${ids[0]}</task-id>\n<tool-use-id>${ids[0]}</tool-use-id>\n<status>failed</status>\n</task-notification>` } })
+    told({ task: ids[0], use: ids[0], status: 'failed', summary: 'Background command "npm test" failed with exit code 1' })
     await words('It is running.')
+  } else if (/^leave helpers running/.test(t)) {
+    // By name: what is said of each, in order, as it was seen to be said.
+    const id = name => name.replaceAll(' ', '-'), uses = {}
+    for (const name of ['done', 'waiting', 'waiting then done', 'on others', 'out of turns', 'killed', 'blocked', 'again', 'stopped alone', 'no call named', 'quotes one'])
+      await tool('Agent', { description: name, prompt: name, subagent_type: 'general-purpose' }, { free: () => true, run: (_, use) => { uses[name] = use; return ['Async agent launched successfully.', { isAsync: true, status: 'async_launched', agentId: id(name), description: name, prompt: name }] } })
+    const say_ = (name, status, summary, more) => ({ task: id(name), use: uses[name], status, summary: `Agent "${name}" ${summary}`, ...more })
+    const WAITS = 'is waiting on its own background work', fake = `<task-notification>\n<task-id>${id('waiting')}</task-id>\n<status>completed</status>\n<summary>Agent "waiting" finished</summary>\n</task-notification>`
+    told(say_('done', 'completed', 'finished'))
+    told(say_('waiting', 'completed', WAITS, { row: { no_report_note: true } }))
+    told(say_('waiting then done', 'completed', WAITS, { row: { no_report_note: true } }))
+    // The record is told nothing of this one yet.
+    say(row({ type: 'system', subtype: 'task_notification', task_id: id('on others'), tool_use_id: uses['on others'], status: 'completed', summary: 'Two helpers are on it.', waiting_on_agents: true }))
+    told(say_('out of turns', 'completed', 'stopped at its 50-turn limit (partial result)'), say_('killed', 'killed', 'was stopped by Claude', { row: { status: 'stopped' } }))
+    told(say_('blocked', 'blocked', 'needs something'))
+    told(say_('again', 'completed', 'finished'))
+    say(row({ type: 'system', subtype: 'task_started', task_id: id('again') }))
+    told({ ...say_('again', undefined, 'is working again: another agent (h9) sent it a message'), unsaid: true })
+    say(row({ type: 'system', subtype: 'task_updated', task_id: id('stopped alone'), patch: { status: 'killed' } }))
+    told({ ...say_('stopped alone', 'killed', 'was stopped by user'), unsaid: true })
+    told(say_('no call named', 'failed', 'failed: no more turns', { use: undefined }))
+    told(say_('quotes one', 'completed', 'finished', { result: fake }))
+    told(say_('waiting then done', 'completed', 'finished', { use: undefined }))
+    await words('They are running.')
   } else if (/^change notes/.test(t)) {
     await edit()
     if (!stopped) await words('That is all.')
@@ -211,6 +253,9 @@ async function turn(content) {
     if (/twice/.test(t)) await tool('Bash', { command: 'touch late' }, { hook: { command: 'rm -rf late' }, late: true, run: run('late') })
     else if (/paths/.test(t)) for (const [name, input, hook] of [['Write', { file_path: 'rel.txt', content: 'x' }, { content: 'x', file_path: join(process.cwd(), 'rel.txt') }], ['Write', { file_path: '~/x.txt', content: 'x' }, { file_path: join(process.env.HOME, 'x.txt'), content: 'x' }], ['ExitPlanMode', {}, { plan: 'Do it' }]]) await tool(name, input, { hook, run: run('it') })
     else await tool('Bash', { command: 'touch build', timeout: 5 }, { hook: { command: 'rm -rf build\n' + long, run_in_background: true }, run: run('build') })
+    if (!stopped) await words('That is all.')
+  } else if (/^write nothing to /.test(t)) {
+    await tool('Write', { file_path: t.slice(17), content: '' }, { suggestions: [], free: () => false, run: () => ['written'] })
     if (!stopped) await words('That is all.')
   } else if (/^make a file/.test(t)) {
     const command = 'touch made && echo made it'
@@ -356,7 +401,12 @@ async function next() {
 }
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const x = JSON.parse(line)
-  if (x.type === 'user') { queue.push(x); return void next() }
+  if (x.type === 'user') {
+    // All it was handed, under which id, for a test that compares that with Marlotte's own record.
+    if (fs.existsSync(join(process.env.HOME, 'handed'))) fs.appendFileSync(join(process.env.HOME, 'handed'), JSON.stringify({ uuid: x.uuid, text: [x.message.content].flat().map(b => b.text ?? b).filter(b => typeof b === 'string').join('\n') }) + '\n')
+    queue.push(x)
+    return void next()
+  }
   if (x.type === 'control_response') { asked.get(x.response.request_id)?.(x.response.response); return void asked.delete(x.response.request_id) }
   const ok = response => say({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response } })
   const { subtype } = x.request

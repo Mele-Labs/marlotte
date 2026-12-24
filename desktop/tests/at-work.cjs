@@ -1,207 +1,196 @@
 'use strict'
-// scripts/heavy node --test desktop/tests/at-work.cjs
-// What the owner is told while they wait for First mate (workspace/components/at-work.ts): only what its session reported.
-const { test, after } = require('node:test')
+// node --test desktop/tests/at-work.cjs. A light moves only while the app sees the session of whoever holds
+// the step in a turn. The record alone never moves it, and where the app can't see, it says so in words.
+const { test, beforeEach } = require('node:test')
 const assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
-const fs = require('node:fs')
-const path = require('node:path')
-const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'at-work-test-'))
-after(() => fs.rmSync(out, { recursive: true, force: true }))
-execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out,
-  'workspace/components/at-work.ts', 'workspace/components/new-voyage.ts'], { cwd: path.resolve(__dirname, '../..'), stdio: 'inherit' })
-const { owedTo, pressOf, shortOf, steadyClock, workOn, workTitle, workHTML, workLineHTML, clock, quietWords } = require(path.join(out, 'components/at-work.js'))
-const { goalNeeds, goalsStand, goalTitle, newVoyageSays } = require(path.join(out, 'components/new-voyage.js'))
+require('node:module').registerHooks({ resolve: (id, context, next) =>
+  next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
+const { asRead, doing } = require('../../workspace/components/at-work.ts')
+const { crewRailRow } = require('../../workspace/components/crew-conversation.ts')
+const { lastRead, voyageMark, railVoyage, railWork, journalHTML, homeHTML, voyageStands } = require('../../workspace/components/journal.ts')
 
-const T = Date.parse('2026-12-20T10:00:00Z'), at = s => new Date(T + s * 1000).toISOString()
-const page = more => ({ state: 'working', since: at(0), began: at(5), heard: at(8), on: ['a'], ...more })
-const you = (id, s, more) => ({ kind: 'you', id, at: at(s), text: 'Words', about: { kind: 'Voyage', id: 'mine', name: 'Mine' }, ...more })
-const tool = (id, s, name, more) => ({ kind: 'tool', id, at: at(s), name, input: {}, ...more })
-const mine = { voyage: 'mine' }
+const at = '2026-12-01T09:00:00Z'
+const role = (name, status, more = {}) => ({ name, title: name, since: at, status, running: ['starting', 'idle', 'working', 'waiting', 'stopping'].includes(status), thread: [], ...more })
+const crew = (...roles) => ({ state: 'ready', roles })
+const step = (id, holder, status = 'running') => ({ id, title: 'Step ' + id, status, level: 'recorded', at,
+  assignment: { entry: 'a' + id, step: id, level: 'recorded', at, holder, checks: [] } })
+const other = (slug, ...inHand) => ({ slug, title: slug, status: 'open', started: true, recorded: at, ...(inHand.length ? { inHand } : {}) })
+const read = (steps, voyages = [], more = {}) => ({ state: 'ready', read: at, voyage: { slug: 's', title: 'T', status: 'open', recorded: at },
+  voyages: [{ slug: 's', title: 'T', status: 'open', started: true, recorded: at }, ...voyages], decisions: [], decided: [], earlier: [], steps, notes: [], omitted: 0, ...more })
+const ENGINEER = { role: 'engineer' }, open = { slug: 's', status: 'open', started: true }
+const lamp = (v, r = open) => voyageMark(r, false, v).match(/data-lamp="(\w+)"/)?.[1]
+const moves = html => /data-lamp="(go|review)"|data-act="work"/.test(html)
+const show = (roles, v) => { asRead.crew = roles; lastRead.view = v; return v }
+beforeEach(() => { asRead.crew = lastRead.view = undefined })
 
-test('a wait is only for the Voyage the message, or what was done about it, is about', () => {
-  assert.equal(workOn(page(), [you('a', 1)], mine).now, 'on')
-  assert.equal(workOn(page(), [you('a', 1)], { voyage: 'other' }), undefined)
-  const loose = you('a', 1, { about: undefined })
-  assert.equal(workOn(page(), [loose], mine), undefined)
-  assert.equal(workOn(page(), [loose, tool('t', 2, 'mcp__marlotte__voyage_read', { input: { voyage: 'mine' }, output: 'ok' })], mine).now, 'on')
-  assert.equal(workOn(undefined, [], mine), undefined)
-})
+// Every status the app gives a session that isn't in a turn, however it left one: it crashed, was stopped, or
+// the app was closed or restarted under it.
+const RESTING = [['idle'], ['starting'], ['stopping'], ['stopped'], ['didnt-start', { notice: 'didnt-start' }], ['lost', { notice: 'lost' }], ['interrupted', { notice: 'interrupted', interruptedAt: at }]]
+const UNSEEN = [['may-still-run', { notice: 'may-still-run' }], ['nobody'], ['held', { notice: 'held' }], ['given', { notice: 'given' }],
+  ['released', { notice: 'released' }], ['ended', { notice: 'ended' }], ['checking'], ['engine', { notice: 'engine' }], ['working', { notice: 'engine' }], ['working', { unavailable: true }], ['waiting', { notice: 'engine' }], ['waiting', { messagingOnly: true }],
+  ['working', { messagingOnly: true }], ['stopped', { assignment: { harness: 'Codex', label: 'Another Mac' } }], ['stopped', { assignment: 'unknown' }]]
 
-test('it counts from the owner’s press, ticks what worked, and says what failed', () => {
-  const w = workOn(page(), [you('a', 1),
-    tool('t1', 2, 'Read', { input: { file_path: '/x/one.ts' }, output: 'ok' }),
-    tool('t2', 3, 'Read', { input: { file_path: '/x/two.ts' }, output: 'no', error: true }),
-    tool('t3', 4, 'Read', { input: { file_path: '/x/three.ts' }, running: true })], mine)
-  // Sent at 1, begun on at 5: one clock over both.
-  assert.equal(w.from, at(1))
-  assert.equal(workOn(page({ state: 'idle', on: undefined }), [you('a', 1, { sending: true })], mine).from, at(1))
-  assert.equal(workOn(page(), [you('a', 1)], 'any').from, at(5))
-  assert.deepEqual(w.did.map(d => [d.subject, !!d.failed]), [['/x/one.ts', false], ['/x/two.ts', true]])
-  assert.equal(w.count, 3)
-  assert.match(w.doing, /three\.ts/)
-})
-
-test('a message it has not begun on is not called work on it', () => {
-  const next = workOn(page({ on: ['a'] }), [you('a', 1, { about: undefined }), you('b', 9, { queued: true })], mine)
-  assert.equal(workTitle(next, 'plan'), 'First mate reads this next')
-  const sending = workOn(page({ state: 'idle', on: undefined }), [you('b', 9, { sending: true })], mine)
-  assert.equal(workTitle(sending, 'plan'), 'Sending your message to First mate')
-  assert.equal(workTitle({ ...sending, answers: true }, 'plan'), 'Sending your answers to First mate')
-  assert.equal(workTitle(sending, 'goal'), 'Sending your goal to First mate')
-  assert.equal(workTitle(sending, 'begin'), 'Telling First mate you approved')
-  for (const w of [next, sending]) assert(!/still running|data-work-stop/.test(workHTML(w, 'plan', T + 9e6)))
+test('only a session in a turn is at work', () => {
+  show(crew(role('engineer', 'working')))
+  assert.equal(doing(ENGINEER), 'work')
+  assert.equal(doing({ role: 'engineer', provider: 'claude' }), 'work')
+  for (const [status, more] of RESTING) { show(crew(role('engineer', status, more))); assert.equal(doing(ENGINEER), 'rest', status) }
+  for (const [status, more] of UNSEEN) { show(crew(role('engineer', status, more))); assert.equal(doing(ENGINEER), 'unknown', status + JSON.stringify(more)) }
+  // Nobody of that name here, two of them, or a step given to someone else by name or program.
+  for (const roles of [undefined, crew(), crew(role('lookout', 'working')), crew(role('engineer', 'working'), role('engineer', 'working'))]) { show(roles); assert.equal(doing(ENGINEER), 'unknown') }
+  show(crew(role('engineer', 'working')))
+  for (const h of [{ role: 'engineer', alias: 'engineer-2' }, { role: 'engineer', provider: 'codex' }]) assert.equal(doing(h), 'unknown')
 })
 
-test('each ending is said as it was, and offers no Stop', () => {
-  const over = how => workOn(page({ state: 'idle', on: undefined, ended: { how, at: at(65), began: at(5), on: ['a'] } }), [you('a', 1)], mine)
-  for (const [how, title] of [['cut', 'You stopped First mate'], ['failed', 'First mate couldn’t finish'], ['closed', 'First mate stopped before it was done'], ['done', 'First mate finished without a plan']]) {
-    const html = workHTML(over(how), 'plan', T + 9e6)
-    assert(html.includes(title), html)
-    assert(html.includes('after 1:04'), html)
-    assert(!/still running|data-work-stop|You can leave/.test(html), html)
-  }
-  // Said again since, it is no longer how things stand.
-  assert.equal(workOn(page({ state: 'idle', on: undefined, ended: { how: 'cut', at: at(65), began: at(5), on: ['a'] } }), [you('a', 1), you('b', 70)], mine), undefined)
-})
-
-test('the clock of one wait never goes back', () => {
-  const count = steadyClock(), on = s => ({ now: 'on', from: at(s), did: [] })
-  assert.equal(count('mine plan', on(1)).from, at(1))
-  // The Engine has the press by a time of its own.
-  assert.equal(count('mine plan', on(3)).from, at(1))
-  assert.equal(count('mine changes', on(9)).from, at(9))
-  count('mine changes', undefined)
-  assert.equal(count('mine changes', on(20)).from, at(20))
-})
-
-test('asking is not working', () => {
-  const html = workHTML(workOn(page({ state: 'waiting' }), [you('a', 1)], mine), 'plan', T + 9e6)
-  assert(html.includes('First mate is waiting for you'))
-  assert(!/still running|data-work-stop|You can leave/.test(html), html)
-})
-
-test('silence is said after a minute, and not before', () => {
-  assert.equal(quietWords(at(0), T + 59_999), '')
-  assert.equal(quietWords(at(0), T + 60_000), 'Nothing new for a minute. It’s still running.')
-  assert.equal(quietWords(at(0), T + 185_000), 'Nothing new for 3 minutes. It’s still running.')
-  assert.equal(quietWords(undefined, T), '')
-})
-
-test('the clock', () => assert.deepEqual([-5, 7_000, 760_000, 3_725_000].map(clock), ['0:00', '0:07', '12:40', '1:02:05']))
-
-test('what it reports is text, never markup', () => {
-  const w = workOn(page({ making: { tool: 'mcp__marlotte__voyage_plan', steps: ['<img src=x>'] } }), [you('a', 1), tool('t', 2, 'Bash', { input: { description: '<b>x</b>' }, output: 'ok' })], mine)
-  assert(!/<img|<b>/.test(workHTML(w, 'plan', T) + workLineHTML(w, 'plan', '<i>', T)))
-})
-
-test('a goal makes a short name', () => {
-  assert.equal(goalTitle('Fix the login. Then the rest.'), 'Fix the login')
-  assert.equal(goalTitle('# Goal\nmore'), 'Goal')
-  const long = goalTitle('word '.repeat(40))
-  assert(long.length <= 80 && !/\s$/.test(long) && long.endsWith('word'))
-})
-
-// The goals of a conversation, found from nothing but what it has, as after the app was closed.
-const goal = (id, s, more) => you(id, s, { text: 'Goal ' + id, about: { kind: 'New Voyage', id: 'ship', name: 'Untitled' }, ...more })
-const made = (id, s, slug, more) => tool(id, s, 'mcp__marlotte__voyage_create', { card: { voyage: slug, title: slug, state: 'open' }, ...more })
-const goals = (all, { had = [], kept = {}, now = { state: 'idle', on: undefined } } = {}) => {
-  const on = v => workOn(page(now), all, { goal: v.presses })
-  goalsStand(had, all, id => kept[id], on)
-  return had.map(v => ({ v, says: newVoyageSays(v, on(v)), needs: goalNeeds(v, on(v)) }))
-}
-test('a goal says how its own message stands', () => {
-  const says = more => goals([goal('a', 1, more)])[0]
-  assert.match(says({ stuck: 'not-sent' }).says, /wasn’t sent/)
-  assert.match(says({ stuck: 'not-sent' }).needs, /wasn’t sent/)
-  assert.match(says({ unsent: true }).says, /wasn’t sent/)
-  assert.match(says({ unsure: true }).says, /can’t tell/)
-  assert.match(says({ unanswered: 'no' }).needs, /stopped before/)
-  assert.match(says({ unanswered: 'stopped' }).needs, /You stopped/)
-  assert.equal(says({ queued: true }).needs, '')
-  for (const more of [{ stuck: 'not-sent' }, { unsent: true }, { unsure: true }, { sending: true }, { queued: true }]) assert.doesNotMatch((goals([goal('a', 1, more)])[0] ?? { says: '' }).says, /^First mate has your goal/)
-  assert.match(goals([goal('a', 1, { last: 'a' })], { now: { on: ['a'] } })[0].says, /First mate has your goal/)
-})
-test('one taken back is gone, and is there again when it is brought back', () => {
-  const had = []
-  goals([goal('a', 1, { stuck: 'not-sent' })], { had })
-  goals([], { had }); assert.equal(had[0].gone, true)
-  goals([goal('a', 1)], { had }); assert.equal(had[0].gone, undefined)
-  goals([goal('a', 1, { unanswered: 'removed' })], { had }); assert.equal(had[0].gone, true)
-  assert.equal(goalNeeds(had[0]), '')
-})
-test('two goals in one turn: the Voyage goes to neither until something says whose it is', () => {
-  const two = [goal('a', 1), goal('b', 2)], one = made('t', 3, 'cool', { turn: ['a', 'b'] })
-  let [a, b] = goals([...two, one])
-  assert.deepEqual([a.v.slug, b.v.slug], [undefined, undefined])
-  for (const x of [a, b]) { assert.match(x.says, /First mate started “cool”/); assert.notEqual(x.needs, '') }
-  // By the name he gave it, and then the other is the other's
-  ;[a, b] = goals([goal('a', 1), goal('b', 2, { about: { kind: 'New Voyage', id: 'ship', name: 'Cool' } }), one])
-  assert.deepEqual([a.v.slug, b.v.slug, a.v.maybe], [undefined, 'cool', undefined])
-  // One each: neither is left waiting, and neither is guessed
-  ;[a, b] = goals([...two, one, made('u', 4, 'other', { turn: ['a', 'b'] })])
-  assert.deepEqual([a.v.slug, b.v.slug, a.needs, b.needs], [undefined, undefined, '', ''])
-  // Told apart by the turn it was made in
-  ;[a, b] = goals([...two, made('t', 3, 'cool', { turn: ['b'] })])
-  assert.deepEqual([a.v.slug, b.v.slug], [undefined, 'cool'])
-})
-test('told more in the conversation, an answered goal has the Voyage. One that was cut off isn’t given it', () => {
-  const more = you('m', 5, { about: undefined }), t = made('t', 6, 'cool', { turn: ['m'] })
-  assert.equal(goals([goal('a', 1), more, t])[0].v.slug, 'cool')
-  const [cut] = goals([goal('a', 1, { unanswered: 'no' }), more, t])
-  assert.equal(cut.v.slug, undefined)
-  assert.match(cut.needs, /Is that for this goal/)
-  assert.equal(goals([goal('a', 1), you('m', 5), t])[0].v.slug, undefined, 'said on another Voyage’s page')
-})
-test('opened again, one goal after another each has its own, and what was settled stays so', () => {
-  const all = [goal('a', 1), made('t', 2, 'one'), goal('b', 3), made('u', 4, 'two')]
-  assert.deepEqual(goals(all).map(x => x.v.slug), ['one', 'two'])
-  const said = [goal('a', 1), goal('b', 2)]
-  assert.equal(goals(said, { kept: { b: { of: 'a' } } }).length, 1)
-  assert.equal(goals(said, { kept: { a: { off: true } } }).length, 1)
-  assert.deepEqual(goals(said, { kept: { a: { is: 'one' }, b: { is: '' } } }).map(x => x.needs), ['', ''])
-})
-
-test('a goal is worked on by the press that said it, asked again or not', () => {
-  const all = [you('a', 1, { about: undefined, press: 'p', unanswered: 'asked' }), you('b', 9, { about: undefined, press: 'q', repeats: 'a' })]
-  assert.equal(pressOf(all, all[1]), 'p')
-  assert.equal(workOn(page({ on: ['b'] }), all, { goal: ['p'] }).now, 'on')
-  assert.equal(workOn(page({ on: ['b'] }), all, { goal: ['q'] }), undefined)
-})
-
-test('what First mate still owes before a plan is approved', () => {
-  const plan = tool('t', 5, 'mcp__marlotte__voyage_plan', { card: { voyage: 'mine' }, output: 'ok' }), idle = page({ state: 'idle', on: undefined })
-  const owed = (more, p = idle) => owedTo(p, [you('a', 1), plan, ...more], 'mine')
-  assert.equal(owed([]), undefined)
-  // Queued, or tagged as something else, it counts all the same.
-  assert.deepEqual(owed([you('b', 9, { queued: true })], page()), { waits: 'b' })
-  assert.deepEqual(owed([you('b', 9, { queued: true, about: { kind: 'New Voyage' } })], page()), { waits: 'b' })
-  assert.deepEqual(owed([you('b', 9)], page({ on: ['b'] })), { waits: 'b', on: true })
-  assert.equal(owed([you('b', 9)]), undefined)
-  // Both that were stopped, in the order they were said.
-  assert.deepEqual(owed([you('b', 9, { unanswered: 'stopped' }), you('c', 10, { unanswered: 'stopped' })]), { send: ['b', 'c'], undone: true })
-  assert.deepEqual(owed([you('b', 9, { unanswered: 'stopped' }), you('c', 10, { later: 'held' })]), { send: ['b', 'c'] })
-  // Answered since, the talk has moved on.
-  assert.equal(owed([you('b', 9, { unanswered: 'stopped' }), you('c', 10)]), undefined)
-  assert.equal(owedTo(idle, [you('a', 1, { unanswered: 'stopped' }), plan], 'mine'), undefined)
-})
-
-test('what went wrong at the provider is said in plain words', () => {
-  const failed = text => workHTML(workOn(page({ state: 'idle', on: undefined, ended: { how: 'failed', at: at(65), began: at(5), on: ['a'] } }), [you('a', 1), { kind: 'event', id: 'e', at: at(65), event: 'failed', text }], mine), 'plan', T)
-  for (const [text, says] of [['API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}', 'Claude is busy'], ['API Error: 500 {"type":"error"}', 'problem of its own'], ['API Error: Connection error.', 'connection to Claude was lost']]) {
-    const [shown, behind] = failed(text).split('<details')
-    assert(shown.includes(says) && !/[{}]|API Error/.test(shown), shown)
-    assert(behind.includes('API Error'), behind)
+test('the open Voyage and its steps follow the session, and say in words why a light is still', () => {
+  // Long enough to have the summary that names who has what, where entries were left out.
+  const steps = [step('a', ENGINEER), ...['b', 'c', 'd', 'e', 'f', 'g'].map(id => ({ id, title: id, status: 'waiting', level: 'recorded', at }))]
+  const drawn = roles => { const v = show(roles, read(steps)); return { lamp: lamp(v), word: voyageStands(v, v.voyages[0]).word, all: journalHTML(v) + homeHTML(v, undefined, false) + railVoyage({ ...open, title: 'T' }, false, v) + railWork(v) } }
+  const on = drawn(crew(role('engineer', 'working')))
+  assert.deepEqual([on.lamp, on.word], ['go', 'Working'])
+  const summary = roles => journalHTML(show(roles, read(steps, [], { omitted: 1, reconciled: true })))
+  assert.match(summary(crew(role('engineer', 'working'))), /is working on/)
+  assert.match(summary(crew(role('engineer', 'stopped'))), /was assigned <strong>Step a<\/strong> · Not working/)
+  for (const [cases, word] of [[RESTING, 'Not working'], [UNSEEN, 'Activity unknown']]) for (const [status, more] of cases) {
+    const off = drawn(crew(role('engineer', status, more)))
+    assert.deepEqual([off.lamp, off.word], ['lit', word], status)
+    assert(!moves(off.all), status)
+    assert.match(railWork(show(crew(role('engineer', status, more)), read(steps))), new RegExp('>' + word + ' · 0/7 verified<'))
+    assert.match(journalHTML(read(steps)), new RegExp('data-assignment>[^\\n]*' + word), 'The step says it too')
   }
 })
 
-test('how it ended is still said after reopening, or once it went on to something else', () => {
-  const idle = page({ state: 'idle', on: undefined }), of = more => workOn(idle, [you('a', 1, more)], mine)
-  assert.equal(of({ unanswered: 'stopped' }).how, 'cut')
-  assert.equal(of({ unanswered: 'no' }).how, 'closed')
-  assert.equal(of({}).how, 'done')
-  const other = you('b', 70, { about: { kind: 'Voyage', id: 'other', name: 'Other' } })
-  assert.equal(workOn(page({ on: ['b'] }), [you('a', 1, { unanswered: 'no' }), other], mine).how, 'closed')
-  assert.deepEqual([shortOf(of({ unanswered: 'no' }), false), shortOf(of({}), false), shortOf(of({}), true), shortOf(of({ unanswered: 'stopped' }), true)],
-    ['First mate stopped before the plan was done', 'First mate finished without a plan', '', ''])
+test('a Voyage in a list follows the session as well', () => {
+  const at = (roles, ...hands) => { const v = show(roles, read([], [other('o', ...hands)])), r = v.voyages[1]; return [lamp(v, r), voyageStands(v, r).word, /, ([^<]*)<\/span>$/.exec(railVoyage(r))[1]] }
+  const LOOKOUT = { role: 'lookout' }
+  assert.deepEqual(at(crew(role('engineer', 'working')), ENGINEER), ['go', 'Working', 'Working'])
+  assert.deepEqual(at(crew(role('lookout', 'working')), LOOKOUT), ['review', 'In review', 'In review'])
+  assert.deepEqual(at(crew(role('lookout', 'working'), role('engineer', 'stopped')), LOOKOUT, ENGINEER), ['review', 'In review', 'In review'])
+  // The Lookout is working and the Engineer may be: someone is, and not only a review.
+  assert.deepEqual(at(crew(role('lookout', 'working')), LOOKOUT, ENGINEER), ['go', 'Working', 'Working'])
+  assert.deepEqual(at(crew(role('engineer', 'interrupted', { notice: 'interrupted' })), ENGINEER), ['lit', 'Not working', 'Not working'])
+  assert.deepEqual(at(crew(role('engineer', 'idle')), ENGINEER, LOOKOUT), ['lit', 'Activity unknown', 'Activity unknown'])
+  assert.deepEqual(at(undefined, ENGINEER), ['lit', 'Activity unknown', 'Activity unknown'])
+  // No step in hand, which is all the record says.
+  assert.deepEqual(at(crew(role('engineer', 'working'))), ['lit', 'Running', 'Running'])
+})
+
+test('one session holding work in several places moves none it can’t be placed in', () => {
+  const working = crew(role('engineer', 'working'))
+  let v = show(working, read([step('a', ENGINEER)], [other('o', ENGINEER)]))
+  assert.deepEqual([lamp(v), lamp(v, v.voyages[1])], ['lit', 'lit'])
+  // What is known is that they're working, which their own row says too.
+  assert.deepEqual(v.voyages.map(r => voyageStands(v, r).word), ['Engineer is working', 'Engineer is working'])
+  assert.match(railVoyage(v.voyages[1]), /<small data-rail-work aria-hidden="true">Engineer is working</)
+  assert.match(railWork(v), />Engineer is working</)
+  assert.match(journalHTML(v), /data-assignment>[^\n]* · Working</)
+  assert.doesNotMatch(journalHTML(v) + homeHTML(v), /Activity unknown/)
+  // Unless the session says which it is on.
+  const on = (at, status = 'working') => show(crew(role('engineer', status, { on: at })), v)
+  on({ voyage: 'o', step: 'x' })
+  assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word]), [['lit', 'Not working'], ['go', 'Working']], 'and so not on the other')
+  on({ voyage: 's', step: 'a' })
+  assert.deepEqual(v.voyages.map(r => lamp(v, r)), ['go', 'lit'])
+  assert.match(journalHTML(v), /data-step="a"(?:(?!<\/article>)[^])*data-lamp="go"/)
+  on({ voyage: 's' })
+  assert.match(journalHTML(v), /data-step="a"(?:(?!<\/article>)[^])*data-lamp="go"/, 'the only step they have there')
+  on({ voyage: 's', step: 'gone' })
+  assert.doesNotMatch(journalHTML(v), /data-step="a"(?:(?!<\/article>)[^])*data-lamp="go"/)
+  // Someone else's Engineer, in another program, is not this session.
+  v = show(working, read([step('a', ENGINEER)], [other('o', { role: 'engineer', provider: 'codex' })]))
+  assert.deepEqual([lamp(v), lamp(v, v.voyages[1])], ['go', 'lit'])
+  // Two steps of one Voyage: the Voyage is being worked on, and which step isn't known.
+  v = show(working, read([step('a', ENGINEER), step('b', ENGINEER)]))
+  assert.equal(lamp(v), 'go')
+  assert.match(railWork(v), />Engineer · 0\/2 verified</)
+  assert.doesNotMatch(journalHTML(v), /data-step="[ab]"(?:(?!<\/article>)[^])*data-lamp="go"/)
+})
+
+test('whoever stopped to ask the owner calls from their Voyage and its step', () => {
+  const at = (status, steps, others = [], more = {}) => { const v = show(crew(role('engineer', status, more), role('lookout', 'working')), read(steps, others)); return v }
+  let v = at('waiting', [step('a', ENGINEER)])
+  assert.deepEqual([lamp(v), voyageStands(v, v.voyages[0])].map(x => x.word ?? x), ['wait', 'Waiting on you'])
+  assert.equal(voyageStands(v, v.voyages[0]).calls, true)
+  assert.match(journalHTML(v), /data-step="a"(?:(?!<\/article>)[^])*class="phase" data-tone="attention"><span data-lamp="wait"[^>]*><\/span><span>Waiting on you</)
+  assert.match(homeHTML(v), /data-voyage-state data-asks><span data-lamp="wait"[^>]*><\/span><span>Waiting on you</)
+  assert.match(railWork(v), />Waiting on you · 0\/1 verified</)
+  // Said over whoever else is at work there, and gone once it is answered.
+  assert.equal(lamp(at('waiting', [step('a', ENGINEER), step('b', { role: 'lookout' })])), 'wait')
+  assert.equal(lamp(at('working', [step('a', ENGINEER)])), 'go')
+  // In the list as well.
+  v = at('waiting', [], [other('o', ENGINEER)])
+  assert.match(railVoyage(v.voyages[1]), /data-lamp="wait"[^]*<small data-rail-work aria-hidden="true">Waiting on you<[^]*, Waiting on you<\/span>$/)
+  // With work in two Voyages, which of them stopped isn't known until the session says.
+  v = at('waiting', [step('a', ENGINEER)], [other('o', ENGINEER)])
+  assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word, voyageStands(v, r).calls]), Array(2).fill(['lit', 'Engineer is waiting on you', false]))
+  v = at('waiting', [step('a', ENGINEER)], [other('o', ENGINEER)], { on: { voyage: 'o' } })
+  assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word]), [['lit', 'Not working'], ['wait', 'Waiting on you']])
+  // One question waits in one Voyage, and its page says so under its title as its row does.
+  assert.match(journalHTML(at('waiting', [step('a', ENGINEER)], [], {})), /data-meta class="journey-note"><span>Read only/)
+  const page = at('waiting', [step('a', ENGINEER)]); page.sitting = {}
+  assert.match(journalHTML(page), /data-meta class="journey-note">[^\n]*Waiting on you/)
+})
+
+test('what a session says it is on decides, whatever else it holds', () => {
+  // The Carpenter holds one step, in one Voyage, and says they are on something else.
+  const CARPENTER = { role: 'carpenter' }, still = /data-lamp="(go|review|wait)"/
+  for (const status of ['working', 'waiting']) {
+    const on = at => crew(role('carpenter', status, { on: at }))
+    let v = show(on({ voyage: 'elsewhere' }), read([], [other('o', CARPENTER)]))
+    assert.deepEqual([lamp(v, v.voyages[1]), voyageStands(v, v.voyages[1]).word, voyageStands(v, v.voyages[1]).calls], ['lit', 'Not working', false], status)
+    // Their only step, while they are on another Voyage, and on another step of this one.
+    for (const at of [{ voyage: 'elsewhere', step: 'x' }, { voyage: 's', step: 'x' }]) {
+      v = show(on(at), read([step('a', CARPENTER)]))
+      const row = /<article[^>]*data-step="a"[^]*?<\/article>/.exec(journalHTML(v))[0]
+      assert.doesNotMatch(row, still, status + JSON.stringify(at))
+      assert.match(row, /data-assignment>[^\n]* · Not working</)
+    }
+    // Two steps here, and only the Voyage said: it is one of them, and which isn't known.
+    v = show(on({ voyage: 's' }), read([step('a', CARPENTER), step('b', CARPENTER)]))
+    assert.equal(lamp(v), status === 'working' ? 'go' : 'wait')
+    assert.doesNotMatch(journalHTML(v), /Not working/)
+    // Saying nothing, they are on the only one they hold.
+    v = show(on({}), read([step('a', CARPENTER)]))
+    assert.equal(lamp(v), status === 'working' ? 'go' : 'wait')
+  }
+})
+
+test('the number at work is the number of steps whose light moves', () => {
+  const LOOKOUT = { role: 'lookout' }, steps = [step('a', ENGINEER), step('b', LOOKOUT), step('c', { role: 'bosun' })]
+  const said = (...roles) => /data-rail-work>([^<]*) · /.exec(railWork(show(crew(...roles), read(steps))))[1]
+  assert.equal(said(role('engineer', 'working'), role('lookout', 'working'), role('bosun', 'stopped')), '2 active')
+  assert.equal(said(role('engineer', 'stopped'), role('lookout', 'working'), role('bosun', 'stopped')), 'Lookout')
+  assert.equal(said(role('engineer', 'stopped'), role('lookout', 'idle'), role('bosun', 'stopped')), 'Not working')
+})
+
+test('a record that can’t be read now moves nothing, whatever the session does', () => {
+  for (const old of [{ lost: 'unreachable' }, { partial: true }]) {
+    const v = show(crew(role('engineer', 'working')), read([step('a', ENGINEER)], [], old))
+    assert.equal(lamp(v), 'lit')
+    assert(!moves(journalHTML(v)))
+  }
+  const v = show(crew(role('engineer', 'working')), read([], [other('o', ENGINEER)], { lost: 'unreachable' }))
+  assert.deepEqual([lamp(v, v.voyages[1]), voyageStands(v, v.voyages[1]).word], ['lit', 'Activity unknown'])
+  assert.match(railVoyage(v.voyages[1]), /data-lamp="lit".*, Activity unknown/s)
+})
+
+test('a crew that can’t be read is at work on nothing the page can say', () => {
+  for (const state of ['loading', 'none', 'unreachable', 'unavailable']) {
+    const roles = { state, roles: [role('engineer', 'working')] }
+    const v = show(roles, read([step('a', ENGINEER)], [other('o', { role: 'engineer', provider: 'codex' })]))
+    assert.equal(doing(ENGINEER), 'unknown', state)
+    assert.deepEqual([lamp(v), voyageStands(v, v.voyages[0]).word], ['lit', 'Activity unknown'], state)
+    assert(!moves(journalHTML(v)), state)
+  }
+})
+
+test('a crew member’s own row follows their session, wherever their steps are', () => {
+  const at = r => { const v = show(crew(r), read([step('a', ENGINEER)], [other('o', ENGINEER)])); return [lamp(v), crewRailRow(r)] }
+  const [voyage, row] = at({ title: 'Engineer', thread: [], ...role('engineer', 'working') })
+  assert.equal(voyage, 'lit')
+  assert.match(row, /data-lamp="think"[^]*Working/)
+  // The page couldn't read the crew, so it no longer knows.
+  const [, unread] = at({ title: 'Engineer', thread: [], ...role('engineer', 'unread') })
+  assert.doesNotMatch(unread, /data-lamp=/)
+  assert.match(unread, /Activity unknown/)
 })

@@ -7,6 +7,8 @@
 # Sets CARGO_BUILD_JOBS=2 and RUST_TEST_THREADS=2 unless they are already set, then waits
 # for a lock in the repository's shared git directory, which every worktree sees.
 # HEAVY_WAIT is the longest wait in seconds (default 3600). In CI it runs the command at once.
+# It refuses to start with less than HEAVY_MIN_FREE_GB free on this disk (default 10, about one
+# full build). Build output is in each worktree's target/ and is safe to delete once its work landed.
 #
 # It is advisory: a heavy command started without it is not stopped and does not wait.
 # macOS uses /usr/bin/lockf. Elsewhere it uses flock(1) from util-linux on the same file;
@@ -16,12 +18,20 @@ set -eu
 : "${CARGO_BUILD_JOBS:=2}" "${RUST_TEST_THREADS:=2}"
 export CARGO_BUILD_JOBS RUST_TEST_THREADS
 [ -z "${CI:-}" ] || exec "$@"
+free=$(df -Pk . | awk 'NR==2 { print int($4 / 1048576) }')
+if [ "$free" -lt "${HEAVY_MIN_FREE_GB:-10}" ]; then
+    echo "heavy: only $free GB free, and this needs ${HEAVY_MIN_FREE_GB:-10}. Delete the target/ of work that has landed." >&2
+    exit 75
+fi
+# The lock may have been a long wait, so this script runs again under it and looks once more.
+if [ -n "${HEAVY_HELD:-}" ]; then unset HEAVY_HELD; exec "$@"; fi
+export HEAVY_HELD=1
 lock="$(git rev-parse --path-format=absolute --git-common-dir)/marlotte-heavy.lock"
 wait="heavy: another worktree is running a heavy command; waiting up to ${HEAVY_WAIT:-3600}s"
 if [ -x /usr/bin/lockf ]; then
     /usr/bin/lockf -k -s -t 0 "$lock" true || echo "$wait" >&2
-    exec /usr/bin/lockf -k -t "${HEAVY_WAIT:-3600}" "$lock" "$@"
+    exec /usr/bin/lockf -k -t "${HEAVY_WAIT:-3600}" "$lock" "$0" "$@"
 fi
 command -v flock >/dev/null || { echo "heavy: needs /usr/bin/lockf or flock" >&2; exit 69; }
 flock -n "$lock" true || echo "$wait" >&2
-exec flock -w "${HEAVY_WAIT:-3600}" "$lock" "$@"
+exec flock -w "${HEAVY_WAIT:-3600}" "$lock" "$0" "$@"

@@ -22,8 +22,19 @@ jobs:
           node-version: 24
       - name: Above Deck contracts
         run: node workspace/tools/ux-contracts.cjs
+      # A pull request is compared with its base, and a push with what main was before it.
+      - name: Limits on files and functions
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lizard"
+          "$RUNNER_TEMP/lizard/bin/pip" install --quiet -r scripts/lizard.txt
+          export LIZARD="$RUNNER_TEMP/lizard/bin/lizard"
+          python3 -m unittest discover -s scripts/limitslib
+          scripts/check-limits --at HEAD --base "$BASE"
       # A change to docs and guidance alone still reports `ci`, passed, without the four-minute gpui build.
-      # Guidance: AGENTS.md and its CLAUDE.md link, docs/, scripts/check-guidance, scripts/check-engine-deps, scripts/heavy, and .gitignore.
+      # Guidance: AGENTS.md and its CLAUDE.md link, docs/, scripts/check-guidance, scripts/check-engine-deps, scripts/heavy, .gitignore,
+      # and the limits: limits.json, scripts/check-limits, scripts/measure-size, scripts/lizard.txt and scripts/limitslib/.
       - name: Does the change touch code
         id: code
         env:
@@ -31,7 +42,7 @@ jobs:
         run: |
           if ! files=$(git diff --name-only "$BASE" HEAD 2>/dev/null); then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$files" | grep -qvE '^(docs/.*|.*\.md|scripts/check-guidance|scripts/check-engine-deps|scripts/heavy|\.gitignore)$'; then
+          elif printf '%s\n' "$files" | grep -qvE '^(docs/.*|.*\.md|scripts/check-guidance|scripts/check-engine-deps|scripts/check-limits|scripts/measure-size|scripts/limitslib/.*|scripts/lizard\.txt|limits\.json|scripts/heavy|\.gitignore)$'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only docs and guidance changed; skipping the build"
@@ -45,12 +56,32 @@ jobs:
       - name: Test
         if: steps.code.outputs.run == 'true'
         run: cargo test
-      # The default build compiles none of the pilot's crew commands.
-      - name: Scoped crew wait
+      # Without the flag the pilot's crates and tests compile to nothing, and the step above calls that ok. One command is
+      # one build. scripts/check-guidance fails when a crate that names the flag is missing here. It will also ask for
+      # marlotte-approvals' owner-desktop feature once a test there needs it. Add this as a step of its own, with the flag:
+      #   cargo test --locked -p marlotte-approvals --features owner-desktop
+      - name: Crew messaging
         if: steps.code.outputs.run == 'true'
         env:
           RUSTFLAGS: --cfg crew_messaging
-        run: cargo test --locked -p marlotte-cli --test cli -- scoped_wait
+        run: >-
+          cargo test --locked --features marlotte-crew-bridge/node
+          -p marlotte-approvals -p marlotte-crew-bridge -p marlotte-cli
+          -p marlotte-engine -p marlotte-engine-api -p marlotte-engine-client -p marlotte-engined
+      # These start the marlotte-fleetd that the step above built, so they come straight after it. Left out: one that
+      # needs rows from scripts/check-messaging-preview.
+      - name: The owner's press on a real Engine
+        if: steps.code.outputs.run == 'true'
+        env:
+          RUSTFLAGS: --cfg crew_messaging
+        run: >-
+          cargo build --locked -p marlotte-engined &&
+          cargo test --locked -p marlotte-approvals -- --ignored --skip compare_engine_messaging_previews
+      - name: Offline crew registry
+        if: steps.code.outputs.run == 'true'
+        env:
+          RUSTFLAGS: --cfg d22_desktop --cfg voyage_offline
+        run: cargo test --locked -p marlotte-engine -p marlotte-engine-api
       # Built with the app, the Engine gets serde_json's preserve_order from gpui. Rule order and its pins must not change.
       - name: Authority rules with preserved key order
         if: steps.code.outputs.run == 'true'

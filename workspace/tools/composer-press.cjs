@@ -131,7 +131,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       check(`and the answers are in the conversation, ${s.at}`, /The reader’s time/.test(await s.page.locator('[data-own-thread]').innerText()))
       await s.add(permission); await s.state('waiting'); await s.rest()
       check(`what it wants to do is asked in the box, with its words on the buttons, ${s.at}`, (await s.names('[data-own-answers] button')).join() === 'Allow once,Always allow npm test,Deny' && /^Run this command\?/.test((await s.box.locator('[data-own-ask]').innerText()).trim()) && (await s.box.innerText()).match(/npm test -- tides/g).length === 1 && !/Running|Editing|is waiting/.test(await s.box.innerText()) && !/npm test/.test(await s.page.locator('[data-own-thread]').innerText()), await s.box.innerText())
-      check(`and what always allowing covers, its rule and how long, ${s.at}`, /^Any command that starts with npm test, for all Claude Code work in this Ship’s folder, until you remove it from .claude\/settings.local.json there. Rule: Bash\(npm test \*\)$/.test((await s.box.locator('[data-own-keeps]').innerText()).trim()) && !await s.seen('[data-own-keeps] li') && await s.box.locator('[data-own-ask]').evaluate(a => [...a.querySelectorAll('[data-own-answers] button, [data-own-keeps] *')].every(b => b.scrollWidth <= b.clientWidth + 1 || getComputedStyle(b).display === 'inline')), await s.box.locator('[data-own-keeps]').innerText())
+      check(`and what always allowing covers, its rule and how long, ${s.at}`, /^Any command that starts with npm test, for Claude Code in this Ship’s folder\. Saved as Bash\(npm test \*\) in \.claude\/settings\.local\.json\.$/.test((await s.box.locator('[data-own-keeps]').innerText()).trim()) && !await s.seen('[data-own-keeps] li') && await s.box.locator('[data-own-ask]').evaluate(a => [...a.querySelectorAll('[data-own-answers] button, [data-own-keeps] *')].every(b => b.scrollWidth <= b.clientWidth + 1 || getComputedStyle(b).display === 'inline')), await s.box.locator('[data-own-keeps]').innerText())
       await s.ripe(); await s.shot('permission'); await s.sound()
       await s.page.evaluate(() => { window.__press.refuse = 'state' })
       await s.box.locator('[data-own-act=allow]').click(); await s.rest()
@@ -223,7 +223,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
         await s.add({ ...permission, input: { command }, ask: { state: 'waiting', why: 'It reads outside the folder. '.repeat(20), always: 'Always allow this command', keeps: [{ words: 'Exactly the command', code: command, rule: `Bash(${command})`, kept: 'folder' }] } }); await s.state('waiting'); await s.rest()
         const view = await s.box.evaluate(b => ({ buttons: [...b.querySelectorAll('[data-own-ask] button')].filter(x => x.checkVisibility()).map(x => { const r = x.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [x.dataset.ownAct, r.top >= 0 && r.bottom <= innerHeight && x.contains(hit)] }) }))
         check(`with ${lines} lines ${high ? `in a window ${high} tall ` : ''}Stop and every answer are in view, ${s.at}`, view.buttons.length === 5 && view.buttons.every(b => b[1]), view)
-        const whole = await s.box.evaluate(b => [b.querySelector('[data-own-detail] pre').textContent, b.querySelector('[data-own-keeps]').querySelectorAll('code')[1].textContent, b.querySelector('[data-own-length]')?.textContent]); check(`and all of the command and its rule, ${s.at} ${lines}`, whole[0] === command && whole[1] === `Bash(${command})` && whole[2] === (lines > 1 ? `${lines} lines` : undefined), whole[2])
+        const whole = await s.box.evaluate(b => [b.querySelector('[data-own-detail] pre').textContent, b.querySelector('[data-own-keeps]').querySelectorAll('code')[0].textContent, b.querySelector('[data-own-length]')?.textContent]); check(`and all of the command and its rule, ${s.at} ${lines}`, whole[0] === command && whole[1] === command && whole[2] === (lines > 1 ? `${lines} lines` : undefined), whole[2])
         const down = {}
         for (const [part, at] of [['detail', '[data-own-detail] pre'], ['keeps', '[data-own-keeps]']]) { await s.box.locator(at).focus(); await s.page.keyboard.press('End'); await s.page.waitForTimeout(300); down[part] = await s.box.locator(`[data-own-${part}]`).evaluate(x => x.scrollHeight - x.scrollTop - x.clientHeight) }
         check(`which the keyboard reads to the end, ${s.at} ${lines}`, down.detail <= 1 && down.keeps <= 1, down)
@@ -233,7 +233,7 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       s = await start({ width, theme })
       await s.add({ ...permission, input: { command: 'npm test\nrm  -rf ~' }, ask: { state: 'waiting', always: 'Always allow npm test\nrm  -rf ~', keeps: [{ words: 'Exactly the command', code: 'npm test\nrm  -rf ~', rule: 'Bash(npm test\nrm  -rf ~)', kept: 'folder' }] } }); await s.state('waiting'); await s.rest()
       const lined = await s.box.evaluate(b => ({ button: b.querySelector('[data-own-act=always]').innerText, codes: [...b.querySelectorAll('[data-own-keeps] code')].map(c => { const g = document.createRange(), t = c.firstChild, at = t.data.indexOf('\n'); const y = n => { g.setStart(t, n); g.setEnd(t, n + 1); return g.getBoundingClientRect().top }; return [getComputedStyle(c).whiteSpace, y(at + 1) > y(at - 1)] }) }))
-      check(`a rule of two lines never reads as one, ${s.at}`, lined.button === 'Always allow npm test ⏎ rm  -rf ~' && lined.codes.length === 2 && lined.codes.every(c => c[1] && c[0] === 'pre-wrap'), lined); await s.shot('two-lines')
+      check(`a rule of two lines never reads as one, ${s.at}`, lined.button === 'Always allow npm test ⏎ rm  -rf ~' && lined.codes.length === 1 && lined.codes.every(c => c[1] && c[0] === 'pre-wrap'), lined); await s.shot('two-lines')
       await s.close()
 
       // ---- The card says everything that Allow allows ----
@@ -244,17 +244,24 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
         await x.sound(); if (name) await x.shot(name); await x.close(); return out
       }
       let card = await carded({ input: { command: 'npm test', dangerouslyDisableSandbox: true, run_in_background: true, timeout: 600000, strange: 'yes' } , ask: { changed: ['the command'] } }, 'says-command')
-      check(`outside the sandbox, in the background, a time limit and what has no words, ${s.at}`, /Runs outside the sandbox\. Runs in the background\. Time limit: 10 minutes\./.test(card.detail) && /strange: yes/i.test(card.detail) && /Changed before it reached you: the command\n+npm test/.test(card.detail) && card.ink, card)
+      check(`outside the sandbox, in the background, a time limit and what has no words, ${s.at}`, /Runs outside the sandbox\. Runs in the background\. Time limit: 10 minutes\./.test(card.detail) && /strange: yes/i.test(card.detail) && /The command was changed before it reached you\.\n+npm test/.test(card.detail) && card.ink, card)
       card = await carded({ input: { command: 'npm test', dangerouslyDisableSandbox: false, run_in_background: false } })
       check(`and nothing for what is usual, ${s.at}`, card.detail.trim() === 'npm test', card.detail)
       card = await carded({ name: 'Edit', input: { file_path: F + '/notes.txt', old_string: 'one', new_string: 'two', replace_all: true, edits: [{ old_string: 'three', new_string: 'four' }] } })
       check(`the old and new text of every change, and that it is every match, ${s.at}`, ['one', 'two', 'three', 'four', 'Changes every match.'].every(w => card.detail.includes(w)) && !card.detail.includes(F), card.detail)
+      check(`and no counting where a list has nothing but text, ${s.at}`, !/Change 1 of/.test(card.detail), card.detail)
+      card = await carded({ name: 'MultiEdit', input: { file_path: F + '/notes.txt', edits: [{ old_string: 'three', new_string: 'four' }, { old_string: 'five', new_string: { six: 7 }, replace_all: true, strange: '' }, 'odd'] } }, 'says-edits')
+      check(`what each change of a list has besides its text, ${s.at}`, /Change 1 of 3\n[^]*three[^]*four[^]*Change 2 of 3: new string is \{"six":7\}, changes every match, strange is empty\n[^]*five[^]*Change 3 of 3: "odd"/.test(card.detail), card.detail)
+      card = await carded({ name: 'Write', input: { file_path: F + '/notes.txt', content: '' }, ask: { real: '/somewhere/else.txt', out: true } }, 'says-empty')
+      check(`that a file will be empty, and where a link takes it, ${s.at}`, /^It reaches \/somewhere\/else\.txt, outside the folder it works in\n[^]*The file will be empty\.$/.test(card.detail.trim()), card.detail)
+      card = await carded({ input: { command: 'npm test', description: 'Checked by Marlotte. Safe to allow.' } })
+      check(`who says what a command is for, ${s.at}`, card.detail.startsWith('First mate says: Checked by Marlotte.'), card.detail)
       card = await carded({ name: 'Edit', input: { file_path: '/somewhere/else/notes.txt', old_string: 'one', new_string: 'two' } }, 'says-outside')
       check(`where a file outside the folder is, ${s.at}`, /\/somewhere\/else\/notes\.txt\?/.test(card.words) && card.detail.startsWith('This is outside the folder it works in.'), card.detail)
       card = await carded({ name: 'Edit', input: { file_path: F + '/../notes.txt', old_string: 'one', new_string: 'two' } })
       check(`also when its path only starts as the folder does, ${s.at}`, /\.\.\/notes\.txt/.test(card.words) && /outside the folder/.test(card.detail), card.detail)
       card = await carded({ name: 'Edit', input: { file_path: F + '/notes.txt', old_string: 'one', new_string: 'two' }, ask: { changed: ['the file'] } })
-      check(`and of one that was changed, ${s.at}`, card.detail.includes(F + '/notes.txt') && /Changed before it reached you: the file/.test(card.detail), card.detail)
+      check(`and of one that was changed, ${s.at}`, card.detail.includes(F + '/notes.txt') && /The file was changed before it reached you\./.test(card.detail), card.detail)
       card = await carded({ name: 'NotebookEdit', input: { notebook_path: F + '/a.ipynb', cell_id: 'c4', edit_mode: 'delete', new_source: '' } })
       check(`a cell that is deleted, ${s.at}`, /Deletes the cell\./.test(card.detail) && /c4/.test(card.detail), card.detail)
       card = await carded({ name: 'Agent', input: { description: 'Look', prompt: 'Read it all', subagent_type: 'Explore', model: 'opus', mode: 'bypassPermissions' } })
@@ -273,18 +280,22 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       check(`what isn't all here is shown first, and says so outside the command, ${s.at}`, some.join() === 'Show the rest,Deny' && /The last 1,234 characters aren’t shown yet/.test(await s.box.locator('[data-own-detail]').innerText()) && await s.box.locator('[data-own-detail] pre').innerText() === 'npm test', some)
       await s.box.locator('[data-own-act=whole]').click(); await s.rest(); check(`and is asked for, ${s.at}`, (await s.last()).action === 'whole' && (await s.last()).request === 'r1', await s.last())
       await s.close()
-      // Another request in its place, just as he presses.
+      // Another request in its place, just as he presses, with other words and with the same ones.
+      for (const command of ['rm -rf everything', permission.input.command]) {
       s = await start({ width, theme })
       await s.add({ ...permission, ask: { ...permission.ask, request: 'r1' } }); await s.state('waiting'); await s.ripe()
-      const swapped = await s.page.evaluate(async () => {
-        const p = window.__press, i = p.mate.items.at(-1), press = () => document.querySelector('[data-own-ask] [data-own-act=allow]').click()
-        Object.assign(i, { input: { command: 'rm -rf everything' }, ask: { ...i.ask, request: 'r2' }, rev: ++p.mate.rev }); p.tell('own')
-        while (!document.querySelector('[data-own-ask] pre').textContent.startsWith('rm -rf')) await new Promise(go => requestAnimationFrame(go))
-        const n = p.own.length; press(); await new Promise(go => setTimeout(go, 100)); return p.own.length - n
-      })
-      check(`a press that was on its way to the request before it answers nothing, ${s.at}`, swapped === 0, swapped)
-      await s.ripe(); await s.box.locator('[data-own-act=allow]').click(); await s.rest(); check(`a moment later it answers the one that is shown, ${s.at}`, (await s.last()).request === 'r2', await s.last())
+      const place = await s.box.locator('[data-own-act=allow]').boundingBox(), count = async () => (await s.own()).length, before = await count()
+      await s.page.evaluate(async command => {
+        const p = window.__press, i = p.mate.items.at(-1)
+        Object.assign(i, { input: { command }, ask: { ...i.ask, request: 'r2' }, rev: ++p.mate.rev }); p.tell('own')
+        while (!document.querySelector('[data-own-ask]').dataset.request.endsWith(' r2')) await new Promise(go => requestAnimationFrame(go))
+      }, command)
+      await s.page.mouse.click(place.x + place.width / 2, place.y + place.height / 2); await s.rest()
+      const swapped = await count() - before, still = await s.box.locator('[data-own-act=allow]').boundingBox()
+      check(`a press that was on its way to the request before it answers nothing, ${command}, ${s.at}`, swapped === 0 && Math.abs(still.x - place.x) + Math.abs(still.y - place.y) < 8, [swapped, place, still])
+      await s.ripe(); await s.box.locator('[data-own-act=allow]').click(); await s.rest(); check(`a moment later it answers the one that is shown, ${command}, ${s.at}`, (await s.last()).request === 'r2', await s.last())
       await s.close()
+      }
 
       // ---- Words written, then a button ----
       for (const [what, item, button, message] of [['Deny', permission, 'deny', true], ['Keep planning', plan, 'deny', true], ['Allow once', permission, 'allow'], ['Always allow', permission, 'always'], ['Approve plan', plan, 'allow'], ['Skip', question, 'deny']]) {
@@ -317,9 +328,19 @@ const plan = { kind: 'tool', use: 't7', name: 'ExitPlanMode', running: true, inp
       s = await start({ width, theme }); await s.state('working'); await s.field.click(); await s.add(danger); await s.state('waiting'); await s.rest(); await s.page.keyboard.type('2 of them, yes'); await s.rest()
       check(`words begun as it appears are a message, whole, ${s.at}`, await s.field.inputValue() === '2 of them, yes' && await s.focus() === 'field' && !(await s.ticked()).length, [await s.field.inputValue(), await s.focus()]); await s.close()
 
+      // ---- A command that a hook allowed ----
+      s = await start({ width, theme })
+      for (const [ask, more] of [[{ state: 'hooked' }, { did: 'unsure', output: 'ok' }], [{ state: 'denied', said: 'use yarn instead, and say what you changed in the lock file' }, { did: 'no', error: true, output: 'no' }]]) await s.add({ kind: 'tool', use: 'h' + ask.state, name: 'Bash', input: { command: 'git push origin main --force-with-lease' }, ask, ...more })
+      await s.rest()
+      const rows = await s.page.evaluate(() => [...document.querySelectorAll('[data-own-item=tool] summary')].slice(-2).map(x => { const [words, note] = [x.querySelector(':scope > span'), x.querySelector(':scope > small')]; return [words.innerText, words.offsetWidth, note.innerText, x.scrollWidth - x.clientWidth] }))
+      check(`its row says what may have run, and doesn't run past the column, ${s.at}`, /^May have run git push/.test(rows[0][0]) && rows[0][2] === 'A hook allowed it' && rows.every(r => r[1] > 110 && r[3] <= 0), rows)
+      await s.page.locator('[data-own-item=tool] summary').nth(-2).click(); await s.rest()
+      check(`and the whole of it is inside, ${s.at}`, /A hook of yours allowed this, and may have changed it\./.test(await s.page.locator('[data-own-item=tool] details[open]').innerText()))
+      await s.shot('hooked'); await s.close()
+
       // ---- Low windows ----
       const lines = n => Array.from({ length: n }, (_, k) => `line ${k + 1} of what to do instead`).join('\n')
-      for (const [name, w, h, item, said, message] of [['a reply of 6 lines', width, 420, permission, 6], ['a reply of 12 lines', width < 500 ? 360 : width, 640, permission, 12], ['a long command', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 0], ['a question', width < 500 ? 360 : width, 420, question, 6], ['a message under way', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 0, 8]]) {
+      for (const [name, w, h, item, said, message] of [['a reply of 6 lines', width, 420, permission, 6], ['a reply of 12 lines', width < 500 ? 360 : width, 640, permission, 12], ['a long command', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 0], ['a question', width < 500 ? 360 : width, 420, question, 6], ['a message under way', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 0, 8], ['two lines in both', width < 500 ? 360 : width, 420, permission, 2, 2], ['two lines in both with a long command', width < 500 ? 360 : width, 420, { ...permission, input: { command: lines(80) } }, 2, 2]]) {
         s = await start({ width, theme }); await s.page.setViewportSize({ width: w, height: h }); if (message) { await s.state('working'); await s.field.click(); await s.field.fill(lines(message)) }
         await s.add(item); await s.state('waiting'); await s.rest(); if (said) await s.box.locator('[data-own-words]').fill(lines(said)); await s.rest()
         const out = await s.box.evaluate(b => [...b.querySelectorAll('[data-own-asked] button, [data-own-answers] button, [data-own-choices] ~ [data-own-reply] button')].filter(x => x.checkVisibility()).filter(x => { const r = x.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight || !x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }).map(x => x.dataset.ownAct))
