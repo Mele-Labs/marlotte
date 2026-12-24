@@ -214,6 +214,7 @@ test('one press goes back, and later words stay', async () => {
 })
 
 // As when the Mac is restarted during an update, or a build hangs and is closed by force once nothing watches it any more.
+const SAID = 'The update didn’t go through. Putting the earlier version back. Your work is safe.\n'
 test('a build that hangs is put back at its next start, which says so and opens the good one', async () => {
   const hangs = path.join(folder, 'hangs'), said = path.join(folder, 'said-while-back'), marker = path.join(base, 'Updates/launch-pending.json')
   fs.writeFileSync(hangs, '')
@@ -229,7 +230,7 @@ test('a build that hangs is put back at its next start, which says so and opens 
   assert.ok(fs.existsSync(marker), 'nobody put it back yet')
   const next = await start()
   assert.equal(next.build, first.tag)
-  assert.equal(fs.readFileSync(said, 'utf8'), 'Putting Marlotte back\n')
+  assert.equal(fs.readFileSync(said, 'utf8'), SAID)
   assert.deepEqual(next.asked, [])
   const view = await next.view()
   assert.equal(view.recovery.message, "Build 3 didn't start")
@@ -240,7 +241,7 @@ test('a build that hangs is put back at its next start, which says so and opens 
   assert.equal(again.build, first.tag)
   assert.equal((await again.view()).recovery, null)
   await again.quit()
-  assert.equal(fs.readFileSync(said, 'utf8'), 'Putting Marlotte back\n', 'and not said again')
+  assert.equal(fs.readFileSync(said, 'utf8'), SAID, 'and not said again')
   // The next test has the same build, as if it was new.
   fs.rmSync(hangs)
   const state = path.join(base, 'Updates/state.json')

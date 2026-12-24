@@ -20,8 +20,9 @@
 //! `aside` names data that a failed way back left aside, for the person to bring back with `kept`. `launch` and `status`
 //! both have it until then, whether or not `message` was dismissed.
 //!
-//! `ahead` changes nothing and answers `clear`, `back` when a build or its data is to be put back, which can take a minute,
-//! or `busy` while another program is at it.
+//! `ahead` changes nothing and answers `clear`, `busy` while another program puts a build in place, or what `launch` has to
+//! put back, which can take a minute: `back` is the earlier build after an update that didn't start, and `return` the later
+//! one, or its data, after going back didn't work.
 //!
 //! After `launch` ends, open nothing unless it answered `normal` or `pending`. With `rolledBack` the previous build is back,
 //! and with `replaced` another program has put a build in this one's place. Neither is opened by `launch`, as the app that
@@ -220,6 +221,7 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
             let ahead = match updater.ahead()? {
                 Ahead::Clear => "clear",
                 Ahead::Back => "back",
+                Ahead::Return => "return",
                 Ahead::Busy => "busy",
             };
             say(out, &json!({ "ahead": ahead }));

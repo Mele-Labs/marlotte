@@ -70,8 +70,10 @@ impl Recovery {
 pub enum Ahead {
     /// Nothing that takes time.
     Clear,
-    /// A build, or its data, is put back.
+    /// An update didn't start, and the build before it is put back.
     Back,
+    /// Going back didn't work: the later build, or its data, is put back.
+    Return,
     /// Another program is putting one in place, or back.
     Busy,
 }

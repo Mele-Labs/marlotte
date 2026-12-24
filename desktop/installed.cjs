@@ -68,9 +68,11 @@ function begin(pkg, { where, paths, lock }) {
     }
     const { ahead } = answer(spawnSync(own.update, ['ahead', ...data], updating()))
     if (ahead !== 'clear') return { action: 'back', ahead, cleanup, async settle() {
-      let now = ahead
-      for (; now === 'busy'; ({ ahead: now } = await updater(own.update, ['ahead', ...data]))) await new Promise(go => setTimeout(go, 250))
-      if (now === 'back') await updater(own.update, ['launch', ...data])
+      try {
+        let now = ahead
+        for (; now === 'busy'; ({ ahead: now } = await updater(own.update, ['ahead', ...data]))) await new Promise(go => setTimeout(go, 250))
+        if (now !== 'clear') await updater(own.update, ['launch', ...data])
+      } catch (error) { throw Object.assign(error, { unsettled: true }) }
       again()
     } }
     launch = answer(spawnSync(own.update, ['launch', ...data], updating()))
@@ -139,9 +141,9 @@ async function open(pkg, { fork, say, tell, gone }) {
   try { return await opened() } catch (error) { await stop(); throw error }
   async function opened() {
     const kept = await ask('open', { base: it.base, home: it.home, profile: it.profile, ship: it.ship, copies: path.join(it.base, 'Copies'), engine: own.engine, update: own.update, aside: (await updater(own.update, ['status', ...data])).kept.map(({ name }) => name), every: it.every ?? 60_000 })
+    setup.project(it)
     const crew = setup.crew(it, require('./crew-state.cjs'))
     const journal = { cli: own.cli, cliHash: it.pins.cli, home: path.join(it.base, it.home), repo: it.repo, state: crew.state,
-    setup.project(it)
       crew: { claude: own.launcher, ship: it.ship, ...crew, own: it.own, path: `${path.dirname(own.launcher)}:/usr/bin:/bin` } }
     pkg.buildPlan = { version: 1, journal }
     return {

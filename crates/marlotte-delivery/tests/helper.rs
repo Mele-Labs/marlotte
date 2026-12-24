@@ -284,6 +284,7 @@ fn data_left_aside_by_a_failed_way_back_is_said_until_it_is_back() {
     // The older Engine changes the data only by starting, and the older build never confirms.
     run(&world, &["launch"]);
     store().execute_batch("CREATE TABLE crew_alias (session)").unwrap();
+    assert_eq!(run(&world, &["ahead"])["ahead"], "return");
     assert_eq!(run(&world, &["launch"])["launch"], "rolledBack");
     assert_eq!(world.installed(), "local-10-abcdef0");
     assert_eq!(run(&world, &["ahead"])["ahead"], "clear", "what was written since keeps it aside, however often it opens");

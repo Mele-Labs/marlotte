@@ -63,15 +63,25 @@ if (plan.action === 'exit') {
   app.exit(0)
   process.exit(0)
 } else if (plan.action === 'back') {
+  const { page, title, failed: unable } = require('./putting-back.cjs')(plan.ahead)
+  let win
   app.on('window-all-closed', () => {})
+  // Nothing stops it halfway, and nothing here is for a person to press. app.exit asks nobody.
+  app.on('before-quit', e => e.preventDefault())
   app.whenReady().then(() => {
-    const { page, title } = require('./putting-back.cjs')(plan.ahead)
-    const win = new BrowserWindow({ width: 320, height: 128, title, show: false, closable: false, minimizable: false, maximizable: false, resizable: false, fullscreenable: false,
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [] }]))
+    win = new BrowserWindow({ width: 380, height: 170, useContentSize: true, title, titleBarStyle: 'hidden', show: false, closable: false, minimizable: false, maximizable: false, resizable: false, fullscreenable: false,
       webPreferences: { sandbox: true, contextIsolation: true, javascript: false, partition: 'back' } })
+    win.setWindowButtonVisibility(false)
     if (!silent) win.once('ready-to-show', () => win.show())
     void win.loadURL(page)
     return plan.settle()
-  }).then(() => 0, async error => { await failed(error); return 1 }).then(code => { plan.cleanup(); app.exit(code) })
+  }).then(() => 0, async error => {
+    // It says that Marlotte opens by itself.
+    win?.destroy()
+    await failed(error.unsettled ? Object.assign(error, unable) : error)
+    return 1
+  }).then(code => { plan.cleanup(); app.exit(code) })
 } else if (plan.action === 'problem') {
   app.whenReady().then(() => failed(plan.error)).finally(() => { plan.cleanup(); app.exit(1) })
 } else if (plan.action === 'open') {
@@ -100,7 +110,7 @@ function why(what, error) {
 function note(line) {
   const fs = require('node:fs')
   try {
-    if (installed && plan.action === 'open' && logFile === undefined) {
+    if (installed && ['open', 'back'].includes(plan.action) && logFile === undefined) {
       const file = join(pkg.installed.base, 'log')
       const { O_WRONLY, O_CREAT, O_APPEND, O_TRUNC, O_NOFOLLOW } = fs.constants
       logFile = fs.openSync(file, O_WRONLY | O_CREAT | O_NOFOLLOW | ((fs.lstatSync(file, { throwIfNoEntry: false })?.size ?? 0) > 1 << 20 ? O_TRUNC : O_APPEND), 0o600)

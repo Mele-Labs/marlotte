@@ -388,6 +388,7 @@ impl Updater {
     /// What [`on_launch`](Self::on_launch) has before it, without doing any of it or waiting for anyone. The app asks first, so
     /// that it can say so in a window: putting a build or its data back can take a minute.
     pub fn ahead(&self) -> Result<Ahead, UpdateError> {
+        let back = |revert| if revert { Ahead::Return } else { Ahead::Back };
         let _settling = match self.hold(&self.settling, &self.layout.settling(), false) {
             Err(UpdateError::UnderWay) => return Ok(Ahead::Busy),
             held => held?,
@@ -397,8 +398,8 @@ impl Updater {
         }
         if let Some(pending) = read_json::<Pending>(&self.layout.pending()) {
             return Ok(match Standing::of(&pending, &self.layout, &self.running) {
-                Standing::Opened | Standing::Undoing if self.running != pending.previous => Ahead::Back,
-                Standing::Undone => Ahead::Back,
+                Standing::Opened | Standing::Undoing if self.running != pending.previous => back(pending.revert),
+                Standing::Undone => back(pending.revert),
                 _ => Ahead::Clear,
             });
         }
@@ -407,7 +408,7 @@ impl Updater {
             (Some(_), Some(SetAside { aside, .. })) => store::state(&self.live())? == aside.state,
             _ => false,
         };
-        Ok(if goes { Ahead::Back } else { Ahead::Clear })
+        Ok(if goes { Ahead::Return } else { Ahead::Clear })
     }
 
     /// Call first thing at launch, before any window opens. A new build's second launch without
