@@ -18,6 +18,7 @@ const { planOf } = require('./sitting.cjs')
 const { planPage } = require('./ship-search.cjs')
 const decision = require('./decision-text.cjs')
 const { workOf } = require('./work.cjs')
+const acceptance = require('./acceptance.cjs')
 
 const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries', 'fleet.status'])
 const CALLER = 'app:observer'
@@ -177,6 +178,11 @@ function fold(voyage, brief, journal, check) {
     return own.filter(x => test(x.body) && !own.some(y => y.supersedes === x.id)).at(-1) ?? latest(kind, test)
   }
 
+  // What stands accepted, and of which result (acceptance.cjs).
+  const work = acceptance.open(journal.all, check.pressed && { pressed: check.pressed, saw: check.saw })
+  const taken = got => ({ acceptedBy: got.record.body.accepted_by, judgment: got.record.body.judgment, ...source(got.record),
+    ...(got.record.caller === acceptance.OWNER && !got.own ? { outside: true } : {}) })
+
   // Listed only for a handback that names pictures or videos.
   const media = back => {
     const rows = check.media?.list(voyage.slug, { entry: back.id, refs: back.refs })
@@ -193,14 +199,18 @@ function fold(voyage, brief, journal, check) {
       ...(returned ? { returned: { reason: returned.body.reason, ...source(returned) } } : {}) }
   }
 
-  function assignment(id) {
+  function assignment(id, deciding) {
     const x = byId.get(id)
     if (!x) return undefined
     const b = x.body
     need(text(b.step, 4096) && b.holder && text(b.holder.role, 128) && maybe(b.holder.alias, 128) &&
       maybe(b.holder.provider, 128) && maybe(b.holder.harness, 128) && maybe(b.branch, 256))
-    const backs = journal.all.filter(h => h.kind === 'handback' && !superseded.has(h.id) && h.body.assignment === id)
-    const back = backs.pop()
+    const got = work.of(id), back = work.newest(id)
+    if (got) need(text(got.record.body.accepted_by, 128) && text(got.record.body.judgment))
+    // What was accepted before this: an earlier result of the same work, even one corrected since, or of the step's work before it.
+    const prior = got || !deciding ? undefined : live.filter(a => a.body.step === b.step && a.seq < x.seq).map(a => work.of(a.id)).findLast(g => g?.on)
+    const past = got ? got.covers ? undefined : got : prior
+    const backs = journal.all.filter(h => h.kind === 'handback' && h !== back && (h === past?.on || (!superseded.has(h.id) && h.body.assignment === id)))
     const checks = journal.all.filter(v => v.kind === 'verification' && v.body.assignment === id && !superseded.has(v.id))
       .map(v => {
         const c = v.body
@@ -209,8 +219,6 @@ function fold(voyage, brief, journal, check) {
         return { entry:v.id, ranBy: c.run_by, candidate: c.candidate, command: c.command, exit: c.exit_code,
           independent: c.independent, refs: refs(v.refs, check), ...source(v) }
       }).reverse()
-    const accepted = ruled('acceptance', a => a.assignment === id)
-    if (accepted) need(text(accepted.body.accepted_by, 128) && text(accepted.body.judgment))
     const named = [...(b.branch ? [{ kind: 'branch', id: b.branch }] : []), ...(back?.body.commits ?? []).map(c => ({ kind: 'commit', id: c })),
       ...(back?.refs ?? []), ...checks.flatMap(c => c.refs)]
     const opens = Object.fromEntries(named.map(r => [r.kind + ' ' + r.id, check.opener?.ticket(r.kind, r.id)]).filter(x => x[1]))
@@ -222,7 +230,9 @@ function fold(voyage, brief, journal, check) {
       // What came before it for the same work, oldest first.
       ...(backs.length ? { before: backs.map(handed) } : {}),
       checks,
-      accepted: accepted && { acceptedBy: accepted.body.accepted_by, judgment: accepted.body.judgment, ...source(accepted) },
+      accepted: got?.covers ? taken(got) : undefined,
+      // Accepted, and reported again since. `final` when the Engine takes no send-back of this work any more.
+      ...(back && past ? { acceptedBefore: { ...taken(past), ...(past.on ? { handback: past.on.id } : {}), ...(got ? { final: true } : {}) } } : {}),
     }
   }
 
@@ -279,7 +289,9 @@ function fold(voyage, brief, journal, check) {
     need(text(s.id, 128) && text(s.title, 1024) && maybe(s.outcome, 4096) && maybe(s.role, 128) && list(s.needs, 64) &&
       ['waiting', 'queued', 'running', 'done', 'failed', 'held'].includes(s.status))
     return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, status: s.status, ...source(planEntry),
-      assignment: assignment(deciding(s.id)) }
+      // Nothing is called accepted from a journal read in part.
+      ...(planEntry && !journal.partial && work.step(s) ? { accepted: true } : {}),
+      assignment: assignment(deciding(s.id), true) }
   })
   // Assignments that decide no step above: the step was retired, changed or assigned again, or
   // the brief left it out. Each keeps its record, and none counts toward a step. `step` is the
@@ -635,10 +647,10 @@ async function open(pkg, handle, broadcast, options = {}) {
     changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
-  if (sitting) check.pressed = entry => sitting.pressed(entry)
+  if (sitting) Object.assign(check, { pressed: sitting.pressed, saw: sitting.saw })
   const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { view, all: journals.get(view.steps) } : undefined })
-  const rulings = Sitting && require('./rulings.cjs').open({ pressed: entry => sitting.pressed(entry), told: entry => sitting.told(entry), changed: () => { if (!closed) broadcast('voyage-changed') },
+  const rulings = Sitting && require('./rulings.cjs').open({ pressed: sitting.pressed, saw: sitting.saw, told: entry => sitting.told(entry), changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
     read: async voyage => { const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
 
@@ -1089,6 +1101,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       // Said to the owner, who can shorten it. Nothing was written down.
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
+      if (error instanceof Sitting.Moved) return 'changed'
       throw error
     }
     return true

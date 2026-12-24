@@ -12,6 +12,7 @@
 // shown as that, and goes only when they press Send. What was decided before there was such a build isn't listed.
 const { quizOf } = require('./quiz.cjs')
 const decision = require('./decision-text.cjs')
+const acceptance = require('./acceptance.cjs')
 
 const OWNER = 'person:owner'
 // A title is somebody else's words. On one line, and no longer than it needs, it can't be read as more of the owner's.
@@ -50,26 +51,15 @@ function rulingsOf(all, pressed) {
 const PLAIN = 'Accepted.'
 const KIND = { acceptance: ['I accepted a result.', 'Step', 'My words'], return: ['I sent back a result.', 'Step', 'What should change'], decision: ['I answered a question.', 'Question', 'My answer'] }
 // What it is about stands on lines of its own, and the owner's words come last, as they wrote them.
-function message(r, title) {
+function message(r, title, changed) {
   const [did, what, mine] = KIND[r.kind]
-  return `${did}\n\nVoyage: ${line(title)}\n${what}: ${line(r.name)}` + (r.kind === 'acceptance' && r.words === PLAIN ? '' : `\n\n${mine}:\n${r.words}`)
-}
-
-// Whether every step of the plan ends in a result the owner accepted, for the outcome the step has now.
-function accepted(all = []) {
-  const replaced = new Set(all.map(x => x.supersedes).filter(Boolean)), plans = all.filter(x => x.kind === 'plan')
-  const outcome = (plan, id) => plan?.body.steps.find(s => s.id === id)?.outcome
-  const plan = plans.filter(p => !replaced.has(p.id)).reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
-  return !!plan?.body.steps.length && plan.body.steps.every(s => {
-    const work = all.findLast(x => x.kind === 'assignment' && x.body.step === s.id && !replaced.has(x.id))
-    return work && outcome(plans.findLast(p => p.seq < work.seq), s.id) === s.outcome &&
-      all.some(x => x.kind === 'acceptance' && x.caller === OWNER && x.body.assignment === work.id && !replaced.has(x.id))
-  })
+  return `${did}\n\nVoyage: ${line(title)}\n${what}: ${line(r.name)}` + (changed ? `\nWhat I accepted, which has changed since: ${line(changed)}` : '') + (r.kind === 'acceptance' && r.words === PLAIN ? '' : `\n\n${mine}:\n${r.words}`)
 }
 
 // `now` gives the open Voyage as { slug, title, all }. `read` reads the whole journal of another, or throws.
-// `changed` is told when what is shown changed. `pressed` says whether an entry is a press made in this app.
-function open({ now, read, changed, pressed, told }) {
+// `changed` is told when what is shown changed. `pressed` says whether an entry is a press made in this app, and `saw` what was on show at it.
+function open({ now, read, changed, pressed, saw, told }) {
+  const accepted = all => !!all && acceptance.open(all, { pressed, saw }).accepted()
   // First mate's conversation, once there is one: write(text, about, keys), delivered(), since(), began(), again(key) and load().
   let talk, seen, reading = false
   // The other Voyages, by slug, each as it was at `mark`. Ones tried by themselves since the app opened, by key.
@@ -88,8 +78,14 @@ function open({ now, read, changed, pressed, told }) {
       return how ? [{ ...r, how, own }] : []
     })
   }
+  // The words accepted, when what was reported has changed since.
+  function moved(v, r) {
+    if (r.kind !== 'acceptance') return undefined
+    const work = acceptance.open(v.all, { pressed, saw }), { on } = work.read(r.entry)
+    return on && on.id !== work.newest(r.target)?.id ? on.body.outcome : undefined
+  }
   async function write(v, r) {
-    try { return await talk.write(message(r, v.title), { kind: 'Voyage', id: v.slug, name: v.title }, [r.key]) === true } catch { return false } finally { changed() }
+    try { return await talk.write(message(r, v.title, moved(v, r)), { kind: 'Voyage', id: v.slug, name: v.title }, [r.key]) === true } catch { return false } finally { changed() }
   }
   // Each goes by itself once it is recorded. One the owner took back, that didn't go, or that a crew member has since
   // replaced waits for their press.
@@ -156,4 +152,4 @@ function open({ now, read, changed, pressed, told }) {
   }
 }
 
-module.exports = { open, rulingsOf, accepted }
+module.exports = { open, rulingsOf }

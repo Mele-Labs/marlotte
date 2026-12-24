@@ -1123,6 +1123,24 @@ test('what waits on the owner names the Voyage and step it was on when it asked'
   await me.say('wait for me', { about: { kind: 'Voyage', id: 'reminders', name: 'Reminders' } }); await me.asks()
   assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission', voyage: 'reminders' }])
   await answer()
+  // The step it is on is the one it said it started. What it only looked at, finished or couldn't start is never named.
+  const a = { voyage: 'a', step: 's1' }, b = { voyage: 'b', step: 's9' }, on = (at, state) => ['voyage_step', { ...at, state }], read = v => ['voyage_read', { voyage: v }], about = { about: { kind: 'Voyage', id: 'a', name: 'A' } }
+  for (const [calls, more, where] of [
+    [[on(a, 'running'), read('b')], {}, a], [[on(a, 'running'), ['voyage_plan', { voyage: 'b' }]], {}, a], [[on(a, 'running'), read('b')], { about: { ...about.about, id: 'b' } }, a],
+    [[read('b')], {}, {}], [[read('b')], about, {}], [[read('a')], about, { voyage: 'a' }], [[['voyage_plan', { voyage: 'a' }]], {}, { voyage: 'a' }],
+    [[on(a, 'running'), ['voyage_report', { ...a, result: 'Done' }]], {}, { voyage: 'a' }], [[on(a, 'running'), on(a, 'done')], {}, { voyage: 'a' }], [[on(a, 'running'), on(a, 'done'), on(b, 'running')], {}, b],
+    [[on(a, 'running'), on(b, 'running')], {}, {}], [[on(a, 'running'), ['voyage_report', { ...a, result: 'Done' }], read('b')], {}, {}],
+    [[[...on(a, 'running'), false]], {}, {}], [[on(a, 'running'), [...on(b, 'running'), false]], {}, a],
+  ]) {
+    await me.say('work through ' + JSON.stringify(calls), more); await me.asks()
+    assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission', ...where }], JSON.stringify([calls, more]))
+    await answer()
+  }
+  // One from an earlier turn says nothing of this one.
+  await me.say('work through ' + JSON.stringify([on(a, 'running')])); await me.asks(); await answer()
+  await me.say('wait for me'); await me.asks()
+  assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission' }])
+  await answer()
 })
 test('a page can’t say which answers its message carries', { timeout: 60_000 }, async () => {
   const w = await quizzed('quiz-page')

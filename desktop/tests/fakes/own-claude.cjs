@@ -132,6 +132,12 @@ async function turn(content) {
     // Asks every time, so it stays in this turn until the owner answers.
     await tool('Bash', { command: 'echo waited', description: 'Wait for you' }, { suggestions: [], free: () => false, run: () => ['waited', { stdout: 'waited' }] })
     if (!stopped) await words('You are back.')
+  } else if (/(^|\n)work through (\[.*\])$/.test(t)) {
+    // Calls these tools of Marlotte's in turn, one marked false failing, then waits for the owner.
+    for (const [name, input, ok = true] of JSON.parse(/work through (\[.*\])$/.exec(t)[1]))
+      await tool('mcp__marlotte__' + name, input, { free: () => true, run: () => { if (!ok) throw Error('Not recorded'); return ['{}'] } })
+    await tool('Bash', { command: 'echo waited', description: 'Wait for you' }, { suggestions: [], free: () => false, run: () => ['waited', { stdout: 'waited' }] })
+    if (!stopped) await words('You are back.')
   } else if (/^ask me/.test(t)) {
     const out = await tool('AskUserQuestion', { questions: [{ question: 'Who gets a reminder?', header: 'Who', multiSelect: false, options: [{ label: 'Everyone', description: 'Anyone with a class' }, { label: 'Only people who ask', description: 'They turn it on' }] }] },
       { run: input => [Object.entries(input.answers).map(([q, a]) => `"${q}"="${a}"`).join()] })

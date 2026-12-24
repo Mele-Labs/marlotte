@@ -218,11 +218,11 @@ test('only a resolved decision, an acceptance and a return, field for field, are
     { ...acceptance, body: { ...acceptance.body, judgment: 'x'.repeat(5000) } },
   ]
   for (const input of refused) assert.throws(() => sitting.permitted(JSON.parse(JSON.stringify(input))), /Refused/, JSON.stringify(input))
-  // The renderer names a target and the owner's words, nothing else.
+  // The renderer names a target, the owner's words and which result was on the page, nothing else.
   assert.deepEqual(sitting.request({ action: 'answer', target: 've_1', answer: 'Yes' }), { action: 'answer', target: 've_1', answer: 'Yes' })
   assert.deepEqual(sitting.request({ action: 'return', target: 've_1', reason: 'No tests.' }), { action: 'return', target: 've_1', reason: 'No tests.' })
   for (const r of [{ action: 'return', target: 've_1', judgment: 'no' }, { action: 'return', target: 've_1', reason: '  ' },
-    { action: 'return', target: 've_1', reason: 'x'.repeat(2001) }, { action: 'return', target: 've_1', reason: 'no', handback: 've_2' },
+    { action: 'return', target: 've_1', reason: 'x'.repeat(2001) }, { action: 'return', target: 've_1', reason: 'no', handback: 've 2' }, { action: 'answer', target: 've_1', answer: 'Yes', handback: 've_2' }, { action: 'return', target: 've_1', reason: 'no', assignment: 've_2' },
     { action: 'reject', target: 've_1', reason: 'no' }, { action: 'answer', target: 've_1', answer: 'Yes', kind: 'plan' },
     { action: 'accept', target: 've 1', judgment: 'ok' }, { action: 'answer', target: 've_1', answer: '' }, null, 'answer'])
     assert.throws(() => sitting.request(r), /Refused/, JSON.stringify(r))
@@ -1381,7 +1381,7 @@ test('a stale answer whose record appears late becomes recorded, looked up and n
   await h.port.sitting.resume()
   assert.equal(h.read().sitting[asked.id].state, 'stale', 'A lookup that fails says nothing new')
   s.mode('')
-  edit(s, data => { data.recorded = recorded; data.entries['build-marlotte'].push({ ...entry, seq: 900 }) })
+  edit(s, data => { data.recorded = recorded; data.entries['build-marlotte'].push({ ...entry, seq: 90000 }) })
   await h.settle()
   const p = h.read().sitting[asked.id]
   assert.equal(p.state, 'recorded')
@@ -1415,7 +1415,7 @@ async function sentThenOutrun(s, h, asked, answer) {
   assert.equal(h.read().sitting[asked.id].state, 'stale')
   return () => edit(s, data => {
     data.recorded.push(...recorded)
-    data.entries['build-marlotte'].push({ ...entry, seq: 900 })
+    data.entries['build-marlotte'].push({ ...entry, seq: 90000 })
     data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== asked.id)
   })
 }
@@ -1624,7 +1624,7 @@ test('answers an earlier build left on disk open as they were left, and end as t
     const s = setup()
     fs.writeFileSync(join(s.home, 'fixture.json'), fs.readFileSync(join(from, 'engine.json')))
     fs.writeFileSync(join(s.state, 'pending.json'), fs.readFileSync(join(from, 'pending.json')), { mode: 0o600 })
-    if (replaced) replan(s, { id: 've_newer', seq: 900 })
+    if (replaced) replan(s, { id: 've_newer', seq: 90000 })
     // The Engine takes no record yet, so what was restored can be read as it was left.
     s.mode('down')
     const h = await host(s)
@@ -2101,7 +2101,7 @@ async function cutOff(s, r) {
   const { key, input } = s.records().at(-1)
   return () => edit(s, (data, all) => {
     const { voyage, kind, body, ...extra } = input
-    const late = { ...e(voyage, kind, body, extra), seq: 900, key, caller: 'person:owner' }
+    const late = { ...e(voyage, kind, body, extra), seq: 90000, key, caller: 'person:owner' }
     data.recorded.push(late)
     all.push(late)
     const brief = data.briefs[voyage]
@@ -2201,9 +2201,9 @@ test('what is kept over a restart goes once its question or handback is settled'
     const h = await reopen(s)
     edit(s, (data, all) => {
       if (r.action === 'answer') {
-        all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: r.target, seq: 900 }))
+        all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: r.target, seq: 90000 }))
         data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== r.target)
-      } else all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'first-mate', judgment: 'Theirs' }, { seq: 900 }))
+      } else all.push(e('build-marlotte', 'acceptance', { assignment: r.target, accepted_by: 'first-mate', judgment: 'Theirs' }, { seq: 90000 }))
     })
     await h.settle()
     const p = h.read().sitting[r.target]
@@ -2301,7 +2301,7 @@ test('a window doesn\'t stay on Checking once the check is done', async () => {
     const s = setup(), asked = approval(s), h = await host(s)
     await sentThenOutrun(s, h, asked, 'Approve')
     const seen = redrawn(h)
-    edit(s, (_, all) => all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: asked.id, seq: 900 })))
+    edit(s, (_, all) => all.push(e('build-marlotte', 'decision', { question: 'x', status: 'resolved', resolution: 'Theirs' }, { supersedes: asked.id, seq: 90000 })))
     unlisted(s, asked.id)
     for (let i = 0; i < 14; i++) await h.settle()
     const left = await seen()

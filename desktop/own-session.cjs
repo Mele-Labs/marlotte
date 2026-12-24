@@ -982,20 +982,28 @@ function open(cfg, o) {
       await Promise.race([r.line, wait(3000)])
     }))
   }
-  // What a crew member has asked the owner and hasn't been answered. Its Voyage and step are those its turn last named
-  // before it asked, to one of Marlotte's own tools or in the message it is working on. It may have named neither.
-  function asking() {
-    return [...roles.values()].flatMap(r => [...r.waiting.values()].map(i => {
-      const row = { role: r.name, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission' }
-      for (let n = r.thread.indexOf(i) - 1; n >= 0; n--) {
-        const { kind, name, input, about } = r.thread[n]
-        if (kind === 'tool' && /^mcp__marlotte__/.test(name) && typeof input?.voyage === 'string')
-          return { ...row, voyage: input.voyage, ...(typeof input.step === 'string' ? { step: input.step } : {}) }
-        if (kind === 'you') return about?.kind === 'Voyage' ? { ...row, voyage: about.id } : row
-      }
-      return row
-    }))
+  // The Voyage and step a crew member was working on when it asked, from its turn so far. A step is one it said it
+  // started and hasn't said it finished. With none, the Voyage is the only one its turn was about: what it was asked
+  // about, or changed. Two of them, or one it only read, leave it unsaid.
+  function workingOn(r, asked) {
+    const started = new Map(), acted = new Set(), named = new Set()
+    const turn = r.thread.slice(0, Math.max(0, r.thread.indexOf(asked)))
+    for (const { kind, name, input, about, running, error } of turn.slice(Math.max(0, turn.findLastIndex(i => i.kind === 'you')))) {
+      if (kind === 'you' && about?.kind === 'Voyage') { acted.add(about.id); named.add(about.id) }
+      const tool = kind === 'tool' && !running && !error && /^mcp__marlotte__(.+)$/.exec(name)?.[1]
+      if (!tool || typeof input?.voyage !== 'string') continue
+      const { voyage, step, state } = input, key = JSON.stringify([voyage, step])
+      named.add(voyage)
+      if (tool !== 'voyage_read') acted.add(voyage)
+      if (tool === 'voyage_step' && state === 'running') started.set(key, { voyage, step })
+      else if (['voyage_step', 'voyage_report'].includes(tool)) started.delete(key)
+    }
+    if (started.size) return started.size === 1 ? [...started.values()][0] : {}
+    return acted.size === 1 && named.size === 1 ? { voyage: [...acted][0] } : {}
   }
+  // What a crew member has asked the owner and hasn't been answered.
+  const asking = () => [...roles.values()].flatMap(r => [...r.waiting.values()].map(i =>
+    ({ role: r.name, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission', ...workingOn(r, i) })))
   function joinQuiz(given, decided) {
     quiz = given
     rulings = decided

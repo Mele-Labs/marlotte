@@ -369,9 +369,12 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   const poster = marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.find(x => x.kind === 'decision')
   await back()
   await say(`[Mission](marlotte:mission/studio) [Paper](marlotte:decision/posters/${poster.id}) [Answered](marlotte:decision/${V}/${second.id})`); await idle()
-  // Recorded by another program just now, so the app reads the Engine again before it opens.
+  // Recorded by another program just now, so the app reads the Engine again before it opens. Every look it takes for
+  // a while is overtaken by another, and the press still ends at the Mission.
+  await me.run('race', 1500)
   await linkTo('mission/studio')
   await me.until(`!document.querySelector('[data-own=first-mate]')?.getClientRects().length && document.querySelector('main').innerText.includes('Print the posters')`, 'the Mission')
+  assert.ok(await me.run('raced') > 3)
   await me.shot('15-mission')
   await back()
   await linkTo('decision/posters/' + poster.id)
@@ -516,6 +519,24 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   assert.equal(of('return')[0].body.handback, of('handback')[0].id)
   assert.equal(of('plan').at(-1).body.steps[0].status, 'done')
   assert.match(of('plan').at(-1).refs[0].id, /^marlotte:page\//)
+  // Reported again after he accepted it, it is his to judge again, and nothing says he accepted the new words.
+  const newer = `There are ${plain} notes, and one is empty.`
+  marlotte('--caller', 'agent:engineer', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'newer-1', '--input',
+    JSON.stringify({ voyage: N, kind: 'handback', level: 'recorded', body: { assignment: of('assignment')[0].id, outcome: newer } }))
+  await overview()
+  await me.until(`/Changed after you accepted it/.test(document.querySelector('[data-needs]')?.innerText ?? '') && !document.querySelector('[data-accepted-work]')`, 'the Voyage no longer accepted')
+  assert.equal(await me.evaluate(`[...document.querySelectorAll('[data-rail-work]')].some(x => x.innerText === 'Accepted')`), false)
+  const narrow = async name => { for (const [w, h] of [[1024, 768], [390, 844]]) { await me.run('size', [w, h]); await wait(300); await me.shot(`${name}-${w}`) } await me.run('size', [1280, 900]) }
+  await both('22a-changed'); await narrow('22a-changed')
+  await result(newer)
+  await me.says('Accepted work can’t be sent back. To have it changed, tell First mate.')
+  await both('22b-changed-step'); await narrow('22b-changed-step')
+  await me.click('button[data-sitting-action=accept]')
+  await me.until(`document.querySelector('[data-stands]')?.innerText.startsWith('Accepted by you')`, 'the new result accepted')
+  await overview()
+  await me.until(`document.querySelector('[data-accepted-work]')?.innerText.includes('one is empty')`, 'the Voyage accepted again')
+  await back()
+  await idle()
 
   // Its program ends while the Engine is away, so nobody records it. With the Engine back, the next words go.
   engine.kill('SIGKILL')
