@@ -7,6 +7,12 @@ const fs = require('node:fs'), path = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
 const { quiz } = require('./fixtures/quiz-journal.cjs')
 if (!process.argv[2]) return test('planning', { skip: 'not run: needs the desktop and Engine that WALK=planning scripts/check-conversation builds' })
+// Nothing is left to say in the plan, and the overview has it among what he decided.
+const decided = async (me, voyage) => {
+  await voyage()
+  await me.says('You approved this plan.')
+  await me.until(`!document.querySelector('[data-approve]')`, 'one line for it')
+}
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
@@ -147,7 +153,7 @@ test('planning', { timeout: 240_000 }, async () => {
   await both('7-home-plan')
   await me.click('[data-home-needs] [data-quiz-open]')
   await me.says('Approve this plan?')
-  assert.ok(!await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=sitting]')?.getClientRects().length`), 'it is asked nowhere else')
+  assert.equal(await me.evaluate(`[...document.querySelectorAll('[data-approve]')].filter(x => x.getClientRects().length).length`), 1, 'it is asked nowhere else')
   await wait(400)
   await both('8-plan')
   await me.click('[data-in-app^="marlotte:page/"]')
@@ -190,8 +196,7 @@ test('planning', { timeout: 240_000 }, async () => {
   await see('[data-approve]')
   await me.click('[data-approve-yes]')
   await said('Started: '); await idle()
-  await me.says('You approved this plan.')
-  await me.until(`!document.querySelector('[data-approve]')`, 'one line for it')
+  await decided(me, voyage)
   await both('15-approved')
   assert.deepEqual(statuses(), ['held', 'running'], 'the step it doesn’t affect carries on')
   assert.equal(journal().filter(x => x.body.resolution === 'Approve').length, 1)
