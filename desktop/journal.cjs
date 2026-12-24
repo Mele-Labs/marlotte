@@ -675,8 +675,8 @@ async function open(pkg, handle, broadcast, options = {}) {
   const quizzed = v => {
     const q = quiz.brief(v.slug)
     if (!q) return v
-    const { waiting, has, ...shown } = q, { oldest, ...row } = v
-    return { ...row, waiting: Math.max(0, (v.waiting ?? 0) - waiting) + 1, ...(oldest && !has(oldest.question) ? { oldest } : {}), quiz: shown }
+    const { waiting, has, none, ...shown } = q, { oldest, ...row } = v
+    return { ...row, waiting: Math.max(0, (v.waiting ?? 0) - waiting) + (none ? 0 : 1), ...(oldest && !has(oldest.question) ? { oldest } : {}), ...(none ? {} : { quiz: shown }) }
   }
 
   // Main-only selection lifetime. This pins what was observed, never grants
@@ -1128,6 +1128,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       // Said to the owner, who can shorten it. Nothing was written down.
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
+      if (error instanceof Sitting.Changed) return 'changed'
       throw error
     }
     return true
@@ -1141,6 +1142,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
+      if (error instanceof Sitting.Changed) return 'changed'
       throw error
     }
     return true

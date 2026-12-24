@@ -21,7 +21,7 @@ if (process.argv.includes('--operator-view')) {
     window.addEventListener('click', event => {
       if (!event.isTrusted) return
       const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-quiz-open]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
-      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + (button.dataset.slug ?? button.dataset.quizOpen)) : undefined
+      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting + (button.dataset.handback ? ':' + button.dataset.handback : '') : 'choose:' + (button.dataset.slug ?? button.dataset.quizOpen)) : undefined
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
     // ⌘↵ in an answer is a press of that form's own Record answer. The page then clicks the button
@@ -62,7 +62,7 @@ if (process.argv.includes('--operator-view')) {
     actions.records = () => ipc.invoke('journal-records')
     actions.planOf = page => ipc.invoke('journal-plan-of', page)
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
-    actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
+    actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target + (request.handback ? ':' + request.handback : ''))
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
     // A quiz answer goes out from a trusted press of its button, or ⌘↵ in the quiz, once. The permit is what
     // was pressed, on which question, and the choice and words there at that moment, so nothing else can go.

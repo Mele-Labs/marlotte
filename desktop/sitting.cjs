@@ -90,6 +90,8 @@ class Unknown extends Error {}
 class TooLong extends Error { constructor() { super('Too long') } }
 // An answer that couldn't be written down, so it wasn't taken.
 class Unsaved extends Error {}
+// What the press names is no longer what is there, so nothing was written down.
+class Changed extends Error { constructor() { super('Refused: it changed') } }
 // The journal is longer than the desktop reads, so whether a target is still open can't be checked, now or later.
 class Unreadable extends Error {}
 
@@ -153,9 +155,12 @@ const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
   // An answer from the card says which option is chosen, by number, or null for none. Beside an
   // option, the words may be empty.
+  // Accept and Send back name the handback they were drawn for.
+  const result = ['accept', 'return'].includes(r?.action)
   const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
   const plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
-  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(plan ? ['plan'] : [])]))
+  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(plan ? ['plan'] : []), ...(result ? ['handback'] : [])]))
+  need(!result || id(r.handback))
   need(!plan || id(r.plan))
   need(!picks || r.pick === null || (Number.isInteger(r.pick) && r.pick >= 0))
   need(id(r.target) && (text(r[WORD[r.action]], WORDS) || (picks && r.pick !== null && r.answer === '')))
@@ -390,6 +395,7 @@ function open(binding, { read, changed }) {
     act(raw, view) {
       const r = request(raw)
       const shownBack = answerable(view, r.target)?.handback?.entry
+      if (r.handback && shownBack && r.handback !== shownBack) throw new Changed()
       const first = actions.find(a => a.target === r.target && !['refused', 'stale'].includes(a.state) &&
         !(a.state === 'recorded' && a.input.kind === 'return' && a.handback !== shownBack))
       if (first) return first.key
@@ -466,4 +472,4 @@ function open(binding, { read, changed }) {
   }
 }
 
-module.exports = { open, planOf, permitted, request, fit, call, SOURCE, Offline, Refusal, TooLong, Unsaved }
+module.exports = { open, planOf, permitted, request, fit, call, SOURCE, Offline, Refusal, TooLong, Unsaved, Changed }

@@ -124,6 +124,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     }
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, own, feedback: !!feedback, sections })
   const page = await context.newPage()
+  require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)

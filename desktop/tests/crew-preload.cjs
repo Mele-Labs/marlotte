@@ -488,6 +488,14 @@ test('⌘S from outside the Page saves only the one Page on screen, once', async
   assert.deepEqual(sent, [['pages-save', draft, false], ['pages-save', draft, false]], 'Caps Lock is no different')
 })
 
+test('a press of Accept carries only the handback it was drawn for', async () => {
+  const p = load(), request = { action: 'accept', target: 've_3', judgment: 'Fine.', handback: 've_4' }
+  const press = () => p.fire('click', { isTrusted: true, target: { closest: () => ({ dataset: { sitting: 've_3', handback: 've_4' } }) } })
+  for (const other of [{ ...request, handback: 've_5' }, { action: 'accept', target: 've_3', judgment: 'Fine.' }]) { press(); assert.equal(await p.answer(other), false) }
+  press(); await p.answer(request)
+  assert.deepEqual(p.sent, [['sitting-act', request]])
+})
+
 test('⌘↵ in an answer is one press of its own Record answer, and only a real one', async () => {
   const p = load(), request = { action: 'answer', target: 've_7', answer: 'Keep it' }
   // The answer's form, or one with no Record answer, such as a result's.

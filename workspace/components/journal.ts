@@ -619,8 +619,8 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>,
       <label for="${field}">Your reason</label>
       <textarea id="${field}" rows="2" data-draft></textarea>
       <div data-sitting-actions>
-        <button type="button" data-sitting="${id}" data-sitting-action="accept">Accept</button>
-        <button type="button" data-sitting="${id}" data-sitting-action="return">Send back</button>
+        <button type="button" data-sitting="${id}" data-handback="${e(a.handback?.entry ?? '')}" data-sitting-action="accept">Accept</button>
+        <button type="button" data-sitting="${id}" data-handback="${e(a.handback?.entry ?? '')}" data-sitting-action="return">Send back</button>
       </div>
     </form>` : ''}
   </div>`
@@ -1069,7 +1069,7 @@ type Need = { seq?: number; at?: string } & ({ decision: Decision } | { step: St
 function needs(v: Ready): { open: Need[]; settled: Need[] } {
   const isOpen = (d: Decision) => !outrun(v, d) && (!v.sitting?.[d.entry] || reopened(v, d, v.sitting[d.entry]))
   const open: Need[] = [], settled: Need[] = []
-  for (const d of v.decisions.filter(yours)) (isOpen(d) ? open : settled).push({ seq: d.seq, at: d.at, decision: d })
+  for (const d of v.decisions.filter(d => yours(d) && !v.quiz?.passed?.includes(d.entry))) (isOpen(d) ? open : settled).push({ seq: d.seq, at: d.at, decision: d })
   v.steps.forEach((step, n) => {
     for (const a of [step.assignment, ...prior(v, step.id).map(x => x.assignment)]) {
       const st = a && standing(a, v.sitting)
@@ -1660,7 +1660,7 @@ function noPlan(v: Ready, attrs = '', asking?: Asking): string {
   const say = (words: string, button = '') => `<p${attrs}>${words}</p>${button}`
   if (v.partial || v.voyage.status !== 'open') return say('No plan recorded.')
   if (!v.lost && v.quiz?.working === 'plan') return say('First mate is writing the plan now.')
-  if (quizOpen(v.quiz)) { const left = v.quiz!.answers!.filter(a => !a || 'skipped' in a).length
+  if (quizOpen(v.quiz)) { const left = v.quiz!.answers!.filter(a => !a || ('skipped' in a && !a.passed)).length
     return say('First mate has questions for you before it plans.', `<div data-unplanned><button type="button" data-open-quiz>Answer ${left === 1 ? 'the question' : left + ' questions'}</button></div>`) }
   if (!v.lost && v.quiz?.working) return say(v.quiz.working === 'answers' ? 'First mate is reading your answers. The plan comes next.' : 'There’s no plan yet. First mate is working on this Voyage now.')
   if (asking === 'planning') return say('Asking First mate for a plan.')

@@ -58,6 +58,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', offered = qu
     window.__changed = () => on['voyage-changed']?.forEach(f => f())
   }, { preload: fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8') })
   page = await context.newPage()
+  require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
   const errors = []
   page.on('pageerror', e => errors.push(String(e)))
@@ -302,7 +303,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await s.shot(file + '-2-ready')
         await foot.click(); await page.locator('[data-approve]').waitFor(); await page.waitForTimeout(300)
         const box = await page.locator('[data-approve]').textContent()
-        check(`${name}: it opens on the question, which names what he skipped`, /Still open: “Which classes should send one first\?” The plan was made without your answer\./.test(box) && await focusId(page) === 'approve-title', box)
+        check(`${name}: it opens on the question, which names what he skipped`, /You skipped “Which classes should send one first\?” First mate recommended “Weekly classes”\./.test(box) && await focusId(page) === 'approve-title', box)
         const rows = () => page.locator('[data-plan] article[data-step]').allTextContents()
         check(`${name}: each step says what he gets and who does it`, /It shows on a phone\.\s*Engineer/.test((await rows())[0]) && /You can read it\.\s*First mate/.test((await rows())[1]), await rows())
         await s.shot(file + '-3-plan')
@@ -315,6 +316,8 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.locator('[data-decided]').scrollIntoViewIfNeeded()
         check(`${name}: Decided has his approval and both answers, with none folded`, await page.locator('[data-decided] [data-ruling]').count() === 3 && !await page.locator('[data-decided] details').count())
         await s.shot(file + '-4-approved')
+        const rail = await page.evaluate(() => [...document.querySelectorAll('nav')].map(x => x.textContent).join(' '))
+        check(`${name}: the question he skipped asks nothing of him any more`, !await page.locator('[data-voyage-views] [data-view=quiz]:visible').count() && /Remind|class/i.test(rail) && !/Needs you|Quiz|Plan to approve/.test(rail), rail)
         check(`${name}: no errors`, !s.errors.length, s.errors)
       } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 9)); await s.shot(file + '-failed') }
       await s.close()

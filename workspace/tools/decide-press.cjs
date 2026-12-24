@@ -69,6 +69,7 @@ async function open(browser, journal, { dir = folder(), width = 1180, theme = 'm
     }
   }, { preload })
   const page = s.page = await context.newPage()
+  require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
   page.on('pageerror', error => s.errors.push(error.message))
   await page.goto(ORIGIN + 'index.html')
@@ -105,7 +106,20 @@ const complaint = 'Ask a second pilot.'
       await s.page.locator(reason).fill('Both pilots agree.')
       await s.page.locator('[data-sitting-action=accept]').click()
       await s.page.waitForTimeout(80)
-      check('and the approval is what was written for it', JSON.stringify(s.sent[1]) === JSON.stringify({ action: 'accept', target: 've_3', judgment: 'Both pilots agree.' }), s.sent[1])
+      check('and the approval is what was written for it', JSON.stringify(s.sent[1]) === JSON.stringify({ action: 'accept', target: 've_3', judgment: 'Both pilots agree.', handback: 've_5' }), s.sent[1])
+      await s.close()
+    })
+    // The app has a newer result than the one on screen.
+    await part('a result replaced', async () => {
+      const s = await open(browser, view([step('d1', 've_3', handback('ve_4', 'First try.'))]), { refuse: 'changed' })
+      await s.step('d1')
+      await s.page.locator(reason).fill(complaint)
+      await s.page.locator('[data-sitting-action=accept]').click()
+      await s.page.waitForTimeout(120)
+      const card = await s.page.locator('[data-accept]').innerText()
+      check('Accept names the result it was drawn for', s.sent[0]?.handback === 've_4', s.sent)
+      check('and one replaced since says so, with the words kept', card.includes('This changed. Look again.') && await s.words(reason) === complaint, card)
+      if (shots) await s.page.screenshot({ path: path.join(shots, 'replaced-result.png') })
       await s.close()
     })
     // A newer result arrives while a reason is being written.

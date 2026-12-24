@@ -82,6 +82,7 @@ async function open(browser, { width = 1180, theme = 'fieldnotes', next, journal
       changed: sub('voyage-changed') }
   }, { journal, next: next ?? after, reply })
   const page = await context.newPage()
+  require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
@@ -161,6 +162,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       check(`Accept and Send back share one row at ${width}`, before.length === 2 && before[0] === before[1], before)
       const back = page.locator('[data-accept] button[data-sitting-action=return]')
       const box = await back.boundingBox()
+      await page.waitForTimeout(700)
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
       const moved = await tops()
       check(`the empty-reason line moves no button at ${width}`, JSON.stringify(moved) === JSON.stringify(before) &&
@@ -179,6 +181,8 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
         const label = await page.locator(pressed).textContent()
         const p = await styles(page, pressed), o = await styles(page, other)
         await page.locator(other).hover()
+        // Once any fade is over.
+        await page.waitForTimeout(400)
         const hovered = await styles(page, other)
         const readOnly = await page.locator('[data-accept] textarea').evaluate(t => t.readOnly)
         check(`${theme} ${action}: the other button is disabled and looks it`, await page.locator(other).isDisabled() &&

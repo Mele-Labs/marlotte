@@ -3,47 +3,44 @@
 import { ownCardHTML, type CardPart } from '../components/own-cards'
 import { planAsks } from '../components/plan-approval'
 import type { OwnTool } from '../components/own-session'
-import type { KeptWords, Unsaid } from '../components/quiz'
+import type { KeptWords, Quiz, Unsaid } from '../components/quiz'
 import { attachQuiz } from './quiz'
 
 // What the Voyage pane has, once there is one.
 export type CardHost = {
-  quiz?: (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved'>
+  quiz?: (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
   // Home's card for a Voyage, if it is listed, and the way to it.
   voyage(slug: string, goal?: string): string | undefined
   open(slug: string): void
   // The owner's unsent words, the same here as on the Voyage's own page.
-  words: { capture(from: HTMLElement): void; restore(to: HTMLElement): void; typed(from: HTMLElement, field: HTMLElement): void; pressed(target: Element): boolean; drop(entries: string[]): void; said(slug: string, words: string): void
+  words: { capture(from: HTMLElement): void; restore(to: HTMLElement): void; typed(from: HTMLElement, field: HTMLElement): void; pressed(target: Element): boolean; sending(slug: string, after: number): void; recorded(slug: string, said: number, words: string): void
+    // What was typed for the entry an answer took the place of.
+    became(quiz?: Quiz): void
     // Those on a question that can't be answered any more.
-    kept(slug: string, unsaid?: Unsaid[], closed?: boolean): KeptWords[] }
+    kept(slug: string, unsaid?: Unsaid[], closed?: boolean, on?: string): KeptWords[] }
 }
-type Card = { el: HTMLElement; i: OwnTool; parts: readonly CardPart[]; page?: string; html: string; quiz: ReturnType<typeof attachQuiz>; asked: Map<string, string> }
+type Card = { el: HTMLElement; i: OwnTool; parts: readonly CardPart[]; page?: string; html: string; quiz: ReturnType<typeof attachQuiz> }
 
-export function ownCards(host: () => CardHost | undefined, talk: { read(): Promise<void>; write(): void; shown(): boolean; steady(draw: () => void): void; near(el: Element): void; toPlan(slug: string): boolean }) {
+export function ownCards(host: () => CardHost | undefined, talk: { read(): Promise<void>; write(): void; shown(): boolean; steady(draw: () => void): void; near(el: Element): void; toPlan(slug: string): boolean; onward(): void }) {
   const cards = new Map<string, Card>(), plans: NonNullable<Parameters<typeof attachQuiz>[2]['plans']> = new Map()
   // `pressed` is by a press in it, which may have changed what is written there.
   function draw(c: Card, pressed = false) {
     const at = `own-${c.i.id}-`, k = c.i.card, theirs = host()
-    const html = ownCardHTML(c.i, c.parts, { at, voyage: k && theirs?.voyage(k.voyage, k.goal), page: c.page, quiz: c.quiz.place(k?.quiz), plan: c.quiz.approving(talk.shown()), kept: k && theirs?.words.kept(k.voyage, k.unsaid, k.state === 'closed') })
+    if (pressed) theirs?.words.capture(c.el)
+    theirs?.words.became(k?.quiz)
+    const place = c.quiz.place(k?.quiz), on = k?.quiz?.questions?.[place.at ?? -1]?.entry
+    const html = ownCardHTML(c.i, c.parts, { at, voyage: k && theirs?.voyage(k.voyage, k.goal), page: c.page, quiz: place, plan: c.parts.includes('plan') ? c.quiz.approving(talk.shown()) : undefined, kept: k && theirs?.words.kept(k.voyage, k.unsaid, k.state === 'closed', on) })
     if (html === c.html) { if (!c.el.contains(document.activeElement)) theirs?.words.restore(c.el); return }
     c.html = html
-    // An answer of theirs has its own entry, so what was typed for the one before it is done with. A question that is
-    // gone for any other reason takes nothing with it.
-    const answers = k?.quiz?.answers ?? [], done = new Set(k?.quiz?.questions?.filter((_, i) => { const a = answers[i]; return a && 'state' in a && a.state === 'recorded' && !a.by }).map(q => q.question))
-    const asked = new Map(k?.quiz?.questions?.map(q => [q.entry, q.question])), old = [...c.asked].filter(([x, q]) => !asked.has(x) && done.has(q)).map(([x]) => x)
-    for (const [x, q] of c.asked) if (!asked.has(x) && !done.has(q)) asked.set(x, q)
-    c.asked = asked
-    if (pressed) theirs?.words.capture(c.el)
-    if (old.length) theirs?.words.drop(old)
-    const on = c.el.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
-    const field = on instanceof HTMLTextAreaElement ? [on.selectionStart, on.selectionEnd] : undefined
-    const same = on && !on.id && [...c.el.querySelectorAll('button')].filter(b => b.outerHTML === on.outerHTML).indexOf(on as HTMLButtonElement)
-    const mark = on?.outerHTML
+    const active = c.el.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
+    const field = active instanceof HTMLTextAreaElement ? [active.selectionStart, active.selectionEnd] : undefined
+    const same = active && !active.id && [...c.el.querySelectorAll('button')].filter(b => b.outerHTML === active.outerHTML).indexOf(active as HTMLButtonElement)
+    const mark = active?.outerHTML
     c.el.innerHTML = html
     theirs?.words.restore(c.el)
-    if (!on) return
+    if (!active) return
     // Where the keyboard was, or else what this card says now.
-    const next = on.id ? c.el.querySelector<HTMLElement>('#' + CSS.escape(on.id)) : [...c.el.querySelectorAll<HTMLElement>('button')].filter(b => b.outerHTML === mark)[same as number]
+    const next = active.id ? c.el.querySelector<HTMLElement>('#' + CSS.escape(active.id)) : [...c.el.querySelectorAll<HTMLElement>('button')].filter(b => b.outerHTML === mark)[same as number]
     ;(next ?? c.el.querySelector<HTMLElement>('[tabindex="-1"]') ?? c.el).focus({ preventScroll: true })
     if (next instanceof HTMLTextAreaElement && field) next.setSelectionRange(field[0], field[1])
   }
@@ -51,7 +48,7 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     const el = document.createElement('div')
     el.dataset.ownCard = ''
     el.tabIndex = -1
-    const c = { el, i, parts: [], html: '', asked: new Map() } as unknown as Card
+    const c = { el, i, parts: [], html: '' } as unknown as Card
     // First, so that what is typed is kept before anything is drawn again.
     el.addEventListener('input', event => host()?.words.typed(el, event.target as HTMLElement))
     el.addEventListener('click', event => {
@@ -63,7 +60,7 @@ export function ownCards(host: () => CardHost | undefined, talk: { read(): Promi
     })
     c.quiz = attachQuiz(el, { quiz: r => host()?.quiz?.(r) ?? Promise.resolve(false) }, {
       now: () => c.i.card && { slug: c.i.card.voyage, quiz: c.i.card.quiz ?? { approval: c.i.card.plan?.approval }, steps: c.i.card.plan?.steps ?? [] },
-      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: talk.write, near: talk.near, plans, said: (slug, words) => host()?.words.said(slug, words),
+      draw: () => talk.steady(() => draw(c, true)), read: talk.read, converse: talk.write, near: talk.near, onward: talk.onward, plans, sending: (slug, after) => host()?.words.sending(slug, after), recorded: (slug, said, words) => host()?.words.recorded(slug, said, words),
     })
     return c
   }
