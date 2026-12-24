@@ -51,6 +51,8 @@ const unheard = (all, { tool, text }) => all.findLast(i => i.kind === 'tool' && 
 const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
 const cut = (s, most = SHOWN) => s.length > most ? s.slice(0, most) + `\n… ${s.length - most} more characters` : s
 
+// What the owner selected in a Page. Anyone can have written it, so it stands apart from what they say of it.
+const selected = ({ about }) => about?.passage && { who: `what the owner selected in the ${about.kind} ${JSON.stringify(about.name)}. They are the ${about.kind}’s words, and the owner may not have written them`, text: about.passage.text }
 // The conversation before this session, newest kept when it is too long for one message.
 function recall(thread, title) {
   // Never what came before the owner asked for a new session.
@@ -59,8 +61,8 @@ function recall(thread, title) {
   let size = 0
   for (const i of said.toReversed()) {
     // Each in marks of its own, so that one that quotes "The owner wrote:" can't pass for another.
-    const [name, who] = i.kind === 'you' ? ['wrote', 'The owner wrote'] : ['answered', `${title} answered`], { open, close } = marks(name, [i.text])
-    const line = `${who}:\n${open}\n${i.text}\n${close}`
+    const [name, who] = i.kind === 'you' ? ['wrote', 'The owner wrote'] : ['answered', `${title} answered`], { open, close } = marks(name, [i.text]), on = selected(i)
+    const line = `${on ? quoted('part', on.who, on.text) : ''}${who}:\n${open}\n${i.text}\n${close}`
     if ((size += Buffer.byteLength(line)) > RECALL) break
     lines.unshift(line)
   }
@@ -1050,7 +1052,7 @@ function open(cfg, o) {
     const has = ({ about }) => {
       if (!about) return ''
       const p = about.passage, where = p && [p.revision && `revision ${p.revision}`, p.blocks.length && `paragraphs ${JSON.stringify(p.blocks)}`].filter(Boolean).join(', ')
-      return `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.` + (p ? ` They selected ${p.words ? 'these words' : 'these blocks'} in it${where && ` (${where})`} and this is about them: ${JSON.stringify(p.text)}.` +
+      return `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.` + (p ? ` They selected ${p.words ? 'these words' : 'these blocks'} in it${where && ` (${where})`} and this is about them. They stand between the marks below.` +
         (p.behind ? ' Their latest changes to the Page aren’t saved, so page_read may give older words than these.' : '') + ' If they ask for a change, read the Page and save it with only those paragraphs changed.' : '') + ']\n\n'
     }
     const all = [...along, item].map(i => pictured(r, i))
@@ -1060,7 +1062,7 @@ function open(cfg, o) {
     const removed = back.length ? quoted('removed', 'what the owner took back, so don’t act on it', back.map(i => i.text).join('\n\n')) : ''
     const beside = head + (bare ? '' : all.map(i => repeated(r, i)).join('')) + removed + without
     // One the app put together carries a key.
-    const as = i => ({ text: i.text, lead: has(i), made: !!i.keys?.length || carried(r).some(a => a.message === i.id || a.press === i.id), unseen: !r.book.had(i.id) })
+    const as = i => ({ text: i.text, lead: has(i), about: selected(i), made: !!i.keys?.length || carried(r).some(a => a.message === i.id || a.press === i.id), unseen: !r.book.had(i.id) })
     const given = bare ? text : packed({ beside, along: along.map(as), item: as(item) })
     return shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
   }

@@ -48,8 +48,9 @@ function pieces(text) {
 const part = p => quoted('part', p.who, p.text)
 
 // A whole message, as it is handed over. `beside` is what Marlotte has to say first. `along` and `item` are messages, in
-// the order they were said, each { text, lead, from, made, record, unseen }:
+// the order they were said, each { text, lead, about, from, made, record, unseen }:
 //   lead     Marlotte's own line about it, such as what was open
+//   about    what it is about, in words that may not be the owner's: { who, text }, as `quoted` takes them
 //   from     somebody other than the owner wrote it: Marlotte, for a step it hands over
 //   made     the app put it together from what the owner pressed, so it is marked even when it goes alone
 //   record   not a message but a record, such as a command that was run: finishes "Between … is"
@@ -64,16 +65,18 @@ function packed({ beside = '', along = [], item }) {
   }
   // Marlotte's own lines stand as they are.
   const sent = m => '[From Marlotte, not the owner.]\n' + (m.lead ?? '') + pieces(m.text).map(p => p.who ? part(p) : p.text + '\n\n').join('')
+  // Before the owner's own: Marlotte's line, and what the message is about, which is never theirs by standing there.
+  const first = m => (m.lead ?? '') + (m.about ? part(m.about) : '')
   const split = m => m.made ? pieces(m.text) : [{ text: m.text }]
   for (const m of along) {
-    if (!m.record && !m.from && !split(m).some(p => p.who)) { run.push(m); continue }
+    if (!m.record && !m.from && !m.about && !split(m).some(p => p.who)) { run.push(m); continue }
     flush()
-    before += m.record ? quoted('ran', m.record, m.text) : m.from ? sent(m) : (m.lead ?? '') + split(m).map(p => p.who ? part(p) : wrote(p.text, m.unseen)).join('')
+    before += m.record ? quoted('ran', m.record, m.text) : m.from ? sent(m) : first(m) + split(m).map(p => p.who ? part(p) : wrote(p.text, m.unseen)).join('')
   }
   flush()
-  const lead = item.lead ?? ''
+  const lead = first(item)
   if (item.from) return (beside + before + sent(item)).trimEnd()
-  if (!split(item).some(p => p.who)) return beside + before + lead + (beside || before || item.made ? now(item.text) : item.text)
+  if (!split(item).some(p => p.who)) return beside + before + lead + (beside || before || item.made || item.about ? now(item.text) : item.text)
   let said = false
   return (beside + before + lead + split(item).map(p => { if (p.who) return part(p); const words = now(p.text, said); said = true; return words + '\n\n' }).join('')).trimEnd()
 }
