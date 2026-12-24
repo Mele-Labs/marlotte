@@ -429,4 +429,22 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 
 First mate's reading: the guide is offered in the same place on every pull request, whatever its state, and an answer to a question is marked where it was given, without moving the rest of the screen.
 
+**The first routines a Ship can schedule.** On 24 December 2026, about clearing old build files: "This needs to be part of the routines we talked about, also cleaning up documenation and ensuring the readme is up to date". So the design of routines covers these three first, for any Ship: clearing build files, tidying documentation, and checking that the README still matches the project.
+
+The owner also pointed at Armada Classic: "Like something about "o" files with rust taking up room it didn't realize". What Classic learned, read in its documents, and how Marlotte stood that morning:
+
+- A debug build on macOS keeps its debug information in loose `.o` files in `deps/`. Each incremental rebuild writes new names and nothing removes the old ones. Classic found 110 GiB in one folder, nearly all of it used by no program. Marlotte had 53 GB of loose `.o` files in 61 build folders, not yet sorted into used and unused.
+- Classic reads which `.o` files each built program names (`nm -ap`, the `N_OSO` entries) and removes the rest. It leaves a folder alone while a build holds Cargo's lock, or when a program can't be read.
+- It clears by free space as well as by age: first unused `.o` files, then incremental caches, then whole build folders of merged work.
+- It does not share one build folder between worktrees. That broke builds.
+- A `target` folder can hold more than Cargo's output, so a cleanup removes only the profile folders that hold a `.cargo-lock`.
+
+**The crew looks after the machine, and the owner can see how it is doing.** On 24 December 2026: "You don't need to ask me. You all created that, you should clean up after yourselves". And: "I shouldn't have to babysit you about this routine maintenance and care of the machine. Cleaning up disk space and background tests that have gone crazy". So the crew clears its own build files and leftovers, and stops its own runaway tests, without asking. This covers only what the crew made and nothing uses. It never covers the owner's data, preserved evidence or uncommitted work.
+
+On whose job it is: "This isn't the first mates job, but maybe a new role. But it's the first mates job to ensure that crew is running". First mate's proposal, not yet a decision, is the Bosun, a role that already has a name and a portrait and no duty in a contract.
+
+The owner also wants to see it: "I should also have a place in Marlotte to see this below deck view of system metrics". It belongs in Below Deck and works for any Ship. The design is to come.
+
+**Tool calls in conversations get their own design.** 24 December. The owner: "Can we solicit the help of [the ambient animations session] to improve the look/feel/animation of tool calls in conversations and learn from some of what [the graphs session] did". It starts from work at its real size, builds on the work card and the lanterns, and the owner sees a prototype before anything is built.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
