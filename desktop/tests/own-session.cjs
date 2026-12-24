@@ -737,7 +737,7 @@ test('what was said comes back from the Engine, with what was done from Claude C
   await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
   await me.idle()
   await me.say('send a helper')
-  await me.until('the helper', p => p.items.some(i => i.parent && i.name === 'Edit'))
+  await me.until('the helper', p => p.items.some(i => i.parent && i.name === 'Edit' && (i.ask || i.output !== undefined)))
   const ask = me.page().items.find(i => i.ask?.state === 'waiting')
   if (ask) await me.act('answer', { id: ask.id, behavior: 'allow' })
   await me.until('the helper to end', p => p.state === 'idle' && p.items.some(i => i.text === 'The helper is done.'))

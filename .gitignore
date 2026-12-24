@@ -1,4 +1,5 @@
 /target
+__pycache__/
 
 # Local tool output, never committed
 /.armada/

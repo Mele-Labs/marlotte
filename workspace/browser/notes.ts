@@ -79,8 +79,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   function seat(el: HTMLElement, n: { name: string; area?: DOMRect }, taken = drawn(), w = SIZE + GAP): DOMRect | undefined {
     const within = holds(el), b = n.area ?? boxFor(el, n), all = within?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight)
     const left = Math.max(0, all.left) + 2, top = Math.max(0, all.top) + 2, right = Math.min(innerWidth, all.right) - 2, low = Math.min(innerHeight, all.bottom) - 2
-    // Hidden with its thing: scrolled away, or behind something else. The line that sizes the sidebar or the conversation
-    // lies a few points over the page and hides nothing.
+    // Hidden with its thing: scrolled away, or behind something else. The line that sizes a panel hides nothing.
     if (b.bottom < top + 8 || b.top > low - 8 || b.right < left || b.left > right) return
     const over = document.elementsFromPoint(Math.max(left, Math.min(b.right - 3, right)), Math.max(top, Math.min(b.top + 3, low))).find(e => !layer.contains(e) && !e.matches('[role=separator]'))
     if (over && holds(over) !== within && !over.contains(el)) return
