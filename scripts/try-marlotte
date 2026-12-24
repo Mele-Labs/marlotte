@@ -220,8 +220,10 @@ function fill(to, files, like) {
   for (const [file, bytes] of Object.entries(files)) if (fs.existsSync(path.join(to, file))) sync(path.join(to, file)); else write(path.join(to, file), bytes)
 }
 const manifest = copy => JSON.parse(fs.readFileSync(path.join(copies, copy, 'manifest.json')))
-// In a copy from before Voyages were added: which ones, in one digest.
-const BEFORE = 'before-bring'
+// In a copy that stays until the owner deletes it. One from before Voyages were added has which ones, in one
+// digest. One from before going back has where the folder was kept.
+const BEFORE = 'before-bring', UNDONE = 'before-restore'
+const stays = copy => [BEFORE, UNDONE].some(mark => fs.existsSync(inCopy(copy, mark)))
 const inCopy = (copy, file = 'fleet.sqlite') => path.join(copies, copy, file)
 // What a copy lists beside its store.
 const listed = copy => Object.fromEntries(Object.keys(manifest(copy).files).filter(file => file !== 'fleet.sqlite').map(file => [file, fs.readFileSync(inCopy(copy, file))]))
@@ -277,9 +279,9 @@ function put(from, kept, places) {
     sync(copies)
   } catch (error) { fs.rmSync(partial, { recursive: true, force: true }); throw error }
   // The newest 30, the last of each day before them, every one from an earlier Engine, to go back to, and
-  // each from before Voyages were added, until the owner deletes it.
+  // each that stays until the owner deletes it.
   const list = all(), day = name => name.slice(12, 22), now = format(inCopy(copy))
-  for (const [i, old] of list.slice(0, -30).entries()) if (day(list[i + 1]) === day(old) && !fs.existsSync(inCopy(old, BEFORE)) && !(fs.existsSync(inCopy(old)) && format(inCopy(old)) < now)) fs.rmSync(path.join(copies, old), { recursive: true })
+  for (const [i, old] of list.slice(0, -30).entries()) if (day(list[i + 1]) === day(old) && !stays(old) && !(fs.existsSync(inCopy(old)) && format(inCopy(old)) < now)) fs.rmSync(path.join(copies, old), { recursive: true })
   return copy
 }
 // Drafts first: a draft saved meanwhile is then in the store, so no text can be in neither.
@@ -340,29 +342,45 @@ function load(copy) {
   if (gone) throw Error(`The upgrade lost or changed ${what} (${gone}). What was there before is still there.`)
   if (!holds(copy)) throw Error('The upgrade changed what was copied. What was there before is still there.')
 }
+// In a duplicate of the live folder, which the app would not open, and in a live folder being filled: where
+// that duplicate is.
+const COPIED = 'copied', FILLING = 'filling'
+// All of the live folder, as it is, beside it. It stays there until the owner deletes it.
+async function duplicate() {
+  const part = `${base}-part-${Date.now()}`, whole = part.replace('-part-', '-kept-')
+  await tied('/bin/cp', ['-Rpc', base, part])
+  write(path.join(part, COPIED), '')
+  fs.renameSync(part, whole)
+  sync(trials)
+  return whole
+}
 // The live folder with what `copy` holds in it, and the same app and Engine. The app is bound to these very
-// folders, so they are emptied and not replaced. All that goes is in the copy before this one, or is not to
-// be kept. An answer that wasn't recorded is in no copy, and stays.
-// If this ends early there is no `ready`, and the folder is made again from `copy`.
-function back(copy) {
-  const crew = `${home}.crew-hosts/${SHIP}`, empty = dir => { for (const entry of names(dir)) fs.rmSync(path.join(dir, entry), { recursive: true }) }
+// folders, so they are emptied and not replaced. All that goes is in `whole`. If this ends early there is no
+// `ready`, and the folder is made again from `copy`.
+function back(copy, whole) {
+  const crew = `${home}.crew-hosts/${SHIP}`, filling = path.join(base, FILLING), empty = dir => { for (const entry of names(dir)) fs.rmSync(path.join(dir, entry), { recursive: true }) }
+  // Written once: a second try on a full disk could not write it again.
+  if (text(filling) !== whole) { fs.rmSync(filling, { force: true }); write(filling, whole) }
   fs.rmSync(ready, { force: true })
   sync(base)
   empty(home); empty(path.join(base, 'test'))
-  for (const entry of names(crew)) if (/^(claim-attempts-v1-|thread-posts-v1-)/.test(entry)) empty(path.join(crew, entry)); else if (!/^(desktop-roots-v2$|sitting-)/.test(entry)) fs.rmSync(path.join(crew, entry), { recursive: true })
+  for (const entry of names(crew)) if (/^(claim-attempts-v1-|thread-posts-v1-|sitting-)/.test(entry)) empty(path.join(crew, entry)); else if (entry !== 'desktop-roots-v2') fs.rmSync(path.join(crew, entry), { recursive: true })
   load(copy)
   write(ready, '')
+  fs.rmSync(filling)
   sync(base)
 }
 // A new base from the parts, holding what `copy` holds. The old one is set aside, and stays there.
 async function lay(copy) {
-  // One that was never finished holds nothing that its copy does not, but for an answer that wasn't recorded.
-  if (!fs.existsSync(ready)) if (unsent(base).length) fs.renameSync(base, `${base}-kept-${Date.now()}`); else fs.rmSync(base, { recursive: true, force: true })
+  // One that was never finished holds nothing that its copy does not, or that a duplicate has.
+  const filling = path.join(base, FILLING), whole = text(filling)
+  if (!fs.existsSync(ready)) fs.rmSync(base, { recursive: true, force: true })
   const had = fs.existsSync(base)
   const old = `${base}-old-${Date.now()}`, empty = !names(home).some(file => file.startsWith('fleet.sqlite')) && !Object.keys(words(base)).length && !unknown(base).length
   if (had) fs.renameSync(base, old)
   try {
     fs.mkdirSync(base, { recursive: true, mode: 0o700 })
+    if (whole) write(filling, whole)
     await tied('scripts/assemble-desktop', ['lay', base, path.join(parts, 'desktop-enrollment')])
     for (const part of ['marlotte-fleetd', 'marlotte', 'crew_bridge.node']) fs.copyFileSync(path.join(parts, part), path.join(base, part), fs.constants.COPYFILE_FICLONE)
     if (copy) load(copy)
@@ -373,6 +391,7 @@ async function lay(copy) {
          CREW_SHIP: SHIP, CREW_BRIDGE: bridge, CREW_BRIDGE_SHA256: sha(fs.readFileSync(bridge)) })
     if (hidden) await tied(process.execPath, ['desktop/tests/fixtures/hidden-bundle.mjs', base], env)
     write(ready, '')
+    if (whole) { fs.rmSync(filling); console.log(`Going back to an earlier copy had been cut off. What was there before it is kept until you delete it: ${whole}`) }
     sync(base)
   } catch (error) {
     // The one that failed is no use, and the one before it is as it was.
@@ -435,9 +454,8 @@ function settle() {
 // Adds the Voyage entries of the store at `file` to the one at `target`, after those that are there, in one
 // transaction. Each keeps all it has but `seq`, its place in the whole record, which nothing else in an
 // entry names. All that can go wrong is looked at first. `sure` is told what is about to be kept.
-function bring(file, target, sure = () => {}) {
+function bring(file, target, sure) {
   const from = new DatabaseSync(file, { readOnly: true }), to = new DatabaseSync(target)
-  let written = false
   try {
     const TABLE = 'voyage_entries', wanted = columns(to, TABLE).filter(name => name !== 'seq')
     if (from.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw Error('That store is damaged.')
@@ -459,12 +477,18 @@ function bring(file, target, sure = () => {}) {
     const now = new Set(rows(to, TABLE, ['seq', ...wanted])), brought = new Set(theirs.map(row => row.id))
     if (JSON.stringify(entries(to).filter(row => brought.has(row.id))) !== JSON.stringify(theirs)) throw Error('What was added is not what that store has.')
     if (now.size !== had.length + added.length || !had.every(row => now.has(row)) || JSON.stringify(everything()) !== JSON.stringify(before)) throw Error('Something that was here changed.')
-    const done = { entries: added.length, voyages: [...new Set(added.map(row => row.voyage))], had: [...voyages.keys()], which: sha(JSON.stringify(theirs)) }
-    if (added.length) sure(done)
+    const done = { entries: added.length, voyages: [...new Set(added.map(row => row.voyage))], had: [...voyages.keys()], first: added[0]?.id, which: sha(JSON.stringify(theirs)) }
+    if (added.length) sure?.(done)
     to.exec('COMMIT')
-    written = true
     return done
-  } catch (error) { throw Object.assign(error, { written }) } finally { if (to.isTransaction) to.exec('ROLLBACK'); from.close(); to.close() }
+  } finally { if (to.isTransaction) to.exec('ROLLBACK'); from.close(); to.close() }
+}
+// Whether the store has this entry, or undefined when it can't be read.
+function has(id) {
+  try {
+    const db = new DatabaseSync(store, { readOnly: true })
+    try { return Boolean(db.prepare('SELECT 1 FROM voyage_entries WHERE id = ?').get(id)) } finally { db.close() }
+  } catch { return undefined }
 }
 // Has the Engine here read each of these Voyages from the store in `dir`, and says which Mission each is in.
 async function readable(dir, voyages) {
@@ -520,6 +544,8 @@ function earlier() {
     return saved(path.join(duplicate, 'store')).count ? [before, ...found] : found
   } catch { return [before, ...found] } finally { fs.rmSync(duplicate, { recursive: true }) }
 }
+// A folder that a killed command was copying.
+const half = { test: entry => entry.startsWith(path.basename(base) + '-part-') }
 async function alone(what) {
   if (!held && !take(what)) fail(doing[(await holder()).what] ?? 'Another scripts/try-marlotte command is running. Wait for it to finish, then run this again.')
   for (const dir of apart ? [base] : [trials, base]) {
@@ -529,7 +555,7 @@ async function alone(what) {
   const left = all().length || fs.existsSync(ready) ? [] : earlier()
   if (left.length) fail(`An earlier Marlotte left writing here, and this one can’t open it. Nothing was changed.\n  ${left.join('\n  ')}\nTo start fresh, move what is listed somewhere safe, then run this again. macOS clears /private/tmp when this Mac restarts, so don’t leave it there.`)
   await clear()
-  for (const [dir, ours] of [[copies, /^\.partial-[0-9a-f-]{36}$/], [kept, /^(parts|packaging)-[0-9a-f-]{36}$/]])
+  for (const [dir, ours] of [[copies, /^\.partial-[0-9a-f-]{36}$/], [kept, /^(parts|packaging)-[0-9a-f-]{36}$/], [trials, half], [base, /^bring$/]])
     for (const entry of names(dir)) if (ours.test(entry)) fs.rmSync(path.join(dir, entry), { recursive: true, force: true })
 }
 const built = () => { if (!fs.existsSync(parts)) fail('Nothing is built yet. Run: scripts/try-marlotte prepare') }
@@ -641,6 +667,8 @@ async function keep() {
   process.exit(code === 0 && !lost && !told ? 0 : 1)
 }
 
+// What stopped a command.
+const inWords = error => error.code === 'ENOSPC' || error.errcode === 13 ? 'This Mac’s disk is full. Make room, then run this again.' : error.stderr || error.message
 const many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`
 const tally = copy => { const { revisions, drafts } = manifest(copy); return `${revisions} saved versions, ${drafts} drafts` }
 const commands = {
@@ -651,10 +679,11 @@ const commands = {
     await build()
     const { last } = settle()
     await lay(last)
-    const kept = aside(), left = []
+    const [copied, kept] = [true, false].map(is => aside().filter(at => fs.existsSync(path.join(at, COPIED)) === is)), left = []
     if (fs.existsSync(store)) attached(store, [base], left)
     if (left.length) console.log(left.map(file => `Not in the new build: ${file}, ${LACKING}.`).join('\n'))
     if (kept.length) console.log('Earlier folders, kept until you delete them. To go back to one, move it, don’t copy it:\n  ' + kept.join('\n  '))
+    if (copied.length) console.log('What was there before going back to an earlier copy, kept until you delete it:\n  ' + copied.join('\n  '))
     console.log('Ready' + (last ? ', with ' + tally(last) : '') + '. To open it: ' + path.join(root, 'scripts/try-marlotte') + ' open')
   },
   async open() {
@@ -695,21 +724,29 @@ const commands = {
     const last = all().at(-1)
     console.log('Stopped.' + (last ? ` The last copy, ${last}, has ${tally(last)}.` : ''))
   },
-  copies() { for (const copy of all()) console.log(`${copy}  ${good(copy) ? tally(copy) : 'damaged'}${fs.existsSync(inCopy(copy, BEFORE)) ? ', kept from before Voyages were added' : ''}`) },
+  copies() { for (const copy of all()) console.log(`${copy}  ${good(copy) ? tally(copy) : 'damaged'}${fs.existsSync(inCopy(copy, BEFORE)) ? ', kept from before Voyages were added' : fs.existsSync(inCopy(copy, UNDONE)) ? ', kept from before going back' : ''}`) },
   async restore() {
     built()
     await alone('restore')
     known()
     if (!all().includes(which) || !good(which)) fail('There is no good copy of that name. See: scripts/try-marlotte copies')
-    // A build is for a copy that the Engine here is too old to read, or an app that can't be used. It also
-    // keeps the folder that it replaces, for a file that no copy could take.
-    const { last, usable } = settle(), left = []
-    if (usable) attached(store, [base], left)
-    const again = usable && !left.length && format(inCopy(which)) <= format(store)
-    if (!again) await build()
-    const newest = copy => put(inCopy(copy), words(inCopy(copy, '.')), [inCopy(copy, '.')]), copy = newest(which)
-    if (again) try { back(copy) } catch (error) { back(newest(last)); throw error }
-    else await lay(copy)
+    // A build is for a copy that the Engine here is too old to read, or an app that can't be used.
+    const { last, usable } = settle(), again = usable && format(inCopy(which)) <= format(store)
+    const newest = copy => put(inCopy(copy), words(inCopy(copy, '.')), [inCopy(copy, '.')])
+    if (again) {
+      // Room for the store twice, as an upgrade needs, and for what else is written.
+      const { bavail, bsize } = fs.statfsSync(base), short = 2 * fs.statSync(inCopy(which)).size + 200_000_000 - bavail * bsize
+      if (short > 0) fail(`This Mac’s disk is too full to go back. Nothing was changed. Make ${Math.ceil(short / 1e6)} MB of room, then run this again.`)
+      const whole = await duplicate(), mark = inCopy(last, UNDONE)
+      fs.rmSync(mark, { force: true }); write(mark, whole); sync(path.dirname(mark))
+      console.log(`What was there is kept until you delete it: ${whole}\nTo return to it: ${path.join(root, 'scripts/try-marlotte')} restore ${last}`)
+      const copy = newest(which)
+      try { back(copy, whole) } catch (error) {
+        try { back(newest(last), whole) } catch { fail(`${inWords(error)}\nThis Marlotte isn’t whole now. Everything that was in it is in the folder above. Once that is put right, this makes it whole: ${path.join(root, 'scripts/try-marlotte')} open`) }
+        fail(`${inWords(error)}\nMarlotte is as it was before.`)
+      }
+    } else { await build(); await lay(newest(which)) }
+    const copy = all().at(-1)
     console.log('Put back: ' + tally(copy) + '. What was there before is still in copies.')
   },
   async bring() {
@@ -721,23 +758,29 @@ const commands = {
     if (!fs.existsSync(ready) || !fs.existsSync(store)) fail('This Marlotte is not finished. Open it once, quit, then run this again.')
     const copy = copyNow(), trial = path.join(base, 'bring'), mark = inCopy(copy, BEFORE)
     const undo = copy => `${path.join(root, 'scripts/try-marlotte')} restore ${copy}`
-    let done, missions
-    fs.rmSync(trial, { recursive: true, force: true })
+    let done, first, missions
     try {
       // First in a store that is thrown away, which the Engine then reads.
       fs.mkdirSync(trial, { mode: 0o700 })
       fs.copyFileSync(inCopy(copy), path.join(trial, 'fleet.sqlite'))
-      const { voyages, had } = bring(which, path.join(trial, 'fleet.sqlite'))
+      first = bring(which, path.join(trial, 'fleet.sqlite'))
+      const { voyages, had } = first
       if (voyages.length) {
         const scopes = await readable(trial, [...voyages, ...had]), old = scopes.slice(voyages.length)
         missions = new Set(scopes.slice(0, voyages.length).filter(scope => scope.startsWith('mission:') && !old.includes(scope))).size
       }
       fs.rmSync(trial, { recursive: true })
-      done = bring(which, store, ({ which }) => { fs.rmSync(mark, { force: true }); write(mark, which); sync(path.dirname(mark)) })
+      done = bring(which, store, ({ which }) => {
+        if (which !== first.which) throw Error('That store changed while it was read. Run this again.')
+        fs.rmSync(mark, { force: true }); write(mark, which); sync(path.dirname(mark))
+      })
     } catch (error) {
       fs.rmSync(trial, { recursive: true, force: true })
-      if (!error.written) fs.rmSync(mark, { force: true })
-      fail(error.message + (error.written ? '\nThe Voyages were added. To undo it: ' + undo(copy) : '\nNo Voyage was added.'))
+      // They are added all at once, so the first says it for all.
+      const there = first?.first ? has(first.first) : false
+      if (there === false) fs.rmSync(mark, { force: true })
+      fail(inWords(error) + '\n' + (there ? 'The Voyages were added. To undo it: ' + undo(copy) : there === false ? 'No Voyage was added.'
+        : 'The store can’t be read now, so it isn’t known whether the Voyages were added. Run this again: it adds nothing twice.'))
     }
     if (!done.entries) {
       const before = all().findLast(copy => text(inCopy(copy, BEFORE)) === done.which)
@@ -757,5 +800,5 @@ if (!Object.hasOwn(commands, command)) usage()
 void (async () => commands[command]())().catch(async error => {
   // It owned the Engine and the window, so neither is left behind it.
   if (command === 'keep' || (command === 'open' && hidden)) await clear()
-  fail(error.stderr || error.message)
+  fail(inWords(error))
 })

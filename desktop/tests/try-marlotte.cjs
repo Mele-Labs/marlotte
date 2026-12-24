@@ -871,24 +871,86 @@ it('going back to a copy needs no build when the app here can read it', async ()
   // The code here is no longer what the app was built from.
   const code = path.join(kept, 'parts/source'), source = fs.readFileSync(code)
   fs.writeFileSync(code, 'other code')
-  // An answer that came back as not recorded is in no copy, so it has to stay where it is.
-  const crew = path.join(base, 'fixture.crew-hosts/marlotte'), file = path.join(crew, names(crew).find(name => name.startsWith('sitting-')), 'pending.json')
-  const answer = JSON.stringify({ version: 1, actions: [{ key: 'desktop-' + key(), target: 've_1', state: 'refused', reason: 'interrupted', tried: true, at: new Date().toISOString(),
-    input: { voyage: 'reminders', kind: 'decision', level: 'recorded', supersedes: 've_1', body: { question: 'Who?', resolution: 'Those who asked', status: 'resolved', source: 'owner in the desktop' } } }] })
-  fs.writeFileSync(file, answer)
   const said = await does('restore', before)
   assert.doesNotMatch(said, /Building/); assert.match(said, /Put back/)
-  assert.equal(fs.readFileSync(file, 'utf8'), answer)
   assert.deepEqual([entries(store), names(drafts)], [mine, draft]); assert.deepEqual(fs.readFileSync(app), made)
   const me = await open(); assert.match(await me.rows(), /Mine/); assert.equal(await me.quit(), 0)
   assert.match(await does('bring', from), /Added 2 Voyages/)
-  // Killed halfway, it is put back whole from that copy, and the answer is still in the folder set aside.
   fs.writeFileSync(code, source)
-  await does('restore', before)
-  fs.rmSync(ready); fs.rmSync(store); fs.writeFileSync(file, answer)
-  const after = await open(); assert.match(await after.rows(), /Mine/); assert.equal(await after.quit(), 0)
+})
+// What goes wrong in the script itself, one at a time.
+const faults = path.join(HOME, 'faults.cjs')
+async function failing(what, ...args) {
+  fs.writeFileSync(faults, `const fs = require('node:fs'), { DatabaseSync: Db } = require('node:sqlite'), store = ${JSON.stringify(store)}, base = ${JSON.stringify(base)}
+if (process.argv[1] === ${JSON.stringify(script)}) {
+  const { rmSync, openSync, statfsSync } = fs, { exec, close } = Db.prototype, full = () => Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+  let gone = false, added = false, changed = false
+  if (${/killed|full/.test(what)}) fs.rmSync = (at, ...rest) => { rmSync(at, ...rest); if (at === store) { if (${what === 'killed'}) process.kill(process.pid, 'SIGKILL'); gone = true } }
+  fs.openSync = (at, how, ...rest) => { if (gone && String(at).startsWith(base) && how !== 'r') throw full(); return openSync(at, how, ...rest) }
+  const { writeFileSync, copyFileSync } = fs
+  fs.writeFileSync = (at, ...rest) => { if (gone && String(at).startsWith(base)) throw full(); return writeFileSync(at, ...rest) }
+  if (${what === 'no room'}) fs.statfsSync = at => ({ ...statfsSync(at), bsize: 4096, bavail: 10 })
+  Db.prototype.exec = function (sql) { const out = exec.call(this, sql); if (sql === 'COMMIT' && this.location() === store) added = true; return out }
+  Db.prototype.close = function () {
+    const at = this.location(); close.call(this)
+    if (${what === 'changed'} && at === fs.realpathSync(${JSON.stringify(other)}) && !changed) { changed = true; const db = new Db(at); db.exec("DROP TRIGGER voyage_entries_never_change; UPDATE voyage_entries SET body = replace(body, 'Winds', 'Gales')"); close.call(db) }
+    if (${what === 'not closed'} && added && at === store) { added = false; throw Error('made up: it did not close') }
+  }
+}`)
+  env.NODE_OPTIONS = '--require ' + faults
+  try { return await run(...args) } finally { delete env.NODE_OPTIONS }
+}
+it('bring says what is so when the store changes under it, or does not close', async () => {
+  assert.equal(await (await ours()).quit(), 0)
+  const mine = entries(store)
+  fs.copyFileSync(from, other)
+  let { code, said } = await failing('changed', 'bring', other)
+  assert.equal(code, 1); assert.match(said, /changed while it was read[^]*No Voyage was added/); assert.deepEqual(entries(store), mine)
+  assert.doesNotMatch(await does('copies'), /from before/);
+  ({ code, said } = await failing('not closed', 'bring', from))
+  assert.equal(code, 1); assert.match(said, /made up: it did not close\nThe Voyages were added. To undo it:/); assert.doesNotMatch(said, /No Voyage/)
+  assert.equal(entries(store).length, mine.length + entries(from).length)
+  await does('restore', undo(said)); assert.deepEqual(entries(store), mine)
+})
+// Voyages added, and then a Page written and an answer that came back as not recorded, which no copy has.
+async function since() {
+  assert.equal(await (await ours()).quit(), 0)
+  const mine = entries(store), before = undo(await does('bring', from))
+  const me = await open(); await me.write('After', 'Later words'); await me.save(); assert.equal(await me.quit(), 0)
+  const crew = 'fixture.crew-hosts/marlotte', at = path.join(crew, names(path.join(base, crew)).find(name => name.startsWith('sitting-')), 'pending.json')
+  const answer = JSON.stringify({ version: 1, actions: [{ key: 'desktop-' + key(), target: 've_1', state: 'refused', reason: 'interrupted', at: new Date().toISOString(),
+    input: { voyage: 'reminders', kind: 'decision', level: 'recorded', supersedes: 've_1', body: { question: 'Who?', resolution: 'Those who asked', status: 'resolved', source: 'owner in the desktop' } } }] })
+  fs.writeFileSync(path.join(base, at), answer)
+  const whole = entries(store), was = () => [entries(store), revisions(store), fs.readFileSync(path.join(base, at), 'utf8')], full = was()
+  const held = folder => { assert.deepEqual([entries(path.join(folder, 'fixture/fleet.sqlite')), revisions(path.join(folder, 'fixture/fleet.sqlite')), fs.readFileSync(path.join(folder, at), 'utf8')], full) }
+  return { mine, before, whole, was, full, held }
+}
+it('going back on a full disk changes nothing, or says where everything is', async () => {
+  const { before, whole, was, full, held } = await since(), folder = said => /kept until you delete it: (\S+)/.exec(said)[1]
+  let { code, said } = await failing('no room', 'restore', before)
+  assert.equal(code, 1); assert.match(said, /too full to go back. Nothing was changed. Make \d+ MB of room/); assert.deepEqual(was(), full); assert.deepEqual(aside(), []);
+  // The disk fills once it is emptied.
+  ({ code, said } = await failing('full', 'restore', before))
+  assert.equal(code, 1); assert.match(said, /disk is full. Make room[^]*isn’t whole now[^]*open/); assert.doesNotMatch(said, /ENOSPC/); held(folder(said))
+  const me = await open(); assert.match(me.child.out, new RegExp('had been cut off.*' + folder(said))); assert.match(await me.rows(), /After/); assert.equal(await me.quit(), 0)
+  assert.deepEqual(entries(store), whole)
+})
+it('going back that is killed goes on at the next open, says where what was there is, and can be undone', async () => {
+  const { mine, before, whole, held } = await since()
+  // Killed once it is emptied.
+  await failing('killed', 'restore', before); assert.ok(!fs.existsSync(store))
+  const last = path.join(trials, aside().filter(entry => fs.existsSync(path.join(trials, entry, 'copied'))).at(-1))
+  held(last)
+  let me = await open(); assert.ok(me.child.out.includes(last)); assert.doesNotMatch(await me.rows(), /After/); assert.equal(await me.quit(), 0)
   assert.deepEqual(entries(store), mine)
-  assert.ok(aside().some(entry => names(path.join(trials, entry, path.relative(base, crew))).some(name => { const at = path.join(trials, entry, path.relative(base, crew), name, 'pending.json'); return fs.existsSync(at) && fs.readFileSync(at, 'utf8') === answer })))
+  // It can return to what was there.
+  const returns = names(copies).find(copy => fs.existsSync(path.join(copies, copy, 'before-restore')) && fs.readFileSync(path.join(copies, copy, 'before-restore'), 'utf8') === last)
+  await does('restore', returns); assert.deepEqual(entries(store), whole); assert.ok(revisions(store).includes('After'))
+  assert.equal(aside().length, 2)
+  // What a killed command was making goes at the next one.
+  fs.mkdirSync(path.join(base, 'bring')); fs.mkdirSync(base + '-part-1')
+  me = await open(); await me.list(); assert.equal(await me.quit(), 0)
+  assert.ok(!fs.existsSync(path.join(base, 'bring'))); assert.ok(!fs.existsSync(base + '-part-1'))
 })
 it('a home at the first version’s path is left alone: passed over when empty, refused when it holds words', async () => {
   const refuses = async () => {
