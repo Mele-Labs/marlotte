@@ -555,3 +555,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-conversation-cards-5 | Minor | The card says "Not started" after a step has started | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-implementation.md) |
 | UXR-20261224-conversation-cards-6 | Minor | A Voyage with no plan offers two ways to begin, and one while the plan is being written | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-implementation.md) |
 | UXR-20261224-conversation-cards-7 | Minor | Four Voyage tabs break inside words at 390 | open | desktop/conversation-cards | [Implementation](2026-12-24-conversation-cards-implementation.md) |
+| UXR-20261224-waiting-recheck-1 | Blocking | Home never says which Voyage it couldn't check | open | desktop/result-loop-waiting | [Implementation](2026-12-24-waiting-recheck-implementation.md) |
+| UXR-20261224-waiting-recheck-2 | Minor | Many Voyages: the page still moves several times at a start | open | desktop/result-loop-waiting | [Implementation](2026-12-24-waiting-recheck-implementation.md) |
+| UXR-20261224-waiting-recheck-3 | Minor | Slow reads: the "still checking" line can flash and go | open | desktop/result-loop-waiting | [Implementation](2026-12-24-waiting-recheck-implementation.md) |
+| UXR-20261224-waiting-recheck-4 | Suggestion | Three rows on show, and a button to show all three | open | desktop/result-loop-waiting | [Implementation](2026-12-24-waiting-recheck-implementation.md) |
