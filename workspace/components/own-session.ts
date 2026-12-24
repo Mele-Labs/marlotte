@@ -45,8 +45,6 @@ export type OwnPiece = { kind: 'file' | 'link' | 'text'; text: string; name: str
 export type OwnDraft = { text: string; about?: OwnAbout; pieces?: OwnPiece[]; pictures?: Omit<OwnPicture, 'src'>[] }
 // `file` is where it is kept. One without couldn't be.
 export type OwnPicture = { src: string; name: string; file?: string }
-// What its role lets it do in Marlotte, in the owner's words.
-export type OwnMay = { freely: string[]; asks: string[]; never: string[] }
 export type OwnPort = {
   page(role: string, since?: number): Promise<OwnPage>
   files(role: string, query: string): Promise<string[]>
@@ -54,7 +52,9 @@ export type OwnPort = {
   draft: { read(role: string): Promise<{ text: string; about?: OwnAbout; pieces?: OwnPiece[]; pictures: OwnPicture[]; missing?: string[]; unread?: boolean }>; keep(role: string, draft: OwnDraft): Promise<boolean>
     // Where it was kept, or false.
     picture(src: string): Promise<string | false> }
-  act(request: { action: string; role: string; [more: string]: unknown }): Promise<{ ok?: boolean; refused?: string; why?: string; may?: OwnMay } | false>
+  act(request: { action: string; role: string; [more: string]: unknown }): Promise<{ ok?: boolean; refused?: string; why?: string } | false>
+  // In the press of Send itself: what `send` gives back as `held`, once, when it goes out later than the press.
+  hold?(role: string): number | undefined
   changed(fn: () => void): () => void
 }
 
@@ -318,7 +318,7 @@ export function ownStateWords(p: OwnPage): string {
 export function ownHeadHTML(p: OwnPage, beside = false): string {
   const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : ''
   return `${face({ name: p.name, title: p.title, status: p.state, thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}><p data-state="${p.state}" role="status">${['starting', 'working', 'waiting'].includes(p.state) ? `&nbsp;<span class="visually-hidden">${ownStateWords(p)}</span>` : ownStateWords(p)}</p></div>`
-    + (beside ? p.session ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : '' : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"'))
+    + (beside ? p.session ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : '' : !p.project && !p.session ? '' : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"'))
     + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
 }
 // Why nothing is running, and the way on.
@@ -341,11 +341,6 @@ export function ownNoticeHTML(p: OwnPage): string {
 }
 // A Ship with no folder yet is asked for one here, above the message box, wherever that is shown.
 export const ownFolderHTML = (p: OwnPage) => p.project ? '' : `<p>Which folder is this Ship’s work in?<small>The whole crew works there. In a git project each has a copy of its own, so your files stay as they are.</small></p>${act('project', 'Choose a folder', true)}`
-// What a crew member may do, from the menu at the top.
-export function ownMayHTML(title: string, may: OwnMay): string {
-  const part = (h: string, all: string[]) => all.length ? `<h3>${h}</h3><ul>${all.map(x => `<li>${e(x)}</li>`).join('')}</ul>` : ''
-  return `<h2>What ${e(title)} may do in Marlotte</h2>${part('Without asking', may.freely)}${part('Asks you first', may.asks)}${part('Never', may.never)}`
-}
 // ---- The message box ----
 // The models as the owner reads them. Claude Code's `default` goes by the name of the model it stands for, so that
 // one isn't listed twice. A model it doesn't report is never added, only named if it is the one in use.

@@ -200,7 +200,4 @@ function presenter({ show = electronShow, now = () => Date.now() } = {}) {
   }
 }
 
-// One rule as the message box says it.
-const ruleLine = (r, ship) => rule(r, ship, Date.now()).line
-
-module.exports = { presenter, describe, ruleLine }
+module.exports = { presenter, describe }

@@ -936,10 +936,12 @@ it('First mate asks, plans, and starts only what was approved, in the packaged a
   const heading = words => me.until(`document.querySelector('#quiz-title')?.textContent === ${JSON.stringify(words)}`)
   const states = () => JSON.parse(execFileSync(path.join(base, 'marlotte'), ['--json', '--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', '{"voyage":"remind-students-before-class"}'],
     { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }, encoding: 'utf8' })).result.entries.filter(x => x.kind === 'plan').at(-1).body.steps.map(s => s.status)
-  await me.step('folder', work); await me.step('answer', 'last')
+  await me.step('folder', work)
   await act({ action: 'project' })
-  await until('First mate', async () => (await page()).state === 'idle')
-  await act({ action: 'send', text: 'New Voyage: Nobody forgets a class.' })
+  // Written and sent by hand, as only that gives First mate its role.
+  await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+  await me.click('[data-own-open=first-mate]'); await me.click('[data-own=first-mate] textarea')
+  await me.step('type', 'New Voyage: Nobody forgets a class.'); await me.step('key', ['Return'])
   await said('Three things would change the plan.')
   await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
   await me.click('[data-home-needs] [data-quiz-open]')

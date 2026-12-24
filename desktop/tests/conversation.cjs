@@ -109,13 +109,6 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.says('You said Hello')
   await emptied()
   assert.deepEqual(await me.run('questions'), [])
-  // What it may do is in the menu, as the Engine has it.
-  await me.click('[data-own-act=more]')
-  await me.click('[data-module-menu] button:last-of-type')
-  await me.until(`document.querySelector('[data-menu-note]')`, 'what it may do')
-  await me.shot('1c-may')
-  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-menu-note] ul')].map(x => x.children.length)`), [11, 2])
-  await me.run('key', ['Escape'])
   const [role] = (await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles
   assert.deepEqual([role.name, role.holder.harness], ['first-mate', 'Claude Code'])
   // Both sides are Engine messages, each under its own name.

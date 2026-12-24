@@ -1,9 +1,9 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { menuUnder, noteUnder } from './page-list'
+import { menuUnder } from './page-list'
 import { ownCards, type CardHost } from './own-cards'
 import { cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { onlyVoyageWords } from '../components/crew-conversation'
-import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMayHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
+import { ownAboutHTML, ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
@@ -212,15 +212,16 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (on && !(ok && (field.value || images.length || pieces.length)) && [document.body, on].includes(document.activeElement as HTMLElement)) (ok ? field : on).focus({ preventScroll: true })
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
-  type Pressed = { text: string; images: OwnPicture[]; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>> }
+  type Pressed = { text: string; images: OwnPicture[]; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
   const says = (p: Pressed) => p.images.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
   const now = (later?: boolean): Pressed => ({ text: field.value, images, pieces, beside: tagged(), there: true, ...(later ? { later } : {}) })
   async function send(press: Pressed = now()) {
     if (!says(press) || !page) return
     if (!page.project) { feedback.textContent = refusals.project; return }
-    // Pressed again before main has answered the last one: it goes next.
     // First mate reads a Page from the Engine, so what is written there goes first. Asked for in the press itself.
-    press.saved ??= press.beside?.save?.()
+    // The save outlasts the press, so main is told of it by what this gives.
+    if (!press.saved && press.beside?.save) { press.saved = press.beside.save(); press.held = port.hold?.(name) }
+    // Pressed again before main has answered the last one: it goes next.
     if (going) { pressed.push(press); return }
     going = press
     let behind = false
@@ -234,7 +235,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     // All of it was taken out while the Page was saved.
     if (!says(press)) { going = undefined; pressed = []; return }
     pressing = true
-    const ok = await act({ action: 'send', text: ownMessage(text, given), ...(later ? { later } : {}), pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}) })
+    const ok = await act({ action: 'send', text: ownMessage(text, given), ...(later ? { later } : {}), pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}), ...(press.held ? { held: press.held } : {}) })
     pressing = false
     going = undefined
     // It is in the conversation now. What was added meanwhile is the next one's, and words he wrote over it stay whole.
@@ -595,11 +596,6 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
   el.addEventListener('drop', ev => { if (ev.dataTransfer?.files.length) { ev.preventDefault(); add(ev.dataTransfer.files) } })
   el.addEventListener('submit', ev => ev.preventDefault())
   el.addEventListener('change', ev => ev.stopPropagation())
-  async function may() {
-    const out = await port.act({ action: 'may', role: name }).catch(() => false as const), more = head.querySelector<HTMLElement>('[data-own-act=more]')
-    if (!out || !out.may) { feedback.textContent = 'Marlotte’s Engine isn’t answering, so this can’t be shown now.'; return }
-    if (more && page) noteUnder(document.querySelector<HTMLElement>('main-host')!, more, `What ${page.title} may do`, ownMayHTML(page.title, out.may))
-  }
   // Nothing is drawn inside a line until it is opened: some hold a lot.
   el.addEventListener('click', ev => {
     ev.stopPropagation()
@@ -640,8 +636,7 @@ export function ownConversation(port: OwnPort, name: string, host: () => CardHos
     if (action === 'more') return menuUnder(document.querySelector<HTMLElement>('main-host')!, b, 'Conversation', [['New conversation', () => void act({ action: 'new' }), busy() || !page?.session],
       // Where the work happens is the Ship's, so it is here and not in the box.
       ...(page?.project && page.git !== false ? [[(page.direct ? 'Work in a separate copy' : 'Work in your own files') + (page.session ? ', in a new conversation' : ''), () => void act({ action: 'place', value: page!.direct ? 'copy' : 'project' }), busy()] as [string, () => void, boolean]] : []),
-      ...(page?.project ? [[`Change this Ship’s folder (${page.name_of_project})`, () => void act({ action: 'project' }), busy()] as [string, () => void, boolean]] : []),
-      [`What ${page!.title} may do`, () => void may()]])
+      ...(page?.project ? [[`Change this Ship’s folder (${page.name_of_project})`, () => void act({ action: 'project' }), busy()] as [string, () => void, boolean]] : [])])
     if (action === 'read') return then?.()
     // Nor the second press of a double-click, which was for what stood there before.
     if (action === 'stop' ? ev.detail > 1 : askBox.contains(b) && action !== 'read' && (fresh() || ev.detail > 1)) return

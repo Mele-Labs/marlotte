@@ -612,3 +612,27 @@ test('an answer goes only with a real press on that request, for what that butto
   for (const more of [{ repeat: true }, { shiftKey: true }, { isComposing: true }, { isTrusted: false }]) { enter('words', more); assert.equal(await answer('allow'), false, JSON.stringify(more)) }
   click('answers'); p.tick(); assert.equal(await answer('allow'), false, 'later')
 })
+
+test('one Return is one message, whichever way it is sent', async () => {
+  const field = { value: 'Hello', dataset: { crewComposer: 'first-mate', conversation: '', crewTarget: 'role' }, matches: s => s.startsWith('[data-own] textarea'), closest: s => s === '[data-own]' ? { dataset: { own: 'first-mate' } } : s.startsWith('textarea[data-crew-composer]') ? field : null }
+  const old = p => p.crew.act({ action: 'send', role: 'first-mate', text: 'Hello', conversation: '' }), own = p => p.crew.own.act({ action: 'send', role: 'first-mate', text: 'Hello' })
+  const pressed = () => { const p = load(false, false, false, true); p.fire('keydown', { isTrusted: true, key: 'Enter', target: field }); return p }
+  let p = pressed(); await own(p)
+  assert.equal(p.sent.at(-1)[2], true)
+  assert.equal(await old(p), false)
+  assert.equal(await p.crew.hold({ action: 'send', role: 'first-mate', text: 'Hello', conversation: '' }), false)
+  assert.equal(p.sent.length, 1)
+  p = pressed(); await old(p); await own(p)
+  assert.deepEqual(p.sent.map(x => [x[0], x[2]]), [['crew-act', undefined], ['own-act', false]])
+  // Beside a Page, Send waits for the Page to be saved. Its press is held for that message, and for no other.
+  p = pressed()
+  const n = p.crew.own.hold('first-mate')
+  assert.equal(p.crew.own.hold('first-mate'), undefined)
+  assert.equal(await old(p), false)
+  const later = more => p.crew.own.act({ action: 'send', role: 'first-mate', text: 'Hello', held: n, ...more }).then(() => p.sent.at(-1).slice(1))
+  assert.equal((await later({ role: 'engineer' }))[1], false)
+  assert.equal((await later({ action: 'again', id: 'a' }))[1], false)
+  assert.equal(JSON.stringify(await later()), JSON.stringify([{ action: 'send', role: 'first-mate', text: 'Hello' }, true]))
+  assert.equal((await later())[1], false)
+  assert.equal(load(false, false, false, true).crew.own.hold('first-mate'), undefined)
+})
