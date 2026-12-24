@@ -175,6 +175,9 @@ function setup() {
   return { ...w, home, state, binding, mode, calls, records, pending }
 }
 
+// Accept and Send back name the handback they were drawn for, which here is the one the page has now.
+const drawn = (view, r) => !['accept', 'return'].includes(r.action) || r.handback ? r
+  : { ...r, handback: [...view.steps, ...view.earlier ?? []].map(x => x.assignment ?? x).find(a => a.entry === r.target)?.handback?.entry ?? 've_none' }
 // The Sitting through the journal host, as the app opens it.
 async function host(s) {
   const handlers = {}, changes = []
@@ -183,8 +186,17 @@ async function host(s) {
   after(() => port.close())
   const settle = async () => { await port.sitting.idle(); await port.refresh(); await port.sitting.idle() }
   return { port, handlers, changes, settle, read: () => handlers['operator-read']().journal,
-    act: r => handlers['sitting-act'](null, r) }
+    act: r => handlers['sitting-act'](null, drawn(handlers['operator-read']().journal, r)) }
 }
+
+test('a press in a quiz is taken only for a Voyage that is listed, open and read', async () => {
+  const s = setup(), h = await host(s), act = r => h.handlers['quiz-act'](null, r)
+  for (const r of [undefined, {}, { action: 'answer', voyage: 7 }, { action: 'answer', voyage: 'elsewhere', question: 've_1', pick: 0, words: '' }, { action: 'tell', voyage: '__proto__' }]) await assert.rejects(act(r), JSON.stringify(r))
+  // One it does show, about a question that isn't a quiz's.
+  await assert.rejects(act({ action: 'answer', voyage: h.read().voyage.slug, question: 've_none', pick: 0, words: '' }))
+  await h.settle()
+  assert.deepEqual(s.records(), [])
+})
 
 test('only a resolved decision, an acceptance and a return, field for field, are ever recorded', () => {
   const decision = { voyage: 'v', kind: 'decision', level: 'recorded', supersedes: 've_1',
@@ -222,9 +234,12 @@ test('only a resolved decision, an acceptance and a return, field for field, are
   for (const input of refused) assert.throws(() => sitting.permitted(JSON.parse(JSON.stringify(input))), /Refused/, JSON.stringify(input))
   // The renderer names a target, the owner's words and which result was on the page, nothing else.
   assert.deepEqual(sitting.request({ action: 'answer', target: 've_1', answer: 'Yes' }), { action: 'answer', target: 've_1', answer: 'Yes' })
-  assert.deepEqual(sitting.request({ action: 'return', target: 've_1', reason: 'No tests.' }), { action: 'return', target: 've_1', reason: 'No tests.' })
+  assert.deepEqual(sitting.request({ action: 'return', target: 've_1', reason: 'No tests.', handback: 've_2' }), { action: 'return', target: 've_1', reason: 'No tests.', handback: 've_2' })
+  // Accept and Send back always say which handback they were drawn for.
+  for (const r of [{ action: 'return', target: 've_1', reason: 'no' }, { action: 'accept', target: 've_1', judgment: 'ok' }, { action: 'accept', target: 've_1', judgment: 'ok', handback: 've 2' }])
+    assert.throws(() => sitting.request(r), /Refused/, JSON.stringify(r))
   for (const r of [{ action: 'return', target: 've_1', judgment: 'no' }, { action: 'return', target: 've_1', reason: '  ' },
-    { action: 'return', target: 've_1', reason: 'x'.repeat(2001) }, { action: 'return', target: 've_1', reason: 'no', handback: 've 2' }, { action: 'answer', target: 've_1', answer: 'Yes', handback: 've_2' }, { action: 'return', target: 've_1', reason: 'no', assignment: 've_2' },
+    { action: 'return', target: 've_1', reason: 'x'.repeat(2001), handback: 've_2' }, { action: 'return', target: 've_1', reason: 'no', handback: 've 2' }, { action: 'answer', target: 've_1', answer: 'Yes', handback: 've_2' }, { action: 'return', target: 've_1', reason: 'no', handback: 've_2', assignment: 've_2' },
     { action: 'reject', target: 've_1', reason: 'no' }, { action: 'answer', target: 've_1', answer: 'Yes', kind: 'plan' },
     { action: 'accept', target: 've 1', judgment: 'ok' }, { action: 'answer', target: 've_1', answer: '' }, null, 'answer'])
     assert.throws(() => sitting.request(r), /Refused/, JSON.stringify(r))
@@ -521,7 +536,7 @@ test('an earlier handback of a step assigned again is history, and a press on it
     const words = action === 'accept' ? { judgment: 'Meets the brief.' } : { reason: 'Redo it.' }
     // The newer assignment has nothing handed back, so nothing to answer.
     await assert.rejects(async () => h.act({ action, target: b.id, ...words }), /Refused/)
-    await assert.rejects(async () => h.act({ action, target: a.id, ...words }), /Refused/)
+    assert.equal(await h.act({ action, target: a.id, ...words }), 'changed')
     await h.settle()
     assert.deepEqual(s.records(), [])
     assert.deepEqual(h.read().sitting, {})
@@ -1091,6 +1106,18 @@ test('after a send-back, a newer handback can be accepted or sent back again', a
   assert.equal(s.records().length, 2)
   assert.equal(s.records()[1].input.kind, 'acceptance')
   assert.equal(h.read().sitting[s.assigned.id].state, 'recorded')
+})
+
+test('an accept or a send-back drawn for an earlier handback is refused as changed, and writes nothing down', async () => {
+  const s = setup(), old = back(s), h = await host(s)
+  edit(s, (_, all) => all.push(e('build-marlotte', 'handback', { assignment: s.assigned.id, outcome: 'Second try.', commits: [], claims: [] })))
+  await h.port.refresh()
+  const target = s.assigned.id, now = h.read().steps.find(x => x.assignment).assignment.handback.entry
+  assert.notEqual(now, old)
+  for (const r of [{ action: 'accept', judgment: 'Fine.' }, { action: 'return', reason: 'No tests.' }]) assert.equal(await h.act({ ...r, target, handback: old }), 'changed')
+  await h.port.sitting.idle()
+  assert.deepEqual([s.records().length, h.read().sitting[target]], [0, undefined])
+  assert.equal(await h.act({ action: 'accept', target, judgment: 'Fine.', handback: now }), true)
 })
 
 test('a send-back held while a newer handback arrives ends stale, and says so with the owner\'s words', async () => {

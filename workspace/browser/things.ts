@@ -72,7 +72,7 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   const entry = d.decision || d.need || d.openSitting || d.openHandback || d.evidence
   if (v && entry) {
     const asked = v.decisions.find(x => x.entry === entry)
-    if (asked) return { key: `decision:${v.voyage.slug}:${entry}`, kind: 'decision', name: short(asked.question) }
+    if (asked) return { key: `decision:${v.voyage.slug}:${entry}`, kind: 'decision', name: short(asked.question.split('\n', 1)[0]) }
     // A row carries the assignment's entry, and a record the handback's own.
     const back = handbacks(v).find(x => x.ids.includes(entry))
     if (back) return { key: `handback:${v.voyage.slug}:${back.ids[0]}`, kind: 'handback', name: 'Work on ' + back.title }
@@ -207,7 +207,8 @@ export function standing(n: { key: string; kind: Kind; name: string; was: string
   }
   if (n.kind === 'decision' && v.voyage.slug === a) {
     const d = v.decisions.find(x => x.entry === b)
-    return d ? renamed(d.question, 'question') : changed('This question isn’t waiting any more.')
+    // A note from before kept the reason in the name too.
+    return d ? renamed(short(d.question) === short(n.name) ? d.question : d.question.split('\n', 1)[0], 'question') : changed('This question isn’t waiting any more.')
   }
   if (n.kind === 'handback' && v.voyage.slug === a)
     return handbacks(v).some(x => x.ids.includes(b)) ? same : gone('Newer work has taken its place.')

@@ -3,6 +3,7 @@ export const english = {
   discardLocal: 'Discard unsaved text',
   selectDraft: "Select draft",
   home: 'Home',
+  waitingOnYou: 'Waiting on you',
   conversations: 'Conversations',
   pages: 'Pages',
   files: 'Files',

@@ -125,15 +125,17 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     // First mate's own session, idle, with one reply already in it, or the lines given.
     if (own) {
       p.own = []
-      const heard = []; let rev = 1, now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
+      const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
+      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, draft) => { p.kept = draft; return window.unsentHost?.('keep', draft) ?? true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
+        page: async () => structuredClone(p.mate) }
+      p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }
       // What was said, from now on.
-      p.say = said => { items = said; rev++; heard.forEach(f => f()) }
-      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, now) => window.unsentHost?.('keep', now) ?? true, picture: async () => false }, changed: f => { heard.push(f); return () => {} }, files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
-        page: async () => ({ rev, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
-          copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }) }
+      p.say = said => { Object.assign(p.mate, { rev: p.mate.rev + 1, order: said.map(x => x.id), items: said }); p.tell('own') }
     }
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, kept, own, ship })
   const page = await context.newPage()
+  require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
@@ -299,7 +301,7 @@ if (require.main === module) (async () => {
       await goHome(page)
       await field.fill('Half a message')
       await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'architecture' ? { ...r, status: 'idle', busy: false } : r) }) })
-      await page.waitForFunction(() => ![...document.querySelectorAll('nav [data-crew-rail]')].some(x => x.innerText.includes('Turn in progress')))
+      await page.waitForFunction(() => ![...document.querySelectorAll('nav [data-crew-rail]')].some(x => x.innerText.includes('Working')))
       check('a crew change keeps the words and focus', (await field.inputValue()) === 'Half a message' && (await focus(page)) === 'crew-say-first-mate', await focus(page))
       await page.locator('#home-crew-first-mate').click()
       await page.waitForSelector('[data-crew-page=first-mate] >> visible=true')
@@ -2580,7 +2582,7 @@ if (require.main === module) (async () => {
       const v = await sent('What is left?')
       check(`a Voyage's own box is on its page, and carries the Voyage ${at}`, v?.kind === 'Voyage' && v.id === 'alpha-one', v)
       await page.locator('[data-own-act=more]').click()
-      await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'New conversation' }).click()
+      await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'New conversation', exact: true }).click()
       check(`New conversation is in the menu ${at}`, (await pressed(page)).own.some(r => r.action === 'new'), (await pressed(page)).own)
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
@@ -2657,7 +2659,7 @@ if (require.main === module) (async () => {
       check(`it has an edge, whether or not it leads ${at}`, await ask.evaluate(b => { const edge = () => parseFloat(getComputedStyle(b).borderTopWidth) > 0 || getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)', led = edge(); b.classList.remove('primary'); const quiet = parseFloat(getComputedStyle(b).borderTopWidth) > 0; b.classList.add('primary'); return led && quiet }))
       await shoot(page, `ask-plan-${width}`)
       await page.locator('[data-voyage-views] [data-view=review]').click(); await page.locator('[data-journal][data-view=review]').waitFor()
-      check(`and so does its empty Review, which says there is no plan ${at}`, await ask.count() === 1 && (await page.locator('[data-no-evidence]').innerText()) === 'No plan recorded.', await ask.count())
+      check(`and so does its empty Review, which says there is no plan ${at}`, await ask.count() === 1 && (await page.locator('[data-no-evidence]').innerText()) === 'There’s no plan yet.', await ask.count())
       await shoot(page, `ask-plan-review-${width}`)
       await ask.click(); await talking(page)
       const said = await conversation(page)

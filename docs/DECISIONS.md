@@ -184,6 +184,7 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 **The message box, and where the conversation opens.** On pictures of Home and a Voyage from `desktop/shell`: "That's much closer but the screenshots you sent need refined. Like the message first mate box. It's in a weird spot and what happens once I start messaging them". First mate's reading of it, not the owner's words:
 
 - One message box, at the foot of Home, in the same place as in the conversation. Sending leaves it there, and the conversation takes Home's place above it. Escape or Home goes back, and Home shows First mate's last words as one line that opens the conversation again.
+  Later the owner noted on that line: "It would be cool if I could somehow just start chatting right here." So pressing it opens the conversation there, and the one message box goes with it. Escape puts the box back at the foot. Sending from the foot is as above.
 - The plan has a Voyage's main column. Overview, Sitting and Review are on the Voyage, not in the sidebar, so the tree is a Mission and its Voyages.
 - One column holds the box, Needs you, the Missions and Pages, on Home, in the conversation and on a Voyage. A Mission's page shows its Voyages as the same cards.
 - An idle crew member is only a name in the sidebar, and a role nobody holds isn't listed, except First mate.
