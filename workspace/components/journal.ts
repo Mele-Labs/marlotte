@@ -1859,7 +1859,7 @@ type Marked = Pick<Listed, 'status' | 'started' | 'activity' | 'atWork'> & { slu
 const settledLamp = new Map<string, Lamp>([['held', 'held'], ['done', 'done']])
 function underWay(r: Marked, v?: JournalView | null): Lamp {
   if (v?.state !== 'ready' || v.voyage.slug !== r.slug)
-    return v?.state === 'ready' && v.lost ? 'lit' : r.atWork === 'review' ? 'review' : r.atWork || r.activity?.running ? 'go' : 'lit'
+    return v?.state === 'ready' && v.lost ? 'lit' : r.atWork === 'review' ? 'review' : r.atWork || reported(r)?.running ? 'go' : 'lit'
   if (!freshRead(v)) return 'lit'
   const now = v.steps.filter(inHand)
   return !now.length ? v.steps.some(s => s.status === 'failed') ? 'block' : 'lit' : now.every(s => stepLamp(s, true) === 'review') ? 'review' : 'go'
@@ -2059,7 +2059,7 @@ function agree(all: Listed[], key: 'missionTitle' | 'missionGoal'): string {
   return said.length === 1 ? said[0] : ''
 }
 const whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0
-function reported(r: Listed): Listed['activity'] {
+function reported(r: Pick<Listed, 'activity'>): Listed['activity'] {
   const a = r.activity
   return a && [a.running, a.done, a.total, a.held].every(whole) && a.running + a.done + a.held <= a.total ? a : undefined
 }

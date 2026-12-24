@@ -46,7 +46,8 @@ test('a Voyage’s light says only what its record says', () => {
   const lamp = (v, ...more) => voyageMark({ slug: 's', ...v }, ...more).match(/data-lamp="(\w+)"/)?.[1]
   // Started, with no word on whether anyone is at it: lit, and still.
   assert.equal(lamp({ status: 'open', started: true }), 'lit')
-  assert.equal(lamp({ status: 'open', started: true, activity: { running: 1 } }), 'go')
+  assert.equal(lamp({ status: 'open', started: true, activity: { running: 1, done: 0, total: 2, held: 0 } }), 'go')
+  assert.equal(lamp({ status: 'open', started: true, activity: { running: 3, done: 0, total: 2, held: 0 } }), 'lit', 'A report that can’t be true')
   assert.equal(lamp({ status: 'open', started: false }), 'off')
   assert.equal(lamp({ status: 'open' }), undefined)
   assert.equal(lamp({ status: 'open', started: true }, true), 'wait')
