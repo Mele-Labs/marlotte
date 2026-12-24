@@ -274,7 +274,7 @@ async function next() {
     stopped = false
     say(row({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'started' }))
     // Dies having begun on it, with nothing of it in its own record.
-    if (/^crash unsaved/.test(m.message.content)) process.exit(3)
+    if (/^crash unsaved|<(owner-[0-9a-f]{16})>\ncrash unsaved[^\n]*\n<\/\1>$/.test(m.message.content)) process.exit(3)
     if (m.message.content === '/context') {
       keep({ type: 'user', uuid: m.uuid, message: { role: 'user', content: '<command-name>/context</command-name>\n<command-message>context</command-message>\n<command-args></command-args>' } })
       const { uuid } = assistant({ type: 'text', text: '## Context Usage' }, true)

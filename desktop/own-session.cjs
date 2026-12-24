@@ -649,6 +649,7 @@ function open(cfg, o) {
     // was never read, and goes with the next one.
     // One it had begun on can be missing from its own record, and the next session goes by that.
     const taken = r.book.all('taken'), rows = taken.length && !cutting ? recorded(r).rows : []
+    if (r.hearing) heardBefore(r, recorded(r).rows)
     if (!cutting) r.book.lose(taken.filter(uuid => !rows.some(row => row.uuid === uuid)))
     over(r, { ...is(r.book.all('given'), 'never'), ...is(r.book.all('taken'), cutting ? 'stopped' : 'unanswered') })
     r.recalling = undefined
@@ -784,7 +785,7 @@ function open(cfg, o) {
     r.failing = undefined
     r.book.settle({ [uuid]: 'taken' })
     // What came before it has reached it with it.
-    if (r.recalling === uuid) { r.book.hear(r.recalls ?? []); r.recall = r.recalls = r.recalled = r.recalling = undefined }
+    if (r.recalling === uuid) { r.hearing = { uuid, ids: r.recalls ?? [] }; r.recall = r.recalls = r.recalled = r.recalling = undefined }
     if (r.changing.some(c => c.by === uuid)) { r.changing = r.changing.filter(c => c.by !== uuid); save(r) }
     restate(r)
     r.thread.splice(r.thread.indexOf(i), 1)
@@ -795,6 +796,13 @@ function open(cfg, o) {
     if (r.state === 'idle') state(r, 'working')
     seen(r)
     return true
+  }
+  // What a new session was told of the conversation before it is heard once its own record has the message that said so.
+  // Not known when the app was killed meanwhile, and then it stays as lost.
+  function heardBefore(r, rows) {
+    if (!r.hearing || !rows.some(row => row.uuid === r.hearing.uuid)) return
+    r.book.hear(r.hearing.ids)
+    r.hearing = undefined
   }
   // The Engine is told only what is so: everything up to here was given to Claude Code. It never passes one that
   // wasn't, or that nobody can tell of, and nothing here goes by it.
@@ -846,6 +854,7 @@ function open(cfg, o) {
     r.limit = !cutting && failed && r.failing === 'rate_limit' && taken.length ? { of: r.book.owner(taken.at(-1)), ...(r.resets ? { until: r.resets } : {}) } : undefined
     ending(r)
     // The line about signing in says how to go on.
+    if (r.hearing) heardBefore(r, recorded(r).rows)
     if (signIn) refused(r, words, !undone.includes(taken.at(-1)))
     r.begun.clear()
     over(r, { ...is(taken, cutting ? 'stopped' : signIn ? 'ended' : failed ? 'unanswered' : 'answered'), ...is(undone, 'refused') })

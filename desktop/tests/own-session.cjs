@@ -344,6 +344,15 @@ test('a message Claude Code began on and never saved stays listed, whatever it a
   await me.say('what have I said'); await me.idle()
   assert.match(me.last(), /May tables/)
   assert.deepEqual(listed(me), [])
+  // Given it, and lost at once too: nobody has heard either.
+  const twice = await session('listed-lost-twice')
+  await twice.act('project'); await twice.say(lost); await twice.until('the end', p => p.trouble)
+  await twice.say('crash unsaved: and June'); await twice.until('the end', p => p.trouble && !p.items.some(i => i.queued))
+  assert.deepEqual([waits(twice), listed(twice)], [[lost + ' no', 'crash unsaved: and June no'], [STOPPED, ['unsent', 'First mate may not have your message', '']]])
+  // The one after is given both, and keeps them.
+  await twice.say('what have I said'); await twice.idle()
+  assert.match(twice.last(), /May tables[^]*and June/)
+  assert.deepEqual(listed(twice), [])
 })
 
 test('killed at any of the first writes of a message, it is listed as long as the conversation offers to send it again', { timeout: 120_000, skip: real && 'counts the stand-in’s work' }, async () => {
