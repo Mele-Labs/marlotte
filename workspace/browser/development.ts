@@ -2201,8 +2201,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         : listed().some(v => v.slug === id) && (!entry || shownSlug() !== id || lastView?.state === 'ready' && (inQuiz(lastView, entry) || inPlan(lastView, entry) || lastView.decisions.some(d => d.entry === entry)))
       await observe()
       // It may be newer than the app's last look at the Engine.
-      if (!known() && await port.refresh?.().catch(() => false)) await observe()
-      if (lastView?.state === 'ready' && lastView.lost && !known()) return say('Couldn’t reach the Engine. Try again.', { failed: true })
+      const read = known() || !port.refresh || await port.refresh().catch(() => false)
+      if (read && !known()) await observe()
+      if (!known() && (!read || !(lastView?.state === 'empty' || (lastView?.state === 'ready' && !lastView.lost)))) return say('Couldn’t reach the Engine. Try again.', { failed: true })
       if (kind === 'mission' && grouped(listed()).missions.has(id)) return void go({ view: 'mission', mission: id })
       if ((kind === 'voyage' || kind === 'decision') && listed().some(v => v.slug === id)) {
         if (!entry || shownSlug() !== id) await openListed(id)
@@ -2757,7 +2758,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       pane.querySelector<HTMLElement>(`button[data-choose="${CSS.escape(entry)}"]`)?.focus()
     }
     paintBrief = () => redraw(brief, homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot())))
-    const observe = async () => {
+    // Done when what the page has is current: a look that a later one overtook waits for that one.
+    let latest: Promise<void> | undefined
+    const observe = () => {
+      const mine: Promise<void> = look().then(() => { if (latest !== mine) return latest })
+      return latest = mine
+    }
+    const look = async () => {
       const current = ++generation
       const data = await port.observe().catch(() => null)
       if (generation !== current) return
