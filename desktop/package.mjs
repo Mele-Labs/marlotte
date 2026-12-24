@@ -31,9 +31,6 @@ assert(sourceOnly || assignment || codex || !trial || trial === 'hidden' || (tri
 const { STOCK_ZIP, PACK_TOOLS } = process.env
 // Local, sealed read-only test application with its own macOS identity.
 const namedStatus = journaling && trial==='journal' && process.argv[10]==='--named-status'
-const messaging = journaling && trial==='journal' && process.argv[10]==='--messaging'
-if (messaging) assert(STOCK_ZIP && PACK_TOOLS && slot==='real' && process.argv.length===13 &&
-  ['engineer','first-mate'].includes(process.argv[12]))
 if (namedStatus) assert(STOCK_ZIP && PACK_TOOLS && slot==='real' && process.argv.length===12)
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 const read = fs.readFileSync
@@ -154,7 +151,7 @@ if (journaling) {
   // The reviewed native bridge and its digest come together, for an enrolled Ship only,
   // and only into a sealed app. A source stage never carries pins.
   assert(!CREW_BRIDGE === !CREW_BRIDGE_SHA256)
-  assert(!CREW_BRIDGE || ((CREW_CLAUDE || messaging) && STOCK_ZIP && PACK_TOOLS))
+  assert(!CREW_BRIDGE || (CREW_CLAUDE && STOCK_ZIP && PACK_TOOLS))
   if (reviewFixture) {
     // Source-only rehearsal. No launcher, native bridge, Sitting or credential.
     assert(!CREW_CLAUDE && !CREW_BRIDGE && !CREW_BRIDGE_SHA256)
@@ -166,19 +163,6 @@ if (journaling) {
     for (const name of ['crew-startup','native-package-check','pilot-menu','pilot-evidence','pilot-suites','pilot-suite-history','pilot-turn','pilot-review','pilot-select','pilot-check','pilot-example','pilot-change',
       'pilot-workspace','crew-state','crew-supervisor'])
       emit(name + '.cjs',read(desktop + '/' + name + '.cjs'))
-  } else if (messaging) {
-    assert(!CREW_CLAUDE && !CREW_PATH && !CREW_SHIP && CREW_BRIDGE && voyage && repo)
-    const {checkBridge,BRIDGE}=createRequire(import.meta.url)('./native-package-check.cjs')
-    assert(path.basename(CREW_BRIDGE)===BRIDGE &&
-      checkBridge({root:path.dirname(CREW_BRIDGE),digest:CREW_BRIDGE_SHA256}).ok)
-    const ship=process.argv[11]
-    buildPlan.journal.statusShip=ship
-    const storage=createRequire(import.meta.url)('./crew-state.cjs').stage({home,repo,ship})
-    bridge={file:CREW_BRIDGE,digest:CREW_BRIDGE_SHA256,name:BRIDGE,checkBridge,storage}
-    for(const file of ['crew-state','crew-startup','native-package-check','crew-enrollment-status',
-      'packaged-dialogue','native-owner-dialogue','voyage-dialogue-host','voyage-dialogue',
-      'dialogue-outbox','thread-delivery'])
-      emit(file+'.cjs',read(desktop+'/'+file+'.cjs'))
   } else if (namedStatus || process.argv[10] === '--crew-status') {
     assert(!CREW_CLAUDE && !CREW_BRIDGE && (namedStatus || (!STOCK_ZIP && !PACK_TOOLS)) && process.argv.length === 12)
     buildPlan.journal.statusShip = process.argv[11]
@@ -287,7 +271,6 @@ emit(
   JSON.stringify({
     name: 'marlotte-development',
     productName: name,
-    ...(messaging ? {dialogueBundle:1} : {}),
     ...(namedStatus ? {statusBundle:1} : {}),
     version: '0.1.0',
     codex, assignment, development,
@@ -377,7 +360,7 @@ if (bridge) {
   // signing would change the pinned digest. The app's own seal covers the file.
   const { journal } = JSON.parse(read(stage + '/package.json')).buildPlan
   emit('crew-pins.cjs', `module.exports = ${JSON.stringify({ bridgeDigest: bridge.digest,
-    journalDigest: sha(JSON.stringify(journal)), ...(messaging ? {role:process.argv[12],storage:bridge.storage} : {launcherDigest:sha(read(journal.crew.claude))}) })}\n`)
+    journalDigest: sha(JSON.stringify(journal)), launcherDigest: sha(read(journal.crew.claude)) })}\n`)
   // The source tree is never a launchable copy of an enrolled package.
   try {
     await archive()

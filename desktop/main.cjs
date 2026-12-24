@@ -158,17 +158,13 @@ async function start(root) {
   const below = deck({ presses: () => presses, engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
     app: { build: pkg.pin, profile: pkg.profile, pid: process.pid, runtime: process.versions.electron, engineHome: journal?.home ?? null, folder: root } })
   for (const [name, fn] of Object.entries(below)) handle('deck-' + name, fn)
-  let crewHost, dialogue, externalDialogue, attention
+  let crewHost, attention
   if (journal) {
     try {
       // Compiled in by the packager. Null means a build without the native bridge.
       // Read before the crew check, so a build with pins cannot open without its crew.
       const pins = require('./crew-pins.cjs')
-      if (pkg.dialogueBundle !== undefined) {
-        if (!app.isPackaged || silent) throw Error('Packaged dialogue required')
-        dialogue = require('./packaged-dialogue.cjs').open(pkg,pins)
-        externalDialogue = dialogue.storage
-      } else if (pkg.statusBundle !== undefined) {
+      if (pkg.statusBundle !== undefined) {
         const resources = join(pkg.base,'real','Marlotte Development.app','Contents','Resources')
         if (pkg.statusBundle !== 1 || !app.isPackaged || pkg.main !== 'main.cjs' || silent ||
             pkg.slot !== 'real' || pkg.profile !== 'test' || process.resourcesPath !== resources ||
@@ -181,24 +177,11 @@ async function start(root) {
       if (journal.pilot && (app.isPackaged || pins !== null || journal.crew || journal.state ||
           journal.home !== join(pkg.base,'home') || journal.repo !== join(pkg.base,'repo')))
         throw Error('Offline sample requires a disposable review stage')
-      if (!dialogue && pins !== null) {
+      if (pins !== null) {
         if (!app.isPackaged || __dirname !== join(process.resourcesPath, 'app.asar')) throw Error('Packaged desktop required')
         require('./crew-runtime.cjs').supplyOffline(pins)
       }
-      if (Object.hasOwn(journal,'dialogueFixture')) {
-        // Only the silent test entry supplies this adapter. Never fall through
-        // to the launcher or enable a second reader on a status window.
-        if (app.isPackaged || pins !== null || !silent || pkg.main !== 'build-test.cjs' ||
-            journal.dialogueFixture !== true || journal.crew || journal.pilot || journal.state ||
-            journal.statusShip !== undefined || journal.visuals || journal.voyage !== 'review' ||
-            !/^\/private\/tmp\/d21-crew-[\w-]+$/.test(pkg.base) ||
-            __dirname !== join(pkg.base,'stage','src') || journal.home !== join(pkg.base,journal.nativeFixture===true?'fixture':'home') ||
-            journal.repo !== join(pkg.base,'repo') || journal.cli !== join(pkg.base,'stage','marlotte'))
-          throw Error('Disposable dialogue stage required')
-        dialogue = require('./dialogue-rehearsal.cjs')
-        externalDialogue = dialogue.enroll(journal)
-        journal.statusShip = externalDialogue.ship
-      } else if (journal.crew) {
+      if (journal.crew) {
         require('./crew-state.cjs').verify({ ...journal.crew, home: journal.home, repo: journal.repo, state: journal.state })
         crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm(), key => voyage?.pinMessage(key))
       }
@@ -226,7 +209,7 @@ async function start(root) {
     crewHost.reports.watch(() => broadcast('reports-changed'))
   }
   const voyage = pkg.buildPlan?.journal ? await require('./journal.cjs').open(pkg, handle, broadcast,
-    { openPath: path => shell.openPath(path), ...(externalDialogue ? {externalDialogue} : journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {}) })
+    { openPath: path => shell.openPath(path), ...(journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {}) })
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
@@ -237,25 +220,6 @@ async function start(root) {
   if (voyage?.sitting && crewHost?.hasOwn) attention = require('./attention.cjs').serve({ silent, front: () => !!BrowserWindow.getFocusedWindow(), win: () => BrowserWindow.getAllWindows()[0], reveal, journal: voyage.attention, own: crewHost, record: port.attention, handle, broadcast })
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
   const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage, crewHost?.work) : undefined
-  if (dialogue) {
-    try {
-      crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
-        target:await dialogue.target(externalDialogue, voyage),
-        handle, pinDialogue:voyage.pinDialogue, changed:()=>broadcast('crew-changed'),
-        accepts:sender=>views.has(sender) && !sender.isDestroyed() && sender.getURL()===url,
-        subscribe:dialogue.subscribe, window:dialogue.focus
-      })
-      dialogue.attach?.(crewHost.proposal)
-    } catch (error) {
-      if (silent) throw error
-      why('Marlotte did not open', error)
-      await dialog.showMessageBox({type:'error',buttons:['Quit'],
-        message:'Marlotte couldn’t open this crew conversation.',
-        detail:'Check that the Voyage is open and the selected crew member is connected. No message was sent.'})
-      app.exit(1)
-      return
-    }
-  }
   const work = require('./package.json').assignment
     ? await require('./assignment.cjs').open(root, port, () => broadcast('turn-changed'))
     : !codex && require('./package.json').main === 'launch.cjs' && require('./example.cjs').open(root, port, () => broadcast('turn-changed'))
@@ -441,13 +405,6 @@ async function start(root) {
     views.add(v)
     v.on('console-message', ({ level, message }) => { if (['warning', 'error'].includes(level)) log.note(`window ${level}: ${message}`) })
     v.on('render-process-gone', (_, { reason }) => log.note('window stopped: ' + reason))
-    if (dialogue) {
-      const stop = () => { void crewHost.close() }
-      v.once('did-start-navigation', () => v.once('did-start-navigation',stop))
-      v.once('render-process-gone',stop)
-      v.once('destroyed',stop)
-      win.on('focus',()=>dialogue.focus.emit('focus'))
-    }
     if (voyage) {
       for (const event of ['did-start-navigation', 'render-process-gone', 'destroyed'])
         v.on(event, voyage.dismiss)

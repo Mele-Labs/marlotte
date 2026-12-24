@@ -143,6 +143,8 @@ A build that finds the file damaged, or from a newer build, renames it to `<role
 
 To close a row, record the replacement revision, exact check and independent result from a clean environment without the old roots. Reproducing a historical observation and qualifying a successor are different tasks. Never relocate an active dependency to simulate its absence.
 
+Left over since the messaging-only build was retired (`2ee63216`, 24 Dec 2026), to remove in one later change: the Rust feature `messaging-dialogue` with `scripts/check-dialogue-addon`, the message-inbox screens (`messagingOnly` in `workspace/`), and the `operator-test` mode of `desktop/package.mjs`.
+
 ### Read-only access to the Engine: asked for versus enforced
 
 | Field | Record |

@@ -4,7 +4,7 @@
     scripts/heavy scripts/check-older-engine /path/to/older/checkout [pages]
 
 Builds marlotte-fleetd with --cfg crew_messaging in both trees and runs one after the other on disposable homes, through
-the socket. Give it a worktree of main. It uses no network.
+the socket. Give it a worktree of main, or of an older commit in this tree's history. It uses no network.
 
 At the same schema, the older Engine reads the newer one's store as it is. At schema 9 or 10, the older Engine makes the
 home, this tree upgrades it, uses it and goes back, the older Engine goes on with every record, and this tree upgrades it
@@ -66,6 +66,17 @@ class Running:
         self.process.wait(20)
 
 
+def git(*args, tree=root):
+    return subprocess.run(["git", "-C", tree, *args], capture_output=True, text=True)
+
+
+# Both can offer the same operations, so what makes a checkout older is its commit, and that its Engine differs.
+older, this = git("rev-parse", "HEAD", tree=sys.argv[1]).stdout.strip(), git("rev-parse", "HEAD").stdout.strip()
+if not older or git("merge-base", "--is-ancestor", older, this).returncode:
+    sys.exit("that checkout is not older: its commit is not in this tree's history")
+if git("diff", "--quiet", older, this, "--", "crates", "Cargo.toml", "Cargo.lock").returncode != 1:
+    sys.exit("that checkout's Engine is this one: nothing under crates/ differs")
+
 new, old = build(root, f"{root}/target/older-engine-new"), build(sys.argv[1], f"{root}/target/older-engine-old")
 work = tempfile.mkdtemp(prefix="moe-", dir="/private/tmp")
 home = f"{work}/h"
@@ -98,7 +109,6 @@ def same_schema():
     with Running(old) as status:
         assert status["schema"] == schema, "give an older checkout at the same schema"
         assert "pages.read" in [o["name"] for o in call("catalogue.list", {})["operations"]]
-        assert not [o for o in call("catalogue.list", {})["operations"] if o["name"] == "pages.read" and o["v"] == 2], "that checkout is not older"
         read = lambda revision: call("pages.read", {"ship": "demo", "page": page, "revision": revision}, "owner", v=1)["paragraphs"][0]["text"]
         assert [read(n) for n in (1, 2, 3)] == ["one", "the owner's", "First mate's"]
         assert call("pages.list", {"ship": "demo"}, "owner", v=1)["pages"][0]["revision"] == 3
