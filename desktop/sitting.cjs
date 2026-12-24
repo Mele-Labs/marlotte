@@ -140,6 +140,7 @@ function call(binding, op, input, key) {
 const LOOKUPS = 10
 
 // What the owner may say. Everything else about the record comes from the host.
+const wordsOf = body => digest(String(body.resolution ?? body.judgment ?? body.reason))
 const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
   // An answer from the card says which option is chosen, by number, or null for none. Beside an
@@ -160,6 +161,22 @@ function open(binding, { read, changed }) {
   check()
   // Whether the file may differ from what is kept here, because a write failed. Any later write puts it right.
   let unsaved = false
+  // Each press made here, as its key and a digest of its words, one to a line, so what the Engine holds under the
+  // owner's name can be told from what was pressed in this app. It is kept beside the crew's conversations, which every
+  // build of the app reads, as a press made in one can go to First mate from the next. Lines are only added, so two
+  // builds open at once lose none. One that couldn't be written costs only their press on Send.
+  const proofs = join(binding.crew?.hostDir ?? binding.state, 'presses-v1.jsonl'), pressed = new Set()
+  const proof = (key, body) => JSON.stringify([key, wordsOf(body)])
+  const prove = a => {
+    const line = proof(a.key, a.input.body)
+    if (!pressed.has(line)) try { pressed.add(line); records.append(proofs, JSON.parse(line)) } catch { /* known until the app stops */ }
+  }
+  try {
+    const kept = records.readText(proofs)
+    for (const line of kept.split('\n')) if (line) pressed.add(line)
+    // Cut off by a stop, the last line would spoil the next.
+    if (kept && !kept.endsWith('\n')) records.append(proofs, '')
+  } catch { /* none yet, or none that can be read */ }
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
@@ -185,6 +202,8 @@ function open(binding, { read, changed }) {
   } catch (e) { if (e.code !== 'ENOENT') throw e }
   for (const a of actions) if (a.state === 'sending') cut.add(a)
   save(actions)
+  // Held by a build that kept no proof, they were still pressed here.
+  for (const a of actions) prove(a)
   let busy = Promise.resolve(), looking
   // How often each was looked up, and what had settled its target, in which journal by its newest entry, when each was last checked.
   const looked = new WeakMap(), checked = new WeakMap()
@@ -385,6 +404,7 @@ function open(binding, { read, changed }) {
       // A write can fail once it is on disk. It is taken back, so an answer said to be unsaved isn't found there later.
       try { save([...next, action]) } catch { try { save(actions) } catch { unsaved = true } throw new Unsaved() }
       actions = [...next, action]
+      prove(action)
       changed()
       void serial(() => deliver(action))
       return action.key
@@ -400,6 +420,8 @@ function open(binding, { read, changed }) {
       return looking ??= sent.then(() => look(view)).finally(() => { looking = undefined })
     },
     idle: () => Promise.all([busy, looking]),
+    // Whether this entry is a press made in this app, word for word. Any program on this Mac can record as the owner.
+    pressed: entry => pressed.has(proof(entry.key, entry.body)),
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
     view(view) {
