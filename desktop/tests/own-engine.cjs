@@ -67,7 +67,7 @@ test('First mate’s words go under its own binding', async () => {
     [failed('forbidden', { reason: 'not_participant' }), 1, 'refused'],
     [failed('refused', { reason: 'idempotency_key_reused' }), 1, 'refused'],
     [failed('bad_input', { field: 'body' }), 1, 'refused'],
-    [failed('internal'), 1, 'unknown'],
+    [failed('internal'), 1, 'unknown'], [failed('outcome_unknown'), 1, 'unknown'],
     [failed('unreachable'), 2, 'offline'], [failed('usage'), 64, 'ended'], [{}, 1, 'unknown'],
   ]) { answers(reply, code); assert.equal((await e.answer('cl_1', 'th_1', 'id', 'Done')).state, state, JSON.stringify(reply)) }
 })

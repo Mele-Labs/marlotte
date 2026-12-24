@@ -39,6 +39,8 @@ const BINDING_ENDED: u16 = 1008;
 /// stretch earns the whole of it back.
 const REOPEN_FOR: Duration = Duration::from_secs(10);
 const REOPEN_AFTER: Duration = Duration::from_millis(250);
+/// What a request that began just inside the limit still gets, so a lost connection is told as one and not as silence.
+const LAST_TRY: Duration = Duration::from_secs(1);
 
 #[derive(Subcommand)]
 pub enum CrewVerb {
@@ -794,14 +796,18 @@ fn may_retry(since: Instant) -> bool {
     since.elapsed() + REOPEN_AFTER < REOPEN_FOR
 }
 
-/// A request's answer, if it comes within what is left of the limit.
+/// A request's answer, if it comes within what is left of the limit, or within [`LAST_TRY`].
 async fn answered<T, E>(since: Instant, request: impl std::future::Future<Output = Result<T, E>>) -> Result<T, Failure>
 where
     Failure: From<E>,
 {
-    match tokio::time::timeout(REOPEN_FOR.saturating_sub(since.elapsed()), request).await {
-        Ok(answer) => Ok(answer?),
-        Err(_) => Err(Failure::Unreachable("The Engine took a request and did not answer it. Run crew wait again once it responds.".to_owned())),
+    let answer = tokio::time::timeout(REOPEN_FOR.saturating_sub(since.elapsed()).max(LAST_TRY), request).await;
+    match answer.map(|answer| answer.map_err(Failure::from)) {
+        // The client has a limit of its own. Whichever ends first, the answer is the same.
+        Err(_) | Ok(Err(Failure::NotAnswering(_))) => {
+            Err(Failure::Unreachable("The Engine took a request and did not answer it. Run crew wait again once it responds.".to_owned()))
+        }
+        Ok(answer) => answer,
     }
 }
 
@@ -874,7 +880,7 @@ fn name_of(thread: &marlotte_engine_api::ThreadShown, party: &str) -> String {
 
 /// Whether a read got no usable answer, as when the Engine stops during it. A refusal is an answer.
 fn connection_lost(error: &Failure) -> bool {
-    matches!(error, Failure::Unreachable(_) | Failure::Client(_))
+    matches!(error, Failure::Unreachable(_) | Failure::NotAnswering(_) | Failure::Client(_))
 }
 
 /// The sender's name and the thread's subject, for a wake.

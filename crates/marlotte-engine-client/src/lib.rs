@@ -11,13 +11,14 @@ mod start;
 mod stream;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::header::{CONTENT_TYPE, HOST};
 use hyper::{Request, StatusCode};
 use hyper_util::rt::TokioIo;
-use marlotte_engine_api::{Call, Reply, CALLER_HEADER};
+use marlotte_engine_api::{catalogue, Call, Reply, CALLER_HEADER};
 use tokio::net::UnixStream;
 
 pub use bundle::{build_mismatch, build_of, installed_app, sha256_hex};
@@ -68,6 +69,9 @@ pub fn is_standard_home(home: &Path) -> bool {
 pub(crate) fn same_place(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
+
+/// How long an Engine that accepts connections may take to answer a call, or to open its event stream.
+pub const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Talks to the Engine whose home is `home`. Each call opens its own connection to the socket.
 #[derive(Clone)]
@@ -154,8 +158,42 @@ impl EngineClient {
     }
 
     /// Runs one operation. An error reply is `Ok`, with `ok: false`; `Err` means the call never
-    /// got a reply from the Engine.
+    /// got a reply from the Engine. It waits [`ANSWER_WAIT`] for one. With none by then, or with the connection broken,
+    /// a call that was sent and can change something is [`ClientError::OutcomeUnknown`].
     pub async fn call(&self, call: Call) -> Result<Reply, ClientError> {
+        let op = call.op.clone();
+        let sent = AtomicBool::new(false);
+        // One that was never sent did nothing. An operation this client doesn't know may change something.
+        // The catalogue calls `threads.mark_read` a read, since it takes no idempotency key, but it moves the read mark.
+        let changes = || {
+            sent.load(Ordering::Relaxed)
+                && (op == "threads.mark_read"
+                    || catalogue().operations.iter().find(|known| known.name == op).is_none_or(|known| known.mutating))
+        };
+        match tokio::time::timeout(ANSWER_WAIT, self.exchange(call, &sent)).await {
+            Err(_) if changes() => Err(ClientError::OutcomeUnknown(format!(
+                "The Engine took this and gave no answer in {} seconds, so whether it was done isn't known. Look before you send it again. {} may say why.",
+                ANSWER_WAIT.as_secs(),
+                self.home.join("fleet.log").display()
+            ))),
+            Err(_) => Err(self.not_answering()),
+            Ok(Err(ClientError::Transport(broke))) if changes() => {
+                Err(ClientError::OutcomeUnknown(format!("{broke} Whether this was done isn't known. Look before you send it again.")))
+            }
+            Ok(outcome) => outcome,
+        }
+    }
+
+    pub(crate) fn not_answering(&self) -> ClientError {
+        ClientError::NotAnswering(format!(
+            "The Engine is running but isn't answering: it gave no answer in {} seconds. It was left as it is. Try again in a moment. {} may say why.",
+            ANSWER_WAIT.as_secs(),
+            self.home.join("fleet.log").display()
+        ))
+    }
+
+    /// Sets `sent` once the Engine may have the call.
+    async fn exchange(&self, call: Call, sent: &AtomicBool) -> Result<Reply, ClientError> {
         let body = serde_json::to_vec(&call).map_err(|e| ClientError::Transport(format!("The call did not encode: {e}.")))?;
         let mut request = Request::post("/v1/call")
             .header(HOST, "localhost")
@@ -172,7 +210,12 @@ impl EngineClient {
             .await
             .map_err(transport)?;
         let exchange = async move {
-            let response = sender.send_request(request).await.map_err(transport)?;
+            sent.store(true, Ordering::Relaxed);
+            let response = sender.send_request(request).await.map_err(|e| {
+                // hyper cancels a request that it had not begun to write.
+                sent.store(!e.is_canceled(), Ordering::Relaxed);
+                transport(e)
+            })?;
             drop(sender);
             let status = response.status();
             let body = response.into_body().collect().await.map_err(transport)?.to_bytes();
