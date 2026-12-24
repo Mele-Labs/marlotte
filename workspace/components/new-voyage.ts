@@ -133,7 +133,6 @@ export function newVoyageActs(v: NewVoyage, w: Work | undefined): string {
   return v.stands === 'read' && !working(w) ? off : ''
 }
 // What a goal waits on the owner for, on Home. Nothing while First mate has it, or once its Voyage is there.
-export type GoalNeed = { key: string; title: string; words: string }
 export function goalNeeds(v: NewVoyage, w: Work | undefined): string {
   if (v.gone || v.settled || v.slug) return ''
   if (v.maybe) return `First mate started ${started(v.maybe)}. Is that for this goal?`
