@@ -808,7 +808,7 @@ function row(s: Step, index: number, shared: string, hold = '', actionable = tru
   const issue = a ? problem(a) : ''
   // Who has it, always. Then where the row came from, unless that is only First mate's plan.
   const plain = shared || (!a && from === 'Reported by ' + person('first-mate'))
-  const said = [s.role && !a ? e(person(s.role)) : '', plain ? '' : a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from].filter(Boolean)
+  const said = [plain ? '' : a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from].filter(Boolean)
   const under = said.length > 1 ? meta(said) : said[0]
   // Who checked it and who accepted it. The step's page has the rest.
   const state = !a || s.again ? '' : issue || !verified(a) ? verification(a) : icon('done') + meta(['Checked by ' + e(person(verified(a)!.ranBy)), a.accepted ? acceptedBy(a.accepted) : a.acceptedBefore ? redone(a) : claimed(a)])
@@ -816,7 +816,7 @@ function row(s: Step, index: number, shared: string, hold = '', actionable = tru
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${stepTitle(s)}</button>
       ${hold ? `<div data-hold>${hold}</div>` : ''}
-      ${a ? `<div data-holder>${face(a.holder.role, actionable && !!inHand(s))}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
+      ${a ? `<div data-holder>${face(a.holder.role, actionable && !!inHand(s))}<p data-assignment>${holder(a.holder)}</p></div>` : s.role ? `<div data-holder>${face(s.role)}<p data-assignment>${e(person(s.role))}</p></div>` : ''}
       ${s.outcome && !hold ? `<p data-step-outcome>${e(s.outcome)}</p>` : ''}
       ${under ? `<p data-source>${under}</p>` : ''}
       ${state ? `<p data-verification${issue ? ` data-problem="${issue}"` : ''}>${state}</p>` : ''}
