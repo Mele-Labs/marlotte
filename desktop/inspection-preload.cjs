@@ -20,8 +20,8 @@ if (process.argv.includes('--operator-view')) {
     let pressed
     window.addEventListener('click', event => {
       if (!event.isTrusted) return
-      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled')
-      pressed = button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
+      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-quiz-open]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
+      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + (button.dataset.slug ?? button.dataset.quizOpen)) : undefined
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
     // ⌘↵ in an answer is a press of that form's own Record answer. The page then clicks the button
@@ -52,15 +52,37 @@ if (process.argv.includes('--operator-view')) {
     }
     actions.visual = ticket => typeof ticket==='string' && consume('visual:' + ticket)
       ? ipc.invoke('journal-visual',ticket) : Promise.resolve(null)
+    actions.evidence = ticket => typeof ticket === 'string' && consume('evidence:' + ticket)
+      ? ipc.invoke('journal-evidence', ticket) : Promise.resolve(null)
     // Unsent words, kept on this Mac. Neither sends anything, so neither needs a press.
     actions.drafts = { read: () => ipc.invoke('voyage-drafts-read'), keep: kept => ipc.invoke('voyage-drafts-keep', kept) }
     actions.recheck = ticket => typeof ticket === 'string' && consume('recheck:' + ticket)
       ? ipc.invoke('journal-recheck', ticket) : Promise.resolve(false)
     // Reads only, and names nothing, so it needs no press.
     actions.records = () => ipc.invoke('journal-records')
+    actions.planOf = page => ipc.invoke('journal-plan-of', page)
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
     actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
+    // A quiz answer goes out from a trusted press of its button, or ⌘↵ in the quiz, once. The permit is what
+    // was pressed, on which question, and the choice and words there at that moment, so nothing else can go.
+    let quizPress
+    const quizPressed = button => {
+      const { quizPress: act, quizOn: on } = button?.dataset ?? {}
+      const form = act === 'answer' ? button.closest('[data-quiz]')?.querySelector('[data-quiz-form]') : act === 'change' && button.closest('[data-approve]')?.querySelector('[data-approve-form]')
+      quizPress = act && JSON.stringify([act, on, ...(form ? [form.querySelector('input:checked')?.value ?? null, form.querySelector('textarea').value.trim()] : [])])
+      setTimeout(() => { quizPress = undefined }, 0)
+    }
+    window.addEventListener('click', event => { if (event.isTrusted) quizPressed(event.target.closest?.('button[data-quiz-press]:enabled')) }, true)
+    window.addEventListener('keydown', event => {
+      if (event.isTrusted && !event.repeat && event.key === 'Enter' && event.metaKey) quizPressed(event.target.closest?.('[data-quiz]')?.querySelector('button[data-quiz-press=answer]:enabled') ?? event.target.closest?.('[data-approve]')?.querySelector('button[data-quiz-press=change]:enabled'))
+    }, true)
+    actions.quiz = request => {
+      const { action, voyage, question, pick, words } = request ?? {}
+      const ok = quizPress !== undefined && quizPress === JSON.stringify(['answer', 'change'].includes(action) ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, ['skip', 'approve'].includes(action) ? question : voyage])
+      quizPress = undefined
+      return ok ? ipc.invoke('quiz-act', request) : Promise.resolve(false)
+    }
   }
   if (process.argv.includes('--journal-view') && !process.argv.includes('--journal-only')) {
     // A crew action goes out only from a trusted press of its own button, or
@@ -131,23 +153,44 @@ if (process.argv.includes('--operator-view')) {
     }
     // The owner's own Claude Code sessions. A page can read them. Anything that acts needs a real press
     // or keystroke in this window a moment before. Only a press that landed on Send or Start, or Return in that
-    // conversation's box, can give a crew member its role, and main is told whether this was one. This does not
-    // show that he meant it: a script already in the page could put a button marked as Send under his pointer, or
-    // change the words before they go. Nor is a message to a role already held kept to one for each press.
+    // conversation's box, can give a crew member its role, and main is told whether this was one. Asking
+    // for a quiz or sending its answers can too, by the permit above. None of this shows that he meant it: a script
+    // already in the page could put a button marked as Send under his pointer, or change the words before they go.
+    // Nor is a message to a role already held kept to one for each press.
     const starts = (event, of) => {
       started = event.isTrusted && !event.repeat && !event.isComposing ? of(event.target) || undefined : undefined
       setTimeout(() => { started = undefined }, 0)
     }
-    const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, action === 'again' ? at.closest('[data-id]')?.dataset.id : undefined])
-    window.addEventListener('click', event => starts(event, at => { const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=retry]):enabled'); return b && startOf(b.dataset.ownAct, b) }), true)
+    const named = action => ['again', 'repeat'].includes(action)
+    const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, named(action) ? at.closest('[data-id]')?.dataset.id : undefined])
+    window.addEventListener('click', event => starts(event, at => { const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=repeat], [data-own-act=retry]):enabled'); return b && startOf(b.dataset.ownAct, b) }), true)
     window.addEventListener('keydown', event => { if (event.key === 'Enter') starts(event, at => !event.shiftKey && at.matches?.('[data-own] textarea[data-crew-composer]:enabled') && startOf('send', at)) }, true)
-    const start = ({ action, role, id }) => { const ok = started !== undefined && started === JSON.stringify([action, role, action === 'again' ? id : undefined]); if (ok) started = undefined; return ok }
-    const ownAct = request => { const pressed = start(request); crewPressed = undefined; return ipc.invoke('own-act', request, pressed) }
+    const start = ({ action, role, id }) => { const ok = started !== undefined && started === JSON.stringify([action, role, named(action) ? id : undefined]); if (ok) started = undefined; return ok }
+    // Send beside a Page waits for the Page to be saved, so its press is held for that one message, for a while.
+    const held = new Map()
+    let last = 0
+    const hold = role => {
+      if (typeof role !== 'string' || !start({ action: 'send', role })) return
+      crewPressed = undefined
+      held.set(++last, role)
+      const n = last
+      setTimeout(() => { held.delete(n) }, 60_000)
+      return n
+    }
+    const ownAct = ({ held: n, ...request }) => {
+      const was = request.action === 'send' && held.has(n) && held.get(n) === request.role
+      if (was) held.delete(n)
+      else if (request.action !== 'open' && !navigator.userActivation.isActive) return Promise.resolve(false)
+      const pressed = was || start(request)
+      if (request.action !== 'open') crewPressed = undefined
+      return ipc.invoke('own-act', request, pressed)
+    }
     if (process.argv.includes('--own-sessions')) actions.crew.own = {
       page: (role, since) => ipc.invoke('own-page', role, since),
       files: (role, query) => ipc.invoke('own-files', role, query),
       draft: { read: role => ipc.invoke('own-draft-read', role), keep: (role, draft) => ipc.invoke('own-draft-keep', role, draft), picture: src => ipc.invoke('own-draft-picture', src) },
-      act: request => request?.action === 'open' ? ipc.invoke('own-act', request, false) : navigator.userActivation.isActive ? ownAct(request) : Promise.resolve(false),
+      hold,
+      act: request => request && typeof request === 'object' ? ownAct(request) : Promise.resolve(false),
       changed: fn => subscribe('own-changed', fn),
     }
     if (process.argv.includes('--crew-structure')) {
@@ -180,8 +223,8 @@ if (process.argv.includes('--operator-view')) {
   }
   if (process.argv.includes('--journal-view') && !process.argv.includes('--journal-only') && process.argv.includes('--pages')) {
     // A save goes out on a trusted press of that draft's own button, or ⌘S for the one Page
-    // on screen, once. An edit lets one more out by itself, see below. Reads and drafts on this
-    // Mac need no press.
+    // on screen, or Send beside it, once. An edit lets one more out by itself, see below.
+    // Reads and drafts on this Mac need no press.
     let saving
     const press = permit => {
       saving = permit
@@ -204,6 +247,18 @@ if (process.argv.includes('--operator-view')) {
         !event.shiftKey && !event.altKey
       const editor = wanted && (event.target.closest?.('[data-page-editor]') || editorShown())
       press(editor ? { id: editor.dataset.pageEditor, mine: false } : undefined)
+    }, true)
+
+    // Send, beside the one Page on screen: First mate is to read it as it is.
+    const BESIDE = '[data-beside] textarea[data-crew-composer]'
+    window.addEventListener('click', event => {
+      const editor = event.isTrusted && event.target.closest?.('[data-beside] button[data-own-act=send]:enabled') && editorShown()
+      if (editor) press({ id: editor.dataset.pageEditor, mine: false })
+    }, true)
+    window.addEventListener('keydown', event => {
+      const sends = event.isTrusted && event.key === 'Enter' && !event.repeat && !event.shiftKey && !event.isComposing && event.target.closest?.(BESIDE)
+      const editor = sends && editorShown()
+      if (editor) press({ id: editor.dataset.pageEditor, mine: false })
     }, true)
 
     // Saving by itself. After a real edit in the only editor on screen, one save may go out, of
@@ -400,6 +455,7 @@ if (process.argv.includes('--operator-view')) {
   contextBridge.exposeInMainWorld('offlineVoyage', {
     ...actions, buildPlan: true, operator: true, journal: process.argv.includes('--journal-view'),
     observe: () => ipc.invoke('operator-read'),
+    refresh: () => ipc.invoke('operator-refresh'),
     changed: (fn) => subscribe('voyage-changed', fn),
   })
 }

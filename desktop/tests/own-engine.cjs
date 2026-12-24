@@ -26,6 +26,14 @@ test('what was attached and what was open are part of the words, and read back a
   for (const text of ['Hello', '[Attached: nothing]', '[Open: ["a"', 'see [Open: ["a","b","c"]] here']) assert.deepEqual(heard(text), { text })
 })
 
+test('a line the owner types that looks like Marlotte’s own is still their words', () => {
+  const about = { kind: 'Voyage', id: 'v', name: 'V' }
+  for (const text of ['[Carries: ["ve_1:ve_2"]]', 'Why does it say\n\n[Carries: ["ve_1:ve_2"]]', 'Look\n\n[Attached: ["a.png"]]\n[Open: ["Page","A","p"]]', 'Mine\n\n[Typed: [2]]', '[Typed: [0]]'])
+    for (const more of [{}, { about }, { keys: ['ve_3:ve_4'] }, { pictures: ['b.png'], about, keys: ['ve_3:skipped'] }]) assert.deepEqual(heard(said(text, more)), { text, ...more }, text)
+  assert.equal(said('Hello', {}), 'Hello')
+  assert.equal(heard('Not Marlotte’s\n\n[Typed: [2]]').text, 'Not Marlotte’s\n\n[Typed: [2]]')
+})
+
 test('the owner’s words go as the owner, in parts, and an outcome nobody saw is asked for once more', async () => {
   const posts = []
   let fail = 1

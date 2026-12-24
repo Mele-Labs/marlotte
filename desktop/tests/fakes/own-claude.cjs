@@ -90,6 +90,7 @@ async function marlotte(name, args) {
   return out.content[0].text
 }
 const EDITS = [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]
+const voyageIn = t => /Voyage "[^"]*" open, id "([^"]+)"/.exec(t)[1]
 async function edit() {
   const file = resolve('notes.txt')
   await tool('Read', { file_path: file }, { free: () => true, run: () => [fs.readFileSync(file, 'utf8')] })
@@ -105,9 +106,10 @@ async function turn(content) {
   const before = /<earlier>\n([\s\S]*)\n<\/earlier>\n\n\[The owner now says:\]\n([\s\S]*)$/.exec(t)
   if (before) { heard.push(...before[1].split('\n\n').filter(x => x.startsWith('Owner: ')).map(x => x.slice(7))); t = before[2] }
   heard.push(t)
+  t = t.replace(/^\[From Marlotte: this is the owner’s earlier message again[\s\S]*?\]\n\n/, '')
   fs.mkdirSync(dirname(memory(session)), { recursive: true })
   fs.writeFileSync(memory(session), JSON.stringify(heard))
-  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read'], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode, apiKeySource: fs.existsSync(join(process.env.HOME, 'own-key')) ? fs.readFileSync(join(process.env.HOME, 'own-key'), 'utf8') : 'none' }))
+  say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read', ...(servers.marlotte && servers.marlotte.command !== '/usr/bin/false' ? ['mcp__marlotte__quiz_ask', 'mcp__marlotte__quiz_answers'] : [])], mcp_servers: Object.entries(servers).map(([name, s]) => ({ name, status: s.command === '/usr/bin/false' ? 'failed' : 'connected' })), model, permissionMode: mode, apiKeySource: fs.existsSync(join(process.env.HOME, 'own-key')) ? fs.readFileSync(join(process.env.HOME, 'own-key'), 'utf8') : 'none' }))
   // Its sign-in is found when it starts, as the real one's is kept.
   if (signedOut) {
     const said = fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8') || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
@@ -139,6 +141,45 @@ async function turn(content) {
   } else if (/^look at the Voyages/.test(t)) {
     await tool('mcp__marlotte__voyages', {}, { free: () => true, run: async () => [await marlotte('voyages', {})] })
     await words('Those are the Voyages.')
+  } else if (/Quiz me on/.test(t)) {
+    // The questions are the test's own.
+    const input = { voyage: voyageIn(t), questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) }
+    await tool('mcp__marlotte__quiz_ask', input, { free: () => true, run: async () => [await marlotte('quiz_ask', input)] })
+    await words('Three things would change the plan.')
+  } else if (/^New Voyage(?: in [^:]*)?: ./m.test(t)) {
+    // From a goal to a quiz, each through its own tool. The questions are the test's own.
+    const use = async (name, input) => JSON.parse(await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }))
+    const { voyage } = await use('voyage_create', { title: 'Remind students before class', brief: /^New Voyage(?: in [^:]*)?: (.*)$/m.exec(t)[1] })
+    await use('quiz_ask', { voyage, questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) })
+    await words(`I started [Remind students before class](marlotte:voyage/${voyage}). Three things would change the plan.`)
+  } else if (/My answers for|I approve the plan|I’d like changes to the plan|^start step/.test(t) && fs.existsSync(join(process.env.HOME, 'plan.json'))) {
+    // The plan is the test's own too: `first`, then `next` once changes are asked for.
+    const use = async (name, input) => { const out = await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }); return out && JSON.parse(out) }
+    const plans = JSON.parse(fs.readFileSync(join(process.env.HOME, 'plan.json'), 'utf8')), voyage = /Voyage "/.test(t) ? voyageIn(t) : 'remind-students-before-class'
+    if (/My answers for/.test(t)) {
+      const { page } = await use('page_make', { title: 'Why this plan', paragraphs: ['Reminders go to the lock screen because it is free.'], place: { kind: 'voyage', id: voyage } })
+      await use('voyage_plan', { voyage, steps: plans.first, page })
+      await words('The plan has two steps.')
+    } else if (/I’d like changes/.test(t)) {
+      await use('voyage_plan', { voyage, steps: plans.next })
+      await words('I changed the plan as you asked.')
+    } else {
+      const { plan } = JSON.parse(await marlotte('voyage_read', { voyage })), next = plan.steps.find(s => s.status === 'waiting')
+      const out = await use('voyage_step', { voyage, step: next.id, state: 'running' })
+      await words(out ? 'Started: ' + next.title : 'It has to wait for your approval.')
+    }
+  } else if (/My answers for/.test(t)) {
+    const input = { voyage: voyageIn(t) }, out = await tool('mcp__marlotte__quiz_answers', input, { free: () => true, run: async () => [await marlotte('quiz_answers', input)] })
+    await words(JSON.parse(out).answers.map(a => a.waiting ? 'Still open: ' + a.question : a.choice ? a.choice + (a.words ? ', and you added: ' + a.words : '') : 'In your words: ' + a.words).join('\n\n'))
+  } else if (/I (changed an answer|answered a question) .*for “/.test(t)) {
+    // Which steps a change affects is the test's own too: those that name the old answer's words.
+    const voyage = voyageIn(t), was = /^Before: (.+)$/m.exec(t)[1], plan = /hold/.test(t) ? JSON.parse(await marlotte('voyage_read', { voyage })).plan : undefined
+    const steps = plan?.steps.filter(s => s.title.toLowerCase().includes(was.toLowerCase()) && !['done', 'held'].includes(s.status)) ?? []
+    for (const s of steps) {
+      const input = { voyage, step: s.id, state: 'held', why: `You changed your answer from “${was}”, so this may not be needed.` }
+      await tool('mcp__marlotte__voyage_step', input, { free: () => true, run: async () => [await marlotte('voyage_step', input)] })
+    }
+    await words(steps.length ? 'On hold: ' + steps.map(s => s.title).join(', ') + '. The rest carry on.' : 'That doesn’t change the plan.')
   } else if (/^use /.test(t)) {
     // One of Marlotte's tools, by name. One that changes something asks first, as the real one does.
     const [, name, input] = /^use (\w+)(?: ([\s\S]*))?$/.exec(t)
@@ -165,6 +206,10 @@ async function turn(content) {
     await tool('TodoWrite', { todos: [{ content: 'Read the notes', status: 'completed' }, { content: 'Change them', status: 'in_progress' }, { content: 'Check the result', status: 'pending' }] }, { free: () => true, run: () => ['ok'] })
     await words('That is the list.')
   } else if (/^take your time/.test(t)) await words('One thing after another. '.repeat(40), true)
+  else if (/^reach the limit/.test(t)) {
+    await words('You’ve hit your limit')
+    return say(row({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', usage: {} }))
+  }
   else if (/^crash/.test(t)) { process.stderr.write('Something broke inside.\n'); process.exit(3) }
   else if (/^what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))
   else await words(`You said **${t}**${pictures ? ` with ${pictures} picture` : ''}`)

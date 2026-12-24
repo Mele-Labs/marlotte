@@ -23,6 +23,8 @@ function readJson(file) {
   return checked(file, O_RDONLY, fd => JSON.parse(fs.readFileSync(fd, 'utf8')))
 }
 
+const readText = file => checked(file, O_RDONLY, fd => fs.readFileSync(fd, 'utf8'))
+
 function append(file, row) {
   checked(file, O_WRONLY | O_CREAT | O_APPEND, fd => fs.writeFileSync(fd, JSON.stringify(row) + '\n'))
 }
@@ -46,4 +48,4 @@ function syncFolder(path) {
   try { fs.fsyncSync(dir) } finally { fs.closeSync(dir) }
 }
 
-module.exports = { readJson, append, writeJson, syncFolder }
+module.exports = { readJson, readText, append, writeJson, syncFolder }
