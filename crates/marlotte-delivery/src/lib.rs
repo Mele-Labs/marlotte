@@ -10,6 +10,7 @@ mod error;
 mod exchange;
 mod feed;
 mod engine;
+pub mod helper;
 mod install;
 mod log;
 mod paths;

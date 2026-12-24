@@ -132,7 +132,7 @@ The workspace is every folder in `crates/`.
 | `marlotte-engined` | Engine | The service: the socket listener, the event stream, the hourly sweep and the login item |
 | `marlotte-github` | Engine | Reads pull requests, their checks and their deployments through the Mac's own `gh`, and nothing else. No operation uses it yet |
 | `marlotte-cli` | Tools | The `marlotte` command |
-| `marlotte-delivery` | Tools | The update logic, which the app does not yet call to fetch updates: the release feed, download and verification, snapshot, swap and roll back. No UI |
+| `marlotte-delivery` | Tools | The update logic, which the app does not yet call to fetch updates: the release feed, download and verification, snapshot, swap and roll back. `marlotte-update`, its helper for the desktop app, is documented in `src/helper.rs`. No UI |
 | `marlotte-app` | App | The app's executable: a window that names its build. From an installed bundle it also puts back a build that failed to start, restarts the Engine after an update and links the CLI |
 | `marlotte` | App | The Voyage row and its interchange proof, drawn with gpui |
 

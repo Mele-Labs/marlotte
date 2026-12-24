@@ -1,0 +1,146 @@
+//! The updater as the desktop app runs it.
+
+mod common;
+
+use std::cell::Cell;
+use std::fs;
+use std::time::Duration;
+
+use common::{AcceptAll, FakeDisk, World};
+use marlotte_delivery::{helper, Parts};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+/// The app quits after `quits_after` looks, or never.
+struct Mac<'a> {
+    world: &'a World,
+    quits_after: Option<u32>,
+    looks: Cell<u32>,
+}
+
+impl helper::Host for Mac<'_> {
+    fn parts(&self) -> Parts {
+        Parts { http: Box::new(self.world.net.clone()), disk: Box::new(FakeDisk(1 << 40)), verify: Box::new(AcceptAll), relaunch: Box::new(self.world.launches.clone()) }
+    }
+
+    fn running(&self, pid: u32) -> bool {
+        assert_eq!(pid, 42);
+        assert!(self.world.launches.0.borrow().relaunched.is_empty(), "nothing opens while the app may be there");
+        self.looks.set(self.looks.get() + 1);
+        self.quits_after.is_none_or(|after| self.looks.get() <= after)
+    }
+
+    fn sleep(&self, _time: Duration) {}
+}
+
+/// Runs `args` for the installed build, with `typed` on standard input.
+fn run_on(world: &World, quits_after: Option<u32>, typed: &str, args: &[&str]) -> (Result<(), String>, Vec<Value>) {
+    let mac = Mac { world, quits_after, looks: Cell::new(0) };
+    let mut all: Vec<String> = args.iter().map(ToString::to_string).collect();
+    all.extend(["--data".into(), world.data().display().to_string()]);
+    let mut out = Vec::new();
+    let result = helper::run(&all, world.app(), &world.installed(), &mac, &mut typed.as_bytes(), &mut out);
+    (result, String::from_utf8(out).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect())
+}
+
+fn run(world: &World, args: &[&str]) -> Value {
+    let (result, mut said) = run_on(world, Some(3), "go\n", args);
+    result.unwrap();
+    said.pop().unwrap()
+}
+
+const APPLY: [&str; 5] = ["apply", "--app-pid", "42", "--tag", "local-10-abcdef0"];
+
+fn world() -> World {
+    let world = World::new("local-9-abcdef0");
+    world.offer_local(10);
+    world
+}
+
+fn updated() -> World {
+    let world = world();
+    run(&world, &APPLY);
+    *world.launches.0.borrow_mut() = Default::default();
+    assert_eq!(run(&world, &["launch"])["launch"], "pending");
+    run(&world, &["confirm"]);
+    world
+}
+
+#[test]
+fn an_update_waits_for_the_app_to_quit_and_opens_the_new_build() {
+    let world = world();
+    let status = run(&world, &["status"]);
+    assert_eq!((&status["label"], &status["offer"]["label"], &status["previous"]), (&json!("Build 9"), &json!("Build 10"), &Value::Null));
+    assert_eq!(run(&world, &APPLY), json!({ "ready": true }));
+    assert_eq!(world.installed(), "local-10-abcdef0");
+    assert_eq!(world.launches.0.borrow().relaunched, [world.app()]);
+}
+
+#[test]
+fn an_update_that_is_not_told_to_go_changes_nothing() {
+    for (quits_after, typed) in [(Some(0), ""), (Some(0), "stop\n"), (None, "go\n")] {
+        let world = world();
+        let (result, said) = run_on(&world, quits_after, typed, &APPLY);
+        assert!(result.unwrap_err().contains("nothing was changed"));
+        assert!(said.contains(&json!({ "ready": true })));
+        assert_eq!(world.installed(), "local-9-abcdef0");
+        assert!(world.launches.0.borrow().relaunched.is_empty());
+        assert!(world.updater("local-9-abcdef0").snapshots().is_empty());
+    }
+}
+
+#[test]
+fn an_app_that_could_not_be_replaced_opens_again() {
+    let world = world();
+    fs::create_dir_all(world.data().join("Fleet")).unwrap();
+    fs::write(world.data().join("Fleet/fleet.sqlite"), "damaged").unwrap();
+    let (result, _) = run_on(&world, Some(1), "go\n", &APPLY);
+    assert!(result.unwrap_err().contains("could not be copied"));
+    assert_eq!(world.installed(), "local-9-abcdef0");
+    assert_eq!(world.launches.0.borrow().relaunched, [world.app()]);
+}
+
+#[test]
+fn going_back_is_one_step_when_nothing_would_be_left_behind() {
+    let world = updated();
+    let status = run(&world, &["status"]);
+    assert_eq!((&status["previous"]["label"], &status["written"]), (&json!("Build 9"), &Value::Null));
+    run(&world, &["back", "--app-pid", "42"]);
+    assert_eq!(world.installed(), "local-9-abcdef0");
+    let (none, _) = run_on(&world, Some(0), "go\n", &["back", "--app-pid", "42"]);
+    assert_eq!(none.unwrap_err(), "no previous build is kept");
+}
+
+#[test]
+fn going_back_over_an_upgrade_asks_with_numbers_first_while_the_app_is_open() {
+    let world = world();
+    fs::create_dir_all(world.data().join("Fleet")).unwrap();
+    let store = || Connection::open(world.data().join("Fleet/fleet.sqlite")).unwrap();
+    store().execute_batch("CREATE TABLE page_version (ship, page, revision); PRAGMA user_version = 9;").unwrap();
+    run(&world, &APPLY);
+    *world.launches.0.borrow_mut() = Default::default();
+    run(&world, &["launch"]);
+    run(&world, &["confirm"]);
+    store().execute_batch("PRAGMA user_version = 11; INSERT INTO page_version VALUES ('cafe', 'a', 1), ('cafe', 'b', 1);").unwrap();
+
+    let (result, said) = run_on(&world, Some(0), "go\n", &["back", "--app-pid", "42"]);
+    assert!(result.is_err());
+    assert_eq!(said.len(), 1, "it was never ready");
+    let written = said[0]["written"].clone();
+    assert_eq!(written, json!({ "pages": 2, "voyages": 0, "messages": 0, "reports": 0, "more": false }));
+    assert_eq!(run(&world, &["status"])["written"], written);
+    run(&world, &["back", "--app-pid", "42", "--agreed", &written.to_string()]);
+    assert_eq!(world.installed(), "local-9-abcdef0");
+    assert_eq!(store().pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0)).unwrap(), 9);
+    assert_eq!(run(&world, &["status"])["kept"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn what_it_does_not_know_is_refused() {
+    let world = world();
+    for args in [&["remove"][..], &["status", "--force", "1"], &["status", "--channel", "weekly"], &["apply", "--tag", "local-10-abcdef0"], &["apply", "--app-pid", "0", "--tag", "x"], &["apply", "--app-pid", "42", "--tag", "local-11-abcdef0"]] {
+        assert!(run_on(&world, Some(0), "go\n", args).0.is_err(), "{args:?}");
+    }
+    assert!(helper::run(&["status".into(), "--data".into(), "here".into()], world.app(), "x", &Mac { world: &world, quits_after: None, looks: Cell::new(0) }, &mut &b""[..], &mut Vec::new()).is_err());
+    assert_eq!(world.installed(), "local-9-abcdef0");
+}
