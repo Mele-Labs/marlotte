@@ -8,7 +8,7 @@ const { join, isAbsolute } = require('node:path')
 // `forced_login_method` is never set: where it doesn't match, Codex signs the person out.
 const PAID = ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_IDENTITY_TOKEN_FILE', 'OPENAI_IDENTITY_TOKEN_SOURCE',
   'OPENAI_ORGANIZATION', 'OPENAI_PROJECT', 'OPENAI_BASE_URL', 'AWS_BEARER_TOKEN_BEDROCK']
-const READ = 'marlotte-read', WORK = 'marlotte-work'
+const READ = 'marlotte-read', WORK = 'marlotte-work', FREE = 'marlotte-free'
 
 function find(env, home) {
   for (const dir of [...(env.PATH ?? '').split(':'), join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin']) {
@@ -17,17 +17,20 @@ function find(env, home) {
   }
 }
 
-// `keep` are folders no command may read or write, as the Engine's key is in one (A-011). `writes` are folders outside
-// its own that it may change: a copy's part of the project's .git, without which it can't commit there.
-// Full access isn't among them, as nothing can be kept from that.
-function launch({ env, keep = [], writes = [] }) {
+// `keep` are folders no command may read or write, as the Engine's key is in one (A-011). `git` is the project's .git and
+// `copy` its part for this copy, both changed by a commit. What Git runs or is told by them stays as it is: a hook
+// would run later, outside all this.
+// FREE is the whole Mac but for `keep`. Full access isn't among them, as nothing can be kept from that.
+function launch({ env, keep = [], git, copy }) {
+  const writes = [git, copy].filter(Boolean)
   if (![...keep, ...writes].every(isAbsolute)) throw Error('Unavailable')
   const table = rows => `{${rows.map(([path, how]) => `${JSON.stringify(path)}="${how}"`).join(',')}}`
   const kept = keep.map(path => [path, 'deny'])
   const settings = {
     default_permissions: `"${READ}"`,
     [`permissions.${READ}`]: `{extends=":read-only",filesystem=${table(kept)}}`,
-    [`permissions.${WORK}`]: `{extends=":workspace",filesystem=${table([...kept, ...writes.map(path => [path, 'write'])])}}`,
+    [`permissions.${WORK}`]: `{extends=":workspace",filesystem=${table([...kept, ...writes.map(path => [path, 'write']), ...(git ? ['hooks', 'config'].map(name => [join(git, name), 'read']) : [])])}}`,
+    [`permissions.${FREE}`]: `{filesystem=${table([[':root', 'write'], ...kept])},network={enabled=true}}`,
     // The one that its own sign-in goes with, whatever a project or a profile names.
     model_provider: '"openai"',
     // Without it Codex can ask the person something only in plan mode.
@@ -39,4 +42,4 @@ function launch({ env, keep = [], writes = [] }) {
   return { args: ['app-server', ...Object.entries(settings).flatMap(([name, value]) => ['-c', `${name}=${value}`])], env: plan, ignored: PAID.filter(name => env[name]) }
 }
 
-module.exports = { find, launch, READ, WORK }
+module.exports = { find, launch, READ, WORK, FREE }

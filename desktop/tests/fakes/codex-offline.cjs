@@ -45,7 +45,7 @@ const CHANGED = {
 }
 model.listen(0, '127.0.0.1', () => {
   const free = '{filesystem={":root"="write"},network={enabled=true}}'
-  const mine = ['cli_auth_credentials_store="file"', `model_providers.fake={name="fake",base_url="http://127.0.0.1:${model.address().port}/v1",wire_api="responses",requires_openai_auth=false}`, 'model_provider="fake"', `permissions.marlotte-read=${free}`, `permissions.marlotte-work=${free}`]
+  const mine = ['cli_auth_credentials_store="file"', `model_providers.fake={name="fake",base_url="http://127.0.0.1:${model.address().port}/v1",wire_api="responses",requires_openai_auth=false}`, 'model_provider="fake"', `permissions.marlotte-read=${free}`, `permissions.marlotte-work=${free}`, `permissions.marlotte-free=${free}`]
   const child = spawn('/usr/bin/sandbox-exec', ['-p', ONLY_HERE, find({ PATH: process.env.PATH }, '/nowhere'), ...process.argv.slice(2), ...mine.flatMap(s => ['-c', s])], { stdio: ['pipe', 'pipe', 'inherit'] })
   const asked = new Map()
   readline.createInterface({ input: process.stdin }).on('line', text => { const row = JSON.parse(text); if (row.method) asked.set(row.id, row.method); child.stdin.write(text + '\n') }).on('close', () => child.stdin.end())

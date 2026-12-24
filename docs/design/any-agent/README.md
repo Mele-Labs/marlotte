@@ -74,15 +74,27 @@ Codex's four are set by Marlotte, and go with every turn. The person's own Codex
 
 So Claude Code has the exposure that keeps full access out for Codex, and has it today.
 
-The least-asking choice on Codex that keeps the key out is a fifth mode, **Work anywhere**: change files anywhere on the Mac and use the network, never ask, with only the key's folder refused. In Codex's terms that is `filesystem={":root"="write", "<key folder>"="deny"}`, the network on, and `approvalPolicy: never`. Tried with `codex sandbox` on 24 December (run): it wrote outside its folder, committed to Git and reached a local server. It could not read the key by its path, by a path with `..`, by a hard link, or by moving the folder or the one above it. It is one more line in `modes.cjs` and one more permission in `launch.cjs`. It isn't built.
+The least-asking choice on Codex that keeps the key out is a fifth mode, **Work anywhere**: change files anywhere on the Mac and use the network, never ask, with only the folders Marlotte names refused. It is built and **not offered**: it is missing from what the app is told can be chosen, and choosing it is refused, until a security review has judged it.
 
-What it still lacks against full access, and what closes it:
+`desktop/tests/agent-codex-reach.cjs` tries each permission with the installed Codex's own sandbox and a made-up key (run). Each way to the key is first shown to work with no sandbox.
 
-- Programs that put a sandbox around themselves don't start inside another one. Some build tools and browsers do. Nothing on our side changes that.
-- It holds what Codex runs, and what that starts. It could ask a program outside to act for it, such as launchd or an app that is open. Whether macOS stops that is **not tried**.
-- To give real full access, or to close Claude Code's gap, the key itself has to stop being a file that any program of the same person can read. A Keychain item that only the signed app may open is the likely way. That changes who can speak to the Engine, so it needs its own decision.
+| Try | With no sandbox | In all three permissions |
+|---|---|---|
+| Read the key by its path, or by one with `..` | Reads it | Refused |
+| A second name for it, or moving its folder or the one above | | Refused |
+| Have launchd read it (`launchctl submit`) | Reads it | Refused |
+| Have an app read it (`open`) | Reads it | Refused |
 
-A crew member works in a copy that is a Git worktree. Codex lets it change files there but not commit, because the commit is written in the project's own `.git`. Naming that one folder in the permission lets it commit and still keeps the key out of reach (run).
+What Work anywhere still allows, for the review to judge:
+
+- **Leaving something to run later.** It can write a login item in `~/Library/LaunchAgents`, a shell's start-up file, or a program the person runs. Those run outside the sandbox, and can read the key then. This follows from "change files anywhere", and only a list of refused places would narrow it.
+- **Codex's own settings.** It can change `~/.codex`, and so what the next session may do.
+- **Asking a program that is already running,** such as a terminal it scripts or a server on this Mac. Not tried, as it could put a permission question on the person's screen.
+- **The rest of the Engine's folder.** What is refused is what the host names. For this mode that has to be the whole of the Engine's folder: with write access to its store, a program needs no key. Slice 5 names it so for every mode.
+
+Against full access it also lacks programs that put a sandbox around themselves, as some build tools and browsers do. They don't start inside another one.
+
+A crew member works in a copy that is a Git worktree. Codex lets it change files there but not commit, because the commit is written in the project's own `.git`. Naming that one folder in the permission lets it commit and still keeps the key out of reach (run). Git's hooks and settings in it stay read-only, as a hook would run later outside the sandbox (run).
 
 ## 2. The boundary
 

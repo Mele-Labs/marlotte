@@ -4,7 +4,7 @@
 // account is used (fakes/codex-offline.cjs).
 const { test, after } = require('node:test'), assert = require('node:assert/strict')
 const { place, start, clean, wait, real } = require('./fakes/codex-run.cjs')
-const { launch } = require('../agents/codex/launch.cjs')
+const { launch } = require('../agents/codex/launch.cjs'), { settings } = require('../agents/codex/modes.cjs')
 const alone = real ? { skip: 'only the stand-in does this' } : {}
 after(clean)
 const open = async (world, options) => { const c = await start(place(world), options); assert.equal(c.opened.refused, undefined, JSON.stringify(c.opened)); return c }
@@ -346,10 +346,19 @@ test('a turn that uses up the plan is stopped before it goes on with credits', a
 })
 
 test('what it may touch is named at the start, with the Engine’s key kept out of both', () => {
-  const { args } = launch({ env: {}, keep: ['/Users/x/a "b"/private'], writes: ['/p/.git'] }), line = args.join('\n')
+  const { args } = launch({ env: {}, keep: ['/Users/x/a "b"/private'], git: '/p/.git', copy: '/p/.git/worktrees/one' }), line = args.join('\n')
   assert.match(line, /default_permissions="marlotte-read"/)
-  for (const name of ['marlotte-read', 'marlotte-work']) assert.match(line, new RegExp(`permissions\\.${name}=.*"/Users/x/a \\\\"b\\\\"/private"="deny"`))
-  assert.match(line, /marlotte-work=.*"\/p\/\.git"="write"/)
+  for (const name of ['marlotte-read', 'marlotte-work', 'marlotte-free']) assert.match(line, new RegExp(`permissions\\.${name}=.*"/Users/x/a \\\\"b\\\\"/private"="deny"`))
+  assert.match(line, /marlotte-work=.*"\/p\/\.git"="write","\/p\/\.git\/worktrees\/one"="write","\/p\/\.git\/hooks"="read","\/p\/\.git\/config"="read"/)
   assert.doesNotMatch(line, /marlotte-read=.*"write"|danger|full-access/)
   assert.throws(() => launch({ env: {}, keep: ['private'] }), /Unavailable/)
+})
+
+test('Work anywhere is there, and isn’t offered or kept from an earlier choice', alone, async () => {
+  const { collaborationMode, ...how } = settings({ mode: 'free', model: 'm' })
+  assert.deepEqual(how, { permissions: 'marlotte-free', approvalPolicy: 'never', approvalsReviewer: 'user' })
+  const c = await open(undefined, { mode: 'free' })
+  assert.equal(c.opened.can.mode, 'ask')
+  assert.ok(!c.opened.can.modes.some(m => m.value === 'free'))
+  assert.throws(() => c.it.choose('mode', 'free'), /Unavailable/)
 })
