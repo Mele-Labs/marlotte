@@ -39,6 +39,8 @@ const BINDING_ENDED: u16 = 1008;
 /// stretch earns the whole of it back.
 const REOPEN_FOR: Duration = Duration::from_secs(10);
 const REOPEN_AFTER: Duration = Duration::from_millis(250);
+/// What a request that began just inside the limit still gets, so a lost connection is told as one and not as silence.
+const LAST_TRY: Duration = Duration::from_secs(1);
 
 #[derive(Subcommand)]
 pub enum CrewVerb {
@@ -794,12 +796,12 @@ fn may_retry(since: Instant) -> bool {
     since.elapsed() + REOPEN_AFTER < REOPEN_FOR
 }
 
-/// A request's answer, if it comes within what is left of the limit.
+/// A request's answer, if it comes within what is left of the limit, or within [`LAST_TRY`].
 async fn answered<T, E>(since: Instant, request: impl std::future::Future<Output = Result<T, E>>) -> Result<T, Failure>
 where
     Failure: From<E>,
 {
-    let answer = tokio::time::timeout(REOPEN_FOR.saturating_sub(since.elapsed()), request).await;
+    let answer = tokio::time::timeout(REOPEN_FOR.saturating_sub(since.elapsed()).max(LAST_TRY), request).await;
     match answer.map(|answer| answer.map_err(Failure::from)) {
         // The client has a limit of its own. Whichever ends first, the answer is the same.
         Err(_) | Ok(Err(Failure::NotAnswering(_))) => {
