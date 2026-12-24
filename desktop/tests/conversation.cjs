@@ -14,7 +14,15 @@ const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
-const start = async () => { engine = spawn(fleetd, { env, stdio: 'ignore' }); await wait(1500) }
+// Up once it answers, however busy the Mac is.
+const start = async () => {
+  engine = spawn(fleetd, { env, stdio: 'ignore' })
+  for (let i = 0; ; i++) {
+    await wait(250)
+    if (await owner('catalogue.list', {}).then(() => true, () => false)) return
+    assert.ok(i < 120, 'the Engine never answered')
+  }
+}
 async function owner(op, input) {
   const data = JSON.stringify({ op, v: 1, input, idempotency_key: require('node:crypto').randomUUID() })
   const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
