@@ -1,18 +1,19 @@
 // First mate at work on one thing, wherever the owner waits for it: what it is doing, since when, and how it ended.
 // Everything here is read from what its session reports (desktop/own-session.cjs). Nothing is guessed: with nothing
 // reported it says only how long that has been.
-import { escape as e, icon, roleFace } from '../design/ui'
+import { escape as e, roleFace } from '../design/ui'
 import { activitySignal } from './crew-conversation'
-import { chores, failureWords, toolLine, type OwnItem, type OwnPage, type OwnTool } from './own-session'
+import { didHTML, saidOf, wordsOf, type Said } from './turn-work'
+import { chores, failureWords, refused, type OwnItem, type OwnPage, type OwnTool } from './own-session'
 
 type You = Extract<OwnItem, { kind: 'you' }>
 export type Work =
   // `next` is a message it hasn't begun on, while it is on another or on its way there.
   // `from` is the owner's press, and `answers` that what is on its way is answers of theirs.
-  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; heard?: string; doing?: string; did: string[]; steps?: string[]; plan?: true; busy?: true }
+  | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; heard?: string; doing?: string; did: Said[]; count?: number; steps?: string[]; plan?: true; busy?: true }
   | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; took?: number; said?: string; again?: string }
 
-const words = (i: OwnTool, page: OwnPage) => { const { verb, subject } = toolLine(i, page); return [verb, subject].filter(Boolean).join(' ') }
+const words = (i: OwnTool, page: OwnPage) => wordsOf(saidOf(i, page))
 const PLANS = /^mcp__marlotte__(voyage_plan|page_make|page_save)$/
 const makes: Record<string, string> = { voyage_create: 'Starting the Voyage', voyage_plan: 'Writing the plan', quiz_ask: 'Writing questions for you', page_make: 'Writing the Page', page_save: 'Writing the Page' }
 
@@ -74,7 +75,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
       const plans = making?.tool === 'mcp__marlotte__voyage_plan' || running?.name === 'mcp__marlotte__voyage_plan'
       const doing = plans ? undefined : running ? words(running, page) : making?.tool ? makes[making.tool.replace('mcp__marlotte__', '')] : making?.thinking ? 'Thinking' : all.some(i => i.kind === 'role' && i.writing) ? 'Writing to you' : undefined
       return { now: page.stopping ? 'stopping' : page.state === 'waiting' ? 'asks' : 'on', from: pressed(said, done) ?? page.began ?? page.since, heard: page.heard, ...(doing ? { doing } : {}),
-        did: done.filter(i => !i.running && !i.error).map(i => words(i, page)).slice(-3), ...(making?.steps?.length ? { steps: making.steps } : {}),
+        did: done.filter(i => !i.running && !refused(i)).slice(-3).map(i => saidOf(i, page)), count: done.length, ...(making?.steps?.length ? { steps: making.steps } : {}),
         ...(running && PLANS.test(running.name) || making?.tool && PLANS.test(making.tool) ? { plan: true } : {}) }
     }
   }
@@ -146,7 +147,7 @@ export function workHTML(w: Work, waits: Waits, now: number, button = ''): strin
   const steps = w.steps?.length ? `<ol data-work-steps aria-label="Steps written so far">${w.steps.map(s => `<li>${e(s)}</li>`).join('')}</ol>` : ''
   // The bars go with what is being done, and with the name of the wait while nothing says what that is.
   const doing = w.now === 'on' ? w.doing : undefined
-  return `<section data-work="${w.now}" aria-label="First mate">${faceOf(w.now === 'on')}<strong>${doing || w.now === 'asks' ? '' : activitySignal}<span>${workTitle(w, waits)}</span></strong>${time(w, now)}${w.now === 'on' ? '<button type="button" data-work-stop>Stop</button>' : ''}<div>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : ''}${steps || (w.did.length ? `<ul data-work-did aria-label="Done so far">${w.did.map(d => `<li>${icon('done')}<span>${e(d)}</span></li>`).join('')}</ul>` : '')}${doing ? `<p data-work-doing>${activitySignal}<span>${e(doing)}</span></p>` : ''}
+  return `<section data-work="${w.now}" aria-label="First mate">${faceOf(w.now === 'on')}<strong>${doing || w.now === 'asks' ? '' : activitySignal}<span>${workTitle(w, waits)}</span></strong>${time(w, now)}${w.now === 'on' ? '<button type="button" data-work-stop>Stop</button>' : ''}<div>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : ''}${steps || didHTML(w.did, w.did.length ? w.count ?? 0 : 0)}${doing ? `<p data-work-doing>${activitySignal}<span title="${e(doing)}">${e(doing)}</span></p>` : ''}
     <p data-work-quiet data-heard="${e(w.now === 'on' ? w.heard ?? '' : '')}">${w.now === 'on' ? quietWords(w.heard, now) : ''}</p>${leave[waits] && w.now !== 'asks' ? `<p data-work-leave>${leave[waits]}</p>` : ''}</div></section>`
 }
 // In the message box: what the owner waits for by name, over what First mate is doing. Stop is the box's own.

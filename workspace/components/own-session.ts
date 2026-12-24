@@ -14,14 +14,15 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 // `missing` is how many characters of it aren't here, and `hooked` that a hook of the owner's answered.
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn' | 'hooked'; request?: string; changed?: string[]; missing?: number; why?: string; path?: string; always?: string; keeps?: Array<{ words: string; code?: string; rule?: string; kept: 'folder' | 'project' | 'mac' | 'session' }>; said?: string }
 type Input = Record<string, unknown>
-export type OwnItem = { id: string; at: string; rev: number } & (
+// `ends` is the last line of a turn.
+export type OwnItem = { id: string; at: string; rev: number; ends?: true } & (
   // `press` is the owner's own press it came from, and `repeats` the message it asks again.
   | { kind: 'you'; text: string; press?: string; repeats?: string; answers?: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'stopped' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused' }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
   | OwnTool)
-export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; finished?: boolean; error?: boolean; did?: 'no' | 'unsure'; parent?: string
+export type OwnTool = { id: string; at: string; rev: number; ends?: true; kind: 'tool'; use: string; name: string; input: Input; running?: boolean; finished?: boolean; error?: boolean; did?: 'no' | 'unsure'; parent?: string
   // `begun` is only started and left running, until its end is told in `came`. `exit` is a code the session gave.
   begun?: true; came?: 'completed' | 'failed' | 'stopped'; exit?: number
   output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; card?: OwnCard
@@ -128,7 +129,7 @@ export const chores = new Set(['ToolSearch', 'TaskList', 'TaskGet'])
 // exit code too (`exit`). The program's own words are no verdict.
 const printed = new Set(['TaskOutput', 'BashOutput'])
 const left = (i: OwnTool) => !i.came && !i.error && (!!i.begun || i.input.run_in_background === true)
-const broke = (i: OwnTool) => !!i.error || !!i.exit || i.came === 'failed'
+export const broke = (i: OwnTool) => !!i.error || !!i.exit || i.came === 'failed'
 const sum = (diff: string, sign: string) => diff.split('\n').filter(l => l.startsWith(sign)).length
 
 // An action that ended has what came of it, even if that is nothing. One without never said how it ended, unless it is
@@ -139,7 +140,7 @@ export const cutOff = (i: OwnTool) => i.output === undefined && !i.finished && !
 const infinitive: Record<string, string> = { Making: 'make', Writing: 'write', Changing: 'change', Putting: 'put', Updating: 'update', Starting: 'start', Marking: 'mark', Asking: 'ask', Reading: 'read', Looking: 'look', Reporting: 'report', Replying: 'reply', Editing: 'edit', Running: 'run', Searching: 'search', Opening: 'open', Using: 'use', Working: 'work' }
 const wanted = (doing: string) => { const [first] = doing.split(' ', 1); return infinitive[first] ? `Wanted to ${infinitive[first]}${doing.slice(first.length)}` : `Didn’t go ahead: ${doing}` }
 // The owner said no, or it was no longer needed. Either way it never happened.
-const refused = (i: OwnTool) => i.ask?.state === 'denied' || i.ask?.state === 'withdrawn'
+export const refused = (i: OwnTool) => i.ask?.state === 'denied' || i.ask?.state === 'withdrawn'
 
 // One line that says what it did, is doing, or wanted to do and wasn't allowed.
 export function toolLine(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name = i.card?.title): { icon: Icon; verb: string; subject: string; code?: boolean } {
@@ -157,11 +158,25 @@ function maybe(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: str
   const { description, ...input } = i.input, done = happened({ ...i, ...(i.name === 'Bash' ? { input } : {}), output: '', error: false }, page, name), [first] = done.verb.split(' ', 1)
   return past[first] ? { ...done, verb: `May have ${past[first]}${done.verb.slice(first.length)}` } : happened(i, page, name)
 }
+// A command with no description, in plain words where it can only be one thing. Anything joined to it, or put in by the
+// shell, could be something else too.
+const PLAIN: Array<[RegExp, Line]> = [
+  [/^(?:(?:npm|pnpm|yarn|bun)(?: run)? test|cargo (?:test|nextest run)|go test|swift test|pytest|python3? -m pytest|node --test|npx (?:jest|vitest|playwright test)|make test)(?: |$)/, ['Running', 'Ran', 'the tests']],
+  [/^(?:(?:npm|pnpm|yarn|bun) run build|cargo build|go build|swift build|make build)(?: |$)/, ['Building it', 'Built it']],
+  [/^git (?:status|diff)(?: |$)/, ['Looking at what changed', 'Looked at what changed']], [/^git (?:log|show|blame)(?: |$)/, ['Looking at the history', 'Looked at the history']],
+  [/^git commit(?: |$)/, ['Committing', 'Committed']], [/^ls(?: |$)/, ['Looking in a folder', 'Looked in a folder']],
+]
+export function plainly(command: string): Line | undefined {
+  const one = command.trim().replace(/^cd (?:"[^"$`]*"|[^\s;&|$`]+) && /, '')
+  // What is between quotes is only words, unless the shell reads it.
+  if (/[$`\\]/.test(one) || /[;|&<>()\n]/.test(one.replace(/'[^']*'|"[^"]*"/g, ''))) return
+  return PLAIN.find(([is]) => is.test(one))?.[1]
+}
 function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: string): { icon: Icon; verb: string; subject: string; code?: boolean } {
   const x = i.input, path = near(str(x.file_path ?? x.notebook_path ?? x.path), page), cut = cutOff(i), on = !!i.running || i.ask?.state === 'waiting' || cut
   if (i.name === 'Read') return { icon: 'file', verb: on ? 'Reading' : 'Read', subject: path, code: true }
   if (changes[i.name]) return { icon: 'doc', verb: on ? 'Editing' : i.error ? 'Didn’t edit' : i.name === 'Write' ? 'Wrote' : 'Edited', subject: path, code: true }
-  if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: left(i) ? 'Started:' : '', subject: str(x.description) } : { icon: 'terminal', verb: on ? 'Running' : left(i) ? 'Started' : 'Ran', subject: first(str(x.command)), code: true }
+  if (i.name === 'Bash') return str(x.description) ? { icon: 'terminal', verb: left(i) ? 'Started:' : '', subject: str(x.description) } : commanded(i, on)
   if (printed.has(i.name)) return { icon: 'terminal', verb: on ? 'Reading what a command printed' : 'Read what a command printed', subject: '' }
   if (i.name === 'Grep' || i.name === 'Glob') return { icon: 'search', verb: on ? 'Searching for' : 'Searched for', subject: str(x.pattern), code: true }
   if (i.name === 'WebSearch') return { icon: 'search', verb: on ? 'Searching the web for' : 'Searched the web for', subject: str(x.query) }
@@ -178,6 +193,13 @@ function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: 
     return { icon: mark, verb: on || i.error ? doing : did, subject }
   }
   return { icon: 'engine', verb: on ? 'Using' : 'Used', subject: mcp ? `${mcp[1].replace(/^claude_ai_/, '').replaceAll('_', ' ')} · ${mcp[2].replaceAll('_', ' ')}` : words(i.name).toLowerCase() }
+}
+
+// Left running, or failed, it isn't yet what the plain words say of one that is done.
+function commanded(i: OwnTool, on: boolean): { icon: Icon; verb: string; subject: string; code?: boolean } {
+  const plain = plainly(str(i.input.command))
+  if (plain && (on || !left(i))) return { icon: 'terminal', verb: plain[on || broke(i) && !plain[2] ? 0 : 1], subject: plain[2] ?? '' }
+  return { icon: 'terminal', verb: on ? 'Running' : left(i) ? 'Started' : 'Ran', subject: first(str(i.input.command)), code: true }
 }
 
 // A name from a program, as words: `file_path` and `filePath` are both file path.
@@ -206,7 +228,9 @@ function result(i: OwnTool): string {
 function diff(text: string): string {
   return `<pre data-own-diff tabindex="0">${text.replace(/^@@.*\n/, '').split('\n').map(l => l.startsWith('@@') ? '<span data-at>⋯</span>' : `<span${l.startsWith('+') ? ' data-add' : l.startsWith('-') ? ' data-del' : ''}>${e(l) || ' '}</span>`).join('')}</pre>`
 }
-const pre = (text: string, label: string) => text ? `<p>${label}</p><pre tabindex="0">${e(text)}</pre>` : ''
+// Thousands of characters stay behind one more press.
+const LONG = 2000
+const pre = (text: string, label: string) => !text ? '' : `<p>${label}</p>${text.length <= LONG ? `<pre tabindex="0">${e(text)}</pre>` : `<pre tabindex="0">${e(text.slice(0, LONG / 2).trimEnd())}…</pre><details data-own-long><summary><span>Show all ${text.length.toLocaleString('en-US')} characters</span>${icon('chev')}</summary><pre tabindex="0">${e(text)}</pre></details>`}`
 function body(i: OwnTool, inner: string): string {
   if (changes[i.name]) return diff(changed(i)) + (i.error ? pre(i.output ?? '', 'Why not') : '')
   if (i.name === 'Bash') return pre(str(i.input.command), 'Command') + pre(i.output ?? '', i.error ? 'Error' : 'Output')
@@ -231,7 +255,7 @@ export const ownAsks = (i: OwnItem | undefined): i is OwnTool => i?.kind === 'to
 export const ownInBox = (i: OwnItem | undefined) => ownAsks(i) && i.name !== 'ExitPlanMode'
 // `n` is which of its questions, `more` how many other things wait behind it, and `kept` whether the owner had begun
 // to write, which this stands in front of.
-const lineHTML = (line: ReturnType<typeof toolLine>) => `${line.verb}${line.subject ? `${line.verb && ' '}${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}`
+export const lineHTML = (line: ReturnType<typeof toolLine>) => `${line.verb}${line.subject ? `${line.verb && ' '}${line.code ? `<code>${e(line.subject)}</code>` : e(line.subject)}` : ''}`
 // What it wants to do, as a question. Nothing has happened yet, so never in the words for something under way.
 function wants(i: OwnTool, page: OwnPage): string {
   const x = i.input, line = toolLine(i, page), code = line.subject ? ` <code>${e(line.subject)}</code>` : ''
@@ -446,11 +470,12 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       if (i.name === 'mcp__marlotte__voyage_report' && !i.running && !waiting && !i.error)
         return li('result', `<section data-quiz-line data-result-card><div><p class="journey-note">Result</p><p>${e(str(i.input.result))}</p></div><button type="button" class="primary" data-in-app="marlotte:result/${e(str(i.input.voyage))}/${e(str(i.input.step))}">See the result</button></section>`)
       const line = toolLine(i, page, named(i) ?? i.card?.title), failed = broke(i), delta = changes[i.name] && !i.error && !refused(i) ? changed(i) : ''
-      const summary = `${icon(failed ? 'refused' : line.icon)}<span>${lineHTML(line)}</span>`
+      const summary = `${icon(failed ? 'refused' : line.icon)}<span title="${e([line.verb, i.name === 'Bash' && line.code ? str(i.input.command) : line.subject].filter(Boolean).join(' '))}">${lineHTML(line)}</span>`
+        + (inner.length ? `<small>${inner.length} action${inner.length === 1 ? '' : 's'}</small>` : '')
         + (delta ? `<small>+${sum(delta, '+')} −${sum(delta, '-')}</small>` : '')
         + (i.ask && !waiting ? `<small>${outcome[i.ask.state]}${i.ask.said ? `: ${e(i.ask.said)}` : ''}</small>` : i.did === 'no' && !changes[i.name] ? '<small>Didn’t go ahead</small>' : failed ? '<small>Didn’t work</small>' : i.running && !waiting ? '<small>Now</small>' : i.came === 'stopped' ? '<small>Stopped</small>' : '')
         + (cutOff(i) && !refused(i) ? '<small>Cut off</small>' : '')
-      const nested = inner.map(x => ownItemHTML(x, page, isOpen(x.id), [], isOpen, all, named)).join('')
+      const nested = opened || waiting ? inner.map(x => ownItemHTML(x, page, isOpen(x.id), [], isOpen, all, named)).join('') : ''
       if (!waiting && mine(i) && !i.error) return li('tool', `<p data-own-line>${summary}</p>`, i.running ? ' data-running' : '')
       return li(waiting ? 'ask' : 'tool', waiting
         ? `<section data-waiting aria-label="${e(page.title)}’s plan"><p data-own-line>${summary}</p>${revealed(body(i, nested))}</section>`

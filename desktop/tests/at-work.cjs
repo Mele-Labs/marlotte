@@ -28,14 +28,14 @@ test('a wait is only for the Voyage the message, or what was done about it, is a
   assert.equal(workOn(undefined, [], mine), undefined)
 })
 
-test('it counts from when the turn began, and ticks only what worked', () => {
+test('it counts from when the turn began, ticks what worked, and says what failed', () => {
   const w = workOn(page(), [you('a', 1),
     tool('t1', 2, 'Read', { input: { file_path: '/x/one.ts' }, output: 'ok' }),
     tool('t2', 3, 'Read', { input: { file_path: '/x/two.ts' }, output: 'no', error: true }),
     tool('t3', 4, 'Read', { input: { file_path: '/x/three.ts' }, running: true })], mine)
   assert.equal(w.from, at(5))
-  assert.equal(w.did.length, 1)
-  assert.match(w.did[0], /one\.ts/)
+  assert.deepEqual(w.did.map(d => [d.subject, !!d.failed]), [['/x/one.ts', false], ['/x/two.ts', true]])
+  assert.equal(w.count, 3)
   assert.match(w.doing, /three\.ts/)
 })
 

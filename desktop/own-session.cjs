@@ -463,6 +463,7 @@ function open(cfg, o) {
         if (i && i.output === undefined && holds && made && typeof made === 'object' && !Array.isArray(made)) i.input = bounded(made)
         return
       }
+      if (row.type === 'system' && row.subtype === 'turn_duration') { const end = out.at(-1); if (end && end.kind !== 'you') end.ends = true; return }
       if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
       const { content } = row.message ?? row, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
       const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -968,6 +969,9 @@ function open(cfg, o) {
     else if (failed) {
       if (!signIn) event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
     }
+    // What it does next by itself is another stretch of work.
+    const end = r.thread.findLast(i => !i.queued && !i.sending && !i.later)
+    if (end && end.kind !== 'you') touch(r, Object.assign(end, { ends: true }))
     state(r, 'idle')
     void gather(r)
     // The first that waited for this goes, unless Claude Code has another to read already. After Stop, or a turn
