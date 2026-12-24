@@ -2,6 +2,9 @@
 // The real desktop in a hidden window beside a disposable Engine, as the walks that scripts/check-conversation runs use it.
 const { spawn } = require('node:child_process'), path = require('node:path'), assert = require('node:assert/strict')
 
+// What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
+const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
+
 module.exports = ({ electron, fleetd, base, shots, env, home }) => {
   const wait = ms => new Promise(go => setTimeout(go, ms))
   const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
@@ -46,7 +49,7 @@ module.exports = ({ electron, fleetd, base, shots, env, home }) => {
     const seen = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
     const me = {
       run, evaluate, until,
-      async click(selector) { await until(seen(selector), selector); await run('click', selector) },
+      async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await wait(700); await run('click', selector) },
       says: words => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words)),
       async write(selector, words) { await until(seen(selector), selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`); await run('type', words) },
       shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) },

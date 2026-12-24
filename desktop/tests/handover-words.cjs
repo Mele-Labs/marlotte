@@ -4,8 +4,8 @@ const { test, after } = require('node:test'), assert = require('node:assert/stri
 const fs = require('node:fs'), { tmpdir } = require('node:os'), { join } = require('node:path'), { execFileSync } = require('node:child_process')
 const out = fs.mkdtempSync(join(tmpdir(), 'handover-words-'))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
-execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, homeHTML } = require(join(out, 'components/journal.js'))
+execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts', 'workspace/components/own-cards.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+const { journalHTML, homeHTML } = require(join(out, 'components/journal.js')), { ownCardHTML } = require(join(out, 'components/own-cards.js'))
 const plain = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 const view = (step, asking = []) => ({ state: 'ready', voyage: { slug: 'v', title: 'Tides', status: 'open', through: 3 }, steps: [{ id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'engineer', status: 'waiting', entry: 'p', caller: 'agent:first-mate', ...step }, { id: 's2', title: 'Other', outcome: 'Y', status: 'waiting', entry: 'p', caller: 'agent:first-mate' }],
   revision: 1, earlier: [], decided: [], decisions: [], resolved: [], records: [], conflicts: [], voyages: [{ slug: 'v', title: 'Tides', status: 'open', started: true }], asking })
@@ -74,4 +74,21 @@ test('a result leads with its first paragraph, and the rest stands as separate p
   const { stepHTML } = require(join(out, 'components/journal.js')), v = view({ status: 'done' })
   v.steps[0].assignment = { entry: 'a', step: 's1', holder: { role: 'engineer' }, checks: [], caller: 'agent:first-mate', handback: { entry: 'h', outcome: 'It arrives.\n\nNo sound <yet>.\n\nTry it on a phone.', claims: [], commits: [], refs: [] } }
   assert.match(stepHTML(v, 's1'), /<p data-outcome>It arrives\.<\/p><ul data-outcome-more><li>No sound &lt;yet&gt;\.<\/li><li>Try it on a phone\.<\/li><\/ul>/)
+})
+test('the top of the Voyage and the folded plan say who is on a step, only while their session says so', () => {
+  const step = { id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'engineer', status: 'queued' }
+  const folded = (hand, lost) => plain(ownCardHTML({ kind: 'tool', id: 't', name: 'mcp__marlotte__voyage_plan', input: {}, card: { voyage: 'v', title: 'Tides', state: 'open', ...(lost ? { lost } : {}),
+    plan: { steps: [{ ...step, hand }], approval: { covers: [], told: 'sent', answer: { choice: 'Approve', state: 'recorded' } } } } }, ['plan'], { at: 'x' }))
+  const top = (hand, lost) => /<p data-on-now[^>]*>([^<]*)/.exec(journalHTML({ ...view({ hand }), ...(lost ? { lost: true } : {}) }))?.[1]
+  for (const [state, words] of [['giving', 'Engineer is starting “Send it”'], ['working', 'Engineer is working on “Send it”']]) {
+    const hand = { role: 'engineer', state }
+    assert.equal(top(hand), words)
+    assert.ok(folded(hand).includes(words), folded(hand))
+    assert.equal(top(hand, true), undefined)
+    assert.match(folded(hand, true), /Approved · 1 step/)
+  }
+  for (const hand of [undefined, ...['queued', 'stopped', 'not-sent', 'unsure', 'halted', 'accepted'].map(state => ({ role: 'engineer', state }))]) {
+    assert.equal(top(hand), undefined)
+    assert.match(folded(hand), /Approved · 1 step/)
+  }
 })

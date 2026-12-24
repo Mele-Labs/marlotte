@@ -69,6 +69,7 @@ async function open(browser, journal, { dir = folder(), width = 1180, height = 8
     }
   }, { preload })
   const page = s.page = await context.newPage()
+  require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
   page.on('pageerror', error => s.errors.push(error.message))
   await page.goto(ORIGIN + 'index.html')

@@ -21,7 +21,7 @@ if (process.argv.includes('--operator-view')) {
     window.addEventListener('click', event => {
       if (!event.isTrusted) return
       const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-quiz-open]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
-      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + (button.dataset.slug ?? button.dataset.quizOpen)) : undefined
+      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting + (button.dataset.handback ? ':' + button.dataset.handback : '') : 'choose:' + (button.dataset.slug ?? button.dataset.quizOpen)) : undefined
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
     // ⌘↵ in an answer is a press of that form's own Record answer. The page then clicks the button
@@ -64,7 +64,7 @@ if (process.argv.includes('--operator-view')) {
     actions.records = () => ipc.invoke('journal-records')
     actions.planOf = page => ipc.invoke('journal-plan-of', page)
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
-    actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
+    actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target + (request.handback ? ':' + request.handback : ''))
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
     // A quiz answer goes out from a trusted press of its button, or ⌘↵ in the quiz, once. The permit is what
     // was pressed, on which question, and the choice and words there at that moment, so nothing else can go.
@@ -165,9 +165,22 @@ if (process.argv.includes('--operator-view')) {
     }
     const named = action => ['again', 'repeat'].includes(action)
     const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, named(action) ? at.closest('[data-id]')?.dataset.id : undefined])
-    window.addEventListener('click', event => starts(event, at => { const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=repeat], [data-own-act=retry]):enabled'); return b && startOf(b.dataset.ownAct, b) }), true)
-    window.addEventListener('keydown', event => { if (event.key === 'Enter') starts(event, at => !event.shiftKey && at.matches?.('[data-own] textarea[data-crew-composer]:enabled') && startOf('send', at)) }, true)
-    const start = ({ action, role, id }) => { const ok = started !== undefined && started === JSON.stringify([action, role, named(action) ? id : undefined]); if (ok) started = undefined; return ok }
+    // An answer names the request it is for, as the page does (its item and which of its requests), and what it says. The second press of a double-click is for no one.
+    const answerOf = (at, says) => { const ask = at.closest('[data-own-ask]'); return ask?.dataset.request && JSON.stringify(['answer', at.closest('[data-own]')?.dataset.own, ask.dataset.request, says]) }
+    const ANSWERS = { allow: 'allow', always: 'always', deny: 'deny', instead: 'deny', answers: 'allow' }
+    window.addEventListener('click', event => starts(event, at => {
+      const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=repeat], [data-own-act=retry]):enabled')
+      if (b) return startOf(b.dataset.ownAct, b)
+      const says = !(event.detail > 1) && at.closest?.('[data-own-ask] button[data-own-act]:enabled')
+      return says && ANSWERS[says.dataset.ownAct] && answerOf(says, ANSWERS[says.dataset.ownAct])
+    }), true)
+    window.addEventListener('keydown', event => { if (event.key === 'Enter') starts(event, at => {
+      if (event.shiftKey) return
+      if (at.matches?.('[data-own] textarea[data-crew-composer]:enabled')) return startOf('send', at)
+      // Return in the reply, or on an option of a question.
+      if (at.matches?.('[data-own-ask] :is([data-own-words], [data-own-choice]):enabled')) return answerOf(at, at.closest('[data-own-ask]').querySelector('[data-own-act=answers]') ? 'allow' : 'deny')
+    }) }, true)
+    const start = ({ action, role, id, request, behavior }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id + ' ' + request, behavior] : [action, role, named(action) ? id : undefined]); if (ok) started = undefined; return ok }
     // Send beside a Page waits for the Page to be saved, so its press is held for that one message, for a while.
     const held = new Map()
     let last = 0
@@ -185,6 +198,8 @@ if (process.argv.includes('--operator-view')) {
       else if (request.action !== 'open' && !navigator.userActivation.isActive) return Promise.resolve(false)
       const pressed = was || start(request)
       if (request.action !== 'open') crewPressed = undefined
+      // What a session may do is never answered by a script.
+      if (request.action === 'answer' && !pressed) return Promise.resolve(false)
       return ipc.invoke('own-act', request, pressed)
     }
     if (process.argv.includes('--own-sessions')) actions.crew.own = {

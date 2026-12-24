@@ -19,9 +19,10 @@
 // reply or the owner's words.
 const fs = require('node:fs')
 const os = require('node:os')
-const { join, isAbsolute, basename } = require('node:path')
+const { join, resolve, isAbsolute, basename, dirname, relative } = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
+const { isDeepStrictEqual } = require('node:util')
 const records = require('./private-files.cjs')
 const drafts = require('./voyage-drafts.cjs')
 const { instructions, CREW: TITLES } = require('./goal.cjs')
@@ -47,12 +48,13 @@ const ENDED = /\[From Marlotte: your last session ended while you were using (\w
 // The action a change was, when its result was never heard.
 const unheard = (all, { tool, text }) => all.findLast(i => i.kind === 'tool' && i.name === 'mcp__marlotte__' + tool && i.output === undefined && !i.finished && (typeof i.input.title === 'string' ? i.input.title.slice(0, 200) : undefined) === text)
 const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
+const ASKED = 200_000 // of what a permission request would do, which the owner has to be able to read
 const cut = (s, most = SHOWN) => s.length > most ? s.slice(0, most) + `\n… ${s.length - most} more characters` : s
 
 // The conversation before this session, newest kept when it is too long for one message.
 function recall(thread, title) {
   // Never what came before the owner asked for a new session.
-  const said = thread.slice(thread.findLastIndex(i => i.event === 'new') + 1).filter(i => ['you', 'role'].includes(i.kind) && i.text && !i.sending && !i.queued && !i.unsent && !i.unsure && !i.stuck && !i.writing && i.unanswered !== 'removed')
+  const said = thread.slice(thread.findLastIndex(i => i.event === 'new') + 1).filter(i => ['you', 'role'].includes(i.kind) && i.text && !i.sending && !i.queued && !i.unsent && !i.unsure && !i.stuck && !i.later && !i.writing && i.unanswered !== 'removed')
   const lines = []
   let size = 0
   for (const i of said.toReversed()) {
@@ -113,16 +115,38 @@ function onPath(env, home) {
   }
 }
 
-// What "Always allow" would save, in Claude Code's own terms: its rule when it offers one, or else the
-// mode it suggests for the rest of the session.
-function always(suggestions) {
-  const all = Array.isArray(suggestions) ? suggestions : []
-  const rules = all.filter(s => s?.type === 'addRules')
-  if (rules.length) return { updates: all.filter(s => s?.type !== 'setMode'),
-    words: 'Always allow ' + rules.flatMap(s => s.rules ?? []).map(r => r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName).join(', ') }
-  const mode = all.find(s => s?.type === 'setMode')
-  if (mode) return { updates: [mode], words: mode.mode === 'acceptEdits' ? 'Allow all edits this session' : 'Allow for this session' }
-  if (all.length) return { updates: all, words: 'Always allow' }
+// What "Always allow" would save, from Claude Code's own suggestions: `words` for the button, and in `keeps` what each
+// one lets it do, its exact rule and how long it lasts. `updates` is what is sent back, and never holds anything that
+// isn't said there. Where each `destination` is kept was read from Claude Code 2.1.351: a rule for the project goes in the
+// main folder's .claude/settings.local.json, also from a copy of it, and `session` is only in the running program.
+const KEPT = { localSettings: 'folder', projectSettings: 'project', userSettings: 'mac', session: 'session', cliArg: 'session' }
+function means({ toolName, ruleContent: c }, asked) {
+  if (!c) return { short: `every use of ${toolName}`, words: `Every use of ${toolName}` }
+  const start = toolName === 'Bash' && /^([^*]+?)(?: \*|:\*)$/.exec(c)?.[1]
+  if (start) return { short: start, words: 'Any command that starts with', code: start }
+  // Some rules are Claude Code's own words for a kind of command, and no command at all.
+  if (toolName === 'Bash') return c === asked.trim() ? c.includes('*') ? { short: 'commands like this one', words: 'Commands like this one, where * stands for anything' } : { short: 'this command', words: 'Exactly this command' } : c.includes('*') ? { short: c, words: 'Commands like', code: c } : asked.includes(c) ? { short: c, words: 'Exactly the command', code: c } : { short: 'this kind of command', words: 'What Claude Code calls', code: c }
+  const site = toolName === 'WebFetch' && /^domain:(.+)$/.exec(c)?.[1]
+  if (site) return { short: `pages on ${site}`, words: 'Opening any page on', code: site }
+  const under = ['Read', 'Edit'].includes(toolName) && /^\/?(.+?)\/\*\*$/.exec(c)?.[1]
+  if (under) return { short: `${toolName === 'Read' ? 'reading' : 'editing'} in ${under}`, words: `${toolName === 'Read' ? 'Reading' : 'Editing'} anything in`, code: under }
+  return { short: `${toolName}(${c})`, words: `${toolName} for`, code: c }
+}
+// The command itself is in view already, so a rule for exactly that isn't said again.
+function always(suggestions, asked = '') {
+  const all = (Array.isArray(suggestions) ? suggestions : []).filter(s => Object.hasOwn(KEPT, s?.destination)), named = x => x.ruleContent ? `${x.toolName}(${x.ruleContent})` : x.toolName
+  const listed = s => Array.isArray(s.rules) && s.rules.length, rules = all.filter(s => s.type === 'addRules' && s.behavior === 'allow' && listed(s))
+  // A rule of the owner's that stood in the way, which it would take out.
+  const gone = all.filter(s => s.type === 'removeRules' && ['deny', 'ask'].includes(s.behavior) && listed(s))
+  if (rules.length) {
+    const more = all.filter(s => s.type === 'addDirectories' && Array.isArray(s.directories) && s.directories.length)
+    const each = rules.flatMap(s => s.rules.map(x => ({ ...means(x, asked), ...(x.toolName === 'Bash' && x.ruleContent && x.ruleContent === asked.trim() ? {} : { rule: named(x) }), kept: KEPT[s.destination] })))
+    return { updates: [...rules, ...gone, ...more], words: each.length === 1 ? `Always allow ${each[0].short}` : `Always allow these ${each.length}`,
+      keeps: [...each.map(({ short, ...x }) => x), ...gone.flatMap(s => s.rules.map(x => ({ words: `Takes out your rule to ${s.behavior === 'deny' ? 'refuse' : 'ask about'}`, code: named(x), kept: KEPT[s.destination] }))), ...more.flatMap(s => s.directories.map(d => ({ words: 'Working in the folder', code: d, kept: KEPT[s.destination] })))] }
+  }
+  const mode = all.find(s => s.type === 'setMode' && ['acceptEdits', 'bypassPermissions'].includes(s.mode))
+  if (mode?.mode === 'bypassPermissions') return { updates: [mode], words: KEPT[mode.destination] === 'session' ? 'Stop asking for the rest of this session' : 'Stop asking from now on', keeps: [{ words: 'Everything it does, without asking you first', kept: KEPT[mode.destination] }] }
+  if (mode) return { updates: [mode], words: { session: 'Allow all edits in this conversation', folder: 'Always allow all edits in this Ship’s folder', project: 'Always allow all edits, for everyone in this folder', mac: 'Always allow all edits on this Mac' }[KEPT[mode.destination]], keeps: [{ words: 'Changes to files in its folder, and simple file commands such as mkdir and touch', kept: KEPT[mode.destination] }] }
 }
 
 // cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
@@ -159,7 +183,7 @@ function open(cfg, o) {
   function push(r, item) {
     const line = Object.assign(item, { id: item.id ?? randomUUID(), at: item.at ?? now().toISOString() })
     // What is still waiting to be read stays last.
-    const waits = r.thread.findIndex(i => i.sending || (i.queued && !line.queued))
+    const waits = r.thread.findIndex(i => i.later ? !line.later : i.sending || (i.queued && !line.queued))
     r.thread.splice(waits < 0 ? r.thread.length : waits, 0, line)
     return touch(r, line)
   }
@@ -167,7 +191,7 @@ function open(cfg, o) {
   function save(r) {
     try {
       const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, changing } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
-      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, messages: r.placed && r.book.kept ? r.book.count : r.counted, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      records.writeJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, messages: r.placed && r.book.kept ? r.book.count : r.counted, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -188,7 +212,7 @@ function open(cfg, o) {
     r.blank = !kept && !known.has(name)
     if (kept?.version === 1) {
       const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
-      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model) },
+      Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
         readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => o?.who === 'role' && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
@@ -196,7 +220,8 @@ function open(cfg, o) {
         old: { open: (Array.isArray(kept.open) ? kept.open : []).filter(id => UUID.test(id)),
           unanswered: Object.fromEntries(Object.entries(kept.unanswered ?? {}).filter(([id, how]) => UUID.test(id) && ['no', 'asked'].includes(how))),
           when: Object.fromEntries(Object.entries(kept.when ?? {}).filter(([id, at]) => UUID.test(id) && !Number.isNaN(Date.parse(at)))) },
-        ran: (Array.isArray(kept.ran) ? kept.ran : []).filter(t => UUID.test(t?.of) && [t.use, t.name].every(x => typeof x === 'string') && t.input && typeof t.input === 'object' && !Number.isNaN(Date.parse(t.at))),
+        ran: (Array.isArray(kept.ran) ? kept.ran : []).filter(t => UUID.test(t?.of) && [t.use, t.name].every(x => typeof x === 'string') && t.input && typeof t.input === 'object' && !Number.isNaN(Date.parse(t.at)))
+          .map(({ said, answers, ...t }) => ({ ...t, ...(typeof said === 'string' ? { said } : {}), ...(answers && typeof answers === 'object' && Object.values(answers).every(v => typeof v === 'string') ? { answers } : {}) })),
         late: Object.fromEntries(Object.entries(kept.late ?? {}).filter(([id, at]) => /^ms_[\w-]+$/.test(id) && !Number.isNaN(Date.parse(at)))),
         changing: (Array.isArray(kept.changing) ? kept.changing : []).filter(c => /^\w{1,60}$/.test(c?.tool) && !Number.isNaN(Date.parse(c.at))).map(c => ({ tool: c.tool, text: str(c.text), at: c.at, done: c.done === true })),
         renewed: Number.isSafeInteger(renewed?.after) && str(renewed.at) ? { at: renewed.at, after: renewed.after } : undefined })
@@ -214,6 +239,11 @@ function open(cfg, o) {
   const store = drafts.open(cfg.dir, drafts.conversations), shots = drafts.pictures(cfg.dir)
   let boxes = {}, unread = false, shut = false
   try { boxes = store.read() } catch { unread = true; shut = !store.aside() }
+  // The turn each of these waited for ended with the app, so now they wait for the owner.
+  if (Object.values(boxes).some(b => b.sent?.some(p => p.later === true))) {
+    boxes = Object.fromEntries(Object.entries(boxes).map(([name, b]) => [name, b.sent ? { ...b, sent: b.sent.map(p => p.later === true ? { ...p, later: 'held' } : p) } : b]))
+    store.keep(boxes)
+  }
   // The crew members with nothing kept in it when the app opened.
   const known = new Set(Object.keys(boxes))
   const named = all => new Set(Object.values(all).flatMap(b => [b, ...(b.sent ?? [])]).flatMap(x => x.pictures ?? []).map(p => p.file))
@@ -221,7 +251,7 @@ function open(cfg, o) {
   const box = r => boxes[r.name] ?? { text: '' }
   const sent = r => box(r).sent ?? []
   // All the record holds that isn't in the message box itself.
-  const beyond = r => { const { text, pictures, about, ...rest } = box(r); return rest }
+  const beyond = r => { const { text, pictures, about, pieces, ...rest } = box(r); return rest }
   // Presses the Engine isn't known to have.
   const owing = r => sent(r).filter(p => !p.kept)
   // True once it is on disk. What has happened since a press is true whether or not it could be written: the
@@ -314,7 +344,14 @@ function open(cfg, o) {
   function owe(r, more) { r.owed.push(more); save(r) }
   function paid(r, o) { r.owed = r.owed.filter(x => x !== o); save(r) }
   // A press as a line of the conversation: on its way, or not gone and there to send again or remove.
-  const line = ({ id, at, text, pictures, about, from }) => ({ id, at, kind: 'you', text: text.trim(), ...(from ? { from } : {}), ...(pictures ? { pictures: pictures.map(p => p.name) } : {}), ...(about ? { about } : {}) })
+  const line = ({ id, at, text, pictures, about, from, later }) => ({ id, at, kind: 'you', text: text.trim(), ...(from ? { from } : {}), ...(later ? { later } : {}), ...(pictures ? { pictures: pictures.map(p => p.name) } : {}), ...(about ? { about } : {}) })
+  // One that waited for a turn that is over in any other way than well is `held`: only the owner sends it then. The
+  // record says so too, and one read back from it that still waited is held, as its turn is gone.
+  const stuck = press => ({ ...line(press), ...(press.later ? { later: 'held' } : { stuck: press.asked ? 'unsure' : 'not-sent' }) })
+  function hold(r) {
+    if (sent(r).some(p => p.later === true)) put(r, { ...box(r), sent: sent(r).map(p => p.later === true ? { ...p, later: 'held' } : p) }, true)
+    for (const i of r.thread) if (i.later === true) { i.later = 'held'; touch(r, i) }
+  }
   // The pictures of one that may go again, while they are kept.
   const pictured = (r, i) => i.pictures && !i.images ? Object.assign(i, shotsOf(sent(r).find(p => p.kept === i.id) ?? { pictures: i.pictures.map(name => ({ name })) })) : i
   // The owner's messages that still have to go, in the order they were said.
@@ -325,7 +362,6 @@ function open(cfg, o) {
     for (let id = asked; id; id = book.get(id)?.repeats) chain.push(id)
     return r.thread.filter(x => x.kind === 'you' && !chain.includes(x.id) && book.where(x.id) === 'unanswered' && chain.includes(book.owner(book.last(x.id)[0]))).sort((a, b) => a.seq - b.seq)
   }
-  const stuck = press => ({ ...line(press), stuck: press.asked ? 'unsure' : 'not-sent' })
   function unstick(r, press) { r.thread = r.thread.filter(i => i.id !== press.id); r.rev = ++revision; changed() }
   // Asks the Engine to keep one press, or whether it did. Only in the line.
   async function tell(r, press) {
@@ -364,6 +400,7 @@ function open(cfg, o) {
       const unread = r.book.place(items.filter(i => i.kind === 'you'), did.rows, { counted: r.counted, conversation: r.conversation, old: { ...r.old, began: r.ran.map(t => t.of) }, after: r.renewed?.after })
       r.whole = true
       r.thread.unshift(...weave(r, items, did).map(i => touch(r, i)))
+      r.thread.sort((a, b) => !!a.later - !!b.later) // one that waits is last, however old
       r.placed = true
       restate(r)
       over(r, {})
@@ -403,6 +440,23 @@ function open(cfg, o) {
     // `fresh` while nothing has been done about the owner's last message.
     let mine = false, fresh = false
     function each(row, parent) {
+      // A hook that answered for the owner. What it made of the call isn't recorded (2.1.351).
+      if (row.type === 'attachment' && row.attachment?.type === 'hook_permission_decision') {
+        const i = tools.get(row.attachment.toolUseID)
+        if (i && i.output === undefined && row.attachment.decision === 'allow') Object.assign(i, { ask: { state: 'hooked' }, did: 'unsure' })
+        return
+      }
+      // The call is recorded as it was first made, and what a hook made of it after that (Claude Code 2.1.351).
+      if (row.type === 'attachment' && row.attachment?.hookEvent === 'PreToolUse') {
+        const i = tools.get(row.attachment.toolUseID)
+        let said
+        try { said = JSON.parse(row.attachment.stdout) } catch { /* something else */ }
+        const own = said?.hookSpecificOutput, made = own?.updatedInput
+        // One that refused the call, or came after its end, made nothing of it.
+        const holds = row.attachment.type === 'hook_success' && own?.hookEventName === 'PreToolUse' && own.permissionDecision !== 'deny' && said.decision !== 'block' && said.continue !== false
+        if (i && i.output === undefined && holds && made && typeof made === 'object' && !Array.isArray(made)) i.input = bounded(made)
+        return
+      }
       if (row.type === 'system' && row.subtype === 'compact_boundary') return add(row, { kind: 'event', event: 'compacted' })
       const { content } = row.message ?? row, blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
       const words = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -429,6 +483,10 @@ function open(cfg, o) {
         for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult)
         const by = row.toolUseResult?.agentId
         if (by) for (const x of helper(by)) each(x, blocks[0].tool_use_id)
+      } else if ((row.origin ?? row.attachment?.origin)?.kind === 'task-notification') {
+        // One that came while it worked is kept beside the conversation, and not as a message in it.
+        const text = row.attachment ? row.attachment.prompt : words
+        if (typeof text === 'string') for (const x of notices(text, Array.isArray(row.joinedNoticeLengths) ? row.joinedNoticeLengths : [])) came(leftBy([...tools.values()], x.task, x.use), x)
       } else if (row.type === 'user' && !parent && !row.isMeta && !row.origin) {
         if (/^\[Request interrupted/.test(words)) {
           // The reply it cut short is only in the Engine.
@@ -449,9 +507,11 @@ function open(cfg, o) {
       if (i) i.finished = true
     }
     // Its record can lack the end of an action, or all of it.
-    for (const { of, done, ...t } of r.ran) {
+    for (const { of, done, said, answers, ...t } of r.ran) {
       let i = tools.get(t.use)
       if (!i) out.push(i = { id: randomUUID(), kind: 'tool', ...t })
+      // Answered, and nothing says that it was heard.
+      if (!done && i.output === undefined) { if (said) i.ask = { state: 'denied', said }; if (answers) i.answers = answers }
       if (done && i.output === undefined) i[done === 'ok' ? 'finished' : 'error'] = true
     }
     if (r.renewed) {
@@ -552,7 +612,7 @@ function open(cfg, o) {
       ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', r.tree] : []),
       // Beside the owner's own servers, never instead of them.
       ...(tools ? ['--mcp-config', JSON.stringify({ mcpServers: tools.mcpServers })] : []),
-      ...(r.asked.mode ? ['--permission-mode', r.asked.mode] : []), ...(r.asked.model ? ['--model', r.asked.model] : [])]
+      ...(r.asked.mode ? ['--permission-mode', r.asked.mode] : []), ...(r.asked.model ? ['--model', r.asked.model] : []), ...(r.asked.effort ? ['--effort', r.asked.effort] : [])]
     // It waits for a word on its fourth pipe, so nothing of Claude Code runs before the session holds its
     // role. If the app is gone by then the pipe closes, and it ends instead.
     const child = r.child = spawn('/bin/sh', ['-c', 'read -r _ <&3 || exit 0; exec 3<&-; exec "$@"', 'sh', program, ...args], { cwd: r.session ? r.folder : r.project, env: plan, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
@@ -604,9 +664,12 @@ function open(cfg, o) {
       if (ignored.length && r.ignored !== ignored.join()) { r.ignored = ignored.join(); event(r, 'ignored', { text: new Intl.ListFormat('en-GB').format(ignored) }) }
       r.modes = [...new Set([...MODES, about.current_permission_mode].filter(Boolean))]
       r.mode = about.current_permission_mode ?? r.asked.mode
-      r.models = (about.models ?? []).map(({ value, displayName, description }) => ({ value, name: displayName ?? value, about: description }))
+      r.models = (about.models ?? []).map(m => ({ value: m.value, name: m.displayName ?? m.value, about: m.description, real: m.resolvedModel, more: m.overflow === true, auto: m.supportsAutoMode === true,
+        levels: m.supportsEffort && Array.isArray(m.supportedEffortLevels) ? m.supportedEffortLevels : [] }))
+      r.version = about.claude_code_version
       r.model = r.asked.model ?? 'default'
       r.commands = (about.commands ?? []).map(({ name, description, argumentHint }) => ({ name, about: description, hint: argumentHint }))
+      void level(r)
       state(r, r.state === 'starting' ? 'idle' : r.state)
       return true
     } catch {
@@ -640,6 +703,7 @@ function open(cfg, o) {
       r.trouble = { why: was === 'starting' ? 'didnt-start' : 'ended', said: said.trim().split('\n').slice(-6).join('\n').slice(-600) }
     } else if (cutting) event(r, 'cut')
     r.leaving = false
+    hold(r)
     // It ended before it had a session to go back to.
     if (!r.session) r.recall = true
     state(r, 'off')
@@ -655,7 +719,7 @@ function open(cfg, o) {
       delete i.running
       // Cut short, it is still what was said. Claude Code keeps no record of it.
       if (i.writing) { delete i.writing; i.text = i.text.trim(); void record(r, i) }
-      if (i.ask?.state === 'waiting') i.ask.state = 'withdrawn'
+      if (i.ask?.state === 'waiting') { i.ask.state = 'withdrawn'; i.did = 'no' }
       touch(r, i)
     }
   }
@@ -722,21 +786,77 @@ function open(cfg, o) {
       r.mode = row.permissionMode
       r.modes = [...new Set([...(r.modes ?? MODES), r.mode])]
       state(r, r.state)
+    } else if (row.subtype === 'task_notification') {
+      const i = leftBy(r.thread, row.task_id, row.tool_use_id)
+      if (came(i, { status: row.status, summary: row.summary, waits: row.waiting_on_agents || row.no_report_note })) touch(r, i)
+    } else if (row.subtype === 'task_started' || (row.subtype === 'task_updated' && row.patch?.status === 'killed')) {
+      // One that ended can be sent on again, and a stop can come as this alone.
+      const i = leftBy(r.thread, row.task_id), again = row.subtype === 'task_started'
+      if (i && (again ? i.came : i.begun) && came(i, again ? { waits: true } : { status: 'killed' })) touch(r, i)
     } else if (row.subtype === 'compact_boundary') event(r, 'compacted')
   }
   const toolItem = (r, id) => id && r.thread.findLast(i => i.kind === 'tool' && i.use === id)
+  // A part of a call in the owner's words. A connector can use the same names for something else, so the words are for
+  // Claude Code's own tools, and only for what they take. Anything else is its name and its value.
+  const PARTS = { command: 'the command', description: 'the description', file_path: 'the file', notebook_path: 'the file', path: 'the folder', content: 'what it writes', new_source: 'what it writes', old_string: 'the edit', new_string: 'the edit', edits: 'the edit', url: 'the address', prompt: 'the instructions', questions: 'the questions', plan: 'the plan', pattern: 'what it looks for', query: 'what it looks for' }
+  const DOES = { Bash: { run_in_background: ['runs in the background', 'doesn’t run in the background'], dangerouslyDisableSandbox: ['runs outside the sandbox', 'runs in the sandbox'] }, Edit: { replace_all: ['changes every match', 'changes only one match'] } }
+  const FILES = ['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Glob', 'Grep', 'LS'], connector = name => name.startsWith('mcp__')
+  function partOf(name, k, v) {
+    const does = Object.hasOwn(DOES, name) && Object.hasOwn(DOES[name], k) && DOES[name][k]
+    if (does && [true, false, undefined].includes(v)) return does[v ? 0 : 1]
+    if (name === 'Bash' && k === 'timeout' && (v === undefined || Number.isFinite(v) && v > 0)) return v === undefined ? 'no time limit of its own' : `a time limit of ${v / 1000} seconds`
+    if (!connector(name) && Object.hasOwn(PARTS, k)) return v === undefined ? `${PARTS[k]} was taken out` : PARTS[k]
+    const key = `“${k.slice(0, 60)}”`, raw = JSON.stringify(v)
+    return v === undefined ? `${key} was taken out` : `${key} is ${raw.length > 200 ? raw.slice(0, 200) + '…' : raw}`
+  }
+  // Where a path ends up once its links are followed, also for a file that isn't there yet.
+  function leads(path, hops = 40) {
+    try { return fs.realpathSync(path) } catch { /* not there, or a link to what isn't */ }
+    let to
+    try { to = fs.readlinkSync(path) } catch { /* no link */ }
+    return to !== undefined && hops ? leads(resolve(dirname(path), to), hops - 1) : dirname(path) === path ? path : join(leads(dirname(path), hops), basename(path))
+  }
+  // Where a file tool would really land, when a link on the way takes it somewhere other than its path says. macOS's own
+  // links, such as /tmp, and one on the way to the folder it works in, aren't news.
+  function reaches(r, name, input) {
+    const path = FILES.includes(name) && [input?.file_path, input?.notebook_path, input?.path].find(x => typeof x === 'string')
+    if (!path) return
+    const folder = r.folder ?? '/', home_ = path.replace(/^~(?=\/|$)/, home), said = resolve(folder, home_), at = relative(folder, said)
+    const plain = at === '..' || at.startsWith('../') ? said : join(leads(folder), at), real = leads(said)
+    return real.replace(/^\/private(?=\/)/, '') === plain.replace(/^\/private(?=\/)/, '') ? undefined : { real, out: (real + '/').startsWith(leads(folder) + '/') ? undefined : true }
+  }
+  // What each call was before its request, until it is settled.
+  const called = new WeakMap()
+  // What of it isn't as it was called: a hook of the owner's can rewrite it. Claude Code writes a path out in full for its own
+  // file tools, which changes nothing (2.1.351), and gives a plan with the request.
+  function altered(r, name, call, input) {
+    let from = r.folder ?? '/'
+    try { from = fs.realpathSync(from) } catch { /* as it is */ }
+    const full = (k, v) => FILES.includes(name) && ['file_path', 'notebook_path', 'path'].includes(k) && typeof v === 'string' ? resolve(from, v.replace(/^~(?=\/|$)/, home)) : v
+    return [...new Set([...Object.keys(call ?? {}), ...Object.keys(input ?? {})])].filter(k => !isDeepStrictEqual(full(k, call?.[k]), full(k, input?.[k])) && !(name === 'ExitPlanMode' && ['plan', 'planFilePath'].includes(k) && call?.[k] === undefined))
+      .slice(0, 20).map(k => partOf(name, k, input?.[k])).filter((words, n, all) => all.indexOf(words) === n)
+  }
   function tool(r, { id, name, input }, parent) {
     const have = toolItem(r, id)
-    if (have) { if (parent) have.parent = parent; return have }
+    if (have) {
+      if (parent) have.parent = parent
+      // The request came before the call it is for.
+      const asked = r.requests?.get(have), changed = asked && have.ask?.state === 'waiting' ? altered(r, name, input, asked.input) : []
+      if (changed.length) { have.ask.changed = changed; touch(r, have) }
+      return have
+    }
     const item = push(r, { kind: 'tool', use: id, name, input: bounded(input), running: true, ...(parent ? { parent } : {}) })
+    called.set(item, { name, input })
     const of = r.book.owner(r.book.all('taken')[0] ?? r.book.all('given')[0])
     if (of) { r.ran.push({ of, use: id, name, input: bounded(input, 300), at: item.at, ...(parent ? { parent } : {}) }); save(r) }
     return item
   }
-  function bounded(value, most) {
+  // With `cuts`, how much was left out is counted there. Without, it is said in the text itself.
+  function bounded(value, most, cuts) {
+    if (typeof value === 'string' && cuts) { cuts.more += Math.max(0, value.length - most); return value.slice(0, most) }
     if (typeof value === 'string') return cut(value, most)
-    if (Array.isArray(value)) return value.slice(0, 200).map(v => bounded(v, most))
-    return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, bounded(v, most)])) : value
+    if (Array.isArray(value)) return (most === ASKED ? value : value.slice(0, 200)).map(v => bounded(v, most, cuts))
+    return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, bounded(v, most, cuts)])) : value
   }
   function replied(r, row) {
     const parent = row.parent_tool_use_id
@@ -759,7 +879,7 @@ function open(cfg, o) {
     if (r.changing.some(c => c.by === uuid)) { r.changing = r.changing.filter(c => c.by !== uuid); save(r) }
     restate(r)
     r.thread.splice(r.thread.indexOf(i), 1)
-    const waits = r.thread.findIndex(x => x.queued || x.sending)
+    const waits = r.thread.findIndex(x => x.queued || x.sending || x.later)
     r.thread.splice(waits < 0 ? r.thread.length : waits, 0, i)
     touch(r, i)
     prune(r)
@@ -800,14 +920,58 @@ function open(cfg, o) {
       if (!i.error && /^mcp__marlotte__page_(save|make)$/.test(i.name)) o.pagesChanged?.(/"page":"([^"]+)"/.exec(i.output)?.[1])
     }
   }
+  // As 2.1.351 says that a call was not made, and as Marlotte does.
+  const REFUSED = /^(<tool_use_error>|PreToolUse:\S+ hook error|Permission to use \S+ .*has been denied|The owner said no to this\.$)/s
   function outcome(r, i, b, more) {
     delete i.running
+    i.ended = now().toISOString()
+    called.delete(i)
     if (b.is_error) i.error = true
     i.output = cut(typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.type === 'text' ? x.text : `[${x.type}]`).join('\n'))
+    // An error can be a refusal or something that half worked. Only Claude Code's own words for its own tools tell which.
+    if (i.error && !(i.name === 'Bash' && /^Exit code \d/.test(i.output))) i.did = !connector(i.name) && REFUSED.test(i.output) ? 'no' : 'unsure'
+    // It ended though the owner never answered: a hook of theirs did, which can change the call and doesn't say how.
+    if (i.ask?.state === 'withdrawn' && i.did !== 'no' && (!i.error || i.did === undefined)) { i.ask.state = 'hooked'; i.did = 'unsure' }
     if (Array.isArray(more?.structuredPatch) && more.structuredPatch.length) i.patch = cut(more.structuredPatch.map(h => `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n${h.lines.join('\n')}`).join('\n'))
+    // Told in fields of their own, never by what it printed: how a command it left running stands, and that one was
+    // only started. How that ends is said later (`came`).
+    const exit = more?.exitCode ?? more?.task?.exitCode
+    if (['TaskOutput', 'BashOutput'].includes(i.name) && Number.isInteger(exit)) i.exit = exit
+    const task = more?.backgroundTaskId ?? more?.agentId
+    if (task) i.task = task
+    if (i.error || !(more ? more.backgroundTaskId || more.isAsync === true || more.status === 'async_launched' : i.input?.run_in_background === true)) delete i.came
+    else if (!i.came) i.begun = true
     if (i.name === 'AskUserQuestion' && more?.answers) i.answers = more.answers
     if (i.name === 'TaskCreate' && more?.task?.id) r.tasks.set(String(more.task.id), i.input.subject)
     if (i.name === 'TaskUpdate') i.about = r.tasks.get(String(i.input.taskId))
+  }
+  // What became of something it left running, as Claude Code says itself (2.1.351). `completed` is also said of a helper
+  // that only waits for work of its own, and of one that ran out of turns. The last one said replaces those before it.
+  // Every other call tells how it ended in its own result.
+  function came(i, { status, summary = '', waits }) {
+    if (!i || !(i.running || i.begun || i.came)) return false
+    const goes = waits || (status === 'completed' ? /" is waiting on its own background work$/.test(summary) : status === undefined && /" is working again: /.test(summary))
+    if (goes) { delete i.came; i.begun = true; return true }
+    if (typeof status !== 'string') return false
+    delete i.begun
+    i.came = status === 'killed' || (status === 'completed' && /" stopped at its \S+-turn limit(?: \(partial result\))?$/.test(summary)) ? 'stopped' : ['completed', 'failed', 'stopped'].includes(status) ? status : 'ended'
+    return true
+  }
+  // Its call has one id and the work another, and only the work's is always told.
+  const leftBy = (items, task, use) => items.findLast(i => i.kind === 'tool' && task && i.task === task) ?? items.findLast(i => i.kind === 'tool' && use && i.use === use)
+  // The same in its own record. Only the head of each is Claude Code's: a helper's own words come after it, and may
+  // look like another one. Where several came as one message, it says how long each is.
+  const HEAD = /^<task-notification>\n<task-id>([^<]*)<\/task-id>(?:\n<tool-use-id>([^<]*)<\/tool-use-id>)?(?:\n<task-type>[^<]*<\/task-type>)?(?:\n<output-file>[^<]*<\/output-file>)?(?:\n<status>([^<]*)<\/status>)?(?:\n<summary>([\s\S]*?)<\/summary>)?/
+  function notices(text, sizes) {
+    const out = []
+    for (let n = 0, at = 0; n < Math.max(1, sizes.length); n++) {
+      at = text.indexOf('<task-notification>', at)
+      const [, task, use, status, summary] = at < 0 ? [] : HEAD.exec(text.slice(at)) ?? []
+      if (task === undefined) break
+      out.push({ task, use, status, summary })
+      at += sizes[n] ?? 0
+    }
+    return out
   }
   function finished(r, row) {
     const cutting = r.cutting, failed = row.is_error || (row.subtype && row.subtype !== 'success')
@@ -822,6 +986,11 @@ function open(cfg, o) {
     }
     state(r, 'idle')
     void gather(r)
+    // The first that waited for this goes, unless Claude Code has another to read already. After Stop, or a turn
+    // that failed, they stay until the owner sends or removes them, whatever is said after.
+    if (cutting || failed) return hold(r)
+    const next = !r.thread.some(i => i.queued || i.sending) && r.thread.find(i => i.later === true)
+    if (next && !release(r, next).ok) hold(r)
   }
   // It couldn't sign in. A message it did nothing about is ready to send again, to one started afresh, which
   // reads the sign-in anew.
@@ -877,21 +1046,46 @@ function open(cfg, o) {
     if (request?.subtype !== 'can_use_tool')
       return write(r, { type: 'control_response', response: { subtype: 'error', request_id, error: 'Not supported by this app' } })
     const i = tool(r, { id: request.tool_use_id ?? request_id, name: request.tool_name, input: request.input })
-    const more = always(request.permission_suggestions)
+    // What Allow allows is what the request says, whatever the call said before it. So that is what is shown.
+    const call = called.get(i), changed = call ? [...(call.name === request.tool_name ? [] : ['the tool']), ...altered(r, request.tool_name, call.input, request.input)] : []
+    i.name = request.tool_name
+    const cuts = { more: 0 }
+    i.input = bounded(request.input, ASKED, cuts)
+    if (changed.length) {
+      const ran = r.ran.find(t => t.use === i.use)
+      if (ran) { ran.name = i.name; ran.input = bounded(request.input, 300); save(r) }
+    }
+    const lands = reaches(r, request.tool_name, request.input), more = always(request.permission_suggestions, typeof request.input?.command === 'string' ? request.input.command : '')
+    // Asked again about the same call, only the newest can be answered, and the end of an older one ends nothing.
+    for (const [id, x] of r.waiting) if (x === i) r.waiting.delete(id)
     // The exact request is kept beside the item. Only what is shown is shortened.
     r.waiting.set(request_id, i)
     r.requests ??= new WeakMap()
     r.requests.set(i, { id: request_id, input: request.input, updates: more?.updates })
-    i.ask = { state: 'waiting', ...(request.title || request.decision_reason ? { why: String(request.title ?? request.decision_reason).slice(0, 600) } : {}),
-      ...(request.blocked_path ? { path: request.blocked_path } : {}), ...(more ? { always: more.words } : {}) }
+    i.ask = { state: 'waiting', request: request_id, ...(request.title || request.decision_reason ? { why: String(request.title ?? request.decision_reason).slice(0, 600) } : {}),
+      ...(request.blocked_path ? { path: request.blocked_path } : {}), ...lands, ...(changed.length ? { changed } : {}), ...(cuts.more ? { missing: cuts.more } : {}), ...(more ? { always: more.words, keeps: more.keeps } : {}) }
     touch(r, i)
     state(r, 'waiting')
   }
   const resumeWork = r => { if (r.state === 'waiting' && !r.waiting.size) state(r, 'working') }
-  function answer(r, { id, behavior, message, answers }) {
+  // All of a request that was too long to show at once.
+  function whole(r, { id, request }) {
+    const i = r.thread.find(i => i.id === id), asked = i && r.requests?.get(i)
+    if (!asked || i.ask?.state !== 'waiting') return { refused: 'state' }
+    if (request !== asked.id) return { refused: 'changed' }
+    i.input = asked.input
+    delete i.ask.missing
+    touch(r, i)
+    return { ok: true }
+  }
+  function answer(r, { id, request, behavior, message, answers }) {
     const i = r.thread.find(i => i.id === id)
     const asked = i && r.requests?.get(i)
     if (!asked || i.ask?.state !== 'waiting' || !r.child) return { refused: 'state' }
+    // The answer is for what the owner was looking at.
+    if (request !== asked.id) return { refused: 'changed' }
+    // Nor for a part he hasn't been shown.
+    if (i.ask.missing && behavior !== 'deny') return { refused: 'missing' }
     need(['allow', 'always', 'deny'].includes(behavior) && (message === undefined || typeof message === 'string'))
     let response
     if (behavior === 'deny') response = { behavior, message: message?.trim() || 'The owner said no to this.' }
@@ -904,10 +1098,15 @@ function open(cfg, o) {
       }
       response = { behavior: 'allow', updatedInput, ...(behavior === 'always' && asked.updates ? { updatedPermissions: asked.updates } : {}) }
     }
+    // The owner's words are on disk before Claude Code has them: if everything stops now, they are asked again with the message.
+    const t = r.ran.find(t => t.use === i.use), words = behavior === 'deny' && message?.trim()
+    if (t && (words || i.answers)) { Object.assign(t, words ? { said: words } : { answers: i.answers }); save(r) }
     write(r, { type: 'control_response', response: { subtype: 'success', request_id: asked.id, response } })
     r.waiting.delete(asked.id)
     i.ask.state = behavior === 'deny' ? 'denied' : behavior === 'always' ? 'always' : 'allowed'
     if (behavior === 'deny' && message?.trim()) i.ask.said = message.trim()
+    delete i.ask.missing
+    i.input = bounded(i.input, ASKED)
     touch(r, i)
     resumeWork(r)
     return { ok: true }
@@ -923,26 +1122,39 @@ function open(cfg, o) {
   }
   const same = about => about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}
   // What is in the box as the record has it. A picture is {name, file}, or {name, src} when it couldn't be kept.
-  function written(text, pictures, about) {
+  function written(text, pictures, about, pieces = []) {
+    need(Array.isArray(pieces) && pieces.length <= 20 && pieces.every(x => ['file', 'link', 'text'].includes(x?.kind) && [x.text, x.name].every(s => typeof s === 'string' && s.length <= 1_000_000 && s.isWellFormed())))
     need(typeof text === 'string' && text.length <= 1_000_000 && text.isWellFormed() && Array.isArray(pictures) && pictures.length <= 20)
     need(pictures.every(p => p && typeof p.name === 'string' && p.name.length < 300) && (about === undefined || fits(about)))
-    return { text, ...(pictures.length ? { pictures: pictures.map(({ name, file }) => ({ name, ...(file ? { file } : {}) })) } : {}), ...same(about) }
+    return { text, ...(pictures.length ? { pictures: pictures.map(({ name, file }) => ({ name, ...(file ? { file } : {}) })) } : {}), ...(pieces.length ? { pieces: pieces.map(({ kind, text, name }) => ({ kind, text, name })) } : {}), ...same(about) }
   }
   // The press. One write takes it out of the box, and from there it goes, or says that it didn't. `apart` is
   // words that were never in the box.
-  // `keys` are of what it carries.
-  // `from` is who wrote it, when that isn't the owner.
-  function send(r, { text = '', pictures = [], about, apart, repeats, from, keys = [] }, win) {
+  // `from` is who wrote it, when that isn't the owner. `keys` are of what it carries. `later` is one the owner wants to wait until this turn is done.
+  function send(r, { text = '', pictures = [], about, apart, repeats, from, keys = [], later }, win) {
     pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: shots.keep(p.src) || undefined }) : p)
     const words = written(text, pictures, about)
+    // Something newer is said with no turn going on: nothing older follows it by itself.
+    if (!apart && !working(r)) hold(r)
     need(text.trim() || pictures.length)
     if (!r.project) return { refused: 'project' }
-    const press = { id: randomUUID(), at: now().toISOString(), ...words, ...(from ? { from } : {}), ...(repeats ? { repeats } : {}) }
+    const press = { id: randomUUID(), at: now().toISOString(), ...words, ...(from ? { from } : {}), ...(repeats ? { repeats } : {}), ...(later === true && working(r) ? { later: true } : {}) }
     const all = [...carried(r).filter(a => !keys.includes(a.key)), ...keys.map(key => ({ key, press: press.id }))]
     if (!put(r, { ...(apart ? box(r) : { text: '', ...beyond(r) }), sent: [...sent(r), press], ...(all.length ? { carried: all } : {}) })) return { refused: 'unsaved' }
     // One that couldn't be kept is still here to send until the app closes.
     const images = pictures.map(p => p.src ?? shots.read(p.file)), here = images.filter(Boolean)
-    push(r, { ...line(press), sending: true, ...(here.length ? { images: here } : {}), ...(here.length < images.length ? { missing: pictures.filter((_, n) => !images[n]).map(p => p.name) } : {}) })
+    push(r, { ...line(press), ...(press.later ? {} : { sending: true }), ...(here.length ? { images: here } : {}), ...(here.length < images.length ? { missing: pictures.filter((_, n) => !images[n]).map(p => p.name) } : {}) })
+    if (!press.later) void deliver(r, press, win)
+    return { ok: true }
+  }
+  // One that waited goes now: the owner said so, or the turn it waited for is done. It takes its place after
+  // what was said meanwhile.
+  function release(r, { id }, win) {
+    if (!change(r, id, ({ later, ...p }) => p, false)) return { refused: 'unsaved' }
+    const i = r.thread.find(i => i.id === id), press = owing(r).find(p => p.id === id)
+    r.thread.splice(r.thread.indexOf(i), 1)
+    delete i.later
+    push(r, Object.assign(i, { sending: true }))
     void deliver(r, press, win)
     return { ok: true }
   }
@@ -973,6 +1185,7 @@ function open(cfg, o) {
       return { ok: true }
     }
     if (!press || !i || r.going.has(id)) return { refused: 'state' }
+    if (press.later) return release(r, press, win)
     delete i.stuck
     delete i.why
     i.sending = true
@@ -1022,6 +1235,7 @@ function open(cfg, o) {
     if (!why || closed || !i || !left) return
     delete i.sending
     touch(r, Object.assign(i, stuck(left), { why }))
+    hold(r)
   }
   // What Claude Code is given for a message: with it goes what `hand` writes down for it and nothing
   // else, in the order the owner said it.
@@ -1049,9 +1263,10 @@ function open(cfg, o) {
   }
   // What is said of a message Claude Code may have had before.
   function repeated(r, { id, from }) {
-    const { ids = {}, repeats } = r.book.get(id) ?? {}, ran = repeats ? done(r, repeats) : []
+    const { ids = {}, repeats } = r.book.get(id) ?? {}, ran = repeats ? done(r, repeats) : [], told = repeats ? r.ran.filter(t => t.of === repeats && !t.done && (t.said || t.answers)) : []
     return (repeats ? `[From Marlotte: this is ${from ? 'an' : 'the owner’s'} earlier message again. Its turn ended before an answer.]\n\n` +
       (ran.length ? quoted('done', 'what may already have run for it, so check what that did before you repeat any', (ran.length > 40 ? `(${ran.length - 40} before these)\n` : '') + ran.slice(-40).map(i => `- ${i.name} ${JSON.stringify(i.input).slice(0, 300)}`).join('\n')) : '') : '')
+      + (told.length ? quoted('told', 'what the owner answered before it ended, when you had asked them', told.map(t => t.answers ? Object.entries(t.answers).map(([q, a]) => `- ${JSON.stringify(q)}: ${JSON.stringify(a)}`).join('\n') : `- ${t.name} ${JSON.stringify(t.input).slice(0, 300)}: no. ${JSON.stringify(t.said)}`).join('\n')) : '')
       + (Object.values(ids).includes('unsure') ? '[From Marlotte: the owner sends this again, because nobody can tell whether you had it before. Check what is done already before you do it.]\n\n' : '')
   }
   // A message to Claude Code, once its record has the id it goes under. If that can't be written it isn't given, and waits.
@@ -1167,6 +1382,7 @@ function open(cfg, o) {
   }
   async function renew(r) {
     if (working(r)) return { refused: 'busy' }
+    hold(r)
     await leave(r)
     // What was said belongs before the new one.
     for (const i of r.thread) if (i.unrecorded) void record(r, i)
@@ -1181,15 +1397,33 @@ function open(cfg, o) {
     changed()
     return { ok: true }
   }
+  // How hard it thinks, and the model it would use next, as Claude Code itself has them now. One too old to say
+  // leaves both unsaid, and the page then offers no level.
+  async function level(r) {
+    const { applied } = await control(r, { subtype: 'get_settings' }).catch(() => ({}))
+    r.effort = typeof applied?.effort === 'string' ? applied.effort : undefined
+    r.real = typeof applied?.model === 'string' ? applied.model : undefined
+    r.rev = ++revision
+    changed()
+  }
   async function choose(r, what, value) {
     need(typeof value === 'string' && value.length < 200)
     if (what === 'mode') need((r.modes ?? MODES).includes(value))
+    if (what === 'effort') need((r.models ?? []).some(m => m.levels.includes(value)))
     if (r.child) {
       try {
-        const out = await control(r, what === 'mode' ? { subtype: 'set_permission_mode', mode: value } : { subtype: 'set_model', model: value })
-        r[what] = what === 'mode' ? out.mode ?? value : value
+        const out = await control(r, what === 'mode' ? { subtype: 'set_permission_mode', mode: value } : what === 'effort' ? { subtype: 'apply_flag_settings', settings: { effortLevel: value } } : { subtype: 'set_model', model: value })
+        if (what !== 'effort') r[what] = what === 'mode' ? out.mode ?? value : value
+        // What it says it took, not what was asked for.
+        if (what !== 'mode') await level(r)
+        // It answers yes to a level it doesn't take.
+        if (what === 'effort' && r.effort !== value) return { refused: 'claude', why: 'Claude Code didn’t take that level, so nothing changed.' }
       } catch (error) { return { refused: 'claude', why: error.message.slice(0, 300) } }
-    } else r[what] = value
+    } else {
+      r[what] = value
+      // What the last session used says nothing about the next.
+      if (what === 'model') r.real = undefined
+    }
     // Skipping permissions is never carried over by Marlotte. The owner's own settings can.
     r.asked[what] = what === 'mode' && !MODES.includes(value) ? undefined : value
     save(r)
@@ -1229,15 +1463,15 @@ function open(cfg, o) {
     // Writing to it starts it, so nothing running is only idle.
     const status = { off: r.trouble && !['ended', 'declined'].includes(r.trouble.why) ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
     return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, ...(sample ? { offline: true } : {}),
-      thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.from).slice(-3).map(({ kind, text, at }) => ({ kind, text: text.slice(0, 600), at })),
+      thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.later && !i.from).slice(-3).map(({ kind, text, at }) => ({ kind, text: text.slice(0, 600), at })),
         ...(r.trouble?.why === 'signed-out' || r.thread.at(-1)?.event === 'signed-out' ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread.at(-1)?.at ?? r.since }] : [])] }
   }
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
-    const lines = i => { const { last, seq, keys, read, stands, ...rest } = i, card = quiz?.card(i); return card ? { ...rest, quiz: card } : rest }
+    const lines = i => { const { last, seq, keys, read, stands, ended, ...shown } = i, card = quiz?.card(i), answers = quiz?.given(i); return { ...shown, ...(card ? { card } : {}), ...(answers ? { answers } : {}) } }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
-      git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], commands: r.commands ?? [],
+      git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], effort: r.effort, real: r.real, version: r.version, commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }
   }
   // `pressed`: the owner pressed Send or Start for this one. Only that can give it a role it doesn't hold.
@@ -1257,17 +1491,19 @@ function open(cfg, o) {
         // What was sent and couldn't go because it hadn't started goes now, in the order it was sent.
         for (const i of r.thread.filter(i => i.stuck === 'not-sent' && i.why === 'start')) again(r, { id: i.id }, by)
         return { ok: true }
-      case 'send': return send(r, { text: request.text, pictures: request.pictures, about: request.about, apart: request.apart === true }, by)
+      case 'send': return send(r, { text: request.text, pictures: request.pictures, about: request.about, later: request.later, apart: request.apart === true }, by)
+      case 'whole': return whole(r, request)
       case 'again': return again(r, request, by)
       case 'repeat': return repeat(r, request, by)
       case 'drop': return drop(r, request)
       case 'undo': return undo(r, request)
       case 'stop': return stop(r)
-      case 'answer': return answer(r, request)
+      // What it may do is the owner's own press, on that very request.
+      case 'answer': return pressed ? answer(r, request) : { refused: 'state' }
       case 'project': return pick(r, win)
       case 'new': { const out = await renew(r); if (out.ok && r.held) void start(r).catch(() => {}); return out }
       case 'place': return place(r, request.value)
-      case 'mode': case 'model': return choose(r, request.action, request.value)
+      case 'mode': case 'model': case 'effort': return choose(r, request.action, request.value)
     }
     throw Error('Unavailable')
   }
@@ -1388,7 +1624,9 @@ function open(cfg, o) {
       },
       // This Mac's record couldn't be read, so what was waiting to go is lost.
       lost: () => unread,
-      changed: () => { for (const i of mate.thread) if (quiz.card(i)) touch(mate, i) },
+      // One that couldn't be read yet, tried again.
+      load: () => { if (!mate.whole && !mate.loading) mate.loading = gather(mate).finally(() => { mate.loading = undefined }) },
+      changed: () => { for (const i of mate.thread) if (quiz.card(i) || quiz.given(i)) touch(mate, i) },
     }
     quiz?.connect(conversation)
     rulings?.connect(conversation)
@@ -1398,14 +1636,14 @@ function open(cfg, o) {
   const typed = {
     read(name) {
       need(NAME.test(name))
-      const { text, about, pictures = [] } = box(role(name))
+      const { text, about, pieces, pictures = [] } = box(role(name))
       const all = pictures.map(p => ({ ...p, src: p.file && shots.read(p.file) })), missing = all.filter(p => !p.src).map(p => p.name)
-      return { text, ...(about ? { about } : {}), pictures: all.filter(p => p.src), ...(missing.length ? { missing } : {}), ...(unread ? { unread } : {}) }
+      return { text, ...(about ? { about } : {}), ...(pieces ? { pieces } : {}), pictures: all.filter(p => p.src), ...(missing.length ? { missing } : {}), ...(unread ? { unread } : {}) }
     },
-    keep(name, { text, about, pictures = [] }) {
+    keep(name, { text, about, pieces, pictures = [] }) {
       need(NAME.test(name))
       const r = role(name)
-      return put(r, { ...beyond(r), ...written(text, pictures, about) })
+      return put(r, { ...beyond(r), ...written(text, pictures, about, pieces) })
     },
     picture: src => shots.keep(src),
   }

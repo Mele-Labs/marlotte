@@ -127,7 +127,7 @@ export function summary(e: Entry, all: Entry[]): string {
     return title + ' to ' + person(words((b.holder as { role?: string } | undefined)?.role))
   }
   if (e.kind === 'verification') return (b.exit_code === 0 ? 'Passed: ' : `Exit ${b.exit_code}: `) + words(b.command)
-  if (e.kind === 'decision') return words(b.question) + (b.resolution ? ' ' + words(b.resolution) : '')
+  if (e.kind === 'decision') return [words(b.question).split('\n', 1)[0], ...words(b.resolution).split('\n')].map(x => x.trim()).filter(Boolean).join(' · ')
   return words(b.title) || words(b.outcome) || words(b.judgment) || words(b.reason) || words(b.next) || kindName(e.kind)
 }
 

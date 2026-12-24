@@ -56,22 +56,28 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
     return open?.id
   }
   // The Sitting and the quiz over it, joined the way journal.cjs joins them. A record is read back by refresh().
-  function start(voyage, changed = () => {}) {
+  // `more` are other Voyages listed beside the one on screen, which can go: `lists` says what is listed now.
+  function start(voyage, changed = () => {}, more = []) {
     const binding = { cli, cliHash: createHash('sha256').update(fs.readFileSync(cli)).digest('hex'), home, state }
-    let shown
+    let shown, lists = [voyage, ...more], elsewhere = new Map()
     const refresh = async () => {
-      const all = entries(), live = all.filter(x => !all.some(y => y.supersedes === x.id))
-      shown = { all, view: { state: 'ready', voyage: { status: 'open', ...voyage, through: all.length }, steps: live.find(x => x.kind === 'plan')?.body.steps ?? [], ...(live.some(x => x.kind === 'plan') ? { revision: live.find(x => x.kind === 'plan').body.revision } : {}), earlier: [],
+      const read = voyage => {
+      const all = entries().filter(x => !more.length || x.voyage === voyage.slug), live = all.filter(x => !all.some(y => y.supersedes === x.id))
+      return { all, view: { state: 'ready', voyage: { status: 'open', ...voyage, through: all.length }, steps: live.find(x => x.kind === 'plan')?.body.steps ?? [], ...(live.some(x => x.kind === 'plan') ? { revision: live.find(x => x.kind === 'plan').body.revision } : {}), earlier: [],
         decisions: live.filter(x => x.body.status === 'requested').map(x => ({ entry: x.id, seq: x.seq, by: 'first-mate', question: x.body.question, options: x.body.options ?? [], recommendation: x.body.recommendation, waiting: x.body.waiting_on })),
         decided: live.filter(x => x.body.status === 'resolved').reverse().map(x => ({ entry: x.id, question: x.body.question, resolution: x.body.resolution })) } }
+      }
+      shown = read(voyage)
+      elsewhere = new Map(lists.filter(v => v !== voyage).map(v => [v.slug, read(v)]))
       host.follow()
     }
     const sitting = require('../../sitting.cjs').open(binding, { read: async () => ({ all: entries(), partial: false }),
       changed: s => { changed(); if (s === 'recorded' || s === 'stale') void refresh().then(changed) } })
-    const host = require('../../quiz.cjs').open({ sitting, now: slug => !slug || slug === voyage.slug ? shown : undefined, voyages: () => shown ? [voyage.slug] : [], changed })
+    const host = require('../../quiz.cjs').open({ sitting, now: slug => !slug || slug === voyage.slug ? shown : elsewhere.get(slug), voyages: () => shown ? lists.filter(v => (v.status ?? 'open') === 'open').map(v => v.slug) : [],
+      gone: slug => !!shown && !lists.some(v => v.slug === slug), changed })
     void refresh()
     const idle = async () => { await sitting.idle(); await refresh(); await new Promise(go => setImmediate(go)) }
-    return { host, sitting, refresh, idle, view: () => ({ ...shown.view, sitting: sitting.view(shown.view), quiz: host.view(voyage.slug) }), resume: async () => { await sitting.resume(shown.view); await idle() } }
+    return { host, sitting, refresh, idle, list: async all => { lists = all; await refresh() }, view: () => ({ ...shown.view, sitting: sitting.view(shown.view), quiz: host.view(voyage.slug) }), resume: async () => { await sitting.resume(shown.view); await idle() } }
   }
   return { state, start, entries, put, ask, plan, mode: m => fs.writeFileSync(join(home, 'mode'), m) }
 }
@@ -99,4 +105,4 @@ function conversation(host, { takes = true, asks = true, kept = {} } = {}) {
     write: async (text, about, keys = []) => { t.tries++; if (t.takes) hears(text, about, keys); else if (t.leaves) { const line = { kind: 'you', at: new Date().toISOString(), text, about, keys, stuck: t.leaves }; t.thread.push(line); t.left.push({ text, about, keys, line }); for (const k of keys) t.kept[k] = t.leaves } return t.takes } })
   return t
 }
-module.exports = { quiz, journal, conversation }
+module.exports = { Moved: require('../../sitting.cjs').Moved, quiz, journal, conversation }

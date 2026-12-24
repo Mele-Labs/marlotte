@@ -35,14 +35,15 @@ test('handing', { timeout: 300_000 }, async t => {
   const said = (role, words) => me.until(`window.offlineVoyage.crew.own.page('${role}').then(p => p.items.some(i => i.kind === 'role' && !i.writing && i.text?.includes(${JSON.stringify(words)})))`, role + ': ' + words)
   const got = role => me.evaluate(`window.offlineVoyage.crew.own.page('${role}').then(p => p.items.filter(i => i.from).map(i => i.text.split('\\n')[0]))`)
   const talk = async role => { await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`); await me.click(`[data-own-open=${role}]`) }
-  const say = async (role, words) => { const box = `[data-own=${role}] textarea`; await me.write(box, words); await me.run('key', ['Return']); await me.until(`!document.querySelector('${box}').value`, 'it to go') }
+  const say = async (role, words) => { const box = `[data-own=${role}] textarea[data-crew-composer]`; await me.write(box, words); await me.run('key', ['Return']); await me.until(`!document.querySelector('${box}').value`, 'it to go') }
   const goHome = async () => { await me.evaluate(`document.querySelector('nav [data-place=home]').click()`); await me.until(`document.querySelector('[data-home-ask]')?.getClientRects().length`, 'Home') }
   const voyage = async () => { await goHome(); const row = `[...document.querySelectorAll('[role=treeitem][data-slug="${V}"], [data-journey-row]')].find(x => x.getClientRects().length)`; await me.until(row, 'the Voyage'); await me.evaluate(row + '.click()'); await me.click('[data-voyage-views] [data-view=overview]') }
   const row = (id, words) => me.until(`${JSON.stringify(words)}.every(w => document.querySelector('article[data-step=${id}]')?.innerText.includes(w))`, id + ': ' + words.join(' + '))
   await me.run('size', [1280, 900])
   await me.run('folder', work)
   await me.click('[data-own-folder] [data-own-act=project]')
-  await me.until(`document.querySelector('[data-own-pick=project]')?.innerText.trim() === 'work'`, 'the folder')
+  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.name_of_project === 'work')`, 'the folder')
+  await me.until(`!document.querySelector('[data-own-folder] button')`, 'the question to go')
   await talk('first-mate')
   await say('first-mate', 'use voyage_create ' + JSON.stringify({ title: 'Tide reminders', brief: 'You never miss the tide.', steps: [{ title: 'Send the reminder', outcome: 'It shows on your phone.', role: 'engineer' }, { title: 'Add snooze', outcome: 'It comes back an hour later.', role: 'engineer', needs: ['s1'] }] }))
   await me.click('[data-own=first-mate] [data-own-act=allow]')
@@ -54,6 +55,7 @@ test('handing', { timeout: 300_000 }, async t => {
   await me.says('Engineer does it.')
   assert.deepEqual(all('assignment'), [])
   await me.click('[data-approve-yes]')
+  await me.until(`/Engineer is (starting|working on) “Send the reminder”/.test(document.querySelector('[data-on-now]')?.innerText)`, 'the Voyage to say who is on it')
   // Engineer starts by itself, asks First mate, and is given the step again with the answer. Then it asks the owner before it writes a file.
   await said('first-mate', 'I answered Engineer.')
   await me.until(`document.querySelector('[data-needs] [data-open-asker=engineer]')`, 'Engineer to need the owner')

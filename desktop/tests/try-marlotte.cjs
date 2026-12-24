@@ -28,6 +28,8 @@ const HOME = fs.mkdtempSync('/private/tmp/try-test-'), kept = path.join(HOME, 'M
 const env = { CARGO_HOME: path.join(user, '.cargo'), RUSTUP_HOME: path.join(user, '.rustup'), ...process.env, HOME }
 const store = path.join(base, 'fixture/fleet.sqlite'), drafts = path.join(base, 'fixture.crew-hosts/marlotte/page-drafts-v1'), ready = path.join(base, 'ready')
 const wait = ms => new Promise(go => setTimeout(go, ms))
+// What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
+const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
 const names = dir => fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []
 const good = () => names(copies).filter(copy => !copy.startsWith('.'))
 const until = async (what, holds, tries = 400) => { for (let i = 0; i < tries; i++) { if (await holds()) return; await wait(50) } throw Error('never: ' + what) }
@@ -68,7 +70,7 @@ async function open() {
     child, evaluate, step,
     until: text => until(text, () => evaluate(`Boolean(${text})`)),
     status: () => evaluate(`document.querySelector('${pane}[role=status]').textContent`),
-    async click(selector) { await me.until(shown(selector)); await step('click', selector) },
+    async click(selector) { await me.until(shown(selector)); if (ANSWERS.test(selector)) await wait(700); await step('click', selector) },
     kept: () => me.until(`document.querySelector('${pane}[data-page-editor]')?.dataset.draft === 'kept'`),
     async told(text) { try { await me.until(`document.querySelector('${pane}[role=status]')?.textContent.includes(${JSON.stringify(text)})`) } catch { throw Error(`not told ${text} but ${await me.status()}`) } },
     async list() {
@@ -882,7 +884,7 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
     await act({ action: 'send', text: words })
     await until('its reply to ' + words, async () => {
       const p = await page(), waits = p.items.find(i => i.ask?.state === 'waiting')
-      if (waits) { assert.ok(asks, words); asks = false; await act({ action: 'answer', id: waits.id, behavior: 'allow' }) }
+      if (waits) { assert.ok(asks, words); asks = false; await act({ action: 'answer', id: waits.id, request: waits.ask.request, behavior: 'allow' }) }
       return p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p.items.filter(i => i.kind === 'role').length > done
     })
     done++

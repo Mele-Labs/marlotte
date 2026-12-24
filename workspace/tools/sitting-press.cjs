@@ -82,6 +82,7 @@ async function open(browser, { width = 1180, theme = 'fieldnotes', next, journal
       changed: sub('voyage-changed') }
   }, { journal, next: next ?? after, reply })
   const page = await context.newPage()
+  require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
@@ -190,6 +191,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       const back = page.locator('[data-accept] button[data-sitting-action=return]'), inView = () => page.locator('[data-send-back] button').evaluateAll(bs => bs.every(b => { const r = b.getBoundingClientRect(); return r.top >= 0 && document.elementFromPoint(r.x + r.width / 2, r.bottom - 1)?.closest('button') === b }))
       const at = await tops('[data-send-back] [data-sitting-actions]'), seen = await inView()
       const box = await back.boundingBox()
+      await page.waitForTimeout(700)
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
       const moved = await tops('[data-send-back] [data-sitting-actions]')
       check(`both buttons are in view and don’t move, before and after an empty press at ${width}`, seen && await inView() && moved[0] === at[0], { at, moved, seen })
@@ -210,6 +212,8 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
         const label = await page.locator(pressed).textContent()
         const p = await styles(page, pressed), o = await styles(page, other)
         await page.locator(other).hover()
+        // Once any fade is over.
+        await page.waitForTimeout(400)
         const hovered = await styles(page, other)
         const readOnly = await page.locator('[data-accept] textarea').evaluate(t => t.readOnly)
         check(`${theme} ${action}: the other button is disabled and looks it`, await page.locator(other).isDisabled() &&

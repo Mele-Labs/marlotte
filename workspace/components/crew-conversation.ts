@@ -8,6 +8,7 @@ export { roleArt } from '../design/ui'
 import { when } from './journal'
 import { plainWords } from './markdown'
 import { emptyPlace } from './life'
+import { english } from '../model/words'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
 // control characters already spelled out (first-mate-protocol.cjs shown()).
@@ -120,7 +121,7 @@ export function activity(r: CrewRole): string | undefined {
     case 'Bash': return 'Running a command'
     case 'Grep': return 'Searching code'
     case 'Glob': return 'Finding files'
-    default: return count ? 'Using a tool' : 'Turn in progress'
+    default: return count ? 'Using a tool' : 'Working'
   }
 }
 export function roleSession(r: CrewRole): string {
@@ -142,7 +143,7 @@ const glyphs: Record<string, [Icon, Tone, string]> = {
   working: ['running', 'ink-2', 'Working'],
   stopping: ['running', 'ink-2', 'Stopping'],
   idle: ['idle', 'success', 'Waiting for your message'],
-  waiting: ['diamond', 'attention', 'Waiting on you'],
+  waiting: ['diamond', 'attention', english.waitingOnYou],
   'didnt-start': ['refused', 'failure', "Didn't start"],
   lost: ['unknown', 'ink', 'Lost'],
   'may-still-run': ['unknown', 'ink', 'May still be running'],
@@ -616,12 +617,15 @@ export function crewStanding(r: CrewRole | undefined, known: boolean): [Standing
 }
 const present = (r: CrewRole, before = '', after = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
   + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && r.status === 'idle' && !working(r) && !heldSession(r) ? after : `<span data-home-state>${working(r) ? activitySignal : roleMark(r)}<span>${e(inboxLabel(r) ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
-export function crewHomeMate(view: CrewView): string {
+// `open` is whether the conversation is open under it, when it opens there.
+export function crewHomeMate(view: CrewView, open?: boolean): string {
   const mate = view.roles.find(r => r.name === firstMate)
   // The large portrait stands beside this line, so the monogram shows only without it.
   // The last words of the conversation, which this opens again.
   const last = mate?.thread.filter(i => i.kind === 'role' || i.kind === 'you').at(-1) as { kind: string; text: string } | undefined
   const said = mate?.messagingOnly ? '' : last && plainWords(last.text).slice(0, 200)
+  if (mate && open !== undefined) return present(mate, monogram(mate.title, 'thread'), said && !open ? `<span data-home-said>${last!.kind === 'you' ? 'You: ' : ''}${e(said)}</span>` : '').replace('<button ', `<button aria-expanded="${open}" `).replace('</button>', `${icon('chevd')}</button>`)
+    + (open ? `<button type="button" data-home-whole aria-label="Open the whole conversation" title="Open the whole conversation">${icon('open')}</button>` : '')
   if (mate) return present(mate, monogram(mate.title, 'thread'), said && `<span data-home-said>${last!.kind === 'you' ? 'You: ' : ''}${e(said)}</span>`)
   const why = view.state === 'loading' || noCrew(view) ? '' : crewRailEmpty(view) ?? (view.state === 'ready' ? 'No First mate yet' : '')
   return why ? `<p role="status">${e(why)}</p>` : ''

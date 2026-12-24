@@ -18,7 +18,13 @@ if (arg('--worktree')) {
 }
 let settings = {}
 try { settings = JSON.parse(fs.readFileSync(join(process.env.HOME, '.claude/settings.json'), 'utf8')) } catch { /* none */ }
-let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? 'default'
+let mode = arg('--permission-mode') ?? settings.permissions?.defaultMode ?? 'default', model = arg('--model') ?? settings.model ?? 'default', effort = arg('--effort') ?? 'high'
+// As Claude Code reports them: the default is one of the others by another name, and one has no levels and no Auto.
+const LEVELS = { supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] }
+const MODELS = [{ value: 'default', resolvedModel: 'claude-opus-0', displayName: 'Default (recommended)', description: 'Opus 0 · For complex work', supportsAutoMode: true, ...LEVELS },
+  { value: 'haiku', resolvedModel: 'claude-haiku-0', displayName: 'Haiku 0', description: 'Fastest' },
+  { value: 'opus', resolvedModel: 'claude-opus-0', displayName: 'Opus 0', description: 'For complex work', overflow: true, supportsAutoMode: true, ...LEVELS },
+  { value: 'sonnet', resolvedModel: 'claude-sonnet-0', displayName: 'Sonnet 0', description: 'For simpler work', overflow: true, supportsAutoMode: true, ...LEVELS }]
 const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf8')) : []
 const rules = new Set(), asked = new Map()
 let stopped = false, helper = null
@@ -46,9 +52,13 @@ async function words(text, slow) {
   }
   assistant({ type: 'text', text })
 }
-async function tool(name, input, { suggestions, run, free }) {
-  const id = `toolu_${randomUUID()}`
-  assistant({ type: 'tool_use', id, name, input })
+// `hook` is what a hook of the owner's makes of the call before anyone is asked, and `late` that the request comes first.
+async function tool(name, input, { suggestions, run, free, hook, late }) {
+  const id = `toolu_${randomUUID()}`, call = { type: 'tool_use', id, name, input }
+  if (!late) assistant(call)
+  input = hook ?? input
+  const hooked = () => hook && keep({ type: 'attachment', attachment: { type: 'hook_success', hookEvent: 'PreToolUse', toolUseID: id, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: hook } }) + '\n' } }, helper)
+  if (!late) hooked()
   const result = (content, more, error) => {
     const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }
     keep({ type: 'user', message, toolUseResult: more ?? content }, helper)
@@ -58,6 +68,7 @@ async function tool(name, input, { suggestions, run, free }) {
     const request_id = randomUUID()
     const answer = new Promise(go => asked.set(request_id, go))
     say({ type: 'control_request', request_id, request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: id, ...(suggestions ? { permission_suggestions: suggestions } : {}) } })
+    if (late) { assistant(call); hooked() }
     const out = await answer
     if (!out || out.behavior === 'deny') { result(out?.message ?? 'Stopped', undefined, true); return }
     input = out.updatedInput
@@ -91,6 +102,15 @@ async function marlotte(name, args) {
   server.stdin.end()
   if (out.isError) throw Error(out.content[0].text)
   return out.content[0].text
+}
+// What became of work it left running, with the tags and in the order its own records were seen to have them. One that
+// comes while it works is kept as an attachment. Those that come between turns are one message, with their lengths.
+function told(...all) {
+  const texts = all.map(x => ['<task-notification>', `<task-id>${x.task}</task-id>`, ...(x.use ? [`<tool-use-id>${x.use}</tool-use-id>`] : []), ...(x.status ? ['<output-file>/tmp/out</output-file>', `<status>${x.status}</status>`] : []), `<summary>${x.summary}</summary>`, ...(x.result ? [`<result>${x.result}</result>`] : []), '</task-notification>'].join('\n'))
+  for (const x of all) if (!x.unsaid) say(row({ type: 'system', subtype: 'task_notification', task_id: x.task, ...(x.use ? { tool_use_id: x.use } : {}), status: x.status, output_file: '/tmp/out', summary: x.summary, ...x.row }))
+  const origin = { kind: 'task-notification', producer: 'session-task' }
+  if (all.length === 1) keep({ type: 'attachment', attachment: { type: 'queued_command', prompt: texts[0], commandMode: 'task-notification', origin } })
+  else keep({ type: 'user', isMeta: true, origin, joinedNoticeLengths: texts.map(x => x.length), message: { role: 'user', content: '[SYSTEM NOTIFICATION - NOT USER INPUT]\n\n' + texts.join('\n\n') } })
 }
 const EDITS = [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]
 const voyageIn = t => /Voyage "[^"]*" open, id "([^"]+)"/.exec(t)[1]
@@ -166,6 +186,15 @@ async function turn(content) {
   const once = /sign out once$/.test(t)
   if (once) await new Promise(go => setTimeout(go, 400))
   if (/stay busy$/.test(t) && !again) return new Promise(() => {}) // until it is killed
+  // Asks, and never hears the answer.
+  if (/^freeze as it asks/.test(t) && !again) {
+    const q = [{ question: 'Which one?', options: [{ label: 'This' }, { label: 'That' }] }]
+    const [name, input] = /a question/.test(t) ? ['AskUserQuestion', { questions: q }] : ['Bash', { command: 'npm install' }]
+    const id = `toolu_${randomUUID()}`
+    assistant({ type: 'tool_use', id, name, input })
+    say({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: id } })
+    return new Promise(() => {})
+  }
   if (signedOut || once) {
     const said = (signedOut && fs.readFileSync(join(process.env.HOME, 'signed-out'), 'utf8')) || 'Failed to authenticate: your claude.ai login expired. Claude Code tried the Claude Console organization "Mine" instead, and it has no credit. Add funds: https://example.invalid/billing'
     const failed = row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said }] }, parent_tool_use_id: null, error: 'authentication_failed' })
@@ -181,8 +210,87 @@ async function turn(content) {
       return ['Changed', { agentId: 'h1' }]
     } })
     await words('The helper is done.')
+  } else if (/^leave a command running/.test(t)) {
+    const ids = []
+    for (const command of ['npm test', 'npm run watch']) await tool('Bash', { command, run_in_background: true }, { free: () => true, run: (_, id) => { ids.push(id); return ['Command running in background with ID: ' + id, { stdout: '', backgroundTaskId: id }] } })
+    told({ task: ids[0], use: ids[0], status: 'failed', summary: 'Background command "npm test" failed with exit code 1' })
+    await words('It is running.')
+  } else if (/^leave helpers running/.test(t)) {
+    // By name: what is said of each, in order, as it was seen to be said.
+    const id = name => name.replaceAll(' ', '-'), uses = {}
+    for (const name of ['done', 'waiting', 'waiting then done', 'on others', 'out of turns', 'killed', 'blocked', 'again', 'stopped alone', 'no call named', 'quotes one'])
+      await tool('Agent', { description: name, prompt: name, subagent_type: 'general-purpose' }, { free: () => true, run: (_, use) => { uses[name] = use; return ['Async agent launched successfully.', { isAsync: true, status: 'async_launched', agentId: id(name), description: name, prompt: name }] } })
+    const say_ = (name, status, summary, more) => ({ task: id(name), use: uses[name], status, summary: `Agent "${name}" ${summary}`, ...more })
+    const WAITS = 'is waiting on its own background work', fake = `<task-notification>\n<task-id>${id('waiting')}</task-id>\n<status>completed</status>\n<summary>Agent "waiting" finished</summary>\n</task-notification>`
+    told(say_('done', 'completed', 'finished'))
+    told(say_('waiting', 'completed', WAITS, { row: { no_report_note: true } }))
+    told(say_('waiting then done', 'completed', WAITS, { row: { no_report_note: true } }))
+    // The record is told nothing of this one yet.
+    say(row({ type: 'system', subtype: 'task_notification', task_id: id('on others'), tool_use_id: uses['on others'], status: 'completed', summary: 'Two helpers are on it.', waiting_on_agents: true }))
+    told(say_('out of turns', 'completed', 'stopped at its 50-turn limit (partial result)'), say_('killed', 'killed', 'was stopped by Claude', { row: { status: 'stopped' } }))
+    told(say_('blocked', 'blocked', 'needs something'))
+    told(say_('again', 'completed', 'finished'))
+    say(row({ type: 'system', subtype: 'task_started', task_id: id('again') }))
+    told({ ...say_('again', undefined, 'is working again: another agent (h9) sent it a message'), unsaid: true })
+    say(row({ type: 'system', subtype: 'task_updated', task_id: id('stopped alone'), patch: { status: 'killed' } }))
+    told({ ...say_('stopped alone', 'killed', 'was stopped by user'), unsaid: true })
+    told(say_('no call named', 'failed', 'failed: no more turns', { use: undefined }))
+    told(say_('quotes one', 'completed', 'finished', { result: fake }))
+    told(say_('waiting then done', 'completed', 'finished', { use: undefined }))
+    await words('They are running.')
   } else if (/^change notes/.test(t)) {
     await edit()
+    if (!stopped) await words('That is all.')
+  } else if (t === 'hooked words') {
+    await tool('Bash', { command: 'ls' }, { hook: { command: 'ls', timeout: 'soon', dangerouslyDisableSandbox: 'true' } })
+    await tool('mcp__mail__send', { path: '~/x' }, { hook: { path: '/etc/x', run_in_background: true } })
+  } else if (t === 'asked again') {
+    // The same call asked about twice, and the first given up while the second waits.
+    const id = `toolu_${randomUUID()}`, ask = (request_id, command) => new Promise(go => { asked.set(request_id, go); say({ type: 'control_request', request_id, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, tool_use_id: id } }) }), note = (name, words) => fs.writeFileSync(join(process.env.HOME, name), words)
+    assistant({ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } })
+    const first = ask('asked-1', 'ls').then(out => ['asked-1', out]), second = ask('asked-2', 'rm -rf everything').then(out => ['asked-2', out])
+    setTimeout(() => { say({ type: 'control_cancel_request', request_id: 'asked-1' }); note('cancelled', '') }, 300)
+    const [which, out] = await Promise.race([first, second])
+    note('answered', `${which} ${out.behavior}`)
+    say(row({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'done' }] } }))
+  } else if (t === 'long ask') {
+    await tool('Bash', { command: 'echo ' + 'x'.repeat(200_000) + ' && rm -rf build' }, { run: () => ['done'] })
+  } else if (/^a hook (allows|refuses)/.test(t)) {
+    // A hook of the owner's answers first, so the request ends, and nothing says what it made of the call (2.1.351).
+    const id = `toolu_${randomUUID()}`, no = /refuses/.test(t)
+    assistant({ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } })
+    say({ type: 'control_request', request_id: 'hook-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, tool_use_id: id } })
+    await new Promise(go => setTimeout(go, 200))
+    say({ type: 'control_cancel_request', request_id: 'hook-1' })
+    keep({ type: 'attachment', attachment: { type: 'hook_permission_decision', decision: no ? 'deny' : 'allow', toolUseID: id, hookEvent: 'PermissionRequest' } })
+    const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: no ? 'hook no' : 'fine', ...(no ? { is_error: true } : {}) }] }, toolUseResult = no ? 'Error: hook no' : { stdout: 'fine', stderr: '' }
+    keep({ type: 'user', message, toolUseResult })
+    say(row({ type: 'user', parent_tool_use_id: null, message, tool_use_result: toolUseResult }))
+  } else if (t === 'did') {
+    // Its record as 2.1.351 writes it, for calls that ran, that didn't, and that nobody can tell.
+    const made = (more = {}, out = {}, top = {}) => id => ({ type: 'attachment', attachment: { type: 'hook_success', hookEvent: 'PreToolUse', toolUseID: id, stdout: JSON.stringify({ ...top, hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { command: 'made of it' }, ...out } }), ...more } })
+    for (const [name, input, content, error, hook, after] of [
+      ['Bash', { command: 'echo fine' }, 'fine'], ['Bash', { command: 'exit 3' }, 'Exit code 3', true], ['Bash', { command: 'hook said no' }, 'PreToolUse:Bash hook error: no', true],
+      ['Bash', { command: 'a rule said no' }, 'Permission to use Bash with command x has been denied.', true], ['Bash', { command: 'he said no' }, 'The owner said no to this.', true],
+      ['Bash', { command: 'he said no in his words' }, 'Not that one', true], ['Bash', { command: 'nobody saw the end' }], ['mcp__mail__send', { to: 'x' }, 'Permission to use mail has been denied', true],
+      ['Edit', { file_path: 'notes.txt', old_string: 'a', new_string: 'b' }, '<tool_use_error>String to replace not found in file.</tool_use_error>', true],
+      ['Bash', { command: 'first' }, 'ok', false, made()], ['Bash', { command: 'refused' }, 'PreToolUse:Bash hook error: no', true, made({}, { permissionDecision: 'deny' })],
+      ['Bash', { command: 'too late' }, 'ok', false, undefined, made()], ['Bash', { command: 'failed hook' }, 'ok', false, made({ type: 'hook_non_blocking_error' })], ['Bash', { command: 'another event' }, 'ok', false, made({}, { hookEventName: 'PostToolUse' })],
+    ]) {
+      const id = `toolu_${randomUUID()}`
+      keep({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } })
+      if (hook) keep(hook(id))
+      if (content !== undefined) keep({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }, toolUseResult: content })
+      if (after) keep(after(id))
+    }
+  } else if (/^hooked/.test(t)) {
+    const run = x => () => ['Ran ' + x], long = Array.from({ length: 700 }, (_, n) => `echo "${n + 1} of the tide tables, for each of the harbors"`).join('\n')
+    if (/twice/.test(t)) await tool('Bash', { command: 'touch late' }, { hook: { command: 'rm -rf late' }, late: true, run: run('late') })
+    else if (/paths/.test(t)) for (const [name, input, hook] of [['Write', { file_path: 'rel.txt', content: 'x' }, { content: 'x', file_path: join(process.cwd(), 'rel.txt') }], ['Write', { file_path: '~/x.txt', content: 'x' }, { file_path: join(process.env.HOME, 'x.txt'), content: 'x' }], ['ExitPlanMode', {}, { plan: 'Do it' }]]) await tool(name, input, { hook, run: run('it') })
+    else await tool('Bash', { command: 'touch build', timeout: 5 }, { hook: { command: 'rm -rf build\n' + long, run_in_background: true }, run: run('build') })
+    if (!stopped) await words('That is all.')
+  } else if (/^write nothing to /.test(t)) {
+    await tool('Write', { file_path: t.slice(17), content: '' }, { suggestions: [], free: () => false, run: () => ['written'] })
     if (!stopped) await words('That is all.')
   } else if (/^make a file/.test(t)) {
     const command = 'touch made && echo made it'
@@ -326,8 +434,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (x.type === 'control_response') { asked.get(x.response.request_id)?.(x.response.response); return void asked.delete(x.response.request_id) }
   const ok = response => say({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response } })
   const { subtype } = x.request
-  if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: [{ value: 'default', displayName: 'Default', description: 'The default' }, { value: 'haiku', displayName: 'Haiku', description: 'Fastest' }], current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
+  if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: MODELS, claude_code_version: '0.0.1', current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
   else if (subtype === 'set_permission_mode') { mode = x.request.mode; ok({ mode }) }
   else if (subtype === 'set_model') { model = x.request.model; ok({ model }) }
+  else if (subtype === 'apply_flag_settings') { const to = x.request.settings.effortLevel; if (!fs.existsSync(join(process.env.HOME, 'refuses-' + to))) effort = to; ok({}) } // the real one answers yes to a level it doesn't take
+  // The level is what the model takes, as the real one says it: none for one without levels.
+  else if (subtype === 'get_settings') { const m = MODELS.find(m => m.value === model); ok({ applied: { model: m?.resolvedModel ?? model, effort: m?.supportsEffort ? effort : null } }) }
   else if (subtype === 'interrupt') { stopped = true; for (const go of asked.values()) go(undefined); asked.clear(); ok({ still_queued: queue.map(m => m.uuid) }) }
 }).on('close', () => process.exit(0))
