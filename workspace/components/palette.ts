@@ -51,7 +51,7 @@ function itemHTML(item: Item, query: string, at: string): string {
   const where = item.record && !item.page ? [typeName(item.record.type), item.record.voyage, ago(Date.parse(item.record.recorded))].filter(Boolean).join(' · ') : ''
   const line = item.page ? pageLine(item.page, title) : `${item.mark ?? icon(item.icon)}<strong>${title}</strong>`
   // A Voyage opens only from a real press of its own button (preload.cjs).
-  return `<button type="button" role="option" tabindex="-1" id="${at}" data-item="${e(item.id)}"${item.voyage ? ` data-voyage-row data-slug="${e(item.voyage)}"` : ''} aria-selected="false">${line}
+  return `<button type="button" role="option" tabindex="-1" id="${at}" data-item="${e(item.id)}"${item.voyage ? ` data-voyage-row data-slug="${e(item.voyage)}"` : ''}${item.page?.page ? ` data-page="${e(item.page.page)}"` : item.page?.draft ? ` data-draft="${e(item.page.draft)}"` : ''} aria-selected="false">${line}
     ${item.keys ? `<kbd>${e(item.keys)}</kbd>` : item.page && !text ? pageWhen(item.page) : where || item.note ? `<small>${e(where || item.note!)}</small>` : ''}
     ${text ? `<span data-passage>${marked(text, terms)}</span>` : ''}</button>`
 }
