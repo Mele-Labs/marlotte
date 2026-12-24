@@ -13,9 +13,10 @@ export type ChangeFile = { path:string; suite:number; lines:string[]; added:numb
 export type ReplayInputs = { candidate:string; archiveHash:string; binary:string; runner:string; runtime:string; timezone:string; locale:string; commands:string[] }
 export type Replay = { outcomes?:string[][]; inputs?:ReplayInputs; labels?:string[][]; changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
 // One result as it was reported. `returned` is the owner's send-back of it: no work is redone by it. `work` is
-// the files changed for it, as they were then (desktop/work.cjs): `first` when they are all the copy holds.
+// the files changed for it, as they were then (desktop/work.cjs): `first` when they are all the copy holds, and
+// `as` names those that an earlier step's result has just the same, with neither accepted.
 export type Reported = Source & { entry: string; seq?: number; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string }
-  work?: { missing?: true; files?: ChangedLines[]; pictures?: { name: string; ticket: string }[]; cut?: true; first?: true }
+  work?: { missing?: true; files?: ChangedLines[]; pictures?: { name: string; ticket: string }[]; cut?: true; first?: true; as?: { title: string; files: string[] }[] }
   media?: { ticket: string; name: string; kind: 'image' | 'video'; state: string; reason?: string }[] }
 export type Assignment = Source & {
   files?: { ticket: string; run?: number; suites?: Replay }

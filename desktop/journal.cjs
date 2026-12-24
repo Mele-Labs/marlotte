@@ -19,7 +19,7 @@ const { planPage } = require('./ship-search.cjs')
 const { inForce } = require('./quiz.cjs')
 const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
-const { workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
+const { shared, workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
 const acceptance = require('./acceptance.cjs')
 const hold = require('./plan-hold.cjs')
 
@@ -294,14 +294,14 @@ function fold(voyage, brief, journal, check) {
       .sort((a, b) => a.seq - b.seq).at(-1)
     return failure && { ranBy: people.named(failure.body.run_by, failure), other: failure.body.assignment !== x.id, ...source(failure) }
   }
-  const steps = planned.map(s => {
+  const steps = shared(planned.map(s => {
     need(text(s.id, 128) && text(s.title, 1024) && maybe(s.outcome, 4096) && maybe(s.role, 128) && list(s.needs, 64) &&
       ['waiting', 'queued', 'running', 'done', 'failed', 'held'].includes(s.status))
     return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, status: s.status, ...(work.again(s) ? { again: true } : {}), ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...source(planEntry),
       // Nothing is called accepted from a journal read in part.
       ...(planEntry && !journal.partial && work.step(s) ? { accepted: true } : {}),
       assignment: assignment(deciding(s.id), s) }
-  })
+  }))
   // Assignments that decide no step above: the step was retired, changed or assigned again, or
   // the brief left it out. Each keeps its record, and none counts toward a step. `step` is the
   // plan's step it was for, whose page has its handback as history: nobody accepts or sends that back any more.

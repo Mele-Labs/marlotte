@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const { AS_NAMED, keep, reader, refTo, workOf } = require('../work.cjs')
+const { AS_NAMED, keep, reader, refTo, shared, workOf } = require('../work.cjs')
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 function setup(t) {
@@ -77,4 +77,16 @@ test('no program that a copy names is run by a Git with these settings, unless i
   assert.match(read({}, 'checkout', '-q', '--detach'), /post-checkout/)
   for (const args of [['status'], ['ls-files', '-co', '--exclude-standard'], ['checkout', '-q', '--detach']]) assert.equal(read(AS_NAMED, ...args), '')
   assert.match(read(AS_NAMED, '-c', 'core.hooksPath=' + hooks, 'checkout', '-q', '--detach'), /post-checkout/)
+})
+
+test('files a result shares with an earlier one that isn’t accepted are named, and only where they are the same', async t => {
+  const { project, copy, git, write, shown } = setup(t), other = path.join(project, '../other')
+  write(copy, 'new.txt', 'new\n'); write(copy, 'a.txt', 'one\nmore\n'); const one = (await shown(await keep(copy, project))).got
+  // Copied over by hand, so nothing in Git says where it came from.
+  git(project, 'worktree', 'add', '-q', '-b', 'other', other); write(other, 'new.txt', 'new\n'); write(other, 'a.txt', 'one\nelse\n'); write(other, 'c.txt', 'c\n'); const two = (await shown(await keep(other, project))).got
+  const at = (first, second) => { const steps = [{ title: 'One', assignment: { handback: { seq: 1, work: one }, ...first } }, { title: 'Two', assignment: { handback: { seq: 2, work: two }, ...second } }]; shared(steps); return steps.map(s => s.assignment.handback.work.as) }
+  assert.deepEqual(at(), [undefined, [{ title: 'One', files: ['new.txt'] }]])
+  assert.deepEqual([at({ accepted: {} }), at({}, { accepted: {} })], [[undefined, undefined], [undefined, undefined]])
+  assert.equal(two.as, undefined, 'what was read stays as it is')
+  assert.deepEqual(at({ handback: { seq: 1, work: { ...one, cut: true } } }), [undefined, undefined])
 })

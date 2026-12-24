@@ -5,7 +5,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), { join } = require('node:path')
 const { open } = require('../handover.cjs')
-const { keep, refTo } = require('../work.cjs')
+const { keep, refTo, under } = require('../work.cjs')
 const { log } = require('../merge.cjs')
 const { world, repo, ready_, until, git, base, MATE, ONE, TWO } = require('./fixtures/handing-over.cjs')
 
@@ -53,6 +53,25 @@ test('a step made on top of one he hasn’t accepted keeps out of the project un
     if (sentBack) { fs.writeFileSync(join(copy, 'b.txt'), 'put right\n'); w.report('s1', 'tides', [refTo(await keep(copy, project))]) }
     w.mark('s1', 'done'); w.accept('s1'); await w.until(() => w.hand('s1').hand?.placed && w.hand('s2').hand?.placed)
     assert.equal(fs.readFileSync(join(project, 'b.txt'), 'utf8') === 'put right\n', sentBack, how); assert.ok(fs.existsSync(join(project, 'c.txt')), how)
+  }
+})
+test('a step made in a new copy that has the branch of one he hasn’t accepted keeps out too, and is let in once he has', async () => {
+  for (const sentBack of [false, true]) {
+    const { project, copy, make } = repo('branch of ' + sentBack), w = world({ steps: [ONE, TWO], project }), before = git(project, 'rev-parse', 'HEAD'), there = name => fs.existsSync(join(project, name))
+    w.approve(); await w.go(); await until(() => w.told('engineer').length)
+    make('b.txt'); const one = await keep(copy, project); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(one)]); w.crew.engineer.state = 'idle'
+    await w.go(); await until(() => w.told('engineer').includes('To do: Add snooze')); if (sentBack) w.back('No.')
+    const fresh = join(project, '.claude/worktrees/engineer-2'); git(project, 'worktree', 'add', '-q', '-b', 'engineer-2', fresh, 'main'); git(fresh, 'merge', '-q', 'engineer-1')
+    fs.writeFileSync(join(fresh, 'c.txt'), 'c\n'); git(fresh, 'add', '.'); git(fresh, 'commit', '-qm', 'Mine'); const two = await keep(fresh, project)
+    w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(two)]); w.mark('s2', 'done'); w.accept('s2')
+    await w.until(() => w.hand('s2').hand?.state === 'under'); await w.rest()
+    assert.deepEqual([w.hand('s2').hand.of, git(project, 'rev-parse', 'HEAD'), there('b.txt')], [['“Send the reminder”'], before, false])
+    // A result with no commit of its own since says nothing of what is under it.
+    fs.writeFileSync(join(fresh, 'd.txt'), 'd\n'); const three = await keep(fresh, project)
+    assert.deepEqual([await under(project, two), await under(project, three)], [[one], [two, one]])
+    if (sentBack) w.report('s1', 'tides', [refTo(await keep(copy, project))])
+    w.mark('s1', 'done'); w.accept('s1'); await w.until(() => w.hand('s1').hand?.placed && w.hand('s2').hand?.placed)
+    assert.deepEqual([there('b.txt'), there('c.txt'), there('d.txt')], [true, true, false])
   }
 })
 test('it goes to the branch the project was on when the work was given out, and waits while the project is on another', async () => {

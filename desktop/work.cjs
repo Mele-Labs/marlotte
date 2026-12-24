@@ -11,6 +11,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const { basename, extname, join } = require('node:path')
 const { execFile } = require('node:child_process')
+const { isDeepStrictEqual } = require('node:util')
 
 const REF = /^marlotte:work\/([0-9a-f]{40,64})$/
 // A result can change more than anyone reads on one page. What is left out is said.
@@ -131,7 +132,30 @@ function reader(projects) {
   }
 }
 
-// The commits kept under `tip` that `tip` would bring into a project it isn't in yet, itself left out.
-const under = async (dir, tip) => (await git(dir, ['log', '--format=%H%x00%s', tip, '--not', 'HEAD'])).split('\n').map(l => l.split('\0')).filter(([sha, name]) => name === KEPT && sha !== tip).map(([sha]) => sha)
+// The kept commits whose work `tip` would bring into a project it isn't in yet, itself left out. A copy that merged another
+// copy's branch has the crew's own commits without the kept one, whose last parent tells them. That says nothing of a result
+// with no commit of the crew's since the one before it.
+async function under(dir, tip) {
+  const log = async (...of) => (await git(dir, ['log', '--format=%H%x00%P%x00%s', ...of, '--not', 'HEAD'])).split('\n').map(l => l.split('\0')).filter(l => l[0])
+  const coming = await log(tip), comes = new Set(coming.map(([sha]) => sha)), found = coming.filter(([sha, , name]) => name === KEPT && sha !== tip).map(([sha]) => sha)
+  for (const [sha, parents, name] of await log('--glob=refs/marlotte/work/*')) {
+    const [last, own] = parents.split(' ')
+    if (name === KEPT && !comes.has(sha) && own && comes.has(own) && !await holds(dir, own, last)) found.push(sha)
+  }
+  return found
+}
+// Files that a result not yet accepted has just as an earlier one of another step has them, which isn't accepted either: named
+// before he accepts it, where Git's history doesn't tell. Compared only where both are shown whole.
+function shared(steps) {
+  const open = steps.flatMap(s => { const a = s.assignment, h = a?.handback; return h?.work?.files && !h.work.cut && !a.accepted ? [{ title: s.title, h }] : [] })
+  for (const { h } of open) {
+    const as = open.filter(x => x.h.seq < h.seq).flatMap(x => {
+      const files = h.work.files.filter(f => f.lines.length && x.h.work.files.some(g => isDeepStrictEqual(f, g))).map(f => f.path)
+      return files.length ? [{ title: x.title, files }] : []
+    })
+    if (as.length) h.work = { ...h.work, as }
+  }
+  return steps
+}
 
-module.exports = { AS_NAMED, git, holds, keep, reader, under, refTo, workOf }
+module.exports = { AS_NAMED, git, holds, keep, reader, under, refTo, shared, workOf }
