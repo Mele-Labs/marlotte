@@ -21,7 +21,8 @@ export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): 
   if (thing.message) return []
   if (kind === 'page') return at.page(a)
   if (kind === 'mission') return [[...opens, ...ask({ kind: 'Mission', id: a, name: thing.name })]]
-  if (kind === 'step') return [opens]
+  // A step is discussed with its Voyage.
+  if (kind === 'step') return [[...opens, ...(open ? ask({ kind: 'Voyage', id: a, name: open.voyage.title }) : [])]]
   if (kind === 'role') {
     const work = v?.steps.filter(s => s.assignment?.holder.role === a) ?? []
     return [[...(away ? [{ icon: 'conversation' as const, name: 'Open conversation', run: go(thing.key) }] : []),
