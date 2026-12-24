@@ -34,6 +34,7 @@ import type { Question, Snapshot, ComposerDraft } from '../application/turn'
 import { thread, renderThread, inspect, pendingTurn } from '../components/turn'
 import { beside, rail, scale, notices, preferences, type PreferenceHost } from '../application/preferences'
 import { settings } from '../components/settings'
+import { attachUpdates, type UpdatesPort } from './updates'
 
 type Place = 'home' | 'conversations'
 type Draft = {
@@ -61,6 +62,7 @@ declare global {
       ready(): void
       reports?: ReportsPort
       deck?: DeckPort
+      updates?: UpdatesPort
       beside?: { read(): Promise<number | undefined>; save(width: number): Promise<boolean>; changed(fn: (width: number) => void): () => void }
     }
     prepareClose(): Promise<boolean>
@@ -74,6 +76,7 @@ let actions: ReturnType<typeof moduleActions> | undefined
 let crew: ReturnType<typeof attachCrew>
 let pages: ReturnType<typeof attachPages> | undefined
 let placing: ReturnType<typeof pagePlaces> | undefined
+let updates: ReturnType<typeof attachUpdates> | undefined
 // The sidebar's rows for the Pages filed in a Mission or a Voyage.
 let filed: ReturnType<typeof railPages>['filed'] | undefined
 // The Mission or Voyage a Page belongs to, by name.
@@ -1275,6 +1278,8 @@ function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefine
       ...(actions?.commands ?? []).map(({ id, title, icon: glyph, run, ...more }) => does('do ' + id, title, glyph, run, more)),
       does('theme', dark ? 'Use the light theme' : 'Use the dark theme', 'settings', () => void panel.update({ id: 'theme', scope: 'application', value: dark ? 'fieldnotes' : 'midnight' }), { also: 'appearance colour color midnight fieldnotes mode' }),
       does('sidebar', root.hasAttribute('data-rail-collapsed') ? 'Show the sidebar' : 'Hide the sidebar', 'sidebar', sidebar, { keys: '⌘\\' }),
+      ...(updates ? [does('updates', 'Check for updates', 'reset', () => updates!.check(), { also: 'upgrade version build new' }),
+        does('builds', 'Build history', 'reset', () => updates!.page(), { also: 'updates versions go back earlier' })] : []),
       does('settings', 'Settings', 'settings', () => panel.open(undefined, root.querySelector<HTMLElement>('header [data-do=settings]')!), { also: 'preferences options text size labels shortcuts', keys: '⌘,' }),
     ]
   }
@@ -1359,14 +1364,16 @@ async function start() {
   const store = host?.journal && host.pages ? pageStore(host.pages) : undefined
   journey = attachJourney(root, canLeave, store)
   crew = attachCrew(root, canLeave)
-  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug) }, async () => {
+  const leaving = async () => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
     root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return false
     journey?.leave()
     crew?.leave()
     return true
-  }, (listed) => store?.hear(listed), whereName)
+  }
+  updates = port.updates && attachUpdates(root, port.updates, { enter: leaving, title: name => crew?.snapshot().roles.find(r => r.name === name)?.title ?? name })
+  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug) }, leaving, (listed) => store?.hear(listed), whereName)
   host?.pages?.changed(() => pages?.changed())
   if (store && pages) {
     const own = pages
@@ -1553,6 +1560,7 @@ async function start() {
     if (id === 'search' && finder) return finder.toggle()
     const action = actions?.commands.find(c => 'do:' + c.id === id)
     if (action) return action.run()
+    if (id === 'do:updates') return updates?.check()
     if (id === 'settings' || id === 'search') {
       const origin = document.activeElement
       panel.open(undefined, origin instanceof HTMLElement && root.contains(origin) ? origin : toolbar)
