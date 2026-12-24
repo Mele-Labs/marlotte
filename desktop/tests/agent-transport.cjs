@@ -11,9 +11,12 @@ const { accounts } = require('../agent-accounts.cjs')
 const { attendedAccounts } = require('../agent-transport.cjs')
 const hash = value => createHash('sha256').update(value).digest('hex')
 const email = 'sample@example.invalid'
+// Every stand-in's folder is inside this one, which goes when the tests end, passed or failed.
+const root = fs.mkdtempSync(path.join(fs.realpathSync(tmpdir()), 'mar-account-'))
+process.on('exit', () => fs.rmSync(root, { recursive:true, force:true }))
 
 function fixture(provider, variation = '') {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'mar-account-')))
+  const base = fs.mkdtempSync(path.join(root, 'a-'))
   const dir = name => {
     const child = path.join(base, name)
     fs.mkdirSync(child, { mode:0o700 })

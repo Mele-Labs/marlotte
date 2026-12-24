@@ -116,7 +116,7 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   await part('a Voyage: its goal, who started it, its Page, its steps and its question',async()=>{
     await page.locator('nav').getByText('Tide alerts').first().click()
     await inspect(page.locator('main h1:visible',{hasText:'Tide alerts'}))
-    await is('Tide alerts',/Its goal: Nobody is caught by the tide\./,/First mate started it today at/,/0 of 2 steps accepted/,/2 waiting on you/)
+    await is('Tide alerts',/Its goal: Nobody is caught by the tide\./,/First mate started it today at/,/0 of 2 steps accepted/,/2 need you/)
     assert.match(await side1.innerText(),/How tides are shown\s+Its plan names it/)
     assert.match(await side2.innerText(),/Keep the tide table on this Mac\s+Waiting on you[\s\S]*How long before high water\?\s+Waiting on you[\s\S]*Warn an hour before\s+Not started/)
     await shoot('voyage')

@@ -50,7 +50,10 @@
     {"rule": "file-lines", "file": "desktop/tests/quiz.cjs", "name": "", "from": 847, "to": 850, "why": "Conversation cards and Customize, both finished before the caps, grew these together"},
     {"rule": "function-lines", "file": "workspace/tools/crew-press.cjs", "name": "(anonymous)", "from": 908, "to": 916, "why": "Conversation cards and Customize, both finished before the caps, grew these together"},
     {"rule": "function-lines", "file": "workspace/browser/development.ts", "name": "start", "from": 329, "to": 331, "why": "Conversation cards and Customize, both finished before the caps, grew these together"},
-    {"rule": "function-lines", "file": "workspace/tools/quiz-press.cjs", "name": "(anonymous)", "from": 301, "to": 312, "why": "Conversation cards and Customize, both finished before the caps, grew these together"}
+    {"rule": "function-lines", "file": "workspace/tools/quiz-press.cjs", "name": "(anonymous)", "from": 301, "to": 312, "why": "Conversation cards and Customize, both finished before the caps, grew these together"},
+    {"rule": "file-lines", "file": "workspace/browser/page-drafts.ts", "name": "", "from": 1523, "to": 1526, "why": "Discuss, Run, held presses and links to Voyages, finished branches adding up"},
+    {"rule": "file-lines", "file": "workspace/components/own-session.ts", "name": "", "from": 651, "to": 654, "why": "Discuss, Run, held presses and links to Voyages, finished branches adding up"},
+    {"rule": "file-lines", "file": "desktop/inspection-preload.cjs", "name": "", "from": 544, "to": 546, "why": "Discuss, Run, held presses and links to Voyages, finished branches adding up"}
   ],
   "caps": {
     "file-lines": {
@@ -125,7 +128,7 @@
       "desktop/crew-host.cjs": {"": [1508]},
       "desktop/crew-supervisor.cjs": {"": [1367]},
       "desktop/first-mate-protocol.cjs": {"": [575]},
-      "desktop/inspection-preload.cjs": {"": [544]},
+      "desktop/inspection-preload.cjs": {"": [546]},
       "desktop/journal.cjs": {"": [1298]},
       "desktop/main.cjs": {"": [578]},
       "desktop/own-session.cjs": {"": [1693]},
@@ -166,11 +169,11 @@
       "workspace/browser/deck.ts": {"": [571]},
       "workspace/browser/development.ts": {"": [5448]},
       "workspace/browser/own-session.ts": {"": [1047]},
-      "workspace/browser/page-drafts.ts": {"": [1523]},
+      "workspace/browser/page-drafts.ts": {"": [1526]},
       "workspace/browser/page-writer.ts": {"": [2090]},
       "workspace/components/crew-conversation.ts": {"": [787]},
       "workspace/components/journal.ts": {"": [2506]},
-      "workspace/components/own-session.ts": {"": [651]},
+      "workspace/components/own-session.ts": {"": [654]},
       "workspace/components/settings.ts": {"": [570]},
       "workspace/components/workspace.ts": {"": [788]},
       "workspace/design/theme.css": {"": [4789]},
@@ -321,7 +324,7 @@
       "workspace/browser/notes.ts": {"noting": [373]},
       "workspace/browser/notices.ts": {"attachNotices": [177]},
       "workspace/browser/own-session.ts": {"ownConversation": [1023]},
-      "workspace/browser/page-drafts.ts": {"attachPages": [1229], "drawPage": [228], "pageDrafts": [107]},
+      "workspace/browser/page-drafts.ts": {"attachPages": [1228], "drawPage": [228], "pageDrafts": [107]},
       "workspace/browser/page-places.ts": {"pagePlaces": [151]},
       "workspace/browser/page-writer.ts": {"readHTML": [119], "writer": [1673]},
       "workspace/browser/palette.ts": {"palette": [106]},

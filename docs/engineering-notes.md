@@ -87,10 +87,22 @@ The Engine is still told how far First mate has read, and only what is true: the
 - A message the owner removed goes to First mate with the next message sent there, unless a later one had already gone in the same conversation.
 - Right after **New conversation**, before anything is said in it, everything said since a message First mate never read goes again, though First mate had it.
 - The file is left as it was. The newer build finds it again, and says it can't tell of any message the older one may have sent.
+- A command the owner ran from a message shows as a message of their own, as it is stored, with its output. It goes to First mate as the owner's words.
+- A command that was still running, or that ended while the Engine was away, shows without its output there.
 
-What someone going back to one is told: "The older version may send messages you removed, and may send some again that First mate already had, together with your next one."
+What someone going back to one is told: "The older version may send messages you removed, and may send some again that First mate already had, together with your next one. Commands you ran show as messages you wrote, and First mate reads them that way."
 
 A build that finds the file damaged, or from a newer build, renames it to `<role>-messages.own.unread-<time>.json`, says so once, and says it can't tell of each message the file would have settled.
+
+### A conversation's files are written without stopping the app
+
+| Field | Record |
+|---|---|
+| Applies to | `writer` in `desktop/private-files.cjs`, and what is kept with it: `desktop/own-messages.cjs`, `desktop/own-session.cjs` and the message box |
+| Observed | Measured in the test "each session's tools answer as its own role". Each save waited for the disk twice on the main thread, 20 to 36 ms each on a busy Mac, and up to seven came together at the end of a turn |
+| Interpretation | A save no longer holds up the app, so everything that must not come before one waits for it by name. `change` is for what has happened: it shows at once and is on disk soon after. `ask` is for what isn't so until it is on disk: a press, Remove, Undo, and a message given to Claude Code. Changes that come together are one write. A crew member's two files share one queue, the messages first, and quitting waits for it. One exception: the owner's answer to a question or a permission still goes to Claude Code when it can't be written, as on a full disk. The conversation says it isn't saved, and if Marlotte then stops, Ask again doesn't carry that answer |
+| Revision and environment | The change that added `writer`, 24 Dec 2026, macOS 27, with a stand-in for Claude Code |
+| Recheck when | Something new must be on disk before it is shown or sent. Pasted pictures, unsent answers in a Voyage and `own-project.json` are still written on the main thread |
 
 ### Showing what a crew member may do needs a new Engine read
 

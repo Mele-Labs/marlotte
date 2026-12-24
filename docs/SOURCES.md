@@ -81,6 +81,7 @@ Some design specs cite code, assets and review records under `crates/marlotte/` 
 | [scripts/bundle-app](../scripts/bundle-app) | Builds the app bundle |
 | [scripts/check-guidance](../scripts/check-guidance) | Checks this map and the charter |
 | [scripts/check-engine-deps](../scripts/check-engine-deps) | Checks the crate boundaries. Its header lists what it cannot see |
+| [scripts/check-packed-files](../scripts/check-packed-files) | Checks that the desktop app packs every file it can load. `scripts/check-engine-deps` runs it. Its header lists what it cannot see |
 | [scripts/check-limits](../scripts/check-limits) | Holds files and functions to [limits.json](../limits.json). Its header lists what it cannot see |
 | [scripts/heavy](../scripts/heavy) | Runs one heavy command at a time across the worktrees on a Mac |
 

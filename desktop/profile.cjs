@@ -1,7 +1,7 @@
 // One synchronous writer behind the main process lock. The receipt is independent
 // of marker removal. Absence of a marker alone never confirms a replacement.
 const fs = require('node:fs')
-const path = require('node:path')
+const path = require('node:path'), attention = require('./attention.cjs')
 const { createHash } = require('node:crypto')
 const { isDeepStrictEqual: same } = require('node:util')
 const bound = 65536
@@ -224,7 +224,7 @@ function desktop(root, model) {
   }
   const port = open(dir, model, undefined, legacy ? '' : history || 'invalid', first)
   if (!history || port.draft.snapshot().problem) ship = undefined
-  return { ...port, preferences: withChoices(port.preferences, apart(dir, 'choices', { revision: 0, set: {} }, model.choices), model), first, history, ship, sections: apart(dir, 'sections', '', model.arranged), blocks: apart(dir, 'blocks', '', model.blocked), away: apart(dir, 'away', '', model.awayFrom), sidebar: apart(dir, 'sidebar', '', model.railed), beside: apart(dir, 'beside', undefined, model.besideWidth) }
+  return { ...port, preferences: withChoices(port.preferences, apart(dir, 'choices', { revision: 0, set: {} }, model.choices), model), first, history, ship, sections: apart(dir, 'sections', '', model.arranged), blocks: apart(dir, 'blocks', '', model.blocked), away: apart(dir, 'away', '', model.awayFrom), sidebar: apart(dir, 'sidebar', '', model.railed), attention: apart(dir, 'attention', attention.BLANK, attention.fits), beside: apart(dir, 'beside', undefined, model.besideWidth) }
 }
 // Profile identity. A write-once record named `profile` at the root states
 // the profile's kind and data schema. It is assessed before anything in the

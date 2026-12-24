@@ -189,7 +189,7 @@ export function bundle(dir, snapshot, desktop = false) {
   }
   add(desktop ? 'browser/development.ts' : 'browser/main.ts')
   if (desktop && [...modules.keys()].some((id) =>
-    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/beside.ts','browser/settles.ts','browser/hints.ts','browser/cut-names.ts','browser/deck.ts','browser/deck-raw.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/reports.ts','browser/thing-menus.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/menu.ts','browser/patch.ts','browser/released.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/own-cards.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/quiz.ts'].includes(id))
+    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/beside.ts','browser/settles.ts','browser/stands.ts','browser/comments.ts','browser/comment-box.ts','browser/comment-threads.ts','browser/command.ts','browser/own-plays.ts','browser/cut-names.ts','browser/deck.ts','browser/deck-raw.ts','browser/going.ts','browser/unfinished.ts','browser/note-mode.ts','browser/note-seats.ts','browser/notes.ts','browser/notices.ts','browser/rail-rows.ts','browser/said.ts','browser/reports.ts','browser/thing-menus.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/menu.ts','browser/patch.ts','browser/released.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/own-cards.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/passage.ts','browser/quiz.ts','browser/hints.ts','browser/long-quotes.ts'].includes(id))
   )) throw Error('Desktop includes a simulation or browser bridge')
   return [...modules.values()].join(',')
 }
@@ -242,6 +242,8 @@ export function checkPreferences(src) {
   for (const [, body] of css.matchAll(/(?:animation|transition)\s*:\s*([^;}]+)/g))
     if (
       !['crew-breathe var(--t-crew-signal) steps(9) infinite', 'lamp-late var(--t-standard) var(--t-lamp-late) backwards',
+        // A Voyage's row while it opens.
+        'lamp-late var(--t-standard) var(--t-lamp-late) backwards, opening-turn var(--t-turn) linear infinite',
         'quiz-on var(--t-arrival) var(--ease-enter)', 'quiz-settle var(--t-arrival) var(--ease-enter) backwards',
         // The fold (components/fold.ts), on a transition so that it can turn back halfway.
         'rotate var(--t-standard) var(--ease)', 'block-size var(--t-standard) var(--ease), opacity var(--t-standard) var(--ease), content-visibility var(--t-standard) allow-discrete'].includes(body.trim()) &&

@@ -105,7 +105,7 @@ function roles({ ship, native, engine, show, check, submit }) {
     // The app stopped partway through this, or the Engine did. Its program waits to be told its role is held, so it never ran.
     if (readying) {
       try { await submit(() => native.neverRan(name)) } catch { return { refused: 'role' } }
-      mark(false)
+      await mark(false)
     }
     let saved
     if (held) {
@@ -123,20 +123,20 @@ function roles({ ship, native, engine, show, check, submit }) {
       if (why) return { refused: why }
     }
     let handle
-    mark(true)
+    await mark(true)
     try { handle = await hosting.prepare({ ship, role: name, ...LABELS, resume: !!saved, move: false, ...(saved ? { saved } : {}) }) } catch { return { refused: 'role' } }
-    if (handle.refused) { mark(false); return { refused: 'still-running' } }
+    if (handle.refused) { await mark(false); return { refused: 'still-running' } }
     const { claim, request } = handle
     let group, ended
     // Kept before anything is started, so a stop between here and the binding can be put right.
-    if (!saved) keep({ claim, request })
+    if (!saved) await keep({ claim, request })
     return {
       claim,
       // The process it was readied for, which leads its own group, or null when it never started.
       async started(pid) {
         await handle.recordProcess(pid)
         if (pid === null) return 'gone'
-        mark(false)
+        await mark(false)
         group = pid
         handle.activate()
         if (!saved) {
@@ -158,7 +158,7 @@ function roles({ ship, native, engine, show, check, submit }) {
           await wait(25)
         }
         const out = await handle.finish()
-        if (!group) mark(false)
+        if (!group) await mark(false)
         return out
       })(),
     }

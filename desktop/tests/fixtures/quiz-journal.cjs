@@ -77,7 +77,7 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
       gone: slug => !!shown && !lists.some(v => v.slug === slug), changed })
     void refresh()
     const idle = async () => { await sitting.idle(); await refresh(); await new Promise(go => setImmediate(go)) }
-    return { host, sitting, refresh, idle, list: async all => { lists = all; await refresh() }, view: () => ({ ...shown.view, sitting: sitting.view(shown.view), quiz: host.view(voyage.slug) }), resume: async () => { await sitting.resume(shown.view); await idle() } }
+    return { host, sitting, refresh, idle, choose: async v => { voyage = v; await refresh() }, list: async all => { lists = all; await refresh() }, view: () => ({ ...shown.view, sitting: sitting.view(shown.view), quiz: host.view(voyage.slug) }), resume: async () => { await sitting.resume(shown.view); await idle() } }
   }
   return { state, start, entries, put, ask, plan, mode: m => fs.writeFileSync(join(home, 'mode'), m) }
 }
@@ -105,4 +105,26 @@ function conversation(host, { takes = true, asks = true, kept = {} } = {}) {
     write: async (text, about, keys = []) => { t.tries++; if (t.takes) hears(text, about, keys); else if (t.leaves) { const line = { kind: 'you', at: new Date().toISOString(), text, about, keys, stuck: t.leaves }; t.thread.push(line); t.left.push({ text, about, keys, line }); for (const k of keys) t.kept[k] = t.leaves } return t.takes } })
   return t
 }
-module.exports = { Moved: require('../../sitting.cjs').Moved, quiz, journal, conversation }
+// Journals in `base`, each with an app on the Voyage `V` and the presses the owner makes in it.
+function worlds(base, V) {
+  const TITLED = { slug: V, title: 'Reminders', goal: 'Nobody forgets a class.' }
+  let n = 0
+  const world = async function world({ asked = true } = {}) {
+    const dir = join(base, String(n++))
+    fs.mkdirSync(dir)
+    const j = journal(dir)
+    if (asked) j.ask(V)
+    const w = { ...j, app: j.start(TITLED) }
+    // The app closed and opened again: what it held in memory is gone.
+    w.restart = async () => { w.app = j.start(TITLED); await w.app.idle() }
+    w.quiz = () => w.app.host.view(V)
+    w.press = (i, r) => w.app.host.act({ question: w.quiz().questions[i].entry, ...r }, V)
+    w.answer = async (i, pick, words = '') => { w.press(i, { action: 'answer', ...(pick === undefined ? {} : { pick }), words }); await w.app.idle() }
+    w.skip = i => w.press(i, { action: 'skip' })
+    w.states = () => w.quiz().answers.map(a => a && (a.skipped ? 'skipped' : a.state))
+    w.given = () => w.entries().filter(x => x.body.status === 'resolved')
+    return w
+  }
+  return Object.assign(world, { TITLED })
+}
+module.exports = { Moved: require('../../sitting.cjs').Moved, quiz, journal, worlds, conversation }

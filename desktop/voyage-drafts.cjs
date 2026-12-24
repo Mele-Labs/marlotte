@@ -8,7 +8,7 @@
 const fs = require('node:fs')
 const { createHash } = require('node:crypto')
 const { join } = require('node:path')
-const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
+const { readJson, writeJson, saveJson, syncFolder } = require('./private-files.cjs')
 
 const LARGEST = 4 * 1024 * 1024
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x)
@@ -90,9 +90,22 @@ function open(parent, { folder: name, none, old, valid: fits } = voyages) {
         return true
       } catch { return false }
     },
-    // One that can't be read is put aside, never written over. False when it couldn't be.
-    aside() { try { fs.renameSync(file, join(folder, `drafts-unread-${Date.now()}.json`)); return true } catch { return false } },
+    // The same, without holding the app up. It throws when they couldn't be kept.
+    async save(kept) {
+      if (!valid(kept) || !ready(parent, folder)) throw Error('Not kept')
+      await saveJson(file, { at: Date.now(), ...earlier(), ...kept })
+    },
+    file,
+    // One that can't be read is put aside, never written over. Where it is now, or false when it couldn't be.
+    aside() { const to = join(folder, `drafts-unread-${Date.now()}.json`); try { fs.renameSync(file, to); return to } catch { return false } },
     get spoiled() { try { return fs.readdirSync(folder).some(f => f.startsWith('drafts-unread-')) } catch { return false } },
   }
 }
-module.exports = { open, conversations, pictures, picture }
+// Messages not sent were in a file that can't be read, so they are in no conversation now. Said once, as it opens.
+async function lost(file) {
+  const { dialog, shell } = require('electron')
+  const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['OK', 'Show the File'], defaultId: 0, cancelId: 0,
+    message: 'Marlotte couldn’t read the messages you hadn’t sent', detail: 'They aren’t in your conversations now. The file is still on this Mac, and Marlotte won’t change it.' })
+  if (response === 1) shell.showItemInFolder(file)
+}
+module.exports = { open, lost, conversations, pictures, picture }

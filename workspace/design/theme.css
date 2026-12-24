@@ -118,6 +118,7 @@
   --t-arrival: 280ms;
   --t-crew-signal: 2.4s;
   --t-lamp-late: .3s;
+  --t-turn: .8s;
   --t-waterline: 320ms;
 }
 * {
@@ -1307,7 +1308,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   box-shadow: var(--desk-shadow); overflow-wrap: anywhere; pointer-events: none;
 }
 /* Every panel that floats over the window: flat, a raised fill, a thin edge and the large corner. Set here alone. */
-.development :where([role=menu], [data-own-menu], dialog[data-module-menu], [data-sub-menu], dialog[data-panel], [data-palette], [data-page-library], [data-format-bar], [data-block-menu], [data-note-pop], [data-note-write], [data-note-bar], [data-page-told]) { background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); box-shadow: none; }
+.development :where([role=menu], [data-own-menu], dialog[data-module-menu], [data-sub-menu], dialog[data-panel], [data-notices-panel], [data-palette], [data-page-library], [data-format-bar], [data-block-menu], [data-note-pop], [data-note-write], [data-note-bar], [data-comment-box], [data-page-told]) { background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); box-shadow: none; }
 .development [role=menu] {
   position: fixed;
   top: var(--desk-path);
@@ -1355,7 +1356,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   border: 0;
 }
 .development .private h2 { margin: var(--desk-top) 0 var(--talk-space-12); }
-.development :is([data-return], main [data-voyage-row]) {
+.development :is([data-return], main [data-voyage-row='']) {
   display: grid;
   grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto;
   gap: var(--talk-space-12);
@@ -1364,9 +1365,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   padding: var(--talk-space-16) var(--talk-space-8);
   font-size: calc(var(--talk-space-15) * var(--scale));
 }
-.development :is([data-return], main [data-voyage-row]) strong { font-weight: 600; }
-.development :is([data-return], main [data-voyage-row]) small { display: block; margin-top: var(--talk-space-4); }
-.development :is([data-return], main [data-voyage-row]) svg { color: var(--ink-2); justify-self: center; }
+.development :is([data-return], main [data-voyage-row='']) strong { font-weight: 600; }
+.development :is([data-return], main [data-voyage-row='']) small { display: block; margin-top: var(--talk-space-4); }
+.development :is([data-return], main [data-voyage-row='']) svg { color: var(--ink-2); justify-self: center; }
 .development :is(.private textarea, .composer, .prefs input, .prefs select) {
   border-color: var(--control-border);
 }
@@ -1446,7 +1447,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 
 .development .talk { max-height: 100%; }
 .development .response .identity { justify-self: center; }
-.development :is([data-return], main [data-voyage-row]) small { color: var(--ink-2); }
+.development :is([data-return], main [data-voyage-row='']) small { color: var(--ink-2); }
 .development .save-line { padding-bottom: var(--talk-space-8); }
 .development [data-link=settings] small { color: var(--ink-2); }
 /* Settings: the sections, and one of them beside it. Narrow, they take turns. */
@@ -1578,9 +1579,9 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
   .development main { --desk-pad: 4vw; }
 }
 @media (max-width: 40em) {
-  .development .ship { flex: none; max-width: 64%; min-width: 0; gap: var(--talk-space-4); }
+  .development header > .ship { flex: 0 1 auto; max-width: 64%; min-width: 0; gap: var(--talk-space-4); }
   .development header { gap: .25em; flex-wrap: nowrap; }
-  .development .current { min-width: 0; }
+  .development header .current { flex-shrink: 999; }
 }
 /* Keep the user's type scale. Let the work area scroll as a last resort
    when a long title, a hold or enlarged controls need more space. */
@@ -2132,8 +2133,15 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development nav [role=tree], .development nav [role=group] { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--talk-rule); }
 .development nav [role=treeitem] { cursor: default; border-radius: var(--r-sm); }
 .development nav [role=treeitem]:not([aria-expanded]):hover, .development nav [data-row]:hover { background: var(--elevated); color: var(--ink); }
+/* A Voyage pressed and still opening, once that takes long enough to notice. */
+.development button[data-opening] { position: relative; }
+.development button[data-opening]::after { content: ''; position: absolute; right: var(--talk-space-8); top: calc(50% - .4em); width: .8em; height: .8em; border-radius: 50%; border: var(--talk-rule) solid currentColor; border-top-color: transparent; animation: lamp-late var(--t-standard) var(--t-lamp-late) backwards; }
+@media (prefers-reduced-motion: no-preference) {
+  .development:not([data-reduce=on]) button[data-opening]::after { animation: lamp-late var(--t-standard) var(--t-lamp-late) backwards, opening-turn var(--t-turn) linear infinite; }
+}
+@keyframes opening-turn { to { rotate: 1turn; } }
 .development nav [role=treeitem][aria-current] { background: var(--selection); color: var(--ink); font-weight: 600; }
-.development nav [role=treeitem]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+.development :is(nav [role=treeitem], [data-notices-panel] button):focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
 .development nav [role=treeitem][aria-expanded] { display: block; padding: 0; }
 /* A row with rows inside it is marked and focused on its own line, never over its children. */
 .development nav [role=treeitem][aria-expanded][aria-current] { background: none; }
@@ -2153,7 +2161,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development nav [data-rail-label] { margin: var(--talk-space-16) 0 var(--talk-space-4); padding-inline: var(--talk-space-10); color: var(--ink-2); font: var(--desk-label); }
 .development nav [data-diamond] { display: contents; }
 .development nav [data-diamond] svg { color: var(--attention); }
-.development nav .visually-hidden, .development header .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.development nav .visually-hidden, .development header .visually-hidden, .development > [data-notices-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* ⌘⇧D with no Voyage ever opened: one short line under the top row, where the owner is. */
 .development [data-shortcut-said] {
   position: fixed; top: calc(var(--desk-path) + var(--talk-space-8)); left: 50%; translate: -50% 0; z-index: 9; margin: 0;
@@ -2307,7 +2315,8 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 /* A segment keeps together when it fits, and wraps inside itself only when it is wider than the column. */
 .development [data-journal] :is([data-source], [data-verification], [data-meta]) > span:not([data-free]) { display: inline-block; max-width: 100%; vertical-align: top; }
 .development [data-journal] code[data-short] { display: inline-block; inline-size: var(--talk-commit); overflow: clip; white-space: nowrap; }
-.development [data-journal] .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.development [data-journal] .visually-hidden, .development [data-block-tools] .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.development [data-block-tools] > .visually-hidden { top: 0; } /* or it makes a short Page scroll */
 .development [data-journal] [data-command] { display: block; width: fit-content; margin-top: var(--talk-space-4); }
 /* Under a heading's rule, the row needs no rule of its own. */
 /* Home: what waits on the owner in the Voyage shown, and which Voyage that is. */
@@ -2432,18 +2441,18 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-journal] [data-sitting-state] { margin-top: var(--talk-space-12); color: var(--ink); }
 .development [data-journal] :is([data-sitting-state=held], [data-sitting-state=unknown], [data-sitting-state=refused], [data-sitting-state=stale]) strong { color: var(--attention); }
 .development [data-journal] [data-sitting-state][data-final] strong { color: var(--failure); }
-.development [data-journal] [data-said-label] { margin-top: var(--talk-space-12); color: var(--ink-2); font-size: .91em; }
-.development [data-journal] [data-said] { color: var(--ink-2); overflow-wrap: anywhere; }
+.development :is([data-journal], [data-own-card]) [data-said-label] { margin-top: var(--talk-space-12); color: var(--ink-2); font-size: .91em; }
+.development :is([data-journal], [data-own-card]) [data-said] { color: var(--ink-2); overflow-wrap: anywhere; }
 /* A long answer shows four lines; the rest is one press away. */
-.development [data-journal] details[data-said] { grid-column: auto; }
-.development [data-journal] details[data-said] summary { display: block; padding-block: 0; color: var(--ink-2); list-style: none; }
-.development [data-journal] details[data-said] summary::-webkit-details-marker { display: none; }
-.development [data-journal] details[data-said] summary:hover { text-decoration: none; }
-.development [data-journal] details[data-said]:not([open]) summary > span:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-.development [data-journal] details[data-said] :is([data-more], [data-less]) { display: block; margin-top: var(--talk-space-4); color: var(--primary); }
-.development [data-journal] details[data-said] summary:hover :is([data-more], [data-less]) { text-decoration: underline; text-underline-offset: .2em; }
-.development [data-journal] details[data-said][open] [data-more],
-.development [data-journal] details[data-said]:not([open]) [data-less] { display: none; }
+.development :is([data-journal], [data-own-card]) details[data-said] { grid-column: auto; }
+.development :is([data-journal], [data-own-card]) details[data-said] summary { display: block; padding-block: 0; color: var(--ink-2); list-style: none; }
+.development :is([data-journal], [data-own-card]) details[data-said] summary::-webkit-details-marker { display: none; }
+.development :is([data-journal], [data-own-card]) details[data-said] summary:hover { text-decoration: none; }
+.development :is([data-journal], [data-own-card]) details[data-said]:not([open]) summary > span:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.development :is([data-journal], [data-own-card]) details[data-said] :is([data-more], [data-less]) { display: block; margin-top: var(--talk-space-4); color: var(--primary); }
+.development :is([data-journal], [data-own-card]) details[data-said] summary:hover :is([data-more], [data-less]) { text-decoration: underline; text-underline-offset: .2em; }
+.development :is([data-journal], [data-own-card]) details[data-said][open] [data-more],
+.development :is([data-journal], [data-own-card]) details[data-said]:not([open]) [data-less] { display: none; }
 /* Options drawn from tokens: an empty ring, a filled dot when chosen, and the chosen one at full ink once sent. */
 .development [data-journal] [data-answer] input[type=radio] {
   appearance: none; flex: none; display: grid; place-content: center; width: 1em; height: 1em; margin: calc((1lh - 1em) / 2 + .28em) 0 0; align-self: flex-start;
@@ -2465,7 +2474,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-journal] [data-both]:empty { margin-top: calc(-1 * var(--talk-space-8)); }
 .development [data-journal] [data-earlier-words] { margin: 0; }
 /* An answer's option and what was added to it are lines of their own. */
-.development [data-journal] :is([data-resolution], [data-said], [data-past-record] li p) { white-space: pre-line; }
+.development :is([data-journal], [data-own-card]) :is([data-resolution], [data-said], [data-past-record] li p) { white-space: pre-line; }
 /* In Midnight the band's one attention colour is its diamond; the state is carried in bold ink. */
 [data-theme=midnight] .development [data-journal] [data-waiting] :is([data-sitting-state] strong, [data-invalid]) { color: var(--ink); }
 [data-theme=midnight] .development [data-journal] [data-waiting] [data-sitting-state][data-final] strong { color: var(--failure); }
@@ -2769,7 +2778,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development nav :is([data-row], button[data-voyage-row]):has([data-rail-work]) { row-gap: 0; padding-block: var(--talk-space-6); }
 .development nav [data-rail-work] { grid-column: 2 / -1; font: var(--desk-label); color: var(--ink-2); overflow-wrap: anywhere; }
 .development [data-home-brief] section > h2:has([data-count]) { display: flex; align-items: center; gap: var(--talk-space-8); font: var(--desk-label); font-weight: 600; margin-bottom: var(--talk-space-10); }
-.development [data-home-brief] [data-count] { display: inline-grid; place-content: center; min-width: var(--talk-space-24); height: var(--talk-space-24); padding-inline: var(--talk-space-6); border-radius: var(--talk-space-12); background: var(--elevated); border: var(--talk-rule) solid var(--divider); color: var(--ink-2); }
+.development :is([data-home-brief], [data-notices-panel]) [data-count] { display: inline-grid; place-content: center; min-width: var(--talk-space-24); height: var(--talk-space-24); padding-inline: var(--talk-space-6); border-radius: var(--talk-space-12); background: var(--elevated); border: var(--talk-rule) solid var(--divider); color: var(--ink-2); }
 .development [data-home-needs] ul { border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); background: var(--elevated); }
 .development [data-home-needs] li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--talk-space-12); align-items: center; padding: var(--talk-space-12) var(--talk-space-16); }
 .development [data-home-needs] li + li { border-top: var(--talk-rule) solid var(--divider); }
@@ -2859,7 +2868,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-chart-role] [data-reports-to]:hover { text-decoration: underline; }
 .development [data-chart-role]:has([data-roster-state="Not started"]) { background: transparent; }
 .development [data-chart-role]:has([data-roster-state="Not started"]) :is(strong, p) { color: var(--ink-2); font-weight: 400; }
-.development [data-chart-role]:has([data-roster-state="Not started"]) [data-chart-person] > :first-child { opacity: .6; }
+.development [data-chart-role]:has([data-roster-state="Not started"]) [data-chart-person] > :is([data-face], .crew-face):first-child { opacity: .6; }
 .development [data-chart-role]:has([data-roster-state=Vacant]) { border-style: dashed; border-color: var(--control-border); background: transparent; }
 .development [data-chart-role] :is([data-roster-state=Ready], [data-roster-state="Not started"], [data-roster-state="Not working"], [data-roster-state=Elsewhere], [data-roster-state=Unknown]) { font-weight: 400; color: var(--ink-2); }
 .development [data-chart-role] [data-chart-person] .crew-face { color: var(--ink-2); }
@@ -3322,6 +3331,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-module-menu] button[data-wrap] > span:not([data-face]) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; white-space:normal; line-height:1.35; }
 .development [data-module-menu] button svg { color:var(--ink-2); flex:none; }
 .development [data-module-menu] button > svg { margin:0 var(--talk-rule); }
+.development [data-module-menu] button > svg:not([width]) { width:var(--desk-glyph); height:var(--desk-glyph); }
 .development [data-module-menu] button > :is([data-face],img) { width:var(--menu-mark); height:var(--menu-mark); flex:none; }
 .development [data-module-menu] button > :is(small,kbd) { flex:none; display:inline-flex; align-items:center; gap:var(--talk-space-4); max-width:var(--menu-end); padding:0 0 0 var(--talk-space-12); border:0; background:none; color:var(--ink-2); font:inherit; font-size:max(.86em,var(--desk-min-type)); overflow:hidden; white-space:nowrap; }
 .development [data-module-menu] button > small[data-waits] svg { color:var(--attention); }
@@ -3411,6 +3421,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-note-pop] button:hover { background:var(--selection); }
 .development [data-note-changed]:empty { display:none; }
 .development [data-panel] [data-does] { display:flex; align-items:center; gap:var(--talk-space-8); }
+.development [data-panel] [data-does] > button { flex:none; }
 .development [data-panel] [data-note-changed] + [data-does] { margin-top:var(--talk-space-6); }
 .development [data-note-words] { margin:0; }
 @media (max-width: 47.99em) {
@@ -3464,7 +3475,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-pages-bar] { display:flex; flex-wrap:wrap; align-items:center; gap:var(--talk-space-4) var(--talk-space-8); min-height:var(--desk-target); margin-bottom:var(--talk-space-16); }
 .development [data-pages-bar] :is(h1,[role=status]) { flex:1; margin:0; }
 .development [data-pages-bar] [role=status] { text-align:right; }
-.development .pages h1:focus { outline:none; }
+.development :is(.pages h1, [data-note-pop]):focus { outline:none; }
 /* While a Page is written, the space beside and below its column is part of the text, so a press or a drag may start there. */
 .development main:has(> .pages:not([hidden]) [data-page-text]) { padding-bottom:0; }
 .development main:has(> .pages:not([hidden]) [data-page-text]) { --desk-pad:clamp(52px,4vw,58px); --desk-top:var(--talk-space-16); }
@@ -3509,10 +3520,10 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development .pages [data-pages-bar] [role=status][data-long] { order:1; flex-basis:100%; text-align:left; }
 /* Too narrow for all of it on one line: how the Page stands gets its own, whether or not it has anything to say. */
 @container (max-width: 36em) {
-  .development .pages [data-page-editor] > [data-pages-bar]:not(:has([data-page-state]))::after { content:''; order:1; flex-basis:100%; height:1lh; }
+  .development .pages [data-page-editor] > [data-pages-bar]:not(:has([data-page-state],[data-plan-of] button))::after { content:''; order:1; flex-basis:100%; height:1lh; }
   .development .pages :not([data-pages-bar]) > [data-page-state]:not(:has([data-long])) { padding-left:6em; }
   .development .pages :not([data-pages-bar]) > [data-page-state] [data-long] { font:var(--desk-label); font-weight:400; line-height:1.35; }
-  .development .pages [data-pages-bar] [data-back] { margin-right:auto; }
+  .development .pages [data-plan-of] button { order:1; flex:1 0 100%; max-width:none; margin-bottom:calc(1lh - var(--desk-target)); text-align:left; }
 }
 @media (max-width: 42em) { .development main { --note-room:9em; } }
 .development .pages [data-back] { display:inline-flex; align-items:center; gap:var(--talk-space-4); }
@@ -3579,6 +3590,11 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development .pages [data-block-grip] { cursor:grab; touch-action:none; }
 .development .pages [data-block-grip]:active { cursor:grabbing; }
 .development [data-page-block][data-held]::after { content:''; position:absolute; inset:0 calc(-1 * var(--talk-space-4)); border-radius:var(--r-sm); background:color-mix(in srgb,var(--primary) 16%,transparent); pointer-events:none; }
+.development [role=list] > [data-held]:first-child::after { top:calc(-1 * var(--talk-space-4)); } /* blocks one after another are tinted as one */
+.development [role=list] > [data-held]:last-child::after { bottom:calc(-1 * var(--talk-space-4)); }
+.development :is([data-held], [role=list]:has(> [data-held]:last-child)) + [data-held]::after, .development [data-held] + [role=list] > [data-held]:first-child::after { border-top-left-radius:0; border-top-right-radius:0; }
+.development [data-held]:is(:has(+ [data-held]), :has(+ [role=list] > [data-held]:first-child))::after, .development [role=list]:has(+ [data-held]) > [data-held]:last-child::after { border-bottom-left-radius:0; border-bottom-right-radius:0; }
+.development [data-page-text][data-picked] { caret-color:transparent; }
 .development [data-page-block][data-held=moving] { opacity:.4; }
 .development [data-block-beam] { position:absolute; z-index:1; font-size:calc(var(--page-text) * var(--scale)); left:calc(var(--page-in) + var(--level,0) * var(--page-indent)); right:var(--page-in); height:var(--talk-space-4); margin-top:calc(-1 * var(--talk-space-2)); border-radius:var(--talk-space-2); background:var(--primary); pointer-events:none; }
 .development [data-block-ghost] { position:absolute; z-index:2; max-width:min(24em,70%); margin:var(--talk-space-8) 0 0 var(--talk-space-12); padding:var(--talk-space-6) var(--talk-space-12); border-radius:var(--r-md); background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); box-shadow:var(--desk-shadow); pointer-events:none; }
@@ -3603,7 +3619,6 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
   .development .pages [data-block-gutter] { right:calc(100% - var(--page-in) - var(--level,0) * var(--page-indent)); }
   .development .pages [data-block-gutter] button { width:var(--desk-pad); }
   .development :is(.pages, [data-own]) :is([data-block-gutter],[data-block-menu],[data-format-bar]) button { min-height:var(--desk-target); }
-  .development .pages [data-format-bar] button { min-width:var(--desk-target); }
   .development .pages [data-format-bar] input { min-height:var(--desk-target); }
   .development .pages [data-format-bar]:has([data-href]) input { width:9em; }
   .development .pages [data-format-bar] button[data-href]:first-child { max-width:13em; }
@@ -3659,10 +3674,11 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-note-write] textarea { display:block; width:100%; min-height:1lh; max-height:12lh; margin:0; padding:0; border:0; outline:none; resize:none; field-sizing:content; background:none; color:var(--ink); font:inherit; cursor:text !important; }
 .development [data-note-mode] [data-note-write] > small { margin:0; padding:0; max-width:none; color:var(--ink-2); font-size:var(--desk-min-type); }
 .development [data-note-mode] [data-note-write] > small[data-failed] { color:var(--failure); }
-.development :is([data-note-pop],[data-report-list]) [data-reply] { display:grid; margin:var(--talk-space-6) 0; padding-left:var(--talk-space-8); border-left:var(--pref-ring) solid var(--primary); overflow-wrap:anywhere; }
+.development :is([data-note-pop],[data-report-list],[data-comment-box]) [data-reply] { display:grid; margin:var(--talk-space-6) 0; padding-left:var(--talk-space-8); border-left:var(--pref-ring) solid var(--primary); overflow-wrap:anywhere; }
 .development [data-reply] small { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
 .development [data-note-words] { white-space:pre-wrap; overflow-wrap:anywhere; }
 .development [data-note-marks] button[data-answered]:not([data-changed]) { background:var(--elevated); color:var(--primary); box-shadow:inset 0 0 0 var(--talk-rule) var(--primary); }
+/* A comment beside its line in a Page: there to be found, and quiet while he writes. First mate's answer lights it. */
 
 /* First mate's quiz on a Voyage (goal-to-result, the quiz step), and its line on the overview. */
 .development [data-quiz-step] { min-width: 0; }
@@ -3698,7 +3714,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-quiz-foot] { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-8) var(--talk-space-12); margin-top: var(--talk-space-24); padding-block: var(--talk-space-12); background: var(--elevated); border-top: var(--talk-rule) solid var(--divider); }
 .development [data-quiz] [id$=quiz-said] { flex-basis: 100%; margin: 0; color: var(--ink-2); }
 .development [data-quiz] [id$=quiz-said]:empty { display: none; }
-.development [data-quiz] [id$=quiz-said][data-problem] { color: var(--attention); }
+.development :is([data-quiz] [id$=quiz-said], [data-kept-words] p)[data-problem] { color: var(--attention); }
 .development [data-quiz] :is([id$=quiz-said], [data-quiz-heard]) button { min-height: 0; padding: 0; background: none; border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
 .development [data-quiz-foot] button { min-height: calc(2 * var(--talk-space-16)); }
 .development :is([data-quiz-group], [data-quiz-heard]) + [data-quiz-foot] { border: 0; }
@@ -4015,8 +4031,8 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-voyage-views][data-cut~=start]::before, .development [data-voyage-views][data-cut~=end]::after { content: ''; position: sticky; z-index: 1; flex: none; width: var(--talk-space-24); margin-inline: 0 calc(-1 * (var(--talk-space-24) + var(--talk-space-4))); inset-inline: 0 auto; background: linear-gradient(to right, var(--canvas), transparent); pointer-events: none; }
 .development [data-voyage-views][data-cut~=end]::after { margin-inline: calc(-1 * (var(--talk-space-24) + var(--talk-space-4))) 0; inset-inline: auto 0; background: linear-gradient(to left, var(--canvas), transparent); }
 .development [data-voyage-views] [aria-current]::after { content: ''; position: absolute; inset: auto var(--talk-space-8) 0; height: var(--talk-space-2); border-radius: var(--talk-space-2) var(--talk-space-2) 0 0; background: var(--primary); }
-@media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development .journey [data-voyage-head] h1 { font-size: 1.6em; }
-  /* A long name takes two lines. The Overview has all of it. */
+@media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development [data-voyage-head] { flex-wrap: wrap; } .development .journey [data-voyage-head] h1 { flex: 1 1 auto; font-size: 1.6em; }
+  /* A long name has the row to itself, and takes two lines. The Overview has all of it. */
   .development .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
 .development [data-pick] { position: relative; display: grid; }
 .development [data-pick] select { appearance: none; padding-inline-end: var(--talk-space-24); }
@@ -4101,7 +4117,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-lamp][data-lamp=wait] [data-halo] { scale: 1.75; }
 .development [data-lamp][data-lamp=done] [data-halo] { opacity: .6; }
 .development [data-lamp] [data-lantern] { transform-origin: 50% 9%; }
-.development [data-crew-rail][data-status=idle] [data-lamp] > :not([data-finished]) { display: none; }
+.development [data-crew-rail][data-status=idle] [data-lamp]:not([data-lamp=wait]) > :not([data-finished]) { display: none; }
 .development [data-lamp] [data-finished] > * { position: absolute; inset: 0; }
 .development [data-lamp] [data-finished] { background: radial-gradient(closest-side, var(--canvas) 70%, transparent); }
 .development [data-lamp][data-lamp=review] [data-lantern] { font-size: .84em; translate: -.18em .06em; }
@@ -4270,8 +4286,13 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-folder] button { flex: none; }
 .development [data-own-about]:not(:empty) { padding-bottom: var(--talk-space-8); }
 .development [data-about] { display: inline-flex; align-items: center; gap: var(--talk-space-6); max-width: 100%; color: var(--ink-2); font-size: max(.91em, var(--desk-min-type)); }
+.development [data-about] > span { min-width: 0; display: flex; gap: var(--talk-space-4); }
 .development [data-about] b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
 .development [data-own-box] [data-about] { padding-inline-start: var(--talk-space-10); border-radius: var(--r-md); background: var(--elevated); }
+.development [data-passage] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--talk-space-2) var(--talk-space-6); }
+.development [data-passage] > q { grid-column: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; padding-inline-start: var(--talk-space-8); border-inline-start: var(--talk-space-2) solid var(--primary); color: var(--ink); quotes: none; }
+.development [data-own-box] [data-passage] { padding-block: var(--talk-space-8); }
+.development [data-passage] > button { grid-area: 1 / 2; }
 .development [data-own-box] [data-about] button { flex: none; display: grid; place-items: center; width: var(--talk-glyph); height: var(--talk-glyph); min-height: 0; padding: 0; border: 0; background: none; }
 .development [data-own-head] { display: flex; align-items: center; gap: var(--talk-space-12); padding-bottom: var(--talk-space-16); }
 .development [data-own-head] :is(.crew-face, :is(img, picture)[data-face]) { width: var(--crew-face-sheet); height: var(--crew-face-sheet); }
@@ -4287,14 +4308,14 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-list] small:has([data-diamond]) { display: flex; align-items: center; gap: var(--talk-space-6); }
 .development [data-own-head] > div { flex: 1; min-width: 0; }
 .development [data-own-head] button { flex: none; }
-.development [data-own] button { font: inherit; color: var(--ink); min-height: var(--own-line, var(--desk-target)); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; cursor: pointer; }
-.development [data-own] button:enabled:hover { background: var(--selection); }
-.development [data-own] button.primary, .development [data-own] button.primary:enabled:hover { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
-.development [data-own] button:disabled { color: var(--muted); cursor: default; }
-.development [data-own] button.primary:disabled { background: var(--divider); border-color: var(--divider); color: var(--muted); }
-.development [data-own] :is(button, summary, pre, select, input):focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
-.development [data-own] pre { font-family: var(--mono); font-size: max(.86em, var(--desk-min-type)); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow: auto; margin: 0; padding: var(--talk-space-8) var(--talk-space-12); border-radius: var(--r-sm); background: var(--sidebar); }
-.development [data-own] small { color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
+.development :is([data-own], [data-own-code]) button { font: inherit; color: var(--ink); min-height: var(--own-line, var(--desk-target)); padding: 0 var(--talk-space-12); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; cursor: pointer; }
+.development :is([data-own], [data-own-code]) button:enabled:hover { background: var(--selection); }
+.development :is([data-own], [data-own-code]) button.primary, .development :is([data-own], [data-own-code]) button.primary:enabled:hover { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.development :is([data-own], [data-own-code]) button:disabled { color: var(--muted); cursor: default; }
+.development :is([data-own], [data-own-code]) button.primary:disabled { background: var(--divider); border-color: var(--divider); color: var(--muted); }
+.development :is([data-own], [data-own-code]) :is(button, summary, pre, select, input):focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+.development :is([data-own], [data-own-code]) pre { font-family: var(--mono); font-size: max(.86em, var(--desk-min-type)); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow: auto; margin: 0; padding: var(--talk-space-8) var(--talk-space-12); border-radius: var(--r-sm); background: var(--sidebar); }
+.development :is([data-own], [data-own-code]) small { color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
 .development [data-own-thread] { list-style: none; flex: 1; margin-block: 0; padding: 0 0 var(--talk-space-24); display: flex; flex-direction: column; gap: var(--talk-space-16); }
 .development [data-own-thread] > [data-own-item=tool] + [data-own-item=tool] { margin-top: calc(-1 * var(--talk-space-14)); }
 .development [data-own-thread] > li { min-width: 0; }
@@ -4396,6 +4417,9 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-kept-words] :is(p, blockquote) { margin: 0; color: var(--ink-2); }
 .development [data-kept-words] p { grid-column: 1 / -1; }
 .development [data-kept-words] blockquote { padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); color: var(--ink); white-space: pre-line; }
+.development [data-quiz] :is([data-kept-words], [data-quiz-foot]) > :is([data-said], [data-said-label]) { grid-column: 1 / -1; flex-basis: 100%; margin: 0; }
+.development [data-quiz] :is([data-stands], [data-said], details[data-said] > summary) { color: var(--ink); }
+.development [data-own-card] details[data-said] > summary > span:first-child { white-space: pre-line; }
 .development [data-own-page] strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .development [data-own-page] small { display: block; }
 .development [data-own-item] details > div :is(dl, ul) { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--talk-space-6) var(--talk-space-16); }
@@ -4534,7 +4558,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-answers] [data-own-act=read] { display: none; }
 .development [data-view=box] [data-own-answers] [data-own-act=read] { display: inline-block; }
 .development [data-own-feedback] { margin: var(--talk-space-6) var(--talk-space-14) 0; color: var(--ink-2); }
-.development [data-own-feedback]:empty { display: none; }
+.development :is([data-own-feedback], [data-own-unread]):empty { display: none; }
 .development [data-own-pieces] { display: flex; flex-wrap: wrap; gap: var(--talk-space-6); padding: var(--talk-space-10) var(--talk-space-12) 0; }
 .development [data-own-pieces]:empty { display: none; }
 .development [data-own-piece] { display: flex; align-items: center; max-width: 100%; border: var(--talk-rule) solid var(--divider); border-radius: var(--r-md); background: var(--canvas); }

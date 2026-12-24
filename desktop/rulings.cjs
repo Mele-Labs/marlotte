@@ -48,7 +48,7 @@ function rulingsOf(all, pressed) {
     while (byId.has(before.at(-1).supersedes)) before.push(byId.get(before.at(-1).supersedes))
     const asked = before.at(-1), question = before.find(y => y.body.status === 'requested') ?? asked
     const { choice, words } = decision.readAnswer(question.body.options ?? [], x.body.resolution)
-    return quizzed.has(asked.id) || approval.ofPlan(x, question, x.refs?.some(r => byId.get(r.id)?.kind === 'plan')) ? [] : made(asked.id, { target: x.supersedes, name: first(question.body.question), words: [choice, words].filter(Boolean).join('\n') })
+    return quizzed.has(asked.id) || question.body.question === approval.QUESTION.question || approval.ofPlan(x, question, x.refs?.some(r => byId.get(r.id)?.kind === 'plan')) ? [] : made(asked.id, { target: x.supersedes, name: first(question.body.question), words: [choice, words].filter(Boolean).join('\n') })
   })
 }
 // Accept takes no words, and the Engine's record of one needs some (workspace/components/journal.ts sends these).
@@ -195,7 +195,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   const stood = () => JSON.stringify([elsewhere().map(v => [v.slug, results(others.get(v.slug)?.all), missed(v)]), !!saidAt, gone()])
   // What waits for the owner's press in every open Voyage.
   const unsent = () => every().flatMap(v =>
-    view(v).filter(t => STUCK.includes(t.how)).map(({ kind, name, how, outside }) => ({ voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
+    view(v).filter(t => STUCK.includes(t.how)).map(({ key, kind, name, how, outside }) => ({ key, voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
   return {
     follow,
     // The Sitting's own view, with where each recorded press stands beside it. A press's card is only ever its own:
@@ -278,7 +278,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     // Taken back: First mate isn't given it, and it isn't offered again.
     leave: key => standing(now()).some(r => r.key === key && ['no', 'lost', 'not-sent'].includes(r.how)) && talk.leave(key),
     // The owner has read that the records are missing.
-    seenGone: () => !!talk?.forgot(false),
+    seenGone: async () => !!await talk?.forgot(false),
     connect(conversation) {
       talk = conversation
       if (blank && talk.blank?.()) talk.forgot(true)

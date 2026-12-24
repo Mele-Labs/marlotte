@@ -185,6 +185,7 @@ Each part builds and tests on its own. The Engine and CLI crates also hold crew 
 | A crate's direct dependencies | `cargo tree -p marlotte-app --depth 1 -e normal --offline` | No compile, once crates are downloaded | Verified |
 | The workspace graph as JSON | `cargo metadata --no-deps --format-version 1` | No compile | Verified |
 | Whether the crate boundaries hold | `scripts/check-engine-deps` | No compile | Verified, CI |
+| Whether the desktop app packs every file it loads | `scripts/check-packed-files`, which `scripts/check-engine-deps` also runs | No compile, under a second | Verified, CI |
 | Why a line changed | `git log -L`, then `gh pr view <number>` for the change note | None | Verified |
 | A crate's API as HTML | `scripts/heavy cargo doc --no-deps -p marlotte-engine-api` | Compiles the crate's dependencies | Read |
 | Definitions, references and types | rust-analyzer, in an editor or a harness's language-server tool | Background compiling, below | Unverified on this workspace |

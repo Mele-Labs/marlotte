@@ -350,8 +350,8 @@ function open(cfg, options = {}) {
   // it goes to. After that only Claude Code's record of the session says whether it arrived.
   // Off while the owner's own sessions run: they keep the same file themselves (own-session.cjs).
   const store = o.keeps ? drafts.open(cfg.hostDir, drafts.conversations) : undefined
-  let boxes = {}, shut = !store
-  if (store) try { boxes = store.read() } catch { shut = !store.aside() }
+  let boxes = {}, shut = !store, lost
+  if (store) try { boxes = store.read() } catch { const to = store.aside(); shut = !to; lost = to || store.file }
   // Who each was for, for as long as this host runs, and the ones Claude Code was given in the turn under way.
   const aims = new Map(), flying = new Set()
   const pressed = name => (boxes[name]?.sent ?? []).filter(p => p.held)
@@ -1480,7 +1480,7 @@ function open(cfg, options = {}) {
   }
 
   void refresh()
-  return { view, act, busy, quit, close, refresh, signalInbox, reviewRole, cancelCheck }
+  return { lost, view, act, busy, quit, close, refresh, signalInbox, reviewRole, cancelCheck }
 }
 
 // The window's side: the renderer reads the view and names a role, an action
@@ -1496,6 +1496,7 @@ function serve(journal, handle, broadcast, quit, hosting, pinMessage, keeps = tr
   const host = open({ ...journal.crew, state: journal.state, cli: journal.cli, cliHash: journal.cliHash,
     home: journal.home, repo: journal.repo, requiresHosted: true },
     { hosting, pinMessage, keeps, changed: () => broadcast('crew-changed') })
+  if (host.lost) void drafts.lost(host.lost)
   handle('crew-read', () => host.view())
   handle('crew-cancel-check', (sender, id) => host.cancelCheck(id, sender))
   handle('crew-act', (sender, request) => host.act(request, sender))

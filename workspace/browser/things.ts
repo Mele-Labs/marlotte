@@ -1,3 +1,4 @@
+import { stands, type Stood } from './stands'
 import { person, statusText as stepStatus, tabNames, type JournalView, type Tab } from '../components/journal'
 
 // What a press landed on: a record the Engine keeps, a Page, or a named part of the screen.
@@ -5,12 +6,11 @@ import { person, statusText as stepStatus, tabNames, type JournalView, type Tab 
 export type Kind = 'step' | 'decision' | 'handback' | 'role' | 'mission' | 'voyage' | 'page' | 'item' | 'part' | 'screen'
 // Where a note or a report was written: the thing, the smaller part of it that was pressed, and the window.
 export type Place = { key: string; kind: Kind; name: string; quote: string; was: string; part: string; path: string; screen: string; marks: string[][]
-  width: number; height: number; theme: string; voyage: { title: string; slug: string } | null; area?: Area }
+  width: number; height: number; theme: string; voyage: { title: string; slug: string } | null; area?: Area; blocks?: string[]; revision?: string; nth?: [number, number] }
 export type Box = { x: number; y: number; width: number; height: number }
 // What he dragged across, in the window as it was then: the area, the box of the thing it belongs to, and what was inside.
 export type Area = { box: Box; around: Box; inside: { name: string; path: string }[] }
-// On a Page, `quote` is the paragraph it landed on, and `block` is that line's key. In a conversation, `message` is
-// the message's own name in it.
+// On a Page, `quote` is the paragraph it landed on and `block` is that line's key. In a conversation, `message` is the message's own name in it.
 export type Thing = { key: string; kind: Kind; name: string; quote?: string; block?: string; message?: string }
 type Ready = Extract<JournalView, { state: 'ready' }>
 export const ready = (view: JournalView | null): Ready | undefined => view?.state === 'ready' ? view : undefined
@@ -26,6 +26,17 @@ export function wordsOf(el: Element | null | undefined): string {
 export function labelOf(el: Element): string {
   const by = el.getAttribute('aria-labelledby')?.split(' ').map(id => wordsOf(document.getElementById(id))).join(' ').trim()
   return short(by || el.getAttribute('aria-label') || wordsOf(el.querySelector('h1,h2,h3')))
+}
+// The Voyage a thing is in, by its key.
+export function voyageIn(key: string): string | undefined {
+  const [kind, a, b] = (key.startsWith('part:') ? key.slice(5, key.lastIndexOf(':')) : key).split(':')
+  return ['voyage', 'step', 'decision', 'handback'].includes(kind) ? a : kind === 'screen' ? b : undefined
+}
+// The app opens another Voyage only from a real press of a button that names it, as its row does (inspection-preload.cjs).
+// 'way' is for one that isn't drawn as a row.
+export function leadsTo<B extends HTMLElement>(b: B, voyage: string | undefined): B {
+  if (voyage) { b.dataset.voyageRow = 'way'; b.dataset.slug = voyage }
+  return b
 }
 export const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true })
 
@@ -58,7 +69,18 @@ function pageOf(el: HTMLElement): Thing {
   return { key: 'page:' + id, kind: 'page', name: short(title.trim()) || 'Untitled' }
 }
 
-const quoteOf = (block: Element) => (block.querySelector('[data-words]')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+export const wordsIn = (block: Element) => (block.querySelector('[data-words]')?.textContent ?? '').replace(/\s+/g, ' ').trim()
+const quoteOf = (block: Element) => wordsIn(block).slice(0, 160)
+export type Commented = { key: string; quote: string; blocks?: string[]; revision?: string; nth?: [number, number] }
+// Where a comment stands in the Page on screen: the lines it is on, and where in their words. Nothing when that Page isn't open.
+export function stoodOn(n: Commented, root: HTMLElement): { lines: HTMLElement[]; state: Stood['state']; from?: number } | undefined {
+  const id = n.key.slice('page:'.length), all = [...root.querySelectorAll<HTMLElement>('main [data-page-editor]')].filter(shown), on = (e: HTMLElement) => [...e.querySelectorAll<HTMLElement>('[data-page-block]')]
+  const page = all.find(e => e.dataset.pageEditor === id || e.dataset.page?.split(':')[0] === id || e.closest<HTMLElement>('[data-page-of]')?.dataset.pageOf === id) ?? all.find(e => on(e).some(x => n.blocks?.includes(x.dataset.paragraph!)))
+  if (!page || !n.blocks?.length) return
+  const lines = on(page), { at, state, from } = stands(n, lines.map(x => ({ id: x.dataset.paragraph ?? '', text: x.querySelector('[data-words]')?.textContent ?? '' })))
+  return { lines: at.map(i => lines[i]), state, from }
+}
+export const linesOf = (n: Commented, root: HTMLElement) => stoodOn(n, root)?.lines ?? []
 
 // Each result the Voyage still shows, by its own entry and its assignment's.
 const handbacks = (v: Ready) => [...v.steps.flatMap(s => s.assignment ? [{ title: s.title, a: s.assignment }] : []), ...(v.earlier ?? []).map(x => ({ title: v.steps.find(s => s.id === x.step)?.title ?? 'an earlier step', a: x.assignment }))]
@@ -86,7 +108,7 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   if (v && id) return stepOf(v, id)
   const mission = d.railMission || d.mission
   if (mission) return { key: 'mission:' + mission, kind: 'mission', name: v?.voyages?.find(x => x.scope === 'mission:' + mission)?.missionTitle || short(wordsOf(el.querySelector('[data-row]') ?? el)) || mission }
-  const slug = d.slug || d.quizOpen
+  const slug = d.voyageRow === 'way' ? undefined : d.slug || d.quizOpen
   if (slug) return { key: 'voyage:' + slug, kind: 'voyage', name: v?.voyages?.find(x => x.slug === slug)?.title ?? (short(wordsOf(el)) || slug) }
   if (d.pageBlock) {
     const page = el.closest<HTMLElement>('[data-page-editor]'), quote = quoteOf(el)
@@ -137,7 +159,7 @@ export function marksOf(hit: Element, root: HTMLElement): string[][] {
 }
 
 // Where a thing is drawn now, the main part of the window before the sidebar. Nothing when it isn't.
-export function find(at: { key: string; quote: string }, root: HTMLElement, view: JournalView | null, step: string | undefined): HTMLElement | undefined {
+export function find(at: Commented, root: HTMLElement, view: JournalView | null, step: string | undefined): HTMLElement | undefined {
   // Notes left before the tabs name the pages there were then.
   const key = at.key.replace(/^(part:)?screen:quiz:/, '$1screen:questions:').replace(/^(part:)?screen:review:/, '$1screen:results:')
   const [kind, ...rest] = key.split(':'), v = ready(view), id = (s: string) => CSS.escape(s)
@@ -156,10 +178,14 @@ export function find(at: { key: string; quote: string }, root: HTMLElement, view
   }
   if (kind === 'role') return pick(['crew-page', 'own', 'duty-role', 'home-role', 'crew-rail'].map(a => `[data-${a}="${id(rest[0])}"]`).join())
   if (kind === 'mission') return pick(`[data-mission="${id(rest[0])}"],[data-rail-mission="${id(rest[0])}"]`)
-  if (kind === 'voyage') return pick((v?.voyage.slug === rest[0] ? '[data-home-continue],[data-view=overview]:not(nav *,[data-voyage-views] *),[data-journal=ready]:not([data-view]),[data-journey-row],' : '') + `button[data-slug="${id(rest[0])}"]`)
+  // A way there isn't where it is drawn.
+  if (kind === 'voyage') return pick((v?.voyage.slug === rest[0] ? '[data-home-continue],[data-view=overview]:not(nav *,[data-voyage-views] *),[data-journal=ready]:not([data-view]),[data-journey-row],' : '') + `button[data-slug="${id(rest[0])}"]:not([data-voyage-row=way])`)
   if (kind === 'page') {
     const page = pick(`[data-page-of="${id(rest[0])}"],[data-page-editor="${id(rest[0])}"]`)
-    if (page && at.quote) {
+    // Its own block, whatever it says now.
+    const on = page && stoodOn(at, root)
+    if (on?.lines[0]) return on.lines[0]
+    if (page && at.quote && !on) {
       // The same words, or the paragraph they were added to or cut from.
       const blocks = [...page.querySelectorAll<HTMLElement>('[data-page-block]')], words = (b: Element) => quoteOf(b)
       return blocks.find(b => words(b) === at.quote) ?? blocks.find(b => words(b).includes(at.quote) || (words(b).length > 11 && at.quote.includes(words(b)))) ?? page
@@ -190,13 +216,17 @@ export function saying(thing: Thing, view: JournalView | null): string {
 export type Standing = { state: 'same' | 'changed' | 'gone'; said: string }
 const same: Standing = { state: 'same', said: '' }
 // Whether what a note is about has changed or gone. Only a whole record can say that something is gone.
-export function standing(n: { key: string; kind: Kind; name: string; was: string; quote: string }, root: HTMLElement, view: JournalView | null, pages?: Map<string, string>): Standing {
+export function standing(n: Commented & { kind: Kind; name: string; was: string }, root: HTMLElement, view: JournalView | null, pages?: Map<string, string>): Standing {
   const v = ready(view), [, a, b] = n.key.split(':')
   const gone = (said: string): Standing => ({ state: 'gone', said }), changed = (said: string): Standing => ({ state: 'changed', said })
   const renamed = (now: string | undefined, what: string) => now && now.trim() && short(now) !== short(n.name) ? changed(`This ${what} was “${n.name}”. It’s “${short(now)}” now.`) : same
   if (n.kind === 'page') {
     const open = root.querySelector(`[data-page-of="${CSS.escape(a)}"],[data-page-editor="${CSS.escape(a)}"]`)
-    if (open && n.quote && ![...open.querySelectorAll('[data-page-block]')].some(x => quoteOf(x) === n.quote)) return changed(`The words it was on have changed. They were “${short(n.quote)}”`)
+    if (open && n.quote && n.blocks?.length) {
+      const on = stoodOn(n, root)
+      if (on?.state === 'gone') return gone(`Those words are gone. They were “${short(n.quote)}”`)
+      if (on?.state === 'changed') return changed(`The words have changed. They were “${short(n.quote)}”`)
+    } else if (open && n.quote && ![...open.querySelectorAll('[data-page-block]')].some(x => quoteOf(x) === n.quote)) return changed(`The words it was on have changed. They were “${short(n.quote)}”`)
     if (pages && !pages.has(a) && !open) return gone('This Page isn’t here any more.')
     return renamed(pages?.get(a), 'Page')
   }

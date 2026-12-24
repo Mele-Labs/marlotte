@@ -7,6 +7,7 @@ test('First mate asks a quiz with its tool, never in a reply', () => {
   const told = instructions('first-mate', 'First mate')
   assert.match(told, /mcp__marlotte__quiz_ask/)
   assert.doesNotMatch(told, /```|AskUserQuestion/)
+  assert.match(told, /names bash as its language/)
   // Every tool it is told to use is one the server has.
   const server = require('node:fs').readFileSync(require.resolve('../tools-server.cjs'), 'utf8')
   for (const [, name] of told.matchAll(/mcp__marlotte__(\w+)/g)) assert.match(server, new RegExp(`name: '${name}'`))
@@ -14,4 +15,17 @@ test('First mate asks a quiz with its tool, never in a reply', () => {
   // The name that server gives it, so the words and the tool can't part.
   assert.match(require('node:fs').readFileSync(require.resolve('../tools-server.cjs'), 'utf8'), /name: 'quiz_ask'/)
   assert.deepEqual(Object.keys(require('../tools-main.cjs').session({ cli: '/c', home: '/h' }, '/b').mcpServers), ['marlotte'])
+})
+
+test('“Approve” to another program’s copy of the plan’s question approves nothing, and First mate isn’t told that it did', async t_ => {
+  const fs = require('node:fs'), base = fs.realpathSync(fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'goal-'))), V = 'reminders'
+  t_.after(() => fs.rmSync(base, { recursive: true, force: true }))
+  const { rulingsOf } = require('../rulings.cjs'), { worlds, conversation: talk } = require('./fixtures/quiz-journal.cjs')
+  const w = await worlds(base, V)({ asked: false }), t = talk(w.app.host); w.plan(V, ['Send it']); await w.app.idle()
+  const [plan, q] = w.entries()
+  w.put([plan, q, { ...q, id: 've_copy', seq: 3, key: 'copy', caller: 'agent:engineer', refs: undefined }]); await w.app.idle()
+  w.app.sitting.act({ action: 'answer', target: 've_copy', answer: 'Approve' }, w.app.view()); await w.app.idle(); await w.app.idle()
+  assert.ok(w.entries().some(x => x.supersedes === 've_copy' && x.caller === 'person:owner'))
+  assert.deepEqual([rulingsOf(w.entries(), w.app.sitting.pressed), t.heard()], [[], []])
+  assert.equal(w.quiz().approval.answer, undefined)
 })

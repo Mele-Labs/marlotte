@@ -6,7 +6,7 @@
 //   node workspace/tools/quiz-press.cjs $B/stage/src [folder for pictures]
 //
 // Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { ended } = require('./ending.cjs')
 const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
@@ -96,7 +96,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: the Voyage doesn’t say nothing needs you`, !/Nothing needs you/.test(await page.locator('[data-view=overview], [data-journal=ready]').first().textContent()))
         // One thing that waits, on Questions, whatever the number of its questions.
         const mark = await page.locator('[data-voyage-views] [data-waits]').evaluateAll(all => all.map(x => x.closest('[data-view]').dataset.view + ' ' + x.textContent))
-        check(`${name}: it waits once, on Questions`, mark.join() === 'questions 1 waiting for you' && await page.locator('#voyage-waiting').innerText() === '1 waiting', mark)
+        check(`${name}: it waits once, on Questions`, mark.join() === 'questions 1 needs you' && await page.locator('#voyage-waiting').innerText() === '1 needs you', mark)
         const said = await waiting(page)
         check(`${name}: and the head names it`, said.join() === 'Go through them,First mate has 3 questions', said)
         await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: 'First mate has 3 questions' }).click()
@@ -158,7 +158,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: away from the Engine it says the change isn’t recorded yet`, given().length === 2)
         await s.shot(file + '-5-away')
         await s.away(false)
-        await s.app.resume(); await page.waitForTimeout(100)
+        await s.app.resume(); await page.waitForTimeout(400) // what is on its way in is drawn again once it is there
         const [first, , changed] = given()
         check(`${name}: back again, the change supersedes the first answer`, given().length === 3 && changed.supersedes === first.id && changed.body.resolution === 'Only people who ask for one' && await page.locator('[data-quiz-state]').count() === 0, s.j.entries())
         await page.waitForFunction(() => /First mate has them/.test(document.querySelector('[data-quiz-note]')?.textContent))
@@ -385,7 +385,5 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
     check('markup in First mate’s words is only words', await heading(bad.page) === hostile && await bad.page.locator('[data-quiz] :is(img[src=x], script)').count() === 0 && !await bad.page.evaluate(() => window.__owned) && await fits(bad.page))
     await bad.close()
   } finally { await browser.close() }
-  const failed = results.filter(ok => !ok).length
-  console.log(`${results.length - failed} passed, ${failed} failed`)
-  process.exit(failed ? 1 : 0)
+  ended(results.length, results.filter(ok => !ok).length)
 })()

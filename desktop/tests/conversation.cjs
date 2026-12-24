@@ -7,13 +7,14 @@ const fs = require('node:fs'), path = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
 const { quiz } = require('./fixtures/quiz-journal.cjs')
 const { write } = require('../decision-text.cjs')
+const commands = require('./fixtures/conversation-commands.cjs')
 if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that scripts/check-conversation builds' })
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-|approve-|sitting-action|crew-action=answer|own-act=(allow|always|answers|deny))/
+const ANSWERS = /data-(quiz-|approve-|sitting-action|crew-action=answer|own-act=(allow|always|answers|deny|run))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 // Up once it answers, however busy the Mac is.
@@ -91,6 +92,12 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   await start()
   let me = await open('own')
+  // The sessions this app started, and nobody else's.
+  const sessions = () => {
+    const its = execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').map(l => l.trim().split(/\s+/)).filter(([, parent, ...command]) => Number(parent) === app.pid && command.includes('stream-json'))
+    assert.ok(its.length)
+    return its.map(([pid]) => Number(pid))
+  }
   const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
   const box = '[data-own=first-mate] textarea[data-crew-composer]'
   const emptied = () => me.until(`!document.querySelector('${box}').value`, 'the box to empty')
@@ -133,13 +140,19 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     assert.equal(list.threads.length, 1)
     return (await owner('threads.read', { thread: list.threads[0].thread, limit: 200 })).messages.map(m => [m.from === 'owner', m.body])
   }
-  await wait(300)
+  // The reply is on this Mac's disk before the Engine has it, so it can take a moment.
+  for (let n = 0; n < 100 && (await said()).length < 2; n++) await wait(100)
   assert.deepEqual(await said(), [[true, 'Hello'], [false, 'You said **Hello**']])
   // Marlotte's own tools come with the role.
   await say('look at the Voyages')
   await me.says('Those are the Voyages.')
   assert.equal((await idle()).items.find(i => i.name === 'mcp__marlotte__voyages').error, undefined)
   await me.says('Looked at the Voyages')
+
+  const { code, state } = commands.spots(me), walk = { me, say, idle, page, box, sessions, act: more => me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`) }
+  await commands.plays(walk)
+  await commands.answers(walk)
+  await commands.withdrawn(walk)
 
   // A change waits, shows itself, and goes ahead when allowed.
   await say('change notes')
@@ -225,7 +238,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.until(`document.body.innerText.includes('That isn’t in Marlotte any more.')`, 'that it is gone')
   await me.shot('4d-gone')
   await me.evaluate(`document.querySelector('${box}').value = ''`)
-  await say('take your time')
+  // Long enough to still be coming when he has scrolled all the way up.
+  await say('take your time over it')
   await me.until(`document.querySelector('[data-own-thread] [aria-busy=true]')`, 'writing')
   // Stop is on the line that says what it is doing. What waits to be read is last, below the reply being written.
   await me.until(`document.querySelector('[data-own-now] [data-own-act=stop]')?.getClientRects().length`, 'Stop')
@@ -292,12 +306,17 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.write(box, 'And one more thing')
   await paste()
   await wait(300)
-  const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name, i.output, i.unrecorded])
+  // One is still running as the app closes.
+  await me.click(code(1) + ' [data-own-act=run]')
+  await state(1, 'running')
+  await me.until(`document.querySelector('${code(1)} [data-own-out]').innerText === 'start'`, 'its first line')
+  const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name ?? i.command, i.output?.replace('^C', ''), i.unrecorded])
   const before = lines(await page())
-  await me.quit()
+  await commands.quits(me, before.findLast(([kind]) => kind === 'run')[1])
   me = await open('own')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading)`, 'what was said')
   assert.deepEqual(lines(await page()), before)
+  assert.equal((await page()).items.findLast(i => i.kind === 'run').closed, true)
   await me.evaluate(`document.querySelector('[data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-ask] textarea')?.value === 'And one more thing'`, 'the unsent words')
   await me.evaluate(`{ const f = document.querySelector('[data-home-ask] textarea'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })) }`)
@@ -368,6 +387,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('.journey [data-quiz-skip]')
   await heading('Your answers')
   await me.says('Skipped, still open')
+  // The page goes on to the next question while the Engine takes the last answer.
+  for (let n = 0; given().length < 2; n++) { assert.ok(n < 100, 'the second answer recorded'); await wait(100) }
   // Read back by anyone else: both answers replace their questions, and the skipped one still waits.
   const [first, second, ...more] = given(), questions = asked()
   assert.deepEqual([more.length, first.caller, first.supersedes, first.body.resolution, second.supersedes, second.body.resolution],
@@ -531,7 +552,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('[data-quiz-choice]')
   await me.click('[data-quiz-answer]')
   await me.says('First mate has them')
-  await heard('My answers for “Count the notes”:\n\nShall I start?\nStart')
+  await heard('My answers for “Count the notes”:\n\nQuestion: Shall I start?\nMy answer: Start')
   await idle()
   // An answer to a question is no yes to the plan.
   assert.deepEqual([fs.existsSync(path.join(folder, 'count.txt')), notes().findLast(x => x.kind === 'plan').body.steps[0].status], [false, 'waiting'])
@@ -540,7 +561,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   // It stops to ask before it writes a file, and the Voyage, its step, the sidebar and Home all say so.
   await overview()
   await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Waiting on you'))`, 'the Voyage and its step need him')
-  assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /Waiting on you/)
+  assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /1 needs you/)
   await both('17a-asks'); await narrow('17a-asks')
   // The conversation as a block on the page, which is there once he adds it and closes the one beside it.
   await me.click('[data-beside] [data-own-act=leave]')
@@ -575,10 +596,10 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.evaluate(`document.querySelector('[data-kind=conversation] [data-board-handle]').focus()`); await me.run('key', ['Delete'])
   await me.until(`!document.querySelector('[data-journal] [data-kind=conversation]')`, 'the block to go')
   await home()
-  await me.until(`/First mate needs your permission\\s+Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
+  await me.until(`/First mate asks to write count[.]txt\\s+First mate can’t go on · Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   assert.doesNotMatch(await me.evaluate(`document.querySelector('[data-home-work]').innerText`), /Count the notes\s+Not started/)
   await narrow('17b-home')
-  await me.click('[data-home-needs] [data-open-asker=first-mate]')
+  await me.click('[data-home-needs] [data-notice]:not([data-slug])')
   await me.click('[data-own-act=always]')
   await me.says('It’s ready for you to look at.')
   await idle()
@@ -591,9 +612,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await busy()
   // What First mate asks waits on Home too, and its button goes to the conversation.
   await home()
-  await me.says('First mate needs your permission')
+  await me.says('First mate asks: Wait for you')
   await me.shot('17b-home-asks')
-  await me.click('[data-home-needs] [data-open-asker=first-mate]')
+  await me.click('[data-home-needs] [data-notice]:not([data-slug])')
   await me.until(`document.querySelector('[data-own=first-mate] [data-own-act=allow]')?.getClientRects().length`, 'the conversation')
   // From the conversation one press opens the result, and nothing there is Marlotte's own shorthand.
   await me.until(`document.querySelector('[data-own-item=result]')?.innerText.includes('count.txt now says')`, 'the result, in the conversation')
@@ -715,7 +736,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   // Its program ends while the Engine is away, so nobody records it. With the Engine back, the next words go.
   engine.kill('SIGKILL')
   await gone(engine)
-  for (const pid of execFileSync('/usr/bin/pgrep', ['-f', path.join(base, 'own-claude')], { encoding: 'utf8' }).trim().split('\n')) try { process.kill(+pid, 'SIGTERM') } catch { /* gone */ }
+  sessions().forEach(pid => process.kill(pid))
   await me.until(`document.querySelector('[data-own=first-mate]').dataset.state === 'off'`, 'its program ended')
   await start()
   await say('Are you back?')
@@ -728,8 +749,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     await me.until(`document.querySelector('[data-own-open=first-mate]')?.getClientRects().length || (document.querySelector('[data-link=conversations], [data-place=conversations]')?.click(), false)`, 'the conversations')
     await me.click('[data-own-open=first-mate]')
   }
+  const landed = async words => { for (let n = 0; !(await said()).some(([owner, body]) => !owner && body.startsWith('You said') && body.includes(words)); n++) { assert.ok(n < 150, `the Engine to have the reply to “${words}”`); await wait(100) } }
   // The owner releases the role while the app is open. The next reply isn't recorded, and says so.
   const mate = async () => (await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.find(r => r.name === 'first-mate').holder?.binding
+  // The reply given while the Engine was starting is recorded first, or it is the one that finds the role gone.
+  await landed('Are you back?')
   const released = await mate()
   await owner('crew.release', { binding: released, reason: 'test' })
   await say('Is this recorded?')
@@ -761,9 +785,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await home()
   // It is the fourth thing there, and three are shown.
   await me.click('[data-home-needs] [data-needs-all]')
-  await me.until(`/You answered “Should they fold[?]”[^]*Print the posters · Not sent to First mate/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
+  await me.until(`/You answered “Should they fold[?]”[^]*Not sent to First mate · Print the posters/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   await me.shot('23a-home'); await wait(400); await me.shot('23a-home')
-  await me.click('[data-home-needs] [id^=open-home-unsent]')
+  await me.click('[data-home-needs] [id^="home-open-unsent"]')
   // A crew member puts something in its place. Both are shown, and he takes his back.
   const answered = marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.findLast(x => x.kind === 'decision')
   record('agent:engineer', 'posters-3', { kind: 'decision', supersedes: answered.id, body: { question: 'Should they fold in three?', options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' } })
@@ -797,6 +821,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
 
   // The app dies with words on their way to an Engine that isn't answering. They are there once, whichever had them.
   const [saved] = fs.globSync('**/own-drafts-v1/drafts.json', { cwd: base, exclude: n => ['Electron.app', 'worktrees', 'node_modules'].includes(n) }).map(f => path.join(base, f))
+  // Nothing of the last turn is still on its way, or each call would hold the line for ten seconds.
+  await landed('And now?')
   engine.kill('SIGSTOP')
   await say('Keep this one')
   // A look at the Engine already on its way can hold the line for ten seconds first.
@@ -1021,6 +1047,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await wait(300) // a hidden window starts the Page's fade with its first picture
   await me.shot('13-page-not-saved')
   await start()
+  await me.quit()
+
+  // A link to another Voyage opens it, by the owner's own press only.
+  me = await open('own')
+  await require('./linked-voyages.cjs')(me, { [V]: 'Remind students before class', posters: 'Print the posters' })
   await me.quit()
 
   // Without the packager's setting there is no such session.

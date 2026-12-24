@@ -19,7 +19,7 @@ const { planPage } = require('./ship-search.cjs')
 const { inForce } = require('./quiz.cjs')
 const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
-const { workOf } = require('./work.cjs')
+const { workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
 const acceptance = require('./acceptance.cjs')
 const hold = require('./plan-hold.cjs')
 
@@ -371,7 +371,6 @@ const listed = (all, oldest = () => null) => all.map(v => ({ slug: v.slug, title
 
 // What a list row and a brief must agree on to be the same record of the same Voyage.
 const mark = v => JSON.stringify([v.slug, v.scope, v.through, v.recorded, v.waiting])
-const said = s => typeof s === 'string' && /[^\s.…]/.test(s.replace(/\[redacted\]/gi, ''))
 
 // The oldest question waiting on the owner in a listed Voyage, in the brief's own words.
 // The brief lists open decisions newest first and leaves out the oldest first, so once it
@@ -387,7 +386,7 @@ function oldestAsk(v, brief) {
   const mine = decisions.filter(d => d.waiting_on === 'owner')
   need(mine.length === v.waiting)
   const { question, recommendation } = mine.at(-1)
-  return said(question) ? { question, ...(said(recommendation) ? { recommendation } : {}) } : null
+  return decision.legible(question) ? { question, ...(decision.legible(recommendation) ? { recommendation } : {}) } : null
 }
 
 // Only main sees this evidence. A readable journal may combine two reads
@@ -1096,11 +1095,13 @@ async function open(pkg, handle, broadcast, options = {}) {
       return false
     } finally { pin?.release() }
   })
+  const projected = () => sitting && view?.state === 'ready' ? { ...view, voyages: rulings.listed(view.voyages)?.map(going).map(quizzed), ...rulings.beside(sitting.view(view)), quiz: quiz.view(view.voyage.slug) } : view
+  let handed // the Voyage the page was last given
   handle('operator-read', sender => {
+    handed = view?.voyage?.slug
     revalidate()
     if (!view) return view
-    let journal = sitting && view.state === 'ready'
-      ? { ...view, voyages: rulings.listed(view.voyages)?.map(going).map(quizzed), ...rulings.beside(sitting.view(view)), quiz: quiz.view(view.voyage.slug) } : view
+    let journal = projected()
     if (journal.state === 'ready') {
       const key=workKey()
       journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
@@ -1124,16 +1125,15 @@ async function open(pkg, handle, broadcast, options = {}) {
     while (reading) await reading.catch(() => {})
     return !closed && await refresh(true) === true
   })
-  // Show another listed Voyage, in place.
-  handle('journal-choose', async (sender, slug) => {
-    need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug))
-    suites?.invalidate()
-    choosing?.controller.abort()
+  // Show another listed Voyage, in place. To stay keeps the one the page was last given, and takes no name from it.
+  const show = async slug => {
+    suites?.invalidate(); choosing?.controller.abort()
     wanted = slug
-    revalidate()
-    await refresh(true)
+    revalidate(); await refresh(true)
     return view?.state === 'ready' && view.voyage.slug === slug
-  })
+  }
+  handle('journal-choose', async (_, slug) => { need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug)); return show(slug) })
+  handle('journal-stay', async () => !!view?.voyages?.some(v => v.slug === handed) && show(handed))
   // Every Voyage's records, for Search. It takes nothing from the page, and asks only
   // what observe() asks.
   const search = require('./ship-search.cjs').open({ mark, offline: error => error instanceof Unreachable || error instanceof Outdated,
@@ -1267,6 +1267,7 @@ async function open(pkg, handle, broadcast, options = {}) {
           (!wanted || wanted === view.voyage.slug)) return view.voyage.slug
     },
     pinAssignment,
+    attention: () => withQuestions(projected(), slug => { const row = rows.find(x => x.slug === slug), kept = others.get(slug); return row && kept?.all && !kept.failed && kept.mark === mark(row) ? kept.all : undefined }, slug => quiz?.brief(slug)),
     dismiss() { forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview() },
     refresh: () => refresh(true),
     sitting,

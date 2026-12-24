@@ -5,8 +5,8 @@
 //   node workspace/tools/mission-press.cjs <staged src> [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path')
-const { longList } = require('./long-list-press.cjs')
+const fs = require('node:fs'), path = require('node:path'), { ended } = require('./ending.cjs')
+const { longList, opening } = require('./long-list-press.cjs')
 const home = require('node:os').homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
@@ -54,7 +54,7 @@ const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch
 
 // A Ship that keeps no conversation on its Voyages: there, a Voyage has the way to ask First mate instead.
 const noTalk = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7], ['plan', 0, 1, 7], ['crew', 1, 0, 5]].map(([kind, column, order, width], i) => ({ id: 'q' + i, kind, shows: {}, column, order, width, height: 0 })) } }] } : { state: 'unavailable' }
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, blocks, side, away, kept, own = false, unread, late, unsent, naming, ship = 'ship' } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue, statusOnly = false, records, pages, layouts, feedback, sections, blocks, side, away, kept, own = false, unread, late, unsent, naming, ship = 'ship', listed } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -70,17 +70,19 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   // What is in First mate's box, kept where every window can read it.
   if (unsent) await context.exposeFunction('unsentHost', (what, now) => what === 'read' ? { pictures: [], ...unsent.now } : (unsent.now = now, true))
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
-  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, blocks, side, away, kept, own, unread, late, ship }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, blocks, side, away, kept, own, unread, late, ship, listed }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
       let api
       new Function('require', 'process', preload)(() => ({
         contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
-        ipcRenderer: { invoke: (channel, r, ...more) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'crew-act' ? host.act(r) : pages && /^pages?-/.test(channel) ? window.pagesHost(channel.replace(/^pages?-/, ''), r, ...more) : Promise.reject(Error(channel)), on: (name, fn) => { (window.__heard[name] ??= []).push(fn) }, removeListener() {}, send() {} },
-      }), { argv: ['--operator-view', '--journal-view', ...(pages ? ['--pages'] : [])] })
+        ipcRenderer: { invoke: (channel, r, ...more) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'journal-choose' ? p.choose(r) : channel === 'journal-stay' ? p.stay() : channel === 'sitting-act' ? p.answer(r) : channel === 'own-act' ? p.act(r) : channel === 'attention-read' ? Promise.resolve(structuredClone(p.list)) : /^attention-/.test(channel) ? Promise.resolve(true) : channel === 'crew-act' ? host.act(r) : pages && /^pages?-/.test(channel) ? window.pagesHost(channel.replace(/^pages?-/, ''), r, ...more) : Promise.reject(Error(channel)), on: (name, fn) => { (window.__heard[name] ??= []).push(fn) }, removeListener() {}, send() {} },
+      }), { argv: ['--operator-view', '--journal-view', '--own-sessions', ...(listed ? ['--attention'] : []), ...(pages ? ['--pages'] : [])] })
+      if (listed) { p.list = listed; window.offlineVoyage.attention = api.attention }
       if (pages) window.offlineVoyage.pages = api.pages
-      window.offlineVoyage.recheck = api.recheck
+      Object.assign(window.offlineVoyage, { recheck: api.recheck, choose: api.choose, answer: api.answer, stay: api.stay })
+      p.guard = own => { p.act = own.act; own.act = api.crew.own.act; own.hold = api.crew.own.hold }
       return { ...host, act: api.crew.act, hold: api.crew.hold, release: api.crew.release, ...(window.readDialogueView ? { read: api.crew.read } : {}) }
     }
     window.__heard = {}
@@ -110,35 +112,38 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       ipcRenderer: { invoke: (channel, ...args) => window.feedbackHost(channel.replace('report-', ''), ...args), on() {}, removeListener() {}, send() {} },
     }), { argv: ['--reports'] })
     if (feedback) window.development.deck = new Proxy({}, { get: (_, name) => (...args) => window.feedbackHost('deck-' + name, ...args) })
+    // What the preload lets through reaches these, which stand in for journal.cjs.
+    p.stay = async () => true
+    p.answer = async r => { p.sent.push(r); return true }
+    p.choose = async slug => { p.chosen.push(slug); if (refuse) return false
+      const x = p.journal.voyages.find(x => x.slug === slug)
+      p.journal = { ...p.journal, voyage: { slug, title: x.title, status: x.status, recorded: x.recorded } }; return true }
     window.offlineVoyage = { buildPlan: true, operator: true, journal: true,
-      observe: async () => ({ journal: p.journal }), answer: async r => { p.sent.push(r); return true },
-      choose: async slug => { p.chosen.push(slug); if (refuse) return false
-        const x = p.journal.voyages.find(x => x.slug === slug)
-        p.journal = { ...p.journal, voyage: { slug, title: x.title, status: x.status, recorded: x.recorded } }; return true },
-      changed: sub('voyage-changed'), dismissed: sub('dismissed'),
+      observe: async () => ({ journal: p.journal }), changed: sub('voyage-changed'), dismissed: sub('dismissed'),
       ...(view ? { crew: { read: async () => { if (p.failRead) throw Error('crew read failed'); return structuredClone(p.crew) }, act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.refused) return {refused:p.refused}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
     // First mate as the owner's own session, which keeps what it was asked to do.
     if (own) { p.own = []
-      window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
+      window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); await p.wait; return { ok: true } },
         page: async (name, since) => ({ rev: 1, name, title: 'First mate', state: 'idle', since: '', stopping: false, sample: false, copy: false, session: true, folder: '/work', project: '/work', name_of_project: 'work', modes: ['default'], mode: 'default', model: '', models: [], commands: [], order: [], items: [] }) } }
     if (records) { p.records = records; window.offlineVoyage.records = async () => { p.reads = (p.reads || 0) + 1; if (p.hold) await p.hold; return structuredClone(p.records) } }
     if (window.namingHost) window.offlineVoyage.naming = page => window.namingHost(page)
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }
-    if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
-    else if (pages) permitted({})
+    const passed = permitted(window.offlineVoyage.crew ?? {})
+    if (view) window.offlineVoyage.crew = passed
     if (layouts) window.offlineVoyage.layouts = { list: voyage => window.layoutsHost('list', voyage), set: change => window.layoutsHost('set', change) }
     // First mate's own session, idle, with one reply already in it, or the lines given.
     if (own) {
       p.own = []
       const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
-      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, draft) => { p.drafted = draft; return window.unsentHost?.('keep', draft) ?? true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
-        page: async () => structuredClone(p.mate) }
-      p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, draft) => { p.drafted = draft; return window.unsentHost?.('keep', draft) ?? true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); await p.wait; return { ok: true } },
+        page: async () => ({ ...structuredClone(p.mate), ...(p.commands ? { commands: p.commands } : {}) }) }
+      p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor', works: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }
+      p.guard(window.offlineVoyage.crew.own)
       // What was said, from now on.
       p.say = said => { Object.assign(p.mate, { rev: p.mate.rev + 1, order: said.map(x => x.id), items: said }); p.tell('own') }
     }
-  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, blocks, side, away, kept, own, unread, late, ship })
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft, statusOnly, records, pages: !!pages, layouts: !!layouts, feedback: !!feedback, sections, blocks, side, away, kept, own, unread, late, ship, listed })
   const page = await context.newPage()
   require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
@@ -2163,6 +2168,8 @@ if (require.main === module) (async () => {
       check('nothing in the row overflows', await page.locator('[aria-labelledby=home-needs] li').evaluateAll(rows => rows.every(li => li.scrollWidth <= li.clientWidth)))
       if (shots) for (const width of [1440, 700]) { await page.setViewportSize({ width, height: 900 }); await page.locator('#need-voyage-beta-one').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, 'other-ask-' + width + '.png') }) }
       await page.setViewportSize({ width: 1440, height: 900 })
+      // Opening it brings both its questions. It is on hold, where a result doesn't wait on him.
+      await page.evaluate(d => { const p = window.__press, choose = p.choose; p.choose = async slug => { const ok = await choose(slug); p.journal = { ...p.journal, decisions: [...p.journal.decisions, d] }; return ok } }, { ...ask, entry: 've_9', seq: 9, question: 'Keep the second example?' })
       await button.focus()
       await page.keyboard.press('Enter')
       await until(page, 'sitting-title')
@@ -2497,7 +2504,7 @@ if (require.main === module) (async () => {
       const row = page.locator('li[data-need=ve_7]')
       check(`Dismiss collapses the row but keeps it, its Open and the count ${at}`, (await row.getAttribute('data-dismissed')) !== null
         && (await page.locator('#journal-waiting [data-count]').innerText()) === '2' && await page.locator('#open-ve_7').isVisible()
-        && (await row.innerText()).includes('Still waiting on you') && await quiet())
+        && (await row.innerText()).includes('Still needs you') && await quiet())
       check(`the primary Open moves to the next row ${at}`, (await page.locator('[data-needs] .primary').count()) === 1 && (await page.locator('#open-ve_3').getAttribute('class')) === 'primary')
       await page.keyboard.press('Enter'); await until(page, `talk-more-${D}`)
       check(`Reopen undoes it, back to More ${at}`, (await row.getAttribute('data-dismissed')) === null && (await page.locator('#open-ve_7').getAttribute('class')) === 'primary')
@@ -2737,7 +2744,7 @@ if (require.main === module) (async () => {
       check(`a note keeps the option ${at}`, await begun())
       await dismiss(page, D); await until(page, `talk-reopen-${D}`)
       check(`Dismiss on the card keeps the decision, its answer and a way back ${at}`, (await talk.getAttribute('data-dismissed')) !== null
-        && (await talk.innerText()).includes('Dismissed for now. Still waiting on you.') && await form.isVisible() && await page.locator('[data-sitting-action=answer]').isVisible()
+        && (await talk.innerText()).includes('Dismissed for now. Still needs you.') && await form.isVisible() && await page.locator('[data-sitting-action=answer]').isVisible()
         && await begun() && (await card.locator('h2').innerText()).includes('Keep the example?') && await quiet())
       await page.locator(`#talk-reopen-${D}`).click(); await until(page, `talk-more-${D}`)
       await page.locator(`#talk-discuss-${D}`).click(); await talking(page)
@@ -3056,12 +3063,13 @@ if (require.main === module) (async () => {
       check('it opens the step it names, keeps focus and what a script added', JSON.stringify(seen) === JSON.stringify([true, true, 's2', '', 'Second', 'Two', 'by a script']), seen)
       await context.close()
     })
-    part('Pressing while a long list loads', () => longList({ openFull: more => openFull(browser, { crew: engineer('working'), ...more }), journal: more => showing([mixed[0], ...more], 'alpha-one', { decisions: [], steps: plan }), v, check, until, goHome, pressed }))
+    const long = { openFull: (more, b = browser) => openFull(b, { crew: engineer('working'), ...more }), journal: more => showing([mixed[0], ...more], 'alpha-one', { decisions: [], steps: plan }), v, check, until, goHome, pressed }
+    part('Opening with a long list', () => opening({ ...long, launch: () => pw.chromium.launch({ executablePath: EXE, headless: true }) }))
+    part('Pressing while a long list loads', () => longList(long))
     async function worker() {
       while (scenarios.length) await scenarios.shift()()
     }
     await Promise.all(shots ? [worker()] : [worker(), worker()])
   } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
-  process.exit(results.every(Boolean) ? 0 : 1)
+  ended(results.length, results.filter(ok => !ok).length)
 })()

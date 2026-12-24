@@ -1,0 +1,150 @@
+// Development only. News that comes in while a button is held: every place that draws by itself waits for the press, so the
+// press lands on what it began on. Pressed in headless Chromium against a staged renderer. places-press.cjs has the
+// sidebar's Pages and the list of Pages; long-list-press.cjs has Voyages as they load.
+//
+//   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/held-press.cjs [part]
+//
+// Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { chosen, ended } = require('./ending.cjs')
+require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
+const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
+const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
+const { reportsEngine } = require('../../desktop/tests/fakes/reports-engine.cjs'), { reports, history } = require('../../desktop/reports.cjs'), { reportStore } = require('../../desktop/report-store.cjs')
+const { deck } = require('../../desktop/deck.cjs'), below = require('../../desktop/tests/fixtures/deck.cjs'), { joinDraft } = require('../model/page-join.ts')
+let failed = 0, ran = 0
+const check = (name, ok, seen) => { ran++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+const by = { level: 'recorded', by: 'first-mate', agent: true, at: '2026-12-23T17:20:00Z' }
+const asks = n => ({ ...by, entry: 've_1' + n, seq: 10 + n, question: 'Which chart comes ' + n + '?', options: ['The harbor', 'The coast'], recommendation: 'The harbor', waiting: 'owner' })
+const answered = n => ({ ...by, by: 'owner', agent: false, entry: 've_2' + n, seq: 20 + n, question: 'How long is tile ' + n + ' kept?', resolution: 'Thirty days.' })
+const steps = [{ id: 'wake', title: 'Keep the tiles', status: 'running', ...by }, { id: 'review', title: 'Say how old a chart is', status: 'queued', ...by }]
+const journal = (more = {}) => showing([v('build', 'Harbor charts', 'ship', { started: true })], 'build', { steps, decisions: [asks(1), asks(2)], decided: [answered(1), answered(2)], ...more })
+const crew = (...more) => ({ state: 'ready', login: 'shared', roles: [{ ...crewRole('first-mate', 'First mate', 'idle'), own: true }, ...more] })
+const B = (id, kind, order, shows = {}) => ({ id, kind, shows, column: 0, order, width: 12, height: 0 })
+
+const parts = {
+  // `news` lands while the button is down. A pressed button sinks by a pixel, and a line come in above moves it by far more.
+  async 'Needs you, Decisions, the plan and Home'({ visit }) {
+    const change = (s, more) => s.page.evaluate(more => { const p = window.__press; p.change({ ...p.journal, revision: (p.journal.revision ?? 0) + 1, ...more }) }, more)
+    const all = () => [B('n', 'needs-you', 0), B('d', 'decided', 1), B('p', 'plan', 2)], block = kind => `[data-journal] [data-board-block][data-kind=${kind}] `
+    for (const [name, sel, mark, more] of [
+      ['Home', '[data-home-brief] [data-kind=missions] button', 'A new Voyage', { voyages: [v('new', 'A new Voyage', 'ship', { started: true }), v('build', 'Harbor charts', 'ship', { started: true })] }],
+      ['Needs you', block('needs-you') + 'li button', 'Which chart comes 3?', { decisions: [asks(0), asks(3), asks(1), asks(2)] }],
+      ['Decisions', block('decided') + 'article[data-ruling]', 'How long is tile 5', { decided: [answered(5), answered(4), answered(1), answered(2)] }],
+      ['the plan', block('plan') + '[data-open-step=review]', 'A step put first', { steps: [{ id: 's0', title: 'A step put first', status: 'done', ...by }, ...steps] }],
+    ]) {
+      const s = await visit({ blocks: all })
+      if (name !== 'Home') await s.voyage()
+      await s.held(name, sel, mark, () => change(s, more)); await s.close()
+    }
+  },
+  async 'the crew'({ visit }) {
+    const s = await visit({ crew: crew(crewRole('engineer', 'Engineer', 'idle')) })
+    await s.held('the crew in the sidebar', '[data-crew-rail=engineer]', 'Architect', () => s.page.evaluate(c => window.__press.setCrew(c), crew(crewRole('architect', 'Architect', 'idle'), crewRole('designer', 'Designer', 'idle'), crewRole('engineer', 'Engineer', 'idle'))))
+    await s.close()
+  },
+  async 'Copy on a command'({ visit }) {
+    const s = await visit({ own: [{ id: 'c1', at: by.at, rev: 1, kind: 'role', text: 'Run this.\n\n```sh\ngit status\n```', commands: ['git status'] }] }), copy = s.page.locator('[data-own-act=copy]').locator('visible=true').first()
+    await s.page.evaluate(() => document.querySelector('[data-place=conversations], [data-link=conversations]').click())
+    const row = s.page.locator('[data-own-open=first-mate] >> visible=true'); if (await row.count()) await row.click()
+    await copy.click()
+    const drawn = () => copy.evaluate(b => b.innerHTML), check1 = await drawn(), box = await copy.boundingBox()
+    await s.page.evaluate(() => { window.__copies = 0; document.addEventListener('copy', () => window.__copies++, true) })
+    // Down before its icon comes back, and up after.
+    await s.page.waitForTimeout(1200)
+    await s.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await s.page.mouse.down(); await s.page.waitForTimeout(600)
+    check('Copy: its icon waits for a press', await drawn() === check1)
+    await s.page.mouse.up(); await s.page.waitForTimeout(60)
+    check('Copy: the second press copies too', await s.page.evaluate(() => window.__copies) === 1)
+    await s.page.waitForTimeout(1700)
+    check('Copy: and its own icon comes back', await drawn() !== check1)
+    await s.close()
+  },
+  async 'an open conversation'({ visit }) {
+    const line = (n, text = 'A line that First mate wrote. '.repeat(12)) => ({ id: 'i' + n, rev: n + 1, at: by.at, kind: 'role', text })
+    const said = [...Array.from({ length: 8 }, (_, n) => line(n + 1)), { id: 'i9', rev: 10, at: by.at, kind: 'tool', use: 'u9', name: 'Bash', input: { command: 'ls charts', description: 'List the charts' }, output: 'harbor.svg' }, line(10, 'There is one.')]
+    const s = await visit({ own: said })
+    await s.page.evaluate(() => document.querySelector('[data-place=conversations], [data-link=conversations]').click())
+    const row = s.page.locator('[data-own-open=first-mate] >> visible=true'); if (await row.count()) await row.click()
+    await s.page.locator('[data-own-thread] >> visible=true').waitFor(); await s.page.waitForTimeout(400)
+    await s.held('an open conversation', '[data-own-thread] summary', 'And one more', () => s.page.evaluate(said => window.__press.say(said), [...said, line(11), line(12, 'And one more.')]))
+    await s.close()
+  },
+  async 'a Page among blocks'({ visit }) {
+    // The press begins while the Page is being read.
+    const s = await visit({ slow: 300, blocks: page => [B('p', 'page', 0, { page }), B('n', 'needs-you', 1)] })
+    await s.voyage()
+    await s.held('a Page among blocks', '[data-board-block][data-kind=page] [data-paragraph] >> nth=1', 'A line put first', () => { s.pages.edit(s.page1, 'Offline', 'A line put first', 'First line', 'Second line'); return s.page.evaluate(() => window.dispatchEvent(new Event('focus'))) }, { soon: 150 })
+    await s.close()
+  },
+  async 'Below Deck'({ visit }) {
+    // It looks once a second, and the press begins before what it reads has come.
+    const s = await visit({ statusOnly: true, crew: null, own: false, slow: 900, blocks: () => [B('p', 'plan', 0)] })
+    await s.voyage(); await s.page.getByText('Keep the tiles').locator('visible=true').first().click({ button: 'right' }); await s.page.getByRole('menuitem', { name: /Below Deck/ }).click()
+    await s.page.locator('[data-deck] [data-deck-act=raw]').waitFor(); await s.page.waitForTimeout(600)
+    await s.held('Below Deck', '[data-deck] [data-deck-act=raw]', 'cargo test tides', () => {
+      const was = s.entries.find(e => e.kind === 'verification'); s.entries.push({ ...was, id: was.id.replace(/60$/, '80'), seq: 60, body: { ...was.body, command: 'cargo test tides' } })
+      return s.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, voyage: { ...p.journal.voyage, recorded: '2026-12-23T18:00:00Z' } }) }) }, { soon: 850, wait: 1300 })
+    await s.close()
+  },
+  async 'Notes and reports'({ visit }) {
+    const s = await visit()
+    for (const note of ['The first', 'The second', 'The third']) await s.crew.native.createReport(JSON.stringify({ note, part: { kind: 'issue' } }), note)
+    await s.store.hear(); await s.page.evaluate(() => { window.__press.tell('reports-changed'); window.__press.menu('do:feedback') })
+    await s.page.locator('dialog[data-panel] li summary').first().waitFor(); await s.page.waitForTimeout(300)
+    await s.held('Notes and reports', 'dialog[data-panel] li summary >> nth=1', 'One more', async () => { await s.crew.native.createReport(JSON.stringify({ note: 'One more', part: { kind: 'issue' } }), 'more'); s.crew.answer(3, 'Done, and it says so now.'); await s.store.hear(); await s.page.evaluate(() => window.__press.tell('reports-changed')) })
+    await s.close()
+  },
+  async 'comments on a Page'({ visit }) {
+    const s = await visit(), [line] = s.pages.pages.get(s.page1).at(-1).version.paragraphs
+    const comment = async note => { await s.crew.native.createReport(JSON.stringify({ note, attached: [{ kind: 'note', id: require('node:crypto').randomUUID() }, { kind: 'screen', id: 'Pages' }, { kind: 'page', id: 'page:' + s.page1, title: 'Offline' }, { kind: 'ship', id: 'demo' }, { kind: 'quote', id: 'First line' }, { kind: 'paragraph', id: line.id }, { kind: 'revision', id: '1' }] }), note); await s.store.hear(); await s.page.evaluate(() => window.__press.tell('reports-changed')) }
+    await comment('Which line?'); await s.page.locator('[data-ship-pages]').first().click(); await s.page.locator('section.pages [data-page^=pg_]').first().click()
+    await s.page.locator('[data-comment-marks] button').click(); await s.page.locator('[data-comment-box]').waitFor(); await s.page.waitForTimeout(300)
+    await s.held('comments on a Page', '[data-comment-mate] button', 'And the one after', () => comment('And the one after?'))
+    await s.close()
+  },
+}
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true }), dirs = []
+  const visit = async ({ blocks, slow, ...more } = {}) => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-press-'))), pages = pagesEngine('demo', 9, true), page1 = pages.write('Offline', 'First line', 'Second line'), told = reportsEngine()
+    fs.chmodSync(dir, 0o700); dirs.push(dir)
+    let h, page
+    const guard = { submit: write => write(), check() {}, stopped: () => false }
+    const store = reportStore({ native: told.native, ship: 'demo', hostDir: dir, ...guard, standing: id => h.standing(id) })
+    h = pagesHost({ native: pages.native, ship: 'demo', hostDir: dir, ...guard, join: joinDraft, placed: (draft, page) => store.placed(draft, page) })
+    const names = { list: h.list, latest: h.latest, read: async (...a) => { const said = await h.page(...a); if (slow) await new Promise(go => setTimeout(go, slow)); return said }, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: () => true }
+    const app = { build: 'abc', profile: 'test', pid: 7, runtime: '45', engineHome: null, folder: '/example' }
+    const entries = [...below.entries], under = deck({ engine: { ...below.engine, entries: async voyage => { if (slow) await new Promise(go => setTimeout(go, slow)); return { state: 'ok', entries: voyage === 'build' ? entries : [], partial: false } } }, ...below.session(dir, 'engineer'), log: history(), app })
+    const said = reports({ store, build: { version: '1', channel: 'test', commit: 'abc' }, parts: JSON.parse(fs.readFileSync(path.join(process.env.MARLOTTE_DIALOGUE_STAGE, 'parts.json'))), log: history(), engineHome: dir, capture: () => page.screenshot({ type: 'jpeg' }) })
+    const args = all => all.map(x => x ?? undefined)
+    const seen = await open(browser, { journal: journal(), crew: crew(), own: true, theme: 'midnight', pages: (name, ...a) => names[name]({}, ...args(a)),
+      feedback: (name, ...a) => name.startsWith('deck-') ? under[name.slice(5)]({}, ...args(a)) : said[name]({}, ...args(a)),
+      ...(blocks ? { layouts: async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: blocks(page1) } }] } : { state: 'unavailable' } } : {}), ...more })
+    page = seen.page; page.setDefaultTimeout(6000)
+    await page.waitForTimeout(400)
+    return { page, pages, page1, crew: told, store, entries,
+      home: () => page.locator('nav [data-place=home]').click(),
+      voyage: async () => { await page.locator('#home-continue, [data-home-voyage], nav [data-journey-row]').first().click(); await page.waitForSelector('[data-journal] [data-board] >> visible=true'); await page.waitForTimeout(500) },
+      // `mark` is in the news, so a pass never means that there was none. The press itself opens nothing here.
+      held: async (name, sel, mark, news, { wait = 400, soon } = {}) => {
+        const on = page.locator(sel).locator('visible=true').first(); await on.scrollIntoViewIfNeeded()
+        const el = await on.elementHandle(), at = await el.boundingBox()
+        await el.evaluate(el => { window.__landed = false; window.addEventListener('click', e => { window.__landed = el.contains(e.target); e.stopImmediatePropagation(); e.preventDefault() }, { capture: true, once: true }) })
+        await page.mouse.move(at.x + Math.min(20, at.width / 2), at.y + at.height / 2)
+        const before = await page.evaluate(() => document.body.innerText)
+        if (soon) { await news(); await page.waitForTimeout(soon); await page.mouse.down() } else { await page.mouse.down(); await news() }
+        await page.waitForTimeout(wait)
+        const now = await el.boundingBox(), still = await page.evaluate(() => document.body.innerText)
+        await page.mouse.up(); await page.waitForTimeout(60)
+        const landed = await page.evaluate(() => window.__landed)
+        check(name + ': news waits for a press', !!now && Math.abs(now.y - at.y) < 8 && still === before, { at, now })
+        check(name + ': the press lands', landed)
+        check(name + ': and the news is there after it', await page.waitForFunction(mark => document.body.innerText.includes(mark), mark, { timeout: 3000 }).then(() => true, () => false))
+      },
+      close: async () => { const { errors } = await page.evaluate(() => window.__press); check('no errors', !errors.length, errors); await seen.context.close() } }
+  }
+  for (const [name, part] of chosen(Object.entries(parts), process.argv[2])) try { await part({ visit }) } catch (error) { check(name + ' could not go on', false, error.message.split('\n').slice(0, 4).join(' ')) }
+  await browser.close(); dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true }))
+  ended(ran, failed)
+})()
