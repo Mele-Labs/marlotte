@@ -16,9 +16,10 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
 const { planPage } = require('./ship-search.cjs')
-const { asks, still } = require('./plan-approval.cjs')
+const { inForce } = require('./quiz.cjs')
+const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
-const { workOf } = require('./work.cjs')
+const { workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
 const acceptance = require('./acceptance.cjs')
 const hold = require('./plan-hold.cjs')
 
@@ -704,11 +705,13 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (read && !closed) { broadcast('voyage-changed'); quiz.follow(); quiz.moved() }
   }
   // A listed Voyage as Home and the sidebar show it. A quiz there counts once, however many questions it has.
+  // One is running as soon as any of its steps is, whether or not the Engine has given that step to anyone.
+  const going = v => v.started || !(v.slug === view.voyage.slug ? view.steps : inForce(others.get(v.slug)?.all ?? [])?.body.steps ?? []).some(begun) ? v : { ...v, started: true }
   const quizzed = v => {
     const q = quiz.brief(v.slug)
     if (!q) return v
-    const { waiting, has, ...shown } = q, { oldest, ...row } = v
-    return { ...row, waiting: Math.max(0, (v.waiting ?? 0) - waiting) + 1, ...(oldest && !has(oldest.question) ? { oldest } : {}), quiz: shown }
+    const { waiting, has, none, ...shown } = q, { oldest, ...row } = v
+    return { ...row, waiting: Math.max(0, (v.waiting ?? 0) - waiting) + (none ? 0 : 1), ...(oldest && !has(oldest.question) ? { oldest } : {}), ...(none ? {} : { quiz: shown }) }
   }
 
   // Main-only selection lifetime. This pins what was observed, never grants
@@ -1093,8 +1096,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       return false
     } finally { pin?.release() }
   })
-  const projected = () => sitting && view?.state === 'ready'
-    ? { ...view, voyages: rulings.listed(view.voyages)?.map(quizzed), ...rulings.beside(sitting.view(view)), quiz: quiz.view(view.voyage.slug) } : view
+  const projected = () => sitting && view?.state === 'ready' ? { ...view, voyages: rulings.listed(view.voyages)?.map(going).map(quizzed), ...rulings.beside(sitting.view(view)), quiz: quiz.view(view.voyage.slug) } : view
   handle('operator-read', sender => {
     revalidate()
     if (!view) return view
@@ -1150,6 +1152,15 @@ async function open(pkg, handle, broadcast, options = {}) {
     need(!closed && text(page, 128))
     try { return (await search()).filter(v => v.page === page).map(v => v.slug) } catch { return [] }
   })
+  // Every listed Voyage that names this Page, open or ended, for Below Deck, and those that couldn't be read whole.
+  handle('journal-naming', async (_, page) => {
+    need(!closed && text(page, 128))
+    try {
+      const all = await search()
+      return { voyages: all.flatMap(({ slug, title, names }) => names && [...names.plan, ...names.start].includes(page) ? [{ slug, title, plan: names.plan.includes(page) }] : []),
+        unread: all.filter(v => v.state !== 'whole').map(v => v.title) }
+    } catch { return null }
+  })
   // Unsent words, with the other drafts of this Ship. The slot's own folder is made new with each build.
   if (sitting) {
     const drafts = require('./voyage-drafts.cjs').open(cfg.crew?.hostDir ?? cfg.state)
@@ -1171,6 +1182,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     // The conversation shows quizzes and plans of other Voyages than the one on screen. The press names which.
     need(view?.state === 'ready' && request && typeof request.voyage === 'string' && quiz.answers(request.voyage))
     if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
+    if (request.action === 'plan') return quiz.startPlan(request.voyage, sender)
     if (request.action === 'tell') return quiz.send(request.voyage, sender)
     if (request.action === 'ruling') return rulings.send(request.question, sender)
     if (request.action === 'ruling-back') return rulings.leave(request.question)
@@ -1178,6 +1190,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     try { quiz.act(request, request.voyage) } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
+      if (error instanceof Sitting.Moved) return 'changed'
       throw error
     }
     return true
@@ -1254,20 +1267,7 @@ async function open(pkg, handle, broadcast, options = {}) {
           (!wanted || wanted === view.voyage.slug)) return view.voyage.slug
     },
     pinAssignment,
-    // The same journal, for the one list of what needs the owner (attention.cjs), with the questions of each
-    // other Voyage whose journal has been read as it is now.
-    attention: () => {
-      const v = projected()
-      if (v?.state !== 'ready') return v
-      return { ...v, voyages: v.voyages?.map(r => {
-        if (r.slug === v.voyage.slug) return r
-        const row = rows.find(x => x.slug === r.slug), kept = others.get(r.slug), asked = quiz?.brief(r.slug)
-        const questions = row && kept?.all && !kept.failed && kept.mark === mark(row) && kept.all
-          .filter(x => x.kind === 'decision' && x.body.status === 'requested' && x.body.waiting_on === 'owner' && !kept.all.some(y => y.supersedes === x.id) && !asked?.has(x.body.question))
-          .map(x => ({ entry: x.id, question: x.body.question, at: x.occurred_at ?? x.recorded_at }))
-        return { ...r, ...(questions ? { questions } : {}) }
-      }) }
-    },
+    attention: () => withQuestions(projected(), slug => { const row = rows.find(x => x.slug === slug), kept = others.get(slug); return row && kept?.all && !kept.failed && kept.mark === mark(row) ? kept.all : undefined }, slug => quiz?.brief(slug)),
     dismiss() { forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview() },
     refresh: () => refresh(true),
     sitting,

@@ -1,4 +1,4 @@
-import { person, statusText as stepStatus, type JournalView } from '../components/journal'
+import { person, statusText as stepStatus, tabNames, type JournalView, type Tab } from '../components/journal'
 
 // What a press landed on: a record the Engine keeps, a Page, or a named part of the screen.
 // `key` finds it again after a redraw or a restart. `name` is what the owner is shown.
@@ -44,7 +44,7 @@ export function screenOf(root: HTMLElement, view: JournalView | null, step: stri
   const v = ready(view), at = el.querySelector<HTMLElement>('[data-view]:not([data-voyage-views] *,[data-own])')?.dataset.view ?? el.dataset.view
   if (v && el.matches('.journey')) {
     if (at === 'step' && step) return stepOf(v, step)
-    if (at && at !== 'overview') return { key: `screen:${at}:${v.voyage.slug}`, kind: 'screen', name: named || v.voyage.title }
+    if (at && at !== 'overview') return { key: `screen:${at}:${v.voyage.slug}`, kind: 'screen', name: at === 'sitting' ? 'Sitting' : tabNames[at as Tab] ?? named }
     return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
   }
   return { key: 'screen:' + (el.id || el.className || 'other'), kind: 'screen', name: named || 'This screen' }
@@ -66,6 +66,9 @@ const handbacks = (v: Ready) => [...v.steps.flatMap(s => s.assignment ? [{ title
 // One element's own meaning, or nothing: then the element around it is asked.
 function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step: string | undefined): Thing | undefined {
   const d = el.dataset, v = ready(view)
+  // What waits on Home is what its Open leads to.
+  const opens = el.matches('[data-home-needs] li') && el.querySelector<HTMLElement>('[data-open-sitting],[data-open-handback],[data-quiz-open],[data-slug],[data-open-asker],[data-home-continue]')
+  if (opens) return own(opens, root, view, step)
   const entry = d.decision || d.need || d.openSitting || d.openHandback || d.evidence
   if (v && entry) {
     const asked = v.decisions.find(x => x.entry === entry)
@@ -76,14 +79,15 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   }
   const talk = (d.ownItem === 'you' || d.ownItem === 'role') && el.closest<HTMLElement>('[data-own]')?.dataset.own
   if (talk) return { key: 'role:' + talk, kind: 'role', name: person(talk), message: d.id }
-  const role = d.dutyRole || d.crewPage || d.own || d.crewRail || d.homeRole
+  const role = d.dutyRole || d.crewPage || d.own || d.crewRail || d.homeRole || d.openAsker
   if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
   if (v && ('homeContinue' in d || 'journeyRow' in d)) return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
-  const id = d.routeStep || d.openStep || (el.matches('article') ? d.step : undefined) || (d.view === 'step' && !el.closest('nav') ? step : undefined)
+  const id = d.routeStep || d.openStep || (el.matches('article') ? d.step : undefined) || (d.view === 'step' && !el.closest('nav') ? step : undefined) || (d.result && v?.steps.find(s => s.assignment?.entry === d.result)?.id)
   if (v && id) return stepOf(v, id)
   const mission = d.railMission || d.mission
   if (mission) return { key: 'mission:' + mission, kind: 'mission', name: v?.voyages?.find(x => x.scope === 'mission:' + mission)?.missionTitle || short(wordsOf(el.querySelector('[data-row]') ?? el)) || mission }
-  if (d.slug) return { key: 'voyage:' + d.slug, kind: 'voyage', name: v?.voyages?.find(x => x.slug === d.slug)?.title ?? (short(wordsOf(el)) || d.slug) }
+  const slug = d.slug || d.quizOpen
+  if (slug) return { key: 'voyage:' + slug, kind: 'voyage', name: v?.voyages?.find(x => x.slug === slug)?.title ?? (short(wordsOf(el)) || slug) }
   if (d.pageBlock) {
     const page = el.closest<HTMLElement>('[data-page-editor]'), quote = quoteOf(el)
     return page ? { ...pageOf(page), block: d.pageBlock, ...(quote ? { quote } : {}) } : undefined
@@ -134,7 +138,9 @@ export function marksOf(hit: Element, root: HTMLElement): string[][] {
 
 // Where a thing is drawn now, the main part of the window before the sidebar. Nothing when it isn't.
 export function find(at: { key: string; quote: string }, root: HTMLElement, view: JournalView | null, step: string | undefined): HTMLElement | undefined {
-  const [kind, ...rest] = at.key.split(':'), v = ready(view), id = (s: string) => CSS.escape(s)
+  // Notes left before the tabs name the pages there were then.
+  const key = at.key.replace(/^(part:)?screen:quiz:/, '$1screen:questions:').replace(/^(part:)?screen:review:/, '$1screen:results:')
+  const [kind, ...rest] = key.split(':'), v = ready(view), id = (s: string) => CSS.escape(s)
   const pick = (selector: string) => {
     const all = [...root.querySelectorAll<HTMLElement>(selector)].filter(shown)
     return all.find(el => el.closest('main')) ?? all.find(el => el.closest('[data-beside]')) ?? all[0]
@@ -145,7 +151,8 @@ export function find(at: { key: string; quote: string }, root: HTMLElement, view
     if (kind === 'step') return (step === which ? pick('main [data-view=step]') : undefined) ??
       pick(`article[data-step="${id(which)}"],[data-route-step="${id(which)}"]:not([data-duty-role]),[data-open-step="${id(which)}"]`)
     const ids = handbacks(v).find(x => x.ids.includes(which))?.ids ?? [which], any = (names: string[]) => names.flatMap(a => ids.map(x => `[data-${a}="${id(x)}"]`)).join()
-    return pick(any(['decision', 'need', 'evidence'])) ?? pick(any(['open-sitting', 'open-handback']))
+    const row = pick(any(['decision', 'need', 'evidence'])) ?? pick(any(['open-sitting', 'open-handback']))
+    return row?.closest<HTMLElement>('[data-home-needs] li') ?? row
   }
   if (kind === 'role') return pick(['crew-page', 'own', 'duty-role', 'home-role', 'crew-rail'].map(a => `[data-${a}="${id(rest[0])}"]`).join())
   if (kind === 'mission') return pick(`[data-mission="${id(rest[0])}"],[data-rail-mission="${id(rest[0])}"]`)
@@ -166,10 +173,10 @@ export function find(at: { key: string; quote: string }, root: HTMLElement, view
   if (at.key === 'part:header') return pick('main-host > header')
   if (at.key.startsWith('part:dialog:')) return [...root.querySelectorAll<HTMLElement>('dialog')].filter(shown).find(el => (labelOf(el) || 'Dialog') === at.key.slice(12))
   const here = screenOf(root, view, step).key
-  if (kind === 'screen') return here === at.key ? sectionShown(root) : undefined
+  if (kind === 'screen') return here === key ? sectionShown(root) : undefined
   // A part is named by the screen it is on, then by its own mark.
-  const cut = at.key.lastIndexOf(':'), mark = at.key.slice(cut + 1)
-  if (kind === 'part' && here === at.key.slice(5, cut)) return pick(`main [data-${mark.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}]`)
+  const cut = key.lastIndexOf(':'), mark = key.slice(cut + 1)
+  if (kind === 'part' && here === key.slice(5, cut)) return pick(`main [data-${mark.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}]`)
 }
 
 const status = (s: string) => stepStatus.get(s) ?? s
@@ -252,9 +259,12 @@ export function areaNow(el: Element, { box, around, inside }: Area, root: HTMLEl
   const x = Math.min(...all.map(r => r.left)), y = Math.min(...all.map(r => r.top))
   return new DOMRect(x, y, Math.max(...all.map(r => r.right)) - x, Math.max(...all.map(r => r.bottom)) - y)
 }
+// A message goes by its own name, which stays when others come before it.
+export const messagePath = (id: string) => `li[data-id="${CSS.escape(id)}"]`
 // The shortest way to say which element it is, from the marks the app draws it with.
 function pathOf(el: Element, root: HTMLElement): string {
   const own = (x: Element) => {
+    if (x instanceof HTMLElement && x.matches('[data-own] li[data-own-item][data-id]') && x.dataset.id) return messagePath(x.dataset.id)
     if (x.id && !/\d{3}/.test(x.id)) return '#' + CSS.escape(x.id)
     const mark = [...x.attributes].find(a => a.name.startsWith('data-'))
     return x.tagName.toLowerCase() + (mark ? `[${mark.name}${mark.value && mark.value.length <= 60 ? `="${CSS.escape(mark.value)}"` : ''}]` : '')

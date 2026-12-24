@@ -230,7 +230,7 @@ fn stopped(home: &str, step: impl FnOnce(&Path) -> Result<String, String>) -> Ex
     }
 }
 
-/// Runs the Engine until SIGTERM or SIGINT. Exits 0 at once when another Engine holds the home's lock. An Engine that
+/// Runs the Engine until SIGTERM or SIGINT. Exits 0 when another Engine holds the home's lock. An Engine that
 /// cannot start says why in `<home>/fleet.refused` as well as `fleet.log`, for the client waiting on it; an Engine that
 /// starts removes it. One that refuses its store, as newer or as failing to migrate, also exits 0, so the login item
 /// does not restart it. So does a crew-messaging build on a store below its schema that holds anything: only

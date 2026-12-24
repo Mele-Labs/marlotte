@@ -177,6 +177,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'midnight', c
     window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
   }, { crew, next, reply, delay, chart, preload })
   const page = await context.newPage()
+  require('./patient.cjs')(page)
   page.on('pageerror', e => console.log('page error: ' + e.message))
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
@@ -317,7 +318,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         await only(page)
         const rail = async () => { if (width < 1024) await page.locator('[data-rail-toggle]').click() }, sheet = page.locator('[data-org-chart]'), button = page.locator('nav [data-rail-label] [data-crew-chart]')
         await page.locator('nav [data-crew-rail=engineer]').waitFor({ state: 'attached' }); await rail()
-        const listed = await page.locator('nav [data-crew-rail] > span:not([data-monogram])').allInnerTexts()
+        const listed = await page.locator('nav [data-crew-rail] > span:not([data-monogram], [data-lamp])').allInnerTexts()
         check(at + 'the Org chart is a button beside the plus, not one of the crew', await button.count() === 1 && !await page.locator('nav [role=treeitem]', { hasText: 'Org chart' }).count() && await button.evaluate(b => b.nextElementSibling.matches('[data-rail-add]') && b.title === 'Org chart' && b.ariaLabel === 'Org chart'))
         check(at + 'big enough to press', await button.evaluate((b, want) => { const r = b.getBoundingClientRect(); return r.width >= want && r.height >= want }, width === 390 ? 44 : 24))
         if (width === 1440) { await page.locator('nav [data-rail-add=talk]').focus(); await page.keyboard.press('Shift+Tab'); check(at + 'the keyboard reaches it', await focused(page) === 'button[data-crew-chart]', await focused(page)); await page.keyboard.press('Enter') } else await button.click()
@@ -365,6 +366,38 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         }
         check(at + 'the page has the button’s name', await sheet.locator('h1').innerText() === 'Org chart'); await context.close()
       }
+    })
+    // No word broken at any width, and one report is joined to First mate by one straight line.
+    await part('org chart, at the widths between', async () => {
+      const crewed = [['first-mate', 'First mate'], ['engineer', 'Engineer'], ['architect', 'Architect'], ['designer', 'Designer'], ['inspector', 'Inspector'], ['lookout', 'Lookout']], id = i => 'cr_' + String(i + 1).repeat(26)
+      const mine = ([name, title], i) => role(name, title, i === 1 ? 'working' : 'idle', { own: true, holding: undefined, running: i < 2, assignment: i < 2 ? { harness: 'Claude Code', label: '' } : 'vacant' })
+      const { page, context } = await open(browser, { chart: true, wait: false, width: 1440, crew: { state: 'ready', roles: crewed.map(mine) } }), sheet = page.locator('[data-org-chart]')
+      for (const [name, many, lines] of [['nobody’s line set', 4, {}], ['one report', 4, { 1: 0 }], ['three reports', 4, { 1: 0, 2: 0, 3: 0 }], ['six, some set', 6, { 1: 0, 2: 0, 3: 2 }]]) {
+        await page.setViewportSize({ width: 1440, height: 900 }); await page.locator('nav [data-place=home]').click()
+        await page.evaluate(([roles, view]) => { window.__crew.chart = { ship: 'marlotte', revision: 1, roles }; window.__crew.set(view) }, [crewed.slice(0, many).map(([n, title], i) => ({ id: id(i), name: n, title, ...(i in lines && { reports_to: id(lines[i]) }) })), { state: 'ready', roles: crewed.slice(0, many).map(mine) }])
+        await page.locator('nav [data-crew-chart]').click(); await sheet.locator('[data-chart-role]').nth(many - 1).waitFor()
+        const broken = [], wide = [], bent = [], tight = []; let drawn = 0
+        for (const width of [...Array.from({ length: 41 }, (_, i) => 480 + i * 8), ...Array.from({ length: 18 }, (_, i) => 1000 + i * 8), 1440]) {
+          await page.setViewportSize({ width, height: 900 }); await page.evaluate(() => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go))))
+          const seen = await sheet.evaluate(el => {
+            // The lines each word is on. A word on two of them is broken.
+            const r = document.createRange(), cut = x => { const walk = document.createTreeWalker(x, NodeFilter.SHOW_TEXT); for (let n; (n = walk.nextNode());) for (const m of n.data.matchAll(/\S+/g)) { r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); if (new Set([...r.getClientRects()].map(b => Math.round(b.top))).size > 1) return m[0] } }
+            const box = x => x.getBoundingClientRect(), mate = el.querySelector('[data-chart-role=first-mate]'), one = el.querySelector("[data-reports='1'] > li"), card = one?.querySelector('[data-chart-role]'), line = one && getComputedStyle(one, '::before'), top = one && getComputedStyle(one.parentElement, '::before')
+            return { cut: [...el.querySelectorAll('[data-chart-role] :is(strong, button)')].map(cut).filter(Boolean), fits: el.scrollWidth <= el.clientWidth, loose: Math.min(...[...el.querySelectorAll('[data-loose] > li > [data-chart-role]')].map(x => box(x).width)),
+              ...(line && getComputedStyle(one.parentElement).display === 'grid' && { mate: box(mate).width, card: box(card).width, sides: [line.borderTopWidth, line.borderRightWidth, line.borderTopLeftRadius, line.borderTopRightRadius].join(), across: [box(mate).left + box(mate).width / 2, box(one).left + parseFloat(line.left), box(one.parentElement).left + parseFloat(top.left)] }) }
+          })
+          if (seen.cut.length || !seen.fits) broken.push([width, seen.cut, seen.fits])
+          if (seen.loose < 236) tight.push([width, seen.loose])
+          if (seen.sides) drawn++
+          if (seen.card > seen.mate + 1) wide.push([width, seen.card, seen.mate])
+          if (seen.sides && (seen.sides !== '0px,0px,0px,0px' || Math.max(...seen.across) - Math.min(...seen.across) > 1)) bent.push([width, seen.sides, seen.across])
+          if ([640, 768, 1024, 1440].includes(width)) await shoot(page, `org-between-${many}-${Object.keys(lines).length}-${width}`)
+        }
+        check(name + ': no word in a name or button is broken from 480 to 1440, and nothing runs off the side', !broken.length, broken)
+        check(name + ': those without a line have about 240 points each', !tight.length, tight)
+        if (name === 'one report') { check(name + ': its card is no wider than First mate’s', drawn && !wide.length, { drawn, wide }); check(name + ': and joined by one straight line', drawn && !bent.length, { drawn, bent }) }
+      }
+      await context.close()
     })
     // One picture per state, as the references are cut.
     if (shots) for (const theme of ['midnight', 'fieldnotes']) for (const [name, a] of Object.entries(states)) {
@@ -1000,8 +1033,16 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await visit(page)
       check('the retyped words stay after a switch of role', (await page.locator('textarea[data-crew-composer=architecture]').inputValue()) === 'Sixth',
         await page.locator('textarea[data-crew-composer=architecture]').inputValue())
+      // What is written after the words that are on their way is the next message, with the caret where it was.
+      await again.fill('Seventh')
+      await again.press('Enter')
+      await again.press('End')
+      await again.pressSequentially(' and more')
+      for (let n = 0; n < 4; n++) await again.press('ArrowLeft')
+      await page.waitForTimeout(800)
+      check('only what was sent leaves the box, and the caret stays', JSON.stringify(await again.evaluate(x => [x.value, x.selectionStart])) === JSON.stringify([' and more', 5]), await again.evaluate(x => [x.value, x.selectionStart]))
       const sent = (await page.evaluate(() => window.__crew.acts)).map(a => a.text)
-      check('each message went once, as typed', JSON.stringify(sent) === JSON.stringify(['First', 'Third', 'Fifth', 'Sixth']), sent)
+      check('each message went once, as typed', JSON.stringify(sent) === JSON.stringify(['First', 'Third', 'Fifth', 'Sixth', 'Seventh']), sent)
       await context.close()
     })
 

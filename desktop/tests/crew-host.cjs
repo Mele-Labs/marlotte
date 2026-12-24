@@ -403,6 +403,44 @@ test('Stop crew and quit marks busy roles Interrupted; the next open says so and
   await until(() => role(again).status === 'idle')
 })
 
+test('a step in hand reads at work only while its session is in a turn: crashed, stopped, or closed with the app', async () => {
+  const { asRead, doing } = await import('../../workspace/components/at-work.ts')
+  const now = h => { asRead.crew = h.view(); return doing({ role: 'first-mate' }) }
+  const turn = async h => {
+    await until(() => role(h).status === 'idle')
+    assert.equal(now(h), 'rest')
+    await h.act({ role: 'first-mate', action: 'send', text: 'scenario term' })
+    await until(() => role(h).status === 'working' && !role(h).notice)
+    assert.equal(now(h), 'work')
+  }
+  roster(['first-mate'])
+  const sups = [], supervisor = o => { const s = require('../first-mate-supervisor.cjs').supervisor(o); sups.push(s); return s }
+  const cfg = config(), h = host(cfg, { supervisor })
+  await until(() => h.view().state === 'ready')
+  assert.equal(now(h), 'unknown', 'Nobody here holds it')
+  await h.act({ role: 'first-mate', action: 'start' })
+  approve('first-mate')
+  await turn(h)
+  // Its own program dies under it.
+  process.kill(sups[0].pid, 'SIGKILL')
+  await until(() => role(h).status !== 'working')
+  await until(() => now(h) !== 'work')
+  assert.equal(now(h), 'rest', role(h).status)
+  await h.act({ role: 'first-mate', action: 'new' })
+  await turn(h)
+  await h.act({ role: 'first-mate', action: 'stop' })
+  assert.deepEqual([role(h).status, now(h)], ['stopped', 'rest'])
+  await h.act({ role: 'first-mate', action: 'resume' })
+  await turn(h)
+  // The app closes in the middle of it, and is opened again.
+  await h.quit()
+  open.splice(open.indexOf(h), 1)
+  const again = host(cfg)
+  assert.notEqual(now(again), 'work')
+  await until(() => again.view().state === 'ready')
+  assert.deepEqual([role(again).status, now(again)], ['interrupted', 'rest'])
+})
+
 test('a role that fails before it is ready is Didn’t start, and Try again starts it again', async () => {
   roster(['first-mate'])
   const cfg = { ...config(), claude: join(root, 'missing-claude') }

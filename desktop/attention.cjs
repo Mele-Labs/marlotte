@@ -29,7 +29,7 @@ function shown(v) {
   const covered = v.voyage.status === 'open' ? [...v.quiz?.covers ?? [], ...v.quiz?.approval?.covers ?? []] : []
   const PLAN = ['plan_replaced', 'plan_missing']
   const decisions = v.decisions.filter(d => {
-    if (!d.waiting || !owner(d.waiting) || d.plan?.current === false || covered.includes(d.entry)) return false
+    if (!d.waiting || !owner(d.waiting) || d.plan?.current === false || covered.includes(d.entry) || v.quiz?.passed?.includes(d.entry)) return false
     const p = sitting[d.entry]
     return !p || p.state === 'refused' || (p.state === 'stale' && PLAN.includes(p.reason) && d.plan?.current === true && !(p.at && v.read < p.at))
   }).map(d => ({ id: d.entry, key: `decision:${voyage}:${d.entry}`, title: line(d.question), kind: 'question', voyage, name, at: time(d.at), stuck: [] }))
@@ -65,14 +65,15 @@ const untold = v => (v.unsent ?? []).map(t => ({ id: 'unsent:' + t.key, key: 'vo
 // The record of what First mate was sent is missing, which is one thing to know, until the owner has read it.
 const gone = ({ gone: g }) => !g ? [] : [{ id: 'gone:' + g.at, key: 'screen:home', title: `${g.count === 1 ? 'An earlier answer' : g.count + ' earlier answers'} may not have reached First mate`, kind: 'unsent', stuck: [], before: g.at,
   more: [...g.of.map(x => `“${x.name}” in ${x.voyage}`), ...(g.count > g.of.length ? [`${g.count - g.of.length} more`] : [])].join(' · ') }]
-// A quiz or a plan to approve is one thing to do, in whichever Voyage it is.
+// A quiz is one thing to do and a plan to approve another, in whichever Voyage they are.
 function quiz(r) {
-  const q = r.quiz
-  if (!q) return []
-  const has = n => `First mate has ${n === 1 ? 'a question' : n + ' questions'}`, next = !q.plan && !q.unsent && line(q.next)
-  const title = next ? next : q.plan === 'approve' ? 'Approve First mate’s plan' : q.plan ? 'First mate doesn’t have your answer about the plan'
-    : q.unsent ? 'First mate doesn’t have all your answers' : q.left < q.total ? `${q.left} question${q.left === 1 ? '' : 's'} left from First mate` : has(q.left)
-  return [{ id: 'quiz:' + r.slug, key: (q.plan ? 'voyage:' : 'quiz:') + r.slug, title, kind: 'question', voyage: r.slug, name: named(r), at: time(q.at), stuck: [], ...(next && q.left > 1 ? { more: `and ${q.left - 1} more question${q.left === 2 ? '' : 's'}` } : {}) }]
+  const q = r.quiz, its = { kind: 'question', voyage: r.slug, name: named(r), stuck: [] }
+  if (!q || q.none) return []
+  const plan = q.plan ? [{ id: 'plan:' + r.slug, key: 'voyage:' + r.slug, title: q.plan === 'approve' ? 'Approve First mate’s plan' : 'First mate doesn’t have your answer about the plan', ...its }] : []
+  if (!q.left && !q.unsent) return plan
+  const has = n => `First mate has ${n === 1 ? 'a question' : n + ' questions'}`, next = !q.unsent && line(q.next)
+  const title = next ? next : q.unsent ? 'First mate doesn’t have all your answers' : q.left < q.total ? `${q.left} question${q.left === 1 ? '' : 's'} left from First mate` : has(q.left)
+  return [...plan, { id: 'quiz:' + r.slug, key: 'quiz:' + r.slug, title, ...its, at: time(q.at), ...(next && q.left > 1 ? { more: `and ${q.left - 1} more question${q.left === 2 ? '' : 's'}` } : {}) }]
 }
 
 // From today's records. `journal` gives the journal as the page has it, or nothing before its first read.
@@ -269,4 +270,37 @@ function onMac({ silent, front, reach, id = 'marlotte-attention' }) {
   }
 }
 
-module.exports = { today, open, onMac, words, BLANK, fits }
+// The journal with the questions of each other Voyage. `read` is that Voyage's records, when they are as it is now.
+function withQuestions(v, read, brief) {
+  if (v?.state !== 'ready') return v
+  return { ...v, voyages: v.voyages?.map(r => {
+    const all = r.slug === v.voyage.slug ? undefined : read(r.slug), asked = all && brief(r.slug)
+    return !all ? r : { ...r, questions: all.filter(x => x.kind === 'decision' && x.body.status === 'requested' && x.body.waiting_on === 'owner' && !all.some(y => y.supersedes === x.id) && !asked?.has(x.body.question))
+      .map(x => ({ entry: x.id, question: x.body.question, at: x.occurred_at ?? x.recorded_at })) }
+  }) }
+}
+
+// The list as the app runs it: `win` gives its window, `reveal` brings that to the front, and `handle` answers the page.
+function serve({ silent, front, win, reveal, journal, own, record, handle, broadcast }) {
+  const mac = onMac({ silent, front, reach(need) {
+    reveal(win())
+    if (need) win()?.webContents.send('attention-open', need)
+  } })
+  const attention = open({ source: today({ journal, own }), record, mac, changed: () => broadcast('attention-changed') })
+  handle('attention-read', () => attention.read())
+  handle('attention-saw', (_, ids) => attention.saw(ids))
+  handle('attention-set', (_, next) => attention.set(next))
+  handle('attention-stayed', () => attention.saidStayed())
+  handle('attention-allow', () => attention.allow())
+  mac.follow(attention)
+  attention.look()
+  // The last window goes out of sight and Marlotte stays in the Dock, with the crew at work. Quit quits.
+  return { ...attention, hide(win) {
+    attention.closed()
+    if (!win.isFullScreen()) win.hide()
+    else { win.once('leave-full-screen', () => win.hide()); win.setFullScreen(false) }
+    return true
+  } }
+}
+
+module.exports = { today, open, onMac, serve, withQuestions, words, BLANK, fits }

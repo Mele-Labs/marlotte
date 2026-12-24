@@ -14,7 +14,8 @@ use crate::{Ctx, Failure};
 /// Unlike other commands, it reports whether the Engine runs without starting it.
 pub async fn status(ctx: &Ctx) -> Result<(), Failure> {
     let client = ctx.client()?;
-    if !client.is_running().await {
+    // One that holds the lock and doesn't answer yet is starting, which is an error of its own.
+    if !client.is_running().await && client.running_status().await?.is_none() {
         let socket = client.socket_path();
         // With no marlotte-fleetd to start, the way to keep it running is not the next step.
         let cannot_start = find_engined().is_none().then(|| format!("The Engine isn't running and can't start: {ENGINED_NOT_FOUND}"));
@@ -97,11 +98,12 @@ pub async fn stop(ctx: &Ctx) -> Result<(), Failure> {
 pub async fn restart(ctx: &Ctx) -> Result<(), Failure> {
     let client = ctx.client()?;
     let (stopped, restarted) = client.restart(&SystemLaunchctl, find_engined().as_deref(), STOP_WAIT).await?;
+    if let Some(mismatch) = restarted.mismatch {
+        return Err(Failure::Failed(mismatch));
+    }
     if ctx.json {
-        if restarted.mismatch.is_none() {
-            let result = RestartResult { stopped: stopped.as_ref().map(|s| s.pid), pid: restarted.pid, by_launchd: restarted.by_launchd };
-            out::line(&serde_json::to_string(&Done { ok: true, result }).unwrap_or_default());
-        }
+        let result = RestartResult { stopped: stopped.as_ref().map(|s| s.pid), pid: restarted.pid, by_launchd: restarted.by_launchd };
+        out::line(&serde_json::to_string(&Done { ok: true, result }).unwrap_or_default());
     } else {
         let how = if restarted.by_launchd { ", through launchd" } else { "" };
         out::line(&match &stopped {
@@ -109,10 +111,7 @@ pub async fn restart(ctx: &Ctx) -> Result<(), Failure> {
             None => format!("The Engine wasn't running, so it was started: pid {}.", restarted.pid),
         });
     }
-    match restarted.mismatch {
-        None => Ok(()),
-        Some(mismatch) => Err(Failure::Failed(mismatch)),
-    }
+    Ok(())
 }
 
 fn lines(status: &EngineStatus, socket: String, max_bytes: Option<u64>, max_days: Option<u64>, style: Style) -> Vec<String> {

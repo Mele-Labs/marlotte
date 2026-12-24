@@ -5,18 +5,20 @@ import { person } from './person'
 
 export type PlanStep = { id: string; title: string; outcome?: string; role?: string; requires?: string[]; needs?: string[] }
 type Told = 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'
-// `asked` while the journal has the question open. `open` names the plan they can answer, always the one in force.
+// `said` is how many answers they gave to this Voyage's plans, and `words` what the last one said. `asked` while the journal has the question open. `open` names the plan they can answer, always the one in force.
 // `anyway` names it too, after they asked for changes, as they can still approve it as it is.
 // `from` is the plan they approved last, or else answered, when this one differs, and `revised` says they approved one.
-// `first` is the step an approval sets going, and `undecided` the quiz's questions still open.
+// `first` is the step an approval sets going, `undecided` the quiz's questions still open, and `skipped` those they skipped.
 // `begun` is any step that started without their word. `kept` is an answer the journal never got. `missed` is an answer
-// to a plan that had just been replaced. `told` and `unsent` are as the quiz's.
-export type Approval = { covers: string[]; asked?: true; open?: string; anyway?: string; refused?: true; kept?: { choice?: string; words?: string }; missed?: true; from?: PlanStep[]; revised?: true; begun?: string[]; first?: { n: number; title: string; role?: string }; undecided?: string[]; told?: Told; unsent?: true
+// to a plan that had just been replaced, `unheard` when it asked for changes. `told` and `unsent` are as the quiz's.
+export type Approval = { covers: string[]; said?: number; words?: string; asked?: true; open?: string; anyway?: string; refused?: true; kept?: { choice?: string; words?: string }; missed?: true; unheard?: true; from?: PlanStep[]; revised?: true; begun?: string[]; first?: { n: number; title: string; role?: string }; undecided?: string[]; skipped?: { question: string; recommended?: string }[]; told?: Told; unsent?: true
   answer?: { choice?: string; words?: string; state: 'waiting' | 'recorded'; at?: string; entry?: string } }
 // What the page adds: the plan as it was last on show here when it differs from this one, whether Ask for changes is
 // open, and what to say above the buttons. `from` is that earlier one, once what changed has been opened.
-export type ApprovalPlace = { seen?: PlanStep[]; from?: PlanStep[]; changing?: boolean; said?: string }
+export type ApprovalPlace = { seen?: PlanStep[]; from?: PlanStep[]; changing?: boolean; said?: string; written?: string }
 
+// Said when what was pressed is no longer what is there.
+export const CHANGED = 'This changed. Look again.', UNAPPROVED = 'The plan changed first, so nothing was approved.'
 export const planAsks = (a?: Approval) => !!a?.open
 // Whether it waits on the owner at all: for an answer, or to reach First mate.
 // Approved, and First mate has it: nothing is left to say in the plan, and Decided has it.
@@ -44,6 +46,8 @@ const reached = { unknown: 'Checking whether First mate has it…', no: 'First m
 export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: string, place: ApprovalPlace = {}, at = ''): string {
   if (!a || !steps.length || planSettled(a)) return ''
   const box = (body: string, open = '') => `<section data-approve${open} aria-label="Approval">${body}</section>`
+  const key = 'approve-words-' + e(slug), id = at + key
+  const form = (label: string) => `<form data-approve-form><label for="${id}">${label}</label><textarea id="${id}" rows="2" data-draft="${key}"></textarea></form>`
   const said = a.answer, note = (text: string) => `<p class="journey-note" role="status">${text}</p>`
   if (said) {
     const yes = said.choice === 'Approve'
@@ -51,23 +55,27 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
     return box(`<div><p>${said.state === 'waiting' ? yes ? 'You approved this plan. Not recorded yet.' : 'You asked for changes. Not recorded yet.' : what}</p>
       ${!yes && said.words ? `<p data-approve-words>${e(said.words)}</p>` : ''}${a.told ? note(reached[a.told]) : ''}</div>
       ${!a.unsent && a.told !== 'unproved' ? '' : a.told === 'held' ? '<button type="button" class="primary" data-quiz-talk>Continue with First mate</button>' : `<button type="button"${a.unsent ? ' class="primary"' : ''} data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>`}${a.anyway ? `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.anyway)}" data-approve-yes>Approve as it is</button>` : ''}
+      ${place.changing ? `${form('What else should change?')}<p class="journey-note">You can send this when First mate shows you the next plan.</p>` : ''}
       ${place.said ? `<p data-approve-said role="status">${e(place.said)}</p>` : ''}`)
   }
   if (!a.open) return ''
-  const missed = a.missed ? 'The plan changed as you answered, so nothing was approved.' : a.refused ? 'Your answer wasn’t recorded. Try again.' : ''
+  const missed = a.unheard ? 'The plan changed before your words were recorded. They’re still under Ask for changes.' : a.missed ? 'The plan changed as you answered, so nothing was approved.' : a.refused ? 'Your answer wasn’t recorded. Try again.' : ''
+  // Shut away under Ask for changes, words they never sent would look sent.
+  const written = place.written && !place.changing ? `<div data-kept-words><p>Not sent yet:</p><blockquote>${e(place.written)}</blockquote></div>` : ''
   if (a.kept && !place.changing) return box(`<div><p id="${at}approve-title" tabindex="-1">${a.kept.choice === 'Approve' ? 'You approved this plan, but it wasn’t sent.' : 'You asked for changes, but it wasn’t sent.'}</p>
       ${a.kept.words ? `<p data-approve-words>${e(a.kept.words)}</p>` : ''}</div>
     <div data-approve-foot><button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>${a.kept.choice === 'Approve' ? '<button type="button" data-approve-change>Ask for changes</button>' : `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.open)}" data-approve-yes>Approve instead</button>`}</div>`, ' data-open')
   // Nothing can be approved unseen: what changed is opened first.
-  if (place.seen) return box(`<p id="${at}approve-title">${missed || 'This plan changed since you last looked.'}</p><button type="button" class="primary" data-approve-see>See what changed</button>`, ' data-open')
-  const from = a.from ?? place.from, key = 'approve-words-' + e(slug), id = at + key
+  if (place.seen) return box(`${written && '<div>'}<p id="${at}approve-title">${missed || (place.said === CHANGED || place.said === UNAPPROVED ? place.said : 'This plan changed since you last looked.')}</p>${written && written + '</div>'}<button type="button" class="primary" data-approve-see>See what changed</button>`, ' data-open')
+  const from = a.from ?? place.from
   return box(`<div><p id="${at}approve-title" tabindex="-1"><strong>${a.revised ? 'Approve these changes?' : 'Approve this plan?'}</strong></p>
       ${from ? `<p class="journey-note">${a.revised ? 'You approved an earlier version. This is what’s different:' : 'What changed:'}</p><ul data-approve-changes>${changes(from, steps).join('')}</ul>` : ''}${missed ? note(missed) : ''}
       ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(e).join(', ')}.</p>` : a.revised ? `<p class="journey-note">None of this has started.${from && steps.some(s => from.some(f => f.id === s.id && work(f) === work(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
       ${a.first ? `<p data-approve-first>${a.begun || a.revised ? 'Next is' : 'Nothing has started. Approve starts'} step ${a.first.n}, ${e(a.first.title)}. ${does(a.first.role)}</p>` : a.begun || a.revised ? '' : '<p class="journey-note">Nothing starts until you approve.</p>'}
       ${a.undecided ? `<p data-approve-undecided>Still open: ${a.undecided.map(q => `“${e(q)}”`).join(', ')} The plan was made without your answer${a.undecided.length > 1 ? 's' : ''}.</p>` : ''}
-      ${a.unsent ? `<p class="journey-note">First mate doesn’t have your last answer yet. <button type="button" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button></p>` : ''}</div>
-    ${place.changing ? `<form data-approve-form><label for="${id}">What should change?</label><textarea id="${id}" rows="2" data-draft="${key}"></textarea></form>` : ''}
+      ${a.skipped ? `<p data-approve-undecided>${a.skipped.map(q => `You skipped “${e(q.question)}”${q.recommended ? ` First mate recommended “${e(q.recommended)}”.` : ''}`).join(' ')}</p>` : ''}
+      ${a.unsent ? `<p class="journey-note">First mate doesn’t have your last answer yet. <button type="button" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button></p>` : ''}${written}</div>
+    ${place.changing ? form('What should change?') : ''}
     <p data-approve-said role="status">${e(place.said ?? '')}</p>
     <div data-approve-foot>${place.changing
       ? `<button type="button" class="primary" data-quiz-press="change" data-quiz-on="${e(a.open)}" data-approve-send>Send to First mate</button><button type="button" data-approve-cancel>Cancel</button>`

@@ -7,7 +7,7 @@ const fs = require('node:fs'), vm = require('node:vm')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { TOOL } = require('../quiz.cjs')
-const { TooLong } = require('../sitting.cjs')
+const { TooLong, Moved } = require('../sitting.cjs')
 const { quiz, journal, conversation: talk } = require('./fixtures/quiz-journal.cjs')
 
 const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'quiz-')))
@@ -137,6 +137,21 @@ test('a quiz is offered only once First mate has the tool to ask one, and asking
   assert.equal(await host.startQuiz('elsewhere'), false, 'only the Voyage on show')
   assert.equal(await host.startQuiz(V), true)
   assert.deepEqual([t.thread[0].about, /“Reminders”\.\n\nThe Voyage’s goal, as it is recorded:\n> Nobody forgets/.test(t.thread[0].text)], [{ kind: 'Voyage', id: V, name: 'Reminders' }, true])
+})
+test('a plan is asked for the same way, once, and only of the Voyage on show', async () => {
+  const w = await world({ asked: false }), { host } = w.app, t = talk(host)
+  assert.equal(await host.startPlan('elsewhere'), false)
+  assert.equal(await host.startPlan(V), true)
+  assert.deepEqual(t.thread.map(i => [i.about.id, i.text]), [[V, 'Please propose a plan for “Reminders”.']])
+  assert.equal(host.given(t.thread[0]), undefined, 'their own words are never put another way')
+})
+test('a message that only carries answers is known by what was answered', async () => {
+  const w = await world(), { host } = w.app, t = talk(host)
+  await w.answer(0, 0); await w.answer(1, 0); host.act({ action: 'skip', question: w.quiz().questions[2].entry }, V); await w.app.idle()
+  assert.deepEqual(t.thread.map(host.given), ['You answered 2 questions and skipped 1'])
+  await w.answer(0, 1); await w.app.idle()
+  assert.equal(host.given(t.thread.at(-1)), 'You changed an answer')
+  assert.equal(host.given({ kind: 'you', text: 'Hello', about: { id: V } }), undefined)
 })
 const OTHER = 'really-cool', ELSE = { slug: OTHER, title: 'Something cool', status: 'open' }
 const call = (name, input, more) => ({ id: 't', kind: 'tool', at: '2020-01-01T00:00:00Z', name: 'mcp__marlotte__' + name, input, ...more })
@@ -417,6 +432,58 @@ test('he approves the plan he sees, once, and First mate hears it once', async (
   await w.restart(); const again = talk(w.app.host, { kept: t.kept }); await w.app.idle()
   assert.deepEqual([again.thread.length, !!a().open], [0, true])
 })
+test('a question he skipped asks nothing more of him once he approves a plan made without it, and can still be answered', async () => {
+  for (const skips of [true, false]) {
+    const w = await world(), t = talk(w.app.host), a = () => w.quiz().approval, all = () => w.quiz().answers.map(x => !!x?.passed)
+    await w.answer(0, 0); await w.answer(1, 0)
+    if (skips) w.skip(2)
+    await w.app.idle()
+    w.plan(V, ['Send it']); await w.app.idle(); await w.app.idle()
+    assert.deepEqual([a().skipped, a().undecided], skips ? [[{ question: quiz[2].question, recommended: 'Weekly classes' }], undefined] : [undefined, [quiz[2].question]])
+    assert.deepEqual([w.app.host.brief(V).plan, all()], ['approve', [false, false, false]], 'the plan still waits for him')
+    const n = t.thread.length
+    w.app.host.act({ action: 'approve', question: a().open }, V); await w.app.idle(); await w.app.idle()
+    assert.deepEqual([all(), w.quiz().passed, w.app.host.brief(V).none, w.app.host.brief(V).waiting], [[false, false, true], ['ve_3'], true, 1])
+    assert.equal(t.thread.length, n + 1, 'only the approval is sent')
+    // The same after a restart, which forgets what was only skipped.
+    await w.restart(); talk(w.app.host, { kept: t.kept }); await w.app.idle()
+    assert.deepEqual([all(), w.app.host.brief(V).none], [[false, false, true], true])
+    await w.answer(2, 1); await w.app.idle()
+    assert.deepEqual([w.quiz().answers[2].choice, w.app.host.brief(V)], ['Workshops', undefined])
+    // One asked after the plan he approved waits as any other.
+    w.ask(V, [{ question: 'When?', choices: [{ choice: 'Now' }, { choice: 'Later' }] }]); await w.app.idle()
+    assert.deepEqual([w.quiz().answers.at(-1), w.app.host.brief(V).left], [null, 1])
+  }
+})
+test('what he answered is counted once, however often its key comes back', async () => {
+  const w = await world(), t = talk(w.app.host)
+  await w.answer(0, 0); await w.answer(1, 0); w.skip(2); await w.app.idle()
+  const you = t.thread.findLast(i => i.kind === 'you'), said = w.app.host.given(you)
+  assert.match(said, /2 questions and skipped 1|3 questions/)
+  you.keys = [...you.keys, ...you.keys]
+  assert.equal(w.app.host.given(you), said)
+})
+test('what he asked to change is told apart from an approval when the plan was replaced first', async () => {
+  for (const [r, unheard] of [[{ action: 'change', words: 'Do the students first' }, true], [{ action: 'approve' }, undefined]]) {
+    const w = await world({ asked: false }); talk(w.app.host); w.plan(V, ['Send it']); await w.app.idle()
+    w.mode('down'); w.app.host.act({ ...r, question: w.quiz().approval.open }, V); await w.app.idle()
+    w.mode(''); w.plan(V, ['Send it', 'Write it'], { over: true }); await w.app.idle(); await w.app.resume(); await w.app.idle()
+    const a = w.quiz().approval
+    assert.deepEqual([w.given().length, a.missed, a.unheard, a.said], [0, true, unheard, undefined], r.action)
+  }
+})
+test('a question taken back and asked again in the same second is each call’s own, with the words left on the first', async () => {
+  for (const [first, second] of [['2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'], ['2026-01-01T00:00:00Z', '2026-01-01T00:00:01Z']]) {
+    const w = await world({ asked: false }), t = talk(w.app.host), one = [quiz[0]], at = x => w.put(w.entries().map(e => e.recorded_at ? e : { ...e, recorded_at: x }))
+    const tool = (id, at) => { const i = { id, kind: 'tool', at: at.replace('Z', '.400Z'), name: TOOL, input: { voyage: V, questions: one } }; t.thread.push(i); return i }
+    w.ask(V, one); at(first); const a = tool('a', first), [q] = w.entries()
+    w.put([...w.entries(), { ...q, id: 've_back', seq: 2, key: 'back', supersedes: q.id, body: { ...q.body, status: 'withdrawn' } }])
+    w.ask(V, one); at(second); const b = tool('b', second); await w.app.idle()
+    const [old, now] = [a, b].map(i => w.app.host.card(i))
+    assert.deepEqual([old.back, old.quiz, now.back, now.quiz.questions.length], [[quiz[0].question], undefined, undefined, 1], second)
+    assert.deepEqual([old, now].flatMap(c => c.unsaid ?? []).map(x => x.entries), [[q.id, 've_back']], 'said once')
+  }
+})
 // What he pressed on a plan, and then on the one after it, with the first message not gone.
 const twice = async (how, first, second) => {
   const w = await world({ asked: false }), t = talk(w.app.host), a = () => w.quiz().approval
@@ -527,6 +594,18 @@ test('a step that only moves on while his approval waits takes nothing from it',
     await w.app.idle(); await w.app.idle()
     assert.deepEqual([w.given().length, a().answer?.choice, a().missed, a().open, t.heard()], [1, 'Approve', undefined, undefined, ['I approve the plan for “Reminders”.']], when)
   }
+})
+test('a press names the question or plan it was drawn for, and one that was replaced since is refused as changed', async () => {
+  const w = await two(), { host } = w.app, [first] = w.entries()
+  w.put([...w.entries(), { ...first, id: 've_again', seq: 90, key: 'again', supersedes: first.id }]); await w.app.idle()
+  for (const r of [{ action: 'answer', pick: 0, words: '' }, { action: 'skip' }]) assert.throws(() => host.act({ ...r, question: first.id }, V), Moved)
+  assert.throws(() => host.act({ action: 'skip', question: 've_none' }, V), e => !(e instanceof Moved), 'one that never was is no change')
+  const p = await world({ asked: false }), act = r => () => p.app.host.act(r, V), next = async (...x) => { p.plan(V, ...x); await p.app.idle(); return p.quiz().approval.open }
+  const old = await next(['Send it']), now = await next(['Delete it'], { over: true })
+  for (const r of [{ action: 'approve' }, { action: 'change', words: 'Smaller' }]) assert.throws(act({ ...r, question: old }), Moved)
+  assert.deepEqual([w.given().length, p.given().length], [0, 0])
+  act({ action: 'approve', question: now })(); await p.app.idle()
+  assert.equal(p.given().length, 1)
 })
 test('a plan changed as he answered it takes nothing, and says so', async () => {
   const w = await world({ asked: false }); talk(w.app.host); w.plan(V, ['Send it']); await w.app.idle()
@@ -658,7 +737,7 @@ test('a quiz request leaves the page only on a real press, once', async () => {
   press('skip'); assert.equal(await ask(skip), true); assert.equal(await ask(skip), false)
   for (const other of [answer, { ...skip, question: 've_2' }, { action: 'tell' }, { action: 'answer', words: '' }]) { press('skip'); assert.equal(await ask(other), false, 'his Skip is only a skip of that question'); assert.equal(await ask(skip), false) }
   for (const other of [{ ...answer, pick: 0 }, { ...answer, words: 'Never' }, { ...answer, question: 've_2' }, { ...answer, pick: undefined }, skip]) { press('answer'); assert.equal(await ask(other), false) }
-  press('answer'); field.value = 'Changed under the press'; assert.equal(await ask(answer), true); field.value = 'Once a day'
+  press('answer'); field.value = 'Moved under the press'; assert.equal(await ask(answer), true); field.value = 'Once a day'
   press('tell'); assert.equal(await ask({ action: 'tell' }), true)
   press('ruling'); assert.equal(await ask({ action: 'ruling', question: 've_2' }), false)
   press('ruling'); assert.equal(await ask({ action: 'ruling' }), true); assert.equal(await ask({ action: 'ruling' }), false)
@@ -673,12 +752,13 @@ test('a quiz request leaves the page only on a real press, once', async () => {
 test('a question is listed in one place, and what the owner decided is said as theirs', async () => {
   const out = join(base, 'out')
   require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-  const { journalHTML, sittingCount } = require(join(out, 'components/journal.js')), { railQuiz, quizName } = require(join(out, 'components/quiz.js'))
+  const { journalHTML, waitingIn } = require(join(out, 'components/journal.js')), { quizHTML } = require(join(out, 'components/quiz.js'))
   const w = await world(), html = () => journalHTML(w.app.view())
-  const at = () => [sittingCount(w.app.view()), /data-count[^>]*>3</.test(railQuiz(w.quiz())), quizName(w.quiz()), (html().match(/data-need=/g) ?? []).length]
-  assert.deepEqual(at(), [0, true, 'Quiz, 3 open questions', 0])
+  const at = () => [waitingIn(w.app.view()).map(x => x.key.split(':')[0]), waitingIn(w.app.view()).find(x => x.key === 'quiz')?.name, [...html().matchAll(/data-need="([^"]*)"/g)].map(m => m[1])]
+  // The quiz is one row, however many it asks, and none of its questions has another.
+  assert.deepEqual(at(), [['quiz'], 'First mate has 3 questions', ['quiz']])
   w.put([...w.entries(), { ...w.entries()[0], id: 've_x', caller: 'agent:engineer' }]); await w.app.idle()
-  assert.deepEqual(at(), [1, true, 'Quiz, 3 open questions', 1], 'one outside the quiz is the Sitting’s')
+  assert.deepEqual(at(), [['quiz', 'question'], 'First mate has 3 questions', ['quiz', 've_x']], 'one outside the quiz waits on its own')
   const v = await world()
   await v.answer(0, 0); await v.answer(1, 0); v.skip(2)
   const view = v.app.view()
@@ -686,7 +766,9 @@ test('a question is listed in one place, and what the owner decided is said as t
   const shown = journalHTML({ ...view, decided: view.decided.map(d => ({ ...d, by: 'owner', agent: false, level: 'recorded', at: '2026-12-23T18:05:00Z', said: 'owner in the desktop' })) })
   assert.match(shown, /data-source>(<[^>]*>)*You, [^<]*\d/)
   assert.doesNotMatch(shown, /Reported by Owner|owner in the desktop|No other requests/)
-  assert.match(shown, /One question is still open[\s\S]*Which classes should send one first\?[\s\S]*data-open-quiz="2"[^>]*>Answer</)
+  // The question he skipped still waits, and Questions keeps the way to it.
+  assert.equal(waitingIn(view).find(x => x.key === 'quiz')?.name, '1 question left from First mate')
+  assert.match(quizHTML(view.quiz, {}, { slug: 'reminders', title: 'Reminders' }), /Skipped, still open[\s\S]*Which classes should send one first\?[\s\S]*data-quiz-go="2"[^>]*>Answer</)
 })
 test('a title with lines of its own can’t be read as more of the owner’s words', async t_ => {
   const was = TITLED.title

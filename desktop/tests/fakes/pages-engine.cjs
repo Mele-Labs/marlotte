@@ -69,7 +69,7 @@ function pagesEngine(ship = 'demo', size = 2, places = false) {
       if (away()) return away()
       if (engine.unreadable.has(page) || !pages.has(page)) return { state: 'refused', code: 'not_found' }
       const found = revision ? pages.get(page)[revision - 1] : latest(page)
-      return found ? { state: 'ok', version: structuredClone(found.version), saved_by: found.saved_by } : { state: 'refused', code: 'not_found' }
+      return found ? { state: 'ok', version: structuredClone(found.version), saved_by: found.saved_by, saved_at: found.saved_at } : { state: 'refused', code: 'not_found' }
     },
     async arrangePage(page, base, change, key) {
       calls.push(['arrange', page, base, change, key])

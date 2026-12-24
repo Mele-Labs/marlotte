@@ -47,9 +47,18 @@ const P = {
   move: '<path d="M2.5 12.5v-9h3.8L7.7 5h5.8v2M6.5 10.5h7M11 8l2.5 2.5L11 13"/>',
   link: '<path d="M6.8 9.2a2.4 2.4 0 0 0 3.4 0l2.2-2.2A2.4 2.4 0 0 0 9 3.6l-.8.8M9.2 6.8a2.4 2.4 0 0 0-3.4 0L3.6 9A2.4 2.4 0 0 0 7 12.4l.8-.8"/>',
   grip: '<g fill="currentColor" stroke="none"><circle cx="5.5" cy="3.5" r="1.1"/><circle cx="10.5" cy="3.5" r="1.1"/><circle cx="5.5" cy="8" r="1.1"/><circle cx="10.5" cy="8" r="1.1"/><circle cx="5.5" cy="12.5" r="1.1"/><circle cx="10.5" cy="12.5" r="1.1"/></g>',
+  resize: '<path d="M9.5 3H13v3.5M13 3 3 13M3 9.5V13h3.5"/>',
   check: '<path d="M4 8.5 6.5 11 12 5"/>',
   reset: '<path d="M3.2 8a4.8 4.8 0 1 0 1.4-3.4M3.2 2.6v2.6h2.6"/>',
   voyage: '<path d="M2.5 11.5h11l-1.6 2H4.1z"/><path d="M8 2.5v8M8 3.5l4 6H8"/>',
+  // What a crew member may do without asking: ask first, edit, plan, or only when it's risky. Then waiting its turn, and skipping.
+  hand: '<path d="M5 8.6V4a1 1 0 0 1 2 0v3.4M7 7V3a1 1 0 0 1 2 0v4M9 7V4a1 1 0 0 1 2 0v5.2c0 2.8-1.5 4.3-3.8 4.3-2.1 0-3.2-1.4-4.4-3.8a1 1 0 0 1 1.7-1L5 9.6"/>',
+  pencil: '<path d="m3 13 .6-2.8L10.8 3 13 5.2l-7.2 7.2zM9.4 4.4l2.2 2.2"/>',
+  map: '<path d="m2.5 4 3.7-1.5L9.8 4l3.7-1.5V12l-3.7 1.5L6.2 12l-3.7 1.5zM6.2 2.5V12M9.8 4v9.5"/>',
+  bolt: '<path d="M9.2 2 3.8 9h3.7l-.7 5 5.4-7H8.5z"/>',
+  shield: '<path d="M8 2.2 13 4v4c0 3-2 5-5 6-3-1-5-3-5-6V4zM8 5.4v3M8 10.6h.01"/>',
+  later: '<circle cx="8" cy="8" r="5.5"/><path d="M8 4.8v3.4l2.3 1.4"/>',
+  skip: '<path d="m4 4 5.5 4L4 12zM12 4v8"/>',
   person: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5a5 5 0 0 1 10 0"/>',
   // The decision diamond, 12 pt, with a "!" cut out of it so it reads without its colour.
   diamond: '<path fill-rule="evenodd" d="M8 2 14 8 8 14 2 8zM7.25 4.9h1.5v3.7h-1.5zM7.25 9.7h1.5v1.45h-1.5z" fill="currentColor" stroke="none"/>',
@@ -105,8 +114,11 @@ export function roleArt(role: string): string | undefined {
 export const seatCrew = (roles: string[]): boolean =>
   typeof art !== 'undefined' && seatRoles(roles.filter(r => !Object.hasOwn(art, 'art/' + r + '.neutral.png')))
 // A role's face: its monogram, after its own portrait. No role borrows another's.
-// The page's `data-art` says which of the two shows, so changing the setting repaints nothing. One at work nods over its task (browser/life.ts). Any other is still.
-export function roleFace(role: string, monogram: string, attrs = '', atWork = false): string {
+// The page's `data-art` says which of the two shows, so changing the setting repaints nothing. One at work moves over its task, and
+// one that waits for you has a call light on it (browser/life.ts). Any other is still.
+export function roleFace(role: string, monogram: string, attrs = '', at: boolean | 'wait' = false): string {
   const own = roleArt(role)
-  return (own ? `<img class="face" data-face${own.startsWith('data:image/svg') ? ` data-drawn="${escape(role)}"` : ''}${attrs}${atWork ? ' data-loop="nod"' : ''} alt="" src="${own}">` : '') + monogram
+  const kind = own?.startsWith('data:image/svg') ? ` data-drawn="${escape(role)}"` : ''
+  return (!own ? '' : at ? `<picture class="face" data-face${kind}${attrs} data-act="${at === 'wait' ? 'wait' : 'work'}" data-moves="atwork" data-who="${escape(role)}"><img alt="" src="${own}"></picture>`
+    : `<img class="face" data-face${kind}${attrs} alt="" src="${own}">`) + monogram
 }

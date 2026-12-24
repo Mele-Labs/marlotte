@@ -10,6 +10,8 @@ const [electron, fleetd, base, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture'), stage = path.join(base, 'talk/src')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
+// What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
+const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 
@@ -36,7 +38,7 @@ async function open() {
   }
   const seen = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length && !e.disabled)`
   return { run, evaluate, until,
-    async click(selector) { await until(seen(selector), selector); await run('click', selector) },
+    async click(selector) { await until(seen(selector), selector); if (ANSWERS.test(selector)) await wait(700); await run('click', selector) },
     says: (words, ms) => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words), ms),
     shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) } }
 }
@@ -163,8 +165,8 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.says('Who should get a reminder?', 2000)
   await me.shot('2-asked')
   // By the owner's own presses, in the quiz: two answered and the third skipped, which records nothing.
-  assert.ok(!await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=sitting]')?.getClientRects().length`), 'the Sitting has none of them')
-  await me.click('[data-voyage-views] [data-view=quiz]')
+  assert.equal(await me.evaluate(`document.querySelectorAll('[data-needs] [data-open-sitting]').length`), 0, 'they are one thing to do, not three')
+  await me.click('[data-voyage-views] [data-view=questions]')
   const heading = words => me.until(`document.querySelector('#quiz-title')?.textContent === ${JSON.stringify(words)}`, words)
   for (const [i, { question }] of questions.slice(0, 2).entries()) {
     const id = (await entries(voyage)).find(x => x.body.question?.split('\n')[0] === question).id
@@ -197,7 +199,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.use('voyage_handoff', { voyage, next: 'Write the message.' })
   await fm.use('voyage_handoff', { voyage, next: 'Write the message, then send one.' })
   await fm.use('voyage_step', { voyage, step: 's1', state: 'done' })
-  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
+  await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=plan]').click()`)
   await me.says('Write the message, then send one.')
   await me.shot('5-reported')
   const end = await fm.use('voyage_read', { voyage })

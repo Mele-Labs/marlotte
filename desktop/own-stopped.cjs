@@ -1,0 +1,84 @@
+'use strict'
+// What of the owner's conversations (own-session.cjs) waits for them, for the one list (attention.cjs).
+const { basename } = require('node:path')
+
+const VERBS = { Edit: 'change', MultiEdit: 'change', Write: 'write', NotebookEdit: 'change', Read: 'read' }
+// What kind of thing a request is, which is all a notification says of it (attention.cjs).
+const ASKS = { __proto__: null, Bash: 'command', Edit: 'change', MultiEdit: 'change', Write: 'change', NotebookEdit: 'change', ExitPlanMode: 'plan' }
+const PLAIN = { __proto__: null, Bash: 'run a command', WebFetch: 'open a web page', WebSearch: 'search the web', Grep: 'search files', Glob: 'look for files', Skill: 'use a skill', Task: 'start a helper', Agent: 'start a helper' }
+function wants(r, i) {
+  const x = i.input ?? {}, short = s => { const t = String(s).split('\n', 1)[0].trim(); return t.length > 120 ? t.slice(0, 119).trimEnd() + '…' : t }
+  if (i.name === 'AskUserQuestion') return short(x.questions?.[0]?.question || `${r.title} has a question for you`)
+  if (i.name === 'ExitPlanMode') return `${r.title} has a plan for you to approve`
+  // The crew's own words for a command or a helper. Anywhere else `description` is what would be saved, as in an issue.
+  if (['Bash', 'Task', 'Agent'].includes(i.name) && short(x.description ?? '')) return `${r.title} asks: ${short(x.description)}`
+  if (PLAIN[i.name]) return `${r.title} asks to ${PLAIN[i.name]}`
+  if (VERBS[i.name] && (x.file_path ?? x.notebook_path)) return `${r.title} asks to ${VERBS[i.name]} ${basename(String(x.file_path ?? x.notebook_path))}`
+  const server = /^mcp__(.+?)__/.exec(i.name)?.[1].replace(/^(claude_ai|plugin_[^_]+)_/, '').replaceAll('_', ' ')
+  return server === 'marlotte' ? `${r.title} asks to change something in Marlotte` : server ? `${r.title} asks to use ${short(server[0].toUpperCase() + server.slice(1))}` : `${r.title} needs your permission`
+}
+// `known` gives every conversation there may be, `carried` the decisions a message has with it, and `workingOn` what a
+// request is about. Nothing here changes a conversation.
+module.exports = ({ known, working, carried, workingOn, changed }) => {
+  // Says so when a limit ends. A timer stands still while the Mac sleeps, so it looks each minute.
+  function ending(r) {
+    clearTimeout(r.ending)
+    const left = r.limit?.until - Date.now()
+    if (left > 0) r.ending = setTimeout(() => { if (r.limit?.until <= Date.now()) changed(); else ending(r) }, Math.min(left, 60_000)).unref()
+  }
+  // How one ended that the owner is still waiting to hear from, by the last thing they said to it.
+  const FOR_WHAT = { limit: ['reached Claude’s limit', 'Reached Claude’s limit'], again: ['can go on. Ask again.', 'Can go on'], signIn: ['couldn’t sign in to Claude Code', 'Couldn’t sign in'], ended: ['stopped before answering you', 'Stopped'] }
+  // What they said that has no answer until they act. A press not known to be with the Engine is in `astray`.
+  const owed = (r, i) => i.unanswered === 'no' || i.refused || i.unsure || !!(i.unsent && r.trouble)
+  // The last of those, or what was answered after them. A command answers nothing before it, nor does one nobody read.
+  const heldBy = r => r.thread.findLast(i => i.kind === 'you' && !i.sending && !i.stuck && !i.later && i.unanswered !== 'removed' && (owed(r, i) || !i.unsent && !i.text.startsWith('/')))
+  function halted(r) {
+    const last = heldBy(r)
+    // A session that only starts again answers nothing. A message on its way does.
+    if (working(r) || !last || r.thread.some(i => i.sending) || !owed(r, last)) return
+    if (r.limit?.of === last.id) return r.limit.until <= Date.now() ? { last, why: 'again' } : { last, why: 'limit', until: r.limit.until }
+    return { last, why: last.refused || ['signed-out', 'no-plan'].includes(r.trouble?.why) ? 'signIn' : 'ended' }
+  }
+  // What never got to them, or that Claude Code lost, and goes only when the owner sends it again. One that Ask again or Send again already covers
+  // isn't said twice, and nor is what `listed` has of the decisions it carries.
+  function astray(r, end, listed) {
+    // One nobody read goes along with what is on its way.
+    const going = r.thread.some(i => i.sending)
+    const elsewhere = i => listed(i.keys ?? carried(r).filter(a => a.press === i.id).map(a => a.key), i.about?.id)
+    return r.thread.filter(i => i.kind === 'you' && !i.sending && i.unanswered !== 'removed' && i.id !== end?.last.id && !(i.unsent && (going || end?.last.unsent)) && (i.stuck || i.later === 'held' || i.unsent || i.unsure || i.lost && i.unanswered === 'no') && !elsewhere(i))
+  }
+  // Whose conversation has stopped until the owner acts (attention.cjs): Claude Code holds the turn for an
+  // answer, or the turn ended and what the owner last said has none. A turn the owner stopped isn't one.
+  // `reading` while a conversation hasn't been read yet, as nobody knows before that.
+  function stopped(listed = () => false) {
+    const rows = known(), all = rows.flatMap(r => {
+      const last = heldBy(r), about = last?.about?.kind === 'Voyage' ? { voyage: last.about.id } : {}
+      const its = { key: 'role:' + r.name, inConversation: true, stuck: [r.title], ...about }, end = halted(r)
+      const asks = [...r.waiting.values()].filter(i => i.ask?.state === 'waiting').map(i => ({ ...its, voyage: workingOn(r, i).voyage, id: i.id, kind: i.name === 'AskUserQuestion' ? 'question' : 'permission', asks: ASKS[i.name] ?? 'tool', title: wants(r, i), at: Date.parse(i.at) }))
+      const lost = astray(r, end, listed), one = lost.at(-1), unsure = lost.every(i => i.unsure || i.lost || i.stuck === 'unsure'), words = one?.text.trim().split('\n', 1)[0]
+      const unread = !one ? [] : [{ ...its, voyage: one.about?.kind === 'Voyage' ? one.about.id : undefined, id: 'unread:' + r.name, kind: 'unsent', stuck: [], at: Date.parse(lost[0].at),
+        title: `${r.title} ${unsure ? 'may not have' : 'doesn’t have'} ${lost.length > 1 ? `${lost.length} of your messages` : 'your message'}`, ...(words ? { more: `“${words.length > 80 ? words.slice(0, 79).trimEnd() + '…' : words}”` } : {}) }]
+      if (asks.length || !end) return [...asks, ...unread]
+      // Only time helps at the limit, so until it ends this is listed and not counted. Then the owner can ask again.
+      const limit = ['limit', 'again'].includes(end.why)
+      return [{ ...its, id: 'stopped:' + last.id, kind: limit ? 'limit' : 'stopped', title: `${r.title} ${FOR_WHAT[end.why][0]}`, at: Date.parse(last.at),
+        ...(limit ? { stuck: [] } : {}), ...(end.why === 'limit' ? { count: 0, ...(end.until ? { until: end.until } : {}) } : {}) }, ...unread]
+    })
+    return { reading: rows.some(r => !r.whole && !r.unheard), all }
+  }
+  // How one that is gone ended, in the conversation's words.
+  function settled(id) {
+    if (id.startsWith('stopped:')) {
+      const i = known().flatMap(r => r.thread).find(i => i.id === id.slice(8))
+      // Its own line may still say that it got no answer.
+      return i && (i.unanswered === 'removed' ? 'You took it back' : i.unanswered === 'asked' ? 'You asked again' : i.unanswered === 'no' ? 'You wrote again' : 'You sent it again')
+    }
+    for (const r of known()) {
+      const i = r.thread.find(i => i.id === id), asked = i?.name === 'AskUserQuestion'
+      if (i?.ask) return { withdrawn: `${r.title} no longer needs it`, denied: asked ? 'You skipped it' : 'You said no' }[i.ask.state] ?? (asked ? 'You answered' : 'You allowed it')
+    }
+  }
+  // Why it stopped, in a word or two, for its line in the sidebar.
+  const why = r => FOR_WHAT[halted(r)?.why]?.[1]
+  return { stopped, settled, ending, why }
+}

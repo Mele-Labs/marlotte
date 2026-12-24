@@ -79,9 +79,9 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   function seat(el: HTMLElement, n: { name: string; area?: DOMRect }, taken = drawn(), w = SIZE + GAP): DOMRect | undefined {
     const within = holds(el), b = n.area ?? boxFor(el, n), all = within?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight)
     const left = Math.max(0, all.left) + 2, top = Math.max(0, all.top) + 2, right = Math.min(innerWidth, all.right) - 2, low = Math.min(innerHeight, all.bottom) - 2
-    // Hidden with its thing: scrolled away, or behind something else.
+    // Hidden with its thing: scrolled away, or behind something else. The line that sizes a panel hides nothing.
     if (b.bottom < top + 8 || b.top > low - 8 || b.right < left || b.left > right) return
-    const over = document.elementsFromPoint(Math.max(left, Math.min(b.right - 3, right)), Math.max(top, Math.min(b.top + 3, low))).find(e => !layer.contains(e))
+    const over = document.elementsFromPoint(Math.max(left, Math.min(b.right - 3, right)), Math.max(top, Math.min(b.top + 3, low))).find(e => !layer.contains(e) && !e.matches('[role=separator]'))
     if (over && holds(over) !== within && !over.contains(el)) return
     const put = (x: number, y: number) => new DOMRect(Math.round(Math.max(left, Math.min(x, right - w))), Math.round(Math.max(top, Math.min(y, low - SIZE))), w, SIZE)
     // `most` is how little of a picture or another control's edge can be under it, where there is no other room.
@@ -381,5 +381,5 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     draw()
   }
   void drafts.loaded.then(load)
-  return { on, show, add, aim, mode, way, load, unseen, see, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.filter(r => !r.resolved).length } }
+  return { on, all: () => notes, show, add, aim, mode, way, load, unseen, see, count: () => { const all = listed(); return all.state === 'failed' ? 0 : all.reports.filter(r => !r.resolved).length } }
 }

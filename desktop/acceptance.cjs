@@ -125,7 +125,15 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
     return got && !was ? [] : [{ n: i + 1, title: s.title, by: by(back), was }]
   })
 
-  return { of, read, newest, deciding, claimed, final, reworded, settled, again, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
+  // Who has a step in hand: given to them for what it asks now, and not handed back since it was last started.
+  // Whether they are at work on it is for the app to say, which sees their sessions.
+  const inHand = () => (plan?.body.steps ?? []).filter(s => s?.status === 'running').flatMap(s => {
+    const work = deciding(s.id), holder = work?.body.holder
+    if (typeof holder?.role !== 'string' || !stepAt(s.id, work.seq) || !same(s, work) || !(again(s) || (!newest(work.id) && !of(work.id)))) return []
+    return [{ role: holder.role, ...(holder.alias === undefined ? {} : { alias: holder.alias }), ...(holder.provider === undefined ? {} : { provider: holder.provider }) }]
+  })
+
+  return { of, read, inHand, newest, deciding, claimed, final, reworded, settled, again, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
 }
 
 module.exports = { open, asks, people, OWNER }

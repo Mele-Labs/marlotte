@@ -2,6 +2,12 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const start = performance.now()
+// First, and on source either way: a name that nothing defines fails here and not in a test an hour later.
+const lost = require('./undefined-names.cjs').undefinedNames()
+if (lost.failed || lost.names.length) {
+  console.error(lost.failed ? 'Undefined names: could not check. ' + lost.failed : lost.names.join('\n'))
+  process.exitCode = 1
+}
 const compiled = process.argv[2]
 const root = path.resolve(__dirname, '..')
 if (!compiled) require('node:module').registerHooks({
@@ -10,7 +16,7 @@ if (!compiled) require('node:module').registerHooks({
   },
 })
 const component = name => require(path.resolve(compiled || root, 'components', name + (compiled ? '.js' : '.ts')))
-const { homeHTML, journalHTML, needsYouShortcut, journalWaiting } = component('journal')
+const { homeHTML, journalHTML, needsYouShortcut, waitingIn, journalWaiting } = component('journal')
 const { homeCrew } = component('home-crew')
 let total = 0
 function rule(id, pass, fix, file = 'components/journal.ts') {
@@ -34,9 +40,9 @@ const returned = {...v,decisions:[],steps:[{...step,assignment:{...a,handback}},
 const writable = {...v,sitting:{}}
 for (const [name,view] of Object.entries({readonly:v,handback:returned,partial:{...writable,partial:true},crew:{...writable,decisions:[{...decision,waiting:'engineer'}]}})) {
   const html = homeHTML(view)+homeHTML(view,undefined,!!view.sitting,true)+journalHTML(view)
-  rule('REQUEST-'+name,!/\bNeeds you\b|data-home-needs|[0-9] needs? you/.test(html) && !journalWaiting(view),'Reserve Needs you for an available owner action.')
+  rule('REQUEST-'+name,!/\bNeeds you\b|\bWaiting on you\b|data-home-needs|[0-9] needs? you/.test(html) && !journalWaiting(view),'Reserve Needs you and Waiting on you for an available owner action.')
 }
-rule('ACTION',homeHTML(writable).includes('data-home-needs') && needsYouShortcut(writable).chosen===decision.entry,'Open the exact owner question with ⌘⇧D.')
+rule('ACTION',homeHTML(writable).includes('data-home-needs') && needsYouShortcut(writable).open==='sitting' && waitingIn(writable)[0].entry===decision.entry,'Open the exact owner question with ⌘⇧D.')
 const html = homeHTML(v)+journalHTML(v)
 rule('PAUSE', [step.title,step.outcome,'Engineer'].every(s=>homeHTML(v).includes(s)) && !/\d+ on hold|Last known ·|No step marked/.test(html),'Show the paused task, assignee and recorded reason.')
 rule('DUTY',homeCrew(active).includes('data-duty="assigned"') && homeHTML(active).includes(step.title),'Show current assignments.','components/home-crew.ts')

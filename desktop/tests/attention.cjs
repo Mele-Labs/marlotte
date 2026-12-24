@@ -390,21 +390,19 @@ test('a quiz is the first row of its Voyage’s Needs you, counted there, and th
     assert.equal((html.match(/data-need="/g) ?? []).length, n); assert.doesNotMatch(html, /data-quiz-line/); return html }
   let v = of({ id: 'z', questions: [q(1), q(2)], answers: [null, null] }, brief(), { decisions: [ask('q1'), ask('q2'), ask('3')] })
   let html = both(v)
-  assert.match(html, /<li data-need="quiz">[\s\S]*Which harbor 1\?[\s\S]*and 1 more question[\s\S]*data-open-quiz[\s\S]*Answer<[\s\S]*data-need="3"/)
-  assert.equal((html.match(/data-open-quiz/g) ?? []).length, 1)
-  assert.match(html, /The plan waits for your answers\./)
-  assert.equal(page.needsYouFocus(v), 'open-quiz')
+  assert.match(html, /<li data-need="quiz">[\s\S]*First mate has 2 questions[\s\S]*Which harbor 1\?[\s\S]*data-open-waiting="quiz"[\s\S]*data-need="3"/)
+  assert.equal((html.match(/data-open-waiting="quiz"/g) ?? []).length, 1)
+  assert.match(html, /First mate has questions for you before it plans\./)
   // Alone, and even with someone stuck, it is there and first.
   html = both(of({ id: 'z', questions: [q(1)], answers: [null] }, brief({ left: 1, total: 1 })))
   assert.match(html, /<button[^>]*id="open-quiz"[^>]*class="primary"/)
-  // What First mate lacks is sent from the row.
+  // What First mate lacks is said, and the row leads to where it is sent.
   html = both(of({ id: 'z', questions: [q(1)], answers: [{ pick: 0, words: '', state: 'recorded' }], told: 'not-sent', unsent: true }, { left: 0, total: 1, unsent: true }))
-  assert.match(html, /<li data-need="quiz">[\s\S]*First mate doesn’t have your answers yet[\s\S]*data-quiz-tell[^>]*>Send</)
+  assert.match(html, /<li data-need="quiz">[\s\S]*First mate doesn’t have all your answers[\s\S]*data-open-waiting="quiz"/)
   // A plan is read and approved in the Plan. The row leads there.
   v = of({ approval: { open: 'p1', covers: ['p1'] } }, { left: 0, total: 0, plan: 'approve' }, { decisions: [ask('p1')], steps: [{ id: 'a', title: 'Draw it', status: 'waiting', ...by }] })
   html = both(v)
-  assert.match(html, /<li data-need="quiz">[\s\S]*Approve First mate’s plan[\s\S]*data-quiz-plan-first[^>]*>Read the plan</)
-  assert.equal(page.needsYouFocus(v), 'approve-title')
+  assert.match(html, /<li data-need="plan">[\s\S]*The plan<[\s\S]*data-open-waiting="plan"/)
 })
 
 test('while the Engine is off no place gives a number or says that nothing waits', () => {
@@ -438,7 +436,7 @@ test('words from the crew are never markup, and a window with no list reads the 
 test('the sidebar marks whoever has stopped', () => {
   shown(view())
   const role = { name: 'first-mate', title: 'First mate', status: 'didnt-start', thread: [], halted: 'Couldn’t sign in' }
-  assert.match(crewRailRow(role), /data-crew-glyph="attention"[\s\S]*Couldn’t sign in/)
+  assert.match(crewRailRow(role), /data-lamp="wait"[\s\S]*Couldn’t sign in/)
   assert.doesNotMatch(crewRailRow(role), /Didn't start/)
 })
 
@@ -464,12 +462,11 @@ test('an answer First mate hasn’t been given is in the list, on Home and in it
   assert.equal(html.match(/data-untold/g).length, 1)
   assert.match(html, /<span data-count>1<\/span>[\s\S]*data-untold[\s\S]*id="tell-q1:a1"/)
   assert.doesNotMatch(html, /Nothing needs you/)
-  assert.equal(page.needsYouFocus(v), 'tell-q1:a1')
   // With a question too, both are one list with one filled button.
   const both = view({ decisions: [ask('1')], told: [t], unsent: [{ ...t, voyage: 'maps' }] })
   shown(both)
-  const lead = page.journalHTML(both).match(/<section data-waiting[\s\S]*?<\/ul>[\s\S]*?data-untold[\s\S]*?<\/section>/)[0]
-  assert.match(lead, /<span data-count>2<\/span>/)
+  const lead = page.journalHTML(both).match(/<section data-waiting[\s\S]*?<\/section>/)[0]
+  assert.match(lead, /<span data-count>2<\/span>[\s\S]*<ul data-needs>[\s\S]*data-need="1"[\s\S]*data-untold[\s\S]*<\/ul>/)
   assert.equal(lead.match(/class="primary"/g).length, 1)
 })
 

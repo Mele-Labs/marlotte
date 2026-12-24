@@ -1,6 +1,7 @@
 import { attention, names, type AttentionPort, type AttentionSettings, type Need } from '../application/attention'
 import { macButton } from '../components/attention'
-import { ago, diamond, needNote, needOpens, when } from '../components/journal'
+import { ago, diamond, when } from '../components/journal'
+import { needNote, needOpens } from '../components/needs'
 import { escape as e, icon } from '../components/module-menu'
 
 const SHOWN = 5
@@ -12,7 +13,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
   const mark = el('<button type="button" data-notices aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Meta+Shift+N"></button>')
   root.querySelector<HTMLElement>('header [data-do=settings]')!.before(mark)
   const panel = el('<section data-notices-panel role="dialog" aria-label="Notifications" tabindex="-1" hidden></section>')
-  const said = el('<p data-notices-said role="status"></p>')
+  const said = el('<p class="visually-hidden" data-notices-said role="status"></p>')
   root.append(panel, said)
   // What was listed when the panel opened. A row keeps its place until it closes, and new ones join at the end.
   let rows: Need[] = [], first = 0, all = false, last: number | undefined
@@ -45,7 +46,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
     const folded = !all && first > SHOWN + 1 ? first - SHOWN : 0
     const old = is.on ? '' : `<p>The Engine isn’t answering.${is.at ? ` This is from ${when(new Date(is.at).toISOString())}.` : ''}</p>`
     const missing = !is.on ? '' : (is.unchecked.length ? `<p>Marlotte couldn’t check ${is.unchecked.length > 2 ? `${is.unchecked.length} other Voyages` : e(names(is.unchecked))} for finished work.</p>` : '') + (is.checking ? '<p>Marlotte is still checking other Voyages for finished work.</p>' : '')
-    panel.innerHTML = `${rows.length ? `<header><h2>${!n && sure ? nothing : 'Needs you'}${n && sure ? ` <span data-count>${n}</span>` : ''}</h2></header>${old}<ul>${rows.filter((_, i) => !folded || i < SHOWN || i >= first).map(row).join('')}</ul>${folded ? `<button type="button" data-more>Show ${folded} more</button>` : ''}`
+    panel.innerHTML = `${rows.length ? `<h2>${!n && sure ? nothing : 'Needs you'}${n && sure ? ` <span data-count>${n}</span>` : ''}</h2>${old}<ul>${rows.filter((_, i) => !folded || i < SHOWN || i >= first).map(row).join('')}</ul>${folded ? `<button type="button" data-more>Show ${folded} more</button>` : ''}`
       : old || `<p>${checking ? 'Checking what needs you.' : nothing + '.'}</p>`}${missing}
       <footer>${is.mac === 'on' ? '' : `<p>${is.mac === 'blocked' ? 'Your Mac didn’t show Marlotte’s notification.' : 'Your Mac can tell you when work is stuck.'}</p>${macButton(is.mac)}`}<button type="button" data-preferences>Notification settings</button></footer>`
     panel.scrollTop = top

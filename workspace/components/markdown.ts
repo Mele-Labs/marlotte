@@ -4,6 +4,8 @@ import { escape as e } from '../design/ui'
 // markup or let provider input supply a tag, attribute or navigation target, but for a link to
 // something in Marlotte: a fixed form that holds only an id, and opens here when the owner presses it.
 const TOKEN = /`([^`\n]+)`|(?<![\w*])\*\*(?!\s)([^*\n]+)(?<!\s)\*\*(?![\w*])|(?<![\w*])\*(?!\s)([^*\n]+)(?<!\s)\*(?![\w*])|(?<!!)\[([^\[\]\n]+)\]\((https?:\/\/[^\s()<>"']+|marlotte:(?:page\/pg_[0-9A-HJKMNP-TV-Z]{26}|(?:voyage|mission)\/[a-z0-9][a-z0-9-]*|decision\/[a-z0-9][a-z0-9-]*\/ve_[0-9A-Za-z]+))\)/g
+// The owner's own words, exactly as written, but for what they chose with @: a link to something in Marlotte.
+export const ownWords = (text: string) => text.split(/(\[[^\[\]\n]+\]\(marlotte:[^\s()]+\))/).map((part, n) => n % 2 ? inline(part) : e(part)).join('')
 function inline(text: string) {
   let result = '', start = 0
   for (const match of text.matchAll(TOKEN)) {
@@ -45,7 +47,7 @@ function table(lines: string[], index: number) {
   const rule = cells(lines[index + 1])
   if (!rule.length || !rule.every(cell => /^:?-{3,}:?$/.test(cell))) return
   const headers = cells(lines[index])
-  if (headers.length !== rule.length || headers.some(cell => !cell)) return
+  if (headers.length !== rule.length || headers.every(cell => !cell)) return
   const render = (cell: string) => inline(cell.replaceAll('\\|', '|'))
   const rows: string[][] = []
   let next = index + 2
@@ -57,7 +59,7 @@ function table(lines: string[], index: number) {
   }
   // A column whose cells are all a word or two takes only their width.
   const long = headers.map((_, i) => [headers, ...rows].some(row => row[i].length > 16) ? ' data-long' : '')
-  const head = headers.map((cell, i) => `<th scope="col"${long[i]}>` + render(cell) + '</th>').join('')
+  const head = headers.map((cell, i) => cell ? `<th scope="col"${long[i]}>` + render(cell) + '</th>' : '<td></td>').join('')
   const body = rows.map(row => '<tr>' + row.map((cell, i) => `<td${long[i]}>` + render(cell) + '</td>').join('') + '</tr>').join('')
   return {
     next,

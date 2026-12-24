@@ -65,11 +65,12 @@ export function plainTemplate(text) {
 
 // Conservative source restrictions complement compiler resolution. This is an
 // engineering check for trusted source, not a sandbox for untrusted scripts.
+// 'navigator': names the crew role, as a key in a table.
 function checkSource(p, text) {
   const line = plainTemplate(text)
   if (line) throw Error('A plain string holds ${ in ' + p + ':' + line)
   if (
-    /\b(import\s*(?:\(|\/)|require\b|eval\b|Function\b|process\b|globalThis\b|fetch\b|XMLHttpRequest\b|WebSocket\b|EventSource\b|Worker\b|SharedWorker\b|navigator\b|electron\b|show\w+Picker\b)|@ts-(ignore|nocheck|expect-error)|\/\/\/\s*<reference|\\u(?:\{|[0-9a-fA-F]{4})/.test(
+    /\b(import\s*(?:\(|\/)|require\b|eval\b|Function\b|process\b|globalThis\b|fetch\b|XMLHttpRequest\b|WebSocket\b|EventSource\b|Worker\b|SharedWorker\b|navigator\b(?!': )|electron\b|show\w+Picker\b)|@ts-(ignore|nocheck|expect-error)|\/\/\/\s*<reference|\\u(?:\{|[0-9a-fA-F]{4})/.test(
       text,
     )
   )
@@ -188,7 +189,7 @@ export function bundle(dir, snapshot, desktop = false) {
   }
   add(desktop ? 'browser/development.ts' : 'browser/main.ts')
   if (desktop && [...modules.keys()].some((id) =>
-    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/beside.ts','browser/customize.ts','browser/cut-names.ts','browser/deck.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/notices.ts','browser/reports.ts','browser/thing-menus.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/menu.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/own-cards.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/quiz.ts'].includes(id))
+    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/beside.ts','browser/settles.ts','browser/hints.ts','browser/cut-names.ts','browser/deck.ts','browser/deck-raw.ts','browser/unfinished.ts','browser/note-mode.ts','browser/notes.ts','browser/notices.ts','browser/rail-rows.ts','browser/said.ts','browser/reports.ts','browser/thing-menus.ts','browser/things.ts','browser/development.ts','browser/life.ts','browser/menu.ts','browser/patch.ts','browser/released.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/own-session.ts','browser/own-cards.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/quiz.ts'].includes(id))
   )) throw Error('Desktop includes a simulation or browser bridge')
   return [...modules.values()].join(',')
 }
@@ -240,7 +241,7 @@ export function checkPreferences(src) {
     throw Error('Unregistered style')
   for (const [, body] of css.matchAll(/(?:animation|transition)\s*:\s*([^;}]+)/g))
     if (
-      !['crew-breathe var(--t-crew-signal) steps(9) infinite', 'crew-signal var(--t-crew-signal) steps(9) infinite',
+      !['crew-breathe var(--t-crew-signal) steps(9) infinite', 'lamp-late var(--t-standard) var(--t-lamp-late) backwards',
         'quiz-on var(--t-arrival) var(--ease-enter)', 'quiz-settle var(--t-arrival) var(--ease-enter) backwards',
         // The fold (components/fold.ts), on a transition so that it can turn back halfway.
         'rotate var(--t-standard) var(--ease)', 'block-size var(--t-standard) var(--ease), opacity var(--t-standard) var(--ease), content-visibility var(--t-standard) allow-discrete'].includes(body.trim()) &&

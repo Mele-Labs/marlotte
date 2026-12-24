@@ -138,7 +138,8 @@ async function start(root) {
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
   const journal = pkg.buildPlan?.journal
-  const below = deck({ engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
+  let presses
+  const below = deck({ presses: () => presses, engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
     app: { build: pkg.pin, profile: pkg.profile, pid: process.pid, runtime: process.versions.electron, engineHome: journal?.home ?? null, folder: root } })
   for (const [name, fn] of Object.entries(below)) handle('deck-' + name, fn)
   let crewHost, dialogue, externalDialogue, attention
@@ -213,26 +214,11 @@ async function start(root) {
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
+  presses = voyage?.sitting
   crewHost?.join?.(voyage?.quiz, voyage?.rulings)
   if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
-  // The one list of what needs the owner (attention.cjs), where this app can take their answers and every
-  // conversation is a session of its own. Another build would miss what its crew asks.
-  if (voyage?.sitting && crewHost?.hasOwn) {
-    const { today, open, onMac } = require('./attention.cjs'), front = () => !!BrowserWindow.getFocusedWindow()
-    const mac = onMac({ silent, front, reach(need) {
-      const win = BrowserWindow.getAllWindows()[0]
-      reveal(win)
-      if (need) win?.webContents.send('attention-open', need)
-    } })
-    attention = open({ source: today({ journal: voyage.attention, own: crewHost }), record: port.attention, mac, changed: () => broadcast('attention-changed') })
-    handle('attention-read', () => attention.read())
-    handle('attention-saw', (_, ids) => attention.saw(ids))
-    handle('attention-set', (_, next) => attention.set(next))
-    handle('attention-stayed', () => attention.saidStayed())
-    handle('attention-allow', () => attention.allow())
-    mac.follow(attention)
-    attention.look()
-  }
+  // The one list, where this app can take the owner's answers and has every conversation. Another would miss what its crew asks.
+  if (voyage?.sitting && crewHost?.hasOwn) attention = require('./attention.cjs').serve({ silent, front: () => !!BrowserWindow.getFocusedWindow(), win: () => BrowserWindow.getAllWindows()[0], reveal, journal: voyage.attention, own: crewHost, record: port.attention, handle, broadcast })
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
   const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage, crewHost?.work) : undefined
   if (dialogue) {
@@ -312,9 +298,24 @@ async function start(root) {
   })
   handle('preferences', () => port.preferences.snapshot())
   handle('sections', () => port.sections.read())
-  handle('sections-save', (sender, text) => {
-    const ok = port.sections.save(text)
-    if (ok) for (const v of views) if (v !== sender) v.send('sections-changed', text)
+  handle('sidebar', () => port.sidebar.read())
+  handle('sidebar-unread', () => port.sidebar.unread())
+  handle('sidebar-save', (sender, text) => {
+    const ok = port.sidebar.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('sidebar-changed', text)
+    return ok
+  })
+  handle('blocks', () => port.blocks.read())
+  handle('blocks-unread', () => port.blocks.unread())
+  handle('blocks-save', (sender, text) => {
+    const ok = port.blocks.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('blocks-changed', text)
+    return ok
+  })
+  handle('away', () => port.away.read())
+  handle('away-save', (sender, text) => {
+    const ok = port.away.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('away-changed', text)
     return ok
   })
   handle('beside', () => port.beside.read())
@@ -384,11 +385,11 @@ async function start(root) {
     if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
     const unkept = await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))
     if (!unkept.some(Boolean)) return
-    // Only how a Voyage is arranged, when no words are at stake.
-    const words = unkept.some(u => u && u !== 'arrangement')
+    // Only how something is arranged, when no words are at stake.
+    const words = unkept.some(u => u && !Array.isArray(u)), arranged = [...new Set(unkept.flatMap(u => Array.isArray(u) ? u : []))]
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
-      message: words ? 'Quit without your latest words?' : 'Quit without saving how you arranged this Voyage?',
-      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'It opens as it was saved last.' })
+      message: words ? 'Quit without your latest words?' : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
+      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'What isn’t saved opens as it was saved last.' })
     if (response !== 1) return
     attention?.close()
     await Promise.allSettled([crewHost?.close(), voyage?.close()])
@@ -450,12 +451,13 @@ async function start(root) {
         replace: (word) => v.replaceMisspelling(word),
         lookUp: () => v.showDefinitionForSelection(),
         turn: (kind) => v.send('menu', 'turn:' + kind),
+        ...(crewHost?.reports ? { note: () => v.send('menu', 'here:note') } : {}),
+        deck: () => v.send('menu', 'here:deck'),
       })).popup({ window: win })
     })
     win.on('close', (e) => {
       e.preventDefault()
-      // The last window goes out of sight and Marlotte stays in the Dock, with the crew at work. Quit quits.
-      if (attention && views.size === 1) return attention.closed(), void (win.isFullScreen() ? (win.once('leave-full-screen', () => win.hide()), win.setFullScreen(false)) : win.hide())
+      if (views.size === 1 && attention?.hide(win)) return
       void close([v], false)
     })
     v.on('destroyed', () => views.delete(v))
@@ -522,9 +524,7 @@ async function start(root) {
     void close([...views], true)
   })
   app.on('window-all-closed', () => {
-    if (closing.closing) return
-    attention?.close()
-    void Promise.all([crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
+    if (!closing.closing) void Promise.all([attention?.close(), crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
   })
   if (!silent)
     app.on('activate', () => {

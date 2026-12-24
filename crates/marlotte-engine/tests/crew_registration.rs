@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use marlotte_engine::api::{Call, Caller, CallerKind, Credential, ErrorCode, Reply};
 use marlotte_engine::registry::sha256_hex;
-use marlotte_engine::Engine;
+use marlotte_engine::{Engine, ManualClock};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -24,6 +24,14 @@ fn home() -> (TempDir, Engine) {
     let dir = tempfile::tempdir().unwrap();
     let engine = Engine::open(dir.path()).unwrap();
     (dir, engine)
+}
+
+/// An Engine whose clock stands still at the start of a minute, for limits that are counted by the minute.
+fn home_at_one_minute() -> (TempDir, Engine, Arc<ManualClock>) {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::new(time::OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap()));
+    let engine = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+    (dir, engine, clock)
 }
 
 fn owner_token(home: &Path) -> String {
@@ -566,7 +574,7 @@ fn r8_no_token_is_kept_in_the_store_receipts_or_events() {
 
 #[test]
 fn r6_an_unknown_token_is_refused_with_a_bounded_number_of_receipts() {
-    let (dir, engine) = home();
+    let (dir, engine, _) = home_at_one_minute();
     for n in 0..12 {
         let reply = call(&engine, &holder("random-token"), "fleet.status", json!({}), None);
         refused(&reply, ErrorCode::Forbidden, Some("unknown_binding"));
@@ -595,9 +603,27 @@ fn r6_an_unknown_token_is_refused_with_a_bounded_number_of_receipts() {
     assert_eq!(receipts(dir.path(), "forbidden").len(), 60, "sixty a minute in all");
 }
 
+/// The bound is on the store, by the clock's minute: two floods either side of its turn each fill one minute's cap.
+#[test]
+fn r6_two_floods_either_side_of_a_minutes_turn_keep_a_minutes_receipts_each() {
+    let (dir, engine, clock) = home_at_one_minute();
+    let flood = |name: &str| {
+        for n in 0..80 {
+            let reply = call(&engine, &holder(&format!("{name}-{n}")), "fleet.status", json!({}), None);
+            refused(&reply, ErrorCode::Forbidden, Some("unknown_binding"));
+        }
+        receipts(dir.path(), "forbidden").len()
+    };
+    clock.advance(time::Duration::seconds(59));
+    assert_eq!(flood("before"), 60);
+    clock.advance(time::Duration::seconds(1));
+    assert_eq!(flood("after"), 120);
+    assert_eq!(flood("more"), 120, "and no more in that minute");
+}
+
 #[test]
 fn r6_a_flood_of_unknown_tokens_leaves_room_for_a_replaced_holder_and_a_wrong_owner_token() {
-    let (dir, engine) = home();
+    let (dir, engine, _) = home_at_one_minute();
     register(&engine, dir.path(), "first-mate");
     bound(&engine, dir.path(), "token-a");
     bound(&engine, dir.path(), "token-b");
