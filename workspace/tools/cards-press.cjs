@@ -2,7 +2,7 @@
 // Chromium against a staged renderer. The Voyages, the quiz and the answers are the real desktop/quiz.cjs and
 // sitting.cjs over a stand-in CLI, behind the real preload. First mate's lines are written here.
 //
-//   node workspace/tools/cards-press.cjs <staged src> [folder for pictures]
+//   node workspace/tools/cards-press.cjs <staged src> [folder for pictures]     CARDS_ONLY=<pattern> runs some of it
 //
 // Stage as quiz-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
@@ -16,11 +16,11 @@ if (shots) fs.mkdirSync(shots, { recursive: true })
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-really-cool', COOL = 'Build something really cool'
 
-async function start(browser, { width = 1440, theme = 'fieldnotes' } = {}) {
+async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cards-press-')), j = journal(dir)
   let page, lost = false, rev = 1, n = 0
   const told = () => void page?.evaluate(() => { window.__changed?.(); window.__own?.() }).catch(() => {})
-  const here = { slug: HERE, title: 'Remind students before class', recorded: at }, there = { slug: NEW, title: COOL, recorded: at }
+  const here = { slug: HERE, title: 'Remind students before class', recorded: at }, there = { slug: NEW, title: COOL, goal: 'Nobody forgets a class.', recorded: at }
   let listed = [here, there]
   const app = j.start(here, () => { rev++; told() }, [there]), { host } = app
   const t = conversation(host), lines = t.thread
@@ -36,17 +36,19 @@ async function start(browser, { width = 1440, theme = 'fieldnotes' } = {}) {
     if (channel !== 'operator-read') calls.push([channel, r])
     if (channel === 'operator-read') return { journal: { ...app.view(), read: at, omitted: 0, partial: false, ...(lost ? { lost: 'unreachable' } : {}), voyages: listed.map(v => { const { has, waiting, ...quiz } = v === here ? {} : host.brief(v.slug) ?? {}; return { status: 'open', started: false, ...v, ...(waiting === undefined ? {} : { waiting: 1, quiz }) } }) } }
     if (channel === 'journal-choose') return true
-    if (channel === 'voyage-drafts-read') return { fields: {} }
-    if (channel === 'voyage-drafts-keep') return true
+    if (channel === 'voyage-drafts-read') return { fields: { ...kept } }
+    if (channel === 'voyage-drafts-keep') { kept = r.fields; return true }
     if (channel !== 'quiz-act') return null
     // As journal.cjs takes it.
     if (!host.answers(r.voyage)) return false
     if (r.action === 'tell') return host.send(r.voyage)
+    if (r.action === 'ask') return host.startQuiz(r.voyage)
+    if (r.action === 'plan') return host.startPlan(r.voyage)
     try { host.act(r, r.voyage); await app.idle(); rev++; return true } catch { return false }
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
-    items: lines.map(i => { const card = host.card(i); return { ...i, rev, ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
+    items: lines.map(i => { const card = host.card(i), answers = host.given(i); return { ...i, rev, ...(answers ? { answers } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   await context.addInitScript(({ preload }) => {
     const on = {}, sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
     const profile = { schema: 1, revision: 0, application: {}, device: {} }, draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
@@ -71,7 +73,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes' } = {}) {
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
   const add = x => { const i = { id: 'i' + ++n, at: new Date().toISOString(), ...x }; lines.push(i); rev++; return i }
-  return { page, app, j, t, errors, calls, lines, add, here, there,
+  return { kept: () => kept, page, app, j, t, errors, calls, lines, add, here, there,
     did: (name, input, output, more) => add({ kind: 'tool', use: 'u' + (n + 1), name: name.startsWith('=') ? name.slice(1) : 'mcp__marlotte__' + name, input, output: typeof output === 'string' ? output : JSON.stringify(output), ...more }),
     show: async () => { await app.idle(); rev++; told(); await page.waitForTimeout(250) },
     away: async on => { lost = on; j.mode(on ? 'down' : ''); rev++; told(); await page.waitForTimeout(250) },
@@ -89,8 +91,9 @@ const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
 
 ;(async () => {
+  const only = process.env.CARDS_ONLY && new RegExp(process.env.CARDS_ONLY)
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
-  const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
+  const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) await part(`${width} ${theme}`, async () => {
       const name = `${width} ${theme}`, file = `${width}-${theme}`, s = await start(browser, { width, theme }), { page } = s
@@ -101,7 +104,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.did('=Bash', { command: 'git log -3', description: 'Read the three latest decision commits' }, 'abc')
         s.did('voyage_create', { title: COOL, brief: 'Something nobody has seen.' }, { voyage: NEW, title: COOL })
         await s.talk(); await s.show()
-        const thread = page.locator('[data-own-thread]'), card = page.locator('[data-own-card] [data-home-work] button')
+        const thread = page.locator('[data-own-thread]'), card = page.locator('[data-own-card] [data-ship-focus]')
         check(`${name}: the Voyage is Home’s card, with its scene and name`, await card.count() === 1 && /Build something really cool/.test(await text(card)) && await card.locator('svg').count() > 0, await text(thread))
         check(`${name}: housekeeping isn’t shown, and a command is its description`, !/ToolSearch|Tool search|\bRan\b/.test(await text(thread)) && /Read the three latest decision commits/.test(await text(thread)), await text(thread))
         check(`${name}: a line of Marlotte’s own has nothing to open`, await page.locator('[data-own-item=tool] details').count() === 1, await page.locator('[data-own-item=tool] details').count())
@@ -183,7 +186,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check(`${name}: lines fade under First mate’s name`, await page.locator('[data-own-head] >> visible=true').first().evaluate(x => { const a = getComputedStyle(x, '::after'); return /gradient/.test(a.backgroundImage) && parseFloat(a.height) >= 12 }))
         await s.shot(file + '-7-scrolled')
         await card.scrollIntoViewIfNeeded()
-        await card.click(); await page.waitForTimeout(200)
+        await card.locator('button').click(); await page.waitForTimeout(200)
         check(`${name}: one press opens the Voyage`, s.calls.some(([c, x]) => c === 'journal-choose' && x === NEW), s.calls.map(c => c[0]))
         check(`${name}: no errors`, !s.errors.length, s.errors)
       } finally { await s.close() }
@@ -265,6 +268,237 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.j.plan(HERE, steps); await s.show()
         check(`no plan ${width}: with one, none of it is left`, /Draw three versions/.test(await text(plan)) && !/no plan yet/.test(await text(plan)), await text(plan))
         check(`no plan ${width}: no errors`, !s.errors.length && !!said, s.errors)
+      } finally { await s.close() }
+    })
+
+    // From a goal to an approved plan with nobody scrolling: what is asked is in view when it arrives, and stays there.
+    for (const width of [1440, 390]) for (const keys of [false, true]) await part(`goal to plan ${width}${keys ? ' keys' : ''}`, async () => {
+      const name = `goal to plan ${width}${keys ? ' by keys' : ''}`, file = `goal-${width}${keys ? '-keys' : ''}`, s = await start(browser, { width, theme: keys ? 'midnight' : 'fieldnotes' }), { page } = s
+      const thread = page.locator('[data-own-thread]'), box = page.locator('[data-own-quiz]'), plan = page.locator('[data-own-plan]'), below = page.locator('[data-own-below] button'), scroller = page.locator('[data-own-scroll]')
+      const LONG = 'First mate says a good deal here, in two or three lines, so that what came before it has to give way to it in a narrow window. '.repeat(3)
+      // Where it is, between First mate's name and the message box.
+      const inView = at => at.evaluate(x => { const s = x.closest('[data-own-scroll]'), r = x.getBoundingClientRect(), top = s.querySelector('[data-own-head]').getBoundingClientRect().bottom, foot = s.getBoundingClientRect().bottom; return r.top >= top - 1 && r.bottom <= foot + 1 })
+      const press = async at => { const b = await at.boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2) }
+      const top = () => scroller.evaluate(x => x.scrollTop)
+      try {
+        await s.talk()
+        s.add({ kind: 'you', text: 'I want nobody to forget a class.' })
+        for (let i = 0; i < 5; i++) s.add({ kind: 'role', text: LONG })
+        s.did('voyage_create', { title: COOL, brief: 'x' }, { voyage: NEW, title: COOL }); await s.show()
+        const wide = page.locator('[data-own-card] [data-ship-focus]'), card = await wide.boundingBox(), col = await thread.boundingBox()
+        check(`${name}: the Voyage’s card is as wide as the conversation, with its goal`, card.width >= col.width - 2 && /Nobody forgets a class\./.test(await text(wide)), [card, col, await text(wide)])
+        if (width > 1000) check(`${name}: and its name is on one line`, await wide.locator('h2').evaluate(x => x.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(x).lineHeight)))
+        await s.shot(file + '-1-voyage')
+        s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show()
+        const heading = box.locator('[id$=quiz-title]')
+        check(`${name}: the question is in view when it arrives`, await inView(heading), await top())
+        s.add({ kind: 'role', text: LONG }); await s.show()
+        check(`${name}: and nothing said after it pushes it away`, await inView(heading), await top())
+        await s.shot(file + '-2-question')
+        for (let i = 0; i < 3; i++) {
+          if (keys) { await box.locator('input').first().focus(); await page.keyboard.press('Space'); await page.keyboard.press('Meta+Enter') }
+          else { await press(box.locator('[data-quiz-choice]').first()); await box.locator('[data-quiz-answer]').click() }
+          if (i < 2) { await title(page, quiz[i + 1].question); await page.waitForTimeout(100); check(`${name}: question ${i + 2} is in view`, await inView(heading), await top()) }
+        }
+        await title(page, 'That’s settled').catch(() => {})
+        s.t.working = true; s.app.host.look(); await s.show()
+        const you = page.locator('[data-own-item=you]').last()
+        check(`${name}: what was answered is one line in the conversation`, /You answered 3 questions$/.test(await text(you)), await text(you))
+        check(`${name}: each answer is there once`, (await text(thread)).split('Everyone with a class').length === 2, await text(thread))
+        await s.shot(file + '-3-answered')
+        s.j.plan(NEW, steps); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1 }); await s.show()
+        const both = async () => await inView(plan.locator('strong').first()) && await inView(plan.locator('ol li').first())
+        check(`${name}: the plan’s heading and first step are in view when it arrives`, await both(), await top())
+        s.add({ kind: 'role', text: LONG }); s.add({ kind: 'role', text: LONG }); await s.show()
+        check(`${name}: and stay there`, await both(), await top())
+        check(`${name}: with nothing over it`, !await below.isVisible())
+        await s.shot(file + '-4-plan')
+        check(`${name}: the quiz folds to a line, with the way to the plan`, /^3 answers Read the plan$/.test(await text(box)), await text(box))
+        await box.locator('summary').click(); check(`${name}: which opens to the answers, with Change`, await box.locator('[data-quiz-go]').count() === 3 && await box.locator('ul').isVisible(), await text(box))
+        await box.locator('[data-to-plan]').click()
+        check(`${name}: Read the plan goes to the plan here`, await both() && !s.calls.some(([c]) => c === 'journal-choose'), s.calls.map(c => c[0]))
+        await plan.locator('[data-approve-yes]').focus(); await page.keyboard.press('Enter'); await page.waitForSelector('[data-own-plan] [data-own-fold]'); await s.show()
+        check(`${name}: approved, no green button is left`, !await thread.locator('button.primary').count() && !await box.locator('[data-to-plan]').count(), await text(thread))
+        await s.list([s.here, { ...s.there, started: true }]); await s.show()
+        check(`${name}: under way, the card says Running`, /Running/.test(await text(wide)), await text(wide))
+        check(`${name}: nothing runs past the edge`, await fits(page))
+        await s.shot(file + '-5-approved')
+        check(`${name}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+
+    // What arrives while they read further up, or write, waits below and says so.
+    for (const width of [1440, 390]) await part(`below ${width}`, async () => {
+      const s = await start(browser, { width }), { page } = s, box = page.locator('[data-own-quiz]'), plan = page.locator('[data-own-plan]'), below = page.locator('[data-own-below] button'), scroller = page.locator('[data-own-scroll]')
+      const top = () => scroller.evaluate(x => x.scrollTop)
+      try {
+        for (let i = 0; i < 14; i++) s.add({ kind: 'role', text: 'A line of some length that First mate wrote. '.repeat(6) })
+        await s.talk(); await s.show()
+        const b = await scroller.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.wheel(0, -600); await page.waitForTimeout(200)
+        const was = await top()
+        s.j.ask(HERE); s.did('quiz_ask', { voyage: HERE, questions: quiz }, { voyage: HERE, asked: [] }); await s.show()
+        check(`below ${width}: reading further up, nothing moves, and it says there are questions`, Math.abs(await top() - was) < 2 && /First mate has questions/.test(await text(below)), [was, await top()])
+        check(`below ${width}: nor does that cover any of it`, await below.evaluate(x => x.getBoundingClientRect().top >= document.querySelector('[data-own-scroll]').getBoundingClientRect().bottom))
+        await s.shot(`below-${width}-1`)
+        await below.click()
+        check(`below ${width}: pressed, the question is there with the keyboard on it`, await page.evaluate(() => /quiz-title$/.test(document.activeElement.id)) && !await below.isVisible(), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)))
+        await box.locator('textarea').fill('Half a thought'); await box.locator('textarea').focus()
+        const at = await top()
+        s.j.plan(NEW, steps); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1 }); await s.show()
+        check(`below ${width}: writing an answer, a plan that arrives doesn’t move it, and is said to be there`, Math.abs(await top() - at) < 2 && /Your plan is ready/.test(await text(below)) && await page.evaluate(() => document.activeElement.tagName) === 'TEXTAREA', [at, await top()])
+        await s.shot(`below-${width}-2`)
+        await below.click()
+        check(`below ${width}: pressed, the plan is there`, await plan.locator('strong').first().evaluate(x => { const r = x.getBoundingClientRect(); return r.top > 0 && r.bottom < x.closest('[data-own-scroll]').getBoundingClientRect().bottom }))
+        check(`below ${width}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+
+    // One press asks for a plan. While one is written nothing else is offered.
+    for (const width of [1440, 390]) await part(`ask for a plan ${width}`, async () => {
+      const s = await start(browser, { width }), { page } = s, plan = page.locator('[data-plan]')
+      const open = async () => { await s.go('home'); await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click(); await page.waitForSelector('[data-plan]') }
+      try {
+        await s.show(); await open()
+        await plan.locator('[data-ask-plan]').click(); await page.waitForSelector('[data-own-thread] >> visible=true'); s.t.working = true; await s.show()
+        check(`ask for a plan ${width}: one press sends it, once`, s.lines.filter(x => x.kind === 'you').length === 1 && /Please propose a plan/.test(await text(page.locator('[data-own-item=you]'))) && await page.locator('[data-own-box] textarea').inputValue() === '', s.lines)
+        await open()
+        check(`ask for a plan ${width}: while it is at it, no quiz and no second plan are offered`, !await page.locator('[data-quiz-ask], [data-ask-plan]').count(), await text(plan))
+        await s.shot(`ask-plan-${width}`)
+        check(`ask for a plan ${width}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+
+    // Four views, whole words, in a narrow window.
+    for (const theme of ['fieldnotes', 'midnight']) await part(`views 390 ${theme}`, async () => {
+      const s = await start(browser, { width: 390, theme }), { page } = s
+      try {
+        s.j.ask(HERE)
+        const [first] = s.j.entries()
+        s.j.put([...s.j.entries(), { ...first, id: 've_free', seq: 91, key: 'free', body: { question: 'What would make it cool?', status: 'requested', waiting_on: 'owner' } }]); await s.show()
+        await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click()
+        const views = page.locator('[data-voyage-views] button:not([hidden])'); await views.first().waitFor()
+        const seen = await views.evaluateAll(a => a.map(b => [b.innerText.trim(), b.querySelector('span').getClientRects().length, b.scrollWidth <= b.clientWidth, b.getBoundingClientRect().right]))
+        check(`views 390 ${theme}: all four are whole and in the window`, seen.length === 4 && seen.every(([, lines, fits, right]) => lines === 1 && fits && right <= 390), seen)
+        await s.shot(`views-390-${theme}`)
+      } finally { await s.close() }
+    })
+
+    // A plan that changes under a card says so on whichever card is there now.
+    await part('changed plan', async () => {
+      const s = await start(browser), { page } = s, plan = page.locator('[data-own-plan]')
+      try {
+        s.j.plan(NEW, steps)
+        s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1 })
+        await s.talk(); await s.show()
+        const again = [{ ...steps[0], title: 'Draw ten versions' }, ...steps.slice(1)]
+        const call = s.did('voyage_plan', { voyage: NEW, steps: again }, '', { running: true })
+        s.j.plan(NEW, again, { over: true }); await s.show()
+        check('changed plan: the card says it changed', /This plan changed since you last looked/.test(await text(plan)) && !await plan.locator('[data-approve-yes]').count(), await text(plan))
+        Object.assign(call, { running: false, output: '{"voyage":"x"}' }); await s.show()
+        check('changed plan: so does the card that takes its place, with no Approve', await plan.count() === 1 && /This plan changed since you last looked/.test(await text(plan)) && !await plan.locator('[data-approve-yes]').count(), await text(plan))
+        await plan.locator('[data-approve-see]').click()
+        check('changed plan: which shows what changed', /What changed:\s*Changed Draw ten versions\s*Was: Draw three versions/.test(await text(plan)) && await plan.locator('[data-approve-yes]').count() === 1, await text(plan))
+        s.did('voyage_plan', { voyage: NEW, steps: again }, { voyage: NEW, revision: 2 }); await s.show()
+        check('changed plan: and that stays through another card', /What changed:\s*Changed Draw ten versions/.test(await text(plan)), await text(plan))
+        check('changed plan: no errors', !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+
+    // Words begun on an answer are kept until an answer is recorded, whatever becomes of the question.
+    await part('half written', async () => {
+      const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]'), HALF = 'Only those who missed one before'
+      const saved = () => Object.values(s.kept()).includes(HALF)
+      try {
+        s.j.ask(NEW)
+        s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] })
+        await s.talk(); await s.show()
+        await box.locator('textarea').fill(HALF); await s.show()
+        check('half written: it is on disk', saved(), s.kept())
+        await s.list([s.here, { ...s.there, status: 'done' }]); await s.show()
+        check('half written: the Voyage closed, it still is', saved(), s.kept())
+        check('half written: and it is there to read, with why', /You hadn’t sent this/.test(await text(box)) && (await text(box)).includes(HALF), await text(box))
+        await s.shot('half-closed')
+        await s.list([s.here, s.there]); await s.show()
+        check('half written: open again, it is back in the answer', await box.locator('textarea').inputValue() === HALF, await box.locator('textarea').inputValue())
+        const [one] = s.j.entries()
+        s.j.put([...s.j.entries(), { id: 've_back', seq: 90, key: 'back', voyage: NEW, kind: 'decision', caller: 'agent:first-mate@marlotte', supersedes: one.id, body: { ...one.body, status: 'withdrawn', waiting_on: undefined } }])
+        await s.show()
+        check('half written: the question taken back, it is kept and there to read', saved() && /took back[^]*You hadn’t sent this/.test(await text(box)) && (await text(box)).includes(HALF), [s.kept(), await text(box)])
+        check('half written: and never in the next question’s answer', await box.locator('textarea').inputValue() === '', await box.locator('textarea').inputValue())
+        await s.shot('half-taken-back')
+        await box.locator('[data-kept-remove]').click(); await s.show()
+        check('half written: Remove takes it off this Mac', !saved() && !(await text(box)).includes(HALF), [s.kept(), await text(box)])
+        // An answer recorded is done with its words.
+        await box.locator('textarea').fill('By post'); await box.locator('[data-quiz-answer]').click(); await title(page, quiz[2].question); await s.show()
+        check('half written: one that was sent isn’t kept', !Object.values(s.kept()).includes('By post') && !/hadn’t sent/.test(await text(box)), [s.kept(), await text(box)])
+        check('half written: no errors', !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+
+    // The same on the Voyage's own page.
+    for (const width of [1440, 390]) await part(`half written, page ${width}`, async () => {
+      const s = await start(browser, { width }), { page } = s, own = page.locator('[data-journal]')
+      try {
+        s.j.ask(HERE); await s.show()
+        await page.locator('[data-home-needs] [data-quiz-open]').first().click()
+        await page.waitForSelector('#quiz-title')
+        await own.locator('textarea').fill('Only on Mondays')
+        const [one] = s.j.entries()
+        s.j.put([...s.j.entries(), { ...one, id: 've_other', seq: 90, key: 'other', caller: 'agent:first-mate@marlotte', supersedes: one.id, body: { ...one.body, status: 'withdrawn', waiting_on: undefined } }])
+        await s.show()
+        check(`half written, page ${width}: taken back, the words are there with why`, /took back this question[^]*hadn’t sent this:[^]*Only on Mondays/.test(await text(own)) && Object.values(s.kept()).includes('Only on Mondays'), await text(own))
+        await s.shot(`half-page-${width}`)
+        await own.locator('[data-kept-remove]').click()
+        check(`half written, page ${width}: Remove takes them away`, !/Only on Mondays/.test(await text(own)) && !Object.values(s.kept()).includes('Only on Mondays'), await text(own))
+        check(`half written, page ${width}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+
+    // What was said about one plan is never in the box for the next, in either place.
+    for (const from of ['card', 'page']) await part(`changes from the ${from}`, async () => {
+      const s = await start(browser), { page } = s, WORDS = 'Use both.', asked = () => s.j.entries().filter(x => x.body.status === 'resolved' && /Ask for changes/.test(x.body.resolution))
+      const card = page.locator('[data-own-plan]'), own = page.locator('[data-journal] [data-approve]')
+      const toPage = async () => { await s.go('home'); await page.locator('[data-home-needs] [data-quiz-open], [data-home-work] [data-home-continue]').first().click(); await own.first().waitFor() }
+      try {
+        s.j.plan(HERE, steps)
+        s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 1 })
+        await s.talk(); await s.show()
+        await card.locator('[data-approve-change]').click()
+        await card.locator('textarea').fill(WORDS); await s.show()
+        await toPage()
+        if (from === 'page') {
+          await own.locator('[data-approve-change]').click()
+          check('changes: what was written in the card is on the page', await own.locator('textarea').inputValue() === WORDS)
+          await own.locator('[data-approve-send]').click()
+        } else { await s.talk(); await card.locator('[data-approve-send]').click() }
+        await s.show()
+        check(`changes from the ${from}: recorded once, and off the disk`, asked().length === 1 && !Object.values(s.kept()).includes(WORDS), [asked().length, s.kept()])
+        s.j.plan(HERE, [{ ...steps[0], title: 'Draw both' }, steps[1]]); s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 2 }); await s.show()
+        await toPage()
+        if (await own.locator('[data-approve-see]').count()) await own.locator('[data-approve-see]').click()
+        await own.locator('[data-approve-change]').click()
+        check(`changes from the ${from}: the next plan’s box on the page is empty`, await own.locator('textarea').inputValue() === '', await own.locator('textarea').inputValue())
+        await own.locator('[data-approve-cancel]').click()
+        await s.talk(); await s.show()
+        if (await card.locator('[data-approve-see]').count()) await card.locator('[data-approve-see]').click()
+        check(`changes from the ${from}: the card asks about the next plan, with no form left open`, !await card.locator('textarea').count(), await text(card))
+        await card.locator('[data-approve-change]').click()
+        check(`changes from the ${from}: and its box is empty too`, await card.locator('textarea').inputValue() === '', await card.locator('textarea').inputValue())
+        await card.locator('[data-approve-send]').click(); await s.show()
+        check(`changes from the ${from}: nothing is recorded again`, asked().length === 1, asked().length)
+        check(`changes from the ${from}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+    // The app closed after they were recorded and before the box was emptied.
+    await part('changes, then closed', async () => {
+      const s = await start(browser, { kept: { ['approve-words-' + HERE]: 'Use both.' } }), { page } = s, card = page.locator('[data-own-plan]')
+      try {
+        s.j.plan(HERE, steps)
+        const ask = s.j.entries().at(-1)
+        s.j.put([...s.j.entries(), { ...ask, id: 've_said', seq: 90, key: 'said', caller: 'person:owner', supersedes: ask.id, body: { ...ask.body, status: 'resolved', waiting_on: undefined, resolution: 'Ask for changes\nUse both.' } }])
+        s.did('voyage_plan', { voyage: HERE, steps }, { voyage: HERE, revision: 1 })
+        await s.talk(); await s.show()
+        check('changes, then closed: what was recorded isn’t kept', !Object.values(s.kept()).includes('Use both.'), [s.kept(), await text(card)])
       } finally { await s.close() }
     })
 

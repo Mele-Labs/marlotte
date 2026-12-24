@@ -118,7 +118,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (own) {
       p.own = []
       const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
-      window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async (_, draft) => { p.kept = draft; return true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true, ...(r.action === 'may' ? { may: { freely: ['Read Voyages', 'Change Voyages'], asks: ['Release'], never: [] } } : {}) } },
+      window.offlineVoyage.crew.own = { draft: { read: async () => ({ text: '', pictures: [] }), keep: async (_, draft) => { p.kept = draft; return true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
         page: async () => structuredClone(p.mate) }
       p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }
@@ -289,7 +289,7 @@ if (require.main === module) (async () => {
       await goHome(page)
       await field.fill('Half a message')
       await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'architecture' ? { ...r, status: 'idle', busy: false } : r) }) })
-      await page.waitForFunction(() => ![...document.querySelectorAll('nav [data-crew-rail]')].some(x => x.innerText.includes('Turn in progress')))
+      await page.waitForFunction(() => ![...document.querySelectorAll('nav [data-crew-rail]')].some(x => x.innerText.includes('Working')))
       check('a crew change keeps the words and focus', (await field.inputValue()) === 'Half a message' && (await focus(page)) === 'crew-say-first-mate', await focus(page))
       await page.locator('#home-crew-first-mate').click()
       await page.waitForSelector('[data-crew-page=first-mate] >> visible=true')
@@ -2538,12 +2538,6 @@ if (require.main === module) (async () => {
       await page.locator('[data-own-act=more]').click()
       await page.locator('[data-module-menu]').getByRole('button', { name: 'New conversation', exact: true }).click()
       check(`New conversation is in the menu ${at}`, (await pressed(page)).own.some(r => r.action === 'new'), (await pressed(page)).own)
-      await page.locator('[data-own-act=more]').click()
-      await page.locator('[data-module-menu]').getByRole('button', { name: 'What First mate may do' }).click()
-      await page.locator('[data-menu-note]').waitFor()
-      check(`and what First mate may do, as a list that fits ${at}`, await page.locator('[data-menu-note]').evaluate(x => { const r = x.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && x.scrollHeight <= x.clientHeight && x.querySelectorAll('li').length === 3 }), await page.locator('[data-menu-note]').innerText())
-      await page.keyboard.press('Escape')
-      check(`Escape closes it, back to the menu's button ${at}`, !await page.locator('[data-menu-note]').count() && await page.evaluate(() => document.activeElement.dataset.ownAct) === 'more')
       check(`no page errors ${at}`, !(await pressed(page)).errors.length, (await pressed(page)).errors)
       await context.close()
     })

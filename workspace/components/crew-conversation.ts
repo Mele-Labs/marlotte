@@ -120,7 +120,7 @@ export function activity(r: CrewRole): string | undefined {
     case 'Bash': return 'Running a command'
     case 'Grep': return 'Searching code'
     case 'Glob': return 'Finding files'
-    default: return count ? 'Using a tool' : 'Turn in progress'
+    default: return count ? 'Using a tool' : 'Working'
   }
 }
 export function roleSession(r: CrewRole): string {

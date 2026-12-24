@@ -14,7 +14,15 @@ const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
-const start = async () => { engine = spawn(fleetd, { env, stdio: 'ignore' }); await wait(1500) }
+// Up once it answers, however busy the Mac is.
+const start = async () => {
+  engine = spawn(fleetd, { env, stdio: 'ignore' })
+  for (let i = 0; ; i++) {
+    await wait(250)
+    if (await owner('catalogue.list', {}).then(() => true, () => false)) return
+    assert.ok(i < 120, 'the Engine never answered')
+  }
+}
 async function owner(op, input) {
   const data = JSON.stringify({ op, v: 1, input, idempotency_key: require('node:crypto').randomUUID() })
   const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: path.join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
@@ -109,13 +117,6 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   await me.says('You said Hello')
   await emptied()
   assert.deepEqual(await me.run('questions'), [])
-  // What it may do is in the menu, as the Engine has it.
-  await me.click('[data-own-act=more]')
-  await me.click('[data-module-menu] button:last-of-type')
-  await me.until(`document.querySelector('[data-menu-note]')`, 'what it may do')
-  await me.shot('1c-may')
-  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('[data-menu-note] ul')].map(x => x.children.length)`), [11, 2])
-  await me.run('key', ['Escape'])
   const [role] = (await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles
   assert.deepEqual([role.name, role.holder.harness], ['first-mate', 'Claude Code'])
   // Both sides are Engine messages, each under its own name.

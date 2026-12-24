@@ -31,6 +31,8 @@ const { TOOL } = require('./quiz.cjs')
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
 // Who can be written to before anyone has added them to the Ship.
 const TITLES = { 'first-mate': 'First mate', engineer: 'Engineer' }
+// Said to a message or a start for someone still in the old folder. His words stay in the box.
+const CHANGING = { refused: 'busy', why: 'The Ship’s folder is still changing. Try again in a moment.' }
 const MODES = ['default', 'acceptEdits', 'plan', 'auto']
 const SHOWN = 20_000 // characters of one command's output, or of one change
 const RECALL = 120 * 1024
@@ -105,19 +107,20 @@ function means({ toolName, ruleContent: c }, asked) {
   const start = toolName === 'Bash' && /^([^*]+?)(?: \*|:\*)$/.exec(c)?.[1]
   if (start) return { short: start, words: 'Any command that starts with', code: start }
   // Some rules are Claude Code's own words for a kind of command, and no command at all.
-  if (toolName === 'Bash') return c.includes('*') ? { short: c, words: 'Commands like', code: c } : asked.includes(c) ? { short: 'this command', words: 'Exactly this command', code: c } : { short: 'this kind of command', words: 'What Claude Code calls', code: c }
+  if (toolName === 'Bash') return c.includes('*') ? { short: c, words: 'Commands like', code: c } : c === asked.trim() ? { short: 'this command', words: 'Exactly this command' } : asked.includes(c) ? { short: c, words: 'Exactly the command', code: c } : { short: 'this kind of command', words: 'What Claude Code calls', code: c }
   const site = toolName === 'WebFetch' && /^domain:(.+)$/.exec(c)?.[1]
   if (site) return { short: `pages on ${site}`, words: 'Opening any page on', code: site }
   const under = ['Read', 'Edit'].includes(toolName) && /^\/?(.+?)\/\*\*$/.exec(c)?.[1]
   if (under) return { short: `${toolName === 'Read' ? 'reading' : 'editing'} in ${under}`, words: `${toolName === 'Read' ? 'Reading' : 'Editing'} anything in`, code: under }
   return { short: `${toolName}(${c})`, words: `${toolName} for`, code: c }
 }
+// The command itself is in view already, so a rule for exactly that isn't said again.
 function always(suggestions, asked = '') {
   const all = (Array.isArray(suggestions) ? suggestions : []).filter(s => Object.hasOwn(KEPT, s?.destination))
   const rules = all.filter(s => s.type === 'addRules' && s.behavior === 'allow' && Array.isArray(s.rules) && s.rules.length)
   if (rules.length) {
     const more = all.filter(s => s.type === 'addDirectories' && Array.isArray(s.directories) && s.directories.length)
-    const each = rules.flatMap(s => s.rules.map(x => ({ ...means(x, asked), rule: x.ruleContent ? `${x.toolName}(${x.ruleContent})` : x.toolName, kept: KEPT[s.destination] })))
+    const each = rules.flatMap(s => s.rules.map(x => ({ ...means(x, asked), ...(x.toolName === 'Bash' && x.ruleContent && x.ruleContent === asked.trim() && !x.ruleContent.includes('*') ? {} : { rule: x.ruleContent ? `${x.toolName}(${x.ruleContent})` : x.toolName }), kept: KEPT[s.destination] })))
     return { updates: [...rules, ...more], words: each.length === 1 ? `Always allow ${each[0].short}` : `Always allow these ${each.length}`,
       keeps: [...each.map(({ short, ...x }) => x), ...more.flatMap(s => s.directories.map(d => ({ words: 'Working in the folder', code: d, kept: KEPT[s.destination] })))] }
   }
@@ -199,6 +202,11 @@ function open(cfg, o) {
   const store = drafts.open(cfg.dir, drafts.conversations), shots = drafts.pictures(cfg.dir)
   let boxes = {}, unread = false, shut = false
   try { boxes = store.read() } catch { unread = true; shut = !store.aside() }
+  // The turn each of these waited for ended with the app, so now they wait for the owner.
+  if (Object.values(boxes).some(b => b.sent?.some(p => p.later === true))) {
+    boxes = Object.fromEntries(Object.entries(boxes).map(([name, b]) => [name, b.sent ? { ...b, sent: b.sent.map(p => p.later === true ? { ...p, later: 'held' } : p) } : b]))
+    store.keep(boxes)
+  }
   const named = all => new Set(Object.values(all).flatMap(b => [b, ...(b.sent ?? [])]).flatMap(x => x.pictures ?? []).map(p => p.file))
   if (!store.spoiled) shots.sweep(named(boxes))
   const box = r => boxes[r.name] ?? { text: '' }
@@ -284,10 +292,13 @@ function open(cfg, o) {
   function paid(r, o) { r.owed = r.owed.filter(x => x !== o); save(r) }
   // A press as a line of the conversation: on its way, or not gone and there to send again or remove.
   const line = ({ id, at, text, pictures, about, later }) => ({ id, at, kind: 'you', text: text.trim(), ...(later ? { later } : {}), ...(pictures ? { pictures: pictures.map(p => p.name) } : {}), ...(about ? { about } : {}) })
-  // One that waited for a turn that is over in any other way than well is `held`: only the owner sends it then. That is
-  // known by the turn, so it isn't in the record, and after a restart each one is.
+  // One that waited for a turn that is over in any other way than well is `held`: only the owner sends it then. The
+  // record says so too, and one read back from it that still waited is held, as its turn is gone.
   const stuck = press => ({ ...line(press), ...(press.later ? { later: 'held' } : { stuck: press.asked ? 'unsure' : 'not-sent' }) })
-  const hold = r => { for (const i of r.thread) if (i.later === true) { i.later = 'held'; touch(r, i) } }
+  function hold(r) {
+    if (sent(r).some(p => p.later === true)) put(r, { ...box(r), sent: sent(r).map(p => p.later === true ? { ...p, later: 'held' } : p) }, true)
+    for (const i of r.thread) if (i.later === true) { i.later = 'held'; touch(r, i) }
+  }
   function unstick(r, press) { r.thread = r.thread.filter(i => i.id !== press.id); r.rev = ++revision; changed() }
   // Asks the Engine to keep one press, or whether it did. Only in the line.
   async function tell(r, press) {
@@ -1035,26 +1046,37 @@ function open(cfg, o) {
     control(r, { subtype: 'interrupt' }).catch(() => {})
     return { ok: true }
   }
+  // Those still in the old folder while it changes. Nothing starts or is sent there meanwhile.
+  const moving = new Set()
+  let settling
   // The Ship's folder, for the whole crew. A session can't move, so each starts another.
   async function pick(r, win) {
-    const busy = () => { const x = [...roles.values()].find(x => working(x) || x.starting); return x && { refused: 'busy', why: `${x.title} is ${x.state === 'starting' ? 'starting' : 'working'}. Change the folder when that’s done.` } }
+    const busy = () => { const x = [...roles.values()].find(x => working(x) || x.starting || x.going.size || x.thread.some(i => i.sending)); return x && { refused: 'busy', why: `${x.title} is ${x.state === 'starting' ? 'starting' : 'working'}. Change the folder when that’s done.` } }
     if (busy()) return busy()
     const chosen = await o.pick(win)
     if (!chosen) return { refused: 'cancelled' }
     need(isAbsolute(chosen) && fs.statSync(chosen).isDirectory())
+    if (moving.size) return CHANGING
     if (busy()) return busy()
-    records.writeJson(shared, { project: chosen })
-    const moved = project !== chosen
-    project = chosen
-    for (const x of roles.values()) {
-      if (moved && (x.session || x.child)) {
-        // Only the one he is talking to starts afresh. The others are given what was said.
-        if (x === r) await renew(x)
-        else { await leave(x); x.session = x.folder = x.tree = undefined; x.recall = true; x.tasks.clear() }
+    // Where it really is, so a link pointed elsewhere later moves nobody.
+    const real = fs.realpathSync(chosen)
+    records.writeJson(shared, { project: real })
+    const moved = project !== real
+    project = real
+    for (const x of roles.values()) moving.add(x)
+    settling = (async () => {
+      for (const x of moving) {
+        if (moved && (x.session || x.child)) {
+          // Only the one he is talking to starts afresh. The others are given what was said.
+          if (x === r) await renew(x)
+          else { await leave(x); x.session = x.folder = x.tree = undefined; x.recall = true; x.tasks.clear() }
+        }
+        Object.assign(x, { project, trouble: undefined, rev: ++revision })
+        if (x === r || x.held) save(x)
+        moving.delete(x)
       }
-      Object.assign(x, { project, trouble: undefined, rev: ++revision })
-      if (x === r || x.held) save(x)
-    }
+    })().finally(() => { moving.clear(); settling = undefined })
+    await settling
     changed()
     // There to talk to at once, when it has its role already.
     if (r.held) void start(r).catch(() => {})
@@ -1158,7 +1180,7 @@ function open(cfg, o) {
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
-    const lines = i => { const { missed, last, seq, keys, given, as, ended, ...shown } = i, card = quiz?.card(i); return card ? { ...shown, card } : shown }
+    const lines = i => { const { missed, last, seq, keys, given, as, ended, ...shown } = i, card = quiz?.card(i), answers = quiz?.given(i); return { ...shown, ...(card ? { card } : {}), ...(answers ? { answers } : {}) } }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting,
       ...(working(r) ? { began: r.began, heard: r.heard, on: r.open.filter(id => !r.thread.find(i => i.id === id)?.queued), ...(r.making ? { making: r.making } : {}) } : {}), ...(r.lastTurn ? { ended: r.lastTurn } : {}), sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], effort: r.effort, real: r.real, version: r.version, commands: r.commands ?? [],
@@ -1168,6 +1190,7 @@ function open(cfg, o) {
   async function act(request, win, pressed) {
     need(request && typeof request === 'object' && typeof request.role === 'string' && NAME.test(request.role) && !closed)
     const r = role(request.role), by = pressed ? win : undefined
+    if (moving.has(r) && ['open', 'retry', 'send', 'again', 'repeat', 'place', 'new', 'project'].includes(request.action)) return CHANGING
     switch (request.action) {
       // Looking at a conversation never asks for anything: only a press can put a question up.
       case 'open': {
@@ -1176,7 +1199,7 @@ function open(cfg, o) {
         return r.project && r.held && !r.child && !r.trouble && read === true ? { ok: await start(r) } : { ok: !!r.child }
       }
       case 'retry': r.trouble = undefined; env = undefined; return await start(r, by) ? { ok: true } : { refused: 'start' }
-      case 'send': return send(r, { text: request.text, pictures: request.pictures, about: request.about, later: request.later }, by)
+      case 'send': return send(r, { text: request.text, pictures: request.pictures, about: request.about, later: request.later, apart: request.apart === true }, by)
       case 'again': return again(r, request, by)
       case 'repeat': return repeat(r, request, by)
       case 'drop': return drop(r, request)
@@ -1185,7 +1208,6 @@ function open(cfg, o) {
       case 'answer': return pressed ? answer(r, request) : { refused: 'state' }
       case 'project': return pick(r, win)
       case 'new': { const out = await renew(r); if (out.ok && r.held) void start(r).catch(() => {}); return out }
-      case 'may': return o.roles.may(r.name, r.held)
       case 'place': return place(r, request.value)
       case 'mode': case 'model': case 'effort': return choose(r, request.action, request.value)
     }
@@ -1224,16 +1246,16 @@ function open(cfg, o) {
       working: () => mate.state === 'working',
       delivered: () => delivered(mate),
       // Apart from the message box, whose words are the owner's own.
-      write: async (text, about, keys, sender) => { const out = await send(mate, { text, about, keys, apart: true }, pressed(sender)); return out.ok === true },
+      write: async (text, about, keys, sender) => { await settling?.catch(() => {}); const out = await send(mate, { text, about, keys, apart: true }, pressed(sender)); return out.ok === true },
       // The press that carries this answer, once more under its own key.
-      again: (key, sender) => { const a = carried(mate).find(a => a.key === key); return !!a && again(mate, { id: a.press }, pressed(sender)).ok === true },
+      again: (key, sender) => { const a = carried(mate).find(a => a.key === key); return !!a && !moving.has(mate) && again(mate, { id: a.press }, pressed(sender)).ok === true },
       // The press that carries this answer never went, and something else goes in its place.
       withdraw: key => { const a = carried(mate).find(a => a.key === key); return !!a && drop(mate, { id: a.press }, true).ok === true },
       // This Mac's record couldn't be read, so what was waiting to go is lost.
       lost: () => unread,
       // One that couldn't be read yet, tried again.
       load: () => { if (!mate.whole && !mate.loading) mate.loading = gather(mate).finally(() => { mate.loading = undefined }) },
-      changed: () => { for (const i of mate.thread) if (quiz.card(i)) touch(mate, i) },
+      changed: () => { for (const i of mate.thread) if (quiz.card(i) || quiz.given(i)) touch(mate, i) },
     })
   }
   // The message box as it was left, and as it is now. True once it is on disk.

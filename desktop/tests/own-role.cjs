@@ -1,9 +1,10 @@
 'use strict'
 // How a session of the owner's own is given its crew role: the owner's press and no question, unless
 // something is out of the ordinary. The Engine's side is crates/marlotte-approvals; tests/conversation.cjs joins them.
+const engineRoles = require('./fakes/roles.cjs')
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const { spawn } = require('node:child_process'), { EventEmitter } = require('node:events')
-const { roles, AGREE, CAN } = require('../own-role.cjs')
+const { roles, AGREE } = require('../own-role.cjs')
 const emitter = more => Object.assign(new EventEmitter(), { isDestroyed: () => false }, more)
 const window = () => emitter({ webContents: emitter() })
 const usual = () => Object.entries(AGREE['first-mate'].usual).map(([capability, mode]) => ({ capability, mode, source: 'default', scope: capability === 'app.settings' ? 'app' : 'ship:test', known: true, new: true, held: false, expired: false, delegable: false }))
@@ -32,10 +33,12 @@ function setup({ press = [], rules = usual(), holder = null, existing = false, n
         finish: async () => { log.push('finish'); if (options.away?.()) throw Error('offline'); return { ...ids, state: 'withdrawn', receipt: 'rc_1' } } }
     },
   }
-  const engine = { holder: async claim => now[claim] ?? (bound && claim === 'cl_new' ? { state: 'ok', holder: { binding: 'bd_1', epoch: 1, ...labels, since: '2026-12-01T00:00:00Z' } } : { state: 'ended' }) }
+  const says = claim => now[claim] ?? (bound && claim === 'cl_new' ? { state: 'ok', holder: { binding: 'bd_1', epoch: 1, ...labels, since: '2026-12-01T00:00:00Z' } } : { state: 'ended' })
+  // Only what own-engine.cjs can give, from what the Engine can.
+  const engine = { holder: async claim => { const out = says(claim); return out.state === 'ok' ? { state: 'ok', holder: engineRoles.holder(out.holder) } : { state: out.state } } }
   const show = async (win, sheet) => { sheets.push(sheet); return { response: press.shift() ?? 0 } }
   const seats = roles({ ship: 'test', native, engine, show, check() {}, submit: fn => fn() })
-  return { log, sheets, kept, marks, may: held => seats.may('first-mate', held), take: more => seats.take('first-mate', { win: window(), keep: ids => { log.push('keep'); kept.push(ids) }, mark: on => marks.push(on), ...more }), stop: seats.stop }
+  return { log, sheets, kept, marks, take: more => seats.take('first-mate', { win: window(), keep: ids => { log.push('keep'); kept.push(ids) }, mark: on => marks.push(on), ...more }), stop: seats.stop }
 }
 const child = () => spawn('/bin/sleep', ['60'], { detached: true, stdio: 'ignore' })
 
@@ -50,17 +53,6 @@ test('one press adds the role and gives it, and asks nothing', async () => {
   assert.equal(t.log.filter(x => x === 'finish').length, 1)
 })
 
-test('what a role may do can be read, as the Engine has it', async () => {
-  for (const { usual } of Object.values(AGREE)) assert.ok(Object.keys(usual).every(c => CAN[c]))
-  const { may } = await setup().may()
-  assert.deepEqual([may.freely.length, may.asks, may.never], [11, ['Change the app’s settings', 'Release'], []])
-  const held = { claim: 'cl_old', request: 'rq_old' }, rules = [...usual().filter(r => r.capability !== 'voyage.close').map(r => r.capability === 'external.release' ? { ...r, mode: 'automatic' } : r)]
-  const now = (await setup({ now: { cl_old: { state: 'ok', holder: {}, rules } } }).may(held)).may
-  assert.ok(now.freely.includes('Release'))
-  assert.deepEqual(now.never, ['Close Voyages'])
-  assert.deepEqual(await setup({ now: { cl_old: { state: 'offline' } } }).may(held), { refused: 'engine' })
-})
-
 test('a start nobody pressed changes nothing', async () => {
   const t = setup()
   assert.deepEqual(await t.take({ win: undefined }), { refused: 'declined' })
@@ -69,10 +61,12 @@ test('a start nobody pressed changes nothing', async () => {
 
 const odd = (more, c) => usual().map(r => r.capability === c ? { ...r, ...more } : r)
 for (const [what, options, message, detail] of [
-  ['a wider rule', { rules: odd({ mode: 'automatic' }, 'external.release') }, 'Start First mate with these permissions?', 'First mate’s permissions aren’t the usual ones. Release outside Marlotte (this Ship): Does it without asking.'],
-  ['a rule of the owner’s', { rules: odd({ source: 'owner', id: 'ar_1', new: false }, 'threads') }, 'Start First mate with these permissions?', 'First mate’s permissions aren’t the usual ones. Threads (this Ship): Does it without asking, set by you.'],
-  ['one rule more', { rules: [...usual(), { ...usual()[0], capability: 'external.paid_runs', mode: 'prohibited' }] }, 'Start First mate with these permissions?', 'First mate’s permissions aren’t the usual ones. Paid runs (this Ship): Never.'],
-  ['one rule fewer', { rules: usual().slice(1) }, 'Start First mate with these permissions?', 'First mate’s permissions aren’t the usual ones. Read Voyages: no permission set.'],
+  ['a wider rule', { rules: odd({ mode: 'automatic' }, 'external.release') }, 'Start First mate with these permissions?', 'What’s different from usual:\n\nFirst mate may release without asking you.'],
+  ['several rules', { rules: usual().map(r => ({ ...r, ...{ 'crew.bind': { mode: 'approval_required' }, 'voyage.close': { mode: 'prohibited' }, 'external.merge': { mode: 'notify', source: 'delegated', id: 'ar_1', new: false, parent: 'ar_0', delegable: true }, threads: { mode: 'notify', scope: 'app' } }[r.capability] })) }, 'Start First mate with these permissions?',
+    'What’s different from usual:\n\nFirst mate may message the crew without asking you, and tells you after, in every Ship.\n\nFirst mate may not close Voyages.\n\nFirst mate may give crew members their roles only after asking you.\n\nFirst mate may merge finished work without asking you, and tells you after, and may let others. Another role gave it this.'],
+  ['a rule of the owner’s', { rules: odd({ source: 'owner', id: 'ar_1', new: false }, 'threads') }, 'Start First mate with these permissions?', 'What’s different from usual:\n\nFirst mate may message the crew without asking you. You set this.'],
+  ['one rule more', { rules: [...usual(), { ...usual()[0], capability: 'external.paid_runs', mode: 'prohibited' }] }, 'Start First mate with these permissions?', 'What’s different from usual:\n\nFirst mate may not start paid runs.'],
+  ['one rule fewer', { rules: usual().slice(1) }, 'Start First mate with these permissions?', 'What’s different from usual:\n\nFirst mate has no permission to read Voyages.'],
   ['a present holder', { holder: { binding: 'bd_0', epoch: 3, provider: 'Other', harness: 'Other', label: 'Other', since: '2026-12-01T00:00:00Z' } }, 'Another session holds First mate. Start it here instead?', 'If you start it here, that one stops.'],
 ]) test(what + ' is asked about, with only what is different', async () => {
   for (const press of [0, 1]) {

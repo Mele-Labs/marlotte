@@ -1655,22 +1655,24 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
 }
 
 // The way on from a Voyage with no plan, where First mate can be asked for one.
-export const askPlan = (quiet = false) => `<button type="button"${quiet ? '' : ' class="primary"'} data-ask-plan data-ask-mate>Plan it with First mate</button>`
+// It goes on the press. Where First mate can't be written to yet, it is written in the box.
+export const askPlan = (v: Ready, quiet = false) => `<button type="button"${quiet ? '' : ' class="primary"'} data-ask-plan data-ask-mate${v.quiz?.ask ? ` data-quiz-press="plan" data-quiz-on="${e(v.voyage.slug)}"` : ''}>Plan it with First mate</button>`
 // With no plan: what First mate is doing about one, or the way to start it.
-function noPlan(v: Ready, attrs = ''): string {
+function noPlan(v: Ready, attrs = '', asking?: Asking): string {
   const say = (words: string, button = '') => `<p${attrs}>${words}</p>${button}`
   if (v.partial || v.voyage.status !== 'open') return say('No plan recorded.')
   // What First mate is doing about it takes this one's place while there is anything (browser/development.ts).
   const at = (html: string) => `<div data-work-at="plan"></div><div data-work-else>${html}</div>`
   if (quizOpen(v.quiz)) { const left = v.quiz!.answers!.filter(a => !a || 'skipped' in a).length
     return at(say('First mate has questions for you before it plans.', `<div data-unplanned><button type="button" data-open-quiz>Answer ${left === 1 ? 'the question' : left + ' questions'}</button></div>`)) }
-  if (!v.lost && v.quiz?.working) return at(say('There’s no plan yet. First mate is working on this Voyage now.'))
-  return at(say('There’s no plan yet.', askPlan(quizWaits(v.quiz))))
+  if (!v.lost && v.quiz?.working) return at(say(v.quiz.working === 'answers' ? 'First mate is reading your answers. The plan comes next.' : 'There’s no plan yet. First mate is working on this Voyage now.'))
+  if (asking === 'planning') return at(say('Asking First mate for a plan.'))
+  return at(say(asking === 'plan-failed' ? 'That wasn’t sent. Try again.' : 'There’s no plan yet.', askPlan(v, quizWaits(v.quiz))))
 }
 
 // The Review: every step's evidence and receipts, as the journal records them, each step
 // one card that opens it. Accept and Send back stay in the step.
-export function reviewHTML(v: JournalView | null): string {
+export function reviewHTML(v: JournalView | null, asking?: Asking): string {
   if (v?.state !== 'ready') return journalHTML(v)
   const card = (a: Assignment | undefined, title: string, shown?: { text: string; tone: string }, again?: true) => {
     if (!a || (!a.handback && !a.checks.length && !a.accepted)) return ''
@@ -1696,7 +1698,7 @@ export function reviewHTML(v: JournalView | null): string {
   return `<section class="journey" data-journal="ready" data-view="review" tabindex="-1" aria-labelledby="review-title">
     <h1 id="review-title" tabindex="-1">${e(journalTitle(v))}<span class="visually-hidden">, Review</span></h1>
     ${lostLine(v)}
-    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : v.steps.length ? '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>' : noPlan(v, ' class="journey-note" data-no-evidence')}
+    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : v.steps.length ? '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>' : noPlan(v, ' class="journey-note" data-no-evidence', asking)}
   </section>`
 }
 
@@ -1832,7 +1834,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
           ${complete && v.quiz?.told === 'sent' && v.quiz.behind ? '<p class="journey-note" data-plan-behind>First mate has the answer you changed, and hasn’t changed the plan since.</p>' : ''}
           ${steps ? v.steps.map((s, i) =>
             (s === paused ? '<p data-plan-pause>' + e(v.holdNote!) + '</p>' : '') +
-            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open), now(s))).join('') : noPlan(v)}
+            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!sitting && freshRead(v) && (!s.assignment || standing(s.assignment, sitting).open), now(s))).join('') : noPlan(v, '', asking)}
           ${v.voyage.status === 'open' && complete ? approvalHTML(v.quiz?.approval, v.steps, v.voyage.slug, approving) : ''}
           ${v.voyage.status === 'open' && steps ? '<div data-work-at="changes"></div>' : ''}
         </section>
@@ -2128,6 +2130,21 @@ export function voyageCard(v: JournalView | null, r: Listed, actionable: boolean
   const now = s ? `${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)} · ${e(s.title)}</span>` : e(reportLine(r, 0).split(' · ').filter(x => x !== state && x !== 'No step reports').join(' · '))
   return `<li><button type="button" ${attributes}>${voyageThumb(r.slug)}
       <strong>${e(named(r))}</strong><small data-voyage-state${waits ? ' data-asks' : ''}>${mark}<span>${word || 'Open'}</span></small>${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
+}
+// The same Voyage across the conversation, as Home's wide card has it: what it is for, how it stands and its scene.
+// `goal` is for one that isn't on screen.
+export function voyageWide(v: Ready, r: Listed, actionable: boolean, goal?: string): string {
+  const here = r.slug === v.voyage.slug, { mark, word, waits } = voyageStands(v, r, actionable), state = voyageState(r), report = reportLine(r, 0).split(' · ').filter(x => x !== state && x !== 'No step reports').join(' · ')
+  const s = here && r.status === 'open' && freshRead(v) ? v.steps.find(inHand) : undefined, to = (here ? v.voyage.goal : undefined) || goal
+  return `<section data-ship-focus aria-label="Voyage ${e(named(r))}">
+      <div data-inlet>${here ? sceneOf(v) : voyageArt({ slug: r.slug })}</div>
+      <div data-focus-copy>
+        <p data-voyage-state${waits ? ' data-asks' : ''}>${mark}Voyage <span>·</span> ${word || 'Open'}</p>
+        <h2>${e(named(r))}</h2>
+        ${to ? `<p data-focus-goal>${e(to)}</p>` : ''}${s ? `<p>${holder(inHand(s)!.holder)} · ${e(s.title)}</p>` : report ? `<p>${e(report)}</p>` : ''}
+        <button type="button" data-home-continue data-voyage-row data-slug="${e(r.slug)}">Open Voyage ${icon('chev')}</button>
+      </div>
+    </section>`
 }
 function workHTML(v: Ready, actionable: boolean, start: string): string {
   const shown = v.voyages?.find(r => r.slug === v.voyage.slug)

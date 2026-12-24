@@ -12,7 +12,7 @@
 // This route has no offline-review gate, because it starts nothing but the owner's own program
 // (docs/DECISIONS.md, 5120bf48). The gate stays on hosted crew: crew-runtime.cjs.
 const { nativeHosting } = require('./native-hosting.cjs')
-const { describe, ruleLine } = require('./hosted-prompt.cjs')
+const { describe } = require('./hosted-prompt.cjs')
 
 const LABELS = { provider: 'Anthropic', harness: 'Claude Code', label: 'Marlotte on this Mac' }
 const CARD = { 'first-mate': 'firstMate', engineer: 'engineer' }
@@ -26,11 +26,10 @@ const AGREE = {
     usual: { 'voyage.read': 'automatic', 'voyage.write': 'automatic', threads: 'automatic', 'external.release': 'approval_required', 'voyage.close': 'prohibited', 'assignments.manage': 'prohibited', 'crew.bind': 'prohibited',
       'crew.roles': 'prohibited', 'authority.delegate': 'prohibited', 'ship.settings': 'prohibited', 'app.settings': 'prohibited', 'external.merge': 'prohibited' } },
 }
-// Each rule in the owner's words. Only First mate's reach Pages and reports.
+// Each rule in the owner's words.
 const CAN = { 'voyage.read': 'Read Voyages', 'voyage.write': 'Change Voyages', 'voyage.close': 'Close Voyages', threads: 'Message the crew', 'assignments.manage': 'Assign work', 'narrative.write': 'Write the updates you read',
   'crew.bind': 'Give crew members their roles', 'crew.roles': 'Add and change crew roles', 'authority.delegate': 'Give the crew permissions', 'ship.settings': 'Change the Ship’s settings', 'app.settings': 'Change the app’s settings',
   'external.merge': 'Merge finished work', 'external.release': 'Release', 'external.paid_runs': 'Start paid runs' }
-const CAN_MATE = { ...CAN, 'voyage.read': 'Read Voyages, Pages and reports', 'voyage.write': 'Change Voyages and Pages' }
 const usualRule = (role, r, ship) => r.source === 'default' && !r.expired && r.not_after == null && r.conditions == null && AGREE[role].usual[r.capability] === r.mode && r.scope === (r.capability === 'app.settings' ? 'app' : 'ship:' + ship)
 // Whether these facts are the usual ones, for a role nobody holds.
 function agreed(role, facts) {
@@ -39,14 +38,25 @@ function agreed(role, facts) {
     rules.every(r => usualRule(role, r, facts.ship)) &&
     new Set(rules.map(r => r.capability)).size === rules.length
 }
+// One rule that isn't the usual one, in a line.
+function differs(title, r, ship) {
+  const can = CAN[r.capability], does = can[0].toLowerCase() + can.slice(1), paid = r.conditions
+  if (r.expired) return `${title} may no longer ${does}: that permission has ended.`
+  const line = title + { prohibited: ` may not ${does}`, approval_required: ` may ${does} only after asking you`, notify: ` may ${does} without asking you, and tells you after`, automatic: ` may ${does} without asking you` }[r.mode]
+  const about = [paid && `up to ${paid.budget.limit} ${paid.budget.unit} ${paid.budget.period === 'month' ? 'a month' : 'in total'} with ${paid.provider}${paid.account == null ? '' : ', account ' + paid.account}`,
+    r.scope === 'app' ? r.capability !== 'app.settings' && 'in every Ship' : r.scope !== 'ship:' + ship && 'only in ' + r.scope,
+    r.not_after != null && 'until ' + new Date(r.not_after).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }), r.delegable && 'and may let others'].filter(Boolean)
+  const from = { owner: 'You set this.', delegated: 'Another role gave it this.', migrated: 'This came from an earlier version.' }[r.source]
+  return `${[line, ...about].join(', ')}.${from ? ' ' + from : ''}`
+}
 // What is out of the ordinary, and nothing else. Undefined when the role can't be given, which is shown in full.
 function unusual(role, facts) {
   const { title, usual } = AGREE[role], { canBind } = describe(facts)
   if (!canBind) return
-  const { rules } = facts.preview, from = { owner: ', set by you', delegated: ', given by another role' }
-  const odd = [...rules.filter(r => !usualRule(role, r, facts.ship)).map(r => ruleLine(r, facts.ship) + (from[r.source] ?? '')),
-    ...Object.keys(usual).filter(c => !rules.some(r => r.capability === c)).map(c => `${CAN[c]}: no permission set`)]
-  const held = facts.holder && 'If you start it here, that one stops.', differ = odd.length ? `${title}’s permissions aren’t the usual ones. ${odd.join('. ')}.` : ''
+  const { rules } = facts.preview
+  const odd = [...rules.filter(r => !usualRule(role, r, facts.ship)).map(r => differs(title, r, facts.ship)),
+    ...Object.keys(usual).filter(c => !rules.some(r => r.capability === c)).map(c => `${title} has no permission to ${CAN[c][0].toLowerCase() + CAN[c].slice(1)}.`)]
+  const held = facts.holder && 'If you start it here, that one stops.', differ = odd.length ? ['What’s different from usual:', ...odd].join('\n\n') : ''
   return { message: held ? `Another session holds ${title}. Start it here instead?` : `Start ${title} with these permissions?`, detail: [held, differ].filter(Boolean).join('\n\n'), buttons: ['Cancel', `Start ${title}`] }
 }
 
@@ -88,20 +98,6 @@ function roles({ ship, native, engine, show, check, submit }) {
     } catch { return stopping ? 'declined' : 'engine' }
     finally { if (card?.ticket && !used) await native.cancel(card.ticket) }
   }
-  // What the role may do in Marlotte: as the Engine has it now, or the usual before it has been given.
-  async function may(name, held) {
-    const now = held && await engine.holder(held.claim, ship, name)
-    if (now && !['ok', 'ended'].includes(now.state)) return { refused: 'engine' }
-    const rules = now?.state === 'ok' ? now.rules : Object.entries(AGREE[name].usual).map(([capability, mode]) => ({ capability, mode }))
-    if (!rules) return { refused: 'engine' }
-    const words = name === 'first-mate' ? CAN_MATE : CAN, out = { freely: [], asks: [], never: [] }
-    for (const [capability, said] of Object.entries(words)) {
-      const all = rules.filter(r => r.capability === capability && !r.held && !r.expired), mode = all.find(r => r.mode === 'prohibited') ? 'prohibited' : all[0]?.mode
-      if (all.length || AGREE[name].usual[capability]) out[{ automatic: 'freely', notify: 'freely', approval_required: 'asks' }[mode] ?? 'never'].push(said)
-    }
-    return { ok: true, may: out }
-  }
-
   // Readies the role for one process. `held` is what `keep` was last given, and `readying` what `mark`
   // was. Resolves to {refused}, or to the claim and what to do with the process once there is one.
   async function take(name, { win, held, keep, readying, mark = () => {} }) {
@@ -167,7 +163,7 @@ function roles({ ship, native, engine, show, check, submit }) {
       })(),
     }
   }
-  return { take, may, stop() { stopping = true; hosting.stop() } }
+  return { take, stop() { stopping = true; hosting.stop() } }
 }
 
-module.exports = { roles, agreed, AGREE, CAN }
+module.exports = { roles, agreed, AGREE }

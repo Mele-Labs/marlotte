@@ -93,7 +93,7 @@ if (process.argv.includes('--operator-view')) {
     // composer at the press, so other words can't go out under it.
     // It names the recipient that composer showed too, the role or one local
     // session, so a send can't go to another. A composer that shows neither sends nothing.
-    let crewPressed
+    let crewPressed, started
     const crewPress = permit => {
       crewPressed = permit
       setTimeout(() => { crewPressed = undefined }, 0)
@@ -117,9 +117,11 @@ if (process.argv.includes('--operator-view')) {
         event.target.closest?.('textarea[data-crew-composer]:enabled')
       if (field) crewPress(JSON.stringify(['send', field.dataset.crewComposer, '', '', words(field)]))
     }, true)
+    // One press, one use: a Return in the owner's own session's box is `started` below too.
     const crewConsume = permit => {
       const ok = crewPressed !== undefined && crewPressed === permit
       crewPressed = undefined
+      if (ok) started = undefined
       return ok
     }
     // A press of Send while the role is busy keeps its permit, for the key main wrote those words down under,
@@ -152,19 +154,22 @@ if (process.argv.includes('--operator-view')) {
       changed: fn => subscribe('crew-changed', fn),
     }
     // The owner's own Claude Code sessions. A page can read them. Anything that acts needs a real press
-    // or keystroke in this window a moment before. Giving a crew member its role needs the press of Send or
-    // Start itself, in that conversation, so main is told whether this was one.
-    let started
+    // or keystroke in this window a moment before. Only a press that landed on Send or Start, or Return in that
+    // conversation's box, can give a crew member its role, and main is told whether this was one. Asking
+    // for a quiz or sending its answers can too, by the permit above. None of this shows that he meant it: a script
+    // already in the page could put a button marked as Send under his pointer, or change the words before they go.
+    // Nor is a message to a role already held kept to one for each press.
     const starts = (event, of) => {
       started = event.isTrusted && !event.repeat && !event.isComposing ? of(event.target) || undefined : undefined
       setTimeout(() => { started = undefined }, 0)
     }
-    const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, action === 'again' ? at.closest('[data-id]')?.dataset.id : undefined])
+    const named = action => ['again', 'repeat'].includes(action)
+    const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, named(action) ? at.closest('[data-id]')?.dataset.id : undefined])
     // An answer names the request it is for, and what it says. The second press of a double-click is for no one.
     const answerOf = (at, says) => { const ask = at.closest('[data-own-ask]'); return ask?.dataset.request && JSON.stringify(['answer', at.closest('[data-own]')?.dataset.own, ask.dataset.request, says]) }
     const ANSWERS = { allow: 'allow', always: 'always', deny: 'deny', instead: 'deny', answers: 'allow' }
     window.addEventListener('click', event => starts(event, at => {
-      const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=retry]):enabled')
+      const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=repeat], [data-own-act=retry]):enabled')
       if (b) return startOf(b.dataset.ownAct, b)
       const says = !(event.detail > 1) && at.closest?.('[data-own-ask] button[data-own-act]:enabled')
       return says && ANSWERS[says.dataset.ownAct] && answerOf(says, ANSWERS[says.dataset.ownAct])
@@ -175,16 +180,34 @@ if (process.argv.includes('--operator-view')) {
       // Return in the reply, or on an option of a question.
       if (at.matches?.('[data-own-ask] :is([data-own-words], [data-own-choice]):enabled')) return answerOf(at, at.closest('[data-own-ask]').querySelector('[data-own-act=answers]') ? 'allow' : 'deny')
     }) }, true)
-    const start = ({ action, role, id, behavior }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id, behavior] : [action, role, action === 'again' ? id : undefined]); if (ok) started = undefined; return ok }
+    const start = ({ action, role, id, behavior }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id, behavior] : [action, role, named(action) ? id : undefined]); if (ok) started = undefined; return ok }
+    // Send beside a Page waits for the Page to be saved, so its press is held for that one message, for a while.
+    const held = new Map()
+    let last = 0
+    const hold = role => {
+      if (typeof role !== 'string' || !start({ action: 'send', role })) return
+      crewPressed = undefined
+      held.set(++last, role)
+      const n = last
+      setTimeout(() => { held.delete(n) }, 60_000)
+      return n
+    }
+    const ownAct = ({ held: n, ...request }) => {
+      const was = request.action === 'send' && held.has(n) && held.get(n) === request.role
+      if (was) held.delete(n)
+      else if (request.action !== 'open' && !navigator.userActivation.isActive) return Promise.resolve(false)
+      const pressed = was || start(request)
+      if (request.action !== 'open') crewPressed = undefined
+      // What a session may do is never answered by a script.
+      if (request.action === 'answer' && !pressed) return Promise.resolve(false)
+      return ipc.invoke('own-act', request, pressed)
+    }
     if (process.argv.includes('--own-sessions')) actions.crew.own = {
       page: (role, since) => ipc.invoke('own-page', role, since),
       files: (role, query) => ipc.invoke('own-files', role, query),
       draft: { read: role => ipc.invoke('own-draft-read', role), keep: (role, draft) => ipc.invoke('own-draft-keep', role, draft), picture: src => ipc.invoke('own-draft-picture', src) },
-      act: request => {
-        if (request?.action !== 'open' && !navigator.userActivation.isActive) return Promise.resolve(false)
-        const pressed = start(request)
-        return request.action === 'answer' && !pressed ? Promise.resolve(false) : ipc.invoke('own-act', request, pressed)
-      },
+      hold,
+      act: request => request && typeof request === 'object' ? ownAct(request) : Promise.resolve(false),
       changed: fn => subscribe('own-changed', fn),
     }
     if (process.argv.includes('--crew-structure')) {
