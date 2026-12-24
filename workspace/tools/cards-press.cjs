@@ -112,7 +112,9 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
 ;pieces(6, 650, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
-  const tools = { part, start, check, text, title, steps, quiz, NEW, HERE }
+  // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
+  const into = async at => { for (let i = 0; ; i++) try { return await at.scrollIntoViewIfNeeded() } catch (error) { if (i > 20 || !/not attached/.test(error.message)) throw error } }
+  const tools = { part, start, check, text, title, into, steps, quiz, NEW, HERE }
   try {
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) await part(`${width} ${theme}`, async () => {
       const name = `${width} ${theme}`, file = `${width}-${theme}`, s = await start(browser, { width, theme }), { page } = s
@@ -184,7 +186,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         const plan = page.locator('[data-own-plan]')
         check(`${name}: the plan has its steps, who does each and what it comes to`, /Draw three versions[\s\S]*Design[\s\S]*You can compare[\s\S]*Build the one you pick[\s\S]*Engineer/.test(await text(plan)), await text(plan))
         check(`${name}: its Page opens from it, and has a card of its own`, await plan.locator('[data-in-app="marlotte:page/pg_1"]').count() === 1 && await page.locator('[data-own-page]').count() === 1, await text(thread))
-        await plan.scrollIntoViewIfNeeded()
+        await into(plan)
         await s.shot(file + '-4-plan')
         check(`${name}: nothing of the plan is raw or past the edge`, !await raw(page) && await fits(page), await raw(page))
         await plan.locator('[data-approve-change]').click()
@@ -208,7 +210,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await page.evaluate(() => { let x = document.querySelector('[data-own-thread]'); while (x && !(x.scrollHeight > x.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(x).overflowY))) x = x.parentElement; (x ?? document.scrollingElement).scrollTop = 220 })
         check(`${name}: lines fade under First mate’s name`, await page.locator('[data-own-head] >> visible=true').first().evaluate(x => { const a = getComputedStyle(x, '::after'); return /gradient/.test(a.backgroundImage) && parseFloat(a.height) >= 12 }))
         await s.shot(file + '-7-scrolled')
-        await card.scrollIntoViewIfNeeded()
+        await into(card)
         await card.locator('button').click(); await page.waitForTimeout(200)
         check(`${name}: one press opens the Voyage`, s.calls.some(([c, x]) => c === 'journal-choose' && x === NEW), s.calls.map(c => c[0]))
         check(`${name}: no errors`, !s.errors.length, s.errors)
