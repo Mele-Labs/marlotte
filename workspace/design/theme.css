@@ -2872,6 +2872,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-chart-role] > div { display: flex; align-items: center; justify-content: space-between; gap: var(--talk-space-8); }
 .development [data-chart-role] > [data-holder-line] { border-top: var(--talk-rule) solid var(--divider); padding-top: var(--talk-space-12); flex-wrap: wrap; }
 .development [data-chart-role] button { min-height: var(--desk-target); color: var(--ink-2); }
+.development [data-chart-role] :is([data-edit], [data-open-role]:not([data-chart-person])) { white-space: nowrap; }
 .development [data-chart-role] [data-chart-person] { display: flex; gap: var(--talk-space-8); align-items: center; padding: 0; color: var(--ink); font-size: 1.12em; min-width: 0; }
 .development [data-open-role]:hover { text-decoration: underline; }
 .development [data-chart-person] strong { min-width: 0; }
@@ -2894,7 +2895,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-org-chart] [data-chief] > li > ul:not([data-reports]) > li > [data-chart-role] { box-sizing: border-box; max-width: calc(var(--half) + var(--talk-space-16)); }
   .development [data-org-chart] [data-loose='1'] { grid-template-columns: var(--half); justify-content: center; }
   .development [data-org-chart] [data-loose='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .development [data-org-chart] [data-loose='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .development [data-org-chart] [data-loose='3'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* What doesn't fit beside a name goes under it, so no word is broken. */
+  .development [data-chart-role] > div:first-child { flex-wrap: wrap; }
   .development [data-org-chart] ul[data-reports] { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); margin: 0; padding: var(--talk-space-24) 0 0; position: relative; }
   .development [data-org-chart] [data-reports]::before { content: ""; position: absolute; left: 50%; height: var(--talk-space-24); border-left: var(--talk-rule) solid var(--control-border); }
   .development [data-org-chart] [data-reports] > li { padding: var(--talk-space-24) var(--talk-space-8) 0; }
@@ -2903,9 +2906,13 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-org-chart] [data-reports] > li::after { display: none; }
   .development [data-org-chart] [data-reports] > li:not(:first-child,:last-child)::before { border-radius: 0; }
   .development [data-org-chart] [data-reports] > li:not(:first-child,:last-child)::after { display: block; left: 0; top: 0; width: 50%; }
-  .development [data-org-chart] [data-reports='1'] { grid-auto-columns: var(--half); justify-content: center; }
+  .development [data-org-chart] ul[data-reports='1'] { grid-auto-columns: var(--half); justify-content: center; }
   .development [data-org-chart] [data-reports='1'] > li { padding-inline: 0; }
-  .development [data-org-chart] [data-reports='1'] > li::before { left: 50%; border: 0; border-left: var(--talk-rule) solid var(--control-border); border-radius: 0; }
+  .development [data-org-chart] [data-reports='1'] > li:last-child::before { left: 50%; border: 0; border-left: var(--talk-rule) solid var(--control-border); border-radius: 0; }
+}
+/* Three across only while each has about 240 points. */
+@container chart (min-width: 54em) {
+  .development [data-org-chart] [data-loose='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .development [data-chart-role] [data-open-role] { color: var(--ink); margin-inline-start: auto; padding-inline-end: 0; }
