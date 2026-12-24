@@ -521,9 +521,9 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     me = await open(); await me.list(); await me.page('Storm log')
     assert.deepEqual(await me.shows(), only, 'Keep draft kept it')
     await tap('Discard draft'); await asks('Discard this draft?'); await tap('Discard')
-    await me.until(`document.querySelector('section.pages [data-page-list] li')`)
+    // The list he left shows until the Engine has answered with the new one.
+    await me.until(`(rows => rows.length && !rows.some(x => x.innerText.trim().startsWith('Storm log')))([...document.querySelectorAll('section.pages [data-page-list] li')])`, 'the discarded draft to leave the list')
     note(await me.rows())
-    assert.ok(!(await me.rows()).some(row => row.startsWith('Storm log')))
     await me.page('Night watch'); note(await me.status())
     assert.match((await me.shows()).blocks.at(-1)[2], /Scrape the barnacle\. Unsaved\.$/)
     await me.save(); await me.told('Not saved. The Engine no longer has this Page. Your draft is safe on this Mac.')

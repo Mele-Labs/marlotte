@@ -42,19 +42,22 @@ function table(lines: string[], index: number) {
   const headers = cells(lines[index])
   if (headers.length !== rule.length || headers.some(cell => !cell)) return
   const render = (cell: string) => inline(cell.replaceAll('\\|', '|'))
-  const head = headers.map(cell => '<th scope="col">' + render(cell) + '</th>').join('')
-  const rows: string[] = []
+  const rows: string[][] = []
   let next = index + 2
   while (next < lines.length) {
     const row = cells(lines[next])
     if (row.length !== headers.length) break
-    rows.push('<tr>' + row.map(cell => '<td>' + render(cell) + '</td>').join('') + '</tr>')
+    rows.push(row)
     next++
   }
+  // A column whose cells are all a word or two takes only their width.
+  const long = headers.map((_, i) => [headers, ...rows].some(row => row[i].length > 16) ? ' data-long' : '')
+  const head = headers.map((cell, i) => `<th scope="col"${long[i]}>` + render(cell) + '</th>').join('')
+  const body = rows.map(row => '<tr>' + row.map((cell, i) => `<td${long[i]}>` + render(cell) + '</td>').join('') + '</tr>').join('')
   return {
     next,
     html: '<div class="markdown-table" role="region" aria-label="Table" tabindex="0">' +
-      '<table><thead><tr>' + head + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>',
+      '<table><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>',
   }
 }
 
