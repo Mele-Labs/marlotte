@@ -88,7 +88,7 @@ A fifth mode, "Work anywhere", was built and is **out**. Its security review got
 
 **Committing from a copy.** A crew member works in a Git worktree, whose commits are written in the project's own `.git`. The permission names that folder, so a commit works (run). What says which program Git runs stays read-only: hooks, settings and submodules, and in the copy `commondir`, `gitdir`, `config.worktree` and its `.git` file. A hook left there would run in a later commit, outside the sandbox.
 
-- The rest of the copy can be changed, as that is the work. If the project keeps its hooks in its own files, as some tools do, a crew member can edit those. Marlotte's own Git calls have to turn hooks off, through the app's one shared setting for Git (`AS_NAMED` in `desktop/work.cjs`, on its way in another branch). The merge into the project keeps them, as the project's own hook is meant to run there.
+- The rest of the copy can be changed, as that is the work. If the project keeps its hooks in its own files, as some tools do, a crew member can edit those. Marlotte's own Git calls have to turn hooks off, through the app's one shared setting for Git (`AS_NAMED` in `desktop/work.cjs`, on its way in another branch). Its own `git` has them off already. `own-session.cjs` calls Git by itself, with them on, until that is changed. The merge into the project keeps them, as the project's own hook is meant to run there.
 
 **A project's own programs.** A trusted project can have Codex start programs of its own, outside the sandbox and with no question (run). `open` reads which before the session starts and gives `asks-first` with each one's name and command. The host asks the person once for each project and program, and starts again with the answers. A no switches it off for that session and changes no settings (run). One whose command or arguments changed is asked about again.
 
@@ -141,7 +141,7 @@ The host starts the program, as it does now, behind the pipe that holds it until
 
 **A third** is one more folder and a line in the list. `desktop/agents/shape.cjs` says exactly what each gives and tells, and `desktop/tests/agents.cjs` runs one list against every folder's stand-in. Both agents pass it (stand-in).
 
-`CODEX_REAL=1` runs ten of the tests in `desktop/tests/agent-codex.cjs` with the installed Codex 0.174.0 in place of the stand-in, offline and with no account: starting, writing a reply, joining a turn, stopping, going back, allowing and refusing a command, showing an edit, Marlotte's tools, and a project's own programs. The rest only checks arguments. The account and the limits are made up there, and its limits on commands are off.
+With `CODEX_REAL=1`, eleven of the tests in `desktop/tests/agent-codex.cjs` run and pass. Nine use the installed Codex 0.174.0 in place of the stand-in, offline and with no account: starting, writing a reply, joining a turn, stopping, going back, allowing and refusing a command, showing an edit, Marlotte's tools, and a project's own programs. The other two only check how it is started. The account and the limits are made up there, and its limits on commands are off.
 
 ## Credits
 
