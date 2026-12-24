@@ -142,7 +142,8 @@ const standIn = ({ models }) => {
       await s.box.locator('[data-own-act=allow]').click(); await s.rest()
       check(`an answer that didn't go can be pressed again, ${s.at}`, await s.box.locator('[data-own-act=allow]').isEnabled() && /no longer waiting/.test(await s.box.innerText()))
       await s.page.evaluate(() => { window.__press.refuse = undefined })
-      await s.box.locator('[data-own-words]').fill('Only the two harbors'); await s.page.keyboard.press('Enter'); await s.rest()
+      // After an answer that didn't go, it takes none for as long as when it was new.
+      await s.ripe(); await s.box.locator('[data-own-words]').fill('Only the two harbors'); await s.page.keyboard.press('Enter'); await s.rest()
       check(`words instead say no and what to do, ${s.at}`, (await s.last()).behavior === 'deny' && (await s.last()).message === 'Only the two harbors', await s.last())
       await s.add(plan); await s.state('waiting'); await s.rest()
       check(`its plan is read in the conversation and answered in the box, ${s.at}`, /Read the time zone of each harbor/.test(await s.page.locator('[data-own-thread]').innerText()) && (await s.names('[data-own-answers] button')).join() === 'Approve plan,Keep planning', await s.names('[data-own-answers] button'))
