@@ -2143,25 +2143,24 @@ if (require.main === module) (async () => {
       await context.close()
     })
     part('Across the Ship', async () => {
-      // Both are in the journal too. That Voyage is on hold, where a result doesn't wait on him.
-      const other = mixed.map(v => v.slug === 'beta-one' ? { ...v, waiting: 2 } : v), two = { ...rich, decisions: [ask, { ...ask, entry: 've_9', seq: 9, question: 'Keep the second example?' }] }
-      const { page, context } = await openFull(browser, { journal: { ...two, voyages: other } })
+      const other = mixed.map(v => v.slug === 'beta-one' ? { ...v, waiting: 2 } : v)
+      const { page, context } = await openFull(browser, { journal: { ...rich, voyages: other } })
       const count = page.locator('#rail-mission-example-beta [data-decision-count]')
       check('a folded Mission and Home show decisions in an unvisited Voyage', (await count.innerText()).startsWith('2') && await page.locator('#need-voyage-beta-one').isVisible())
-      await change(page, { ...two, voyages: other, lost: 'unreachable' })
+      await change(page, { ...rich, voyages: other, lost: 'unreachable' })
       // Nothing can be answered over a lost connection, so the request is a previous update, not Needs you (ux-contracts REQUEST).
       const earlier = page.locator('[data-home-brief] [data-home-waits]')
       await earlier.waitFor()
       check('a stale list retains the request as a previous update, without a fresh badge or Needs you', (await count.count()) === 0 && await earlier.locator('h2').innerText() === 'Previous updates' &&
         await earlier.locator('[data-slug=beta-one]').isVisible() && !(await page.locator('[data-home-needs]').count()), await earlier.innerText())
-      await change(page, { ...two, voyages: other.map(v => ({ ...v, waiting: 0 })) })
+      await change(page, { ...rich, voyages: other.map(v => ({ ...v, waiting: 0 })) })
       await page.waitForSelector('#need-voyage-beta-one', { state: 'detached' })
       check('a confirmed zero clears the cross-Voyage request', (await count.count()) === 0)
-      await change(page, { ...two, voyages: other })
+      await change(page, { ...rich, voyages: other })
       const button = page.locator('#need-voyage-beta-one')
       await button.focus()
       const long = 'Should the example Engine keep both records when two example crew members write the same step at once, or keep the first and tell the second that it changed? ' + 'x'.repeat(90)
-      await change(page, { ...two, voyages: other.map(v => v.slug === 'beta-one' ? { ...v, oldest: { question: long, recommendation: 'Keep both. ' + hostile } } : v) })
+      await change(page, { ...rich, voyages: other.map(v => v.slug === 'beta-one' ? { ...v, oldest: { question: long, recommendation: 'Keep both. ' + hostile } } : v) })
       await page.waitForSelector('#need-ask-beta-one')
       const said = await page.locator('[aria-labelledby=home-needs]').innerText()
       check('the oldest question and count show once, advice stays inside the Sitting', said.includes('2 decisions') && said.includes('Oldest: ' + long) && !said.includes('Recommended:') && !(await page.evaluate(() => window.__hit)), said)
@@ -2169,6 +2168,8 @@ if (require.main === module) (async () => {
       check('nothing in the row overflows', await page.locator('[aria-labelledby=home-needs] li').evaluateAll(rows => rows.every(li => li.scrollWidth <= li.clientWidth)))
       if (shots) for (const width of [1440, 700]) { await page.setViewportSize({ width, height: 900 }); await page.locator('#need-voyage-beta-one').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, 'other-ask-' + width + '.png') }) }
       await page.setViewportSize({ width: 1440, height: 900 })
+      // Opening it brings both its questions. It is on hold, where a result doesn't wait on him.
+      await page.evaluate(d => { const p = window.__press, choose = p.choose; p.choose = async slug => { const ok = await choose(slug); p.journal = { ...p.journal, decisions: [...p.journal.decisions, d] }; return ok } }, { ...ask, entry: 've_9', seq: 9, question: 'Keep the second example?' })
       await button.focus()
       await page.keyboard.press('Enter')
       await until(page, 'sitting-title')
