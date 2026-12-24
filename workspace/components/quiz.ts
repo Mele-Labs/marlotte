@@ -1,6 +1,7 @@
 // First mate's quiz on a Voyage: one question at a time, the answers so far above it, and a
 // summary at the end. Drawn from what the host holds (desktop/quiz.cjs); every word is escaped.
 import { escape as e, icon } from '../design/ui'
+import { folds, quoted } from './quoted'
 import { planWaits, type Approval } from './plan-approval'
 
 // A question is a decision in the Voyage's journal, named by its entry.
@@ -23,9 +24,9 @@ export type Quiz = { passed?: string[]; unsaid?: Unsaid[]; approval?: Approval; 
 // `saving` is the question whose answer is on its way, and `unsaved` are those that didn't get there, each a `change` when
 // an earlier answer stands.
 export type Unsaved = { at: number; why: 'not-saved' | 'too-long' | 'changed'; said?: string; change?: true }
-export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean; saving?: string; unsaved?: Unsaved[] }
+export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean; more?: string; saving?: string; unsaved?: Unsaved[] }
 
-type Asked = Pick<Quiz, 'told' | 'unsent' | 'unrecorded' | 'plans' | 'behind' | 'approval' | 'planned' | 'held' | 'working'> & { id: string; questions: QuizQuestion[]; answers: QuizAnswer[] }
+export type Asked = Pick<Quiz, 'told' | 'unsent' | 'unrecorded' | 'plans' | 'behind' | 'approval' | 'planned' | 'held' | 'working'> & { id: string; questions: QuizQuestion[]; answers: QuizAnswer[] }
 export const askedQuiz = (q?: Quiz): Asked | undefined => q?.id && q.questions && q.answers ? q as Asked : undefined
 export const firstOpen = (q: Asked) => q.answers.findIndex(a => !a)
 // Whether a question still waits on the owner.
@@ -133,10 +134,19 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard,
     ${card && !send ? '' : `<div data-quiz-foot>${send ? `<button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send to First mate</button>` : ''}${plan && !card ? `<button type="button"${send ? '' : ' class="primary"'} data-quiz-open="${e(slug)}" data-quiz-plan-first>Read the plan</button>` : ''}${talk ? `<button type="button"${send || plan ? '' : ' class="primary"'} data-quiz-talk>Continue with First mate</button>` : ''}</div>`}</div>`
 }
 
+// The answer that stands when a change to it wasn't saved, by its own words. A long one is under that, the rest of it one press away.
+export function stillStands(z: Pick<Asked, 'questions' | 'answers'>, at: number): { said: string; more: string } {
+  const a = z.answers[at], q = z.questions[at], said = answered(a) ? saidOf(q, a) : ''
+  return folds(said) || said.includes('\n') ? { said: 'Your earlier answer still stands:', more: quoted(`“${e(said)}”`, said, 'stands-' + q.entry) } : { said: `“${said}” still stands.`, more: '' }
+}
+
 // An answer that wasn't saved, said under the question they're at now, with the way back to it.
 const unsavedHTML = (z: Asked, all: Unsaved[] = []) => all.map(u => {
   const q = `“${e(z.questions[u.at].question)}”`
-  return `<div data-kept-words role="status"><p data-problem>${u.why === 'changed' ? `This changed, so your answer wasn’t saved: ${q}` : u.said === undefined ? `Skipping this wasn’t saved: ${q}` : `Your ${u.change ? 'change' : 'answer'} wasn’t saved: ${q}${u.why === 'too-long' ? ' It’s too long.' : ''}${u.change ? ' Your earlier answer still stands.' : ''}`}</p>${u.said === undefined ? '<span></span>' : `<blockquote>${e(u.said)}</blockquote>`}<button type="button" data-quiz-unsaved="${u.at}">Go back to it</button></div>`
+  const stands = u.change && u.why !== 'changed' ? stillStands(z, u.at) : undefined
+  return `<div data-kept-words role="status"><p data-problem>${u.why === 'changed' ? `This changed, so your answer wasn’t saved: ${q}` : u.said === undefined ? `Skipping this wasn’t saved: ${q}` : `Your ${u.change ? 'change' : 'answer'} wasn’t saved: ${q}${u.why === 'too-long' ? ' It’s too long.' : ''}`}</p>
+    ${stands ? `<p data-stands>${e(stands.said)}</p> ${stands.more} <p data-said-label>The change that wasn’t saved:</p>` : ''}
+    ${u.said === undefined ? '<span></span>' : `<blockquote>${e(u.said)}</blockquote>`}<button type="button" data-quiz-unsaved="${u.at}">Go back to it</button></div>`
 }).join('')
 
 export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = false, card?: QuizCard): string {
@@ -164,7 +174,7 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
       <p data-both role="status"></p>
     </form>${unsavedHTML(z, place.unsaved)}
     <div data-quiz-foot>
-      <p id="${on}quiz-said" role="status" tabindex="-1"${place.problem ? ' data-problem' : ''}>${e(place.said ?? '')}</p>
+      <p id="${on}quiz-said" role="status" tabindex="-1"${place.problem ? ' data-problem' : ''}>${e(place.said ?? '')}</p>${place.more ?? ''}
       ${changing && z.plans?.[i] ? `<p data-quiz-plan>${z.plans[i] === 'approved' ? 'You approved the plan' : 'The plan was made'} ${mine ? 'with your old answer' : 'without this answer'}. First mate will check which steps ${mine ? 'a change' : 'it'} affects.</p>` : ''}
       <button type="button" class="primary" data-quiz-press="answer" data-quiz-on="${e(x.entry)}" data-quiz-answer aria-keyshortcuts="Meta+Enter">${changing ? 'Save' : last ? 'Finish' : 'Next'}${keycap}</button>
       ${changing ? '<button type="button" data-quiz-cancel>Cancel</button>' : `${i ? `<button type="button" data-quiz-back>${icon('back')}Back</button>` : ''}${mine ? '' : `<button type="button" data-quiz-press="skip" data-quiz-on="${e(x.entry)}" data-quiz-skip>Skip</button>`}`}

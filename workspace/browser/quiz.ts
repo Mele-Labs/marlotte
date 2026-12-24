@@ -3,7 +3,7 @@
 import { CHANGED, UNAPPROVED, planAsks, samePlan, type ApprovalPlace, type PlanStep } from '../components/plan-approval'
 import { arrived, released, slide } from './released'
 import { settled } from './settles'
-import { askedQuiz, firstWaiting, type Asking, type Quiz, type QuizAnswer, type QuizPlace, type Unsaved } from '../components/quiz'
+import { askedQuiz, firstWaiting, type Asked, type Asking, type Quiz, type QuizAnswer, type QuizPlace, stillStands, type Unsaved } from '../components/quiz'
 
 type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
 // An answer on its way: the question it is for, and what was in its form. `slow` once it has taken a moment, `still` once
@@ -36,11 +36,17 @@ const firstLeft = (z: Listed, going?: Going, but?: string) => [firstOpen(z, goin
 const left = (z: Listed, going?: Going, but?: string): QuizPlace => { const at = firstLeft(z, going, but); return { at, ...(z.answers[at] ? { from: -1 } : {}) } }
 // What stands above the buttons of the question `entry`: about an answer on its way, what was said to a press, or that
 // this one wasn't saved.
-const says = (entry: string | undefined, place: QuizPlace, going?: Going, failed?: Failed): { said: string; problem?: boolean } => {
+const says = (z: Asked | undefined, i: number, place: QuizPlace, going?: Going): Pick<QuizPlace, 'problem' | 'more'> & { said: string } => {
+  const entry = z?.questions[i]?.entry, failed = failure(z, i), stands = failed?.change ? stillStands(z!, i) : undefined
   if (going && !going.saved && (going.still || going.slow)) return { said: `${going.still ? 'Still saving' : 'Saving'} your ${going.entry === entry ? '' : 'last '}answer${going.still ? '.' : '…'}` }
   if (place.said) return { said: place.said, problem: place.problem }
   if (!failed) return { said: '' }
-  return { said: failed.why === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : failed.why === 'changed' ? CHANGED : failed.change ? 'Your change wasn’t saved. Your earlier answer still stands.' : 'Not saved. Your answer is still here. Try again.', problem: true }
+  return { said: failed.why === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : failed.why === 'changed' ? CHANGED : stands ? 'Your change wasn’t saved. ' + stands.said : 'Not saved. Your answer is still here. Try again.', problem: true, ...(failed.why === 'not-saved' && stands ? { more: stands.more } : {}) }
+}
+// `more` is there from the start, or not at all.
+const said = (el: HTMLElement, now: ReturnType<typeof says>) => {
+  if (el.textContent !== now.said) el.textContent = now.said
+  if (!now.more) el.parentElement!.querySelector(':scope > [data-said]')?.remove()
 }
 // `after` is how often they had answered when they opened Ask for changes, so an answer given in the other place closes it.
 type PlanAt = ApprovalPlace & { shown?: PlanStep[]; after?: number; sent?: string; more?: boolean }
@@ -116,14 +122,14 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     host.near(quiz)
     if (document.activeElement === document.body) title()?.focus({ preventScroll: true })
   }
-  const line = (z: Listed | undefined, i: number) => says(z?.questions[i]?.entry, place, saving ? going : undefined, failure(z, i))
+  const line = (z: Asked | undefined, i: number) => says(z, i, place, saving ? going : undefined)
   // Said in the place, so the pane drawn again still says it.
   const say = (text = '', problem = false) => {
     Object.assign(place, { said: text, problem })
     const el = pane.querySelector<HTMLElement>('[id$=quiz-said]'), now = line(askedQuiz(host.now()?.quiz), current())
     if (!el) return
     el.toggleAttribute('data-problem', !!now.problem)
-    if (el.textContent !== now.said) el.textContent = now.said
+    said(el, now)
   }
   // A look that fails leaves things as they were. The next one that works catches up.
   const read = () => host.read().catch(() => {})

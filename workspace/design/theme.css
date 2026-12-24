@@ -2441,18 +2441,18 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-journal] [data-sitting-state] { margin-top: var(--talk-space-12); color: var(--ink); }
 .development [data-journal] :is([data-sitting-state=held], [data-sitting-state=unknown], [data-sitting-state=refused], [data-sitting-state=stale]) strong { color: var(--attention); }
 .development [data-journal] [data-sitting-state][data-final] strong { color: var(--failure); }
-.development [data-journal] [data-said-label] { margin-top: var(--talk-space-12); color: var(--ink-2); font-size: .91em; }
-.development [data-journal] [data-said] { color: var(--ink-2); overflow-wrap: anywhere; }
+.development :is([data-journal], [data-own-card]) [data-said-label] { margin-top: var(--talk-space-12); color: var(--ink-2); font-size: .91em; }
+.development :is([data-journal], [data-own-card]) [data-said] { color: var(--ink-2); overflow-wrap: anywhere; }
 /* A long answer shows four lines; the rest is one press away. */
-.development [data-journal] details[data-said] { grid-column: auto; }
-.development [data-journal] details[data-said] summary { display: block; padding-block: 0; color: var(--ink-2); list-style: none; }
-.development [data-journal] details[data-said] summary::-webkit-details-marker { display: none; }
-.development [data-journal] details[data-said] summary:hover { text-decoration: none; }
-.development [data-journal] details[data-said]:not([open]) summary > span:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-.development [data-journal] details[data-said] :is([data-more], [data-less]) { display: block; margin-top: var(--talk-space-4); color: var(--primary); }
-.development [data-journal] details[data-said] summary:hover :is([data-more], [data-less]) { text-decoration: underline; text-underline-offset: .2em; }
-.development [data-journal] details[data-said][open] [data-more],
-.development [data-journal] details[data-said]:not([open]) [data-less] { display: none; }
+.development :is([data-journal], [data-own-card]) details[data-said] { grid-column: auto; }
+.development :is([data-journal], [data-own-card]) details[data-said] summary { display: block; padding-block: 0; color: var(--ink-2); list-style: none; }
+.development :is([data-journal], [data-own-card]) details[data-said] summary::-webkit-details-marker { display: none; }
+.development :is([data-journal], [data-own-card]) details[data-said] summary:hover { text-decoration: none; }
+.development :is([data-journal], [data-own-card]) details[data-said]:not([open]) summary > span:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.development :is([data-journal], [data-own-card]) details[data-said] :is([data-more], [data-less]) { display: block; margin-top: var(--talk-space-4); color: var(--primary); }
+.development :is([data-journal], [data-own-card]) details[data-said] summary:hover :is([data-more], [data-less]) { text-decoration: underline; text-underline-offset: .2em; }
+.development :is([data-journal], [data-own-card]) details[data-said][open] [data-more],
+.development :is([data-journal], [data-own-card]) details[data-said]:not([open]) [data-less] { display: none; }
 /* Options drawn from tokens: an empty ring, a filled dot when chosen, and the chosen one at full ink once sent. */
 .development [data-journal] [data-answer] input[type=radio] {
   appearance: none; flex: none; display: grid; place-content: center; width: 1em; height: 1em; margin: calc((1lh - 1em) / 2 + .28em) 0 0; align-self: flex-start;
@@ -2474,7 +2474,7 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-journal] [data-both]:empty { margin-top: calc(-1 * var(--talk-space-8)); }
 .development [data-journal] [data-earlier-words] { margin: 0; }
 /* An answer's option and what was added to it are lines of their own. */
-.development [data-journal] :is([data-resolution], [data-said], [data-past-record] li p) { white-space: pre-line; }
+.development :is([data-journal], [data-own-card]) :is([data-resolution], [data-said], [data-past-record] li p) { white-space: pre-line; }
 /* In Midnight the band's one attention colour is its diamond; the state is carried in bold ink. */
 [data-theme=midnight] .development [data-journal] [data-waiting] :is([data-sitting-state] strong, [data-invalid]) { color: var(--ink); }
 [data-theme=midnight] .development [data-journal] [data-waiting] [data-sitting-state][data-final] strong { color: var(--failure); }
@@ -4417,6 +4417,9 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-kept-words] :is(p, blockquote) { margin: 0; color: var(--ink-2); }
 .development [data-kept-words] p { grid-column: 1 / -1; }
 .development [data-kept-words] blockquote { padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); color: var(--ink); white-space: pre-line; }
+.development [data-quiz] :is([data-kept-words], [data-quiz-foot]) > :is([data-said], [data-said-label]) { grid-column: 1 / -1; flex-basis: 100%; margin: 0; }
+.development [data-quiz] :is([data-stands], [data-said], details[data-said] > summary) { color: var(--ink); }
+.development [data-own-card] details[data-said] > summary > span:first-child { white-space: pre-line; }
 .development [data-own-page] strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .development [data-own-page] small { display: block; }
 .development [data-own-item] details > div :is(dl, ul) { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--talk-space-6) var(--talk-space-16); }
