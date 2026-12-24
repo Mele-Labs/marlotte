@@ -7,6 +7,7 @@
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const { open, showing, v, pw, EXE } = require('./mission-press.cjs')
+const { ended } = require('./ending.cjs')
 let all = 0, failed = 0
 const check = (name, ok, seen) => { all++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const by = { level: 'recorded', by: 'first-mate', agent: true, at: '2026-12-16T21:30:00Z' }
@@ -95,6 +96,5 @@ const seen = page => page.evaluate(() => ({ at: document.activeElement?.id || do
     check('Going elsewhere while it opens isn’t undone', !(await page.locator('#q-ve_7:visible').count()), await seen(page))
     await context.close()
   } catch (error) { check('could not go on', false, error.message.split('\n').slice(0, 3).join(' ')) } finally { await browser.close() }
-  console.log(`${all - failed}/${all} passed`)
-  process.exit(failed ? 1 : 0)
+  ended(all, failed)
 })()
