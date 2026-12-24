@@ -625,6 +625,75 @@ test('a failed read is tried again after the recheck, and choosing the Voyage dr
   assert.equal(oldest(handlers['operator-read'], 'asked'), undefined, 'Its decisions are shown in full instead')
 })
 
+const step = (id, status) => ({ id, title: 'private title', status })
+const held = (id, on, role = 'engineer', last_kind = 'assignment') => ({ entry: id, step: on, holder: { role }, level: 'recorded', last_kind, last_recorded_at: at })
+const going = (v, steps, assignments, more = {}) => ({ ...briefOf(v, []), plan: { entry: 've_plan', revision: 1, steps }, assignments, ...more })
+const back = assignment => ({ entry: 've_back', assignment, outcome: 'private outcome' })
+const atWork = (read, slug) => read().journal.voyages.find(v => v.slug === slug).atWork
+
+test('another Voyage says someone is at work only while its record does', async t => {
+  const v = row('busy', 0, { started: true }), run = step('a', 'running'), handbacks = [back('ve_a')]
+  const cases = {
+    'a step in hand': [going(v, [run], [held('ve_a', 'a')]), 'crew'],
+    'a Lookout’s step': [going(v, [run], [held('ve_a', 'a', 'lookout')]), 'review'],
+    'a Lookout and an Engineer': [going(v, [run, step('b', 'running')], [held('ve_a', 'a', 'lookout'), held('ve_b', 'b')]), 'crew'],
+    'checked, not handed back': [going(v, [run], [held('ve_a', 'a', 'engineer', 'verification')]), 'crew'],
+    'handed back': [going(v, [run], [held('ve_a', 'a', 'engineer', 'handback')], { handbacks }), undefined],
+    'handed back, then checked': [going(v, [run], [held('ve_a', 'a', 'engineer', 'verification')], { handbacks }), undefined],
+    'checked, with handbacks left out': [going(v, [run], [held('ve_a', 'a', 'engineer', 'verification')], { omitted: { ...brief.omitted, handbacks: 1 } }), undefined],
+    'an older assignment still open': [going(v, [run], [held('ve_a', 'a', 'engineer', 'handback'), held('ve_old', 'a')], { handbacks }), undefined],
+    'running with no one on it': [going(v, [run], []), undefined],
+    'not running': [going(v, ['waiting', 'queued', 'done', 'failed', 'held'].map(s => step(s, s)), ['waiting', 'queued', 'done', 'failed', 'held'].map(s => held('ve_' + s, s))), undefined],
+    'no plan': [briefOf(v, []), undefined],
+    'a changed record': [going({ ...v, through: seq + 9 }, [run], [held('ve_a', 'a')]), undefined],
+    'another Voyage': [going({ ...v, voyage: 'elsewhere' }, [run], [held('ve_a', 'a')]), undefined],
+    'a malformed assignment': [going(v, [run], [{ ...held('ve_a', 'a'), holder: null }]), undefined],
+  }
+  for (const [name, [b, wanted]] of Object.entries(cases)) await t.test(name, async () => {
+    fixture({ voyages: [summary, v], briefs: { 'build-marlotte': brief, busy: b } }); mode('')
+    const from = calls().length
+    const { port, read } = await opened()
+    await until('the read', () => since(from).includes('voyage.brief busy'))
+    if (wanted) await until('the answer', () => atWork(read, 'busy'))
+    else await new Promise(r => setTimeout(r, 150))
+    assert.equal(atWork(read, 'busy'), wanted)
+    assert(!/private|ve_/.test(JSON.stringify(read().journal.voyages)), 'No step, outcome or entry crosses')
+    await port.close()
+  })
+})
+
+test('a light goes still as soon as its Voyage changes, and each change is read once', async t => {
+  const v = row('busy', 0, { started: true }), set = (v, b) => { fixture({ voyages: [summary, v, row('idle', 0, { started: false }), row('over', 0, { started: true, status: 'done' }), row('unknown', 0)], briefs: { 'build-marlotte': brief, busy: b } }); mode('') }
+  set(v, going(v, [step('a', 'running')], [held('ve_a', 'a')]))
+  const from = calls().length
+  const { port, read } = await opened()
+  t.after(() => port.close())
+  await until('at work', () => atWork(read, 'busy') === 'crew')
+  await port.refresh(); await port.refresh(); await new Promise(r => setTimeout(r, 100))
+  assert.deepEqual(since(from).filter(s => /brief/.test(s) && !/build-marlotte/.test(s)), ['voyage.brief busy'], 'Only a Voyage under way, and once')
+  const next = { ...v, through: v.through + 1 }
+  set(next, going(next, [step('a', 'running')], [held('ve_a', 'a', 'engineer', 'handback')], { handbacks: [back('ve_a')] }))
+  await port.refresh()
+  assert.equal(atWork(read, 'busy'), undefined)
+  await until('the second read', () => since(from).filter(s => s === 'voyage.brief busy').length === 2)
+  await new Promise(r => setTimeout(r, 100))
+  assert.equal(atWork(read, 'busy'), undefined)
+})
+
+test('a question is read before who is at work elsewhere, and both come from one brief', async t => {
+  const busy = row('busy', 0, { started: true }), both = row('both', 1, { started: true })
+  fixture({ voyages: [summary, busy, both], briefs: { 'build-marlotte': brief, busy: going(busy, [step('a', 'running')], [held('ve_a', 'a')]),
+    both: { ...going(both, [step('a', 'running')], [held('ve_a', 'a')]), decisions: [ask('Which?')] } } }); mode('')
+  const from = calls().length
+  const { port, read } = await opened()
+  t.after(() => port.close())
+  await until('the question', () => oldest(read, 'both'))
+  assert.equal(atWork(read, 'both'), 'crew')
+  await port.refresh()
+  await until('the other', () => atWork(read, 'busy'))
+  assert.deepEqual(since(from).filter(s => /brief (busy|both)/.test(s)), ['voyage.brief both', 'voyage.brief busy'])
+})
+
 test('each listed Voyage keeps the scope the Engine recorded, exactly', async () => {
   fixture({ voyages: [summary, { ...summary, voyage: 'loop', scope: 'mission:operator-loop' }, { ...summary, voyage: 'odd', scope: 'Mission:x' }] }); mode('')
   const { port, read } = await opened()

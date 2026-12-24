@@ -66,6 +66,16 @@ test('a Voyage’s light says only what its record says', () => {
   assert.match(railVoyage({ title: 'T', slug: 's', ...open }, false, read(step('a', 'running', 'lookout'))), /visually-hidden">, In review</)
   // Another Voyage's steps say nothing about this one.
   assert.equal(lamp({ ...open, slug: 'other' }, false, read(step('a', 'failed'))), 'lit')
+  // Another Voyage, from the list: moving only while its record and the connection are current.
+  const listed = { slug: 'other', status: 'open', started: true }
+  for (const [atWork, state] of [['crew', 'go'], ['review', 'review'], [undefined, 'lit']]) {
+    assert.equal(lamp({ ...listed, atWork }), state)
+    assert.equal(lamp({ ...listed, atWork }, false, read(step('a', 'failed'))), state)
+    assert.equal(lamp({ ...listed, atWork }, false, { ...read(step('a', 'running', 'engineer')), lost: 'unreachable' }), 'lit')
+    assert.equal(lamp({ ...listed, atWork }, true), 'wait')
+    assert.equal(lamp({ ...listed, atWork, status: 'held' }), 'held')
+  }
+  assert.match(railVoyage({ ...listed, title: 'T', atWork: 'review' }), /, In review</)
   // A record that couldn't be read whole says nothing about now.
   for (const old of [{ lost: 'x' }, { partial: true }, { omitted: 2 }]) {
     const v = { ...read(step('a', 'running', 'engineer'), step('b', 'running', 'lookout')), ...old }

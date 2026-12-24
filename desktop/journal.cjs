@@ -311,23 +311,24 @@ async function choose(binding, slug = binding.voyage) {
   return { all, chosen: all.find(v => v.slug === slug) ?? all.find(v => v.status === 'open') ?? all[0] }
 }
 
-// `oldest` is only for a Voyage not shown; the one shown has its decisions in full.
-const listed = (all, oldest = () => null) => all.map(v => ({ slug: v.slug, title: v.title, scope: v.scope, status: v.status, recorded: v.recorded,
+// `oldest` and `atWork` are only for a Voyage not shown; the one shown has its record in full.
+const listed = (all, oldest = () => null, work = () => undefined) => all.map(v => ({ slug: v.slug, title: v.title, scope: v.scope, status: v.status, recorded: v.recorded,
   ...(v.waiting === undefined ? {} : { waiting: v.waiting }),
   ...(v.started === undefined ? {} : { started: v.started }),
-  ...(oldest(v) ? { oldest: oldest(v) } : {}) }))
+  ...(oldest(v) ? { oldest: oldest(v) } : {}),
+  ...(work(v) ? { atWork: work(v) } : {}) }))
 
 // What a list row and a brief must agree on to be the same record of the same Voyage.
 const mark = v => JSON.stringify([v.slug, v.scope, v.through, v.recorded, v.waiting])
+const underWay = v => v.status === 'open' && v.started === true
 const said = s => typeof s === 'string' && /[^\s.…]/.test(s.replace(/\[redacted\]/gi, ''))
 
 // The oldest question waiting on the owner in a listed Voyage, in the brief's own words.
 // The brief lists open decisions newest first and leaves out the oldest first, so once it
 // left any out the oldest isn't known: null, and the count stands alone. A brief that
-// disagrees with the list, or can't be read, throws. No entry ID is kept, so nothing here
+// can't be read throws. No entry ID is kept, so nothing here
 // can be answered.
 function oldestAsk(v, brief) {
-  need(brief?.voyage && mark(summary(brief.voyage)) === mark(v))
   const { decisions, omitted } = brief
   need(Array.isArray(decisions) && decisions.length <= 256 && Number.isSafeInteger(omitted?.decisions) && omitted.decisions >= 0)
   for (const d of decisions) need(d && text(d.entry, 128) && text(d.question, 4096) && maybe(d.recommendation, 4096) && maybe(d.waiting_on, 128))
@@ -336,6 +337,23 @@ function oldestAsk(v, brief) {
   need(mine.length === v.waiting)
   const { question, recommendation } = mine.at(-1)
   return said(question) ? { question, ...(said(recommendation) ? { recommendation } : {}) } : null
+}
+
+// Whether someone has a step of a listed Voyage in hand, by the rule the Voyage shown follows: the
+// step is running and its newest open assignment hasn't been handed back. `review` when only a
+// Lookout has. Undefined when no one does, or the brief left out what would say. A brief that
+// can't be read throws. It carries no names, steps or entry IDs.
+function atWork({ plan, assignments, handbacks, omitted }) {
+  need(Array.isArray(assignments) && assignments.length <= 256 && Array.isArray(handbacks) && handbacks.length <= 256 &&
+    Number.isSafeInteger(omitted?.handbacks) && omitted.handbacks >= 0)
+  if (!plan) return undefined
+  need(Array.isArray(plan.steps) && plan.steps.length <= 256)
+  for (const a of assignments) need(a && text(a.entry, 128) && text(a.step, 4096) && text(a.holder?.role, 128) && text(a.last_kind, 32))
+  for (const h of handbacks) need(h && text(h.assignment, 128))
+  const roles = plan.steps.filter(s => s?.status === 'running').map(s => assignments.find(a => a.step === s.id))
+    .filter(a => a && (a.last_kind === 'assignment' || (!omitted.handbacks && !handbacks.some(h => h.assignment === a.entry))))
+    .map(a => a.holder.role)
+  return !roles.length ? undefined : roles.every(r => r === 'lookout') ? 'review' : 'crew'
 }
 
 // Only main sees this evidence. A readable journal may combine two reads
@@ -590,12 +608,16 @@ async function open(pkg, handle, broadcast, options = {}) {
     return !!current && (key===current || (view.steps.length>1 &&
       view.steps.some(row=>key===stepKey(current,row.id))))
   }
-  // The oldest question in each other Voyage, kept in memory while its list row is unchanged.
+  // The oldest question in each other Voyage, and whether anyone is at work on it, kept in memory while its list row is unchanged.
   let rows = [], peeking = false
   const asks = new Map()
   const oldest = shown => v => {
     const kept = asks.get(v.slug)
     return v.slug !== shown && v.waiting > 0 && kept?.mark === mark(v) ? kept.ask : null
+  }
+  const work = shown => v => {
+    const kept = asks.get(v.slug)
+    return v.slug !== shown && underWay(v) && kept?.mark === mark(v) ? kept.work : undefined
   }
   const Sitting = cfg.state === undefined ? undefined : require('./sitting.cjs')
   const sitting = Sitting?.open(cfg, {
@@ -822,9 +844,9 @@ async function open(pkg, handle, broadcast, options = {}) {
       // While the shown Voyage has nothing new, a poll is the one list read.
       if (!full && chosen && last?.state === 'ready' && Date.now() - whole < recheck &&
           chosen.slug === last.voyage.slug && chosen.through === last.voyage.through) {
-        next = { ...last, read, voyages: listed(all, oldest(chosen.slug)) }
+        next = { ...last, read, voyages: listed(all, oldest(chosen.slug), work(chosen.slug)) }
       } else {
-        next = { ...(await observe(cfg, check, chosen ?? null, proof)), read, voyages: listed(all, oldest(chosen?.slug)) }
+        next = { ...(await observe(cfg, check, chosen ?? null, proof)), read, voyages: listed(all, oldest(chosen?.slug), work(chosen?.slug)) }
         whole = Date.now()
       }
       if (ticket === generation) rows = all
@@ -854,28 +876,33 @@ async function open(pkg, handle, broadcast, options = {}) {
 
   // After a poll that reached the Engine, at most one brief of another Voyage, and only when
   // its list row changed since it was last read. The one read longest ago goes first, so a
-  // busy Voyage can't keep the rest waiting. It has no timer, never holds up the Voyage
+  // busy Voyage can't keep the rest waiting, and of those never read, one with a question. It has no timer, never holds up the Voyage
   // shown, and a failure leaves that Voyage's count standing until the next recheck.
   async function peek() {
     if (peeking) return
-    const waiting = rows.filter(v => v.waiting > 0)
-    for (const slug of asks.keys()) if (!waiting.some(v => v.slug === slug)) asks.delete(slug)
+    const wanted = rows.filter(v => v.waiting > 0 || underWay(v))
+    for (const slug of asks.keys()) if (!wanted.some(v => v.slug === slug)) asks.delete(slug)
     const due = v => {
       const kept = asks.get(v.slug)
       return kept?.mark !== mark(v) || (kept.failed && Date.now() - kept.at >= recheck)
     }
     const at = v => asks.get(v.slug)?.at ?? 0
-    const [v] = waiting.filter(v => v.slug !== view.voyage.slug && due(v)).sort((a, b) => at(a) - at(b))
+    const [v] = wanted.filter(v => v.slug !== view.voyage.slug && due(v)).sort((a, b) => at(a) - at(b) || (b.waiting > 0) - (a.waiting > 0))
     if (!v) return
     peeking = true
     const kept = { mark: mark(v), at: Date.now(), ask: null }
-    try { kept.ask = oldestAsk(v, await send(cfg, 'voyage.brief', { voyage: v.slug })) } catch { kept.failed = true }
+    try {
+      const brief = await send(cfg, 'voyage.brief', { voyage: v.slug })
+      need(brief.voyage && mark(summary(brief.voyage)) === mark(v))
+      if (v.waiting > 0) kept.ask = oldestAsk(v, brief)
+      if (underWay(v)) kept.work = atWork(brief)
+    } catch { kept.failed = true }
     peeking = false
     if (closed) return
     asks.set(v.slug, kept)
     // A view marked lost stays as it was last seen. The next poll that gets through redraws it.
     if (view.lost || view.state !== 'ready') return
-    const voyages = listed(rows, oldest(view.voyage.slug))
+    const voyages = listed(rows, oldest(view.voyage.slug), work(view.voyage.slug))
     if (JSON.stringify(voyages) === JSON.stringify(view.voyages)) return
     last = view = { ...view, voyages }
     broadcast('voyage-changed')

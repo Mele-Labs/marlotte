@@ -71,7 +71,7 @@ export type Listed = {
   missionGoal?: string
   indexMission?: string
   activity?: { running:number; done:number; total:number; held:number; current?:string; at?:string }
-  slug: string; title: string; scope?: string; status: string; recorded: string; started?: boolean; waiting?: number; oldest?: { question: string; recommendation?: string } }
+  slug: string; title: string; scope?: string; status: string; recorded: string; started?: boolean; waiting?: number; atWork?: 'crew' | 'review'; oldest?: { question: string; recommendation?: string } }
 // A resolved decision. `said` is the record's own free-text claim of how it was made.
 // `asked` is the question it answered, kept when that named a plan.
 type Ruling = Source & { question: string; resolution: string; said?: string; asked?: string; plan?: AskedPlan }
@@ -1855,10 +1855,11 @@ export function voyageState(v: { status: string; started?: boolean }): string {
 // no words beyond its title, and the empty slot keeps the titles aligned.
 // The rail shows a cut-off title whole on hover and focus (attachRailTitles).
 // A started Voyage's light only moves where a current record says that someone has a step of it in hand.
-type Marked = { slug?: string; status: string; started?: boolean; activity?: Listed['activity'] }
+type Marked = Pick<Listed, 'status' | 'started' | 'activity' | 'atWork'> & { slug?: string }
 const settledLamp = new Map<string, Lamp>([['held', 'held'], ['done', 'done']])
 function underWay(r: Marked, v?: JournalView | null): Lamp {
-  if (v?.state !== 'ready' || v.voyage.slug !== r.slug) return r.activity?.running ? 'go' : 'lit'
+  if (v?.state !== 'ready' || v.voyage.slug !== r.slug)
+    return v?.state === 'ready' && v.lost ? 'lit' : r.atWork === 'review' ? 'review' : r.atWork || r.activity?.running ? 'go' : 'lit'
   if (!freshRead(v)) return 'lit'
   const now = v.steps.filter(inHand)
   return !now.length ? v.steps.some(s => s.status === 'failed') ? 'block' : 'lit' : now.every(s => stepLamp(s, true) === 'review') ? 'review' : 'go'
