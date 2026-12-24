@@ -42,6 +42,23 @@ const parts = {
     await s.held('the crew in the sidebar', '[data-crew-rail=engineer]', 'Architect', () => s.page.evaluate(c => window.__press.setCrew(c), crew(crewRole('architect', 'Architect', 'idle'), crewRole('designer', 'Designer', 'idle'), crewRole('engineer', 'Engineer', 'idle'))))
     await s.close()
   },
+  async 'Copy on a command'({ visit }) {
+    const s = await visit({ own: [{ id: 'c1', at: by.at, rev: 1, kind: 'role', text: 'Run this.\n\n```sh\ngit status\n```', commands: ['git status'] }] }), copy = s.page.locator('[data-own-act=copy]').locator('visible=true').first()
+    await s.page.evaluate(() => document.querySelector('[data-place=conversations], [data-link=conversations]').click())
+    const row = s.page.locator('[data-own-open=first-mate] >> visible=true'); if (await row.count()) await row.click()
+    await copy.click()
+    const drawn = () => copy.evaluate(b => b.innerHTML), check1 = await drawn(), box = await copy.boundingBox()
+    await s.page.evaluate(() => { window.__copies = 0; document.addEventListener('copy', () => window.__copies++, true) })
+    // Down before its icon comes back, and up after.
+    await s.page.waitForTimeout(1200)
+    await s.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await s.page.mouse.down(); await s.page.waitForTimeout(600)
+    check('Copy: its icon waits for a press', await drawn() === check1)
+    await s.page.mouse.up(); await s.page.waitForTimeout(60)
+    check('Copy: the second press copies too', await s.page.evaluate(() => window.__copies) === 1)
+    await s.page.waitForTimeout(1700)
+    check('Copy: and its own icon comes back', await drawn() !== check1)
+    await s.close()
+  },
   async 'an open conversation'({ visit }) {
     const line = (n, text = 'A line that First mate wrote. '.repeat(12)) => ({ id: 'i' + n, rev: n + 1, at: by.at, kind: 'role', text })
     const said = [...Array.from({ length: 8 }, (_, n) => line(n + 1)), { id: 'i9', rev: 10, at: by.at, kind: 'tool', use: 'u9', name: 'Bash', input: { command: 'ls charts', description: 'List the charts' }, output: 'harbor.svg' }, line(10, 'There is one.')]
