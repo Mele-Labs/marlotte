@@ -3326,7 +3326,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // An answered question keeps its card, and so its tab, until he leaves it.
     const tabsNow = (view: JournalView | null) => tabsIn(view, ownPages(), place.view === 'questions' && (asked.length || place.quiz) ? 'questions' : undefined)
     store?.listen(() => paintTabs(tabsNow(lastView)))
-    const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, quiz.place(view.quiz), view.voyage, !!view.lost) : ''
+    const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, { ...quiz.place(view.quiz), begun: words.kept(view.voyage.slug, view.quiz?.unsaid).some(k => k.question) }, view.voyage, !!view.lost) : ''
     const approving = () => quiz.approving(!pane.hidden && document.visibilityState === 'visible')
     const drawnFor = (view: JournalView | null): string => {
       if (place.view === 'mission') return missionHTML(view, place.mission)
