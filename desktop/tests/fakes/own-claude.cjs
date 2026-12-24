@@ -168,6 +168,9 @@ async function turn(content) {
     if (!stopped) await words('You answered ' + (out ?? 'nothing'))
   } else if (/^show me the commands/.test(t)) {
     await words('Run these:\n\n```bash\nprintf \'\\033[32mgreen\\033[0m\\n\'; pwd # a note\n```\n\n```json\n{ "a": 1 }\n```\n\n1. Then:\n   ```sh\n   echo start; for i in 1 2 3 4 5 6 7 8 9; do sleep 1; done; echo late\n   ```\n2. And:\n   ```zsh\n   printf "Name: "; read name; echo "hello $name"; seq 1 40; exit 3\n   ```\n\n```sh\necho cut')
+  } else if (/^show me a mark/.test(t)) {
+    // Each time it runs it leaves a mark of its own, there and in what it prints.
+    await words('Run this:\n\n```sh\necho "R$$-${RANDOM}x" | tee -a "$HOME/played"; sleep .2\n```')
   } else if (/^show me the names/.test(t)) {
     await words('Run this:\n\n```sh\necho "$USER $LOGNAME $SHELL"\n```')
   } else if (/^show me a password/.test(t)) {
@@ -285,7 +288,12 @@ async function next() {
 }
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const x = JSON.parse(line)
-  if (x.type === 'user') { queue.push(x); return void next() }
+  if (x.type === 'user') {
+    // All it was handed, under which id, for a test that compares that with Marlotte's own record.
+    if (fs.existsSync(join(process.env.HOME, 'handed'))) fs.appendFileSync(join(process.env.HOME, 'handed'), JSON.stringify({ uuid: x.uuid, text: [x.message.content].flat().map(b => b.text ?? b).filter(b => typeof b === 'string').join('\n') }) + '\n')
+    queue.push(x)
+    return void next()
+  }
   if (x.type === 'control_response') { asked.get(x.response.request_id)?.(x.response.response); return void asked.delete(x.response.request_id) }
   const ok = response => say({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response } })
   const { subtype } = x.request

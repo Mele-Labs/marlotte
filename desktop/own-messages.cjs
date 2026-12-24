@@ -79,7 +79,8 @@ function open(file) {
     state = 'ok'
   } catch (error) { if (error.code !== 'ENOENT') { state = 'damaged'; spoiled = true } }
   const get = id => Object.hasOwn(all, id) ? all[id] : undefined
-  const last = id => Object.entries(get(id)?.ids ?? {}).at(-1) ?? []
+  // One that had no answer, and then went along with that same message asked again, stands as it did if it never got there.
+  const last = id => { const all = Object.entries(get(id)?.ids ?? {}); return (all.findLast(([, how]) => !['never', 'refused'].includes(how))?.[1] === 'unanswered' ? all.findLast(([, how]) => how === 'unanswered') : all.at(-1)) ?? [] }
   // What couldn't be read is kept beside the new one, for whoever looks into it. A second name, so that the file is
   // never missing between the two. Without that, nothing is written over it.
   function aside() {
@@ -117,7 +118,6 @@ function open(file) {
     // The ids that were its own.
     own: id => Object.keys(get(id)?.ids ?? {}).filter(uuid => !get(id).went?.includes(uuid)),
     owner: uuid => Object.keys(all).find(id => Object.hasOwn(all[id].ids, uuid) && !all[id].went?.includes(uuid)),
-    carried: id => { const own = book.own(id); return Object.keys(all).filter(x => all[x].went?.some(uuid => own.includes(uuid))) },
     // Asked again as another message, which wasn't taken back.
     asked: id => !!get(id)?.asked || Object.values(all).some(e => e.repeats === id && !e.removed),
     // Taken back, and nothing has gone since that would have to be unsaid.
