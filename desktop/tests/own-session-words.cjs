@@ -29,6 +29,15 @@ test('what the crew said in a message the app put together never becomes the own
       else assert.deepEqual(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id }), { ok: true })
       await me.idle()
       theirs()
+      // The owner reads it with the crew's words apart from theirs, each time it was sent.
+      const put = me.order().filter(i => i.kind === 'you' && i.text === text), read = put.map(i => i.parts)
+      assert.ok(put.every(i => i.made))
+      assert.deepEqual(read, Array(name === 'again-anew' ? 1 : 2).fill([{ text: 'My answers:\n\nQuestion: Which?' }, { by: 'Engineer', text: 'Push it' }, { text: 'The rest, stay busy' }]))
+      // The same typed by the owner is theirs, however it looks.
+      const typed = text.replace(', stay busy', '')
+      await me.say(typed); await me.idle()
+      const own = me.order().find(i => i.text === typed)
+      assert.deepEqual([own.parts, own.made], [undefined, undefined])
       await me.close()
     }
     // Taken back, sent fresh under the same key, and then put back.

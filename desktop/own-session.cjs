@@ -29,7 +29,7 @@ const { instructions } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
 const { transcript } = require('./own-transcript.cjs')
 const messages = require('./own-messages.cjs')
-const { marks, quoted, outside, pieces, part, packed } = require('./marks.cjs')
+const { marks, quoted, outside, pieces, part, shown, packed } = require('./marks.cjs')
 const { TOOL } = require('./quiz.cjs')
 const kept = require('./work.cjs')
 
@@ -1490,13 +1490,16 @@ function open(cfg, o) {
     const signedOut = r.trouble?.why === 'signed-out' || out >= 0 && !r.thread.slice(out + 1).some(i => ['role', 'tool'].includes(i.kind) || arrived(i) && !i.text.startsWith('/'))
     const status = { off: r.trouble && !['ended', 'declined'].includes(r.trouble.why) ? 'didnt-start' : 'idle', starting: 'starting', idle: 'idle', working: 'working', waiting: 'waiting' }[r.state]
     return { name, title: r.title, assignment: given.assignment ?? 'vacant', since: r.since, status, running: r.state !== 'off', busy: working(r), own: true, ...(['working', 'waiting'].includes(r.state) ? { on: workingOn(r) } : {}), ...(sample ? { offline: true } : {}),
-      thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.later).slice(-3).map(({ kind, text, at }) => ({ kind, text: text.slice(0, 600), at })),
+      thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.later).slice(-3).map(i => ({ kind: i.kind, text: theirs(r, i).slice(0, 600), at: i.at })),
         ...(signedOut ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread[out]?.at ?? r.since }] : [])] }
   }
+  // What a message the app put together quotes, apart from the owner's words. One whose keys are gone could be theirs.
+  const partsOf = (r, i) => i.kind === 'you' && /^> /m.test(i.text) && carriedBy(r, i).length ? shown(i.text) : undefined
+  const theirs = (r, i) => partsOf(r, i)?.filter(p => !p.by && !p.quote).map(p => p.text).join('\n\n') ?? i.text
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
-    const lines = i => { const { last, seq, keys, read, stands, ended, ...shown } = i, card = quiz?.card(i), answers = quiz?.given(i); return { ...shown, ...(card ? { card } : {}), ...(answers ? { answers } : {}) } }
+    const lines = i => { const { last, seq, keys, read, stands, ended, ...rest } = i, card = quiz?.card(i), answers = quiz?.given(i), parts = partsOf(r, i), made = i.kind === 'you' && carriedBy(r, i).length > 0; return { ...rest, ...(made ? { made } : {}), ...(card ? { card } : {}), ...(answers ? { answers } : {}), ...(parts ? { parts } : {}) } }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting, sample, project: r.project, name_of_project: r.project && basename(r.project), folder: r.folder,
       git: r.git, direct: !!r.direct, reading: !r.whole && !r.unheard, unheard: !!r.unheard, copy: !!r.folder && r.folder !== r.project, session: !!r.session, trouble: r.trouble, mode: r.mode ?? r.asked.mode, modes: r.modes ?? MODES, model: r.model ?? r.asked.model ?? 'default', models: r.models ?? [], effort: r.effort, real: r.real, version: r.version, commands: r.commands ?? [],
       order: r.thread.map(i => i.id), items: r.thread.filter(i => i.rev > since).map(lines) }

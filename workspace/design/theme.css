@@ -4373,6 +4373,16 @@ main-host[data-reduce=on] .prefs [data-still] { display: block; }
 .development [data-own-item=you] > div:has(> details) { padding-block: 0; }
 @media (min-width: 48em) { .development [data-own-below] button { min-height: var(--desk-row); } .development [data-own-item=you] summary { min-height: var(--home-views); } }
 .development [data-own-item=you] details > div { padding: 0 0 var(--talk-space-10); }
+/* What a message of the owner's quotes, apart from their own words. */
+.development [data-own-parts] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-10); }
+.development [data-own-parts] > p { margin: 0; }
+.development [data-own-parts] > small { color: var(--ink-2); }
+/* Copied, the message gives the owner's words and any quote they opened, without what the app says about them. */
+.development :is([data-own-parts] > small, [data-own-quote] > summary) { -webkit-user-select: none; user-select: none; }
+/* Whose it is, is always read whole. The start of what it says gives way first. */
+.development [data-own] [data-own-quote] > summary > span:not([data-lamp]) { white-space: normal; overflow-wrap: anywhere; }
+.development [data-own] [data-own-quote] > summary > small { flex: 0 999 auto; min-width: 0; }
+.development [data-own-quote] blockquote { margin: var(--talk-space-4) 0 0; padding-inline-start: var(--talk-space-12); border-inline-start: var(--talk-rule) solid var(--control-border); white-space: pre-wrap; overflow-wrap: anywhere; }
 .development :is([data-own-quiz], [data-own-plan]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-12); padding: var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development :is([data-own-quiz], [data-own-plan]) p { margin: 0; }
 .development [data-own-quiz] [data-quiz] { scroll-margin-block: calc(var(--crew-face-sheet) + 2 * var(--talk-space-16)) var(--talk-space-16); }

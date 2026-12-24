@@ -877,10 +877,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     const summary = target.closest('summary'), row = target.closest<HTMLElement>('[data-id]')
     if (summary && row && !summary.closest('[data-own-card]')) {
       ev.preventDefault()
-      const id = row.dataset.id!, i = items.get(id)
-      opened.has(id) ? opened.delete(id) : opened.add(id)
+      const id = row.dataset.id!, i = items.get(id), n = summary.closest<HTMLElement>('[data-own-quote]')?.dataset.ownQuote, key = n ? id + ' ' + n : id
+      opened.has(key) ? opened.delete(key) : opened.add(key)
       draw(above(i)?.id ?? id)
-      return el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] summary`)?.focus({ preventScroll: true })
+      return el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] ${n ? `[data-own-quote="${n}"] ` : ''}summary`)?.focus({ preventScroll: true })
     }
     const what = target.closest<HTMLElement>('button[data-own-pick]:enabled')?.dataset.ownPick
     if (what) return choose(what as 'mode' | 'model')
