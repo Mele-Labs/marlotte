@@ -10,7 +10,7 @@ const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs'), 
 const { pages: host } = require('../../desktop/pages-main.cjs'), { joinDraft } = require('../model/page-join.ts'), { railed } = require('../model/preferences.ts')
 const [only = '', shots] = process.argv.slice(2)
 if (shots) fs.mkdirSync(shots, { recursive: true })
-const side = more => JSON.stringify({ ship: { order: ['pinned', 'missions', 'voyages', 'other', 'crew', 'pages'], hidden: [], counts: {}, pins: [], ...more } })
+const arranged = more => JSON.stringify({ ship: { order: ['pinned', 'missions', 'voyages', 'other', 'crew', 'pages'], hidden: [], counts: {}, pins: [], ...more } })
 const usual = 'missions,voyages,other,crew,pages'
 const parts = {
   async 'at rest'({ visit, check, shoot }) {
@@ -112,7 +112,7 @@ const parts = {
     const list = [['one', 'First of the list'], ['two', 'Second of the list'], ['paper', 'Paper to look at', { finished: [{ n: 2, title: 'Choose the paper', by: 'engineer' }] }], ['busy', 'Crew are here'], ['asked', 'A question waits', { waiting: 1, oldest: { question: 'Which size?' } }], ['last', 'Last of the list', { unread: 'failed' }]]
     const journal = showing([v('here', 'Example Voyage', 'mission:example-alpha', { started: true }), ...list.map(([slug, title, more]) => v(slug, title, 'ship', { started: true, ...more }))], 'here', { atWork: ['busy'] })
     const names = s => s.page.evaluate(() => [...document.querySelectorAll('nav [data-voyage-row]')].filter(x => x.checkVisibility()).map(x => x.dataset.slug).join())
-    const s = await visit({ journal, side: side({ counts: { voyages: 1 } }) }), more = s.page.locator('nav [data-rail-more]:visible')
+    const s = await visit({ journal, side: arranged({ counts: { voyages: 1 } }) }), more = s.page.locator('nav [data-rail-more]:visible')
     check('shortened to one: finished work, crew at work and a question stay in sight', await names(s) === 'one,paper,busy,asked', await names(s)); check('and the rest are counted', await more.innerText() === 'Show 2 more', await more.allInnerTexts()); await shoot(s, 'stays')
     await s.page.locator('[data-needs-all]').click(); await s.rest()
     check('finished work says Needs you, there and on Home', (await s.page.locator('nav [data-slug=paper]').innerText()).includes('Needs you') && await s.page.locator('[data-home-needs]').getByText('Review step 2, Choose the paper').isVisible())
@@ -146,7 +146,7 @@ const parts = {
         pins: () => page.evaluate(() => [...document.querySelectorAll('nav [data-pin]')].map(x => (x.querySelector('[data-title]') ?? [...x.querySelectorAll('span')].find(y => !y.matches('[data-diamond], [data-glyph-slot]')))?.textContent).join('|')),
         on: () => page.evaluate(() => document.activeElement.closest('[data-rail-label]')?.firstElementChild.id.slice(5)), said: () => page.locator('nav > [role=status]').textContent(),
         kept: () => page.evaluate(() => window.__press.side), rest: () => page.waitForTimeout(350), toast: () => page.locator('[data-board-toast]'), menu: () => page.locator('[data-module-menu]'), lit: id => s.grip(id).evaluate(el => getComputedStyle(el).opacity === '1'),
-        side,
+        side: arranged,
         choose: async (id, ...names) => { await s.grip(id).focus(); await page.keyboard.press('Enter'); for (const name of names) { await s.menu().getByRole('button', { name, exact: true }).click(); await page.waitForTimeout(100) } await s.rest() },
         drag: async (id, y, up = true) => { await s.head(id).hover(); const g = await s.grip(id).boundingBox(); await page.mouse.move(g.x + 10, g.y + 12); await page.mouse.down(); await page.mouse.move(g.x + 12, g.y + 18, { steps: 3 }); await page.mouse.move(g.x + 12, y, { steps: 10 }); await page.waitForTimeout(150); if (up) { await page.mouse.up(); await s.rest() } },
         close: async () => { const errors = await page.evaluate(() => window.__press.errors); check('no errors in the window', !errors.length, errors); await context.close() } }
