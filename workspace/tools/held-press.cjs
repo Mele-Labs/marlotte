@@ -5,14 +5,14 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/held-press.cjs [part]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { chosen, ended } = require('./ending.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const { open, showing, v, crewRole, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const { reportsEngine } = require('../../desktop/tests/fakes/reports-engine.cjs'), { reports, history } = require('../../desktop/reports.cjs'), { reportStore } = require('../../desktop/report-store.cjs')
 const { deck } = require('../../desktop/deck.cjs'), below = require('../../desktop/tests/fixtures/deck.cjs'), { joinDraft } = require('../model/page-join.ts')
-let failed = 0
-const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+let failed = 0, ran = 0
+const check = (name, ok, seen) => { ran++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const by = { level: 'recorded', by: 'first-mate', agent: true, at: '2026-12-23T17:20:00Z' }
 const asks = n => ({ ...by, entry: 've_1' + n, seq: 10 + n, question: 'Which chart comes ' + n + '?', options: ['The harbor', 'The coast'], recommendation: 'The harbor', waiting: 'owner' })
 const answered = n => ({ ...by, by: 'owner', agent: false, entry: 've_2' + n, seq: 20 + n, question: 'How long is tile ' + n + ' kept?', resolution: 'Thirty days.' })
@@ -40,6 +40,23 @@ const parts = {
   async 'the crew'({ visit }) {
     const s = await visit({ crew: crew(crewRole('engineer', 'Engineer', 'idle')) })
     await s.held('the crew in the sidebar', '[data-crew-rail=engineer]', 'Architect', () => s.page.evaluate(c => window.__press.setCrew(c), crew(crewRole('architect', 'Architect', 'idle'), crewRole('designer', 'Designer', 'idle'), crewRole('engineer', 'Engineer', 'idle'))))
+    await s.close()
+  },
+  async 'Copy on a command'({ visit }) {
+    const s = await visit({ own: [{ id: 'c1', at: by.at, rev: 1, kind: 'role', text: 'Run this.\n\n```sh\ngit status\n```', commands: ['git status'] }] }), copy = s.page.locator('[data-own-act=copy]').locator('visible=true').first()
+    await s.page.evaluate(() => document.querySelector('[data-place=conversations], [data-link=conversations]').click())
+    const row = s.page.locator('[data-own-open=first-mate] >> visible=true'); if (await row.count()) await row.click()
+    await copy.click()
+    const drawn = () => copy.evaluate(b => b.innerHTML), check1 = await drawn(), box = await copy.boundingBox()
+    await s.page.evaluate(() => { window.__copies = 0; document.addEventListener('copy', () => window.__copies++, true) })
+    // Down before its icon comes back, and up after.
+    await s.page.waitForTimeout(1200)
+    await s.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await s.page.mouse.down(); await s.page.waitForTimeout(600)
+    check('Copy: its icon waits for a press', await drawn() === check1)
+    await s.page.mouse.up(); await s.page.waitForTimeout(60)
+    check('Copy: the second press copies too', await s.page.evaluate(() => window.__copies) === 1)
+    await s.page.waitForTimeout(1700)
+    check('Copy: and its own icon comes back', await drawn() !== check1)
     await s.close()
   },
   async 'an open conversation'({ visit }) {
@@ -75,6 +92,14 @@ const parts = {
     await s.store.hear(); await s.page.evaluate(() => { window.__press.tell('reports-changed'); window.__press.menu('do:feedback') })
     await s.page.locator('dialog[data-panel] li summary').first().waitFor(); await s.page.waitForTimeout(300)
     await s.held('Notes and reports', 'dialog[data-panel] li summary >> nth=1', 'One more', async () => { await s.crew.native.createReport(JSON.stringify({ note: 'One more', part: { kind: 'issue' } }), 'more'); s.crew.answer(3, 'Done, and it says so now.'); await s.store.hear(); await s.page.evaluate(() => window.__press.tell('reports-changed')) })
+    await s.close()
+  },
+  async 'comments on a Page'({ visit }) {
+    const s = await visit(), [line] = s.pages.pages.get(s.page1).at(-1).version.paragraphs
+    const comment = async note => { await s.crew.native.createReport(JSON.stringify({ note, attached: [{ kind: 'note', id: require('node:crypto').randomUUID() }, { kind: 'screen', id: 'Pages' }, { kind: 'page', id: 'page:' + s.page1, title: 'Offline' }, { kind: 'ship', id: 'demo' }, { kind: 'quote', id: 'First line' }, { kind: 'paragraph', id: line.id }, { kind: 'revision', id: '1' }] }), note); await s.store.hear(); await s.page.evaluate(() => window.__press.tell('reports-changed')) }
+    await comment('Which line?'); await s.page.locator('[data-ship-pages]').first().click(); await s.page.locator('section.pages [data-page^=pg_]').first().click()
+    await s.page.locator('[data-comment-marks] button').click(); await s.page.locator('[data-comment-box]').waitFor(); await s.page.waitForTimeout(300)
+    await s.held('comments on a Page', '[data-comment-mate] button', 'And the one after', () => comment('And the one after?'))
     await s.close()
   },
 }
@@ -119,7 +144,7 @@ const parts = {
       },
       close: async () => { const { errors } = await page.evaluate(() => window.__press); check('no errors', !errors.length, errors); await seen.context.close() } }
   }
-  for (const [name, part] of Object.entries(parts)) if (name.includes(process.argv[2] ?? '')) try { await part({ visit }) } catch (error) { check(name + ' could not go on', false, error.message.split('\n').slice(0, 4).join(' ')) }
+  for (const [name, part] of chosen(Object.entries(parts), process.argv[2])) try { await part({ visit }) } catch (error) { check(name + ' could not go on', false, error.message.split('\n').slice(0, 4).join(' ')) }
   await browser.close(); dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true }))
-  process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })()

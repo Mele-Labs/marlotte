@@ -41,7 +41,8 @@ records.writeJson = (file, value) => {
 const { open, always } = require('../../own-session.cjs')
 const crewOf = require('./own-crew.cjs')
 const wait = ms => new Promise(go => setTimeout(go, ms))
-const all = [], crews = new Map()
+// What `reports.list` in crew-runtime.cjs gives, by the session's name.
+const all = [], crews = new Map(), comments = new Map()
 after(async () => { for (const s of all) await s.close(); provider?.close(); fs.rmSync(base, { recursive: true, force: true }) })
 async function session(name, picks = project, tools) {
   await ready
@@ -50,10 +51,10 @@ async function session(name, picks = project, tools) {
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()
   crews.set(name, crew)
-  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() {}, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args)])), roles: crew.roles, again: 50, tools, pick: async () => typeof picks === 'function' ? picks() : picks })
+  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() { me.changes++ }, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args)])), roles: crew.roles, again: 50, tools, comments: async () => comments.get(name)?.(), pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
-    s, dir, crew, saved, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
+    s, dir, crew, saved, changes: 0, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
     // Send answers once the press is written down. This waits until it has gone, or says it hasn't.
     async act(action, more) { const out = await s.act({ role: 'first-mate', action, ...(action === 'answer' ? { request: me.page().items.find(i => i.id === more.id)?.ask?.request } : {}), ...more }, {}, true); if (['send', 'again', 'repeat'].includes(action)) await me.until('it to go', p => !p.items.some(i => i.sending)); return out },
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ', with ' + JSON.stringify(me.page().trouble) + ': ' + JSON.stringify(me.page()).slice(-1500)) },
@@ -83,4 +84,4 @@ const part = (text, name) => new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</
 const parts = (text, name) => [...text.matchAll(new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</\\1>`, 'g'))].map(m => m[2]).join('\n\n')
 const inside = said => [parts(said, 'before'), (part(said, 'owner') ?? said.split('[The owner now says:]\n').at(-1)).split('\n\n').at(-1)].flatMap(x => x.match(/M\d+x/g) ?? [])
 const lines = file => fs.readFileSync(path.join(home, file), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
-module.exports = { real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, get provider() { return provider } }
+module.exports = { real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, comments, lines, inside, get provider() { return provider } }

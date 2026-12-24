@@ -2,7 +2,7 @@
 // It is the same conversation as everywhere else, moved here while it shows.
 import type { OwnAbout, OwnOpen } from '../components/own-session'
 
-type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(given?: { about?: OwnAbout }): void }
+type Conversation = { el: HTMLElement; place(host: HTMLElement, view: 'beside', close: () => void): void; beside(about?: OwnOpen): void; start(given?: { text?: string; about?: OwnAbout }): void }
 export function attachBeside(root: HTMLElement, o: { talk(): Conversation | undefined; open(): OwnOpen | undefined; elsewhere(): void }) {
   const main = root.querySelector('main')!, button = root.querySelector<HTMLButtonElement>('[data-beside-toggle]')!
   const host = document.createElement('aside')
@@ -40,12 +40,12 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
     o.talk()!.start()
   }
   // With something he picked in what is open, ready to be asked about.
-  function discuss(about: OwnOpen) {
+  function discuss(about: OwnOpen, text?: string) {
     if (!o.open() || !o.talk()) return
     if (host.hidden) from = document.activeElement
     chosen = true
     sync()
-    o.talk()!.start({ about })
+    o.talk()!.start({ text, about })
   }
   button.onclick = toggle
   new ResizeObserver(sync).observe(main.parentElement!)

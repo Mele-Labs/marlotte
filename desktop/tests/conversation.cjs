@@ -558,7 +558,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   // It stops to ask before it writes a file, and the Voyage, its step, the sidebar and Home all say so.
   await overview()
   await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Waiting on you'))`, 'the Voyage and its step need him')
-  assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /Waiting on you/)
+  assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /1 needs you/)
   await both('17a-asks'); await narrow('17a-asks')
   // The conversation as a block on the page, which is there once he adds it and closes the one beside it.
   await me.click('[data-beside] [data-own-act=leave]')
@@ -593,10 +593,10 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.evaluate(`document.querySelector('[data-kind=conversation] [data-board-handle]').focus()`); await me.run('key', ['Delete'])
   await me.until(`!document.querySelector('[data-journal] [data-kind=conversation]')`, 'the block to go')
   await home()
-  await me.until(`/First mate needs your permission\\s+Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
+  await me.until(`/First mate asks to write count[.]txt\\s+First mate can’t go on · Count the notes/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   assert.doesNotMatch(await me.evaluate(`document.querySelector('[data-home-work]').innerText`), /Count the notes\s+Not started/)
   await narrow('17b-home')
-  await me.click('[data-home-needs] [data-open-asker=first-mate]')
+  await me.click('[data-home-needs] [data-notice]:not([data-slug])')
   await me.click('[data-own-act=always]')
   await me.says('It’s ready for you to look at.')
   await idle()
@@ -609,9 +609,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await busy()
   // What First mate asks waits on Home too, and its button goes to the conversation.
   await home()
-  await me.says('First mate needs your permission')
+  await me.says('First mate asks: Wait for you')
   await me.shot('17b-home-asks')
-  await me.click('[data-home-needs] [data-open-asker=first-mate]')
+  await me.click('[data-home-needs] [data-notice]:not([data-slug])')
   await me.until(`document.querySelector('[data-own=first-mate] [data-own-act=allow]')?.getClientRects().length`, 'the conversation')
   // From the conversation one press opens the result, and nothing there is Marlotte's own shorthand.
   await me.until(`document.querySelector('[data-own-item=result]')?.innerText.includes('count.txt now says')`, 'the result, in the conversation')
@@ -779,9 +779,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await home()
   // It is the fourth thing there, and three are shown.
   await me.click('[data-home-needs] [data-needs-all]')
-  await me.until(`/You answered “Should they fold[?]”[^]*Print the posters · Not sent to First mate/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
+  await me.until(`/You answered “Should they fold[?]”[^]*Not sent to First mate · Print the posters/.test(document.querySelector('[data-home-needs]')?.innerText ?? '')`, 'Home')
   await me.shot('23a-home'); await wait(400); await me.shot('23a-home')
-  await me.click('[data-home-needs] [id^=open-home-unsent]')
+  await me.click('[data-home-needs] [id^="home-open-unsent"]')
   // A crew member puts something in its place. Both are shown, and he takes his back.
   const answered = marlotte('--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage: 'posters' })).entries.findLast(x => x.kind === 'decision')
   record('agent:engineer', 'posters-3', { kind: 'decision', supersedes: answered.id, body: { question: 'Should they fold in three?', options: ['Yes', 'No'], status: 'requested', waiting_on: 'owner' } })

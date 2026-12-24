@@ -224,6 +224,10 @@ async function turn(content) {
   } else if (/^change notes/.test(t)) {
     await edit()
     if (!stopped) await words('That is all.')
+  } else if (/^request /.test(t)) {
+    // Any request at all: a tool's name and what it is given.
+    const [name, input] = JSON.parse(t.slice(8).split('\n', 1)[0])
+    await tool(name, input, { run: () => ['Done', {}] })
   } else if (t === 'hooked words') {
     await tool('Bash', { command: 'ls' }, { hook: { command: 'ls', timeout: 'soon', dangerouslyDisableSandbox: 'true' } })
     await tool('mcp__mail__send', { path: '~/x' }, { hook: { path: '/etc/x', run_in_background: true } })
@@ -375,7 +379,9 @@ async function turn(content) {
     await words('That is the list.')
   } else if (/(^|\n)take your time/.test(t)) await words('One thing after another. '.repeat(/take your time over it/.test(t) ? 400 : 40), true)
   else if (/^reach the limit/.test(t)) {
-    await words('You’ve hit your limit')
+    // As Claude Code says it: when the limit ends, then its own words under an error.
+    say(row({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Number(/until (\d+)/.exec(t)?.[1]) || Date.parse('2099-01-01T15:00:00Z') / 1000, rateLimitType: 'five_hour' } }))
+    say(row({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { role: 'assistant', content: [{ type: 'text', text: 'You’ve hit your limit' }] } }))
     return say(row({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', usage: {} }))
   }
   else if (/^crash/.test(t)) { process.stderr.write('Something broke inside.\n'); process.exit(3) }
@@ -397,6 +403,8 @@ async function next() {
   for (let m; (m = queue.shift());) {
     stopped = false
     say(row({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'started' }))
+    // Dies having begun on it, with nothing of it in its own record.
+    if (/^crash unsaved|<(owner-[0-9a-f]{16})>\ncrash unsaved[^\n]*\n<\/\1>$/.test(m.message.content)) process.exit(3)
     if (m.message.content === '/context') {
       keep({ type: 'user', uuid: m.uuid, message: { role: 'user', content: '<command-name>/context</command-name>\n<command-message>context</command-message>\n<command-args></command-args>' } })
       const { uuid } = assistant({ type: 'text', text: '## Context Usage' }, true)
@@ -419,7 +427,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (x.type === 'control_response') { asked.get(x.response.request_id)?.(x.response.response); return void asked.delete(x.response.request_id) }
   const ok = response => say({ type: 'control_response', response: { subtype: 'success', request_id: x.request_id, response } })
   const { subtype } = x.request
-  if (subtype === 'initialize') ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: MODELS, claude_code_version: '0.0.1', current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
+  if (subtype === 'initialize') {
+    // The real one says its session's id in rows of its own before any message, and again in `init` once it has one.
+    for (const subtype of ['hook_started', 'hook_response']) say(row({ type: 'system', subtype, hook_name: 'SessionStart:startup', hook_event: 'SessionStart' }))
+    ok({ commands: [{ name: 'compact', description: 'Free up context' }, { name: 'context', description: 'Show what fills the context' }], models: MODELS, claude_code_version: '0.0.1', current_permission_mode: mode, account: fs.existsSync(join(process.env.HOME, 'own-account')) ? JSON.parse(fs.readFileSync(join(process.env.HOME, 'own-account'))) : { subscriptionType: 'Claude Max', apiProvider: 'firstParty' } })
+    say(row({ type: 'system', subtype: 'commands_changed' }))
+  }
   else if (subtype === 'set_permission_mode') { mode = x.request.mode; ok({ mode }) }
   else if (subtype === 'set_model') { model = x.request.model; ok({ model }) }
   else if (subtype === 'apply_flag_settings') { const to = x.request.settings.effortLevel; if (!fs.existsSync(join(process.env.HOME, 'refuses-' + to))) effort = to; ok({}) } // the real one answers yes to a level it doesn't take

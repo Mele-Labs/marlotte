@@ -49,6 +49,7 @@ export {
   linkTo,
   MARKS,
   readRich,
+  readText,
   restyle,
   retype,
   rich,

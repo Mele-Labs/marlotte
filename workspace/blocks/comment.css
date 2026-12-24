@@ -1,0 +1,41 @@
+/* Comments on the words of a Page: a mark beside the line, and what was said there with room for an answer. */
+.development ::highlight(commented) { background: color-mix(in srgb, var(--attention) 34%, transparent); }
+.development [data-comment-marks] button { position: fixed; z-index: 5; display: flex; align-items: center; justify-content: center; gap: var(--talk-space-2); min-width: var(--note-mark); height: var(--note-mark); min-height: 0; padding: 0 var(--talk-space-4); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font-size: var(--desk-min-type); font-weight: 600; }
+.development [data-comment-marks] button[hidden] { display: none; }
+.development [data-comment-marks] button::after { content: ''; position: absolute; inset: calc(-1 * var(--talk-space-2)); }
+.development [data-comment-marks] button:hover { background: var(--selection); color: var(--ink); }
+.development [data-comment-marks] button[data-answered] { color: var(--primary); }
+.development [data-comment-marks] button[data-changed] { color: var(--attention); }
+.development [data-comment-marks] svg { flex: none; width: var(--talk-space-16); height: var(--talk-space-16); }
+.development [data-comment-marks] span:empty { display: none; }
+.development [data-comment-box] { position: fixed; inset: auto; margin: 0; padding: 0; width: min(var(--note-width), calc(100vw - 2 * var(--talk-space-8))); overflow: auto; overscroll-behavior: contain; color: var(--ink); outline: 0; }
+.development [data-comment-box] section { margin: 0; padding: var(--talk-space-8) var(--talk-space-12) 0; border: 0; background: none; box-shadow: none; }
+.development [data-comment-box] section + section { border-top: var(--talk-rule) solid var(--divider); }
+.development [data-comment-box] section > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--talk-space-8); min-height: var(--desk-row); margin: 0 calc(-1 * var(--talk-space-12)); padding: 0 var(--talk-space-12); border: 0; background: var(--elevated); }
+.development [data-comment-box] h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font: inherit; font-weight: 600; }
+.development [data-comment-box] p { margin: 0; overflow-wrap: anywhere; }
+.development [data-comment-box] article { margin: 0; padding: var(--talk-space-6) 0; border: 0; background: none; box-shadow: none; }
+.development [data-comment-box] [data-note-words] { white-space: pre-wrap; }
+.development [data-comment-box] :is(small, [data-comment-how], [data-comment-mate]) { color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
+.development [data-comment-box] [data-comment-how][data-changed] { color: var(--attention); }
+.development [data-comment-box] [data-comment-wrong] { color: var(--failure); font-size: max(.86em, var(--desk-min-type)); padding-bottom: var(--talk-space-8); }
+.development [data-comment-box] p:empty { display: none; }
+.development [data-comment-mate] { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--talk-space-8); padding-bottom: var(--talk-space-6); }
+.development [data-comment-mate][hidden] { display: none; }
+.development [data-comment-box] :is([data-comment-end], [data-comment-mate] button) { flex: none; min-height: var(--desk-row); margin-inline: calc(-1 * var(--talk-space-6)); padding: 0 var(--talk-space-6); border: 0; border-radius: var(--r-sm); background: none; color: var(--primary); font-size: max(.86em, var(--desk-min-type)); }
+.development [data-comment-box] :is([data-comment-end], [data-comment-mate] button):hover { background: var(--selection); }
+.development [data-comment-end][hidden] { display: none; }
+.development [data-comment-box] form { position: sticky; bottom: 0; display: flex; align-items: end; gap: var(--talk-space-4); margin: 0 calc(-1 * var(--talk-space-12)); padding: var(--talk-space-4) var(--talk-space-6) var(--talk-space-4) var(--talk-space-12); border: 0; border-top: var(--talk-rule) solid var(--divider); background: var(--elevated); }
+.development [data-comment-box] form[hidden] { display: none; }
+.development [data-comment-box] textarea { flex: 1; min-width: 0; min-height: 0; margin: 0; padding: calc((var(--talk-glyph) - 1lh) / 2) 0; border: 0; outline: 0; resize: none; field-sizing: content; max-height: 8lh; background: none; color: var(--ink); font: inherit; }
+.development [data-comment-send] { flex: none; display: grid; place-items: center; width: var(--talk-glyph); min-height: var(--talk-glyph); height: var(--talk-glyph); padding: 0; border-radius: var(--r-md); }
+.development [data-comment-send]:disabled { background: none; border-color: transparent; color: var(--muted); }
+.development [data-comment-rings] { display: contents; }
+@media (max-width: 47.99em) {
+  .development [data-comment-box] { inset: auto 0 0 0; width: 100%; max-width: none; max-height: 50dvh; border-inline: 0; border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  .development [data-comment-box] :is([data-comment-end], [data-comment-mate] button) { min-height: var(--desk-target); }
+  .development [data-comment-box] [data-comment-send] { width: var(--desk-target); height: var(--desk-target); }
+  .development [data-comment-box] textarea { padding-block: calc((var(--desk-target) - 1lh) / 2); }
+  .development [data-comment-marks] button::after { inset: calc((var(--note-mark) - var(--desk-target)) / 2) calc(-1 * var(--talk-space-4)); }
+  :root[data-commenting] .development main > section.pages { padding-bottom: 52dvh; }
+}

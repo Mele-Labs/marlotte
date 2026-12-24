@@ -117,7 +117,7 @@ async function cutShort({ me, page, box, sessions, copy, offer, at, act, alive }
     'another question comes': () => me.until(`document.querySelector('${at(2)} [data-own-type]').type === 'text'`, 'the next question'),
   }
   const leaks = []
-  await me.run('front')
+  await me.run('keyboard')
   assert.equal(await me.evaluate('document.hasFocus()'), true)
   for (const [cause, make] of Object.entries(causes)) {
     const n = cause === 'another question comes' ? 2 : 1
