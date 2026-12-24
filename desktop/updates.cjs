@@ -74,13 +74,15 @@ const putBack = ({ updater, data }, agreed, say, relaunch) => async () => {
   relaunch()
 }
 
-/** Waits until no crew is working, and says who is each time that changes. `gone` ends it early. */
+// The crew at work, or a command the owner played that still runs.
+const going = now => now.crew.length + (now.runs ?? 0) > 0
+/** Waits until nothing is going, and says what is each time that changes. `gone` ends it early. */
 async function finished({ held, gone, says, pause }) {
   for (let was; ;) {
-    const { crew } = await held()
-    if (gone() || !crew.length) return
-    if (JSON.stringify(crew) !== was) says(crew)
-    was = JSON.stringify(crew)
+    const { words, ...now } = await held()
+    if (gone() || !going(now)) return
+    if (JSON.stringify(now) !== was) says(now)
+    was = JSON.stringify(now)
     await pause()
   }
 }
@@ -123,7 +125,7 @@ function updates({ installed, held, quit, relaunch, phase, changed, say, front =
 
   async function halt() {
     if (halted) return
-    await finished({ held, gone: () => dropped, says: crew => set('waiting', { held: { crew, words: false } }), pause: () => new Promise(go => { wake = go; setTimeout(go, NEXT) }) })
+    await finished({ held, gone: () => dropped, says: now => set('waiting', { held: { ...now, words: false } }), pause: () => new Promise(go => { wake = go; setTimeout(go, NEXT) }) })
     if (dropped) return
     due = true
     set('counting')
@@ -180,9 +182,9 @@ function updates({ installed, held, quit, relaunch, phase, changed, say, front =
     if (gone()) return
     // Closing already, it takes the update along. If it stays open after all, this looks again.
     if (phase.closing) return again()
-    if (now.crew.length || now.words) return wait(now)
+    if (going(now) || now.words) return wait(now)
     // Refused before with nothing to say why, it is tried again quietly.
-    const said = state === 'waiting' && !waits.crew.length && !waits.words, closes = quit()
+    const said = state === 'waiting' && !going(waits) && !waits.words, closes = quit()
     if (!said && phase.closing) set('closing')
     if (await closes || gone()) return
     // It did not close, so something came up at the last moment. The updater still waits.

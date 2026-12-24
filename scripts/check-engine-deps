@@ -43,15 +43,15 @@ UNCHECKED = {"marlotte-delivery"}
 
 # File: (how many writing calls it has, why they stay on this Mac). "Earlier" was there before this
 # check and has not been judged against the rule; the check only stops it growing.
-WRITES = re.compile(r"\b(?:keep\.write|writeJson|writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|writeSync)\(|\bDatabaseSync\b|\blocalStorage\b|\bindexedDB\b")
+WRITES = re.compile(r"\b(?:keep\.write|writeJson|saveJson|writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|writeSync)\(|\bDatabaseSync\b|\blocalStorage\b|\bindexedDB\b")
 APP_WRITES = {
     "desktop/pages-main.cjs": (5, "a Page draft the Engine has not accepted yet, whether his typing lets it out, and where that new Page goes once it is saved"),
     "desktop/report-store.cjs": (3, "a note or report the Engine has not confirmed yet"),
     "desktop/main.cjs": (1, "writes to stderr why the app closed, and keeps nothing"),
     "desktop/own-session.cjs": (3, "what this Mac goes back to: which Claude Code session, project, folder and mode, and which claim holds the role. Also a reply that the Engine has not confirmed yet; removed once it has. Also the settings a running Claude Code session was started with, which can hold the owner's own headers; removed when it ends"),
     "desktop/own-messages.cjs": (1, "what Claude Code on this Mac did with each message the Engine has: the ids it went under, and whether the owner took it back. The Engine has only how far it was read"),
-    "desktop/voyage-drafts.cjs": (2, "drafts: answers, reasons, notes, reports and messages the owner has not sent yet, and one they pressed Send on, with its pictures, until the Engine and Claude Code have it"),
-    "desktop/private-files.cjs": (3, "the shared helper itself"),
+    "desktop/voyage-drafts.cjs": (3, "drafts: answers, reasons, notes, reports and messages the owner has not sent yet, and one they pressed Send on, with its pictures, until the Engine and Claude Code have it"),
+    "desktop/private-files.cjs": (5, "the shared helper itself"),
     "desktop/development-bundle.mjs": (1, "builds the app"),
     "desktop/package.mjs": (2, "builds the app"),
     "desktop/package-app.mjs": (6, "builds the installed app"),

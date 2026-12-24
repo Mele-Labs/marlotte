@@ -448,7 +448,7 @@ async function start(root) {
   const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).filter(Boolean)
   const phase = new (require('./closing.cjs').Phase)({ say: note, relaunch: () => app.relaunch() })
   const update = mine && require('./updates.cjs').serve({ installed: mine, say: note, handle, broadcast, front: () => app.isActive(), away: () => ![...views].some((v) => BrowserWindow.fromWebContents(v)?.isVisible()),
-    held: async () => ({ crew: (crewHost?.busy() ?? []).map((role) => role.name), words: (await unkept([...views])).length > 0 }), quit: () => closing.close([...views], true, 'update'), relaunch: () => app.relaunch(), phase })
+    held: async () => ({ ...closing.still(), words: (await unkept([...views])).length > 0 }), quit: () => closing.close([...views], true, 'update'), relaunch: () => app.relaunch(), phase })
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
   async function leave(list) {
     const left = await unkept(list)

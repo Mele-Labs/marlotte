@@ -29,7 +29,7 @@ const env = { CARGO_HOME: path.join(user, '.cargo'), RUSTUP_HOME: path.join(user
 const store = path.join(base, 'fixture/fleet.sqlite'), drafts = path.join(base, 'fixture.crew-hosts/marlotte/page-drafts-v1'), ready = path.join(base, 'ready')
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|own-act=(allow|always|answers|deny))/
+const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|sitting-action|own-act=(allow|always|answers|deny))/
 const names = dir => fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []
 const good = () => names(copies).filter(copy => !copy.startsWith('.'))
 const until = async (what, holds, tries = 400) => { for (let i = 0; i < tries; i++) { if (await holds()) return; await wait(50) } throw Error('never: ' + what) }
@@ -134,10 +134,10 @@ test.beforeEach(async () => {
 })
 test.afterEach(async () => { sweep(); await wait(500); eject() })
 // Whether a build of ours is still queued for the lock that scripts/heavy keeps for every worktree on
-// this Mac. Once it has the lock, `lockf` runs scripts/assemble-desktop as a program of its own.
+// this Mac. Once it has its turn, scripts/heavy becomes scripts/assemble-desktop.
 const queued = () => {
   const ours = spawnSync('/bin/ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout.split('\n').filter(line => [base, before].some(at => line.includes(`scripts/assemble-desktop build ${at} `)))
-  return ours.some(line => line.startsWith('/usr/bin/lockf ')) && !ours.some(line => /^\S*sh scripts\/assemble-desktop /.test(line))
+  return ours.some(line => line.includes('scripts/heavy ')) && !ours.some(line => /^\S*sh (\S*\/)?scripts\/assemble-desktop /.test(line))
 }
 // Five minutes for each, not counting that queue: how long it is depends on the other worktrees.
 const LIMIT = 300_000
@@ -464,7 +464,7 @@ for (const [when, seen] of [['at once', false], ['once it has come back as not r
   const id = asked.entry ?? asked.id, box = `form[data-answer="${id}"] textarea`, press = `button[data-sitting="${id}"][data-sitting-action="answer"]`
   const crew = path.join(base, 'fixture.crew-hosts/marlotte')
   const actions = () => names(crew).filter(name => name.startsWith('sitting-')).flatMap(name => JSON.parse(fs.readFileSync(path.join(crew, name, 'pending.json'))).actions)
-  const show = async () => { await me.click('nav [data-place=home]'); await me.click(`[data-open-sitting="${id}"]`); await me.click(box) }
+  const show = async () => { await me.click('nav [data-place=home]'); await me.click(`[data-home-needs] [data-notice="${id}"]`); await me.click(box) }
   await show(); await me.type(words)
   // Its Engine doesn't answer, so the answer is on its way when everything is killed.
   const engine = spawnSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').map(line => /^\s*(\d+) (.*)$/.exec(line)).find(found => found?.[2].startsWith(path.join(base, 'marlotte-fleetd')))[1]
@@ -1296,7 +1296,7 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
     await act({ action: 'send', text: words })
     await until('its reply to ' + words, async () => {
       const p = await page(), waits = p.items.find(i => i.ask?.state === 'waiting')
-      if (waits) { assert.ok(asks, words); asks = false; await act({ action: 'answer', id: waits.id, request: waits.ask.request, behavior: 'allow' }) }
+      if (waits) { assert.ok(asks, words); asks = false; await me.click('[data-own=first-mate] [data-own-act=allow]') }
       return p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p.items.filter(i => i.kind === 'role').length > done
     })
     done++
@@ -1385,14 +1385,14 @@ it('First mate asks, plans, and starts only what was approved, in the packaged a
   await me.step('type', 'New Voyage: Nobody forgets a class.'); await me.step('key', ['Return'])
   await said('Three things would change the plan.')
   await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
-  await me.click('[data-home-needs] [data-quiz-open]')
+  await me.click('[data-home-needs] [data-notice^="quiz:"]')
   for (const { question } of quiz) { await heading(question); await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]') }
   await said('The plan has two steps.') // the stand-in’s own words
   await act({ action: 'send', text: 'start step' })
   await said('It has to wait for your approval.')
   assert.deepEqual(states(), ['waiting', 'waiting'])
   await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
-  await me.click('[data-home-needs] [data-quiz-open]')
+  await me.click('[data-home-needs] [data-notice^="plan:"]')
   await me.click('[data-approve-yes]')
   await said('Started: Write the message')
   assert.deepEqual(states(), ['running', 'waiting'])

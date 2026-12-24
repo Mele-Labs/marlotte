@@ -209,6 +209,8 @@ test('a new session is told what a command that still runs has printed', played,
   await me.say('show me the commands'); await me.idle()
   await me.act('run', { id: me.page().items.findLast(i => i.kind === 'role').id, block: 1, folder: me.page().works })
   await me.until('some output', () => runsOf(me)[0]?.output === 'start')
+  // Quitting would stop it, though nobody is at work.
+  assert.deepEqual([me.page().state, me.s.busy()], ['idle', [{ name: 'first-mate', working: false, runs: [runsOf(me)[0].id] }]])
   await me.say('Hello'); await me.idle()
   await forgotten(me)
   const text = await handedWith(me, 'And now?')

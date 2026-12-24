@@ -15,7 +15,8 @@ export type UpdateView = {
   // Why the last check or press came to nothing.
   problem: Problem | null
   progress: { bytes: number; total: number } | null
-  held: { crew: string[]; words: boolean } | null
+  /** `runs`: how many commands the owner played are still running. */
+  held: { crew: string[]; runs?: number; words: boolean } | null
   // What it waits to do, while `waiting`.
   waitingFor?: 'restart' | 'count' | null
   // Set on a new build's first launch.
@@ -98,7 +99,7 @@ export function strip(v: UpdateView): { mark: Icon; words: string; tone?: 'ready
   const to = v.offer?.label ?? 'a build'
   if (v.state === 'downloading') return { mark: 'running', words: `Getting ${to}` }
   if (v.state === 'preparing') return { mark: 'running', words: `Checking ${to}` }
-  if (v.state === 'waiting') return { mark: 'held', words: v.waitingFor === 'count' ? 'Waiting for your crew' : 'Waiting to restart' }
+  if (v.state === 'waiting') return { mark: 'held', words: v.waitingFor === 'count' ? v.held?.runs && !v.held.crew.length ? 'Waiting for your command' : 'Waiting for your crew' : 'Waiting to restart' }
   if (v.state === 'closing') return { mark: 'running', words: 'Restarting' }
   if (v.state === 'counting') return { mark: 'running', words: 'Checking your data' }
   if (v.leaving) return { mark: 'held', words: 'Waiting for your answer' }
@@ -121,10 +122,12 @@ export function leftBehind(w: Written): string[] {
 }
 
 export function waitingFor(held: UpdateView['held'], title: (name: string) => string, counting = false): string[] {
-  if (counting) return [(held?.crew.length ? names(held.crew, title) : 'Your crew is still working.') + ' When they finish, you’ll see what would be set aside.']
-  const crew = held?.crew ?? [], words = 'Some of your changes aren’t saved yet.'
-  if (crew.length && held?.words) return [names(crew, title), words, 'Marlotte restarts when both are done.']
-  return crew.length ? [names(crew, title) + ' Marlotte restarts when they finish.'] : held?.words ? [words + ' Marlotte restarts when they are.'] : []
+  const crew = held?.crew ?? [], runs = held?.runs ?? 0, words = 'Some of your changes aren’t saved yet.'
+  const going = [...(crew.length ? [names(crew, title)] : []), ...(runs ? [runs === 1 ? 'A command you ran is still going.' : `${runs} commands you ran are still going.`] : [])]
+  const finish = runs === 1 && !crew.length ? 'it finishes' : 'they finish'
+  if (counting) return [`${going.join(' ') || 'Your crew is still working.'} When ${finish}, you’ll see what would be set aside.`]
+  if (going.length && held?.words) return [...going, words, `Marlotte restarts when ${going.length > 1 ? 'all of that is' : 'both are'} done.`]
+  return going.length ? [`${going.join(' ')} Marlotte restarts when ${finish}.`] : held?.words ? [words + ' Marlotte restarts when they are.'] : []
 }
 
 // Updates, from the foot of the sidebar. `enter` puts the page shown away, or refuses.

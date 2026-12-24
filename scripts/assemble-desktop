@@ -1,19 +1,22 @@
 #!/bin/sh
 # The parts of a disposable desktop that scripts/check-pages-desktop and scripts/try-marlotte share.
 #
-#     scripts/assemble-desktop build <base> <ship> <target folder> [new folder]
-#                                                                    the Engine, its CLI and the crew bridge
+#     scripts/assemble-desktop build <base> <ship> <target folder> [new folder]   the Engine, its CLI and the crew bridge
 #     scripts/assemble-desktop lay <base> <desktop-enrollment>       the folders, the pinned launcher and enrollment
+#     scripts/assemble-desktop copy <new folder>                     the app's source and tests, with their commit
 #
 # <base> is /private/tmp/d21-crew-<name>. The bridge and desktop-enrollment are sealed to it as they
 # are built, refuse any other folder, and are debug builds. `build` need not find it there. `lay`
-# needs it empty. With a new folder, `build` puts what it built there too, before another build into the same target
-# folder can seal the bridge to a base of its own. Run `build` through scripts/heavy. Nothing here uses the network.
+# needs it empty. With a new folder, `build` leaves its own copies there within its turn: of what it built,
+# as the next build in this worktree replaces the ones in the target folder, and of the app's source and
+# tests, as the worktree may move on before the walk. Run `build` through scripts/heavy. Nothing here uses
+# the network.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 case "${1:-}:$#" in
-build:4|build:5)
+build:4 | build:5)
     base=$2 ship=$3 out=$4
+    [ $# -lt 5 ] || "$0" copy "$5"
     # Either would build something other than what is loaded.
     unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
     export RUSTFLAGS="--cfg crew_messaging"
@@ -22,12 +25,12 @@ build:4|build:5)
     for part in --lib "--example=desktop-enrollment"; do
         cargo build --quiet --offline --locked --target-dir "$out/addon" --manifest-path "$root/crates/marlotte-crew-bridge/addon/Cargo.toml" --features disposable-desktop "$part"
     done
-    if [ $# = 5 ]; then
-        mkdir "$5"
-        cp -c "$out/debug/marlotte-fleetd" "$out/debug/marlotte" "$out/addon/debug/examples/desktop-enrollment" "$5/"
-        cp -c "$out/addon/debug/libmarlotte_crew_addon.dylib" "$5/crew_bridge.node"
-        chmod 700 "$5"/*
-    fi ;;
+    [ $# -lt 5 ] || cp -c "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$out/addon/debug/libmarlotte_crew_addon.dylib" "$out/addon/debug/examples/desktop-enrollment" "$5" ;;
+copy:2)
+    # desktop/package.mjs records the commit it is run from.
+    git init --quiet "$2"
+    git -C "$root" rev-parse HEAD > "$2/.git/HEAD"
+    cp -Rc "$root/desktop" "$root/workspace" "$root/scripts" "$2" ;;
 lay:3)
     base=$2
     mkdir -m 700 "$base/fixture" "$base/project" "$base/launch"
@@ -37,5 +40,5 @@ lay:3)
     printf '#!/bin/sh\nexit 1\n' > "$base/launch/claude"
     chmod 700 "$base/launch/claude"
     for step in --check --enroll --verify; do "$3" "$step" >/dev/null; done ;;
-*) echo "usage: scripts/assemble-desktop build <base> <ship> <target folder> [new folder] | lay <base> <desktop-enrollment>" >&2; exit 64 ;;
+*) echo "usage: scripts/assemble-desktop build <base> <ship> <target folder> [new folder] | lay <base> <desktop-enrollment> | copy <new folder>" >&2; exit 64 ;;
 esac

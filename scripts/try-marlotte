@@ -100,6 +100,7 @@ async function build() {
   const made = parts + '-' + randomUUID()
   // Copied out while it still has the lock: the bridge there is sealed to one folder, and the next build's to another.
   await tied('scripts/heavy', ['scripts/assemble-desktop', 'build', base, SHIP, out, made], {}, 'inherit')
+  fs.renameSync(path.join(made, 'libmarlotte_crew_addon.dylib'), path.join(made, 'crew_bridge.node'))
   write(path.join(made, 'source'), wanted)
   fs.rmSync(parts, { recursive: true, force: true })
   fs.renameSync(made, parts)

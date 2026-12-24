@@ -1,6 +1,6 @@
 'use strict'
 // Closing windows and quitting. Quitting, or closing the last window, with the
-// crew busy asks first in the window's quit sheet; its "Stop crew and quit"
+// crew busy, or a command the owner played still running, asks first in the window's quit sheet; its "Stop crew and quit"
 // confirms the roles that sheet was opened for. Every window being closed gets
 // ready first, and the crew stops only once all of them are, and only when the
 // app goes: closing one window of several leaves the crew running. A window
@@ -51,12 +51,15 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
   let confirmed = false
   const busy = () => (crew ? crew.busy() : [])
   // What the sheet would say now that it didn't when it was confirmed: a role
-  // it didn't name, or an allow of a named role now sending or sent.
+  // it didn't name, an allow of a named role now sending or sent, or a command
+  // the owner has played since.
   const unseen = () =>
     busy().filter((x) => {
       const a = confirmed && asked.find((y) => y.name === x.name)
-      return !a || (x.sending && !a.sending) || (x.granted && !a.granted)
+      return !a || (x.sending && !a.sending) || (x.granted && !a.granted) || x.runs?.some((id) => !a.runs?.includes(id))
     })
+  // What a quit would stop: who of the crew is at work, and how many commands the owner played are still running.
+  const still = () => ({ crew: busy().filter((x) => x.working !== false).map((x) => x.name), runs: busy().flatMap((x) => x.runs ?? []).length })
   function ask() {
     asked = busy()
     confirmed = false
@@ -117,8 +120,9 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
   async function outside() {
     // A quit is under way already, and has its own say.
     if (phase.at === 'outside' || phase.at === 'asked' || await close([...views], true, 'outside')) return
-    const names = busy().map((x) => x.name)
-    note?.(names.length ? `Asked to quit from outside, and stayed open while the crew is at work: ${names.join(', ')}` : 'Asked to quit from outside, and stayed open: a window has something it could not save')
+    const { crew: names, runs } = still()
+    const going = [names.length && `the crew is at work: ${names.join(', ')}`, runs && `${runs === 1 ? 'a command' : `${runs} commands`} the owner played still ${runs === 1 ? 'runs' : 'run'}`].filter(Boolean)
+    note?.(going.length ? `Asked to quit from outside, and stayed open while ${going.join(', and ')}` : 'Asked to quit from outside, and stayed open: a window has something it could not save')
   }
   // "Stop crew and quit", pressed in the sheet: false when it didn't quit.
   function confirm() {
@@ -136,9 +140,8 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
     close,
     confirm,
     outside,
-    get closing() {
-      return phase.closing
-    },
+    still,
+    get closing() { return phase.closing },
   }
 }
 

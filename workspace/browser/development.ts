@@ -26,7 +26,7 @@ import { confirmed, descendants, editRole, validateChart, type Chart, type Chang
 import { messageBody } from '../components/presentation'
 import { asRead } from '../components/at-work'
 import { lights, relight } from './patch'
-import { released } from './released'
+import { afterPress, midway, released } from './released'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewMembers, crewDoes, crewStanding, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
 import { itemOf, type Talk } from '../components/discussion'
 import { attention, type AttentionPort, type Need } from '../application/attention'
@@ -35,7 +35,7 @@ import { missionItem, voyageItem } from './rail-rows'
 import { attachSaid } from './said'
 import { asksIn, freshRead, voyageWide, unsentIn, evidenceView, PLAIN, type Evidence, handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, actsOn, needsHim, needsYouShortcut, pagesHTML, pendingHandback, planHTML, questionsHTML, questionsShown, railVoyage, railWork, resultsHTML, sittingHTML, sittingOutcome, stepHTML, tabNames, tabsIn, waitingIn, type SittingPlace, type Tab, type Waiting, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { keptHTML, quizHTML, quizOpen, quizUnsettled, quizWaits } from '../components/quiz'
-import { attachQuiz } from './quiz'
+import { attachQuiz, sameWords, sentOff, wroteOn } from './quiz'
 import { guardAnswers } from './settles'
 import { commentReader } from './comment-threads'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
@@ -1401,7 +1401,7 @@ async function start() {
   }
   const kept = window.development.sidebar
   if (kept && host?.journal) {
-    side = sidebar(root, root.querySelector<HTMLElement>('nav [role=tree]')!, kept, {
+    side = sidebar(root, root.querySelector<HTMLElement>('nav [role=tree]')!, afterPress(kept), {
       pages: () => store?.rows().filter(r => !r.place || r.place.kind === 'ship').length ?? 0,
       relist: () => relisting(),
       thing(key) {
@@ -1522,8 +1522,8 @@ async function start() {
   if (root.querySelector('[data-beside]') && port.beside) {
     attachEdge('beside')
     const shows = (width?: number) => { besideKept = width; sidePaint('beside') }
-    port.beside.changed(shows)
-    void port.beside.read().then(shows, () => {})
+    afterPress(port.beside).changed(shows)
+    void afterPress(port.beside).read().then(shows, () => {})
   }
   attachCutNames(root, to => shipThings().find(x => x.href === to.replace(/^marlotte:(?:decision|result)\/([^/]+).*/, 'marlotte:voyage/$1'))?.name)
   const toggleSidebar = () => {
@@ -1612,7 +1612,7 @@ async function start() {
     p.stop()
   })
   window.addEventListener('focus', () => {
-    void p.reload().then(paint)
+    void p.reload().finally(released).then(paint)
   })
   focusEditor()
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
@@ -2370,7 +2370,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           const text = old.find(([k]) => k === `answer-${was}-text`)?.[1], pick = q.choices.findIndex((_, i) => drafts.get(`answer-${was}-${i}`) === true)
           for (const [k] of old) drafts.delete(k)
           // Written on while the answer was being saved, it is a change they haven't sent.
-          if ((typeof text === 'string' && text.trim() !== a.words.trim()) || (pick >= 0 && pick !== a.pick)) {
+          if ((typeof text === 'string' && wroteOn(`answer-${was}-text`, text, a.words)) || (pick >= 0 && pick !== a.pick)) {
             drafts.set(`answer-${q.entry}-text`, text ?? a.words)
             if (pick >= 0) for (const i of q.choices.keys()) drafts.set(`answer-${q.entry}-${i}`, i === pick)
           }
@@ -2382,7 +2382,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     kept(slug, unsaid = [], closed, on) {
       const all = unsaid.flatMap(x => x.entries.flatMap(entry => {
         // In the form on show, it is there already.
-        if (entry === on) return []
+        if (entry === on || x.why === 'change' && !closed && sentOff(entry, x.now)) return []
         const text = String(drafts.get(`answer-${entry}-text`) ?? '').trim(), pick = x.choices.findIndex((_, i) => drafts.get(`answer-${entry}-${i}`) === true)
         const said = [x.choices[pick], text].filter(Boolean).join('\n')
         // Just what is recorded is nothing they still had to send.
@@ -3049,7 +3049,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     if (port.journal) {
       brief.append(homeNote)
       const kept = window.development.blocks, here = kept && onThisMac(kept, window.development.sections, homeUsual, () => homeBlocks?.look())
-      homeBlocks = board(root, home, { conversation: () => 'none', ...(store ? { pages: pageBlocks(store) } : {}), dress() {} }, here, homePlace(here))
+      homeBlocks = board(root, home, { conversation: () => 'none', ...(store ? { pages: pageBlocks(store) } : {}), dress() {} }, here && afterPress(here), homePlace(here))
     }
     paintBrief = () => {
       const html = homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot()))
@@ -3305,7 +3305,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       },
       ...(store ? { pages: pageBlocks(store) } : {}),
       dress: () => dress(lastView),
-    }, port.layouts, window.development.away && { ...voyagePlace, ...placesHere(window.development.away, () => shipId) })
+    }, port.layouts && afterPress(port.layouts), window.development.away && { ...voyagePlace, ...placesHere(window.development.away, () => shipId) })
     crewSeen = overview.refresh
     blocks = overview
     const quiz = attachQuiz(pane, port, {
@@ -3335,7 +3335,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // An answered question keeps its card, and so its tab, until he leaves it.
     const tabsNow = (view: JournalView | null) => tabsIn(view, ownPages(), place.view === 'questions' && (asked.length || place.quiz) ? 'questions' : undefined)
     store?.listen(() => paintTabs(tabsNow(lastView)))
-    const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, quiz.place(view.quiz), view.voyage, !!view.lost) : ''
+    const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, { ...quiz.place(view.quiz), begun: words.kept(view.voyage.slug, view.quiz?.unsaid).some(k => k.question) }, view.voyage, !!view.lost) : ''
     const approving = () => quiz.approving(!pane.hidden && document.visibilityState === 'visible')
     const drawnFor = (view: JournalView | null): string => {
       if (place.view === 'mission') return missionHTML(view, place.mission)
@@ -3366,7 +3366,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // A view without what a brief adds to the other Voyages in its list.
     const bare = (view: JournalView | null) => JSON.stringify(view && 'voyages' in view ? { ...view, read: 0, voyages: view.voyages?.map(v => ({ ...v, inHand: 0, oldest: 0, unread: 0 })) } : view)
     const render = (view: JournalView | null) => {
-      if (!port.journal) return
+      if (!port.journal || midway(pane, () => render(lastView))) return
       // A step no longer in the plan falls back to where it was opened, and a tab with nothing in it any more to the overview.
       if (place.view === 'step' && !(view?.state === 'ready' && view.steps.some(s => s.id === place.step))) place = place.from ?? { view: 'overview' }
       const there = tabsNow(view)
@@ -3477,7 +3477,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // An empty field kept from a question the plan outran isn't shown, so it can't take focus.
       // Send comes and goes with where it stands, so focus stays on whichever of the two is there.
       const sent = /^t(?:ell|old)-(.+)$/.exec(focusedField ?? '')?.[1]
-      const field = sent ? document.getElementById('tell-' + sent) ?? document.getElementById('told-' + sent) : focusedField ? pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)) : null
+      const field = sent ? document.getElementById('tell-' + sent) ?? document.getElementById('told-' + sent) : focusedField ? pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)) ?? sameWords(pane, active!) : null
       const again = focusedPatch || (field?.getClientRects().length && field)
         || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
         || reviewFocus
@@ -3486,7 +3486,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // The Sitting went on by itself, to the next thing.
       else if (wasInside && place.view === 'sitting' && sit?.key !== sat) titled().focus({ preventScroll: true })
       else if (wasInside && !pane.contains(document.activeElement)) pane.focus({ preventScroll: true })
-      if (typing && again instanceof HTMLTextAreaElement && again.id === focusedField) {
+      if (typing && again instanceof HTMLTextAreaElement && again === field) {
         again.setSelectionRange(typing.start, typing.end, typing.direction)
         again.scrollTop = typing.top
       }
@@ -4553,7 +4553,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (b) void visit(b.dataset.ownOpen!)
   })
   function render() {
-    if (pane.hidden) return
+    if (pane.hidden || midway(pane, render)) return
     const r = role()
     if (r?.own && port!.own) {
       return talk(r.name).place(pane)
@@ -5079,7 +5079,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     else opened.delete(chosen)
   }, true)
 
-  // Quitting with the crew busy: the sheet lists who a quit would stop, Cancel first.
+  // Quitting with the crew busy, or a command he ran still going: the sheet lists what a quit would stop, Cancel first.
   const sheet = document.createElement('dialog')
   sheet.className = 'crew-quit'
   sheet.setAttribute('aria-labelledby', 'crew-quit-title')
@@ -5091,13 +5091,13 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (target.closest('[data-crew-quit-cancel]')) return sheet.close()
     const confirm = target.closest<HTMLButtonElement>('button[data-crew-quit-confirm]')
     if (!confirm || confirm.disabled) return
-    const task = port.quit()
+    const task = port.quit(), label = confirm.textContent
     confirm.disabled = true
-    confirm.textContent = 'Stopping the crew…'
+    confirm.textContent = 'Stopping…'
     void task.then(out => {
       if (out !== false) return
       confirm.disabled = false
-      confirm.textContent = 'Stop crew and quit'
+      confirm.textContent = label
     })
   })
   sheet.addEventListener('close', () => {

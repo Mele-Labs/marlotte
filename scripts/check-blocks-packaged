@@ -36,7 +36,7 @@ if [ -d "$D3_INPUTS/tools" ]; then cp -Rc "$D3_INPUTS/tools" "$PACK_TOOLS"; else
     python3 -B -c 'import sys;sys.path.insert(0,"scripts/d3-c2");import inputs;from pathlib import Path;inputs.materialize(Path(sys.argv[1]),Path(sys.argv[2]))' "$D3_INPUTS" "$PACK_TOOLS"
 fi
 bridge="$base/crew_bridge.node"
-cp "$parts/crew_bridge.node" "$bridge"
+cp "$parts/libmarlotte_crew_addon.dylib" "$bridge"
 chmod 700 "$bridge"
 CREW_CLAUDE="$base/launch/claude" CREW_OWN=claude CREW_SHIP=fixture CREW_BRIDGE="$bridge" CREW_BRIDGE_SHA256=$(shasum -a 256 "$bridge" | cut -d' ' -f1) \
     node desktop/package.mjs "$base" real test journal "$parts/marlotte" "$base/fixture" "$base/project" harbor >/dev/null

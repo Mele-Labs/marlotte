@@ -1,0 +1,17 @@
+#!/bin/sh
+# Prints how many more processor cores a walk of the app may use on this machine right now, or -1 while memory is short.
+#
+#     scripts/room
+#
+# The limit is on the whole machine, whoever is using it: 70% of the processor once nobody has touched the
+# keyboard or mouse for ten minutes, and 35% before that. At least 25% of memory stays free. It looks for
+# three seconds and keeps nothing running. scripts/lane asks it. Elsewhere than macOS it
+# cannot see any of this, and prints 2.
+set -eu
+[ "$(uname)" = Darwin ] || { echo 2; exit; }
+free=$(memory_pressure -Q | sed -n 's/.*free percentage: \([0-9]*\)%.*/\1/p')
+[ "${free:-100}" -ge 25 ] || { echo -1; exit; }
+away=$(ioreg -rc IOHIDSystem -d 4 | sed -n 's/.*"HIDIdleTime" = \([0-9]*\).*/\1/p' | head -1)
+[ "$((${away:-0} / 1000000000))" -ge 600 ] && limit=70 || limit=35
+idle=$(top -l 2 -n 0 -s 3 | sed -n 's/.* \([0-9]*\)\.[0-9]*% idle.*/\1/p' | tail -1)
+echo $((($(sysctl -n hw.ncpu) * (limit - 100 + idle)) / 100)) | sed 's/^-.*/0/'

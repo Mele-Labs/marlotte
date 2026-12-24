@@ -317,8 +317,9 @@ real('once a step is given out again, its older results are history: read, and n
   assert.equal(said((await look()).v), true)
 })
 // Everything a crew member can record that names the owner, in its text or as its writer.
-real('nothing a crew member records about the owner is shown as something they did, and it takes no Accept away', async () => {
-  for (const by of [ENGINEER, 'agent:first-mate@marlotte', OWNER, 'person:sam']) {
+// One test for each of them: every look starts the CLI several times, so all four together took most of a minute.
+for (const by of [ENGINEER, 'agent:first-mate@marlotte', OWNER, 'person:sam'])
+  real(`nothing ${by} records about the owner is shown as something they did, and it takes no Accept away`, async () => {
     const w = await accepted(), theirs = by === ENGINEER || by.startsWith('agent:first')
     w.plan({}, [{ id: 't', title: 'Tell them', outcome: 'A letter', status: 'done' }])
     const work = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), back = w.record('handback', { assignment: work, outcome: 'It is written.', claims: ['The owner read it.'] })
@@ -373,8 +374,7 @@ real('nothing a crew member records about the owner is shown as something they d
     const again = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), next = w.record('handback', { assignment: again, outcome: 'It is shorter.' })
     w.record('return', { assignment: again, handback: next, reason: 'The owner wants it longer.' }, { by })
     assert.doesNotMatch((await step()).page, /[Yy]ou sent it back/)
-  }
-})
+  })
 
 // First mate's own tools, as the app gives them to a session that holds the role.
 async function tools(w) {

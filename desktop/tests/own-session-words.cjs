@@ -2,8 +2,8 @@
 // Whose words are whose in what the owner's own Claude Code is given, against fakes/own-claude.cjs. The other tests of
 // it are in own-session.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
-const fs = require('node:fs'), path = require('node:path')
-const world = require('./fakes/own-world.cjs'), { real, home, signIn, session, waits, killed, part, lines } = world
+const fs = require('node:fs'), path = require('node:path'), { randomUUID } = require('node:crypto')
+const world = require('./fakes/own-world.cjs'), { real, home, project, signIn, session, waits, killed, part, lines } = world
 
 test('what the crew said in a message the app put together never becomes the owner’s when it goes again', { timeout: 90_000, skip: real && 'reads what the stand-in was given' }, async () => {
   const { cite } = require('../marks.cjs'), log = path.join(home, 'handed'), out = path.join(home, 'signed-out'), keys = ['ve_1:ve_4']
@@ -147,6 +147,70 @@ test('words that start with “/” keep what the owner picked, also before Clau
   const back = await session('slash'); await back.read()
   assert.equal(back.page().state, 'off')
   assert.deepEqual(back.page().commands.map(c => c.name), ['compact', 'context'])
+})
+
+// Before `retell`, `anew` alone said that a session was handed nothing yet, so it was told what came before it.
+test('a session that was handed nothing before the update is told what was said before it, once', { timeout: 60_000, skip: real && 'reads what the stand-in was given' }, async () => {
+  const file = me => path.join(me.dir, 'first-mate.own.json'), saved = me => JSON.parse(fs.readFileSync(file(me)))
+  fs.writeFileSync(path.join(home, 'handed'), '')
+  try {
+    let me = await session('told-after-update')
+    await me.act('project'); await me.say('The buoys are red'); await me.idle(); await me.settled()
+    const { session: old } = saved(me)
+    await me.close(); fs.rmSync(path.join(home, '.claude', `fake-${old}.json`))
+    me = await session('told-after-update'); await me.read(); await me.act('retry'); await me.until('it to start', p => p.state === 'idle'); await me.close()
+    // As the build before this one leaves it: the same file without `retell`, with the new session's id already known.
+    const { retell, ...before } = saved(me), id = randomUUID()
+    assert.ok(retell && before.anew && !before.session)
+    fs.writeFileSync(path.join(home, '.claude', `fake-${id}.json`), '[]'); fs.writeFileSync(file(me), JSON.stringify({ ...before, session: id, folder: project }))
+    me = await session('told-after-update'); await me.read()
+    await me.say('Which colour?'); await me.idle(); await me.settled()
+    assert.match(part(lines('handed').at(-1).text, 'earlier'), /The buoys are red/)
+    assert.deepEqual([saved(me).session, saved(me).anew, saved(me).retell], [id, false, false])
+    await me.close(); me = await session('told-after-update'); await me.read()
+    await me.say('And now?'); await me.idle(); assert.doesNotMatch(lines('handed').at(-1).text, /<earlier-/)
+    await me.close()
+  } finally { fs.rmSync(path.join(home, 'handed'), { force: true }) }
+})
+
+test('a new session that has only had a command is still told what was said before, once, also after the app closes', { timeout: 60_000, skip: real && 'reads what the stand-in was given' }, async () => {
+  const saved = me => JSON.parse(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'))), handed = () => lines('handed').at(-1).text
+  fs.writeFileSync(path.join(home, 'handed'), '')
+  try {
+    let me = await session('told-after-command')
+    await me.act('project'); await me.say('The buoys are red'); await me.idle()
+    const { session: old } = saved(me)
+    await me.close(); fs.rmSync(path.join(home, '.claude', `fake-${old}.json`))
+    me = await session('told-after-command'); await me.read()
+    await me.say('/compact'); await me.idle()
+    const { session: now } = saved(me)
+    assert.ok(now && now !== old)
+    // The app closes with the new session known, and nothing told to it yet.
+    await me.close(); me = await session('told-after-command'); await me.read()
+    await me.say('Which colour, stay busy'); await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued))
+    assert.match(part(handed(), 'earlier'), /The buoys are red/); assert.equal(saved(me).session, now)
+    // Written down soon after it was taken. An app killed before that tells it twice, and never not at all (own-session-comments.cjs).
+    await me.settled(); assert.ok(!saved(me).retell)
+    await killed(me); await me.close(); me = await session('told-after-command'); await me.read()
+    await me.say('And now?'); await me.idle(); assert.doesNotMatch(handed(), /<earlier-/)
+    await me.close()
+  } finally { fs.rmSync(path.join(home, 'handed'), { force: true }) }
+})
+
+test('a session with nothing before it is never told that another one ended', { timeout: 60_000, skip: real && 'reads what the stand-in was given' }, async () => {
+  const handed = () => lines('handed').at(-1).text
+  fs.writeFileSync(path.join(home, 'handed'), '')
+  try {
+    let me = await session('nothing-before')
+    await me.act('project'); await me.say('/compact'); await me.idle()
+    await me.say('Hello'); await me.idle(); assert.equal(handed(), 'Hello')
+    // The same after he asked for a new conversation, and closed the app.
+    await me.act('new'); await me.close(); me = await session('nothing-before'); await me.read()
+    await me.say('/compact'); await me.idle()
+    await me.say('Hello again'); await me.idle(); assert.equal(handed(), 'Hello again')
+    assert.ok(!me.page().items.some(i => /^recalled/.test(i.event)))
+    await me.close()
+  } finally { fs.rmSync(path.join(home, 'handed'), { force: true }) }
 })
 
 test('a long selection leaves a new session all that was said, and says what is missing', () => {

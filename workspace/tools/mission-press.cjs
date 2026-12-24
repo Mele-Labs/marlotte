@@ -130,7 +130,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       ...(view ? { crew: { read: async () => { if (p.failRead) throw Error('crew read failed'); return structuredClone(p.crew) }, act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.refused) return {refused:p.refused}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
     // First mate as the owner's own session, which keeps what it was asked to do.
     if (own) { p.own = []
-      window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
+      window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); await p.wait; return { ok: true } },
         page: async (name, since) => ({ rev: 1, name, title: 'First mate', state: 'idle', since: '', stopping: false, sample: false, copy: false, session: true, folder: '/work', project: '/work', name_of_project: 'work', modes: ['default'], mode: 'default', model: '', models: [], commands: [], order: [], items: [] }) } }
     if (records) { p.records = records; window.offlineVoyage.records = async () => { p.reads = (p.reads || 0) + 1; if (p.hold) await p.hold; return structuredClone(p.records) } }
     if (window.namingHost) window.offlineVoyage.naming = page => window.namingHost(page)
@@ -142,7 +142,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (own) {
       p.own = []
       const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
-      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, draft) => { p.drafted = draft; return window.unsentHost?.('keep', draft) ?? true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
+      window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, draft) => { p.drafted = draft; return window.unsentHost?.('keep', draft) ?? true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); await p.wait; return { ok: true } },
         page: async () => ({ ...structuredClone(p.mate), ...(p.commands ? { commands: p.commands } : {}) }) }
       p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor', works: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }
@@ -189,7 +189,31 @@ const fitsTalk = async (page, name) => {
 // Most of what follows is about one block of the overview, so it is pressed on a page that has them all, as he could arrange
 // it. The usual overview, and where the rest is read, are in tabs-press.cjs.
 const full = async what => what === 'list' ? { state: 'ok', layouts: [{ number: 1, layout: { v: 1, blocks: [['needs-you', 0, 0, 7, 0], ['plan', 0, 1, 7, 0], ['decided', 0, 2, 7, 0], ['conversation', 1, 0, 105, 440], ['crew', 1, 1, 105, 0], ['pages', 1, 2, 105, 0]].map(([kind, column, order, width, height], i) => ({ id: ['decided', 'pages'].includes(kind) ? kind : 'f' + i, kind, shows: {}, column, order, width, height })) } }] } : { state: 'unavailable' }
-module.exports = { open, showing, crew, v, crewRole, mission, until, pw, EXE }
+// Looks at every turn of the page, from now on, whether the keyboard, the words and the caret are where they are now. Drawn
+// again, a field is another element: `drawn` waits for that, as the one there before has nothing to say any more,
+// and then for six more looks, as a quick redraw can be over before the second one.
+const stays = async page => {
+  const was = await page.evaluateHandle(() => document.activeElement)
+  await page.evaluate(() => {
+    const now = () => { const a = document.activeElement; return [a.id, a.value, a.selectionStart, a.selectionEnd].join('|') }, w = window.__stays = { was: now(), strayed: [], turns: 0, on: true }, { port1, port2 } = new MessageChannel()
+    port1.onmessage = () => { if (!w.on) return; w.turns++; if (now() !== w.was) w.strayed.push(now()); port2.postMessage(0) }; port2.postMessage(0)
+  })
+  return { drawn: async () => { await page.waitForFunction(el => !el.isConnected, was); const from = await page.evaluate(() => window.__stays.turns); await page.waitForFunction(n => window.__stays.turns > n + 5, from) }, end: () => page.evaluate(() => { const w = window.__stays; w.on = false; return { ok: w.turns > 5 && !w.strayed.length, was: w.was, turns: w.turns, strayed: w.strayed.slice(0, 3) } }) }
+}
+// Typing in the step while the selection changes: the field keeps focus, its words and its caret.
+async function typesOn(page, { at, review, refresh, readThenInspect }) {
+  await readThenInspect()
+  await page.locator('[data-view=step] [data-return-open]').first().click()
+  const reason = page.locator('[data-view=step] textarea[data-draft]').first()
+  await reason.click(); await page.keyboard.type('Still reading'); await reason.evaluate(f => f.setSelectionRange(5,5))
+  const typing = await stays(page)
+  await refresh({ crewReview: { ...review, selection: 'replacement' } }, () => document.querySelector('[data-view=step]'))
+  await typing.drawn(); const there = await typing.end()
+  check(`and never leaves it, or the caret, on the way ${at}`, there.ok, there)
+  check(`a discard in the step leaves the field being typed in focused ${at}`, await reason.evaluate(f => document.activeElement === f && f.value === 'Still reading' && f.selectionStart === 5 && f.selectionEnd === 5), await focus(page))
+  await refresh({}, () => document.querySelector('[data-view=step]'))
+}
+module.exports = { open, showing, crew, v, crewRole, mission, until, pw, EXE, stays }
 if (require.main === module) (async () => {
   const openFull = (browser, o) => open(browser, { layouts: full, ...o })
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
@@ -2994,14 +3018,7 @@ if (require.main === module) (async () => {
       await forgotten('an unselected snapshot')
       await refresh({}, () => document.querySelector('[data-review-thread]'))
 
-      // Typing in the step while the selection changes: the field keeps focus, its words and its caret.
-      await readThenInspect()
-      await page.locator('[data-view=step] [data-return-open]').first().click()
-      const reason = page.locator('[data-view=step] textarea[data-draft]').first()
-      await reason.click(); await page.keyboard.type('Still reading'); await reason.evaluate(f => f.setSelectionRange(5,5))
-      await refresh({ crewReview: { ...review, selection: 'replacement' } }, () => document.querySelector('[data-view=step]'))
-      check(`a discard in the step leaves the field being typed in focused ${at}`, await reason.evaluate(f => document.activeElement === f && f.value === 'Still reading' && f.selectionStart === 5 && f.selectionEnd === 5), await focus(page))
-      await refresh({}, () => document.querySelector('[data-view=step]'))
+      await typesOn(page, { at, review, refresh, readThenInspect })
 
       // Back with a field elsewhere being typed in: the reading place returns and focus stays in the field.
       await page.locator('header [data-crumb]').click(); await thread.waitFor()

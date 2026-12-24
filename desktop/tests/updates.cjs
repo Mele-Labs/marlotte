@@ -37,6 +37,20 @@ test('it waits for the crew and for unsaved words, says for whom, and never clos
   assert.equal(children[0].wrote, 'go\n')
 })
 
+test('a command the owner played is waited for like the crew', async () => {
+  const { own, did, now, children } = make()
+  now.runs = 1
+  void own.act('update', BUILDS[0].tag)
+  await tick()
+  await ready(children[0])
+  assert.deepEqual((await own.read()).held, { crew: [], runs: 1, words: false })
+  await tick(1100)
+  assert.ok(!did.includes('quit'))
+  now.runs = 0
+  await tick(1100)
+  assert.equal(children[0].wrote, 'go\n')
+})
+
 test('cancelled while it waits, nothing changes and the app goes on', async () => {
   const { own, phase, did, now, children } = make({ crew: ['First mate'] })
   void own.act('update', BUILDS[0].tag)

@@ -140,7 +140,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     assert.equal(list.threads.length, 1)
     return (await owner('threads.read', { thread: list.threads[0].thread, limit: 200 })).messages.map(m => [m.from === 'owner', m.body])
   }
-  await wait(300)
+  // The reply is on this Mac's disk before the Engine has it, so it can take a moment.
+  for (let n = 0; n < 100 && (await said()).length < 2; n++) await wait(100)
   assert.deepEqual(await said(), [[true, 'Hello'], [false, 'You said **Hello**']])
   // Marlotte's own tools come with the role.
   await say('look at the Voyages')
@@ -311,7 +312,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.until(`document.querySelector('${code(1)} [data-own-out]').innerText === 'start'`, 'its first line')
   const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name ?? i.command, i.output?.replace('^C', ''), i.unrecorded])
   const before = lines(await page())
-  await me.quit()
+  await commands.quits(me, before.findLast(([kind]) => kind === 'run')[1])
   me = await open('own')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading)`, 'what was said')
   assert.deepEqual(lines(await page()), before)
@@ -386,6 +387,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('.journey [data-quiz-skip]')
   await heading('Your answers')
   await me.says('Skipped, still open')
+  // The page goes on to the next question while the Engine takes the last answer.
+  for (let n = 0; given().length < 2; n++) { assert.ok(n < 100, 'the second answer recorded'); await wait(100) }
   // Read back by anyone else: both answers replace their questions, and the skipped one still waits.
   const [first, second, ...more] = given(), questions = asked()
   assert.deepEqual([more.length, first.caller, first.supersedes, first.body.resolution, second.supersedes, second.body.resolution],
@@ -746,8 +749,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     await me.until(`document.querySelector('[data-own-open=first-mate]')?.getClientRects().length || (document.querySelector('[data-link=conversations], [data-place=conversations]')?.click(), false)`, 'the conversations')
     await me.click('[data-own-open=first-mate]')
   }
+  const landed = async words => { for (let n = 0; !(await said()).some(([owner, body]) => !owner && body.startsWith('You said') && body.includes(words)); n++) { assert.ok(n < 150, `the Engine to have the reply to “${words}”`); await wait(100) } }
   // The owner releases the role while the app is open. The next reply isn't recorded, and says so.
   const mate = async () => (await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.find(r => r.name === 'first-mate').holder?.binding
+  // The reply given while the Engine was starting is recorded first, or it is the one that finds the role gone.
+  await landed('Are you back?')
   const released = await mate()
   await owner('crew.release', { binding: released, reason: 'test' })
   await say('Is this recorded?')
@@ -815,6 +821,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
 
   // The app dies with words on their way to an Engine that isn't answering. They are there once, whichever had them.
   const [saved] = fs.globSync('**/own-drafts-v1/drafts.json', { cwd: base, exclude: n => ['Electron.app', 'worktrees', 'node_modules'].includes(n) }).map(f => path.join(base, f))
+  // Nothing of the last turn is still on its way, or each call would hold the line for ten seconds.
+  await landed('And now?')
   engine.kill('SIGSTOP')
   await say('Keep this one')
   // A look at the Engine already on its way can hold the line for ten seconds first.
