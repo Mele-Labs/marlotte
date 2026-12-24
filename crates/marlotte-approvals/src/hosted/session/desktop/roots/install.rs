@@ -59,8 +59,15 @@ const OPENED: [&str; 5] = [
     "fleet.lock",
 ];
 
+/// The folders the Engine makes in its home. It would follow a link in place of one too.
+#[cfg(any(test, feature = "owner-desktop"))]
+const FOLDERS: [&str; 3] = ["private", "bindings", "reports"];
+
 /// The owner's home and the folder it is in are private to them, and nothing the Engine opens there
 /// is a link to, or a second name of, a file somewhere else.
+///
+/// This is how things were when it looked. It does not hold them there: what is swapped in afterwards,
+/// such as another socket, is not seen. Only something already running as the owner can do that.
 #[cfg(any(test, feature = "owner-desktop"))]
 fn private(home: &Path) -> Result<(), Outcome> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
@@ -81,14 +88,31 @@ fn private(home: &Path) -> Result<(), Outcome> {
             expected && found.nlink() == 1 && found.uid() == rustix::process::geteuid().as_raw(),
         )?;
     }
+    for name in FOLDERS {
+        let found = match home.join(name).symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            found => found.map_err(storage)?,
+        };
+        require(found.is_dir() && found.uid() == rustix::process::geteuid().as_raw())?;
+    }
     Ok(())
 }
 
 /// A first installation is made before the Engine's first start, so its home is empty. One that holds
-/// anything is another Engine's, such as the crew's `Fleet` moved here.
+/// anything is another Engine's, such as the crew's `Fleet` moved here. What Finder leaves in a folder
+/// it has shown is not anything: a plain file named `.DS_Store`, and only that.
+///
+/// So a second Ship can't be installed once the Engine has run. When there is one, this has to become
+/// "empty, or already enrolled here".
 #[cfg(any(test, feature = "owner-desktop"))]
 fn unused(home: &Path) -> Result<(), Outcome> {
-    require(home.read_dir().map_err(storage)?.next().is_none())
+    for entry in home.read_dir().map_err(storage)? {
+        let entry = entry.map_err(storage)?;
+        // Of the entry itself, so a link by that name is not a file here.
+        let plain = entry.file_type().map_err(storage)?.is_file();
+        require(plain && entry.file_name() == ".DS_Store")?;
+    }
+    Ok(())
 }
 
 pub(super) fn target(home: &Path, ship: &str, repo: &Path) -> Result<(), Outcome> {
@@ -379,6 +403,45 @@ mod tests {
             }
             private(&home).unwrap();
         }
+    }
+
+    #[test]
+    fn the_folders_the_engine_makes_are_real_ones() {
+        let (tmp, home, _) = made();
+        let elsewhere = tmp.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        for name in FOLDERS {
+            let path = home.join(name);
+            symlink(&elsewhere, &path).unwrap();
+            assert!(private(&home).is_err(), "{name} is a link");
+            fs::remove_file(&path).unwrap();
+            symlink(tmp.path().join("missing"), &path).unwrap();
+            assert!(private(&home).is_err(), "{name} links to nothing");
+            fs::remove_file(&path).unwrap();
+            fs::write(&path, "").unwrap();
+            assert!(private(&home).is_err(), "{name} is a file");
+            fs::remove_file(&path).unwrap();
+            fs::create_dir(&path).unwrap();
+            private(&home).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_a_plain_file_that_finder_leaves_is_looked_past() {
+        let (tmp, home, _) = made();
+        let left = home.join(".DS_Store");
+        fs::write(&left, "Finder's").unwrap();
+        unused(&home).unwrap();
+        fs::write(home.join("fleet.sqlite"), "another Engine's").unwrap();
+        assert!(unused(&home).is_err(), "it hides nothing beside it");
+        fs::remove_file(home.join("fleet.sqlite")).unwrap();
+        fs::remove_file(&left).unwrap();
+        fs::create_dir(&left).unwrap();
+        assert!(unused(&home).is_err(), "a folder by that name");
+        fs::remove_dir(&left).unwrap();
+        fs::write(tmp.path().join("elsewhere"), "").unwrap();
+        symlink(tmp.path().join("elsewhere"), &left).unwrap();
+        assert!(unused(&home).is_err(), "a link by that name");
     }
 
     #[test]
