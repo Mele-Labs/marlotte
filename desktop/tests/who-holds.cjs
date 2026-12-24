@@ -73,7 +73,10 @@ test('another crew member holds its own step to ask First mate, and no one else�
 test('no other crew member starts, ends or rewrites the reason for what First mate held', async t => {
   const held = [step('a', { status: 'held' })], given = { a: 'engineer' }
   for (const state of ['running', 'queued', 'waiting', 'done', 'failed']) refused(await calls(t, 'engineer', held, 'voyage_step', { step: 'a', state }, { given }), HOLDS)
-  refused(await calls(t, 'engineer', held, 'voyage_step', { step: 'a', state: 'held', why: 'Something else.' }, { given }), HOLDS)
+  for (const why of [WHY, 'Something else.']) {
+    const got = await calls(t, 'engineer', held, 'voyage_step', { step: 'a', state: 'held', why }, { given })
+    refused(got, /“Step a” is already on hold: “/); assert.ok(got.text.includes(WHY), got.text)
+  }
 })
 
 test('the reason reaches First mate as a question, and the step goes back once it is let go on', async t => {

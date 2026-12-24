@@ -39,8 +39,12 @@ function has(all, id) {
 // Why this role may not mark the step `now` as `state`, or nothing. First mate holds a step and lets it go on, as the
 // owner does in the app (A-011). Any other crew member marks its own steps. It puts one on hold to ask First mate, who
 // is told why (handover.cjs), and leaves a held one.
-function refuses({ me, all }, now, state) {
+function refuses({ me, all, plan }, now, state) {
   if (me === MATE) return
+  if (now.status === 'held' && state === 'held') {
+    const said = why(plan, now.id)
+    return `“${now.title}” is already on hold${said ? `: “${said}”` : ''}. Only First mate changes that or lets it go on.`
+  }
   if (now.status === 'held') return `“${now.title}” is on hold, and only First mate lets it go on. Tell First mate what you found. Nothing was recorded.`
   const who = has(all, now.id)
   if (who && who !== me) return `“${now.title}” is with ${who}, who marks where it stands. If that isn’t right, tell First mate. Nothing was recorded.`
