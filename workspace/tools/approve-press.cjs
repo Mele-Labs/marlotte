@@ -93,7 +93,7 @@ async function sized(browser, width, height, theme) {
     await side('talk'); s.add({ kind: 'you', text: 'Good' }); await s.mate('working'); s.add({ kind: 'role', text: 'Press Approve once more.' }); await s.mate('idle'); await s.show()
     const see = page.locator('[data-beside] [data-approve-see]').last(); if (await see.count()) { await see.click(); await page.waitForTimeout(700) }
     const last = await to(); await page.locator('[data-beside] [data-approve-yes]').last().click(); await page.waitForTimeout(700); await s.show(); await side('page'); await page.waitForTimeout(300)
-    const gone = await pill(page); check(of + 'and once he has approved it, no longer', last.length > 0 && !gone[0] && await page.locator('.journey[data-view=questions]').count() === 1 && !(await page.locator('[data-approve-yes] >> visible=true').count()), [last.length, gone, await text(page.locator('.journey'))])
+    const gone = await pill(page); check(of + 'and once he has approved it, no longer', last.length > 0 && !gone[0] && await page.locator('.journey[data-view=questions]').count() === 1 && !(await page.locator('[data-approve-yes] >> visible=true').count()), [last.length, gone, await text(page.locator('.journey').first())])
     check(of + 'nothing failed, and nothing is wider than the window', !s.errors.length && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), s.errors)
     await s.close()
   }

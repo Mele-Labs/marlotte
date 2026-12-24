@@ -27,6 +27,8 @@ const MODELS = [{ value: 'default', resolvedModel: 'claude-opus-0', displayName:
   { value: 'sonnet', resolvedModel: 'claude-sonnet-0', displayName: 'Sonnet 0', description: 'For simpler work', overflow: true, supportsAutoMode: true, ...LEVELS }]
 const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf8')) : []
 const rules = new Set(), asked = new Map()
+// A goal, typed in his own words or sent from the page a Voyage is started on (`starting` in own-session.cjs).
+const NEW = /^(?:New Voyage(?: in [^:\n]*)?: |\[From Marlotte: the owner is starting a new Voyage here[^\n]*\]\n\n)(.+)$/m
 let stopped = false, helper = null
 const signedOut = fs.existsSync(join(process.env.HOME, 'signed-out'))
 const row = x => ({ ...x, session_id: session, uuid: randomUUID() })
@@ -318,10 +320,10 @@ async function turn(content) {
     const input = { voyage: voyageIn(t), questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) }
     await tool('mcp__marlotte__quiz_ask', input, { free: () => true, run: async () => [await marlotte('quiz_ask', input)] })
     await words('Three things would change the plan.')
-  } else if (/^New Voyage(?: in [^:]*)?: ./m.test(t)) {
+  } else if (NEW.test(t)) {
     // From a goal to a quiz, each through its own tool. The questions are the test's own.
     const use = async (name, input) => JSON.parse(await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }))
-    const { voyage } = await use('voyage_create', { title: 'Remind students before class', brief: /^New Voyage(?: in [^:]*)?: (.*)$/m.exec(t)[1] })
+    const { voyage } = await use('voyage_create', { title: 'Remind students before class', brief: NEW.exec(t)[1] })
     await use('quiz_ask', { voyage, questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) })
     await words(`I started [Remind students before class](marlotte:voyage/${voyage}). Three things would change the plan.`)
   } else if (/My answers for|I approve the plan|I’d like changes to the plan|^start step/.test(t) && fs.existsSync(join(process.env.HOME, 'plan.json'))) {
