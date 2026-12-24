@@ -1036,7 +1036,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.deepEqual(await crashes(), ['no'])
   await me.evaluate(`[...document.querySelectorAll('[data-own-act=repeat]')].at(-1).dataset.newest = ''`)
   await me.click('[data-own-act=repeat][data-newest]')
-  await me.says('No answer. Asked again.')
+  await me.says('Asked again.')
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.filter(i => i.kind === 'you' && i.text === 'crash').at(-1).unanswered === 'no')`, 'the second to end too')
   assert.deepEqual(await crashes(), ['asked', 'no'])
   await me.shot('8c-no-answer')

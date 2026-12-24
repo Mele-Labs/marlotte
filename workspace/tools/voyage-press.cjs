@@ -280,21 +280,21 @@ if (require.main !== module) return
       await s.mate('idle')
       check(at + 'his own words are kept under it', (await own.innerText()).includes('Only for the winter.') && await page.locator('p[data-plan-page] >> visible=true').count() === 1)
 
-      // With more steps, or First mate still finishing its reply, nothing covers the plan and Approve stays in view
+      // With more steps, or First mate still finishing its reply, nothing covers the plan and Approve comes after all of it
       for (const n of [3, 6, 12]) {
         if (n > 3) { const steps_ = Array.from({ length: n }, (_, i) => ({ ...steps[i % 3], title: `${steps[i % 3].title} ${i + 1}` })); s.j.plan(NEW, steps_, { page: pg }); s.did('voyage_plan', { voyage: NEW, steps: steps_ }, { voyage: NEW, revision: 2, steps: steps_ }); await s.show(); await page.waitForTimeout(700) }
         await s.mate('working'); await page.locator('main').evaluate(x => { x.scrollTop = 0 }); await page.waitForTimeout(200)
-        const again = page.locator('.journey [data-approve] button').first(), rows = await page.evaluate(() => { const dock = document.querySelector('[data-plan-dock]').getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect(); return [Math.round(main.bottom - dock.bottom), document.querySelectorAll('.journey [data-work]').length] })
-        check(at + `${n} steps: Approve is in view at the top of the page, and no strip lies over them`, await inView(again) && rows[0] >= 0 && rows[1] === 0, rows)
+        const again = page.locator('.journey [data-approve] button').first(), rows = await page.evaluate(() => { const dock = document.querySelector('[data-plan-dock]').getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect(); return [Math.round(dock.top - [...document.querySelectorAll('.journey [data-plan] > [data-step]')].at(-1).getBoundingClientRect().bottom), document.querySelectorAll('.journey [data-work]').length, Math.round(dock.bottom - main.bottom)] })
+        check(at + `${n} steps: Approve comes after the last, and no strip lies over them`, await again.count() === 1 && rows[0] >= 0 && rows[1] === 0 && (n < 12 || rows[2] > 0), rows)
         await s.mate('idle')
       }
       if (await page.locator('.journey [data-approve-see]').count()) { await page.locator('.journey [data-approve-see]').click(); await page.waitForTimeout(700) }
       check(at + 'before Approve no step says “Not started”', !/Not started/.test(await text(page.locator('.journey [data-plan]'))), await text(page.locator('.journey [data-plan]')))
 
-      const stood = () => page.evaluate(() => [Math.round(document.querySelector('main').scrollTop), Math.round(document.querySelector('.journey [data-approve-yes]').getBoundingClientRect().top)])
-      await page.locator('main').evaluate(x => { x.scrollTop = 0 }); await page.waitForTimeout(100); const still = await stood()
+      await page.locator('main').evaluate(x => { x.scrollTop = 0 }); await page.waitForTimeout(100)
       await page.evaluate(() => { document.activeElement.blur(); document.querySelector('.journey [data-approve-yes]').focus() }); await page.waitForTimeout(150)
-      check(at + 'going to Approve by the keyboard moves nothing', String(await stood()) === String(still), [still, await stood()])
+      const went = await page.evaluate(() => { const yes = document.querySelector('.journey [data-approve-yes]').getBoundingClientRect(), last = [...document.querySelectorAll('.journey [data-plan] > [data-step]')].at(-1).getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect(); return [last.top >= main.top && last.bottom <= yes.top && yes.bottom <= Math.min(main.bottom, innerHeight), Math.round(last.top), Math.round(last.bottom), Math.round(yes.top), Math.round(yes.bottom)] })
+      check(at + 'going to Approve by the keyboard shows it under the last step', went[0], went)
 
       // What First mate hasn't read, or was stopped at, comes before Approve
       const ask = page.locator('.journey [data-approve]'), pressed = () => s.calls.filter(c => c[1]?.action === 'approve').length
