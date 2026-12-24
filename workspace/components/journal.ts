@@ -1815,10 +1815,10 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
       ${note || pending && quietNeeds || open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}</div>`
-  // The plan comes first while it waits for the owner's word.
+  // The plan comes first until work on it begins, so writing, approving or changing it moves nothing around it.
   const planColumn = `<div data-plan-column>
         <section data-plan${complete ? ' data-current-plan' : ''}${steps > 6 ? ' data-long' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
-          ${v.page ? `<p><button type="button" data-in-app="marlotte:page/${e(v.page)}">Read the plan’s Page</button></p>` : ''}
+          ${v.page ? `<p data-plan-page><button type="button" data-in-app="marlotte:page/${e(v.page)}">Read the plan’s Page</button></p>` : ''}
           ${steps > 6 ? planStatus(v, !!paused) : ''}
           ${note && v.voyage.goal ? '<p data-plan-goal>' + e(v.voyage.goal) + '</p>' : ''}
           ${progress.length && (work || steps <= 6) ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track role="img" aria-label="${e(progressWhole)}">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
@@ -1851,7 +1851,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : checks ? checksLink(v,checks) : ''}</section>` : ''}</div>
-      ${planAsks(v.quiz?.approval) ? planColumn + side : side + planColumn}
+      ${planAsks(v.quiz?.approval) || (v.voyage.status === 'open' && !v.steps.some(s => s.assignment)) ? planColumn + side : side + planColumn}
       ${v.handoff ? handoff(v.handoff) : ''}
       ${/* The plan says how its approval stands, until there is nothing left to do about it. */ decided(v.decided.filter(d => !d.entry || !inPlan(v, d.entry) || (planSettled(v.quiz?.approval) && d.entry === v.quiz!.approval!.answer!.entry)), shared, v.quiz)}
     </div>

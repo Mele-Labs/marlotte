@@ -8,7 +8,7 @@ import { palette } from './palette'
 // Where a Page can go, named as he knows it. `ship` is the Ship's own name.
 export type Places = { ship(): string; all(): Item[]; shown(): string; open(place: PagePlace): void }
 export const samePlace = (a: PagePlace, b: PagePlace) => a.kind === b.kind && (a.kind === 'ship' || a.id === (b as { id: string }).id)
-type Pages = Parameters<typeof openRow>[0] & { refresh(): Promise<void>; create(title?: string, source?: string, at?: PagePlace, from?: { label: string; run(): void }): unknown }
+type Pages = Parameters<typeof openRow>[0] & { refresh(): Promise<void>; beneath?(): string | undefined; create(title?: string, source?: string, at?: PagePlace, from?: { label: string; run(): void }): unknown }
 
 // Moving a Page to its Ship, a Mission or a Voyage, and archiving it, from its menu or by dragging.
 // Every change can be undone. None of it is offered when the Engine can't hold it.
@@ -89,10 +89,11 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
 
   // A Voyage's or a Mission's own Pages, where it has room for them.
   let host: HTMLElement | null = null, at: PagePlace = { kind: 'ship' }
+  const here = () => pages.beneath?.()
   function paint() {
     if (!host?.isConnected) return
     host.hidden = !store.places()
-    const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at)))
+    const html = host.hidden ? '' : placePagesHTML(store.rows().filter(r => samePlace(r.place!, at) && !(at.kind === 'voyage' && here() && [r.page, r.draft].includes(here()))))
     if (host.innerHTML === html) return
     const held = host.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
     const again = held && (held.id ? '#' + held.id : held.dataset.page ? `[data-page="${held.dataset.page}"]` : 'button')
@@ -160,7 +161,7 @@ export function pagePlaces(root: HTMLElement, store: PageStore, pages: Pages, pl
     void arrange(held!, { kind: 'move', place: to.place })
   })
   root.addEventListener('dragend', () => { mark(); held = undefined; root.removeAttribute('data-page-held') })
-  return { menu, fill, name }
+  return { menu, fill, paint, name }
 }
 const placeOf = (id: string): PagePlace => {
   const [kind, ...rest] = id.split(' ')

@@ -65,15 +65,16 @@ export function clock(ms: number): string {
   return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`
 }
 export const QUIET = 60_000
-// Said once nothing has come for a minute, and only that.
+// Said once nothing has come for a minute. Only a turn whose program is running is `on` (own-session.cjs), so that is said too.
 export function quietWords(heard: string | undefined, now: number): string {
   const ms = heard ? now - Date.parse(heard) : 0, n = Math.floor(ms / 60_000)
-  return ms < QUIET ? '' : `Nothing new for ${n === 1 ? 'a minute' : n + ' minutes'}`
+  return ms < QUIET ? '' : `Nothing new for ${n === 1 ? 'a minute' : n + ' minutes'}. It’s still running.`
 }
 
 export type Waits = 'goal' | 'plan' | 'changes' | 'begin' | 'reply'
 const on: Record<Waits, string> = { goal: 'First mate is working on your goal', plan: 'First mate is working on the plan', changes: 'First mate is changing the plan', begin: 'First mate is starting the work', reply: 'First mate is working on this Voyage' }
 const without: Record<Waits, string> = { goal: ' There’s no Voyage yet.', plan: ' There’s no plan yet.', changes: ' The plan is as it was.', begin: ' No step has started.', reply: '' }
+const leave: Partial<Record<Waits, string>> = { goal: 'You can leave. The Voyage will be on Home.', plan: 'You can leave. The plan will be on Home.', changes: 'You can leave. The plan will be on Home.' }
 export function workTitle(w: Work, waits: Waits): string {
   switch (w.now) {
     case 'starting': return 'Starting First mate'
@@ -96,7 +97,7 @@ export function workHTML(w: Work, waits: Waits, now: number, button = ''): strin
   }
   const steps = w.steps?.length ? `<ol data-work-steps aria-label="Steps written so far">${w.steps.map(s => `<li>${e(s)}</li>`).join('')}</ol>` : ''
   return `<section data-work="${w.now}" aria-label="First mate">${w.now === 'asks' ? '' : activitySignal}<div><strong>${workTitle(w, waits)}</strong>${w.now === 'asks' ? '<p>It’s asking in the conversation.</p>' : w.doing ? `<p data-work-doing>${e(w.doing)}</p>` : ''}
-    ${steps || (w.did.length ? `<ul data-work-did aria-label="Done so far">${w.did.map(d => `<li>${icon('done')}<span>${e(d)}</span></li>`).join('')}</ul>` : '')}<p data-work-quiet data-heard="${e(w.now === 'on' ? w.heard ?? '' : '')}">${w.now === 'on' ? quietWords(w.heard, now) : ''}</p></div>
+    ${steps || (w.did.length ? `<ul data-work-did aria-label="Done so far">${w.did.map(d => `<li>${icon('done')}<span>${e(d)}</span></li>`).join('')}</ul>` : '')}<p data-work-quiet data-heard="${e(w.now === 'on' ? w.heard ?? '' : '')}">${w.now === 'on' ? quietWords(w.heard, now) : ''}</p>${leave[waits] && w.now !== 'asks' ? `<p data-work-leave>${leave[waits]}</p>` : ''}</div>
     ${time(w, now)}${w.now === 'on' ? '<button type="button" data-work-stop>Stop</button>' : ''}</section>`
 }
 // In the message box: what the owner waits for by name, over what First mate is doing. Stop is the box's own.

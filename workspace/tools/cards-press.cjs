@@ -254,7 +254,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.t.working = true; s.app.host.look?.(); await s.show()
         check(`no plan ${width}: at work on it, it says so and offers nothing twice`, /First mate is working on this Voyage now/.test(await text(plan)) && !await plan.locator('button').count(), await text(plan))
         const call = s.did('voyage_plan', { voyage: HERE, steps }, '', { running: true }); await s.show()
-        check(`no plan ${width}: writing it, it says that`, /First mate is writing the plan now\./.test(await text(plan)), await text(plan))
+        check(`no plan ${width}: writing it, it says that`, /First mate is working on this Voyage now\./.test(await text(plan)), await text(plan))
         await s.shot(`no-plan-${width}-2-writing`)
         await s.away(true)
         check(`no plan ${width}: with the Engine away it claims nothing is going on`, !/now\./.test(await text(plan)), await text(plan))

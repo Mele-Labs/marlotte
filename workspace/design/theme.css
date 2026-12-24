@@ -3499,16 +3499,24 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-pages-bar] [role=status] { text-align:right; }
 .development .pages h1:focus { outline:none; }
 /* While a Page is written, the space beside and below its column is part of the text, so a press or a drag may start there. */
-.development main:has(> .pages:not([hidden]) [data-page-text]) { padding-bottom:0; }
-.development main:has(> .pages:not([hidden]) [data-page-text]) { --desk-pad:clamp(52px,4vw,58px); --desk-top:var(--talk-space-16); }
-.development .pages:not([hidden]):has([data-page-text]) { --page-width:calc(var(--page-column) * var(--scale)); --page-in:max(0px, calc((100cqw - var(--page-width)) / 2)); --page-side:calc(var(--desk-pad) + var(--page-in)); flex:1 0 auto; display:flex; flex-direction:column; width:100%; padding-bottom:0; }
+.development main:has(> .pages:not([hidden],[data-under]) [data-page-text]) { padding-bottom:0; }
+.development main:has(> .pages:not([hidden],[data-under]) [data-page-text]) { --desk-pad:clamp(52px,4vw,58px); --desk-top:var(--talk-space-16); }
+.development .pages:not([hidden],[data-under]):has([data-page-text]) { --page-width:calc(var(--page-column) * var(--scale)); --page-in:max(0px, calc((100cqw - var(--page-width)) / 2)); --page-side:calc(var(--desk-pad) + var(--page-in)); flex:1 0 auto; display:flex; flex-direction:column; width:100%; padding-bottom:0; }
 .development .pages [data-page-editor]:has([data-page-text]) { flex:1 0 auto; display:flex; flex-direction:column; }
 .development .pages [data-page-text] { flex:1 0 auto; margin-inline:calc(-1 * var(--desk-pad)); padding-inline:var(--page-side); }
 .development .pages [data-page-editor]:has([data-page-text]) > :is([data-pages-bar],[aria-label="Page title"]) { width:auto; margin-inline:var(--page-in); }
+/* A Voyage's own text, written under the Voyage. It is part of that page, so it has no way back and takes no more of the window than its words. */
+.development .pages[data-under] { --page-in:0px; --page-side:var(--desk-pad); --home-gap:0px; --home-title:22px; flex:none; margin-top:var(--talk-space-24); padding-bottom:0; }
+.development .pages[data-under] :is([data-back],[data-plan-of]), .development .pages[data-under][data-same-title] [aria-label="Page title"] { display:none; }
+.development .pages[data-under] [data-pages-bar]:not(:has([data-page-state],[data-page-away]:not(:empty))) { display:none; }
+.development .pages[data-under] [data-page-text] { min-height:6em; }
+.development main:has(> .pages[data-under=plan]) [data-plan-page] { display:none; }
+.development main:has(> .pages[data-under]:not([hidden])) [data-side] [data-place-pages]:not(:has(li)) { display:none; }
+.development main:has(> .pages[data-under]:not([hidden])) > .journey { flex:none; padding-bottom:0; }
 /* How a Page stands is beside the way back. A notice stands at the foot of the view, with what to do about it. Neither moves the text:
    the room a notice takes is always there below it, and the line being written is kept above that. */
 .development main { --note-room:6em; }
-.development main:has(> .pages:not([hidden]) [data-page-text]) { scroll-padding-bottom:var(--note-room); }
+.development main:has(> .pages:not([hidden],[data-under]) [data-page-text]) { scroll-padding-bottom:var(--note-room); }
 .development .pages [data-page-text] { padding-bottom:var(--note-room); }
 .development .pages [data-page-editor] { position:relative; }
 .development .pages [data-pages-bar] > [data-page-state] { display:contents; }
@@ -3631,7 +3639,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-block-menu] strong:empty { height:var(--talk-rule); padding:0; margin:var(--talk-space-6) var(--talk-space-10); background:var(--divider); }
 /* Room beside the text for one handle. */
 @media (max-width: 47.99em) {
-  .development main:has(> .pages:not([hidden]) [data-page-text]) { --desk-pad:28px; --home-title:32px; --home-gap:var(--talk-space-24); }
+  .development main:has(> .pages:not([hidden],[data-under]) [data-page-text]) { --desk-pad:28px; --home-title:32px; --home-gap:var(--talk-space-24); }
   .development .pages [data-block-gutter] [data-block-add] { display:none; }
   .development .pages [data-block-gutter] { right:calc(100% - var(--page-in) - var(--level,0) * var(--page-indent)); }
   .development .pages [data-block-gutter] button { width:var(--desk-pad); }
@@ -4294,6 +4302,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-plan] li > * { grid-column: 2; }
 .development [data-own-plan] li > span { font-weight: 500; }
 .development [data-own-plan] [data-own-link] { justify-self: start; }
+.development [data-own-brief] > p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--talk-space-2) var(--talk-space-12); }
+.development [data-own-brief] small { color: var(--ink-2); }
 .development [data-own-plan] [data-approve] { margin: 0; padding: var(--talk-space-12) 0 0; border-width: var(--talk-rule) 0 0; border-radius: 0; }
 .development [data-own-card] > button[data-own-page][data-in-app] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--talk-space-12); justify-self: start; width: 24em; max-width: 100%; padding: var(--talk-space-10) var(--talk-space-14); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); background: none; color: var(--ink); text-align: start; text-decoration: none; }
 .development [data-own-card] > button[data-own-page][data-in-app]:hover { background: var(--selection); }
@@ -4375,7 +4385,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-work]:not([data-work=over]) > button { margin-block: calc(-1 * var(--talk-space-6)); }
 .development > [data-work-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); }
 /* With First mate beside it, a Voyage's page leaves the talking to the conversation. */
-.development[data-beside-on] .journey :is([data-voyage-ask], [data-quiz-line]) { display: none; }
+.development[data-beside-on] .journey [data-quiz-line], .development:has([data-beside-switch]:not([hidden])) .journey [data-voyage-ask] { display: none; }
 .development[data-beside-on] .journey [data-columns] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
 .development[data-beside-on] .journey [data-columns] > :is(*, [data-side]) { grid-column: auto; grid-row: auto; }
 .development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }

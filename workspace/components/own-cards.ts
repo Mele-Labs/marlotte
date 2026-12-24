@@ -3,7 +3,7 @@
 import { escape as e, icon } from '../design/ui'
 import type { OwnCard, OwnItem, OwnTool } from './own-session'
 import { person } from './person'
-import { approvalHTML, planSettled, type ApprovalPlace } from './plan-approval'
+import { approvalHTML, planAsks, planSettled, type ApprovalPlace } from './plan-approval'
 import { quizHTML, type QuizPlace } from './quiz'
 
 export type CardPart = 'voyage' | 'quiz' | 'plan' | 'page'
@@ -50,11 +50,18 @@ const gone = (c: OwnCard) => note(`${c.title ? `“${e(c.title)}”` : 'This Voy
 const named = (c: OwnCard, i: OwnTool) => c.title ?? (str(i.input.title) || undefined)
 
 // The steps, who does each and what it comes to, then the owner's word on them. Approved, they fold to a line.
-function plan(c: OwnCard, at: string, place?: ApprovalPlace): string {
+// With the Voyage open beside the conversation the plan is read and approved there, so here it is a line, with
+// Approve once the owner has answered it in words.
+function plan(c: OwnCard, at: string, place?: ApprovalPlace, on?: 'beside' | 'said'): string {
   const { steps, page, approval } = c.plan!, n = steps.length
   const list = `<ol>${steps.map(s => `<li><span>${e(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? ''].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${e(s.outcome)}</small>` : ''}</li>`).join('')}</ol>`
   const link = page ? `<button type="button" data-own-link data-in-app="marlotte:page/${e(page)}">Read the plan’s Page</button>` : ''
   const head = `Plan for ${e(c.title!)}`, count = `${n} step${n === 1 ? '' : 's'}`
+  if (on && planAsks(approval) && !place?.changing && !c.lost) {
+    const plain = on === 'said' && !place?.seen && !approval!.kept && !approval!.missed && !approval!.refused && !place?.said
+    return `<section data-own-plan data-own-brief aria-label="${head}"><p><strong>${head}</strong><small>${count}, for you to approve</small></p>
+      ${place?.unsaid ? approvalHTML(approval, steps, c.voyage, place, at) : plain ? `<section data-approve data-open aria-label="Approval"><div data-approve-foot><button type="button" class="primary" data-quiz-press="approve" data-quiz-on="${e(approval!.open!)}" data-approve-yes>Approve</button></div></section>` : ''}</section>`
+  }
   const body = planSettled(approval) ? `<details data-own-fold><summary><strong>${head}</strong><small>Approved · ${count}</small>${icon('chev')}</summary><div>${list}${link}</div></details>`
     : `<p><strong>${head}</strong></p>${list}${link}`
   return `<section data-own-plan aria-label="${head}">${body}${c.lost ? away(c) : approvalHTML(approval, steps, c.voyage, place, at)}</section>`
@@ -67,16 +74,16 @@ function quiz(c: OwnCard, at: string, place: QuizPlace): string {
     ${c.quiz || c.back || c.left ? '' : note('First mate’s questions aren’t in this Voyage.')}</section>`
 }
 
-export type CardPlace = { at: string; voyage?: string; quiz: QuizPlace; plan?: ApprovalPlace; page?: string }
+export type CardPlace = { at: string; voyage?: string; quiz: QuizPlace; plan?: ApprovalPlace; on?: 'beside' | 'said'; page?: string }
 // `voyage` is Home's own card of it.
-export function ownCardHTML(i: OwnTool, parts: readonly CardPart[], { at, voyage, quiz: on, plan: by, page }: CardPlace): string {
+export function ownCardHTML(i: OwnTool, parts: readonly CardPart[], { at, voyage, quiz: asks, plan: by, on, page }: CardPlace): string {
   const c = i.card, body = (part: CardPart) => {
     if (part === 'page') return `<button type="button" data-own-page data-in-app="marlotte:page/${e(pageOf(i))}">${icon('page')}<span><strong>${e(page ?? 'Page')}</strong><small>${own(i) === 'page_make' ? 'New Page' : 'Page changed'}</small></span>${icon('chev')}</button>`
     if (part === 'voyage' && voyage) return `<div data-home-work><ul>${voyage}</ul></div>${away(c!)}`
     if (part === 'voyage' && c!.state !== 'gone') return note(named(c!, i) ? `Voyage <strong>${e(named(c!, i)!)}</strong>` : 'A Voyage') + note(c!.lost ? 'Marlotte’s Engine isn’t answering.' : 'Getting it from the Engine')
     if (c!.state === 'gone') return gone({ ...c!, title: named(c!, i) })
     if (c!.unread || c!.state === 'reading') return note(c!.lost ? 'This can’t be shown until Marlotte’s Engine answers.' : part === 'quiz' ? 'Getting First mate’s questions' : 'Getting the plan')
-    return part === 'quiz' ? quiz(c!, at, on) : c!.plan ? plan(c!, at, by) : note('This Voyage has no plan.')
+    return part === 'quiz' ? quiz(c!, at, asks) : c!.plan ? plan(c!, at, by, on) : note('This Voyage has no plan.')
   }
   // Of a Voyage that is gone, once is enough.
   return (c?.state === 'gone' && parts[0] !== 'page' ? parts.slice(0, 1) : parts).map(body).join('')

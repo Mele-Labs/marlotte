@@ -15,7 +15,9 @@ export type Approval = { covers: string[]; asked?: true; open?: string; anyway?:
   answer?: { choice?: string; words?: string; state: 'waiting' | 'recorded'; at?: string; entry?: string } }
 // What the page adds: the plan as it was last on show here when it differs from this one, whether Ask for changes is
 // open, and what to say above the buttons. `from` is that earlier one, once what changed has been opened.
-export type ApprovalPlace = { seen?: PlanStep[]; from?: PlanStep[]; changing?: boolean; said?: string }
+// Words for First mate it hasn't got: still in the message box, or waiting there to be read. Approve asks about them.
+export type Unsaid = 'typed' | 'waiting'
+export type ApprovalPlace = { seen?: PlanStep[]; from?: PlanStep[]; changing?: boolean; said?: string; unsaid?: Unsaid }
 
 export const planAsks = (a?: Approval) => !!a?.open
 // Whether it waits on the owner at all: for an answer, or to reach First mate.
@@ -60,6 +62,8 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
     <div data-approve-foot><button type="button" class="primary" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button>${a.kept.choice === 'Approve' ? '<button type="button" data-approve-change>Ask for changes</button>' : `<button type="button" data-quiz-press="approve" data-quiz-on="${e(a.open)}" data-approve-yes>Approve instead</button>`}</div>`, ' data-open')
   // Nothing can be approved unseen: what changed is opened first.
   if (place.seen) return box(`<p id="${at}approve-title">${missed || 'This plan changed since you last looked.'}</p><button type="button" class="primary" data-approve-see>See what changed</button>`, ' data-open')
+  if (place.unsaid) return box(`<div><p id="${at}approve-title" tabindex="-1" role="alert"><strong>${place.unsaid === 'typed' ? 'Your message hasn’t been sent.' : 'First mate hasn’t read what you sent.'}</strong></p></div>
+    <div data-approve-foot><button type="button" class="primary" data-approve-first-send>${place.unsaid === 'typed' ? 'Send it first' : 'See the message'}</button><button type="button" data-quiz-press="approve" data-quiz-on="${e(a.open)}" data-approve-yes data-approve-anyway>Approve without it</button></div>`, ' data-open')
   const from = a.from ?? place.from, key = 'approve-words-' + e(slug), id = at + key
   return box(`<div><p id="${at}approve-title" tabindex="-1"><strong>${a.revised ? 'Approve these changes?' : 'Approve this plan?'}</strong></p>
       ${from ? `<p class="journey-note">${a.revised ? 'You approved an earlier version. This is what’s different:' : 'What changed:'}</p><ul data-approve-changes>${changes(from, steps).join('')}</ul>` : ''}${missed ? note(missed) : ''}

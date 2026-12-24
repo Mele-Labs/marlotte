@@ -10,6 +10,7 @@ const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
 const { quiz, journal, conversation } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
+const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: voyage-press.cjs <staged src> [folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
@@ -59,6 +60,12 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
     items: lines.map(i => { const card = host.card(i); return { ...i, rev, ...(i.kind === 'you' && !i.heard && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   // Send, as own-session.cjs answers it: the message is in the conversation at once.
   await context.exposeFunction('__act', r => { calls.push(['own', r]); if (r.action === 'stop') { setTimeout(() => mate('idle', 'cut'), 0) } if (r.action === 'send') { lines.push({ id: 'i' + ++n, at: new Date().toISOString(), kind: 'you', text: r.text, ...(r.about ? { about: r.about } : {}) }); rev++; setTimeout(told, 0) } return { ok: true } })
+  // The real Pages host over an Engine that holds where a Page belongs.
+  const kept = fs.mkdtempSync(path.join(os.tmpdir(), 'voyage-pages-')), store = pagesEngine('ship', 9, true)
+  fs.chmodSync(kept, 0o700)
+  const ph = pagesHost({ native: store.native, ship: 'ship', hostDir: kept, submit: w => w(), check() {}, stopped: () => false })
+  const paged = { list: ph.list, latest: ph.latest, read: ph.page, draft: ph.draft, keep: ph.keep, discard: ph.discard, 'use-saved': ph.useSaved, save: ph.save, arrange: ph.arrange, place: ph.place }
+  await context.exposeFunction('__pages', (name, ...a) => paged[name]({}, ...a.map(x => x ?? undefined)))
   await context.addInitScript(({ preload }) => {
     const on = {}, sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
     const profile = { schema: 1, revision: 0, application: {}, device: {} }, draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
@@ -70,6 +77,11 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
       contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') window.offlineVoyage = value } },
       ipcRenderer: { invoke: (channel, ...args) => window.__host(channel, ...args), send() {}, on: (name, fn) => { (on[name] ??= []).push(fn) }, removeListener() {} },
     }), { argv: ['--operator-view', '--journal-view', '--journal-only'] })
+    new Function('require', 'process', preload)(() => ({
+      contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') window.offlineVoyage.pages = value.pages } },
+      ipcRenderer: { invoke: (channel, ...args) => /^pages-/.test(channel) ? window.__pages(channel.slice(6), ...args) : Promise.reject(Error(channel)), send() {}, on: (name, fn) => { (on[name] ??= []).push(fn) }, removeListener() {} },
+    }), { argv: ['--operator-view', '--journal-view', '--pages'] })
+    window.__paged = () => on['pages-changed']?.forEach(f => f())
     const crew = window.__crew = { state: 'ready', login: 'shared', roles: [{ name: 'first-mate', title: 'First mate', since: '', status: 'idle', busy: false, running: true, holding: '', thread: [], own: true }] }
     const own = []
     window.offlineVoyage.crew = { read: async () => crew, act: async () => ({ ok: true }), hold: async () => false, release() {}, quit: async () => {}, cancelCheck: async () => {}, changed: fn => { window.__crewed = fn; return () => {} },
@@ -89,7 +101,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
     if (status === 'working') Object.assign(run, t.working ? {} : { began: now, on: lines.filter(i => i.kind === 'you' && !i.heard).map(i => i.id) }, { heard: now, making: undefined }, more)
     else if (t.working) { if (how === 'failed') add({ kind: 'event', event: 'failed', text: more.text }); run.ended = { on: had, how, at: now, began: run.began }; for (const i of lines) if (had.includes(i.id)) i.heard = true; for (const k of ['began', 'heard', 'on', 'making']) delete run[k] }
     t.working = status === 'working'; rev++; await page.evaluate(s => { window.__crew.roles[0].status = s; window.__crewed() }, status); told(); await page.waitForTimeout(150) }
-  return { page, j, errors, mate, run, on: () => on.slug, idle: () => app.idle(), calls, lines, add, here, there,
+  return { page, j, store, paged: () => page.evaluate(() => window.__paged()).then(() => page.waitForTimeout(250)), errors, mate, run, on: () => on.slug, idle: () => app.idle(), calls, lines, add, here, there,
     did: (name, input, output, more) => add({ kind: 'tool', use: 'u' + (n + 1), name: name.startsWith('=') ? name.slice(1) : 'mcp__marlotte__' + name, input, output: typeof output === 'string' ? output : JSON.stringify(output), ...more }),
     show: async () => { await app.idle(); rev++; told(); await page.waitForTimeout(250) },
     away: async on => { lost = on; j.mode(on ? 'down' : ''); rev++; told(); await page.waitForTimeout(250) },
@@ -97,7 +109,119 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced } = 
     go: place => page.evaluate(p => document.querySelector(`[data-place=${p}], [data-link=${p}]`).click(), place),
     talk: async () => { await page.evaluate(() => document.querySelector('[data-place=conversations], [data-link=conversations]').click()); const o = page.locator('[data-own-open=first-mate] >> visible=true'); if (await o.count()) await o.click(); await page.waitForSelector('[data-own-thread] >> visible=true') },
     shot: name => shots && page.mouse.move(0, 0).then(() => page.waitForTimeout(200)).then(() => page.screenshot({ path: path.join(shots, name + '.png') })),
-    close: async () => { await context.close(); for (const a of apps.values()) await a.idle(); fs.rmSync(dir, { recursive: true, force: true }) } }
+    close: async () => { await context.close(); for (const a of apps.values()) await a.idle(); fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(kept, { recursive: true, force: true }) } }
 }
 const text = l => l.evaluate(x => x.innerText.replace(/\s+/g, ' ').trim())
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
+  try {
+    for (const [width, theme, reduced] of [[1440, 'midnight'], [1100, 'fieldnotes'], [390, 'fieldnotes', true]]) {
+      const at = `${width} ${theme}: `, one = width < 950, s = await start(browser, { width, theme, reduced }), { page } = s
+      const box = page.locator('[data-beside] textarea[data-crew-composer]'), title = page.locator('[data-new-title]')
+      const side = async n => { if (one) { await page.locator(`[data-side=${n}]`).click(); await page.waitForTimeout(200) } }
+      const work = page.locator('.journey [data-work]'), line = page.locator('[data-beside] [data-own-now]')
+      const until = f => page.waitForFunction(f, null, { timeout: 5000 }).then(() => true, () => false)
+      const wide = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+      const say = async words => { await side('talk'); await box.fill(words); await box.press('Enter'); await page.waitForTimeout(100) }
+      await s.show()
+      await page.evaluate(() => document.querySelector('[data-new-voyage]').click())
+      await page.waitForTimeout(400)
+      check(at + 'New Voyage opens beside First mate, ready to write in', await box.isVisible() && await box.evaluate(x => x === document.activeElement), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)))
+      if (!one) {
+        const talk = await page.locator('[data-beside]').boundingBox(), main = await page.locator('main').boundingBox()
+        check(at + 'First mate is on the right, and both sides have room', talk.x > main.x && talk.width >= 340 && main.width >= 460, [talk, main])
+        const edge = page.locator('[data-beside-edge]'), w = () => page.locator('[data-beside]').evaluate(x => x.getBoundingClientRect().width)
+        await edge.focus(); const was = await w(); await page.keyboard.press('ArrowLeft'); const more = await w()
+        check(at + 'the line moves by the keyboard', more > was, [was, more])
+        await page.keyboard.press('ArrowRight'); await box.focus()
+        await page.locator('[data-side=page]').click(); check(at + 'the Voyage can fill the window', await page.locator('[data-beside]').isHidden() && await title.isVisible())
+        await page.locator('[data-side=talk]').click(); check(at + 'and so can First mate', await box.isVisible() && await page.locator('main').isHidden())
+        await page.locator('[data-side=both]').click(); await box.focus()
+      }
+      await page.keyboard.type('Build something really cool. I am not sure what.')
+      if (!one) check(at + 'the title follows the goal', await title.inputValue() === COOL, await title.inputValue())
+      await page.keyboard.press('Enter'); await page.waitForTimeout(150)
+      await side('page')
+      check(at + 'the goal sent, the Voyage’s page says so at once', await until(() => /First mate/.test(document.querySelector('.journey [data-work]')?.innerText ?? '')), await page.locator('.journey').first().innerText())
+      await s.mate('working'); s.did('=Read', { file_path: '/example/harbor/docs/plan.md' }, '', { running: true }); await s.mate('working')
+      check(at + 'and what First mate is reading, from its own tool', await until(() => /docs\/plan\.md|plan\.md/.test(document.querySelector('.journey [data-work-doing]')?.textContent ?? '')), await text(work))
+      s.lines.at(-1).running = undefined
+      await s.list([s.here, s.there]); s.did('voyage_create', { title: COOL, brief: 'Something nobody has seen.' }, { voyage: NEW, title: COOL }); await s.show(); await page.waitForTimeout(400)
+      check(at + 'once recorded, the Voyage takes its place', s.on() === NEW && await page.locator('#journal-title').innerText() === COOL, s.on())
+      s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: quiz.map(q => q.question) }); await s.mate('idle'); await s.show()
+      if (one) check(at + 'the switch says First mate waits', await until(() => document.querySelector('[data-side=talk]')?.hasAttribute('data-waits') || !!document.querySelector('.journey [data-quiz-line]')))
+      await side('talk')
+      const asked = page.locator('[data-own-quiz]').last()
+      if (shots) await s.shot(width + '-asked')
+      for (let i = 0; i < 3; i++) { await asked.locator('[data-quiz-choice]').first().click(); await asked.locator('[data-quiz-answer]').click(); await page.waitForTimeout(350) }
+
+      // The wait after the last answer
+      check(at + 'the last answer shows at once in the conversation', await until(() => /First mate|Sending/.test(document.querySelector('[data-beside] [data-own-now]')?.innerText ?? '') || /Sending|reads this next/.test(document.querySelector('[data-beside]').innerText)), await text(page.locator('[data-beside]')))
+      await side('page')
+      check(at + 'and on the Voyage, where the steps will be', await work.isVisible() && /plan|Sending/.test(await text(work)), await work.count() && await text(work))
+      await side('talk'); await s.mate('working')
+      check(at + 'the conversation says First mate is on the plan', /the plan/.test(await text(line)), await text(line))
+      check(at + 'and stands at its end', await page.locator('[data-own-thread]').evaluate(x => { while (x && x.scrollHeight <= x.clientHeight + 1) x = x.parentElement; return !x || x.scrollTop + x.clientHeight >= x.scrollHeight - 30 }))
+      await side('page')
+      const ago = ms => new Date(Date.now() - ms).toISOString()
+      await s.mate('working', '', { began: ago(372000), heard: ago(190000) }); await page.waitForTimeout(1200)
+      check(at + 'minutes in, it says how long, how long it has been quiet, and that he can leave', /6:1\d/.test(await text(work)) && /Nothing new for 3 minutes\. It’s still running\./.test(await text(work)) && /You can leave/.test(await text(work)), await text(work))
+      check(at + 'and claims no share or time left', !/%|remaining|of \d steps/.test(await text(work)))
+      if (reduced) check(at + 'with reduced motion nothing moves', await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length === 0))
+      if (width === 1440) {
+        await s.go('home'); await page.waitForTimeout(300)
+        check(at + 'Home says it is being planned, and so does the sidebar', await page.locator('main [data-now]', { hasText: 'Being planned' }).count() === 1 && await page.locator('nav [data-now]', { hasText: 'Being planned' }).count() === 1, await page.locator('main').innerText())
+        await page.locator('nav [data-journey-row]').click(); await page.waitForTimeout(400)
+      }
+      const own = page.locator('.pages[data-under] [data-page-text]')
+      await own.click(); await page.keyboard.type('Only for the winter')
+      await s.mate('working', '', { heard: ago(0) }); await s.show(); await page.keyboard.type('.')
+      check(at + 'he can write on it meanwhile, and the caret stays', (await own.innerText()).trim() === 'Only for the winter.', await own.innerText())
+      await page.evaluate(() => document.activeElement.blur())
+      for (let i = 0; i < 100 && ![...s.store.pages.keys()].some(p => s.store.where(p).number); i++) await page.waitForTimeout(100)
+      const kept = [...s.store.pages.keys()].map(p => [s.store.pages.get(p).at(-1).version.title, s.store.where(p).place])
+      check(at + 'it is kept as a Page of the Voyage, by itself', kept.length === 1 && kept[0][0] === COOL && kept[0][1].id === NEW, kept)
+      await s.mate('working', '', { making: { tool: 'mcp__marlotte__voyage_plan', steps: ['Draw three versions'] } })
+      check(at + 'a step shows once it is written', await until(() => document.querySelectorAll('.journey [data-work-steps] li').length === 1), await text(work))
+
+      // How it can end
+      for (const [how, words, more] of [['cut', 'You stopped First mate'], ['closed', 'First mate stopped before it was done'], ['failed', 'First mate couldn’t finish', { text: 'The service was overloaded.' }], ['done', 'First mate finished without a plan']]) {
+        await s.mate('idle', how, more)
+        const said = await text(work)
+        check(at + `${how}: says so, stops the clock and has a next press`, said.includes(words) && said.includes('no plan yet') && !await page.locator('.journey [data-work-time], .journey [data-work-stop]').count() && await page.locator('.journey [data-work] button').count() === 1 && await wide(), said)
+        await say('Go on with the plan.'); await s.mate('working'); await side('page')
+      }
+      const pg = s.store.write('What we are making', 'A lamp that knows the tide.'); s.did('page_make', { title: 'What we are making' }, { page: pg }); await s.paged()
+      s.j.plan(NEW, steps, { page: pg }); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1, steps }); s.add({ kind: 'role', text: 'I assumed it is for one person.' }); await s.mate('idle'); await s.show(); await page.waitForTimeout(500)
+      check(at + 'the plan is there with one Approve in view', await page.locator('.journey [data-approve-yes]').count() === 1 && await page.locator('[data-approve-yes] >> visible=true').count() === 1 && !await work.count(), await page.locator('[data-approve-yes]').count())
+      check(at + 'his own words are kept under it', (await own.innerText()).includes('Only for the winter.') && await page.locator('[data-plan-page] >> visible=true').count() === 1)
+
+      // A question or a thank you leaves the plan alone, and brings Approve under the answer
+      await say('Thanks, looks good'); await s.mate('working'); s.add({ kind: 'role', text: 'Press Approve and step 1 starts.' }); await s.mate('idle'); await s.show()
+      check(at + 'after a yes in words, Approve is under the answer', await page.locator('[data-own-thread] > li, [data-own-thread] li[data-own-item]').last().locator('[data-approve-yes]').count() === 1)
+      await box.fill('And add a sound'); await side('page')
+      const yes = page.locator('.journey [data-approve-yes]')
+      await yes.click(); await page.waitForTimeout(150)
+      check(at + 'Approve asks about words that weren’t sent', /hasn’t been sent/.test(await text(page.locator('.journey [data-approve]'))) && !s.calls.some(c => c[1]?.action === 'approve'), await text(page.locator('.journey [data-approve]')))
+      await page.locator('.journey [data-approve-first-send]').click(); await page.waitForTimeout(150)
+      check(at + 'and sends them first', s.lines.some(i => i.kind === 'you' && i.text === 'And add a sound') && !s.calls.some(c => c[1]?.action === 'approve'))
+      await s.mate('working'); await side('page')
+      check(at + 'while the plan is changed it stays on the page', await page.locator('.journey [data-plan] h3, .journey [data-plan] [data-step], .journey [data-plan] li').count() >= 3 || /Draw three versions/.test(await page.locator('.journey').first().innerText()))
+      await s.mate('idle', 'done')
+      const place = () => page.evaluate(() => { const r = s => document.querySelector(s)?.getBoundingClientRect(); return [r('#journal-title').top, r('#journal-plan').top, r('.journey [data-plan] article, .journey [data-plan] [data-step]')?.top ?? 0, document.querySelector('[data-beside]')?.getBoundingClientRect().width].map(n => Math.round(n)) })
+      await yes.scrollIntoViewIfNeeded(); const before = await place()
+      await yes.click(); await page.waitForTimeout(500)
+      check(at + 'approving is one press and moves nothing', s.calls.some(c => c[1]?.action === 'approve') && JSON.stringify(await place()) === JSON.stringify(before), [before, await place()])
+      check(at + 'and says what happens next', /First mate/.test(await text(work)), await work.count() && await text(work))
+      await s.mate('working')
+      check(at + 'then that First mate is starting the work', /First mate is starting the work/.test(await text(work)), await work.count() && await text(work))
+      check(at + 'nothing is wider than the window, and nothing failed', await wide() && !s.errors.length, s.errors)
+      await s.close()
+    }
+  } finally { await browser.close() }
+  const failed = results.filter(ok => !ok).length
+  console.log(`${results.length - failed} passed, ${failed} failed`)
+  process.exit(failed ? 1 : 0)
+})()

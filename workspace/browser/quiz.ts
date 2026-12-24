@@ -1,6 +1,6 @@
 // The quiz in the Voyage pane: which question is on show, the owner's press and the keys.
 // The pane draws it with quizHTML and keeps what is typed, as it does for every [data-draft] field.
-import { planAsks, samePlan, type ApprovalPlace, type PlanStep } from '../components/plan-approval'
+import { planAsks, samePlan, type ApprovalPlace, type PlanStep, type Unsaid } from '../components/plan-approval'
 import { askedQuiz, firstOpen, firstWaiting, type Asking, type Quiz, type QuizPlace } from '../components/quiz'
 
 type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' >
@@ -16,6 +16,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   openIn?: (slug: string, there: () => void, plan?: boolean) => Promise<void>
   // In the conversation, which moves only as far as the next question needs.
   near?: boolean
+  // What the owner has written to First mate about this Voyage that it hasn't got, and the way to it.
+  unsaid?: (slug: string) => { what: Unsaid; go(): void } | undefined
 }) {
   let place: QuizPlace = {}, shown: string | undefined, listed: { entry: string; given: boolean }[] = [], sending = false, asked: { slug: string; now: Asking } | undefined
   const title = () => pane.querySelector<HTMLElement>('[id$=quiz-title]')
@@ -28,7 +30,8 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     host.draw()
     const quiz = pane.querySelector<HTMLElement>('[data-quiz]')
     if (quiz) quiz.dataset.step = step
-    pane.querySelector('[data-quiz]')?.scrollIntoView({ block: host.near ? 'nearest' : 'start' })
+    // Nothing is left to answer here, and what comes of it is further down the conversation.
+    if (!host.near || next.at !== -1) pane.querySelector('[data-quiz]')?.scrollIntoView({ block: host.near ? 'nearest' : 'start' })
     title()?.focus({ preventScroll: true })
   }
   // Said in the place, so the pane drawn again still says it.
@@ -119,6 +122,17 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (b.closest('[data-approve]')) {
       const at = planPlace()
       if (!at) return
+      if (d.approveFirstSend !== undefined) {
+        const slug = host.now()!.slug
+        at.unsaid = undefined
+        host.draw()
+        return host.unsaid?.(slug)?.go()
+      }
+      if (d.approveYes !== undefined && d.approveAnyway === undefined && (at.unsaid = host.unsaid?.(host.now()!.slug)?.what)) {
+        host.draw()
+        return pane.querySelector<HTMLElement>('[data-approve-first-send]')?.focus({ preventScroll: true })
+      }
+      at.unsaid = undefined
       if (d.approveYes !== undefined || d.approveSend !== undefined) return void settle(d.approveYes !== undefined ? 'approve' : 'change', d.quizOn!)
       if (d.approveSee !== undefined) { at.from = at.shown; at.shown = undefined }
       else at.changing = d.approveChange !== undefined
