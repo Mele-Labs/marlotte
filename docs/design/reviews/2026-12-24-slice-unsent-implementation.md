@@ -28,7 +28,7 @@ One Major with a small fix. Nothing needs the owner.
 | Kind | Compliance |
 | Severity | Major |
 | Surface | Remove and Undo by keyboard |
-| Issue | Pressing Remove puts the keyboard in the message box at the bottom, not on the Undo that has just appeared. Undo does the same. With words already in the message box, both leave the keyboard nowhere: the next Tab starts from the top of the window. |
+| Issue | Pressing Remove puts the keyboard in the message box at the bottom, not on the Undo that has just appeared. Undo does the same. With words already in the message box, Remove leaves the keyboard nowhere, and Undo runs the same code: the next Tab starts from the top of the window. |
 | Evidence | Remove pressed with Return, with the box empty and with "half a thought" in it, at both widths; Undo with it empty. In the source, `reply` won't focus a box that has words in it, and nothing else takes the keyboard |
 | Authority | ux-review.md, G: focus restoration |
 | User impact | To take back a slip he has to find his way up the conversation again |
