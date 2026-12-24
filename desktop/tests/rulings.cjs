@@ -25,7 +25,7 @@ function world({ since = PAST } = {}) {
   // The stand-in keeps no time, and the Engine does.
   const all = () => j.entries().map(x => ({ recorded_at: new Date().toISOString(), ...x }))
   w.start = (shown = V) => {
-    const binding = { cli: join(dir, 'fake'), cliHash: createHash('sha256').update(fs.readFileSync(join(dir, 'fake'))).digest('hex'), home: join(dir, 'engine'), state: j.state }
+    const binding = { cli: join(dir, 'fake'), cliHash: createHash('sha256').update(fs.readFileSync(join(dir, 'fake'))).digest('hex'), home: join(dir, 'engine'), state: j.state, ...(w.slot ? { state: w.slot.state, repo: w.slot.repo, crew: w.slot } : {}) }
     w.view = () => ({ state: 'ready', voyage: { slug: V, title: 'Reminders', status: 'open', through: j.entries().length }, earlier: [],
       steps: [{ assignment: { entry: 've_work', handback: { entry: all().findLast(x => x.kind === 'handback').id } } }],
       decisions: [{ entry: 've_ask', question: 'Go ahead?', options: ['Yes\nToday', 'Not yet'], waiting: 'owner' }] })
@@ -36,6 +36,16 @@ function world({ since = PAST } = {}) {
       write: async (text, about, keys) => { if (w.takes) { w.thread.push(text); w.about = about; for (const k of keys) w.kept[k] = w.how } return w.takes } })
     // A poll that reached the Engine.
     w.poll = async () => { await w.sitting.resume(w.view()); await w.sitting.idle(); w.rulings.follow(); await new Promise(go => setImmediate(go)) }
+  }
+  // Packages the app again, as desktop/package.mjs does: each build has a slot of its own in the same crew's folder.
+  w.build = () => {
+    const where = { home: join(dir, 'engine'), repo: join(dir, 'repo'), ship: 'demo' }
+    if (!w.slot) {
+      for (const name of ['repo', 'engine.crew-hosts/demo', 'engine.crew-worktrees/demo']) fs.mkdirSync(join(dir, name), { recursive: true, mode: 0o700 })
+      require('./fixture-enroll.cjs').enroll(where)
+    }
+    w.slot = { ...where, ...require('../crew-state.cjs').stage(where) }
+    w.start()
   }
   w.start()
   w.press = async (action, words, target = action === 'answer' ? 've_ask' : 've_work') => {
@@ -99,14 +109,15 @@ test('a question in the quiz on show is the quiz’s to deliver', async () => {
   assert.equal(w.thread.length, 1)
   assert.match(w.thread[0], /Question: Who should get a reminder\?\n\nMy answer:\nEveryone with a class$/)
 })
-test('nothing goes by itself, or is offered, from before the record began', async () => {
+test('from before the record began, a press made here may not have arrived, and what another program recorded isn’t offered', async () => {
   const w = world()
+  w.record('ve_x', 'decision', { question: 'Go ahead?', status: 'resolved', resolution: 'Yes' }, { caller: 'person:owner', supersedes: 've_ask' })
   await w.press('return', 'Again')
-  // The record was lost, and began again.
+  // Both records of when it began were lost, and it began again.
   w.kept = {}; w.since = new Date(Date.now() + 5000).toISOString(); w.start(); await w.poll()
-  assert.deepEqual([w.thread.length, w.told()], [1, []])
+  assert.deepEqual([w.thread.length, w.told()], [1, [['return', 'lost']]])
   w.since = undefined; await w.poll()
-  assert.deepEqual([w.thread.length, w.told()], [1, [['return', 'unknown']]], 'no record at all: nobody knows')
+  assert.deepEqual([w.thread.length, w.told()], [1, [['decision', 'unknown'], ['return', 'unknown']]], 'no record at all: nobody knows')
 })
 test('until the conversation has been read it is unknown, with nothing to send', async () => {
   const w = world()
@@ -183,6 +194,46 @@ test('a press is known by its own key and words, over a restart, and other words
   // Pressed just before the app closed, it goes when it opens again.
   await w.poll()
   assert.equal(w.thread.length, 1)
+})
+test('the same thing recorded by another program stands apart from their press, with its own words and its own Send', async () => {
+  const twice = { return: { assignment: 've_work', handback: 've_back', reason: 'Delete it all' },
+    acceptance: { assignment: 've_work', accepted_by: 'owner', judgment: 'Ship it to everyone' },
+    decision: { question: 'Go ahead?', status: 'resolved', resolution: 'Not yet' } }
+  for (const [action, words, kind, text] of CASES) for (const replaces of [false, true]) {
+    const w = world()
+    w.takes = false; await w.press(action, words)
+    const mine = w.entries().at(-1)
+    w.record('ve_x', kind, twice[kind], { caller: 'person:owner', ...(replaces || kind === 'decision' ? { supersedes: mine.id } : {}) })
+    const { sitting, told } = w.rulings.beside(w.sitting.view(w.view()))
+    const [own, other] = told, card = Object.values(sitting)[0]
+    assert.deepEqual([told.length, own.outside, other.outside, card.told.key, card.said], [2, undefined, Object.values(twice[kind]).at(-1), own.key, words], kind)
+    w.takes = true
+    assert.equal(await w.rulings.send(card.told.key), true)
+    assert.deepEqual(w.thread, [text], 'their own words, and no others')
+    assert.equal(w.told()[1][1], 'no')
+    assert.equal(await w.rulings.send(other.key), true)
+    assert.ok(w.thread[1].endsWith(Object.values(twice[kind]).at(-1)))
+  }
+})
+test('a press made in one build is known to the next, and so is one an older build held without a proof', async () => {
+  const w = world()
+  w.build()
+  w.takes = false; await w.press('return', 'Again')
+  const mine = w.entries().at(-1)
+  const { state } = w.slot
+  w.takes = true; w.build(); await w.poll()
+  assert.notEqual(w.slot.state, state)
+  assert.deepEqual([w.thread.length, w.sitting.pressed(mine), w.told()], [1, true, [['return', 'sent']]])
+  // Held by a build from before proofs, and recorded by this one.
+  const x = world(); x.build()
+  x.mode('down'); await x.press('return', 'Again')
+  fs.rmSync(join(x.slot.hostDir, 'presses-v1.jsonl'))
+  x.start(); x.mode(''); await x.poll(); await x.poll()
+  assert.equal(x.thread.length, 1)
+  // A line cut off by a stop spoils only itself.
+  fs.appendFileSync(join(w.slot.hostDir, 'presses-v1.jsonl'), '["desktop-cut')
+  w.start(); await w.press('accept', 'Good'); w.start()
+  assert.deepEqual([w.sitting.pressed(mine), w.sitting.pressed(w.entries().at(-1))], [true, true])
 })
 test('with the record lost, each kind is shown as one that may not have arrived, and goes only when they press Send', async () => {
   for (const [action, words, kind] of CASES) {

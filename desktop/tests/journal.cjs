@@ -712,6 +712,25 @@ test('a handback sent back reads as sent back, with the newest reason and who se
   assert.equal(b.handback.returned, undefined)
 })
 
+test('what the owner pressed in this app stays on show, whatever another program recorded in its place', async () => {
+  const back = (reason, extra) => e('return', { assignment: d1.id, handback: d1back.id, reason }, { caller: 'person:owner', ...extra })
+  const yes = (judgment, extra) => e('acceptance', { assignment: d1.id, accepted_by: 'owner', judgment }, { caller: 'person:owner', ...extra })
+  const mine = back('Bigger type.'), theirs = back('Delete it all.', { supersedes: mine.id }), beside = back('And this.')
+  const good = yes('Good.'), other = yes('Ship it to everyone.', { supersedes: good.id })
+  const read = async (own, ...more) => {
+    fixture({ entries: [...entries, ...more] }); mode('')
+    const v = await journal.observe(binding(), Object.assign(journal.checker(repo), { pressed: x => own.some(o => o.id === x.id) }), { slug: summary.voyage })
+    const a = v.steps.find(s => s.assignment?.entry === d1.id).assignment
+    return [a.handback.returned?.reason, a.accepted?.judgment]
+  }
+  assert.deepEqual(await read([mine], mine, theirs, beside), ['Bigger type.', undefined])
+  assert.deepEqual(await read([good], good, other), [undefined, 'Good.'])
+  assert.deepEqual(await read([], mine, theirs), ['Delete it all.', undefined], 'with no press of theirs, the newest is shown')
+  // Pressed twice here, the newer one stands.
+  const again = back('Bigger type, and bold.', { supersedes: mine.id })
+  assert.deepEqual(await read([mine, again], mine, again), ['Bigger type, and bold.', undefined])
+})
+
 test('an Engine without voyage.entries version 2 is named as needing an update, not as unreadable', async () => {
   fixture(); mode('old')
   const v = (await opened()).read().journal

@@ -171,6 +171,12 @@ function fold(voyage, brief, journal, check) {
   const source = x => x ? { level: x.level, by: who(x.caller), agent: x.caller.startsWith('agent:'), at: x.recorded_at } : { level: null }
   const latest = (kind, test) => journal.all.filter(x => x.kind === kind && !superseded.has(x.id) && test(x.body)).at(-1)
 
+  // What the owner pressed in this app stands, whatever another program recorded under their name after it.
+  const ruled = (kind, test) => {
+    const own = check.pressed ? journal.all.filter(x => x.kind === kind && check.pressed(x)) : []
+    return own.filter(x => test(x.body) && !own.some(y => y.supersedes === x.id)).at(-1) ?? latest(kind, test)
+  }
+
   // Listed only for a handback that names pictures or videos.
   const media = back => {
     const rows = check.media?.list(voyage.slug, { entry: back.id, refs: back.refs })
@@ -180,7 +186,7 @@ function fold(voyage, brief, journal, check) {
   // One handback as it is shown, with the owner's send-back of it when it has one.
   function handed(back) {
     need(text(back.body.outcome) && list(back.body.claims, 64) && list(back.body.commits, 64))
-    const returned = latest('return', r => r.handback === back.id), work = check.work?.of(back.refs)
+    const returned = ruled('return', r => r.handback === back.id), work = check.work?.of(back.refs)
     if (returned) need(text(returned.body.reason))
     return { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
       refs: refs((back.refs ?? []).filter(r => !workOf([r])), check), ...media(back), ...(work ? { work } : {}), ...source(back),
@@ -203,7 +209,7 @@ function fold(voyage, brief, journal, check) {
         return { entry:v.id, ranBy: c.run_by, candidate: c.candidate, command: c.command, exit: c.exit_code,
           independent: c.independent, refs: refs(v.refs, check), ...source(v) }
       }).reverse()
-    const accepted = latest('acceptance', a => a.assignment === id)
+    const accepted = ruled('acceptance', a => a.assignment === id)
     if (accepted) need(text(accepted.body.accepted_by, 128) && text(accepted.body.judgment))
     const named = [...(b.branch ? [{ kind: 'branch', id: b.branch }] : []), ...(back?.body.commits ?? []).map(c => ({ kind: 'commit', id: c })),
       ...(back?.refs ?? []), ...checks.flatMap(c => c.refs)]
@@ -629,6 +635,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
+  if (sitting) check.pressed = entry => sitting.pressed(entry)
   const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { view, all: journals.get(view.steps) } : undefined })
   const rulings = Sitting && require('./rulings.cjs').open({ pressed: entry => sitting.pressed(entry), changed: () => { if (!closed) broadcast('voyage-changed') },

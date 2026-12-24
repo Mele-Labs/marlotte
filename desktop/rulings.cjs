@@ -8,7 +8,8 @@
 // says whether First mate has it. The key is made as the quiz's is, of what was asked and the entry that settled it.
 //
 // That record also says when it began, and first-mate.own.json says when the first one did. Something decided between
-// the two may have been sent by a record since lost, so it is shown as that and goes only when they press Send.
+// the two, or pressed in this app before it began, may have been sent by a record since lost. So it is shown as that,
+// and goes only when they press Send.
 const { quizOf } = require('./quiz.cjs')
 const decision = require('./decision-text.cjs')
 
@@ -18,8 +19,10 @@ const line = s => { const all = Array.from(String(s ?? '').replace(/[\p{C}\p{Z}\
 const first = s => String(s ?? '').split('\n', 1)[0].trim()
 
 // The owner's rulings in one Voyage's whole journal, oldest first. The quiz on show takes its own answers.
-function rulingsOf(all) {
-  const byId = new Map(all.map(x => [x.id, x])), replaced = new Set(all.map(x => x.supersedes).filter(Boolean))
+// One pressed in this app isn't replaced by one that wasn't, which is shown beside it.
+function rulingsOf(all, pressed) {
+  const byId = new Map(all.map(x => [x.id, x]))
+  const replaced = new Set(all.filter(x => x.supersedes && !(x.caller === OWNER && !pressed(x) && byId.has(x.supersedes) && pressed(byId.get(x.supersedes)))).map(x => x.supersedes))
   const quizzed = new Set(quizOf(all)?.rows.map(r => r.asked.id))
   const plans = all.filter(x => x.kind === 'plan')
   const step = assignment => {
@@ -61,10 +64,10 @@ function open({ now, read, changed, pressed }) {
     const given = talk.delivered(), since = talk.since(), known = given && since
     // The Engine may keep whole seconds.
     const after = (r, at) => Date.parse(r.at) >= Math.floor(Date.parse(at) / 1000) * 1000
-    return rulingsOf(v.all).flatMap(r => {
+    return rulingsOf(v.all, pressed).flatMap(r => {
       if (!known) return [{ ...r, how: 'unknown' }]
-      const how = given[r.key] ?? (after(r, since) ? 'no' : after(r, talk.began() ?? since) ? 'lost' : undefined)
-      return how ? [{ ...r, how, own: pressed(r.entry) }] : []
+      const own = pressed(r.entry), how = given[r.key] ?? (after(r, since) ? 'no' : own || after(r, talk.began() ?? since) ? 'lost' : undefined)
+      return how ? [{ ...r, how, own }] : []
     })
   }
   async function write(v, r) {
@@ -85,10 +88,11 @@ function open({ now, read, changed, pressed }) {
   const view = () => standing(now()).map(({ key, kind, target, name, how, own, words }) => ({ key, kind, target, name: line(name), how, ...(own ? {} : { outside: words }) }))
   return {
     follow,
-    // The Sitting's own view, with where each recorded press stands beside it.
+    // The Sitting's own view, with where each recorded press stands beside it. A press's card is only ever its own:
+    // the same thing recorded elsewhere stands apart, with its words.
     beside(sitting) {
       const told = view()
-      for (const t of told) if (sitting[t.target]?.state === 'recorded' && sitting[t.target].kind === t.kind) sitting[t.target].told = t
+      for (const t of told) if (t.outside === undefined && sitting[t.target]?.state === 'recorded' && sitting[t.target].kind === t.kind) sitting[t.target].told = t
       return { sitting, told }
     },
     // The conversation moved, so what is said of it here may have too.
