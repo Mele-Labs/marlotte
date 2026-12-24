@@ -180,7 +180,7 @@ function bringer(at, keep, step = () => {}) {
   /** All of the Marlotte in `from`, for `use`, by this app's names. That folder is only read. */
   function gather(from, theirs, names, upgrade, use) {
     const odd = theirs.unknown(from)
-    if (odd.length) refuse('The trial has files that this Marlotte doesn’t know', `They may hold something of yours, so nothing was changed.\n${odd.map(file => path.join(from, file)).join('\n')}`)
+    if (odd.length) refuse('The trial has files that this Marlotte doesn’t know', `They may hold something of yours, so nothing was changed.\n${odd.map(file => path.join(from, file)).join('\n')}\nGo on in the trial for now, and show this to your crew: this Marlotte has to know these files first.\nFor the crew: list each in desktop/keeper.cjs, in WRITING if it is to be kept or in LEFT if it isn’t. Then make a new build.`)
     const kept = theirs.words(from), gone = theirs.wordFiles(from).filter(file => !Object.hasOwn(kept, file))
     if (gone.length) refuse('Something you wrote in the trial is a link to a file that isn’t there', `Nothing was changed.\n${gone.map(file => path.join(from, file)).join('\n')}`)
     // Each build of the trial had a folder of its own for answers not sent yet. Here there is one.

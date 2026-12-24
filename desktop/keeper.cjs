@@ -30,9 +30,9 @@ const WRITING = [
   // With where a new Page is to go, and which text his own typing let out.
   [`${HOME}.crew-hosts/${ship}/page-drafts-v1`, /^[0-9a-f-]{36}(?:\.place)?\.json$/],
   [`${HOME}.crew-hosts/${ship}/page-permits-v1`, /^[0-9a-f-]{36}\.json$/],
-  // Which session and project each crew member goes back to, what was said that the Engine hasn't confirmed yet,
-  // which answers the owner pressed himself, and conversations an earlier build kept here itself.
-  [`${HOME}.crew-hosts/${ship}`, /^(own-project\.json|presses-v1\.jsonl|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
+  // Which session and project each crew member goes back to, words the Engine hasn't confirmed, which answers the owner
+  // pressed, what became of each merge into their project, and conversations an earlier build kept here itself.
+  [`${HOME}.crew-hosts/${ship}`, /^(own-project\.json|(?:presses|merges)-v1\.jsonl|[a-z-]+\.own\.json|[a-z-]+\.conversation(-unread-\d+|-earlier)?\.jsonl?)$/],
   [`${HOME}.crew-hosts/${ship}/report-outbox-v1`, /^[0-9a-f-]{36}\.json$/],
   [`${HOME}.crew-hosts/${ship}/report-drafts-v1`, /^drafts\.json$/],
   // Which of the crew's answers he has seen.

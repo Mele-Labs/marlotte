@@ -5,7 +5,7 @@
 // 'silent' says nothing and records nothing.
 const fs = require('node:fs'), { join } = require('node:path'), { createHash } = require('node:crypto')
 
-const { write } = require('../../decision-text.cjs')
+const { write } = require('../../decision-text.cjs'), { left } = require('./known.cjs')
 // As decision-text.cjs takes them.
 const quiz = [
   { question: 'Who should get a reminder?', why: 'This decides whether students need a setting.', recommended: 'Everyone with a class', reason: 'Most people who miss a class forgot it.',
@@ -18,6 +18,8 @@ const quiz = [
 function journal(dir) {
   const home = join(dir, 'engine'), state = join(dir, 'state'), cli = join(dir, 'fake'), store = join(home, 'entries.json')
   for (const d of [home, state]) fs.mkdirSync(d, { mode: 0o700 })
+  // Here one folder is both the crew's and the one for answers not sent yet.
+  left(state, { besides: ['pending.json'] })
   fs.writeFileSync(store, '[]')
   fs.writeFileSync(cli, `#!${process.execPath}
 const fs = require('node:fs'), store = ${JSON.stringify(store)}, args = process.argv

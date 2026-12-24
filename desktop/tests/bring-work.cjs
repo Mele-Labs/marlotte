@@ -63,7 +63,7 @@ test.before(async () => {
   await ran(trial)
   fs.mkdirSync(path.dirname(moved), { recursive: true })
   put(trial, {
-    'real/Marlotte Development.app/Contents/Resources/app.asar': 'a build with trial-moved.cjs', 'real/src/package.json': packed(HOME), [HOSTS + '/presses-v1.jsonl']: '["told"]\n["key","proof"]\n',
+    'real/Marlotte Development.app/Contents/Resources/app.asar': 'a build with trial-moved.cjs', 'real/src/package.json': packed(HOME), [HOSTS + '/presses-v1.jsonl']: '["told"]\n["key","proof"]\n', [HOSTS + '/merges-v1.jsonl']: '["on","voyage","main"]\n',
     ready: '', [`fixture/reports/1/picture.png`]: PICTURE, [HOSTS + '/desktop-roots-v2']: 'other folders', [HOSTS + '/own-project.json']: '{"project":"/the/project"}',
     [HOSTS + '/first-mate.own.json']: '{"version":1,"session":"a-session","folder":"/the/project/.claude/worktrees/x"}', [`${HOSTS}/page-drafts-v1/${PAGE}.json`]: '{"text":"not saved yet"}',
     [HOSTS + '/own-drafts-v1/drafts.json']: '{"first-mate":"not sent yet"}', [HOSTS + '/sitting-xyz789/pending.json']: '{"actions":[{"state":"waiting","input":"an answer"}]}',

@@ -6,6 +6,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const { execFileSync } = require('node:child_process')
 const real = process.env.OWN_REAL === '1'
 const WAY = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', ...['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap(name => [name, name.toLowerCase()]), 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED']
+const { left } = require('../fixtures/known.cjs')
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-session-')))
 const home = path.join(base, 'home'), key = path.join(base, 'engine/private'), project = path.join(base, 'project')
 for (const dir of [path.join(home, '.claude'), key, project]) fs.mkdirSync(dir, { recursive: true })
@@ -55,6 +56,7 @@ after(async () => { for (const s of all) await s.close(); provider?.close(); fs.
 async function session(name, picks = project, tools) {
   await ready
   const dir = path.join(base, 'host-' + name)
+  left(dir)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()

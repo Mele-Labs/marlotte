@@ -251,7 +251,8 @@ function known() {
     + `Move that file somewhere safe, then run this again: mv '${bad}' ~/Desktop/\nAn answer that was in it may have to be given again.`)
   if (!found.length) return
   const { gone, damaged, unread } = look(from)
-  fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed${unread ? `. Its app can’t be checked, so it doesn’t open now: ${unread}` : gone || damaged ? '' : ', and Marlotte still opens as before'}.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nEach has to be listed in desktop/keeper.cjs, in WRITING if it is to be kept or in LEFT if it isn’t.`)
+  fail(`This Marlotte has files that scripts/try-marlotte doesn’t know, and they may hold something of yours. Nothing was changed${unread ? `. Its app can’t be checked, so it doesn’t open now: ${unread}` : gone || damaged ? '' : ', and Marlotte still opens as before'}.\n  ${found.map(file => path.join(from, file)).join('\n  ')}\nThere is nothing for you to put right. Show this to your crew: the new build has to know these files first.\n`
+    + 'For the crew: list each in desktop/keeper.cjs, in WRITING if it is to be kept or in LEFT if it isn’t. Then run this again.')
 }
 // Whether the app in the live folder `at` can be used. If not, one of: it is not there (`gone`), it is
 // `damaged`, or that can't be told (`unread`), with why. Only --hidden makes the one that --hidden opens.
