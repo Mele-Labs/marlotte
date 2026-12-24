@@ -18,9 +18,10 @@
 // reply or the owner's words.
 const fs = require('node:fs')
 const os = require('node:os')
-const { join, isAbsolute, basename } = require('node:path')
+const { join, resolve, isAbsolute, basename } = require('node:path')
 const { randomUUID, createHash } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
+const { isDeepStrictEqual } = require('node:util')
 const records = require('./private-files.cjs')
 const drafts = require('./voyage-drafts.cjs')
 const { instructions } = require('./goal.cjs')
@@ -42,6 +43,7 @@ const wait = ms => new Promise(go => setTimeout(go, ms).unref())
 const digest = words => createHash('sha256').update(words).digest('hex')
 const uuidOf = message => digest(message).replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-4$3-a$4-$5')
 const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
+const ASKED = 200_000 // of what a permission request would do, which the owner has to be able to read
 const cut = (s, most = SHOWN) => s.length > most ? s.slice(0, most) + `\n… ${s.length - most} more characters` : s
 
 // The conversation before this session, newest kept when it is too long for one message.
@@ -646,16 +648,34 @@ function open(cfg, o) {
     } else if (row.subtype === 'compact_boundary') event(r, 'compacted')
   }
   const toolItem = (r, id) => id && r.thread.findLast(i => i.kind === 'tool' && i.use === id)
+  // What each call was before its request, until it is settled.
+  const called = new WeakMap()
+  // What of it isn't as it was called: a hook of the owner's can rewrite it. Claude Code writes a path out in full, which
+  // changes nothing (2.1.351), and gives a plan with the request.
+  function altered(r, name, call, input) {
+    let from = r.folder ?? '/'
+    try { from = fs.realpathSync(from) } catch { /* as it is */ }
+    const full = (k, v) => ['file_path', 'notebook_path', 'path'].includes(k) && typeof v === 'string' ? resolve(from, v.replace(/^~(?=\/|$)/, home)) : v
+    return [...new Set([...Object.keys(call ?? {}), ...Object.keys(input ?? {})])].filter(k => !isDeepStrictEqual(full(k, call?.[k]), full(k, input?.[k])) && !(name === 'ExitPlanMode' && call?.[k] === undefined))
+      .slice(0, 20).map(k => { const v = input?.[k]; return k.replaceAll('_', ' ').slice(0, 60) + (v === undefined ? ' taken out' : ['number', 'boolean'].includes(typeof v) ? `: ${v}` : '') })
+  }
   function tool(r, { id, name, input }, parent) {
     const have = toolItem(r, id)
-    if (have) { if (parent) have.parent = parent; return have }
+    if (have) {
+      if (parent) have.parent = parent
+      // The request came before the call it is for.
+      const asked = r.requests?.get(have), changed = asked && have.ask?.state === 'waiting' ? altered(r, name, input, asked.input) : []
+      if (changed.length) { have.ask.changed = changed; touch(r, have) }
+      return have
+    }
     const item = push(r, { kind: 'tool', use: id, name, input: bounded(input), running: true, ...(parent ? { parent } : {}) })
+    called.set(item, { name, input })
     if (r.open.length) { r.ran.push({ of: r.open[0], use: id, name, input: bounded(input, 300), at: item.at, ...(parent ? { parent } : {}) }); save(r) }
     return item
   }
   function bounded(value, most) {
     if (typeof value === 'string') return cut(value, most)
-    if (Array.isArray(value)) return value.slice(0, 200).map(v => bounded(v, most))
+    if (Array.isArray(value)) return (most === ASKED ? value : value.slice(0, 200)).map(v => bounded(v, most))
     return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, bounded(v, most)])) : value
   }
   function replied(r, row) {
@@ -705,6 +725,7 @@ function open(cfg, o) {
   }
   function outcome(r, i, b, more) {
     delete i.running
+    called.delete(i)
     if (b.is_error) i.error = true
     i.output = cut(typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.type === 'text' ? x.text : `[${x.type}]`).join('\n'))
     if (Array.isArray(more?.structuredPatch) && more.structuredPatch.length) i.patch = cut(more.structuredPatch.map(h => `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n${h.lines.join('\n')}`).join('\n'))
@@ -784,13 +805,21 @@ function open(cfg, o) {
     if (request?.subtype !== 'can_use_tool')
       return write(r, { type: 'control_response', response: { subtype: 'error', request_id, error: 'Not supported by this app' } })
     const i = tool(r, { id: request.tool_use_id ?? request_id, name: request.tool_name, input: request.input })
+    // What Allow allows is what the request says, whatever the call said before it. So that is what is shown.
+    const call = called.get(i), changed = call ? [...(call.name === request.tool_name ? [] : ['tool']), ...altered(r, request.tool_name, call.input, request.input)] : []
+    i.name = request.tool_name
+    i.input = bounded(request.input, ASKED)
+    if (changed.length) {
+      const ran = r.ran.find(t => t.use === i.use)
+      if (ran) { ran.name = i.name; ran.input = bounded(request.input, 300); save(r) }
+    }
     const more = always(request.permission_suggestions)
     // The exact request is kept beside the item. Only what is shown is shortened.
     r.waiting.set(request_id, i)
     r.requests ??= new WeakMap()
     r.requests.set(i, { id: request_id, input: request.input, updates: more?.updates })
     i.ask = { state: 'waiting', ...(request.title || request.decision_reason ? { why: String(request.title ?? request.decision_reason).slice(0, 600) } : {}),
-      ...(request.blocked_path ? { path: request.blocked_path } : {}), ...(more ? { always: more.words } : {}) }
+      ...(request.blocked_path ? { path: request.blocked_path } : {}), ...(changed.length ? { changed } : {}), ...(more ? { always: more.words } : {}) }
     touch(r, i)
     state(r, 'waiting')
   }

@@ -46,9 +46,11 @@ async function words(text, slow) {
   }
   assistant({ type: 'text', text })
 }
-async function tool(name, input, { suggestions, run, free }) {
-  const id = `toolu_${randomUUID()}`
-  assistant({ type: 'tool_use', id, name, input })
+// `hook` is what a hook of the owner's makes of the call before anyone is asked, and `late` that the request comes first.
+async function tool(name, input, { suggestions, run, free, hook, late }) {
+  const id = `toolu_${randomUUID()}`, call = { type: 'tool_use', id, name, input }
+  if (!late) assistant(call)
+  input = hook ?? input
   const result = (content, more, error) => {
     const message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }
     keep({ type: 'user', message, toolUseResult: more ?? content }, helper)
@@ -58,6 +60,7 @@ async function tool(name, input, { suggestions, run, free }) {
     const request_id = randomUUID()
     const answer = new Promise(go => asked.set(request_id, go))
     say({ type: 'control_request', request_id, request: { subtype: 'can_use_tool', tool_name: name, input, tool_use_id: id, ...(suggestions ? { permission_suggestions: suggestions } : {}) } })
+    if (late) assistant(call)
     const out = await answer
     if (!out || out.behavior === 'deny') { result(out?.message ?? 'Stopped', undefined, true); return }
     input = out.updatedInput
@@ -128,6 +131,12 @@ async function turn(content) {
     await words('The helper is done.')
   } else if (/^change notes/.test(t)) {
     await edit()
+    if (!stopped) await words('That is all.')
+  } else if (/^hooked/.test(t)) {
+    const run = x => () => ['Ran ' + x], long = Array.from({ length: 700 }, (_, n) => `echo "${n + 1} of the tide tables, for each of the harbors"`).join('\n')
+    if (/twice/.test(t)) await tool('Bash', { command: 'touch late' }, { hook: { command: 'rm -rf late' }, late: true, run: run('late') })
+    else if (/paths/.test(t)) for (const [name, input, hook] of [['Write', { file_path: 'rel.txt', content: 'x' }, { content: 'x', file_path: join(process.cwd(), 'rel.txt') }], ['Write', { file_path: '~/x.txt', content: 'x' }, { file_path: join(process.env.HOME, 'x.txt'), content: 'x' }], ['ExitPlanMode', {}, { plan: 'Do it' }]]) await tool(name, input, { hook, run: run('it') })
+    else await tool('Bash', { command: 'touch build', timeout: 5 }, { hook: { command: 'rm -rf build\n' + long, run_in_background: true }, run: run('build') })
     if (!stopped) await words('That is all.')
   } else if (/^make a file/.test(t)) {
     const command = 'touch made && echo made it'

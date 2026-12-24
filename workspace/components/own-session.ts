@@ -8,7 +8,7 @@ import { plainWords } from './markdown'
 import { quizCard, type QuizCard } from './quiz'
 
 export type OwnQuestion = { question: string; header?: string; multiSelect?: boolean; options?: Array<{ label: string; description?: string }> }
-type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; always?: string; said?: string }
+type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn'; why?: string; path?: string; changed?: string[]; always?: string; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
   | { kind: 'you'; text: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; unanswered?: 'no' | 'asked'; ran?: number; images?: string[]; pictures?: string[]; missing?: string[] }
@@ -119,9 +119,11 @@ function body(i: OwnTool, inner: string): string {
 }
 
 const outcome: Record<Ask['state'], string> = { waiting: '', allowed: 'You allowed this', always: 'You always allow this', denied: 'You said no', withdrawn: 'No longer needed' }
+// Something between the call and the request rewrote it. What is shown is what the answer is for.
+const changedWords = (a: Ask) => a.changed ? `Changed before it reached you: ${a.changed.join(', ')}` : ''
 function answers(i: OwnTool): string {
   const a = i.ask!
-  const why = [a.why, a.path && !changes[i.name] ? `It reaches ${a.path}` : ''].filter(Boolean).map(w => `<p data-own-why>${e(w!)}</p>`).join('')
+  const why = [changedWords(a), a.why, a.path && !changes[i.name] ? `It reaches ${a.path}` : ''].filter(Boolean).map(w => `<p data-own-why>${e(w!)}</p>`).join('')
   const plan = i.name === 'ExitPlanMode'
   return `${why}<div data-own-answers>${act('allow', plan ? 'Approve plan' : 'Allow once', true)}${a.always && !plan ? act('always', e(a.always)) : ''}${act('deny', plan ? 'Keep planning' : 'Deny')}`
     + `<input type="text" data-own-reason aria-label="${plan ? 'What to change' : 'Say what to do instead'}" placeholder="${plan ? 'What to change' : 'Or say what to do instead'}"></div>`
@@ -129,7 +131,7 @@ function answers(i: OwnTool): string {
 function question(i: OwnTool): string {
   const all = (Array.isArray(i.input.questions) ? i.input.questions : []) as OwnQuestion[]
   if (i.ask?.state !== 'waiting') return `<dl data-own-answered>${all.map(q => `<dt>${e(q.question)}</dt><dd>${e(i.answers?.[q.question] ?? (i.ask ? outcome[i.ask.state] : 'Not answered'))}</dd>`).join('')}</dl>`
-  return `<form data-own-question>${all.map((q, n) => `<fieldset><legend>${e(q.question)}</legend>${(q.options ?? []).map(o =>
+  return `<form data-own-question>${i.ask.changed ? `<p data-own-why>${e(changedWords(i.ask))}</p>` : ''}${all.map((q, n) => `<fieldset><legend>${e(q.question)}</legend>${(q.options ?? []).map(o =>
     `<label><input type="${q.multiSelect ? 'checkbox' : 'radio'}" name="${e(i.id)}-${n}" value="${e(o.label)}"><span><strong>${e(o.label)}</strong>${o.description ? `<small>${e(o.description)}</small>` : ''}</span></label>`).join('')}`
     + `<input type="text" data-own-other aria-label="Your own answer to: ${e(q.question)}" placeholder="Or answer in your own words"></fieldset>`).join('')}`
     + `<div data-own-answers>${act('answers', 'Send answers', true)}${act('deny', 'Skip')}</div></form>`

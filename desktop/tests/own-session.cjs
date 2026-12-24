@@ -89,6 +89,43 @@ test('each tool call is shown, and an edit waits for the answer', { timeout: 60_
   assert.match(fs.readFileSync(path.join(project, 'notes.txt'), 'utf8'), /two/) // the owner's own files
 })
 
+// What the page draws, built from its own source.
+function shown() {
+  const out = fs.mkdtempSync(path.join(home, 'page-'))
+  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/own-session.ts'], { cwd: path.join(__dirname, '../..'), stdio: 'inherit' })
+  return require(path.join(out, 'components/own-session.js'))
+}
+
+test('what is asked is what the answer allows, though a hook changed it since the call', { timeout: 60_000, skip: real }, async () => {
+  const c = shown(), plain = html => html.replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ')
+  const me = await session('hooked')
+  await me.act('project')
+  await me.say('hooked')
+  let ask = await me.asks()
+  assert.ok(ask.input.command.startsWith('rm -rf build\n') && ask.input.command.endsWith('700 of the tide tables, for each of the harbors"'), 'all of it')
+  assert.deepEqual(ask.ask.changed, ['command', 'timeout taken out', 'run in background: true'])
+  const html = plain(c.ownItemHTML(ask, me.page(), true))
+  assert.match(html, /Changed before it reached you: command, timeout taken out, run in background: true/)
+  assert.ok(html.includes('rm -rf build') && !html.includes('touch build'))
+  await me.act('answer', { id: ask.id, behavior: 'allow' }); await me.idle()
+  assert.ok(me.page().items.find(i => i.id === ask.id).input.command.startsWith('rm -rf build'), 'and afterwards it says what ran')
+  // The request can come before the call.
+  await me.say('hooked twice')
+  ask = await me.until('both', p => p.items.find(i => i.ask?.state === 'waiting' && i.ask.changed))
+  assert.deepEqual([ask.input.command, ask.ask.changed], ['rm -rf late', ['command']])
+  await me.act('answer', { id: ask.id, behavior: 'deny' }); await me.idle()
+  // Claude Code writing a path out in full, or giving the plan, changes nothing.
+  await me.say('hooked paths')
+  for (let n = 0; n < 3; n++) {
+    ask = await me.asks()
+    assert.equal(ask.ask.changed, undefined, ask.name)
+    await me.act('answer', { id: ask.id, behavior: 'deny' })
+    await me.until('answered', p => p.items.find(i => i.id === ask.id).ask.state === 'denied')
+  }
+  assert.equal(ask.input.plan, 'Do it')
+  await me.idle()
+})
+
 test('no is no, with the owner’s words, and Always allow is Claude Code’s own rule', { timeout: 60_000 }, async () => {
   const me = await session('answers')
   await me.act('project')
@@ -1082,9 +1119,7 @@ test('what a sign-in failed with is not shown when it is only a code', { timeout
 })
 
 test('the page says only what will help with a sign-in, a subscription or a change left half made', () => {
-  const out = fs.mkdtempSync(path.join(home, 'page-'))
-  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/own-session.ts'], { cwd: path.join(__dirname, '../..'), stdio: 'inherit' })
-  const c = require(path.join(out, 'components/own-session.js'))
+  const c = shown()
   const plain = html => html.replace(/<[^>]+>/g, '')
   const page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
   const line = (all, n) => plain(c.ownItemHTML(all[n], page, false, [], () => false, all))
