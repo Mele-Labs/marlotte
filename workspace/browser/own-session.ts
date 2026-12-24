@@ -463,7 +463,9 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     for (const name of ['data-own-tight', 'data-own-least']) askBox.removeAttribute(name)
     if (!asked || !main || !shown()) { for (const name of ['--own-room', '--own-long', '--own-keeps', '--own-ask', '--own-said', '--own-top']) set(name); return }
     const line = view === 'box' ? main.querySelector('[data-home-mate]') : undefined, inside = ['box', 'here'].includes(view) ? main.getBoundingClientRect() : el.getBoundingClientRect()
-    const room = inside.height - (line ? line.getBoundingClientRect().bottom - inside.top + main.scrollTop + 16 : 4), box = get('[data-own-box]')
+    // On a Voyage who asks is named above the box, whole, unless the block is made too low for both.
+    const name = view === 'block' ? get('[data-own-head]').offsetHeight : 0, above = inside.height - name >= 300 ? name : 0
+    const room = inside.height - (line ? line.getBoundingClientRect().bottom - inside.top + main.scrollTop + 16 : above + 4), box = get('[data-own-box]')
     set('--own-room', room)
     set('--own-ask')
     const share = (least: number) => {
