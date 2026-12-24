@@ -263,4 +263,8 @@ First mate's working rules from these, which the owner has not ruled on separate
 - Follow-up work gets its own plan, linked to the step it came from. The approved plan stays as he approved it.
 - The play button goes into the next copy if it is ready, and doesn't hold it up. The others come after it. Databases and recipes need a storage change, so a separate upgrade with its own approval for his data.
 
+**No browser-style toggles.** On the triangle beside "Inspect evidence", which is the browser's own: "I hate this toggle style. We can do better". First mate's reading: no fold anywhere in the app shows the browser's triangle, every fold uses one Marlotte control, and evidence for a result he's asked to accept is shown on the screen, not folded away.
+
+**Small animations show what is happening.** The owner asked for "beautiful ambient animations for the app that fit it's customizable worlds", and then said what they meant: "loading and working animations and little animations that voyages are in progress when you're looking at lists, or that things are in flight, or if a lookout is reviewing things, animations for the characters and crews." This adds to [Crew art](#crew-art). Moving scenery is not what was asked for.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
