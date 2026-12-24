@@ -290,8 +290,8 @@ function open(cfg, o) {
   }
   // Once Claude Code has answered, no picture need be kept.
   function prune(r) {
-    const asked = r.thread.filter(i => i.unanswered === 'no' || i.last && r.book.where(i.id) === 'taken')
-    const waits = new Set([...r.thread.filter(i => i.unsent || i.queued || i.unsure || i.undo), ...asked, ...asked.flatMap(i => went(r, i))].map(i => i.id))
+    const live = r.thread.filter(i => i.unsent || i.queued || i.unsure || i.undo || i.unanswered === 'no' || i.last && r.book.where(i.id) === 'taken')
+    const waits = new Set([...live, ...[...live.map(i => i.id), ...sent(r).map(p => p.repeats)].flatMap(id => companions(r, id))].map(i => i.id))
     for (const p of sent(r)) if (p.kept && !waits.has(p.kept)) change(r, p.id, () => undefined)
   }
 
@@ -358,10 +358,11 @@ function open(cfg, o) {
   const pictured = (r, i) => i.pictures && !i.images ? Object.assign(i, shotsOf(sent(r).find(p => p.kept === i.id) ?? { pictures: i.pictures.map(name => ({ name })) })) : i
   // The owner's messages that still have to go, in the order they were said.
   const unseen = r => r.thread.filter(i => i.kind === 'you' && i.unsent && !i.sending).sort((a, b) => a.seq - b.seq)
-  // What went with a message: for one asked again, what went with it before.
-  function went(r, { id }) {
-    const from = r.book.get(id)?.repeats, all = [...from ? went(r, { id: from }).map(i => i.id) : [], ...r.book.carried(id)]
-    return r.thread.filter(i => all.includes(i.id) && i.unanswered !== 'removed').sort((a, b) => a.seq - b.seq)
+  // What still goes with one that is asked again: it went with that, had no answer either, and can't be asked again by itself.
+  function companions(r, asked) {
+    const chain = [], { book } = r
+    for (let id = asked; id; id = book.get(id)?.repeats) chain.push(id)
+    return r.thread.filter(x => x.kind === 'you' && !chain.includes(x.id) && book.where(x.id) === 'unanswered' && chain.includes(book.owner(book.last(x.id)[0]))).sort((a, b) => a.seq - b.seq)
   }
   function unstick(r, press) { r.thread = r.thread.filter(i => i.id !== press.id); r.rev = ++revision; changed() }
   // Asks the Engine to keep one press, or whether it did. Only in the line.
@@ -1211,19 +1212,19 @@ function open(cfg, o) {
     touch(r, Object.assign(i, stuck(left), { why }))
     hold(r)
   }
-  // What Claude Code is given for a message: with it goes whatever it was never given before, in the order the
-  // owner said it, and what went with one that is asked again.
-  function pack(r, item, missed, back, head) {
+  // What Claude Code is given for a message: with it goes what `hand` writes down for it and nothing
+  // else, in the order the owner said it.
+  function pack(r, item, along, back, head) {
     const { text } = item, command = text.startsWith('/')
     // Names are the owner's own data, so they go as quoted text on one line.
     const has = ({ about }) => about && !command ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
-    const all = command ? [item] : [...new Set([...missed, item].flatMap(i => [...went(r, i), i]))].map(i => pictured(r, i)), earlier = all.slice(0, -1)
-    const before = earlier.length ? `[From Marlotte: the owner also wrote this earlier${missed.length ? ', and you haven’t seen it' : ''}.]\n${earlier.map(i => has(i) + i.text).join('\n\n')}${NOW}` : ''
+    const all = [...along, item].map(i => pictured(r, i)), earlier = along
+    const before = earlier.length ? `[From Marlotte: the owner also wrote this earlier${along.some(i => r.book.where(i.id) === 'waits') ? ', and you haven’t seen it' : ''}.]\n${earlier.map(i => has(i) + i.text).join('\n\n')}${NOW}` : ''
     const shots = all.flatMap(i => i.images ?? []), lost = all.flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
     const without = lost && !command ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
     // Claude Code's own record has one it couldn't sign in for, though the owner has taken it back.
     const removed = back.length ? `[From Marlotte: the owner took back what they wrote here, so don’t act on it.]\n${back.map(i => i.text).join('\n\n')}\n\n` : ''
-    const given = head + (command ? '' : [...missed, item].map(i => repeated(r, i)).join('')) + removed + without + before + has(item) + text
+    const given = head + (command ? '' : all.map(i => repeated(r, i)).join('')) + removed + without + before + has(item) + text
     return shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given
   }
   // What is said of a message Claude Code may have had before.
@@ -1238,12 +1239,12 @@ function open(cfg, o) {
   function hand(r, item, missed = unseen(r).filter(i => i.seq < item.seq)) {
     const command = item.text.startsWith('/'), uuid = r.book.next(item.id)
     // A slash command is Claude Code's own, so nothing goes with it, before it or in front of it.
-    if (command) missed = []
+    const along = command ? [] : [...new Set([...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item)
     const back = command ? [] : r.thread.filter(i => i.undo), earlier = !command && r.recall && !r.recalling ? recall(r.thread, r.title) : undefined
     const cut = command ? [] : left(r).filter(c => !c.by)
     const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
-    const content = pack(r, item, missed, back.filter(i => r.book.had(i.id)), (earlier?.text ?? '') + undone)
-    if (!r.book.give(uuid, item.id, missed.map(i => i.id), back.map(i => i.id), item.at)) { restate(r); save(r); return }
+    const content = pack(r, item, along, back.filter(i => r.book.had(i.id)), (earlier?.text ?? '') + undone)
+    if (!r.book.give(uuid, item.id, along.map(i => i.id), back.map(i => i.id), item.at)) { restate(r); save(r); return }
     // Until it has begun on this, a program that ends takes neither with it.
     if (!command) r.recalling ??= r.recall ? uuid : undefined
     for (const c of cut) c.by = uuid
