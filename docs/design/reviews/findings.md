@@ -419,3 +419,23 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-page-blocks-7 | Minor | Keyboard: answering a notice loses the place | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
 | UXR-20261223-page-blocks-8 | Minor | The other seven blocks: right ones, with one order change | resolved | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
 | UXR-20261223-page-blocks-9 | Minor | Formatted and Raw: near the end of a Page the block slides when switching | open | design/page-blocks | [Proposal](2026-12-23-page-blocks-proposal.md) |
+| UXR-20261223-databases-1 | Blocking | Live fields: the proposal promises reading that nothing does today | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-2 | Major | Recipe: he can't tell what Rebuild will do before he presses it | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-3 | Major | Recipe: "Use the rebuilt one" throws his words away with no way back | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-4 | Major | Recipe: the two versions can be about different things | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-5 | Major | Table at 390 and beside Below Deck: fields vanish without a sign | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-6 | Major | What he may type in: the first column gives no sign, and one of them shouldn't be typed over | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-databases-7 | Minor | Words and small gaps | resolved | design/databases | [Proposal](2026-12-23-databases-proposal.md) |
+| UXR-20261223-adapting-voyages-1 | Blocking | Release: "First mate turns it off without asking" is a promise the README takes back | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-2 | Major | Answers: every "no" gets the same reply, and it's wrong | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-3 | Major | Home and sidebar: a Voyage held by a rescue says Running | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-4 | Major | Voyage at 1024 and 390: Lookout's chart comes before everything | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-5 | Major | Rescue: a crew conversation that isn't in the list of what exists | resolved | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-6 | Minor | The end keeps the whole apparatus, and a few words are off | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-7 | Minor | Voyage, Home: "Nothing needs you" while nobody is watching | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-adapting-voyages-8 | Minor | Home, sidebar: a finished rescue without a rule says Running | open | design/adapting-voyages | [Proposal](2026-12-23-adapting-voyages-proposal.md) |
+| UXR-20261223-database-tasks-1 | Major | Hand over: from the Mission or Ship view it doesn't say whose plan gets the steps | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-database-tasks-2 | Major | Ticking a task the crew already has says nothing about the step | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-database-tasks-3 | Major | Ticking a line that was removed: a sort menu opens and nothing is said | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-database-tasks-4 | Major | The controls are too much for a list of to-dos | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-database-tasks-5 | Minor | That a task is his own note is only in the README | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
