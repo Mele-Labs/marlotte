@@ -445,3 +445,8 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-run-command-4 | Minor | Result: the same sentence under every command | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
 | UXR-20261223-run-command-5 | Minor | Running and asking: nothing shows it outside the conversation | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
 | UXR-20261223-run-command-6 | Minor | Command: a flag can break after its dashes | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-decisions-1 | Major | Voyage plan: a crew member's report is shown as "Kept" | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-2 | Major | Kept: the word covers more than its check does | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-3 | Major | Two that disagree: "This one holds" ends the other decision and doesn't say so | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-4 | Minor | After a change: the same difference is repeated on everything that uses it | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
+| UXR-20261223-decisions-5 | Minor | Keyboard: saving a rule loses the place | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
