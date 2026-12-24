@@ -109,7 +109,7 @@ function conversation(host, { takes = true, asks = true, kept = {} } = {}) {
 function worlds(base, V) {
   const TITLED = { slug: V, title: 'Reminders', goal: 'Nobody forgets a class.' }
   let n = 0
-  return async function world({ asked = true } = {}) {
+  const world = async function world({ asked = true } = {}) {
     const dir = join(base, String(n++))
     fs.mkdirSync(dir)
     const j = journal(dir)
@@ -125,5 +125,6 @@ function worlds(base, V) {
     w.given = () => w.entries().filter(x => x.body.status === 'resolved')
     return w
   }
+  return Object.assign(world, { TITLED })
 }
 module.exports = { Moved: require('../../sitting.cjs').Moved, quiz, journal, worlds, conversation }
