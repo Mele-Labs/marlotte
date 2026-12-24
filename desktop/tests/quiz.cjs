@@ -918,3 +918,21 @@ test('at every state of a quiz, each answer the owner gave can be read on the Vo
   const drawn = ownItemHTML(last, { title: 'First mate', state: 'idle' }, true, [], undefined, all, undefined, () => true)
   assert.match(drawn, /Alder/); assert.match(drawn, /Elm/)
 })
+
+test('an answer the owner didn’t press names who gave it, also when all on the page is from that one crew member', async () => {
+  const out = join(base, 'named')
+  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+  const { journalHTML, questionsHTML } = require(join(out, 'components/journal.js')), at = '2026-12-24T18:22:00Z'
+  const theirs = { entry: 've_2', question: 'May the crew push to GitHub?', resolution: 'Yes, whenever it’s ready.', said: 'owner in the desktop', level: 'recorded', by: 'engineer', agent: true, at }
+  const line = html => [...html.matchAll(/<article data-ruling>[\s\S]*?<p data-source>([\s\S]*?)<\/p>/g)].map(m => m[1].replace(/<[^>]+>/g, ''))
+  // Open, and as it is opened from Past Voyages.
+  for (const status of ['open', 'done', 'abandoned']) for (const [name, draw] of [['Overview', journalHTML], ['Questions', questionsHTML]]) {
+    const view = d => ({ state: 'ready', read: at, revision: 1, partial: false, omitted: 0, sitting: {}, steps: [], decisions: [], decided: [d], voyage: { slug: V, title: 'Reminders', status, recorded: at }, voyages: [] })
+    const [said, ...more] = line(draw(view(theirs)))
+    assert.equal(more.length, 0)
+    assert.match(said, /Reported by Engineer/, `${name}, ${status}`)
+    assert.match(line(draw(view({ ...theirs, agent: false, by: 'owner', outside: true })))[0], /not pressed here/, `${name}, ${status}`)
+    const [mine] = line(draw(view({ ...theirs, agent: false, by: 'owner' })))
+    assert.match(mine, /^You, /); assert.doesNotMatch(mine, /Reported by/)
+  }
+})
