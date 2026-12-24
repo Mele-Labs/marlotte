@@ -1004,12 +1004,20 @@ test('closing finishes a change already begun, and what became of it is told', {
     const shown = () => back.order().filter(i => i.event).map(i => [i.event, i.text])
     assert.deepEqual(shown(), events)
     assert.deepEqual(back.order().filter(i => i.kind === 'you').map(i => [i.unanswered, i.half]), [['no', name === 'half' ? ['Reminders'] : undefined]])
+    // It was finished or it was cut off, and it still is once First mate has been told and Marlotte opens again.
+    const line = me => me.order().filter(i => i.kind === 'tool').map(i => [i.name, i.output, !!i.finished]), want = [['mcp__marlotte__voyage_create', undefined, name === 'whole']]
+    assert.deepEqual(line(back), want)
     await back.say('Hello')
     await back.idle()
     assert.match(back.last(), said); assert.match(back.last(), /voyage_create.*Reminders/s)
     await back.say('Hello')
     await back.idle()
     assert.equal(back.last(), 'You said **Hello**') // told once
+    await back.s.close()
+    const third = await session('closing-' + name, project, tools)
+    await third.read()
+    assert.deepEqual(line(third), want)
+    await third.s.close()
   }
 })
 
@@ -1047,42 +1055,113 @@ test('a sign-in that fails is said once, by Marlotte, and the message goes again
   } finally { fs.rmSync(out, { force: true }) }
 })
 
-test('every message a failed sign-in left unanswered says so, before and after Marlotte opens again, and goes once, in order', { timeout: 120_000, skip: real && 'the real one needs a login that expires' }, async () => {
-  const out = path.join(home, 'signed-out')
-  const waits = me => me.order().filter(i => i.kind === 'you').map(i => [i.text, !!i.unsent, !!i.refused])
-  const all = ['One', 'Two', 'Three'].map(text => [text, true, true]), none = all.map(([text]) => [text, false, false])
-  const count = (me, word) => me.crew.messages.filter(m => m.body.startsWith('You said')).map(m => m.body).join('\n').split(word).length - 1
+const waits = me => me.order().filter(i => i.kind === 'you').map(i => [i.text, i.unanswered === 'removed' ? i.undo ? 'removed' : 'left' : i.unsent ? 'waits' : i.unanswered ?? 'read'].join(' '))
+const one = (me, text) => me.order().find(i => i.text === text).id
+const replies = me => me.crew.messages.filter(m => m.body.startsWith('You said')).map(m => m.body).join('\n')
+const killed = async me => {
+  process.kill(Number(execFileSync('/usr/bin/pgrep', ['-n', '-P', String(process.pid), '-f', 'stream-json'], { encoding: 'utf8' })), 'SIGKILL')
+  await me.until('it to end', p => p.state === 'off')
+}
+test('every message a failed sign-in left unanswered says so, before and after Marlotte opens again, and one press sends them once, in order', { timeout: 120_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out'), name = 'signed-out-three', all = ['One waits', 'Two waits', 'Three waits']
+  fs.writeFileSync(out, '')
   try {
-    for (const name of ['signed-out-three', 'signed-out-one-by-one']) {
+    let me = await session(name)
+    const reopen = async () => { await me.s.close(); me = await session(name); await me.read() }
+    await me.act('project')
+    for (const text of ['One', 'Two', 'Three']) { await me.say(text); await me.idle() }
+    assert.deepEqual(waits(me), all)
+    await reopen()
+    assert.deepEqual(waits(me), all)
+    // Still signed out: sent again, and opened once more, none is lost.
+    await me.act('again', { id: one(me, 'Three') }); await me.idle()
+    assert.deepEqual(waits(me).sort(), all.toSorted())
+    // Pressed twice, they go once.
+    fs.rmSync(out)
+    await reopen()
+    assert.deepEqual(waits(me).sort(), all.toSorted())
+    const id = one(me, 'Three')
+    assert.deepEqual([await me.act('again', { id }), await me.act('again', { id })], [{ ok: true }, { refused: 'state' }])
+    await me.idle()
+    for (let n = 0; n < 2; n++) {
+      assert.deepEqual(waits(me).sort(), ['One read', 'Three read', 'Two read'])
+      assert.match(replies(me), /^[^]*One\s+Two[^]*Three\*\*$/)
+      for (const word of ['One', 'Two', 'Three']) assert.equal(replies(me).split(word).length, 2, word)
+      await reopen()
+    }
+    await me.s.close()
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
+test('a message that waits can be removed, and put back until a later one goes', { timeout: 120_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out'), name = 'signed-out-removed'
+  fs.writeFileSync(out, '')
+  try {
+    let me = await session(name)
+    const reopen = async () => { await me.s.close(); me = await session(name); await me.read() }
+    await me.act('project')
+    for (const text of ['One', 'Two', 'Three']) { await me.say(text); await me.idle() }
+    const id = one(me, 'Two')
+    assert.deepEqual(await me.act('drop', { id }), { ok: true })
+    assert.deepEqual(waits(me), ['One waits', 'Two removed', 'Three waits'])
+    await reopen()
+    assert.deepEqual(waits(me), ['One waits', 'Two removed', 'Three waits'])
+    assert.deepEqual(await me.act('undo', { id }), { ok: true })
+    assert.deepEqual(waits(me), ['One waits', 'Two waits', 'Three waits'])
+    await reopen()
+    assert.deepEqual(waits(me), ['One waits', 'Two waits', 'Three waits'])
+    await me.act('drop', { id })
+    fs.rmSync(out)
+    await me.act('again', { id: one(me, 'Three') }); await me.idle()
+    // Claude Code's own record has it, so it is told not to act on it.
+    assert.match(me.last(), /took back what they wrote here, so don’t act on it\.\]\s+Two\s[^]*wrote this earlier[^]*One[^]*Three\*\*$/)
+    for (let n = 0; n < 2; n++) {
+      assert.deepEqual(waits(me).sort(), ['One read', 'Three read', 'Two left'])
+      assert.deepEqual([await me.act('undo', { id }), await me.act('drop', { id: one(me, 'One') })], [{ refused: 'state' }, { refused: 'state' }])
+      await reopen()
+    }
+    await me.say('Four'); await me.idle()
+    assert.equal(me.last(), 'You said **Four**')
+    await me.s.close()
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
+test('one that failed while the next was already waiting still says so when Marlotte opens again', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  let me = await session('signed-out-first')
+  await me.act('project')
+  await me.say('Hello'); await me.idle()
+  await me.say('sign out once')
+  await me.say('Two')
+  await me.idle()
+  const want = ['Hello read', 'sign out once waits', 'Two read']
+  assert.deepEqual(waits(me), want)
+  assert.equal(me.last(), 'You said **Two**')
+  await me.s.close()
+  me = await session('signed-out-first')
+  await me.read()
+  assert.deepEqual(waits(me), want)
+  await me.s.close()
+})
+
+test('Ask again sends what went along with it too, also after Marlotte opens again', { timeout: 120_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out')
+  try {
+    for (const name of ['along-live', 'along-reopened']) {
       fs.writeFileSync(out, '')
-      const me = await session(name)
+      let me = await session(name)
       await me.act('project')
-      for (const text of ['One', 'Two', 'Three']) { await me.say(text); await me.idle() }
-      assert.deepEqual(waits(me), all)
-      await me.s.close()
-      // Still signed out: opened again, sent again, and opened once more, none is lost.
-      const again = await session(name)
-      await again.read()
-      assert.deepEqual(waits(again), all)
-      await again.act('again', { id: again.order().find(i => i.text === 'Two').id }); await again.idle()
-      assert.deepEqual(waits(again).map(x => x[0]).sort(), ['One', 'Three', 'Two'])
-      assert.ok(waits(again).every(([, unsent, refused]) => unsent && refused), JSON.stringify(waits(again)))
-      await again.s.close()
+      for (const text of ['One', 'Two']) { await me.say(text); await me.idle() }
       fs.rmSync(out)
-      const back = await session(name)
-      await back.read()
-      assert.deepEqual(waits(back).map(x => x.join()).sort(), all.map(x => x.join()).sort())
-      const id = text => back.order().find(i => i.text === text).id
-      for (const text of name === 'signed-out-three' ? ['Three'] : ['One', 'Two', 'Three']) { if (back.order().find(i => i.text === text).refused) { assert.deepEqual(await back.act('again', { id: id(text) }), { ok: true }); await back.idle() } }
-      assert.deepEqual(waits(back).map(x => x.join()).sort(), none.map(x => x.join()).sort())
-      for (const word of ['One', 'Two', 'Three']) assert.equal(count(back, word), 1, word)
-      const said = back.crew.messages.filter(m => m.body.startsWith('You said')).map(m => m.body).join('\n')
-      assert.ok(said.indexOf('One') < said.indexOf('Two') && said.indexOf('Two') < said.indexOf('Three'), said)
-      await back.s.close()
-      const later = await session(name)
-      await later.read()
-      assert.deepEqual(waits(later).map(x => x.join()).sort(), none.map(x => x.join()).sort())
-      await later.s.close()
+      await me.say('Three, stay busy')
+      await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
+      await killed(me)
+      if (name === 'along-reopened') { await me.s.close(); me = await session(name); await me.read() }
+      assert.deepEqual(waits(me), ['One read', 'Two read', 'Three, stay busy no'])
+      assert.deepEqual(await me.act('repeat', { id: one(me, 'Three, stay busy') }), { ok: true })
+      await me.idle()
+      assert.match(me.last(), /wrote this earlier\.\]\s+One\s+Two\s[^]*Three, stay busy\*\*$/)
+      assert.deepEqual(waits(me), ['One read', 'Two read', 'Three, stay busy asked', 'Three, stay busy read'])
+      await me.s.close()
     }
   } finally { fs.rmSync(out, { force: true }) }
 })
@@ -1117,12 +1196,26 @@ test('the page says only what will help with a sign-in, a subscription or a chan
   assert.equal(line([you(), out1({ begun: true })], 1), start + run + 'tell First mate to carry on.')
   assert.equal(line([you(), out1({ begun: true }), you({ id: 'z' })], 1), start)
 
+  assert.equal(line([you({ unsent: true, refused: true }), you({ id: 'z', unanswered: 'removed' }), out1()], 2), start + run + 'send this again.')
   const notice = said => plain(c.ownNoticeHTML({ ...page, trouble: { why: 'no-plan', said } }))
   for (const [said, name] of [['/login managed key', 'your Claude Console sign-in'], ['bedrock', 'bedrock']])
     assert.ok(notice(said).includes(`It would use ${name}, which can be billed separately, so First mate isn’t running. Run claude auth login in Terminal and choose your subscription, then try again.`), notice(said))
 
   const half = text => plain(c.ownItemHTML({ id: 'u', kind: 'event', event: 'unfinished', text }, page, false))
   assert.equal(half('Reminders'), 'A change to “Reminders” may be half made. Your next message tells First mate to look before doing it again.')
+  const did = (name, more) => plain(c.ownItemHTML({ id: 't', kind: 'tool', use: 'u', name: name.startsWith('voyage') ? 'mcp__marlotte__' + name : name, input: { title: 'Reminders', file_path: '/work/a', description: 'Tidy', status: 'in_progress' }, ...more }, page, false))
+  assert.equal(did('voyage_create'), 'Starting the Voyage RemindersCut off')
+  assert.equal(did('voyage_create', { finished: true }), 'Started the Voyage Reminders')
+  assert.equal(did('voyage_create', { output: '' }), 'Started the Voyage Reminders')
+  assert.equal(did('voyage_create', { running: true }), 'Starting the Voyage RemindersNow')
+  assert.equal(did('voyage_create', { ask: { state: 'withdrawn' } }), 'Starting the Voyage RemindersNo longer needed')
+  for (const [name, words] of [['Write', 'Editing a'], ['Bash', 'Running Tidy'], ['Agent', 'A helper was working: Tidy'], ['TaskUpdate', 'Updating a task']]) assert.ok(did(name).startsWith(words) && did(name).endsWith('Cut off'), did(name))
+  const them = n => ['One', 'Two', 'Three'].slice(0, n).map((text, i) => you({ id: 'y' + i, text, unsent: true })), unread = n => them(n).map((_, i, all) => line(all, i))
+  assert.deepEqual(unread(1), ['OneFirst mate hasn’t read this. It goes with your next message.Send againRemove'])
+  assert.deepEqual(unread(2), ['OneFirst mate hasn’t read this.Remove', 'TwoFirst mate hasn’t read these. They go with your next message.Send both againRemove'])
+  assert.match(unread(3)[2], /Send all 3 again/)
+  assert.equal(line([you({ unanswered: 'removed', undo: true })], 0), 'HelloRemoved. It won’t go with your next message.Undo')
+  assert.equal(line([you({ unanswered: 'removed' })], 0), 'HelloYou chose not to send this again.')
   const said = more => plain(c.ownItemHTML(you({ unanswered: 'no', ran: 1, ...more }), page, false))
   assert.equal(said(), 'HelloNo answer. First mate may already have done some of it: the action below.Ask again')
   assert.equal(said({ half: ['Reminders'] }), 'HelloA change to “Reminders” may be half made, and this got no answer. Ask again, and First mate looks at what’s there first.Ask again')

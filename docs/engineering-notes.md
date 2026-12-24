@@ -62,6 +62,16 @@ When a note is wrong or stale, fix or delete it in the change that shows it. A n
 | Revision and environment | The change that made Pages save by themselves, 23 Dec 2026. macOS 27, a debug Engine at schema 9 |
 | Recheck when | The pause, what a receipt holds, or how versions are stored changes |
 
+### One very long unbroken string freezes a message box
+
+| Field | Record |
+|---|---|
+| Applies to | The message box on a Voyage, and any text box a check fills with one long word |
+| Observed | Seen at runtime, with a page staged for `workspace/tools/mission-press.cjs` in headless Chromium. Filling the box with one word of 32,769 letters kept the page busy for 2.8 to 3.2 seconds. The same length in ordinary words took 22 ms. The profile put 3.3 seconds in the browser's own code and 10 ms in Marlotte's |
+| Interpretation | Inferred: the time is Chromium laying out a line it can't break at a space. Pasting something like base64 at that length would freeze the window as long. It is a known limit, and it isn't being fixed now. A check that needs long text should use words |
+| Revision and environment | `c5bf75c1`, 24 Dec 2026, macOS 27. The packaged app wasn't measured |
+| Recheck when | Electron or the box's wrapping changes, or the limit on a message goes above 32,768 characters |
+
 ### Linux verification of the development desktop
 
 | Field | Record |

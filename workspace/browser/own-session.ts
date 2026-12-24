@@ -44,7 +44,7 @@ export function ownConversation(port: OwnPort, name: string) {
     if (!i || !page) return
     const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
     const t = document.createElement('template')
-    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' ? page.order.flatMap(id => items.get(id) ?? []) : [])
+    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' || i.kind === 'you' ? page.order.flatMap(id => items.get(id) ?? []) : [])
     const next = t.content.firstElementChild as HTMLElement, old = rows.get(id)
     const held = old?.contains(document.activeElement)
     if (old) old.replaceWith(next)
@@ -70,6 +70,8 @@ export function ownConversation(port: OwnPort, name: string) {
         }
         // A message still waiting says what it waits for.
         if (before !== next.state) for (const i of items.values()) if (i.kind === 'you' && i.queued) dirty.add(i.id)
+        // The last one unread has the button for all.
+        if (next.items.some(i => i.kind === 'you')) for (const i of items.values()) if (i.kind === 'you' && i.unsent) dirty.add(i.id)
         // What to do about a failed sign-in goes by what was sent since.
         if (next.items.some(i => i.kind === 'you' || i.kind === 'event')) for (const i of items.values()) if (i.kind === 'event' && i.event === 'signed-out') dirty.add(i.id)
         const there = new Set(next.order)
@@ -404,7 +406,7 @@ export function ownConversation(port: OwnPort, name: string) {
       return void reply(row!, { action: 'answer', id, behavior: 'allow', answers })
     }
     if (['allow', 'always', 'deny'].includes(action) && id) return void reply(row!, { action: 'answer', id, behavior: action, message: row!.querySelector<HTMLInputElement>('[data-own-reason]')?.value })
-    if (['again', 'drop', 'repeat'].includes(action) && id) return void reply(row!, { action, id })
+    if (['again', 'drop', 'undo', 'repeat'].includes(action) && id) return void reply(row!, { action, id })
     void act({ action }).then(() => { if (action === 'project') field.focus() })
   })
   port.changed(() => { if (shown()) void refresh() })
