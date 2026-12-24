@@ -20,7 +20,7 @@ export function ownConversation(port: OwnPort, name: string) {
   let then: (() => void) | undefined
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
-  // `given` is the Voyage whose block `about` was given in, if it was given in one.
+  // `given` is what was open here when `about` was given, if anything was.
   let page: OwnPage | undefined, about: OwnAbout | undefined, open: OwnAbout | undefined, given = '', removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
@@ -378,11 +378,12 @@ export function ownConversation(port: OwnPort, name: string) {
   port.changed(() => { if (shown()) void refresh() })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnAbout) => `${a.kind} ${a.id}`
-  // In a Voyage's block that Voyage is what it is about, whatever was asked about before it came here.
+  // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it.
   const tagged = () => {
-    const view = el.dataset.view, here = ['beside', 'block'].includes(view!) && open && key(open) !== removed ? open : undefined
-    return view === 'block' && !(open && given === key(open)) ? here : about ?? here
+    if (!within() || about && given === key(open!)) return about
+    return key(open!) !== removed ? open : undefined
   }
+  const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
   function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true) : '') }
   function say(next?: OwnAbout, from = '') { about = next; given = from; tags(); void keep() }
   return {
@@ -404,7 +405,7 @@ export function ownConversation(port: OwnPort, name: string) {
     },
     // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
     start({ text, about }: { text?: string; about?: OwnAbout } = {}) {
-      if (about) say(about, open && el.dataset.view === 'block' ? key(open) : '')
+      if (about) say(about, within() ? key(open!) : '')
       if (text) field.value = [text, field.value].filter(Boolean).join('\n')
       controls()
       field.focus()

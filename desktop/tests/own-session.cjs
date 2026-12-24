@@ -698,6 +698,11 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   else assert.match(me.last(), /the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"/)
   assert.deepEqual(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } }), { ok: true })
   await me.idle()
+  // First mate reads a Voyage by its id, and can't find it from a decision's.
+  await me.say('Which?', { about: { kind: 'Decision', id: 've_7', name: 'Keep it?', voyage: 'harbor' } })
+  await me.idle()
+  if (!real) assert.match(me.last(), /the owner has the Decision "Keep it\?" open, id "ve_7", in the Voyage with id "harbor"\.\]/)
+  await assert.rejects(me.say('Hello', { about: { kind: 'Decision', id: 've_7', name: 'x', voyage: 7 } }))
   await assert.rejects(me.say('Hello', { about: { kind: 'Thing', id: 'p-1', name: 'x' } }))
 })
 

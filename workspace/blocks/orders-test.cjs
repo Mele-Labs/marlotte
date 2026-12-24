@@ -232,7 +232,8 @@ async function run(seed, tally = {}, say = () => {}) {
       assert.ok(!w.holding, 'undid while he holds a block')
       if (m) { m.own = own; if (m.followed) w.chose.add(w.voyage) }
       say(w.name, w.voyage, 'undo', JSON.stringify(said)); w.mine[w.voyage].pop()
-      if (said.state === 'theirs') { assert.ok(!m?.gave || m.own && m.arranged || refuses(a.toLayout(m.gave)), `${w.name} was refused what he gave up, and nobody else arranged it`); for (const x of w.mine[w.voyage]) x.arranged = true; count('said it was changed since'); assert.ok(same(w.of.now(), before), 'changed what it said it left'); return }
+      if (said.state === 'full' && m?.gave) assert.ok(refuses(a.toLayout(m.gave)), 'said it was more than can be kept, and it isn’t')
+      if (said.state !== 'done') { assert.ok(said.state === 'full' || !m?.gave || m.own && m.arranged, `${w.name} was refused what he gave up, and nobody else arranged it`); for (const x of w.mine[w.voyage]) x.arranged = true; count('said it was changed since'); assert.ok(same(w.of.now(), before), 'changed what it said it left'); return }
       w.own = true; undone(w, m, before); (w.undone[w.voyage] ??= []).push({ did: w.did, since: [], followed: !own, gave: w.of.own() ? undefined : before })
     },
     redo(w) {

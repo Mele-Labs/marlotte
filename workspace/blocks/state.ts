@@ -32,7 +32,7 @@ type Place = {
   standing: Standing; theirs?: Saved
   done: Change[]; undone: Change[]
 }
-export type Undone = { state: 'done' } | { state: 'theirs'; ids: string[] }
+export type Undone = { state: 'done' } | { state: 'theirs'; ids: string[] } | { state: 'full' }
 export type Rules = { usual: Arrangement; least: Narrowest; shortest(kind: string): number; stays: readonly string[] }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 // Someone else's change to the same thing about a block, or either of them to whether it is there.
@@ -148,10 +148,11 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
     const intact = c.follows && (followed || !c.arranged), own = changes(c.from, c.to), clash = intact ? [] : hits(own, c.since)
     const back = intact ? c.from : clash.length || !own.size && c.since.size ? undefined : reverse(now, c.from, c.to, least), next = back && settled(back, least, shortest)
     const blocked = intact ? [] : next ? hits(changes(now, next), c.since) : clash
-    if (!next || blocked.length || !keeps(toLayout(next))) {
+    const full = !!next && !blocked.length && !keeps(toLayout(next))
+    if (!next || blocked.length || full) {
       // It stays done, so what came before it must leave it alone too.
       for (const x of from) { x.arranged = true; for (const y of own) x.since.add(y) }
-      return { state: 'theirs', ids: blocked }
+      return full ? { state: 'full' } : { state: 'theirs', ids: blocked }
     }
     to.push({ from: now, to: next, since: new Set(), followed, follows: false })
     set(next)

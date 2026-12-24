@@ -213,8 +213,9 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const names = new Map([...items.keys()].map(id => [id, called(id)])), before = core.now(), did = again ? core.redo() : core.undo()
     if (!did) return false
     run = { id: '', at: 0 }
-    if (did.state === 'theirs') {
-      const name = did.ids.map(id => names.get(id)).find(Boolean), words = `${name ? `“${name}”` : 'This page'} was changed somewhere else since, so that can’t be ${again ? 'done again' : 'undone'}.`
+    if (did.state !== 'done') {
+      const taken = again ? 'done again' : 'undone', name = did.state === 'theirs' && did.ids.map(id => names.get(id)).find(Boolean)
+      const words = did.state === 'full' ? `That can’t be ${taken}, because the page would hold more than can be kept.` : `${name ? `“${name}”` : 'This page'} was changed somewhere else since, so that can’t be ${taken}.`
       say(words)
       toast.show(words, [])
       return true

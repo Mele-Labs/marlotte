@@ -222,6 +222,11 @@ test('what he gave up for the default comes back after he has made another the d
   assert.deepEqual(of.undo(), { state: 'done' }); assert.deepEqual([height(of, 'p'), height(of, 'c')], [0, 400])
   assert.deepEqual(of.undo(), { state: 'done' }); assert.ok(of.own()); assert.deepEqual(of.now(), his)
 })
+test('an Undo that would hold more than the Engine keeps says that, and blames nobody', async () => {
+  const many = { v: 1, blocks: Array.from({ length: 32 }, (_, i) => ({ id: 'z' + i, kind: 'page', shows: {}, column: i * 10, order: 0, width: 0, height: 0 })) }
+  const { of, sets, saves } = await opened(row('', 1, L(full)), row('v', 5, many)); assert.equal(a.all(of.now()).length, 33)
+  of.toDefault(); await saves(0, 6); assert.deepEqual(of.undo(), { state: 'full' }); assert.ok(!of.own()); assert.equal(sets.length, 1)
+})
 test('Undo of what he has since made the default gives back what was there, not the new default', async () => {
   const { of, saves, sets } = await opened(row('', 1, L(full)))
   of.change(tall(of.now(), 'p', 100)); await saves(0, 1); of.makeDefault(of.now()); await sets[1].go(saved(2))

@@ -2642,7 +2642,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       }]])
       // Discuss asks First mate, with the question beside the message. Words already written here open here.
       if (act === 'discuss' && crew?.own(firstMate) && !talk.drafts.get(draftOf(subject, 'discuss'))?.edited)
-        return void startConversation(firstMate, { about: { kind: 'Decision', id: subject.key.replace(/^(decision|handback)-/, ''), name: subject.passage.slice(0, 200) } })
+        return void startConversation(firstMate, { about: { kind: 'Decision', id: subject.key.replace(/^(decision|handback)-/, ''), name: subject.passage.slice(0, 200), voyage: shownSlug() } })
       if (act === 'reopen') {
         talk.dismissed.delete(item)
         render(lastView)

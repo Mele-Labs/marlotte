@@ -268,6 +268,26 @@ const parts = {
     const now = new Date().toISOString(), line = text => [{ id: 'i1', at: now, rev: 1, kind: 'role', text }], short = await at(line('Yes.')), long = await at(line('A longer answer, which takes more than one line. '.repeat(12)))
     check('what is said is as wide as the box it is written in', short[0] === short[2] && short[1] === short[3], short); check('and nothing moves when a longer message comes', short.join() === long.join(), [short, long])
   },
+  // The panel beside a page goes by the page he is on, as the block does.
+  async 'the conversation beside is about what is open'({ visit, check }) {
+    const s = await visit(), side = s.page.locator('[data-beside]'), tag = () => side.locator('[data-own-about]').innerText().then(x => x.replace(/\s+/g, ' ').trim()), rest = () => s.page.waitForTimeout(400)
+    const go = async name => { await s.page.locator('nav button, nav a', { hasText: name }).first().click(); await s.page.locator('#journal-title', { hasText: name }).waitFor(); await rest() }
+    const sent = async words => { await side.locator('textarea').fill(words); await side.locator('textarea').press('Enter'); await rest(); const x = (await s.page.evaluate(() => window.__press.acts)).filter(a => a.action === 'send').at(-1); return [x?.text, x?.about?.kind, x?.about?.id].join() }
+    await go('Tide alerts'); await s.page.locator('[data-voyage-ask] button').click(); await rest(); await go('Harbor charts'); await s.page.keyboard.press('Meta+j'); await rest()
+    check('beside a Voyage it names that one, after he asked about another', await tag() === 'Voyage Harbor charts', await tag())
+    await side.locator('textarea').fill('Half a'); await go('Tide alerts'); check('and the next one he opens, with his words', await tag() === 'Voyage Tide alerts' && await side.locator('textarea').inputValue() === 'Half a', await tag())
+    const said = await sent('Half a thought'); check('First mate is told that one', said === 'Half a thought,Voyage,tides', said)
+    await go('Harbor charts'); await s.page.locator('[data-talk=discuss]').first().click(); await rest(); check('a question he asks about there is what it is about', (await tag()).startsWith('Decision Download on its own?'), await tag())
+    const asked = await sent('Which?'), full = (await s.page.evaluate(() => window.__press.acts)).at(-1).about; check('and First mate is told its Voyage too', asked === 'Which?,Decision,ve_7' && full.voyage === 'harbor', full)
+    await s.page.locator('[data-talk=discuss]').first().click(); await rest(); await go('Tide alerts'); check('until he opens something else', await tag() === 'Voyage Tide alerts', await tag())
+    await s.page.locator('[data-voyage-ask] button').click(); await rest(); await s.page.locator('nav [data-rail-page]', { hasText: 'Offline' }).click(); await rest(); check('a Page as well', (await tag()) === 'Page Offline', await tag())
+    await side.locator('[data-own-act=about]').click(); check('and it can be taken off', await tag() === '', await tag()); await s.close()
+  },
+  async 'more than the Engine keeps'({ visit, check }) {
+    const e = keeping([{ voyage: 'harbor', number: 1, layout: lay(Array.from({ length: 32 }, (_, i) => B('z' + i, 'decided', i * 10, 0, 12))) }]), s = await visit({ engine: e })
+    await s.add('Return to the default'); await s.rest(); await s.page.keyboard.press('Meta+z'); await s.rest(); const words = await s.toast().innerText()
+    check('an Undo the Engine can’t keep says so, and blames nobody', words.includes('more than can be kept') && !words.includes('somewhere else') && e.saved[0].layout === null, words); await s.close()
+  },
   // One message box goes wherever the conversation does, so what is said from a Voyage's block is about that Voyage.
   async 'the conversation is about its own Voyage'({ visit, check }) {
     const go = async (s, name) => { await s.page.locator('nav button, nav a', { hasText: name }).first().click(); await s.page.locator('#journal-title', { hasText: name }).waitFor(); await s.page.waitForTimeout(500) }

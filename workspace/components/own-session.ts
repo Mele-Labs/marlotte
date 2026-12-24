@@ -23,7 +23,9 @@ export type OwnPage = {
   order: string[]; items: OwnItem[]
 }
 // What the owner has open beside the conversation. First mate is told its name and id.
-export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string }
+export type OwnAbout = { kind: 'Mission' | 'Voyage' | 'Page' | 'Decision' | 'Result'; id: string; name: string
+  // The Voyage it is in, for what First mate can only read there.
+  voyage?: string }
 export type OwnDraft = { text: string; about?: OwnAbout; pictures?: Omit<OwnPicture, 'src'>[] }
 // `file` is where it is kept. One without couldn't be.
 export type OwnPicture = { src: string; name: string; file?: string }
