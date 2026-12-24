@@ -16,8 +16,8 @@ async function read(t, ...files) {
 
 test('a picture and logs that fit are given as they are', async t => {
   const picture = png(40, 30)
-  const { files, rest } = await read(t, ['screenshot', 'image/png', 'screenshot.png', picture], ['engine_log', 'text/plain', 'fleet-log.txt', 'one\ntwo'])
-  assert.deepEqual(files, [{ kind: 'screenshot', shown: 'It comes after this.' }, { kind: 'engine_log', text: 'one\ntwo' }])
+  const { files, rest } = await read(t, ['screenshot', 'image/png', 'screenshot.png', picture], ['fleet_log', 'text/plain', 'fleet-log.txt', 'one\ntwo'])
+  assert.deepEqual(files, [{ kind: 'screenshot', shown: 'It comes after this.' }, { kind: 'fleet_log', text: 'one\ntwo' }])
   assert.deepEqual(rest, [{ type: 'image', data: picture.toString('base64'), mimeType: 'image/png' }])
 })
 test('one that is too wide or too heavy is made smaller, and says so', async t => {
@@ -34,16 +34,19 @@ test('one that is too wide or too heavy is made smaller, and says so', async t =
 })
 test('a long log keeps its end from the start of a line, and says how much is left out', async t => {
   const log = Array.from({ length: 5000 }, (_, n) => `{"n":${n},"said":"höher"}`).join('\n')
-  const { files, chars } = await read(t, ['wire_events', 'application/x-ndjson', 'wire-events.jsonl', log], ['engine_log', 'text/plain', 'fleet-log.txt', log])
+  const { files, chars } = await read(t, ['wire_events', 'application/x-ndjson', 'wire-events.jsonl', log], ['fleet_log', 'text/plain', 'fleet-log.txt', log])
   for (const f of files) {
     const bytes = Buffer.byteLength(f.text)
     assert.ok(bytes <= 10_000 && bytes > 9900 && log.endsWith('\n' + f.text))
     assert.equal(f.cut, `Only the last ${bytes} of its ${Buffer.byteLength(log)} bytes are here.`)
   }
   assert.ok(chars < 40_000)
+  // The end of one endless line is still given.
+  const one = await read(t, ['fleet_log', 'text/plain', 'fleet-log.txt', 'x'.repeat(20_000) + '\n'])
+  assert.deepEqual(one.files, [{ kind: 'fleet_log', cut: 'Only the last 10000 of its 20001 bytes are here.', text: 'x'.repeat(9999) + '\n' }])
 })
 test('one that can’t be read is said to be missing, and the rest is given', async t => {
-  const { files, rest } = await read(t, ['screenshot', 'image/png', 'screenshot.png', 'no picture'], ['engine_log', 'text/plain', 'gone.txt', undefined], ['wire_events', 'application/x-ndjson', 'wire-events.jsonl', 'here'])
-  assert.deepEqual(files, [{ kind: 'screenshot', missing: 'Marlotte couldn’t show this picture. Tell the owner if you need it.' }, { kind: 'engine_log', missing: 'Marlotte couldn’t show this log. Tell the owner if you need it.' }, { kind: 'wire_events', text: 'here' }])
+  const { files, rest } = await read(t, ['screenshot', 'image/png', 'screenshot.png', 'no picture'], ['fleet_log', 'text/plain', 'gone.txt', undefined], ['wire_events', 'application/x-ndjson', 'wire-events.jsonl', 'here'])
+  assert.deepEqual(files, [{ kind: 'screenshot', missing: 'Marlotte couldn’t show this picture. Tell the owner if you need it.' }, { kind: 'fleet_log', missing: 'Marlotte couldn’t show this log. Tell the owner if you need it.' }, { kind: 'wire_events', text: 'here' }])
   assert.deepEqual(rest, [])
 })

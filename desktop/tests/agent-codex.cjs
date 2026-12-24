@@ -241,14 +241,14 @@ test('Marlotte’s own tools go over the same pipe', async () => {
 
 test('a note’s picture and logs reach its model whole', real ? {} : { skip: 'only the installed one says what its model is handed' }, async t => {
   const engine = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-note-')), long = 'one line of a log\n'.repeat(4000)
-  const cli = note(engine, 1, [['screenshot', 'image/png', 'screenshot.png', png(2600, 1500)], ['wire_events', 'application/x-ndjson', 'wire-events.jsonl', '{"event":"it was pressed"}\n'.repeat(4000) + '{"event":"THE-LAST-EVENT"}\n'], ['engine_log', 'text/plain', 'fleet-log.txt', long + 'THE-LAST-LINE']])
+  const cli = note(engine, 1, [['screenshot', 'image/png', 'screenshot.png', png(2600, 1500)], ['wire_events', 'application/x-ndjson', 'wire-events.jsonl', '{"event":"it was pressed"}\n'.repeat(4000) + '{"event":"THE-LAST-EVENT"}\n'], ['fleet_log', 'text/plain', 'fleet-log.txt', long + 'THE-LAST-LINE']])
   const served = require('../tools-main.cjs').session({ cli, home: engine }, path.join(engine, 'binding'))
   t.after(async () => { await served.close(); fs.rmSync(engine, { recursive: true, force: true }) })
   const c = await open(undefined, { tools: { answer: m => served.answer(m.method === 'tools/call' ? { ...m, params: { ...m.params, arguments: { report: 1 } } } : m) } })
   await c.say('tool report_read'); await c.next('turn')
   const handed = JSON.parse(fs.readFileSync(path.join(c.at.home, 'handed.json'), 'utf8'))
   assert.deepEqual(handed.map(x => x.type), ['input_text', 'input_image'])
-  assert.deepEqual(JSON.parse(handed[0].text).files.map(f => [f.kind, /THE-LAST/.test(f.text), !!f.cut]), [['screenshot', false, false], ['wire_events', true, true], ['engine_log', true, true]])
+  assert.deepEqual(JSON.parse(handed[0].text).files.map(f => [f.kind, /THE-LAST/.test(f.text), !!f.cut]), [['screenshot', false, false], ['wire_events', true, true], ['fleet_log', true, true]])
   assert.match(handed[1].image_url, /^data:image\/jpeg;base64,.{50000}/)
 })
 

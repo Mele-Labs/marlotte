@@ -31,7 +31,8 @@ async function log({ path }) {
     const { size } = await file.stat(), data = Buffer.alloc(Math.min(size, LOG))
     await file.read(data, 0, data.length, size - data.length)
     if (size <= LOG) return { says: { text: data.toString('utf8') } }
-    const end = data.subarray(data.indexOf(10) + 1)
+    // One line longer than all this is given from inside it.
+    const line = data.indexOf(10) + 1, end = line < data.length ? data.subarray(line) : data
     return { says: { cut: `Only the last ${end.length} of its ${size} bytes are here.`, text: end.toString('utf8') } }
   } finally { await file.close() }
 }

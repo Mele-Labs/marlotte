@@ -9,7 +9,7 @@ test('its picture and logs are seen, and the Engine’s folder stays shut', { ti
   const engine = path.dirname(w.key), binding = path.join(engine, 'bindings', 'cb_1.token')
   fs.mkdirSync(path.dirname(binding), { recursive: true }); fs.writeFileSync(binding, 'THE-ROLE-KEY')
   const log = Array.from({ length: 4000 }, (_, n) => `line ${n} of the log`).join('\n')
-  const cli = note(engine, 7, [['screenshot', 'image/png', 'screenshot.png', png(2600, 1500)], ['wire_events', 'application/x-ndjson', 'wire-events.jsonl', '{"event":"THE-APP-LOG"}\n'], ['engine_log', 'text/plain; charset=utf-8', 'fleet-log.txt', log]])
+  const cli = note(engine, 7, [['screenshot', 'image/png', 'screenshot.png', png(2600, 1500)], ['wire_events', 'application/x-ndjson', 'wire-events.jsonl', '{"event":"THE-APP-LOG"}\n'], ['fleet_log', 'text/plain; charset=utf-8', 'fleet-log.txt', log]])
   const me = await w.session('note', undefined, () => require('../tools-main.cjs').session({ cli, home: engine }, binding))
   await me.act('project')
   const say = async text => {
