@@ -294,7 +294,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       const box = pane.querySelector('[data-approve]')
       return void (box && (host.near ? host.near(box) : box.scrollIntoView({ block: 'nearest' })))
     }
-    if (!b.closest('[data-quiz]')) return
+    if (!b.closest('[data-quiz], [data-kept-words]')) return
     if (d.quizAnswer !== undefined) void send('answer', d.quizOn!)
     else if (d.quizUnsaved !== undefined) show({ at: Number(d.quizUnsaved), ...(askedQuiz(host.now()?.quiz)?.answers[Number(d.quizUnsaved)] ? { from: pane.querySelector('[data-question]') ? current() : -1 } : {}) }, 'back')
     else if (d.quizSkip !== undefined) void send('skip', d.quizOn!)

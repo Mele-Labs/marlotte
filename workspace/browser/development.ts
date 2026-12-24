@@ -3232,7 +3232,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // An answered question keeps its card, and so its tab, until he leaves it.
     const tabsNow = (view: JournalView | null) => tabsIn(view, ownPages(), place.view === 'questions' && (asked.length || place.quiz) ? 'questions' : undefined)
     store?.listen(() => paintTabs(tabsNow(lastView)))
-    const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, { ...quiz.place(view.quiz), begun: words.kept(view.voyage.slug, view.quiz?.unsaid).some(k => k.question) }, view.voyage, !!view.lost) : ''
+    const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, { ...quiz.place(view.quiz), begun: words.kept(view.voyage.slug, view.quiz?.unsaid).filter(k => k.question) }, view.voyage, !!view.lost) : ''
     const approving = () => quiz.approving(!pane.hidden && document.visibilityState === 'visible')
     const drawnFor = (view: JournalView | null): string => {
       if (place.view === 'mission') return missionHTML(view, place.mission)
@@ -3330,7 +3330,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (view?.state === 'ready' && ['overview', 'plan', 'questions', 'sitting'].includes(place.view)) {
         const quizzed = !!pane.querySelector('[data-quiz]'), of = place.view === 'overview' ? undefined : place.view === 'plan' || !quizzed && !!pane.querySelector('[data-plan]') ? 'plan' : 'quiz'
         const all = words.kept(view.voyage.slug, view.quiz?.unsaid, view.voyage.status !== 'open', quizzed ? view.quiz?.questions?.[quiz.place(view.quiz).at ?? -1]?.entry : undefined)
-        const left = keptHTML(all.filter(k => !of || !k.question === (of === 'plan')))
+        const left = keptHTML(all.filter(k => !of || !k.question === (of === 'plan')), view.quiz)
         // Above the next question, or the plan.
         const next = pane.querySelector(quizzed ? '[data-quiz-count], #quiz-title' : '[data-plan], [data-now]')
         if (left) next ? next.insertAdjacentHTML('beforebegin', left) : pane.querySelector('[data-journal]')?.insertAdjacentHTML('beforeend', left)
