@@ -80,6 +80,8 @@
 .development :is([data-board-edge], [data-board-split])::after { content: ''; position: absolute; border-radius: var(--r-sm); background: var(--control-border); opacity: 0; }
 .development [data-board-edge]::after { inset-inline-start: calc(50% - var(--board-edge) / 2); width: var(--board-edge); top: var(--talk-space-2); height: var(--talk-space-4); }
 .development [data-board-split]::after { position: sticky; display: block; top: 50%; width: var(--talk-space-4); height: var(--board-pill); margin-inline: auto; }
+/* The bar can be taken hold of from a little above and below it too. */
+.development [data-board-edge]::before { content: ''; position: absolute; inset-block: calc(-1 * var(--talk-space-4)); inset-inline: calc(50% - var(--board-edge) / 2 - var(--talk-space-6)); }
 /* They show with the block they size, so he sees that it can be, and darken under the pointer. */
 .development [data-board-block]:is(:hover, :has(> [data-board-handle]:focus-visible)) > [data-board-edge]::after,
 .development [data-board-column]:is(:hover, :has(> * > [data-board-handle]:focus-visible)) > [data-board-split]::after,

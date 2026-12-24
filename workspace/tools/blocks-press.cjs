@@ -249,6 +249,22 @@ const parts = {
     await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); await s.toast().locator('button', { hasText: 'Undo' }).focus(); await s.page.keyboard.press('Enter'); await s.rest(); check('Undo on the message goes to the block that came back', await on('decided'), await s.page.evaluate(() => document.activeElement.outerHTML.slice(0, 90)))
     await s.page.keyboard.press('Delete'); await s.rest(); await s.page.keyboard.press('Meta+z'); await s.rest(); check('and so does Command-Z', await on('decided')); await s.close()
   },
+  async 'close to the bar'({ visit, check }) {
+    for (const off of [-6, 5]) {
+      const s = await visit({ height: 1100 }), body = s.block('plan').locator('[data-board-body]'), high = () => body.evaluate(el => el.offsetHeight), was = await high(), e = await s.block('plan').locator('[data-board-edge]').boundingBox()
+      // The bar is the four pixels from two under the block's foot.
+      const x = e.x + e.width / 2, y = off < 0 ? e.y + 2 + off : e.y + 6 + off; await s.page.mouse.move(x, y); await s.page.mouse.down(); await s.page.mouse.move(x, y + 60, { steps: 4 }); await s.page.mouse.up(); await s.rest()
+      check(`a press ${Math.abs(off)} pixels ${off < 0 ? 'above' : 'under'} the bar sizes the block`, Math.abs(await high() - was - 60) <= 4 && !await s.page.evaluate(() => String(getSelection())), [was, await high(), await s.page.evaluate(() => String(getSelection()))]); await s.close()
+    }
+  },
+  async 'a width that is held says by what'({ visit, check }) {
+    const s = await visit({ engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 6), B('p', 'plan', 0, 1, 6), B('c', 'conversation', 1, 0, 6, 440)]) }]) }), words = async () => (await s.toast().allInnerTexts()).join(), split = s.block('plan').locator('xpath=..').locator('> [data-board-split]')
+    const pull = async (...by) => { const e = await split.boundingBox(), x = e.x + e.width / 2, y = e.y + 60; await s.page.mouse.move(x, y); await s.page.mouse.down(); const said = []; for (const dx of by) { await s.page.mouse.move(x + dx, y, { steps: 4 }); await s.page.waitForTimeout(60); said.push(await words()) } return said }
+    const held = 'First mate conversation can’t be narrower', on = await pull(20, 400, 20, 400); check('pulled past what the conversation needs, it says so while he pulls', on.join('|') === ['', held, '', held].join('|'), on)
+    await s.page.mouse.up(); await s.rest(); check('and when he lets go', await words() === held && await s.said() === held, [await words(), await s.said()])
+    const [plan] = await pull(-900); check('the other way it names the block that is held', plan.endsWith('can’t be narrower') && plan !== held, plan); await s.page.keyboard.press('Escape'); await s.page.mouse.up(); await s.rest(); check('and Escape takes the words away', await words() === '', await words())
+    await s.grip('plan').focus(); for (let i = 0; i < 3; i++) await s.page.keyboard.press('Alt+ArrowRight'); await s.rest(); check('the keyboard is told too', await words() === held && await s.said() === held, [await words(), await s.said()]); await s.close()
+  },
   async 'a default’s heights'({ visit, check }) {
     const blocks = [B('n', 'needs-you', 0, 0, 7), B('p', 'plan', 0, 1, 7, 640), B('d', 'decided', 0, 2, 7), B('c', 'conversation', 1, 0, 5, 440)], high = (s, kind) => s.block(kind).locator('[data-board-body]').evaluate(el => el.offsetHeight)
     const s = await visit({ engine: keeping([{ number: 1, layout: lay(blocks) }]) }), plan = await high(s, 'plan')

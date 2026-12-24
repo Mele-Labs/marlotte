@@ -1,6 +1,6 @@
 import { menuUnder } from '../browser/page-list'
 import { icon } from '../design/ui'
-import { all, find, home, move, MOST, newId, put, reach, remove, reorder, roomBeside, roomIn, showing, stacked, step, tall, TWELFTHS, widen, widths, type Arrangement, type Placed, type Spot } from './arrangement'
+import { all, find, home, move, MOST, newId, put, reach, remove, reorder, roomBeside, roomIn, showing, stacked, step, tall, TWELFTHS, widen, widths, type Arrangement, type Column, type Placed, type Spot } from './arrangement'
 import type { Host, Kind } from './block'
 import { drag, type Drag } from './drag'
 import { kinds, usual } from './kinds'
@@ -357,7 +357,18 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   function wider(id: string, by: number) {
     const width = () => { const { row, column } = where(core.now(), id); return widths(core.now()[row])[column] }, was = width()
     change(sized(id, by), 'Width changed', { run: 'width ' + id })
-    say(width() === was ? 'As far as it goes' : `Width ${width()} of ${TWELFTHS}`)
+    if (width() !== was) return say(`Width ${width()} of ${TWELFTHS}`)
+    // A narrower one is held by its own blocks, and a wider one by those it would take from.
+    const { row, column } = where(core.now(), id)
+    if (!stuck(core.now()[row][by < 0 ? column : column + 1 < core.now()[row].length ? column + 1 : column - 1])) say('As far as it goes')
+  }
+  // Says which block keeps a column from being narrower.
+  function stuck(column?: Column) {
+    if (!column) return false
+    const words = `${called(column.blocks.reduce((a, b) => least(b.kind) > least(a.kind) ? b : a).id)} can’t be narrower`
+    say(words)
+    toast.show(words, [])
+    return true
   }
   function where(a: Arrangement, id: string) {
     const row = a.findIndex(r => r.some(c => c.blocks.some(b => b.id === id)))
@@ -403,10 +414,13 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     const row = core.now()[r], gap = parseFloat(getComputedStyle(rowEl).columnGap), part = (rowEl.clientWidth + gap) / TWELFTHS
     const cols = [...rowEl.children] as HTMLElement[], from = cols.map(c => (c.offsetWidth + gap) / part), [low, high] = reach(row, n, least), next = cols[n + 1]
     // Whatever the design's own split is, the pointer starts from where the edge is now.
-    let w = from[n]
+    let w = from[n], over: Column | undefined
     const paint = (all: number[]) => { rowEl.removeAttribute('data-usual'); cols.forEach((c, i) => c.style.setProperty('--w', String(all[i]))) }
     pull(split, down, dx => {
-      w = Math.max(low, Math.min(high, from[n] + dx / part))
+      const to = from[n] + dx / part, was = over
+      w = Math.max(low, Math.min(high, to))
+      over = to < low - .1 ? row[n] : to > high + .1 ? row[n + 1] : undefined
+      if (over !== was && !stuck(over)) { say(''); toast.hide() }
       paint(from.map((x, i) => i === n ? w : i === n + 1 ? from[n] + from[i] - w : x))
     }, () => {
       if (Math.abs(w - from[n]) < .02) return void place()
@@ -414,8 +428,9 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       // The nearest twelfth, even when that is the width the row already counts as having.
       const sized = widen(row.some(c => !c.width) ? core.now().map((x, i) => i !== r ? x : x.map((c, k) => ({ ...c, width: before[k] }))) : core.now(), r, n, to, least)
       change(sized, `Width ${to} of ${TWELFTHS}`)
+      stuck(over)
       if (!calm()) cols.forEach((c, i) => c.offsetWidth !== was[i] && (i === n || c === next) && c.animate([{ flexBasis: was[i] + 'px' }, { flexBasis: c.offsetWidth + 'px' }], speed()))
-    }, () => void place())
+    }, () => { if (over) toast.hide(); place() })
   }
 
   // ---- Adding and removing ----
