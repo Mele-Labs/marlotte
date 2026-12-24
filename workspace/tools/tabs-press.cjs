@@ -376,7 +376,9 @@ part('A long name and two questions', async browser => {
   const line = await w.page.locator('[data-decision=ve_7]').evaluate(c => ['[data-sitting-action=answer]', '[data-talk=discuss]'].map(s => c.querySelector(s).getBoundingClientRect()).map(r => (r.top + r.bottom) / 2))
   check('Discuss stands on the same line as Record answer', Math.abs(line[0] - line[1]) < 2, line)
   await w.close()
-  const s = await voyage(browser, { width: 390, theme: 'midnight', journal: long }), { page } = s, lines = () => page.locator('#journal-title').evaluate(h => Math.round(h.offsetHeight / parseFloat(getComputedStyle(h).lineHeight)))
+  // The name has the row to itself here, so this one is long enough for three lines of it.
+  const longer = { ...long, voyage: { ...long.voyage, title: long.voyage.title + ', and say which of them are out of date' } }
+  const s = await voyage(browser, { width: 390, theme: 'midnight', journal: longer }), { page } = s, lines = () => page.locator('#journal-title').evaluate(h => Math.round(h.offsetHeight / parseFloat(getComputedStyle(h).lineHeight)))
   check('At 390 the Overview has the whole of a long name', await page.locator('#journal-title').evaluate(h => h.scrollHeight <= h.clientHeight + 1) && await lines() > 2, await lines())
   await s.tab('results')
   check('and the other tabs two lines of it', await lines() === 2, await lines())
