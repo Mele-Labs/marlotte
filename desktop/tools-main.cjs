@@ -29,7 +29,7 @@ function session(journal, binding, { limit = LIMIT } = {}) {
   const asked = new Map()
   let thread, next = 0, closed
   function start() {
-    const t = thread = new Worker(join(__dirname, 'tools-server.cjs'), { workerData: { cli: journal.cli, home: journal.home, binding }, env: {} })
+    const t = thread = new Worker(join(__dirname, 'tools-server.cjs'), { workerData: { cli: journal.cli, home: journal.home, binding, presses: journal.crew?.hostDir ?? journal.state }, env: {} })
     t.unref()
     t.on('message', async ({ n, reply, ask, request }) => {
       if (ask === undefined) { asked.get(n)?.(reply); asked.delete(n); return }

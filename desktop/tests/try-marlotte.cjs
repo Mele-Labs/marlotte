@@ -182,7 +182,9 @@ it('0. what was recorded in a Voyage, and a question still open in it, are there
   await app.quit()
   await does('stop'); await does('prepare')
   app = await open()
-  await app.until(`document.querySelector('#home-continue')`)
+  await app.click('#home-continue')
+  await app.click('#open-quiz')
+  await app.until(`document.querySelector('#quiz-title')?.textContent === 'Who should get a reminder?'`)
   assert.ok(held(store, ENTRIES).some(body => body.includes('Who should get a reminder?')))
   await app.quit()
 })
@@ -206,9 +208,10 @@ it('0. each message, Voyage record and answer is in a copy while the window is o
   assert.equal(await me.quit(), 0)
   await does('stop')
   fs.rmSync(base, { recursive: true, force: true })
-  const again = await open(); await again.list()
+  const again = await open()
   assert.deepEqual([held(store, MESSAGES), held(store, ENTRIES).length], [['Only said here'], 3])
-  assert.equal(await again.quit(), 0)
+  // Quit as soon as it is open.
+  assert.equal(await again.quit(), 0, again.child.err)
 })
 async function talk(words) {
   const me = await open(); await me.list()
@@ -409,7 +412,7 @@ it('0. pictures sent with notes are in every copy, take room once, and are there
 })
 it('0. what the app keeps beside the store comes through a new build, going back and the copies, byte for byte', async () => {
   const crew = path.join(base, 'fixture.crew-hosts/marlotte'), hex = c => c.repeat(64), id = '0b0a7f0e-1111-4222-8333-444455556666'
-  const files = { 'presses-v1.jsonl': '["desktop-1","sha"]\n["desktop-cut', ['page-drafts-v1/' + id + '.place.json']: '{"ship":"marlotte"}', ['page-permits-v1/' + id + '.json']: '["x"]',
+  const files = { 'presses-v1.jsonl': '["desktop-1","sha"]\n["desktop-cut', 'first-mate.own.json': 'a conversation', 'first-mate-messages.own.json': 'what became of its messages', 'engineer-messages.own.json': 'and of these', ['page-drafts-v1/' + id + '.place.json']: '{"ship":"marlotte"}', ['page-permits-v1/' + id + '.json']: '["x"]',
     [`thread-posts-v1-marlotte/${hex('a')}-${hex('b')}.json`]: 'a post', ['claim-attempts-v1-marlotte/rq_' + '0'.repeat(26)]: '' }
   await does('prepare')
   const keep = more => { for (const [file, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(crew, file)), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(crew, file), text && text + more, { mode: 0o600 }) } }
@@ -557,8 +560,6 @@ it('1. one command at a time, and a refused one says what is running and what to
   assert.match(first.err, /already opening|is open/)
   const other = both.find(child => child !== first)
   await until('the other opened', () => other.out.includes('"ready":true'))
-  // Asked to quit before its page is up, the app does not.
-  await wait(2000)
   other.stdin.write(JSON.stringify({ id: 1, step: 'quit' }) + '\n')
   assert.equal(await other.ended, 0, other.err)
 
@@ -822,6 +823,185 @@ async function atOldPath(use) {
   try { await does('prepare'); const me = await open(); await use(me); assert.equal(await me.quit(), 0) } finally { script = path.join(root, 'scripts/try-marlotte'); fs.rmSync(at) }
 }
 const afresh = () => { for (const at of [base, copies]) fs.rmSync(at, { recursive: true, force: true }) }
+// Another Engine's store: two Voyages, one in a Mission, with something said there too. What it was made in
+// is removed, and what is here then has the same places in its record as theirs.
+const entries = at => { const db = new DatabaseSync(at, { readOnly: true }); try { return db.prepare('SELECT * FROM voyage_entries ORDER BY seq').all().map(row => ({ ...row })) } finally { db.close() } }
+const bare = list => list.map(({ seq, ...row }) => row)
+const change = (at, sql) => { const db = new DatabaseSync(at); db.exec('DROP TRIGGER IF EXISTS voyage_entries_never_change; ' + sql); db.close() }
+const from = path.join(HOME, 'theirs.sqlite'), other = path.join(HOME, 'other.sqlite')
+async function theirs() {
+  if (fs.existsSync(from)) return
+  const me = await open(); await me.list()
+  record('person:owner', { voyage: 'tides', kind: 'voyage', body: { title: 'Tides', scope: 'mission:coast', status: 'open' } })
+  const asked = record('agent:first-mate', { voyage: 'tides', kind: 'decision', refs: [{ kind: 'commit', id: '0123abc' }], body: { question: 'Which bay?', options: ['North', 'South'], status: 'requested', waiting_on: 'owner' } })
+  record('person:owner', { voyage: 'winds', kind: 'voyage', body: { title: 'Winds', scope: 'ship', status: 'open' } })
+  record('person:owner', { voyage: 'tides', kind: 'decision', supersedes: asked.id, body: { question: 'Which bay?', resolution: 'North', status: 'resolved' } })
+  await owner('crew.register', { scope, role: 'first-mate', title: 'First mate' })
+  await owner('threads.open', { with: [{ ship: 'marlotte', role: 'first-mate' }], subject: 'Not to be brought', scope })
+  assert.equal(await me.quit(), 0)
+  fs.copyFileSync(store, from)
+  await does('stop'); for (const at of [base, copies]) fs.rmSync(at, { recursive: true, force: true })
+  await does('prepare')
+}
+// What is here: a saved Page, a draft and a Voyage.
+async function ours() {
+  await theirs()
+  const me = await open()
+  await me.write('Mine', 'My words'); await me.save(); await me.write('Not sent', 'Draft words')
+  record('person:owner', { voyage: 'reminders', kind: 'voyage', body: { title: 'Reminders', scope: 'mission:home', status: 'open' } })
+  return me
+}
+const undo = said => /restore (copy-\S+)/.exec(said)?.[1]
+
+it('bring adds the Voyages of another store beside what is here, once', async () => {
+  const rest = 'SELECT (SELECT count(*) FROM events) || (SELECT count(*) FROM receipts) || (SELECT count(*) FROM crew_message) AS x'
+  let me = await ours()
+  let no = await run('bring', from)
+  assert.equal(no.code, 1); assert.match(no.said, /Marlotte is open/)
+  // Its Engine alone, left behind, is not ended for this.
+  await me.kill(); no = await run('bring', from)
+  assert.equal(no.code, 1); assert.match(no.said, /Marlotte is open/)
+  await does('stop')
+  const words = () => names(drafts).map(file => fs.readFileSync(path.join(drafts, file), 'utf8'))
+  const mine = entries(store), others = held(store, rest), draft = words()
+  no = await run('bring', path.join(HOME, 'nothing')); assert.equal(no.code, 1); assert.match(no.said, /There is no store/)
+  // The same Voyage with something else in it stops it before anything is written.
+  fs.copyFileSync(from, other); change(other, `UPDATE voyage_entries SET voyage = 'reminders' WHERE voyage = 'winds'`)
+  no = await run('bring', other)
+  assert.equal(no.code, 1); assert.match(no.said, /The Voyage reminders is here already, and is not the same/); assert.deepEqual(entries(store), mine)
+  assert.match(await does('bring', from), /Added 2 Voyages and 1 Mission, 4 entries in all\..*all that was here is as it was/s)
+  assert.deepEqual(entries(store).slice(0, mine.length), mine)
+  assert.deepEqual(bare(entries(store).slice(mine.length)), bare(entries(from)))
+  assert.deepEqual([held(store, rest), revisions(store), words()], [others, ['Mine'], draft])
+  const whole = entries(store)
+  assert.match(await does('bring', from), /Nothing was added/); assert.deepEqual(entries(store), whole)
+  fs.copyFileSync(from, other); change(other, `UPDATE voyage_entries SET body = replace(body, 'North', 'South') WHERE id = '${entries(from).at(-1).id}'`)
+  no = await run('bring', other)
+  assert.equal(no.code, 1); assert.match(no.said, /The Voyage tides is here already, and is not the same/); assert.deepEqual(entries(store), whole)
+  // The Engine reads them, goes on from them, and a second run after that still adds nothing.
+  me = await open()
+  record('person:owner', { voyage: 'tides', kind: 'voyage', body: { title: 'Tides, done', status: 'done' } })
+  assert.equal(await me.quit(), 0)
+  assert.match(await does('bring', from), /Nothing was added/)
+})
+it('bring: the copy from before it stays, however many are made after it, and a second run names it again', async () => {
+  assert.equal(await (await ours()).quit(), 0)
+  const mine = entries(store), before = undo(await does('bring', from)), many = 40
+  assert.deepEqual(entries(path.join(copies, before, 'fleet.sqlite')), mine)
+  const me = await open(); record('person:owner', { voyage: 'reminders', kind: 'voyage', body: { title: 'More', status: 'open' } }); assert.equal(await me.quit(), 0)
+  const last = good().at(-1), later = n => `copy-${String(Number(last.slice(5, 11)) + n).padStart(6, '0')}${last.slice(11)}`
+  for (let i = 1; i < many; i++) fs.cpSync(path.join(copies, last), path.join(copies, later(i)), { recursive: true })
+  const again = await open(); record('person:owner', { voyage: 'reminders', kind: 'voyage', body: { title: 'And more', status: 'open' } }); assert.equal(await again.quit(), 0)
+  assert.ok(!good().includes(last), 'copies are still cleared away')
+  assert.ok(good().includes(before), 'the copy from before is there')
+  const said = await does('bring', from)
+  assert.match(said, /Nothing was added/); assert.equal(undo(said), before)
+  assert.match(await does('copies'), new RegExp(before + '.*from before Voyages were added'))
+  // Another store that adds nothing has no copy to name.
+  fs.copyFileSync(from, other); change(other, `DROP TRIGGER voyage_entries_never_go; DELETE FROM voyage_entries WHERE voyage = 'winds'`)
+  assert.equal(undo(await does('bring', other)), undefined)
+})
+it('bring: an entry that the Engine can’t read stops it, and nothing is left behind', async () => {
+  assert.equal(await (await ours()).quit(), 0)
+  const mine = entries(store)
+  for (const wrong of [`body = '{'`, `body = '{"title":7}'`, `refs = 'x'`]) {
+    fs.copyFileSync(from, other); change(other, `UPDATE voyage_entries SET ${wrong} WHERE voyage = 'winds'`)
+    const { code, said } = await run('bring', other)
+    assert.deepEqual(entries(store), mine, wrong)
+    assert.equal(code, 1); assert.match(said, /can’t read the Voyage winds[^]*No Voyage was added/)
+  }
+  // Nor does a copy stay for one that added nothing.
+  assert.doesNotMatch(await does('copies'), /from before/)
+  assert.ok(!fs.existsSync(path.join(base, 'bring')))
+})
+it('going back to a copy needs no build when the app here can read it', async () => {
+  assert.equal(await (await ours()).quit(), 0)
+  const mine = entries(store), draft = names(drafts), app = path.join(base, 'hidden/src/page.js'), made = fs.readFileSync(app)
+  const before = undo(await does('bring', from))
+  // The code here is no longer what the app was built from.
+  const code = path.join(kept, 'parts/source'), source = fs.readFileSync(code)
+  fs.writeFileSync(code, 'other code')
+  const said = await does('restore', before)
+  assert.doesNotMatch(said, /Building/); assert.match(said, /Put back/)
+  assert.deepEqual([entries(store), names(drafts)], [mine, draft]); assert.deepEqual(fs.readFileSync(app), made)
+  const me = await open(); assert.match(await me.rows(), /Mine/); assert.equal(await me.quit(), 0)
+  assert.match(await does('bring', from), /Added 2 Voyages/)
+  fs.writeFileSync(code, source)
+})
+// What goes wrong in the script itself, one at a time.
+const faults = path.join(HOME, 'faults.cjs')
+async function failing(what, ...args) {
+  fs.writeFileSync(faults, `const fs = require('node:fs'), { DatabaseSync: Db } = require('node:sqlite'), store = ${JSON.stringify(store)}, base = ${JSON.stringify(base)}
+if (process.argv[1] === ${JSON.stringify(script)}) {
+  const { rmSync, openSync, statfsSync } = fs, { exec, close } = Db.prototype, full = () => Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+  let gone = false, added = false, changed = false
+  if (${/killed|full/.test(what)}) fs.rmSync = (at, ...rest) => { rmSync(at, ...rest); if (at === store) { if (${what === 'killed'}) process.kill(process.pid, 'SIGKILL'); gone = true } }
+  fs.openSync = (at, how, ...rest) => { if (gone && String(at).startsWith(base) && how !== 'r') throw full(); return openSync(at, how, ...rest) }
+  const { writeFileSync, copyFileSync } = fs
+  fs.writeFileSync = (at, ...rest) => { if (gone && String(at).startsWith(base)) throw full(); return writeFileSync(at, ...rest) }
+  if (${what === 'no room'}) fs.statfsSync = at => ({ ...statfsSync(at), bsize: 4096, bavail: 10 })
+  Db.prototype.exec = function (sql) { const out = exec.call(this, sql); if (sql === 'COMMIT' && this.location() === store) added = true; return out }
+  Db.prototype.close = function () {
+    const at = this.location(); close.call(this)
+    if (${what === 'changed'} && at === fs.realpathSync(${JSON.stringify(other)}) && !changed) { changed = true; const db = new Db(at); db.exec("DROP TRIGGER voyage_entries_never_change; UPDATE voyage_entries SET body = replace(body, 'Winds', 'Gales')"); close.call(db) }
+    if (${what === 'not closed'} && added && at === store) { added = false; throw Error('made up: it did not close') }
+  }
+}`)
+  env.NODE_OPTIONS = '--require ' + faults
+  try { return await run(...args) } finally { delete env.NODE_OPTIONS }
+}
+it('bring says what is so when the store changes under it, or does not close', async () => {
+  assert.equal(await (await ours()).quit(), 0)
+  const mine = entries(store)
+  fs.copyFileSync(from, other)
+  let { code, said } = await failing('changed', 'bring', other)
+  assert.equal(code, 1); assert.match(said, /changed while it was read[^]*No Voyage was added/); assert.deepEqual(entries(store), mine)
+  assert.doesNotMatch(await does('copies'), /from before/);
+  ({ code, said } = await failing('not closed', 'bring', from))
+  assert.equal(code, 1); assert.match(said, /made up: it did not close\nThe Voyages were added. To undo it:/); assert.doesNotMatch(said, /No Voyage/)
+  assert.equal(entries(store).length, mine.length + entries(from).length)
+  await does('restore', undo(said)); assert.deepEqual(entries(store), mine)
+})
+// Voyages added, and then a Page written and an answer that came back as not recorded, which no copy has.
+async function since() {
+  assert.equal(await (await ours()).quit(), 0)
+  const mine = entries(store), before = undo(await does('bring', from))
+  const me = await open(); await me.write('After', 'Later words'); await me.save(); assert.equal(await me.quit(), 0)
+  const crew = 'fixture.crew-hosts/marlotte', at = path.join(crew, names(path.join(base, crew)).find(name => name.startsWith('sitting-')), 'pending.json')
+  const answer = JSON.stringify({ version: 1, actions: [{ key: 'desktop-' + key(), target: 've_1', state: 'refused', reason: 'interrupted', at: new Date().toISOString(),
+    input: { voyage: 'reminders', kind: 'decision', level: 'recorded', supersedes: 've_1', body: { question: 'Who?', resolution: 'Those who asked', status: 'resolved', source: 'owner in the desktop' } } }] })
+  fs.writeFileSync(path.join(base, at), answer)
+  const whole = entries(store), was = () => [entries(store), revisions(store), fs.readFileSync(path.join(base, at), 'utf8')], full = was()
+  const held = folder => { assert.deepEqual([entries(path.join(folder, 'fixture/fleet.sqlite')), revisions(path.join(folder, 'fixture/fleet.sqlite')), fs.readFileSync(path.join(folder, at), 'utf8')], full) }
+  return { mine, before, whole, was, full, held }
+}
+it('going back on a full disk changes nothing, or says where everything is', async () => {
+  const { before, whole, was, full, held } = await since(), folder = said => /kept until you delete it: (\S+)/.exec(said)[1]
+  let { code, said } = await failing('no room', 'restore', before)
+  assert.equal(code, 1); assert.match(said, /too full to go back. Nothing was changed. Make \d+ MB of room/); assert.deepEqual(was(), full); assert.deepEqual(aside(), []);
+  // The disk fills once it is emptied.
+  ({ code, said } = await failing('full', 'restore', before))
+  assert.equal(code, 1); assert.match(said, /disk is full. Make room[^]*isn’t whole now[^]*open/); assert.doesNotMatch(said, /ENOSPC/); held(folder(said))
+  const me = await open(); assert.match(me.child.out, new RegExp('had been cut off.*' + folder(said))); assert.match(await me.rows(), /After/); assert.equal(await me.quit(), 0)
+  assert.deepEqual(entries(store), whole)
+})
+it('going back that is killed goes on at the next open, says where what was there is, and can be undone', async () => {
+  const { mine, before, whole, held } = await since()
+  // Killed once it is emptied.
+  await failing('killed', 'restore', before); assert.ok(!fs.existsSync(store))
+  const last = path.join(trials, aside().filter(entry => fs.existsSync(path.join(trials, entry, 'copied'))).at(-1))
+  held(last)
+  let me = await open(); assert.ok(me.child.out.includes(last)); assert.doesNotMatch(await me.rows(), /After/); assert.equal(await me.quit(), 0)
+  assert.deepEqual(entries(store), mine)
+  // It can return to what was there.
+  const returns = names(copies).find(copy => fs.existsSync(path.join(copies, copy, 'before-restore')) && fs.readFileSync(path.join(copies, copy, 'before-restore'), 'utf8') === last)
+  await does('restore', returns); assert.deepEqual(entries(store), whole); assert.ok(revisions(store).includes('After'))
+  assert.equal(aside().length, 2)
+  // What a killed command was making goes at the next one.
+  fs.mkdirSync(path.join(base, 'bring')); fs.mkdirSync(base + '-part-1')
+  me = await open(); await me.list(); assert.equal(await me.quit(), 0)
+  assert.ok(!fs.existsSync(path.join(base, 'bring'))); assert.ok(!fs.existsSync(base + '-part-1'))
+})
 it('a home at the first version’s path is left alone: passed over when empty, refused when it holds words', async () => {
   const refuses = async () => {
     afresh()
@@ -926,6 +1106,38 @@ it('5. an upgrade that a killed command left running is not stopped by the next 
   await does('stop')
   assert.deepEqual(await ended, [0, null])
 })
+// The command as the owner gives it, with a stand-in for the app, so that nothing is shown.
+async function plainly(app, body) {
+  const at = path.join(base, 'real/Marlotte Development.app'), file = path.join(at, 'Contents/MacOS/Marlotte Development')
+  fs.writeFileSync(file, `#!/bin/bash\n${app}\n`, { mode: 0o755 })
+  execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', at], { stdio: 'pipe' })
+  const command = async (...args) => {
+    const child = spawn(process.execPath, [script, ...args, '--name', name], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let said = ''
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', part => { said += part })
+    return { code: await new Promise(go => child.once('close', go)), said }
+  }
+  try { await body(command) } finally { delete env.TRY_PATIENCE; sweep() }
+}
+it('5. open says Marlotte is open only once its window is there', async () => {
+  await plainly(`exec -a "$0" /bin/sleep 1000`, async command => {
+    env.TRY_PATIENCE = '20000'
+    const { code, said } = await command('open')
+    assert.equal(code, 1, said); assert.match(said, /still starting[^]*its window has not come up[^]*stop/); assert.doesNotMatch(said, /Marlotte is open/)
+    assert.match((await command('stop')).said, /Stopped/)
+  })
+  // The Engine, and then the window, take their time.
+  await plainly(`/bin/sleep 8; exec -a "$0 --type=renderer" /bin/sleep 1000`, command => insteadOf('/bin/sleep 8', async () => {
+    const began = Date.now(), { code, said } = await command('open')
+    assert.equal(code, 0, said); assert.ok(Date.now() - began > 16_000); assert.match(said, /still starting[^]*Marlotte is open/)
+    await command('stop')
+  }))
+  // One that ends while it starts says why.
+  await plainly(`echo 'made up: no window' >&2; exit 3`, async command => {
+    const { code, said } = await command('open')
+    assert.equal(code, 1); assert.match(said, /did not open[^]*made up: no window/)
+  })
+})
 it('5. a folder that others can write to is refused', async () => {
   for (const at of [base]) {
     fs.chmodSync(at, 0o777)
@@ -998,6 +1210,43 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
     assert.deepEqual(await me.step('questions'), [])
     assert.equal(await me.quit(), 0)
   }
+  await does('prepare')
+})
+// The same, from a goal to a plan he approves: the quiz, the plan and its approval all go by the tools in the app.
+it('First mate asks, plans, and starts only what was approved, in the packaged app', async () => {
+  const stand = path.join(HOME, 'claude'), work = path.join(HOME, 'work'), { quiz } = require('./fixtures/quiz-journal.cjs')
+  fs.writeFileSync(stand, `#!${process.execPath}\nrequire(${JSON.stringify(path.join(root, 'desktop/tests/fakes/own-claude.cjs'))})\n`, { mode: 0o700 })
+  fs.mkdirSync(work, { recursive: true })
+  env.TRY_OWN = stand
+  try { await does('prepare') } finally { delete env.TRY_OWN }
+  fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
+  fs.writeFileSync(path.join(base, 'plan.json'), JSON.stringify({ first: [{ title: 'Write the message', outcome: 'You can read the words.' }, { title: 'Send it', outcome: 'It arrives.' }], next: [] }))
+  const me = await open(); await me.list()
+  await me.step('size', [1280, 900])
+  const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`), act = async more => assert.deepEqual(await me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`), { ok: true })
+  const said = words => until(words, async () => { const p = await page(); return p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p.items.some(i => i.kind === 'role' && i.text.includes(words)) }).catch(async error => { throw Error(error.message + ' | ' + JSON.stringify((await page()).items).slice(-1500)) })
+  const heading = words => me.until(`document.querySelector('#quiz-title')?.textContent === ${JSON.stringify(words)}`)
+  const states = () => JSON.parse(execFileSync(path.join(base, 'marlotte'), ['--json', '--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', '{"voyage":"remind-students-before-class"}'],
+    { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }, encoding: 'utf8' })).result.entries.filter(x => x.kind === 'plan').at(-1).body.steps.map(s => s.status)
+  await me.step('folder', work); await me.step('answer', 'last')
+  await act({ action: 'project' })
+  await until('First mate', async () => (await page()).state === 'idle')
+  await act({ action: 'send', text: 'New Voyage: Nobody forgets a class.' })
+  await said('Three things would change the plan.')
+  await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
+  await me.click('[data-home-needs] [data-quiz-open]')
+  for (const { question } of quiz) { await heading(question); await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]') }
+  await said('The plan has two steps.') // the stand-in’s own words
+  await act({ action: 'send', text: 'start step' })
+  await said('It has to wait for your approval.')
+  assert.deepEqual(states(), ['waiting', 'waiting'])
+  await me.evaluate(`document.querySelector('nav [data-place=home]').click()`)
+  await me.click('[data-home-needs] [data-quiz-open]')
+  await me.click('[data-approve-yes]')
+  await said('Started: Write the message')
+  assert.deepEqual(states(), ['running', 'waiting'])
+  assert.ok(!(await page()).items.some(i => i.event === 'no-tools'))
+  assert.equal(await me.quit(), 0)
   await does('prepare')
 })
 // The store as the Engine of schema 9 left it: what 10 and 11 added is taken out again.

@@ -298,6 +298,14 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await page.locator('[data-crew-chart]').click()
       await sheet.getByText('Try again').waitFor()
       check('cyclic stored snapshot cannot be edited', await sheet.locator('li').count() === 0)
+      await sheet.getByText('Try again').focus()
+      await page.waitForTimeout(3500)
+      check('still unreadable, it keeps saying so and offering Try again', await sheet.getByText('Try again').isVisible() &&
+        await page.evaluate(() => document.activeElement.textContent) === 'Try again')
+      await page.evaluate(() => { delete window.__crew.chart.roles[0].reports_to })
+      await sheet.getByRole('button', { name: 'Edit Designer' }).waitFor({ timeout: 6000 })
+      check('readable again, it comes back by itself, and keeps the focus on the page', !await sheet.getByText('Try again').count() &&
+        await page.evaluate(() => document.activeElement.matches('[data-org-chart] h1')))
       await context.close()
     })
     // One picture per state, as the references are cut.
