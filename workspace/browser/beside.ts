@@ -27,11 +27,15 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
   main.after(host)
   const nav = root.querySelector<HTMLElement>('nav')!
   let rail = 0
-  // It stays wanted while the owner goes from one Page to the next, and through places it doesn't stand beside.
+  // Until he says, it stands beside a Voyage wherever there is room for both. What he chose then stays while he goes
+  // from one place to the next, and through places it doesn't stand beside.
   // Once it was, the choice of sides stays in the title bar, so putting one away never takes the way back with it.
-  let shown: Shows = 'page', used = false, from: Element | null = null
+  let chosen: Shows | undefined, shown: Shows = 'page', used = false, from: Element | null = null
   function sync() {
-    const about = o.open(), talk = o.talk(), can = !!about && !!talk, shows = can && shown !== 'page'
+    const about = o.open(), talk = o.talk(), can = !!about && !!talk
+    shown = chosen ?? (about?.kind === 'Voyage' && bothFit(shell(root).clientWidth - (root.hasAttribute('data-rail-drawer') ? 0 : nav.offsetWidth)) ? 'both' : 'page')
+    const shows = can && shown !== 'page'
+    used ||= shows
     button.hidden = !can || used
     sides.hidden = !can || !used
     host.hidden = !shows
@@ -60,8 +64,7 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
   }
   function show(next: Shows) {
     if (shown === 'page' && next !== 'page') from = document.activeElement
-    shown = next
-    used ||= next !== 'page'
+    chosen = next
     sync()
   }
   function close() {

@@ -145,7 +145,12 @@ const dirs = []
     s = await visit({ places: false }); await s.all(); await s.menu('Pricing')
     check('an Engine without places offers no move or archive', !/Move|Archive/.test(await s.page.locator('[data-module-menu]').innerText()))
     await s.page.keyboard.press('Escape')
-    check('no Archived list and nothing to drag', await s.page.locator('[data-archived]').isHidden() && !await s.page.locator('[draggable=true]').count())
+    check('no Archived list and nothing on the page to drag', await s.page.locator('[data-archived]').isHidden() && !await s.page.locator('main [draggable=true]').count())
+    // A sidebar Page can still be dragged there, to pin it, but never filed.
+    const asked = []; const was = s.engine.native.arrangePage; s.engine.native.arrangePage = async (...a) => { asked.push(a); return was?.(...a) }
+    const from = await s.page.locator('nav [data-rail-page]').first().boundingBox(), to = await s.page.locator('nav [data-journey-row], nav [data-slug=flags]').first().boundingBox()
+    await s.page.mouse.move(from.x + 40, from.y + 10); await s.page.mouse.down(); await s.page.mouse.move(from.x + 44, from.y + 16, { steps: 3 }); await s.page.mouse.move(to.x + 40, to.y + 10, { steps: 6 }); await s.page.waitForTimeout(150)
+    const marked = await s.page.locator('nav [data-drop]').count(); await s.page.mouse.up(); await s.page.waitForTimeout(250); check('a Page dropped on a Voyage stays where it is', !marked && !asked.length && !await s.page.locator('nav [data-filed]').count(), [marked, asked])
     await s.page.locator('nav [data-journey-row], nav [data-slug=flags]').first().click(); await s.page.locator('.journey h1').waitFor(); await s.page.waitForTimeout(200)
     check('and no Pages on a Voyage', await s.own.isHidden())
     await s.close()

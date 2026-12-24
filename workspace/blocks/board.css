@@ -13,6 +13,11 @@
   --board-fade: 48px;
   --board-in: 12px;
   --board-add: 148px;
+  --board-boat: 300px;
+  --board-cover: 0px;
+  --board-foot: 0px;
+  /* The least a page of blocks needs for a second column. */
+  --board-wide: 860px;
 }
 .development [data-board][data-columns] { display: block; position: relative; }
 .development [data-board][data-reading] { visibility: hidden; }
@@ -22,6 +27,7 @@
 .development [data-board-row][data-usual] > [data-board-column]:first-child { flex: 1 1 0; }
 .development [data-board-row][data-usual] > [data-board-column]:nth-child(2) { flex: 0 0 var(--home-side); }
 /* A column with nothing to show gives its room to the others. */
+.development [data-board-column]:not(:has(> [data-board-block]:not([data-unseen]))) > [data-board-split] { display: none; }
 .development [data-board-column]:not(:has(> [data-board-block]:not([data-unseen]))) { flex: 0 0 0; margin-inline-start: calc(-1 * var(--desk-gap)); }
 .development [data-board-row]:has(> [data-board-column]:not(:has(> [data-board-block]:not([data-unseen])))) > [data-board-column]:has(> [data-board-block]:not([data-unseen])) { flex-grow: 1; }
 /* With the conversation open beside the Voyage, what is left has the room. Pages left alone in its column go under it. */
@@ -32,7 +38,9 @@
 .development [data-board-block] { position: relative; min-width: 0; }
 .development [data-board-body] { overflow: visible; }
 /* What scrolls keeps the room at its sides that a row's own background stands in. */
-.development [data-board-body][style*=height] { overflow: auto; overscroll-behavior: contain; margin-inline: calc(-1 * var(--talk-space-12)); padding-inline: var(--talk-space-12); }
+.development [data-board-body][style*=height] { overflow: auto; margin-inline: calc(-1 * var(--talk-space-12)); padding-inline: var(--talk-space-12); }
+/* A conversation keeps the wheel to itself. Past the end of anything else, the page goes on. */
+.development [data-board-block][data-kind=conversation] > [data-board-body][style*=height] { overscroll-behavior: contain; }
 /* More past an edge: what is there fades into it. */
 .development [data-board-body]:is([data-above], [data-below]) { --above: 0; --below: 0; mask-image: linear-gradient(transparent, black calc(var(--above) * var(--board-fade)), black calc(100% - var(--below) * var(--board-fade)), transparent); }
 .development [data-board-body][data-above] { --above: 1; }
@@ -54,29 +62,30 @@
 .development [data-board-note] { margin: var(--talk-space-16) 0 0; color: var(--ink-2); }
 
 /* The handle, in the gutter beside its block and level with its heading. */
-.development [data-journal] [data-board-handle] {
+.development :is([data-journal], [data-home-brief]) [data-board-handle] {
   position: absolute; z-index: 2; top: var(--talk-space-24); inset-inline-start: calc(-1 * var(--board-gutter) - var(--talk-space-4)); margin-inline: var(--talk-space-2);
   display: grid; place-items: center; width: var(--board-grip); min-height: 0; height: var(--board-gutter); padding: 0;
   border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); cursor: grab; touch-action: none; opacity: 0;
 }
-.development [data-journal] [data-board-handle]:hover { background: var(--selection); color: var(--ink); }
-.development [data-journal] [data-board-handle]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+.development :is([data-journal], [data-home-brief]) [data-board-handle]:hover { background: var(--selection); color: var(--ink); }
+.development :is([data-journal], [data-home-brief]) [data-board-handle]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
 .development [data-board-block]:hover > [data-board-handle], .development [data-board-handle]:is(:focus-visible, :hover) { opacity: 1; }
 /* The room beside a block counts as the block, so the handle doesn't leave as the pointer goes to it. */
 .development [data-board-block]::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(-1 * var(--board-gutter) - var(--talk-space-4)); width: calc(var(--board-gutter) + var(--talk-space-4)); }
 .development [data-board-block][data-unseen] > :is([data-board-handle], [data-board-edge]), .development [data-board-block][data-unseen]::before,
 .development [data-board][data-fixed] :is([data-board-handle], [data-board-edge], [data-board-split], [data-board-tools]),
+.development [data-board][data-lone] :is([data-board-handle], [data-board-edge], [data-board-split], [data-board-tools]),
 .development [data-board][data-one] [data-board-split] { display: none; }
 
 /* With no gutter beside the page, the handle ends the heading's line, and what scrolls has no room at its sides. */
 @media (max-width: 47.99em) {
   .development [data-board-body][style*=height] { overflow-x: hidden; margin-inline: 0; padding-inline: 0; }
-  .development [data-journal] [data-board-handle] { inset-inline: auto 0; margin: 0; }
+  .development :is([data-journal], [data-home-brief]) [data-board-handle] { inset-inline: auto 0; margin: 0; }
   .development [data-board-block]::before { display: none; }
   .development [data-kind=page] h2, .development [data-journal] [data-kind=conversation] [data-own-head] { padding-inline-end: var(--board-gutter); }
 }
-.development [data-board-empty] h2 { margin-block: var(--talk-space-24) var(--talk-space-8); }
-.development [data-board-empty] p { margin: 0; color: var(--ink-2); }
+.development :is([data-board-empty], [data-board-broken]) h2 { margin-block: var(--talk-space-24) var(--talk-space-8); }
+.development :is([data-board-empty], [data-board-broken]) p { margin: 0; color: var(--ink-2); }
 
 /* Edges to size by: under a block for its height, after a column for its width. */
 .development [data-board-edge] { position: absolute; z-index: 1; inset-inline: 0; bottom: calc(-1 * var(--board-hit)); height: var(--board-hit); cursor: ns-resize; touch-action: none; }
@@ -86,11 +95,11 @@
 .development [data-board-split]::after { position: sticky; display: block; top: 50%; width: var(--talk-space-4); height: var(--board-pill); margin-inline: auto; }
 /* The bar can be taken hold of from a little above and below it too. */
 .development [data-board-edge]::before { content: ''; position: absolute; inset-block: calc(-1 * var(--talk-space-4)); inset-inline: calc(50% - var(--board-edge) / 2 - var(--talk-space-6)); }
-/* They show with the block they size, so he sees that it can be, and darken under the pointer. */
-.development [data-board-block]:is(:hover, :has(> [data-board-handle]:focus-visible)) > [data-board-edge]::after,
-.development [data-board-column]:is(:hover, :has(> * > [data-board-handle]:focus-visible)) > [data-board-split]::after,
-.development [data-board-column]:has(+ [data-board-column]:is(:hover, :has(> * > [data-board-handle]:focus-visible))) > [data-board-split]::after,
-.development :is([data-board-edge], [data-board-split]):is(:hover, [data-on])::after { opacity: 1; }
+/* They show with the pointer near them, or with the handle of the block they size, and darken under the pointer. */
+.development [data-board-block]:has(> [data-board-handle]:is(:hover, :focus-visible)) > [data-board-edge]::after,
+.development [data-board-column]:has(> * > [data-board-handle]:is(:hover, :focus-visible)) > [data-board-split]::after,
+.development [data-board-column]:has(+ [data-board-column] > * > [data-board-handle]:is(:hover, :focus-visible)) > [data-board-split]::after,
+.development :is([data-board-edge], [data-board-split]):is(:hover, [data-near], [data-on])::after { opacity: 1; }
 .development :is([data-board-edge], [data-board-split]):hover::after { background: var(--ink-2); }
 .development :is([data-board-edge], [data-board-split])[data-on]::after { background: var(--primary); }
 .development [data-board]:is([data-holding=pointer], [data-pulling]) { user-select: none; }
@@ -102,7 +111,7 @@
 /* Picked up: the block itself, lifted flat and locked to the pointer, and a dashed place where it was. */
 .development [data-board-block][data-held=pointer] > :not([data-board-handle]) { visibility: hidden; }
 /* Out of sight and still holding the keyboard, so Escape reaches it. */
-.development [data-journal] [data-board-block][data-held=pointer] > [data-board-handle] { opacity: 0; }
+.development :is([data-journal], [data-home-brief]) [data-board-block][data-held=pointer] > [data-board-handle] { opacity: 0; }
 .development [data-board-block]:is([data-held=pointer], [data-held=keys])::after { content: ''; position: absolute; inset: var(--talk-space-10) calc(-1 * var(--talk-space-8)) calc(-1 * var(--talk-space-2)); border: var(--talk-rule) dashed var(--control-border); border-radius: var(--r-lg); pointer-events: none; }
 .development [data-board-block][data-held=keys]::after { border: var(--board-line) solid var(--primary); }
 .development [data-board-block][data-held=keys] > [data-board-handle] { opacity: 1; background: var(--selection); color: var(--ink); }
@@ -125,15 +134,16 @@
   .development [data-board][data-columns] { display: flex; flex-direction: column; align-items: stretch; }
   .development [data-board-tools] { position: static; order: 1; margin: var(--talk-space-24) 0 0 calc(-1 * var(--talk-space-8)); }
 }
-.development [data-journal] [data-board-add] { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--home-open); padding: 0 var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
-.development [data-journal] [data-board-add]:hover { background: var(--selection); color: var(--ink); }
-.development [data-journal] [data-board-add]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
-.development [data-module-menu] button:disabled { color: var(--muted); }
+.development :is([data-journal], [data-home-brief]) [data-board-add] { display: inline-flex; align-items: center; gap: var(--talk-space-6); min-height: var(--home-open); padding: 0 var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
+.development :is([data-journal], [data-home-brief]) [data-board-add]:hover { background: var(--selection); color: var(--ink); }
+.development :is([data-journal], [data-home-brief]) [data-board-add]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+/* A line that only says something is read, not pressed. */
+.development [data-module-menu] button[data-wrap]:disabled { opacity: 1; background: none; color: var(--ink-2); cursor: default; }
 
 /* What was just done, at the bottom centre of the workspace. */
 .development main:has([data-board]) { anchor-name: --board-work; }
 .development [data-board-toast] {
-  position: fixed; z-index: 9; position-anchor: --board-work; inset-inline: anchor(start) anchor(end); bottom: calc(anchor(bottom) + var(--talk-space-24)); margin-inline: auto;
+  position: fixed; z-index: 9; position-anchor: --board-work; inset-inline: anchor(start) anchor(end); bottom: calc(anchor(bottom) + var(--board-foot) + var(--talk-space-24)); margin-inline: auto;
   box-sizing: border-box; width: fit-content; max-width: calc(anchor-size(width) - 2 * var(--talk-space-16)); display: flex; align-items: center; gap: var(--talk-space-12);
   padding: var(--talk-space-6) var(--talk-space-6) var(--talk-space-6) var(--talk-space-16); background: var(--elevated); color: var(--ink); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg);
 }
@@ -142,3 +152,34 @@
 .development [data-board-toast] kbd { font: var(--desk-keycap); color: var(--ink-2); }
 /* A block with only something to say stands as far from the one above as any heading does. */
 .development [data-board-inner] > [role=status]:first-child { margin: var(--talk-space-24) 0 0; color: var(--ink-2); }
+
+/* A list ends at a whole row, and says how many more there are. */
+.development [data-board-body][data-rows][style*=height] { overflow: hidden; mask-image: none; }
+.development [data-board-body] [data-past] { visibility: hidden; }
+.development [data-board-more] { min-height: var(--home-open); margin: var(--talk-space-6) 0 0 calc(-1 * var(--talk-space-8)); padding: 0 var(--talk-space-8); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
+.development [data-board-more]:hover { background: var(--selection); color: var(--ink); }
+.development [data-board-more]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-rule); }
+@media (max-width: 47.99em) { .development [data-board-more] { min-height: var(--desk-target); } }
+
+/* A block that comes into view stops clear of what stands over the foot of the page. */
+.development [data-board-block] { scroll-margin-block: var(--talk-space-24) calc(var(--board-cover) + var(--talk-space-24)); }
+
+/* Home. Its sections stand as far apart as the overview's do, so a handle is level with every heading. */
+.development [data-home-brief] [data-board-inner] { container: briefing / inline-size; }
+.development [data-home-brief] [data-board-inner] > section { min-width: 0; margin-top: var(--talk-space-24); }
+.development [data-home-brief] [data-board-inner] > section > h2 { margin-block: 0 var(--talk-space-8); }
+
+@media (max-width: 47.99em) {
+  .development [data-home-brief] { margin-top: 0; }
+  .development [data-home-brief] [data-board-add] { min-height: var(--desk-target); }
+  .development [data-home-brief] [data-board-block] > [data-board-handle] { top: var(--talk-space-14); width: var(--desk-target); height: var(--desk-target); inset-inline-end: calc(-1 * var(--talk-space-14)); }
+  .development [data-home-brief] :is([data-home-head], section > h2, [data-ship-focus]) { padding-inline-end: calc(var(--desk-target) - var(--talk-space-4)); }
+}
+/* Beside another block, a boat is no larger than where Missions has the row to itself. */
+@media (min-width: 48em) { .development [data-home-brief] [data-board-column]:not(:only-child) [data-home-work] li { max-width: var(--board-boat); } }
+/* This heading's line is taller, for the button on it. */
+.development [data-home-brief] [data-home-head] { margin-top: calc(-1 * var(--talk-space-4)); }
+/* Without a pointer to show them, the handles are always there. */
+@media (hover: none), (max-width: 47.99em) {
+  .development :is([data-journal], [data-home-brief]) [data-board-handle] { opacity: 1; }
+}

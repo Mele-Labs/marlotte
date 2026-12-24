@@ -368,7 +368,7 @@ async function turn(content) {
   } else if (/^list the work/.test(t)) {
     await tool('TodoWrite', { todos: [{ content: 'Read the notes', status: 'completed' }, { content: 'Change them', status: 'in_progress' }, { content: 'Check the result', status: 'pending' }] }, { free: () => true, run: () => ['ok'] })
     await words('That is the list.')
-  } else if (/^take your time/.test(t)) await words('One thing after another. '.repeat(40), true)
+  } else if (/(^|\n)take your time/.test(t)) await words('One thing after another. '.repeat(40), true)
   else if (/^reach the limit/.test(t)) {
     await words('You’ve hit your limit')
     return say(row({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', usage: {} }))

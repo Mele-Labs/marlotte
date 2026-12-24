@@ -78,7 +78,7 @@ export function life(root: HTMLElement) {
     // A wagon's wheels turn as far as it goes. One em is 24 of the scene's units, and a wagon is drawn at 0.6.
     for (const s of k.ships) for (const w of s.querySelectorAll<SVGElement>('.wheel'))
       w.animate([{ transform: 'none' }, { transform: `rotate(${(at - was) * 24 / .6 / Number(w.dataset.r)}rad)` }], { duration: 2600, easing: 'cubic-bezier(.4, 0, .2, 1)' })
-    ;[...host.parentElement!.querySelectorAll<HTMLElement>('[data-segment=verified]')].at(-1)?.animate(
+    ;[...host.parentElement!.querySelectorAll<HTMLElement>('[data-segment=accepted]')].at(-1)?.animate(
       [{ transform: 'scaleX(0)', transformOrigin: 'left' }, { transform: 'none', transformOrigin: 'left' }], { duration: 480, easing: 'ease-out' })
   }
 
@@ -87,7 +87,9 @@ export function life(root: HTMLElement) {
     for (const x of all) if (x.isIntersecting) moving.add(x.target); else moving.delete(x.target)
     wind()
   })
-  const see = (el: Element) => { if (el.checkVisibility()) moving.add(el); seen.observe(el) }
+  // Looked at together once all of them are drawn: to ask of each in between lays the page out again every time.
+  let fresh: Element[] = []
+  const look = () => { for (const el of fresh) { if (el.checkVisibility()) moving.add(el); seen.observe(el) } fresh = [] }
   const watched = new WeakMap<Element, string>()
   function fill() {
     for (const host of hosts as HTMLCollectionOf<HTMLElement>) {
@@ -104,12 +106,13 @@ export function life(root: HTMLElement) {
       }
       if (k!.el.parentElement !== host) host.replaceChildren(k!.el)
       sail(k!, host, way)
-      if (!watched.has(host) && k!.el.querySelector('[data-loop]')) see(host)
+      if (!watched.has(host) && k!.el.querySelector('[data-loop]')) fresh.push(host)
       watched.set(host, now)
     }
     let spare = kept.length - KEEP
     if (spare > 0) kept = kept.filter(k => k.el.isConnected || spare-- <= 0)
     light()
+    look()
     for (const el of moving) if (!el.isConnected) { moving.delete(el); seen.unobserve(el) }
     wind()
   }
@@ -119,8 +122,6 @@ export function life(root: HTMLElement) {
   // Who was working when last drawn, and when each of them finished.
   const busy = new Map<string, number>(), DONE = 2600
   function light() {
-    // Asked about once all are drawn: each question about what can be seen makes the page work out its styles again.
-    const fresh: Element[] = []
     for (const el of root.querySelectorAll<HTMLElement>(LIT)) {
       const { lamp, lampWho: who, lampTurn: turn, act, who: role } = el.dataset, now = `${lamp ?? act} ${turn}`
       if (watched.get(el) === now) continue
@@ -147,7 +148,6 @@ export function life(root: HTMLElement) {
       if (!watched.has(el) && el.querySelector('[data-loop]')) fresh.push(el)
       watched.set(el, now)
     }
-    fresh.forEach(see)
   }
   /** Whether what is in this host stands still: everything does, or it is of a kind someone has stopped. */
   const quiet = (el: HTMLElement) => calm() || 'no' + el.dataset.moves![0].toUpperCase() + el.dataset.moves!.slice(1) in root.dataset

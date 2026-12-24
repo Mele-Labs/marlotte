@@ -13,7 +13,7 @@
 .development [data-kind=conversation] [data-board-body][style*=asks-for] { max-height: var(--asks-for) !important; }
 /* Nobody to talk to takes no room, nor does one that is open beside the Voyage. */
 .development [data-kind=conversation] [data-board-inner]:empty { display: none; }
-.development [data-kind=conversation] [data-board-body]:has(> [data-board-inner]:is(:empty, [data-away]), > * > [data-board-empty]) { height: auto !important; }
+.development [data-kind=conversation] [data-board-body]:has(> [data-board-inner]:is(:empty, [data-away]), > * > :is([data-board-empty], [data-board-broken])) { height: auto !important; }
 .development [data-kind=conversation] [data-board-inner] > [role=status]:first-child { margin: 0; }
 .development [data-journal] [data-kind=conversation] [data-own] { display: flex; align-items: stretch; border: 0; padding: 0; }
 .development [data-journal] [data-kind=conversation] [data-own-thread] { padding-inline-start: 0; }
