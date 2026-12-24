@@ -336,4 +336,6 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 
 **The message composer gets redesigned.** Using the app, the owner said: "the model selection sucks in the message composer. Honestly the entire message composer sucks." The composer as built, with its folder, permission and model menus, is turned down. The owner sees new directions before one is built.
 
+**Marlotte has to be a real app that updates itself.** Using the trial build, the owner asked: "Why does it feel like the app is a hack still. When do we get the full preview update functionality?" The commands that build and open the trial are a stopgap. The desktop app still has to join the update design the owner already settled (design ledger, Update channel findings 8 to 10). Today the Nightly publishes `marlotte-app`, the earlier window, and not the desktop app the owner uses. Installing the app over what is on their Mac, moving their data and changing what a release channel publishes each still need their go-ahead.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
