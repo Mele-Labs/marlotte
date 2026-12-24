@@ -4561,7 +4561,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 }
 .development > [data-work-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); }
 /* With First mate beside it, a Voyage's page leaves the talking to the conversation. */
-.development[data-beside-on] .journey [data-quiz-line], .development[data-beside-open] .journey [data-voyage-ask] { display: none; }
+.development[data-beside-on] .journey :is([data-quiz-line], [data-voyage-ask]) { display: none; }
 .development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }
 /* Beside First mate a long name keeps to two lines on the other tabs, as on a narrow window: the Overview has all of it. */
 .development[data-beside-on] .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

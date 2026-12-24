@@ -2607,7 +2607,7 @@ if (require.main === module) (async () => {
       const about = async () => (await side.locator('[data-own-about]').innerText()).replace(/\s+/g, ' ').trim()
       const go = async name => { await page.locator('nav button, nav a', { hasText: name }).first().click(); await page.locator('#journal-title', { hasText: name }).waitFor(); await rest() }
       const sends = async () => (await pressed(page)).own.filter(a => a.action === 'send').map(a => a.text + '|' + a.about?.id)
-      await go('Tide alerts'); await page.locator('[data-voyage-ask] button').click(); await rest()
+      await go('Tide alerts'); await side.waitFor(); await field.click(); await rest()
       await go('Harbor charts'); await side.waitFor()
       check('it is about the Voyage he is on, after he asked about another', await about() === 'Voyage Harbor charts', await about())
       await go('Tide alerts')
@@ -2668,7 +2668,7 @@ if (require.main === module) (async () => {
       check(`a Voyage with no plan offers to ask for one ${at}`, await ask.count() === 1 && (await ask.boundingBox()).height >= (width < 768 ? 44 : 24), await ask.count())
       check(`it has an edge, whether or not it leads ${at}`, await ask.evaluate(b => { const edge = () => parseFloat(getComputedStyle(b).borderTopWidth) > 0 || getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)', led = edge(); b.classList.remove('primary'); const quiet = parseFloat(getComputedStyle(b).borderTopWidth) > 0; b.classList.add('primary'); return led && quiet }))
       await shoot(page, `ask-plan-${width}`)
-      check(`and has no tab for what isn’t there ${at}`, (await texts(page, '[data-voyage-views] button')).join() === 'Overview', await texts(page, '[data-voyage-views] button'))
+      check(`and has no tabs while there is only the Overview ${at}`, await page.locator('[data-voyage-views] button >> visible=true').count() === 0 && await page.locator('#journal-title').isVisible(), await texts(page, '[data-voyage-views] button'))
       await ask.click(); await talking(page)
       const said = await conversation(page)
       check(`it opens First mate about the Voyage with the request written, not sent ${at}`, said.about?.startsWith('Voyage ') && said.text === 'Please propose a plan for this Voyage.' && said.ready && !said.own.length, said)

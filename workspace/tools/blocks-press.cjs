@@ -282,7 +282,7 @@ const parts = {
       await s.close()
     }
     const s = await visit({ crew: { state: 'none', roles: [] } }); check('without First mate it says so, and has no box', (await s.block('conversation').innerText()).includes('isn’t running in this Ship yet') && !await s.block('conversation').locator('textarea').count(), await s.block('conversation').innerText())
-    await s.page.evaluate(c => window.__press.setCrew(c), crew); await s.page.waitForTimeout(500); if (await s.page.locator('[data-beside]').isVisible()) { await s.page.locator('[data-beside-toggle]').click(); await s.page.waitForTimeout(200) }
+    await s.page.evaluate(c => window.__press.setCrew(c), crew); await s.page.waitForTimeout(500); if (await s.page.locator('[data-beside]').isVisible()) { await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(200) }
     check('and is there when they are', await s.block('conversation').locator('textarea').isVisible(), await s.block('conversation').innerText()); await s.close()
   },
   async 'the conversation grows'({ visit, check }) {
@@ -679,11 +679,11 @@ const parts = {
       const order = await s.order(); await s.page.setViewportSize({ width: 1440, height: 800 }); await s.rest()
       // Wide enough for First mate beside it, the page is the narrower for that, and is one column still.
       if (await s.page.locator('[data-beside]').isVisible()) {
-        check('with First mate beside it at 1440, it is one column in the same order' + at, await s.order() === order && await s.page.locator('[data-journal] [data-board-split] >> visible=true').count() === 0 && await over() === 1440, await s.order())
-        const words = s.page.locator('[data-beside] textarea'); await words.fill('Half a'); await s.page.locator('[data-beside-toggle]').click(); await s.rest()
+        check('with First mate beside it at 1440, it is one column in the same order, less the conversation' + at, order.includes('conversation') && (await s.order()).split(/[,/|]/).join() === order.split(/[,/|]/).filter(k => k !== 'conversation').join() && await s.page.locator('[data-journal] [data-board-split] >> visible=true').count() === 0 && await over() === 1440, await s.order())
+        const words = s.page.locator('[data-beside] textarea'); await words.fill('Half a'); await s.page.keyboard.press('Meta+j'); await s.rest()
         check('closing it gives the page its columns, and the block his words' + at, (await s.order()).includes('|') && await s.block('conversation').locator('textarea').inputValue() === 'Half a', await s.order())
-        await s.page.locator('[data-beside-toggle]').click(); await s.rest(); check('and opening it goes back to one' + at, !(await s.order()).includes('|'), await s.order())
-        await s.page.locator('[data-beside-toggle]').click(); await s.rest()
+        await s.page.keyboard.press('Meta+j'); await s.rest(); check('and opening it goes back to one' + at, !(await s.order()).includes('|'), await s.order())
+        await s.page.keyboard.press('Meta+j'); await s.rest()
       }
       check('the wide page still has its two columns' + at, (await s.order()).includes('|') || (await s.order()).startsWith('needs-you,plan'), await s.order())
       await s.page.setViewportSize({ width, height }); await s.rest(); check('and his order is there on the way back' + at, await s.order() === order, [order, await s.order()])
@@ -709,7 +709,7 @@ const only = process.argv[2]
       await page.locator('#home-continue, [data-home-voyage]').first().click()
       await page.waitForSelector('[data-journal] [data-board] >> visible=true'); await page.waitForTimeout(400)
       // The conversation stands beside a Voyage until he closes it there. Here it is a block.
-      if (await page.locator('[data-beside]').isVisible()) { await page.locator('[data-beside-toggle]').click(); await page.waitForTimeout(200) }
+      if (await page.locator('[data-beside]').isVisible()) { await page.keyboard.press('Meta+j'); await page.waitForTimeout(200) }
       const s = { page, engine, page1, block: kind => page.locator(`[data-journal] [data-board] [data-board-block][data-kind=${kind}]`), grip: kind => s.block(kind).locator('[data-board-handle]'),
         order: () => page.evaluate(() => [...document.querySelectorAll('[data-journal] [data-board-row]')].map(r => [...r.children].map(c => [...c.querySelectorAll('[data-board-block]:not([data-unseen])')].map(b => b.dataset.kind).join()).filter(Boolean).join('|')).join('/')),
         rest: () => page.waitForTimeout(300), toast: () => page.locator('[data-board-toast]'), said: () => page.locator('[data-journal] [data-board-said]').textContent(),
