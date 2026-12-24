@@ -211,4 +211,4 @@ function open(file) {
   return book
 }
 
-module.exports = { open, uuidOf, againOf }
+module.exports = { open, uuidOf, againOf, UUID }

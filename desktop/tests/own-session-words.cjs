@@ -173,6 +173,22 @@ test('a new session that has only had a command is still told what was said befo
   } finally { fs.rmSync(path.join(home, 'handed'), { force: true }) }
 })
 
+test('a session with nothing before it is never told that another one ended', { timeout: 60_000, skip: real && 'reads what the stand-in was given' }, async () => {
+  const handed = () => lines('handed').at(-1).text
+  fs.writeFileSync(path.join(home, 'handed'), '')
+  try {
+    let me = await session('nothing-before')
+    await me.act('project'); await me.say('/compact'); await me.idle()
+    await me.say('Hello'); await me.idle(); assert.equal(handed(), 'Hello')
+    // The same after he asked for a new conversation, and closed the app.
+    await me.act('new'); await me.close(); me = await session('nothing-before'); await me.read()
+    await me.say('/compact'); await me.idle()
+    await me.say('Hello again'); await me.idle(); assert.equal(handed(), 'Hello again')
+    assert.ok(!me.page().items.some(i => /^recalled/.test(i.event)))
+    await me.close()
+  } finally { fs.rmSync(path.join(home, 'handed'), { force: true }) }
+})
+
 test('a long selection leaves a new session all that was said, and says what is missing', () => {
   const { recall } = require('../recall.cjs'), say = (text, n) => ({ kind: 'you', text, ...(n ? { about: { kind: 'Page', id: 'pg_1', name: 'Tides', passage: { text: 'S' + 'x'.repeat(n - 2) + 'E', blocks: ['para_1'] } } } : {}) })
   const told = all => recall(all, 'First mate', () => false), many = Array.from({ length: 20 }, (_, i) => say('Question ' + i + '.'))

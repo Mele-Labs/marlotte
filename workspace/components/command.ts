@@ -106,6 +106,6 @@ export function quitting(busy: number, runs: string[]): { count: string; stop: s
   const ran = runs.length && (runs.length === 1 ? 'command you ran is still going' : `${runs.length} commands you ran are still going`)
   const both = [crew, ran && (runs.length === 1 ? (crew ? 'a ' : 'A ') + ran : ran)].filter(Boolean).join(', and ')
   return { count: both && `${both}. Quitting stops ${them} now${busy ? `; you can resume ${runs.length ? 'the crew' : them} when Marlotte opens again` : ''}.`,
-    stop: `Stop ${!runs.length ? 'crew' : busy ? 'all' : runs.length > 1 ? 'commands' : 'command'} and quit` }
+    stop: !both ? 'Quit' : `Stop ${!runs.length ? 'crew' : busy ? 'all' : runs.length > 1 ? 'commands' : 'command'} and quit` }
 }
 export const runRows = (runs: string[]) => runs.map(x => `<li><code>${shownCode(x.length > 200 ? x.slice(0, 200) + '…' : x)}</code></li>`).join('')

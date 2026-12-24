@@ -769,7 +769,7 @@ export function crewQuitHTML(roles: CrewRole[], now = new Date()): string {
   const busy = roles.filter(r => r.busy && !r.messagingOnly), runs = roles.flatMap(r => r.runs ?? [])
   const { count, stop } = quitting(busy.length, runs), actions = '<div data-crew-quit-actions><button type="button" data-crew-quit-cancel>Cancel</button>'
     + `<button type="button" data-crew-action="quit" data-crew-quit-confirm>${stop}</button></div>`
-  if (!count) return '<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">The crew has finished what it was doing.</p>' + actions
+  if (!count) return '<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">Nothing is running now.</p>' + actions
   const rows = busy.map(r => {
     const cardIn = (state: CrewCard['state']) => r.thread.find((i): i is CrewCard => i.kind === 'card' && i.state === state)
     const sending = cardIn('allowing'), granted = cardIn('sent')

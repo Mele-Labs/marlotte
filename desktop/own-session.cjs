@@ -860,7 +860,7 @@ function open(cfg, o) {
     if (!i) return false
     r.failing = undefined
     r.book.settle({ [uuid]: 'taken' })
-    // What came before it has reached it with it.
+    // What came before it has reached it with it. Known limit: if its own record then loses this message, it isn't told again.
     if (r.recalling === uuid) { r.hearing = { uuid, ids: r.recalls ?? [] }; r.recall = r.recalls = r.recalled = r.recalling = undefined; save(r) }
     if (r.changing.some(c => c.by === uuid)) { r.changing = r.changing.filter(c => c.by !== uuid); save(r) }
     restate(r)
@@ -1274,7 +1274,8 @@ function open(cfg, o) {
     const bare = command(r, item), uuid = notes.settled(r).next(item.id)
     // A slash command is Claude Code's own, so nothing goes with it, before it or in front of it.
     const along = bare ? [] : [...new Set([...r.thread.filter(i => i.kind === 'run' && i.unsent), ...missed, item].flatMap(i => [...companions(r, i.id), i]))].filter(i => i !== item).sort((a, b) => a.seq - b.seq).concat(notes.goes(r, item, missed, asked))
-    const back = bare ? [] : r.thread.filter(i => i.undo), earlier = !bare && r.recall && !r.recalling ? recall(r.thread.map(runs.lived), r.title, i => carriedBy(r, i).length) : undefined
+    const back = bare ? [] : r.thread.filter(i => i.undo), before = r.recall && !r.recalling && recall(r.thread.map(runs.lived), r.title, i => carriedBy(r, i).length), earlier = !bare && before || undefined
+    r.recall &&= !!(before || r.recalling) // with nothing said before this session, there is nothing to tell it
     const cut = bare ? [] : left(r).filter(c => !c.by)
     const undone = cut.map(c => `[From Marlotte: your last session ended while you were using ${c.tool}${c.text ? ` for ${JSON.stringify(c.text)}` : ''}. ${c.done ? 'It was finished, so don’t do it again.' : 'It may be only partly done. Look at what’s there before you do it again.'}]\n\n`).join('')
     const content = pack(r, item, along, back.filter(i => r.book.had(i.id)), (earlier?.text ?? '') + undone)

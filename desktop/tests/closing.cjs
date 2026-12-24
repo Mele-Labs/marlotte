@@ -7,7 +7,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { closer } = require('../closing.cjs')
 
-function app({ windows = ['a'], busy = [], ready = () => true, voyage, told } = {}) {
+function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, leave } = {}) {
   const log = []
   const views = new Set()
   const crew = {
@@ -32,7 +32,7 @@ function app({ windows = ['a'], busy = [], ready = () => true, voyage, told } = 
     return v
   })
   const a = { exit: (code) => log.push(`exit ${code}`) }
-  const c = closer({ app: a, views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') } })
+  const c = closer({ app: a, views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') }, leave: leave && (() => { log.push('leave?'); return leave(crew) }) })
   return { c, log, views, crew, made }
 }
 
@@ -103,6 +103,27 @@ test('a window that is not ready stops nothing and clears the confirmation', asy
   assert.equal(await c.close([...made], true), false)
   assert.deepEqual(log, [])
   assert.deepEqual(made[1].menu, ['crew-quit', 'resume', 'crew-quit'])
+})
+
+test('words that can’t be kept never shut the owner in, with a command or the crew still going', async () => {
+  for (const busy of [[{ name: 'first-mate', runs: ['run-1'] }], ['architecture'], []]) {
+    let yes = false
+    const { c, log, made } = app({ busy, ready: () => false, leave: async () => yes })
+    const quit = async () => busy.length ? (await c.close([...made], true), c.confirm()) : c.close([...made], true)
+    assert.equal(await quit(), false)
+    assert.deepEqual(log.splice(0), ['prepare a', 'leave?'])
+    yes = true
+    assert.equal(await quit(), true)
+    assert.deepEqual(log, ['prepare a', 'leave?', busy.length ? 'crew.quit' : 'crew.close', 'destroy a', 'chat.close', 'exit 0'])
+  }
+  // What began while they were asked is asked about before it is stopped.
+  const late = app({ ready: () => false, leave: async (crew) => { crew.roles = ['architecture']; return true } })
+  assert.equal(await late.c.close([...late.made], true), false)
+  assert.deepEqual([late.log, late.made[0].menu], [['prepare a', 'leave?'], ['crew-quit', 'resume']])
+  // A quit from outside asks nothing about them, and forces nothing.
+  const outside = app({ ready: () => false, leave: async () => true })
+  assert.equal(await outside.c.close([...outside.made], true, true), false)
+  assert.deepEqual(outside.log, ['prepare a'])
 })
 
 test('a window that fails to answer counts as not ready', async () => {

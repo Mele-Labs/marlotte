@@ -153,6 +153,17 @@ test('a session that is named and closed before it was handed anything has read 
     await me.close()
   }
 })
+test('one that a report from a terminal gave an id of its own leaves the record of his messages whole', only, async () => {
+  const c = comment(1, 'Which ones?'), odd = ['note-1', randomUUID().toUpperCase(), '__proto__', '', 7].map((id, n) => ({ ...comment(2 + n, 'From a terminal'), attached: [{ kind: 'note', id }, ...c.attached.slice(1)] }))
+  let me = await started('comments-odd', c, ...odd)
+  await me.say('Hi'); await me.idle()
+  const text = handed()
+  await me.close(); me = await session('comments-odd'); await me.read()
+  assert.deepEqual([waits(me), me.page().read, me.page().items.filter(i => i.event === 'unread')], [['Hi read'], [idOf(c)], []])
+  assert.ok(!fs.readdirSync(me.dir).some(name => /unread-/.test(name)))
+  assert.equal(parts(text, 'comment'), 'Which ones?')
+  await me.close()
+})
 test('his own message that only went along with another goes with it again in a new session too', only, async () => {
   for (const name of ['comments-none', 'comments-none-reopened']) {
     let me = await started(name)
