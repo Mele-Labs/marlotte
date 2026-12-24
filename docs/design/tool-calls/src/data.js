@@ -84,7 +84,7 @@ function plan(parts, from = 0, think = 1.8, by) {
       })
       t = end + think * (.6 + (b * 7 + c * 3) % 5 / 4)
     })
-    return { n: c, said: p.said, tell: p.tell, at: start }
+    return { n: c, said: p.said, tell: p.tell, alone: p.alone, at: start }
   })
   return { chapters, calls, to: Math.max(t, ...left.map(x => x.to)) }
 }
@@ -162,4 +162,25 @@ function chain() {
     ...cut(phone, 1, ['All 1,848 tests pass. Both failures came from the same place: the age rule was reading the time in seconds, and tiles are saved in milliseconds.', 'Next is a real phone with no signal.'], 'It opened. Now timing it.'),
     ...cut(check, 2, ['Chart 12 opened in 41 ms with no signal, and it says it’s 3 days old.']),
   ])
+}
+
+// ---- Turns that try the rule for First mate's words
+// Six words that matter just before a command, a short reply with no tool call in it, and a remark one character too long to head.
+function weighty() {
+  const [look, , , , fix] = TURN, t = plan([
+    { said: 'I’ll look at what’s on the disk.', beats: look.beats.slice(0, 4) },
+    { said: 'This will delete your saved charts.', beats: [[Run('Empty the chart folder', 'rm -rf ~/Library/Caches/harbor/charts && mkdir -p ~/Library/Caches/harbor/charts', { n: 0, end: ['Done'] }, 5)], [Run('Count what is left', 'find ~/Library/Caches/harbor/charts -type f | wc -l', { n: 0, end: ['0'] }, 1)], [Read('src/charts/disk.ts', 96)]] },
+    { said: 'Downloading them again now.', beats: [[Run('Fetch the pinned charts', 'npm run charts:pull -- --pinned --out ~/Library/Caches/harbor/charts', { n: 40, line: n => 'chart ' + (n + 1), end: ['40 charts'] }, 21)], [Read('src/charts/pins.ts', 71)]] },
+    { said: 'Chart 7 is gone for good.', alone: true, beats: [] },
+    { said: 'Its source was taken down in March, so I’m looking for a copy.', beats: [[Run('Look for another copy of chart 7', 'rg -l "chart-07" ~/Library/Caches/harbor build/ | sort', { n: 0, end: ['No matches'] }, 3)], [Read('src/charts/sources.ts', 140)], [Read('docs/charts.md', 52)]] },
+    { said: 'Running the tests.', beats: [fix.beats[0]] },
+  ])
+  t.answer = ['39 of 40 charts are back.']; return t
+}
+// A remark before nearly every action.
+function chatty() {
+  const said = ['I’ll look at how charts load.', 'Now the tile store.', 'That’s the one.', 'Checking who else uses it.', 'Only the menu does.', 'Changing the store.', 'And its types.', 'Checking the types.', 'One error.', 'Fixed.', 'Running the tests.', 'All of them pass.', 'Last, the notes.']
+  const work = [() => Read('src/charts/index.ts', 88), () => Read('src/charts/store.ts', 140), () => Read('src/charts/tiles.ts', 61), () => Run('Find every use of the store', 'rg -n "tileStore" src', { n: 4, line: n => 'src/pins/menu.tsx:' + (n * 9 + 12), end: ['4 matches'] }, 1), () => Read('src/pins/menu.tsx', 120), () => Edit('src/charts/store.ts', D.store), () => Edit('src/charts/types.ts', D.view), () => Run('Check the types', 'npx tsc --noEmit -p tsconfig.json', { n: 0, end: ['1 error'] }, 6, { fails: 1 }), () => Read('src/charts/types.ts', 40), () => Edit('src/charts/types.ts', D.view), () => Run('Check the types', 'npx tsc --noEmit -p tsconfig.json', { n: 0, end: ['Done'] }, 6), () => Read('package.json', 40), () => Edit('docs/charts.md', D.view)]
+  const t = plan(said.map((s, i) => ({ said: s, beats: [[work[i]()], ...i % 4 === 3 ? [[Read('src/shared/disk.ts', 50)], [Read('src/shared/time.ts', 30)]] : []] })))
+  t.answer = ['Charts are kept on disk now.']; return t
 }

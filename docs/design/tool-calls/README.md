@@ -21,7 +21,7 @@ A card 92 points tall while First mate works, and 144 while crew are out. At the
 | Ten seconds and nothing has begun | "Finished. Thinking, 3 min" |
 | Five minutes on one command | "Still running, 21 min. Nothing new since 08:40", in the attention color |
 | Five minutes with nothing at all | "Finished. Thinking, 5 min. Nothing new since 08:42", in the attention color |
-| Something of First mate's failed and hasn't been put right | "1 failed", beside the count |
+| Something of First mate's failed and hasn't been put right | "1 failed", beside the count, and on that work's line once it folds |
 
 It never says stuck. An agent sends a command's output only when it ends, so "nothing new" is all that is known.
 
@@ -46,17 +46,28 @@ The ship never moves along: in a Voyage, where it stands says how far the Voyage
 
 ## Messages between work
 
-First mate often writes a message, works, writes another, and works again. There is one ship card in a turn, and it stays at the foot for as long as the turn goes on.
+First mate often says something, works, says something else, and works again. There is one ship card in a turn, and it stays at the foot for as long as the turn goes on.
 
-- **A message stays a message.** It is in the conversation in full, where it was said. A short remark, one sentence said on the way into the next action, is still the card's heading.
-- **The work before it folds to one line** above it, "Changed 12 files, ran 2 commands, read 9 files, 1:09". Failures stay on that line. Pressing it opens that work and no other. One or two actions are shown as themselves.
-- **The card goes on below**, with the same ship, clock and crew. Its count begins again. Until the next action it says "Thinking".
+**Everything First mate says stays in the thread, whole.** What a text means is never guessed at, because no fact the app has tells "This will delete your saved charts." from "I'll look at how charts load." Three facts decide only how it is set:
+
+| The text | How it is set |
+|---|---|
+| Sixty characters or fewer on one line, with a tool call in the same reply | Heads the card while that work runs. When the next text comes, the work folds to one line under those same words, in the ink of a message |
+| Longer, or on more than one line | A message, with the work after it |
+| No tool call in the same reply | A message, however short |
+| Ends the turn | A message, however short |
+
+A text is known to come with a call only when the call arrives. Until then it is a message. If the call comes, the words move into the card's heading. That moment isn't drawn here: in the prototype both arrive together.
+
+Sixty characters fit whole in the heading at every width. There is a cost: an agent that remarks on every action leaves a line for each. That is "A remark before every action".
+
+- **Work under a message folds to one line** named by what is in it, "Changed 12 files, ran 2 commands, 1:09". One or two actions are shown as themselves.
+- **A failure stays red on the line for its own work** until it is put right, and then the line says "1 failed, then worked". The live card counts only the work since the last text.
+- **The card goes on below**, with the same ship, clock and crew. Until the next action it says "Thinking".
 - **Done,** the card becomes a line too, with the answer after it.
 - Nothing moves under someone reading higher up. A list left open goes with the work it lists.
 
-What makes a message and what makes a remark is chosen by hand in this prototype. The app needs a rule: a message is more than one sentence, or is followed by a pause. That rule is untested on real turns.
-
-Under Go to: "Messages between work", and "The same, done".
+Under Go to: "Messages between work", "The same, done", "Six words that matter" and "A remark before every action". The log look keeps the older grouping.
 
 ## The log
 

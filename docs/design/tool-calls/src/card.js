@@ -79,13 +79,18 @@ class Turn {
     this.to -= by
   }
 }
-// A message of First mate's stays in the conversation, and parts the work before it from the work after. Each part sees only its own.
+// Where First mate's words go. Three facts decide: how long the text is, whether a tool call comes with it in the same reply,
+// and whether it ends the turn. What it means is never guessed at. Either way it stays in the conversation, whole.
+const HEADS = 60
+const heads = (text, called, ends) => called && !ends && text.length <= HEADS && !text.includes('\n')
+// All that First mate says parts the work before it from the work after. Each part sees only its own.
 function partsOf(turn) {
-  const starts = turn.chapters.filter((h, i) => !i || h.tell)
+  for (const h of turn.chapters) { const text = h.tell ? h.tell.join('\n\n') : h.said; if (!text) continue; if (heads(text, !h.alone, false)) { h.said = text; h.tell = undefined } else { h.tell = text.split('\n\n'); h.said = '' } }
+  const starts = turn.chapters.filter((h, i) => !i || h.tell || h.said)
   turn.views = starts.map((h, i) => {
     const until = starts[i + 1]?.n ?? Infinity, view = Object.create(turn), mine = n => n >= h.n && n < until
     Object.defineProperties(view, { live: { get: () => turn.live && !(starts[i + 1]?.at <= turn.t) }, calls: { value: turn.calls.filter(c => mine(c.ch)) }, chapters: { value: turn.chapters.filter(x => mine(x.n)) } })
-    return Object.assign(view, { whole: turn, from: h.at, tell: h.tell, last: i === starts.length - 1 })
+    Object.defineProperty(view, 'from', { get: () => h.at }); return Object.assign(view, { whole: turn, said: h.said, tell: h.tell, last: i === starts.length - 1 })
   })
   turn.cards = []
 }
@@ -239,7 +244,7 @@ class Card {
     const span = this.sum.firstElementChild
     this.sum.toggleAttribute('data-none', !n)
     if (turn.whole && this.done && !at) {
-      const calls = turn.begun(), html = `<span>${esc(contents(turn, calls, troubles(turn, calls) ? 2 : 3))}</span>${troubles(turn, calls)}<small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small>`
+      const calls = turn.begun(), html = `<span${turn.said ? ' data-words' : ''}>${esc(turn.said || contents(turn, calls, troubles(turn, calls) ? 2 : 3))}</span>${troubles(turn, calls)}<small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small>`
       if (span.html !== html) { span.html = html; span.innerHTML = html } return
     }
     const bad = !at && turn.live ? unmended(turn, turn.begun()).length : 0, html = esc(say) + (bad ? ` <small data-say="fail">${bad} failed</small>` : '')

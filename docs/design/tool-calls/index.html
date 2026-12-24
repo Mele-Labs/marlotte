@@ -270,11 +270,12 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
 [data-picture] { position: absolute; inset: 0 auto 0 0; width: calc(var(--pic) + 14px); mask-image: linear-gradient(90deg, #000 62%, transparent); overflow: hidden; } [data-picture] svg { position: absolute; left: var(--back, 0px); width: calc(var(--tall) * 2.53); height: 100%; }
 [data-goes] { transition: transform 1.1s cubic-bezier(.3, 0, .2, 1); } [data-ship] { transform-box: fill-box; transform-origin: 50% 90%; }
 [data-lantern] { position: absolute; left: 10px; bottom: 12px; width: 28px; height: 28px; display: grid; place-items: center; } [data-lantern] > * { transform: scale(1.5); } [data-lantern]::before { content: ''; position: absolute; inset: -26px; background: radial-gradient(closest-side, #ffb75a66, transparent); }
-[data-text] { padding: 12px 14px calc(var(--text) * 1.5 + 12px) calc(var(--pic) + 14px); line-height: 1.5; } [data-text] header { display: flex; flex-wrap: nowrap; gap: 12px; align-items: baseline; min-height: 0; height: auto; } [data-text] header time { margin: 0; flex: none; } [data-text] strong { flex: 1; min-width: 0; max-height: none; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-text] { padding: 12px 14px calc(var(--text) * 1.5 + 12px) calc(var(--pic) + 14px); line-height: 1.5; } [data-text] header { display: flex; flex-wrap: nowrap; gap: 12px; align-items: baseline; min-height: 0; height: auto; } [data-text] header time { margin: 0; flex: none; } [data-text] strong { flex: 1; min-width: 0; max-height: none; font-weight: 600; }
 [data-text] [data-say]:is(button) { display: flex; gap: 8px; align-items: baseline; width: 100%; min-height: calc(var(--text) * 1.5); color: var(--ink); } [data-text] button > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-text] button:hover > span { text-decoration: underline; text-underline-offset: 3px; } [data-text] button small { flex: none; } [data-past] { color: var(--ink-2); } [data-late], [data-say=wait] { color: var(--attention); } [data-late] { font-weight: 600; }
 :is([data-words], [data-text] button > span):has(> [data-cmd]) { display: flex; gap: 5px; } [data-cmd] { display: flex; min-width: 0; flex: 0 1 auto; line-height: inherit; } [data-cmd] i { font-style: normal; white-space: pre; } [data-cmd] i:first-child { overflow: hidden; text-overflow: ellipsis; min-width: 5ch; } [data-cmd] i:last-child { flex: none; }
 [data-sum][data-none] { visibility: hidden; }
 /* Work between two messages is one quiet line, level with the words around it. */
+[data-part][data-done] > [data-sum] [data-words] { color: var(--ink); white-space: normal; } [data-part][data-done] > [data-list] > [data-group]:only-child > [data-row]:first-child { display: none; }
 [data-card][data-part][data-done] { margin-inline: 0; padding: 0; } [data-part] [data-trail] { display: none; } [data-part][data-done] > [data-sum] { gap: 8px; } [data-part][data-done] > [data-sum] > span { display: flex; gap: 10px; align-items: baseline; } [data-part][data-done] > [data-sum] > span > span { text-overflow: ellipsis; } [data-part][data-done] > [data-sum] small { flex: none; }
 [data-tip] { position: fixed; z-index: 9; max-width: min(640px, calc(100vw - 16px)); padding: 8px 10px; border: 1px solid var(--control-border); border-radius: var(--r-md); background: var(--elevated); color: var(--ink); font: var(--small)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 4px 16px #0004; }
 [data-look]:not([data-done]) > [data-sum] { position: relative; width: fit-content; margin: calc(var(--text) * -1.5 - 12px) 14px 12px calc(var(--pic) + 14px); min-height: calc(var(--text) * 1.5); } [data-look] > [data-list] { padding: 0 14px 8px; } [data-look][data-done] > [data-list] { padding-inline: 0; }
@@ -287,7 +288,7 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
   [data-part][data-done] > [data-sum] > span:has([data-say]) { flex-wrap: wrap; row-gap: 0; } [data-part][data-done] > [data-sum] > span:has([data-say]) > span:first-child { flex: 1 0 100%; }
   [data-scene], [data-look] > [data-sum] { --pic: 72px; } [data-picture] { width: 78px; mask-image: linear-gradient(90deg, #000 78%, transparent); } [data-picture] svg { width: 100%; }
   [data-lantern] { left: 8px; bottom: 8px; width: 22px; height: 22px; } [data-lantern] > * { transform: scale(1.1); }
-  [data-text] header { align-items: flex-start; } [data-text] strong { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  [data-text] header { align-items: flex-start; } 
   /* How it stands goes beside the count, and has a line of its own where it has more to say. */
   [data-text] button [data-state] { position: absolute; right: 14px; bottom: 12px; line-height: calc(var(--text) * 1.5); } [data-text] button [data-state][data-late] { position: static; font-weight: 500; }
   [data-text] { padding-left: calc(var(--pic) + 12px); padding-right: 10px; } [data-look]:not([data-done]) > [data-sum] { margin-left: calc(var(--pic) + 12px); }
@@ -298,7 +299,7 @@ button[data-row] { width: calc(100% + 16px); margin-inline: -8px; padding-inline
 <aside aria-label="Prototype">
   <h1>Tool calls</h1><p>A prototype with invented work. This side isn’t part of the app.</p>
   <div data-pick="show"><button data-v="long">A long turn</button><button data-v="one">One short call</button><button data-v="kinds">Every kind and state</button></div>
-  <section data-for="long"><h2>Go to</h2><div data-pick="go"><button data-v="4">The start</button><button data-v="96">Crew at work</button><button data-v="lookout">Crew inside crew</button><button data-v="five">Five crew at once</button><button data-v="nine">Nine crew at once</button><button data-v="test">A long test run</button><button data-v="chain">Messages between work</button><button data-v="chainend">The same, done</button><button data-v="hang">A command for 21 minutes</button><button data-v="silence">Nothing for 3 minutes</button><button data-v="trouble">Trouble among nine crew</button><button data-v="many">150 long commands</button><button data-v="ask">Waiting on you</button><button data-v="quiet">No words between actions</button><button data-v="end">Done</button><button data-v="stopped">Stopped</button><button data-v="lost">After a restart</button></div>
+  <section data-for="long"><h2>Go to</h2><div data-pick="go"><button data-v="4">The start</button><button data-v="96">Crew at work</button><button data-v="lookout">Crew inside crew</button><button data-v="five">Five crew at once</button><button data-v="nine">Nine crew at once</button><button data-v="test">A long test run</button><button data-v="chain">Messages between work</button><button data-v="chainend">The same, done</button><button data-v="weighty">Six words that matter</button><button data-v="chatty">A remark before every action</button><button data-v="hang">A command for 21 minutes</button><button data-v="silence">Nothing for 3 minutes</button><button data-v="trouble">Trouble among nine crew</button><button data-v="many">150 long commands</button><button data-v="ask">Waiting on you</button><button data-v="quiet">No words between actions</button><button data-v="end">Done</button><button data-v="stopped">Stopped</button><button data-v="lost">After a restart</button></div>
   <h2>Speed</h2><div class="seg" data-pick="speed"><button data-v="0">Pause</button><button data-v="1">1×</button><button data-v="4">4×</button><button data-v="20">20×</button></div>
   <h2>Whose ship</h2><div data-pick="whose"><button data-v="offline">A Voyage</button><button data-v="tides">Another Voyage</button><button data-v="space">A Voyage in Space</button><button data-v="forest">A Voyage in the Forest</button><button data-v="ship">The Ship, outside a Voyage</button></div>
   <h2>The agent</h2><div class="seg" data-pick="says"><button data-v="more">Describes its work</button><button data-v="less">Says less</button></div>
@@ -2331,7 +2332,7 @@ function plan(parts, from = 0, think = 1.8, by) {
       })
       t = end + think * (.6 + (b * 7 + c * 3) % 5 / 4)
     })
-    return { n: c, said: p.said, tell: p.tell, at: start }
+    return { n: c, said: p.said, tell: p.tell, alone: p.alone, at: start }
   })
   return { chapters, calls, to: Math.max(t, ...left.map(x => x.to)) }
 }
@@ -2409,6 +2410,27 @@ function chain() {
     ...cut(phone, 1, ['All 1,848 tests pass. Both failures came from the same place: the age rule was reading the time in seconds, and tiles are saved in milliseconds.', 'Next is a real phone with no signal.'], 'It opened. Now timing it.'),
     ...cut(check, 2, ['Chart 12 opened in 41 ms with no signal, and it says it’s 3 days old.']),
   ])
+}
+
+// ---- Turns that try the rule for First mate's words
+// Six words that matter just before a command, a short reply with no tool call in it, and a remark one character too long to head.
+function weighty() {
+  const [look, , , , fix] = TURN, t = plan([
+    { said: 'I’ll look at what’s on the disk.', beats: look.beats.slice(0, 4) },
+    { said: 'This will delete your saved charts.', beats: [[Run('Empty the chart folder', 'rm -rf ~/Library/Caches/harbor/charts && mkdir -p ~/Library/Caches/harbor/charts', { n: 0, end: ['Done'] }, 5)], [Run('Count what is left', 'find ~/Library/Caches/harbor/charts -type f | wc -l', { n: 0, end: ['0'] }, 1)], [Read('src/charts/disk.ts', 96)]] },
+    { said: 'Downloading them again now.', beats: [[Run('Fetch the pinned charts', 'npm run charts:pull -- --pinned --out ~/Library/Caches/harbor/charts', { n: 40, line: n => 'chart ' + (n + 1), end: ['40 charts'] }, 21)], [Read('src/charts/pins.ts', 71)]] },
+    { said: 'Chart 7 is gone for good.', alone: true, beats: [] },
+    { said: 'Its source was taken down in March, so I’m looking for a copy.', beats: [[Run('Look for another copy of chart 7', 'rg -l "chart-07" ~/Library/Caches/harbor build/ | sort', { n: 0, end: ['No matches'] }, 3)], [Read('src/charts/sources.ts', 140)], [Read('docs/charts.md', 52)]] },
+    { said: 'Running the tests.', beats: [fix.beats[0]] },
+  ])
+  t.answer = ['39 of 40 charts are back.']; return t
+}
+// A remark before nearly every action.
+function chatty() {
+  const said = ['I’ll look at how charts load.', 'Now the tile store.', 'That’s the one.', 'Checking who else uses it.', 'Only the menu does.', 'Changing the store.', 'And its types.', 'Checking the types.', 'One error.', 'Fixed.', 'Running the tests.', 'All of them pass.', 'Last, the notes.']
+  const work = [() => Read('src/charts/index.ts', 88), () => Read('src/charts/store.ts', 140), () => Read('src/charts/tiles.ts', 61), () => Run('Find every use of the store', 'rg -n "tileStore" src', { n: 4, line: n => 'src/pins/menu.tsx:' + (n * 9 + 12), end: ['4 matches'] }, 1), () => Read('src/pins/menu.tsx', 120), () => Edit('src/charts/store.ts', D.store), () => Edit('src/charts/types.ts', D.view), () => Run('Check the types', 'npx tsc --noEmit -p tsconfig.json', { n: 0, end: ['1 error'] }, 6, { fails: 1 }), () => Read('src/charts/types.ts', 40), () => Edit('src/charts/types.ts', D.view), () => Run('Check the types', 'npx tsc --noEmit -p tsconfig.json', { n: 0, end: ['Done'] }, 6), () => Read('package.json', 40), () => Edit('docs/charts.md', D.view)]
+  const t = plan(said.map((s, i) => ({ said: s, beats: [[work[i]()], ...i % 4 === 3 ? [[Read('src/shared/disk.ts', 50)], [Read('src/shared/time.ts', 30)]] : []] })))
+  t.answer = ['Charts are kept on disk now.']; return t
 }
 
 // The work card: what First mate is doing now in one steady place, a trail with a mark for every call, and everything
@@ -2492,13 +2514,18 @@ class Turn {
     this.to -= by
   }
 }
-// A message of First mate's stays in the conversation, and parts the work before it from the work after. Each part sees only its own.
+// Where First mate's words go. Three facts decide: how long the text is, whether a tool call comes with it in the same reply,
+// and whether it ends the turn. What it means is never guessed at. Either way it stays in the conversation, whole.
+const HEADS = 60
+const heads = (text, called, ends) => called && !ends && text.length <= HEADS && !text.includes('\n')
+// All that First mate says parts the work before it from the work after. Each part sees only its own.
 function partsOf(turn) {
-  const starts = turn.chapters.filter((h, i) => !i || h.tell)
+  for (const h of turn.chapters) { const text = h.tell ? h.tell.join('\n\n') : h.said; if (!text) continue; if (heads(text, !h.alone, false)) { h.said = text; h.tell = undefined } else { h.tell = text.split('\n\n'); h.said = '' } }
+  const starts = turn.chapters.filter((h, i) => !i || h.tell || h.said)
   turn.views = starts.map((h, i) => {
     const until = starts[i + 1]?.n ?? Infinity, view = Object.create(turn), mine = n => n >= h.n && n < until
     Object.defineProperties(view, { live: { get: () => turn.live && !(starts[i + 1]?.at <= turn.t) }, calls: { value: turn.calls.filter(c => mine(c.ch)) }, chapters: { value: turn.chapters.filter(x => mine(x.n)) } })
-    return Object.assign(view, { whole: turn, from: h.at, tell: h.tell, last: i === starts.length - 1 })
+    Object.defineProperty(view, 'from', { get: () => h.at }); return Object.assign(view, { whole: turn, said: h.said, tell: h.tell, last: i === starts.length - 1 })
   })
   turn.cards = []
 }
@@ -2652,7 +2679,7 @@ class Card {
     const span = this.sum.firstElementChild
     this.sum.toggleAttribute('data-none', !n)
     if (turn.whole && this.done && !at) {
-      const calls = turn.begun(), html = `<span>${esc(contents(turn, calls, troubles(turn, calls) ? 2 : 3))}</span>${troubles(turn, calls)}<small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small>`
+      const calls = turn.begun(), html = `<span${turn.said ? ' data-words' : ''}>${esc(turn.said || contents(turn, calls, troubles(turn, calls) ? 2 : 3))}</span>${troubles(turn, calls)}<small>${took(Math.max(...calls.map(c => c.kind === 'crew' ? c.at : Math.min(c.to, turn.t))) - calls[0].at)}</small>`
       if (span.html !== html) { span.html = html; span.innerHTML = html } return
     }
     const bad = !at && turn.live ? unmended(turn, turn.begun()).length : 0, html = esc(say) + (bad ? ` <small data-say="fail">${bad} failed</small>` : '')
@@ -3043,15 +3070,22 @@ box.addEventListener('click', e => {
 // one line above it, and the card goes on below.
 function chained(first) {
   const v = turn.views, now = v.findLastIndex(x => x.from <= turn.t)
-  if (!card) { if (!turn.begun().length) return; card = new Card(v[0], { by: set.by, look: 'sail' }); card.scene.turn = turn; card.part = 0; card.reading = () => { stick = false }; card.following = () => stick; thread.append(card.el) }
+  if (!card) {
+    if (!turn.begun().length) return
+    if (v[0].tell) thread.append(role(v[0].tell))
+    card = new Card(v[0], { by: set.by, look: 'sail' }); card.scene.turn = turn; card.part = 0; card.reading = () => { stick = false }; card.following = () => stick; thread.append(card.el)
+  }
   while (card.part < now) {
-    const was = v[card.part], next = v[++card.part], y = card.el.offsetTop, few = was.begun().length < FEW, old = few ? new Lines(was) : new Card(was, { by: set.by, look: 'log' }), said = role(next.tell), open = card.open.has('card')
-    card.el.before(old.el, said); old.update(true)
-    if (!few) { turn.cards.push(old); old.reading = card.reading; old.el.dataset.part = '' }
+    const was = v[card.part], next = v[++card.part], y = card.el.offsetTop, n = was.begun().length, open = card.open.has('card'), put = []
+    // Work under a remark keeps the remark as its name. One or two actions under a message are shown as themselves.
+    if (n) {
+      const few = n < FEW && !was.said, old = few ? new Lines(was) : new Card(was, { by: set.by, look: 'log' }); put.push(old.el); card.el.before(old.el); old.update(true)
+      if (!few) { turn.cards.push(old); old.reading = card.reading; old.el.dataset.part = '' }
+      if (open) { card.whole(false, true); if (!few) old.whole(true, true) }
+    }
+    if (next.tell) { const el = role(next.tell); put.push(el); card.el.before(el) }
     card.turn = card.trail.turn = next; card.ch = undefined; card.trail.marks.clear(); card.trail.el.replaceChildren()
-    // A list he has open goes with the work it lists.
-    if (open) { card.whole(false, true); if (!few) old.whole(true, true) }
-    if (!first && !calm()) { said.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }); old.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }); card.el.animate([{ transform: `translateY(${y - card.el.offsetTop}px)` }, { transform: 'none' }], { duration: 280, easing: EASE }) }
+    if (!first && !calm()) { for (const el of put) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }); card.el.animate([{ transform: `translateY(${y - card.el.offsetTop}px)` }, { transform: 'none' }], { duration: 280, easing: EASE }) }
   }
   if (!turn.live) card.el.dataset.part = ''
   for (const c of turn.cards) c.count()
@@ -3073,7 +3107,7 @@ function draw(first) {
   if (!turn.live && !answered) {
     answered = true; const mine = turn
     const said = turn.over === 'stopped' ? [] : turn.over === 'lost' ? ['Marlotte closed while I was working. I haven’t run anything again. Tell me to carry on, and I’ll look at what’s there first.']
-      : set.show === 'one' ? ['212 charts are kept on the device.'] : turn.calls.some(c => c.denied) ? ['Charts now open with no signal, from what’s kept on the device. I haven’t tried it on a phone, because you said no to that.', ...ANSWER.slice(1)] : ANSWER
+      : set.show === 'one' ? ['212 charts are kept on the device.'] : turn.answer ? turn.answer : turn.calls.some(c => c.denied) ? ['Charts now open with no signal, from what’s kept on the device. I haven’t tried it on a phone, because you said no to that.', ...ANSWER.slice(1)] : ANSWER
     if (said.length) setTimeout(() => { if (mine !== turn) return; const el = role(said); thread.append(el); follow(); if (!first && !calm()) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 }) }, first || calm() || !card.now || card.now.hidden || card.out ? 0 : 290)
   }
   composer(); follow()
@@ -3082,13 +3116,13 @@ function load(at) {
   draft = ''; delete box.dataset.state; turn = card = undefined; answered = false; stick = true; thread.replaceChildren(); ids = 0
   if (set.show === 'kinds') { kinds(); composer(); scroll.scrollTop = 0; return }
   thread.append(you(set.show === 'one' ? 'How many charts are kept on the device?' : ASKED))
-  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
+  turn = new Turn(set.show === 'one' ? ONE() : at === 'many' ? many() : at?.startsWith?.('chain') ? chain() : at === 'weighty' ? weighty() : at === 'chatty' ? chatty() : /^(five|nine)$/.test(at) ? crowd(LONG(), at === 'five' ? 5 : 9) : LONG())
   if (set.says === 'less') terse(turn)
   if (at === 'quiet') { turn.chapters = [{ n: 0, said: '', at: 0 }]; for (const c of turn.calls) c.ch = 0 }
-  const crew = turn.calls.find(c => c.who === 'engineer'), asks = turn.calls.find(c => c.asks)
-  if (at?.startsWith?.('chain')) partsOf(turn)
+  const crew = turn.calls.find(c => c.who === 'engineer') ?? {}, asks = turn.calls.find(c => c.asks)
   const hard = { hang, silence, trouble }[at]?.(turn)
-  if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
+  if (set.look === 'sail' && set.show !== 'one' && turn.chapters.some(c => c.said || c.tell)) partsOf(turn)
+  if (at === 'weighty' || at === 'chatty') turn.t = turn.to - 6; else if (at === 'many') turn.t = turn.calls.at(-9).at + 2; else if (at !== undefined) {
     const inner = crew.calls.find(c => c.calls), test = turn.calls.find(c => c.cmd === TESTS)
     turn.allowed = ['end', 'trouble', 'chain', 'chainend'].includes(at)
     turn.t = { chain0: 0, chain: turn.chapters.findLast(c => c.tell)?.at - 42, chainend: turn.to, hang: hard?.at + 1290, silence: hard?.to + 190, trouble: hard, five: inner.at + 20, nine: inner.at + 20, lookout: inner.at + 20, test: test.at + 31, quiet: test.at + 31, ask: asks.at, end: turn.to, stopped: 231, lost: inner.at + 24 }[at] ?? Number(at)
