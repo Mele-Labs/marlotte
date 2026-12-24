@@ -12,6 +12,7 @@
 # are fixtures, since a conversation is in Claude Code's record of the session and not in the Engine.
 # The test addon is a debug build of its own workspace and works only in /private/tmp/d21-crew-*.
 set -eu
+case "${1:-/}" in /*) ;; *) set -- "$PWD/$1" ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd)
 smoke="$root/crates/marlotte-crew-bridge/smoke"
 out="$root/target/structure-smoke"
