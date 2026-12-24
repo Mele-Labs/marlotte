@@ -1135,15 +1135,22 @@ test('what a tool did is one plain line, and never Marlotte’s own field names 
   for (const name of ['ToolSearch', 'TaskList', 'TaskGet']) assert.match(said(name, {}, { error: true, output: 'No such tool' }), /Didn’t work.*No such tool/, name)
   for (const name of ['TaskOutput', 'BashOutput']) {
     for (const output of ['all good', 'FAIL: 3 tests failed', 'FAILURE is a word in this log', 'Exit code 1: deploy failed', 'Error: Exit code 1', 'grep: <exit_code>1</exit_code>', '<exit_code>1</exit_code> is what the log says',
-      '<status>completed</status>\n<exit_code>0</exit_code>\nExit code 1 is what we fixed', '<status>running</status>\n<output>\n<exit_code>1</exit_code>\n</output>', '<status>completed</status>\n<exit_code>0</exit_code>\n<output><exit_code>1</exit_code></output>']) {
-      const line = said(name, { task_id: 'b1' }, { output })
+      '<status>completed</status>\n<exit_code>0</exit_code>\nExit code 1 is what we fixed', '<status>running</status>\n<output>\n<exit_code>1</exit_code>\n</output>', '<status>failed</status>\n<exit_code>1</exit_code>\n<output>no</output>']) for (const more of [{}, { exit: 0 }]) {
+      const line = said(name, { task_id: 'b1' }, { output, ...more })
       assert.match(line, /^Read what a command printed Task id b1 Result /, name + ' ' + output)
       assert.doesNotMatch(line, /Didn’t work/, name + ' ' + output)
     }
-    for (const more of [{ error: true, output: 'FAIL: 3 tests failed' }, { error: true, output: 'all good' }, { output: '<status>failed</status>\n<exit_code>1</exit_code>\n<output>no</output>' },
-      { output: '<retrieval_status>success</retrieval_status>\n\n<task_id>b1</task_id>\n\n<status>completed</status>\n\n<exit_code>-1</exit_code>' }])
-      assert.match(said(name, { task_id: 'b1' }, more), /^Read what a command printed Didn’t work/, name + ' ' + more.output)
+    for (const more of [{ error: true, output: 'FAIL: 3 tests failed' }, { error: true, output: 'all good' }, { exit: 1, output: 'all good' }, { exit: -1, output: '' }])
+      assert.match(said(name, { task_id: 'b1' }, more), /^Read what a command printed Didn’t work/, name + ' ' + JSON.stringify(more))
   }
+  // Left running, it was only started. How it ended is said once that is told.
+  assert.match(said('Bash', { command: 'npm test' }, { begun: true }), /^Started /)
+  assert.match(said('Agent', { description: 'Check the tides' }, { begun: true }), /^Started a helper: Check the tides/)
+  assert.doesNotMatch(said('Agent', { description: 'Check the tides' }, { begun: true }), /finished/)
+  assert.match(said('Bash', { command: 'npm test', run_in_background: true }), /^Started /)
+  assert.match(said('Agent', { description: 'Check the tides', run_in_background: true }, { came: 'completed' }), /^A helper finished: Check the tides/)
+  assert.match(said('Agent', { description: 'Check the tides' }, { came: 'failed' }), /Didn’t work/)
+  assert.match(said('Agent', { description: 'Check the tides' }, { came: 'stopped' }), /stopped/i)
   for (const name of ['Bash', 'Grep', 'Task', 'mcp__tracker__run']) assert.doesNotMatch(said(name, {}, { output: 'FAIL: 3 tests failed' }), /Didn’t work|Error/, name)
   assert.match(said('Bash', { command: 'git log', description: 'Read the three latest commits' }), /^Read the three latest commits/)
   const other = said('mcp__tracker__add', { team_name: '<b>Boats</b>', labels: ['a', 'b'] }, { output: '{"ok":true}' })
@@ -1246,6 +1253,19 @@ test('a helper’s work shows under it, and what it asks is answered the same wa
   const tools = me.page().items.filter(i => i.kind === 'tool'), helper = tools.find(i => i.name === 'Agent')
   assert.deepEqual(tools.map(i => [i.name, i.parent === helper.use, !!i.running, !!i.error]), [['Agent', false, false, false], ['Read', true, false, false], ['Edit', true, false, false]])
   assert.match(fs.readFileSync(path.join(me.page().folder, 'notes.txt'), 'utf8'), /TWO/)
+})
+
+test('a command left running is only started until its end is told, also after a restart', { timeout: 60_000, skip: real && 'the fake’s own words' }, async () => {
+  let me = await session('left')
+  await me.act('project')
+  await me.say('leave a command running')
+  await me.idle()
+  const stands = () => me.page().items.filter(i => i.name === 'Bash').map(i => [!!i.begun, i.came])
+  assert.deepEqual(stands(), [[false, 'failed'], [true, undefined]])
+  await me.s.close()
+  me = await session('left')
+  await me.read()
+  assert.deepEqual(stands(), [[false, 'failed'], [true, undefined]])
 })
 
 test('the file tools can’t read the Engine’s owner key', { timeout: 60_000, skip: !real && 'needs the real program' }, async () => {

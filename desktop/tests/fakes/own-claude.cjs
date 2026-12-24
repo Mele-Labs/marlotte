@@ -126,6 +126,12 @@ async function turn(content) {
       return ['Changed', { agentId: 'h1' }]
     } })
     await words('The helper is done.')
+  } else if (/^leave a command running/.test(t)) {
+    const ids = []
+    for (const command of ['npm test', 'npm run watch']) await tool('Bash', { command, run_in_background: true }, { free: () => true, run: (_, id) => { ids.push(id); return ['Command running in background with ID: ' + id, { stdout: '', backgroundTaskId: id }] } })
+    say(row({ type: 'system', subtype: 'task_notification', task_id: ids[0], tool_use_id: ids[0], status: 'failed', summary: '' }))
+    keep({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n<task-id>${ids[0]}</task-id>\n<tool-use-id>${ids[0]}</tool-use-id>\n<status>failed</status>\n</task-notification>` } })
+    await words('It is running.')
   } else if (/^change notes/.test(t)) {
     await edit()
     if (!stopped) await words('That is all.')
