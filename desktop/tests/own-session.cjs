@@ -5,10 +5,9 @@
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const world = require('./fakes/own-world.cjs'), { real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside } = world
+const world = require('./fakes/own-world.cjs'), { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, cut } = world
 const { uuidOf } = require('../own-messages.cjs')
 const { drawing, plain } = require('./fixtures/drawn.cjs')
-const runsOf = me => me.order().filter(i => i.kind === 'run')
 
 test('it runs on the owner’s own setup, in its own copy of the project they picked', { timeout: 60_000 }, async () => {
   const me = await session('start')
@@ -222,7 +221,7 @@ test('a question is answered in place', { timeout: 60_000 }, async () => {
   assert.match(me.last(), /Who gets a reminder\?.*Everyone/)
 })
 
-const { withQuiz } = require('./fakes/own-listed.cjs')({ session, home, program, real, wait, waits, bookOf, saved, became })
+const { withQuiz } = require('./fakes/own-listed.cjs')({ cut, session, home, program, real, wait, waits, bookOf, saved, became })
 
 test('it starts in the mode their settings give, and the pickers change mode and model', { timeout: 60_000 }, async () => {
   const settings = path.join(home, '.claude/settings.json')
@@ -414,7 +413,7 @@ test('a turn that failed sends nothing that waited for it', { timeout: 60_000, s
 })
 test('what stands apart from the words is kept with the words in the box', async () => {
   const me = await session('pasted')
-  assert.equal(me.s.typed.keep('first-mate', { text: 'Look at this', pieces: [{ kind: 'text', text: 'one\ntwo', name: 'Pasted text' }] }), true)
+  assert.equal(await me.s.typed.keep('first-mate', { text: 'Look at this', pieces: [{ kind: 'text', text: 'one\ntwo', name: 'Pasted text' }] }), true)
   await me.s.close()
   const back = await session('pasted'), { text, pieces } = back.s.typed.read('first-mate')
   assert.deepEqual([text, pieces], ['Look at this', [{ kind: 'text', text: 'one\ntwo', name: 'Pasted text' }]])
@@ -465,7 +464,7 @@ test('the conversation and its memory outlive the app, and a session Claude Code
   assert.match(back.last(), /- Hello/)
   assert.equal(back.page().folder, folder)
   await back.s.close()
-  fs.rmSync(path.join(home, '.claude'), { recursive: true })
+  fs.rmSync(path.join(home, '.claude'), { recursive: true, maxRetries: 9, retryDelay: 50 })
   fs.mkdirSync(path.join(home, '.claude')); signIn()
   const anew = await session('restart')
   assert.deepEqual(await anew.say('what have I said'), { ok: true })
@@ -853,7 +852,7 @@ test('the pictures and the words are one record, until Claude Code has them', { 
   const other = png.replace('ggg==', 'ggA=='), a = { name: 'a.png', file: me.s.typed.picture(png) }, b = { name: 'b.png', file: me.s.typed.picture(other) }
   assert.equal(me.s.typed.picture('data:image/png;base64,' + 'A'.repeat(14_000_000)), false)
   // In the box.
-  assert.equal(me.s.typed.keep('first-mate', { text: 'Hello', pictures: [a] }), true)
+  assert.equal(await me.s.typed.keep('first-mate', { text: 'Hello', pictures: [a] }), true)
   assert.deepEqual(me.s.typed.read('first-mate'), { text: 'Hello', pictures: [{ ...a, src: png }] })
   await me.act('project')
   await me.say('Hello', { pictures: [a] })
@@ -889,11 +888,11 @@ test('a press is out of the box and written down before Send answers, and nothin
   const me = await session('press')
   await me.act('project')
   await me.act('retry')
-  me.s.typed.keep('first-mate', { text: 'Hello' })
+  await me.s.typed.keep('first-mate', { text: 'Hello' })
   assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello' }, {}, true), { ok: true })
   assert.deepEqual([box(me).text, box(me).sent.map(p => p.text)], ['', ['Hello']])
   await me.idle()
-  me.s.typed.keep('first-mate', { text: 'Hello again' })
+  await me.s.typed.keep('first-mate', { text: 'Hello again' })
   const folder = path.dirname(boxFile(me))
   fs.chmodSync(folder, 0o500)
   assert.deepEqual(await me.act('send', { text: 'Hello again' }), { refused: 'unsaved' })
@@ -912,7 +911,7 @@ test('a picture lost from the box is named, and pasting it again replaces a dama
   let me = await session('lost-picture')
   await me.act('project')
   const file = me.s.typed.picture(png), at = path.join(me.dir, 'own-pictures-v1', file + '.json')
-  me.s.typed.keep('first-mate', { text: 'Look', pictures: [{ name: 'a.png', file }] })
+  await me.s.typed.keep('first-mate', { text: 'Look', pictures: [{ name: 'a.png', file }] })
   await me.s.close()
   fs.writeFileSync(at, '{')
   me = await session('lost-picture')
@@ -932,10 +931,9 @@ test('with the disk full after Return, what says Not sent was not sent, before a
   await me.idle()
   const folder = path.dirname(boxFile(me)), posted = () => me.crew.messages.filter(m => m.body === 'Hello again').length
   // The press is on disk, and nothing after it can be.
-  const sending = me.s.act({ role: 'first-mate', action: 'send', text: 'Hello again' })
-  fs.chmodSync(folder, 0o500)
+  hooks.onSaved = file => { if (file.startsWith(folder)) { hooks.onSaved = undefined; fs.chmodSync(folder, 0o500) } }
   try {
-    assert.deepEqual(await sending, { ok: true })
+    assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello again' }), { ok: true })
     await me.until('it to stop', () => me.stuck().length)
     assert.deepEqual([me.stuck(), posted()], [[['Hello again', 'not-sent']], 0])
     await me.s.close()
@@ -974,6 +972,7 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   await me.say('change notes', { pictures: [picture] })
   await me.asks()
   const { id } = last('change notes')
+  await me.settled()
   assert.deepEqual(JSON.parse(fs.readFileSync(file)).open, [id])
   // Killed, and not asked to stop, or Claude Code may still finish the turn and answer.
   process.kill(Number(execFileSync('/usr/bin/pgrep', ['-n', '-P', String(process.pid), '-f', 'stream-json'], { encoding: 'utf8' })), 'SIGKILL')
@@ -1004,7 +1003,7 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   else {
     await me.say('what have I said')
     await me.idle()
-    assert.match(me.last(), /earlier message again/); assert.match(part(me.last(), 'done'), /^- Read /)
+    assert.match(me.last(), /earlier message again[^\]]*may have begun something that isn’t listed here, so check/); assert.match(part(me.last(), 'done'), /^- Read /)
   }
   assert.deepEqual([box(me).sent, fs.readdirSync(path.join(me.dir, 'own-pictures-v1'))], [[], []])
   // One the owner stopped was their own doing.
@@ -1124,6 +1123,7 @@ test('a reply the Engine didn’t keep outlives a new conversation, and stays be
   let back = await session('owed')
   await back.read()
   await back.until('it to be kept', p => p.items.some(i => i.text === want[3]) && !p.items.some(i => i.unrecorded))
+  await back.settled()
   assert.deepEqual(kinds(back), want)
   assert.deepEqual(back.crew.messages.map(m => m.body), want.slice(0, 4))
   assert.doesNotMatch(fs.readFileSync(path.join(back.dir, 'first-mate.own.json'), 'utf8'), /Hello again/)
@@ -1802,25 +1802,20 @@ test('killed between its two files, or with one lost or older, Marlotte never ta
   const until = async (name, more) => { me = await session(name); await me.act('project'); await me.say('Hello'); await me.idle(); if (more) await more(); const at = saved(bookOf(me)).count; me.dies(1); return at }
   const reopen = async name => { await me.close(); me = await session(name); await me.read() }
   await until('apart-given')
-  // A press is written down first, then that the Engine is asked, then that it was posted, then the record.
-  for (let n = 0; n < 6 && !fs.readFileSync(bookOf(me), 'utf8').includes('"given"'); n++) {
-    if (n) { await reopen('apart-given'); for (const i of me.order().filter(i => i.unsent || i.stuck)) await me.act('drop', { id: i.id }) }
-    me.dies(n + 1)
-    await me.s.act({ role: 'first-mate', action: 'send', text: 'Do it ' + n })
-    for (let t = 0; t < 200 && !me.died; t++) await wait(10)
-    assert.ok(me.died)
-  }
+  me.dies(1, 'first-mate-messages')
+  await me.s.act({ role: 'first-mate', action: 'send', text: 'Do it' })
+  for (let t = 0; t < 400 && !me.died; t++) await wait(10)
   assert.equal(me.died, 'first-mate-messages.own.json')
   assert.ok(saved(bookOf(me)).count > saved(own(me)).messages)
   await reopen('apart-given')
   // Given, and not in Claude Code's record: nobody can tell. The record wins, and it isn't taken for a message that waits.
   const state = () => waits(me).at(-1)
-  assert.match(state(), /^Do it \d unsure$/)
+  assert.match(state(), /^Do it unsure$/)
   await me.say('Next'); await me.idle()
   assert.doesNotMatch(me.last(), /Do it/)
   const unsure = me.order().find(i => i.unsure)
   assert.deepEqual(await me.act('again', { id: unsure.id }), { ok: true }); await me.idle()
-  assert.match(me.last(), /nobody can tell whether you had it before[^]*Do it \d\*\*$/)
+  assert.match(me.last(), /nobody can tell whether you had it before[^]*Do it\*\*$/)
   await me.s.close()
 
   // Each file lost, damaged, or an older copy than the other.
@@ -1865,7 +1860,7 @@ test('with the record lost, damaged, older or from a newer build, one taken back
       const was = fs.readFileSync(bookOf(me))
       spoil(me, early)
       for (let n = 0; n < 2; n++) {
-        me = await session(name); await me.read()
+        me = await session(name); await me.read(); await me.settled()
         assert.deepEqual(waits(me), ['Take the gate down unsure'], name)
         const spoiled = ['taken-damaged', 'taken-newer', 'taken-unreadable'].includes(name), aside = fs.readdirSync(me.dir).filter(f => /^first-mate-messages\.own\.unread-\d+\.json$/.test(f))
         assert.equal(me.order().filter(i => i.event === 'unread').length, spoiled && !n ? 1 : 0, name + ' is said once')
@@ -1918,22 +1913,6 @@ test('a message nobody read waits through a change of the Ship’s folder, and g
   assert.equal(me.page().project, fs.realpathSync(other))
 })
 
-// The messages in what Claude Code was handed: what went along, and the message itself. Not what it was told to leave.
-// Under each id it was handed exactly the messages the record names there, once each.
-function exact(me, say = () => '') {
-  const all = lines('handed'), messages = all.length ? saved(bookOf(me)).messages : {}, said = new Map(me.order().filter(i => i.kind === 'you').map(i => [i.id, /^M\d+x/.exec(i.text)?.[0]]))
-  for (const { uuid, text } of all) {
-    const named = Object.entries(messages).filter(([, e]) => Object.hasOwn(e.ids, uuid)).map(([id]) => said.get(id)).filter(Boolean)
-    assert.deepEqual(inside(text).toSorted(), named.toSorted(), `what was given isn’t what was recorded: ${text}\n${say()}`)
-    // The same for commands he played: one is recorded as running or as ended, and that is how it was given.
-    const under = end => runsOf(me).filter(i => Object.hasOwn(messages[uuidOf(i.id + end)]?.ids ?? {}, uuid)), given = parts(text.replace(part(text, 'earlier') ?? '', ''), 'ran')
-    const count = pattern => [...given.matchAll(pattern)].length, live = count(/^It is still running\./gm)
-    assert.deepEqual([live, count(/^In .* the owner (ran|pressed play on):$/gm) - live], [under('').length, under(' ended').length], `other commands were given than were recorded: ${text}\n${say()}`)
-    for (const i of under(' ended')) for (const [mark] of (i.output ?? '').matchAll(/R\d+-\d+x/g)) assert.ok(given.includes(mark), `${mark} wasn’t given: ${text}\n${say()}`)
-  }
-  // It goes again only where First mate hadn't read it, or nobody can tell.
-  for (const i of runsOf(me)) for (const end of ['', ' ended']) for (const how of Object.values(messages[uuidOf(i.id + end)]?.ids ?? {}).slice(0, -1)) assert.ok(['never', 'refused', 'unsure', 'unanswered'].includes(how), `a command was given again after ${how}, ${say()}`)
-}
 test('one the sign-in failed for is there to send again, wherever it stands among the others', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
   const out = path.join(home, 'signed-out'), act = (me, action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
   try {
@@ -2003,7 +1982,6 @@ test('one counts as ended only when Claude Code was seen to act on it', () => {
 
 // Random orders of what the owner does and what goes wrong. MESSAGES_SEEDS=200 looks further.
 // What Claude Code did something about.
-const acted = () => lines('acted').flatMap(inside), times = (list, word) => list.filter(x => x === word).length
 // Killed in the press itself, it is kept if it was written down.
 const wrote = (me, text) => me.died && JSON.stringify(saved(path.join(me.dir, 'own-drafts-v1/drafts.json'))).includes(text)
 // One that got no answer is asked again, as a message of its own with the same words. What went along with it and got
@@ -2013,12 +1991,6 @@ async function asked(me, mine, i, act) {
   for (let { id } = i; id; id = messages[id]?.repeats) ids.push(...Object.keys(messages[id]?.ids ?? {}))
   const goes = mine.filter(x => { const [uuid, how] = Object.entries(messages[x.id]?.ids ?? {}).at(-1) ?? []; return x.id === i.id || how === 'unanswered' && messages[x.id].went?.includes(uuid) && ids.includes(uuid) })
   return (await act('repeat', { id: i.id })).ok && goes
-}
-// What became of a message that was read and that nothing was done about: it says it had no answer, or it went along
-// with one that does and goes again with that. One asked again is there a second time, which says where it is.
-function unlost(me, i, now) {
-  const { messages } = saved(bookOf(me)), [at, how] = Object.entries(messages[i.id]?.ids ?? {}).at(-1) ?? []
-  return how === 'unanswered' && now.some(x => x !== i && (i.unanswered === 'asked' ? messages[x.id].repeats === i.id : ['no', 'asked'].includes(x.unanswered) && messages[x.id].ids[at]))
 }
 // He plays the command that leaves a mark each time it runs. Killed in that very press, it may have run.
 async function playMark(me) {
@@ -2037,10 +2009,25 @@ async function lastOf(me, said, dropped, settle, say) {
   return runsOf(me).length
 }
 async function calm(me) { for (let quiet = 0, n = 0; quiet < 3 && n < 60; n++) { const p = me.page(); quiet = me.died || !p.items.some(i => i.sending) && (p.state === 'off' || p.state === 'idle' && !p.items.some(i => i.queued)) ? quiet + 1 : 0; await wait(15) } }
+// What waits is sent, until nothing does.
+async function sendAll(me, mine, settle) {
+  for (const i of mine().filter(i => i.stuck || i.later)) await me.s.act({ role: 'first-mate', action: 'again', id: i.id }, {}, true)
+  await settle()
+  if (mine().some(i => i.unsent)) await me.act('again', { id: mine().findLast(i => i.unsent).id })
+  for (let n = 0; n < 4 && mine().some(i => i.unsent || i.queued || i.sending); n++) {
+    await settle()
+    if (me.page().state === 'working') await killed(me).catch(() => {}) // on one that stays busy
+    const waiting = mine().findLast(i => i.unsent)
+    if (waiting) await me.act('again', { id: waiting.id })
+  }
+}
+// What each run tries whatever the random orders come to: one held is sent while the turn goes on, one is taken back, and
+// one is still held when the app opens again and is sent then.
+const SURE = ['hold', 'now', 'kill', 'again', 'hold', 'unhold', 'hold', 'reopen', 'now']
 test('whatever the order, no message or played command is lost, and none is given twice or run twice', { timeout: 900_000, skip: real && 'counts the stand-in’s work' }, async t => {
   const out = path.join(home, 'signed-out'), log = path.join(home, 'acted'), from = Number(process.env.MESSAGES_FROM ?? 1), seeds = Number(process.env.MESSAGES_SEEDS ?? 10)
-  let ran = 0, held = 0, released = 0, gone = 0
-  for (let seed = from; seed < from + seeds; seed++) {
+  let ran = 0, held = 0, released = 0, gone = 0, twice = 0
+  for (const seed of [0, ...Array.from({ length: seeds }, (_, n) => from + n)]) {
     let x = seed * 2654435761 % 2 ** 32
     const rnd = n => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n }, any = list => list[rnd(list.length)]
     const name = 'random-' + seed, moves = [], said = [], left = new Map(), spare = new Map(), dropped = [], before = new Map()
@@ -2048,12 +2035,13 @@ test('whatever the order, no message or played command is lost, and none is give
     let me = await session(name), crashed = false, turned, plays = 0
     await me.act('project'); await me.say('show me a mark'); await me.idle()
     const mine = () => me.order().filter(i => i.kind === 'you' && /^M\d+x/.test(i.text)), word = i => /^M\d+x/.exec(i.text)[0]
-    const settle = () => calm(me), reopen = async () => { await me.close(); me = await session(name); await me.read() }
+    // `check` reads the record from the disk, which has it a moment after the page does.
+    const settle = () => calm(me), reopen = async () => { await me.close(); me = await session(name); await me.read(); await me.settled() }
     const say = () => `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${JSON.stringify(me.page().trouble)}\n${fs.readFileSync(log, 'utf8')}\n${JSON.stringify(runsOf(me))}`
     const check = () => {
       const did = acted(), now = mine()
       assert.deepEqual(now.map(word).toSorted(), said.toSorted(), 'each is there once, ' + say())
-      exact(me, say); ranOnce(plays, say)
+      exact(me, say); ranOnce(plays, say); standsOnce(now, word, say)
       // One held for later and removed was never given, and never is.
       for (const w of dropped) assert.equal(times(did, w), 0, `${w} was removed while it waited, ${say()}`)
       for (const i of now) {
@@ -2065,24 +2053,31 @@ test('whatever the order, no message or played command is lost, and none is give
         // It ends as waiting, not sent, can't tell, removed or with no answer, and says which. Otherwise it was read, so
         // Claude Code did something about it, unless `unlost` knows better.
         else if (!n && !i.stuck && !i.unsure && !i.queued && !i.sending && i.unanswered !== 'no') assert.ok(unlost(me, i, now), `${w} was lost, ${say()}`)
+        // Begun on counts for nothing when its turn had no answer: it goes again, or what it went along with does and takes it.
+        if (!i.unanswered && noAnswer(me, i)) assert.ok(unlost(me, i, now), `${w} was left behind, ${say()}`)
         assert.ok(crashed || !i.unsure, `${w} is known, ${say()}`)
       }
     }
-    for (let n = 0; n < 14; n++) {
+    // With 0 for a seed nothing is random: `rnd` always gives 0.
+    const sure = seed ? undefined : SURE, turns = sure?.length ?? 14
+    for (let n = 0; n < turns; n++) {
       // What is held is mostly gone by the next move, so one that does something about it often comes right after.
-      const move = moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'now', 'unhold', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold', 'middle', 'ask', 'play', 'play'])
+      const move = sure ? sure[n] : moves.at(-1) === 'hold' && rnd(3) ? any(['now', 'now', 'now', 'unhold', 'unhold', 'unhold', 'stop', 'kill', 'fail', 'reopen']) : any(['send', 'send', 'send', 'busy', 'command', 'fail', 'mend', 'remove', 'remove', 'undo', 'again', 'kill', 'reopen', 'crash', 'settle', 'swap', 'both', 'hold', 'hold', 'hold', 'now', 'stop', 'unhold', 'middle', 'ask', 'ask', 'twice', 'play', 'play'])
       moves.push(move)
+      if (sure && ['now', 'unhold'].includes(move)) assert.equal(mine().filter(i => i.later).length, 1, 'one is held, ' + say())
       const act = (action, more) => me.s.act({ role: 'first-mate', action, ...more }, {}, true)
       if (move === 'crash') { me.dies(1 + rnd(9)); crashed = true }
       // Killed in that very press, it was sent if the box's record has it.
       const tell = async more => { const text = `M${said.length + dropped.length + 1}x${more}`; if ((await act('send', { text })).ok || wrote(me, text)) said.push(text.split(' ')[0]) }
+      const ask = async i => { const goes = i && await asked(me, mine(), i, act); if (goes) { said.push(word(i)); left.delete(word(i)); for (const w of new Set(goes.map(word))) { before.set(w, times(acted(), w)); spare.set(w, (spare.get(w) ?? 0) + 1) } } return goes }
       if (['send', 'busy', 'crash'].includes(move)) await tell(move === 'busy' ? ' stay busy' : '')
-      // Held until the turn is done: one or two, in a turn that goes on.
+      // Held until the turn is done: one or two, in a turn that goes on. Nothing is held unless it is asked for in that turn, so
+      // only what becomes of this message ends the wait: not an older one that didn’t go, and not this one on its way.
       if (move === 'hold') {
-        if (me.page().state !== 'working') { const text = `M${said.length + dropped.length + 1}x stay busy`; if ((await act('send', { text })).ok || wrote(me, text)) { said.push(text.split(' ')[0]); await me.until('it to begin', p => me.died || p.state === 'working' || p.items.some(i => i.stuck || i.unsent)).catch(() => {}) } }
+        if (me.page().state !== 'working') { const text = `M${said.length + dropped.length + 1}x stay busy`; if ((await act('send', { text })).ok || wrote(me, text)) { said.push(text.split(' ')[0]); await me.until('it to begin', p => me.died || p.state === 'working' || p.items.some(i => i.text === text && !i.sending && (i.stuck || i.unsent))).catch(() => {}) } }
         for (let k = 0; k <= rnd(2); k++) { const text = `M${said.length + dropped.length + 1}x`; if (!me.died && ((await act('send', { text, later: true })).ok || wrote(me, text))) said.push(text) }
       }
-      if (move === 'now') { const i = any(mine().filter(i => i.later)); if (i) { if (rnd(3) === 0) { me.dies(1 + rnd(9)); crashed = true } released++; await act('again', { id: i.id }) } }
+      if (move === 'now') { const i = any(mine().filter(i => i.later)); if (i) { if (!sure && rnd(3) === 0) { me.dies(1 + rnd(9)); crashed = true } released++; await act('again', { id: i.id }) } }
       if (move === 'stop') await act('stop')
       if (move === 'unhold') { const i = any(mine().filter(i => i.later)); if (i && ((await act('drop', { id: i.id })).ok || me.died && !wrote(me, i.text))) { said.splice(said.indexOf(word(i)), 1); dropped.push(word(i)) } }
       if (move === 'command') await act('send', { text: '/context' })
@@ -2091,10 +2086,8 @@ test('whatever the order, no message or played command is lost, and none is give
       if (move === 'remove') { const i = any(mine().filter(i => i.unsent || i.unsure)); if (i && (await act('drop', { id: i.id })).ok) left.set(word(i), times(acted(), word(i))); else turned = i }
       if (move === 'undo') { const i = any(mine().filter(i => i.undo)); if (i && (await act('undo', { id: i.id })).ok) left.delete(word(i)); else turned = i }
       if (move === 'again') { const i = any(mine().filter(i => i.unsent || i.unsure || i.stuck)); if (i && (await act('again', { id: i.id })).ok && i.unsure) spare.set(word(i), (spare.get(word(i)) ?? 0) + 1) }
-      if (move === 'ask') {
-        const i = any(mine().filter(i => i.unanswered === 'no')), goes = i && await asked(me, mine(), i, act)
-        if (goes) { said.push(word(i)); left.delete(word(i)); for (const w of new Set(goes.map(word))) { before.set(w, times(acted(), w)); spare.set(w, (spare.get(w) ?? 0) + 1) } }
-      }
+      if (move === 'ask') await ask(any(mine().filter(i => i.unanswered === 'no')))
+      if (move === 'twice' && await askTwice({ me, mine, word, act, tell, settle, ask, left, out, busy: rnd(2) })) twice++
       // One taken back is put back while another goes.
       if (move === 'swap') { const [i, other] = mine().filter(i => i.unsent); if (other && (await act('drop', { id: i.id })).ok) { await act('again', { id: other.id }); await act('undo', { id: i.id }) } }
       // Both were on their way when the app was killed, and he sends one of them again.
@@ -2127,25 +2120,18 @@ test('whatever the order, no message or played command is lost, and none is give
     // He signs in and sends whatever waits. Then nothing is left, and all is where it was said to be.
     fs.rmSync(out, { force: true })
     await reopen(); check()
-    for (const i of mine().filter(i => i.stuck || i.later)) await me.s.act({ role: 'first-mate', action: 'again', id: i.id }, {}, true)
-    await settle()
-    if (mine().some(i => i.unsent)) await me.act('again', { id: mine().findLast(i => i.unsent).id })
-    for (let n = 0; n < 4 && mine().some(i => i.unsent || i.queued || i.sending); n++) {
-      await settle()
-      if (me.page().state === 'working') await killed(me).catch(() => {}) // on one that stays busy
-      const waiting = mine().findLast(i => i.unsent)
-      if (waiting) await me.act('again', { id: waiting.id })
-    }
-    await settle(); check()
+    await sendAll(me, mine, settle)
+    await settle(); await me.settled(); check()
     assert.ok(!mine().some(i => i.unsent), `seed ${seed}: ${moves.join(', ')}\n${waits(me).join('\n')}\n${JSON.stringify(me.page().trouble)}`)
     ran += await lastOf(me, said, dropped, settle, say); check()
     await reopen(); check()
     await me.close()
     gone += dropped.length
+    if (sure) { assert.deepEqual([held > 0, released, gone], [true, 2, 1], 'each was tried, ' + moves.join(', ')); t.diagnostic(`the fixed order: ${held} times one was seen held, ${released} sent now, ${gone} removed while held`) }
     if (said.length > 3) assert.ok(lines('handed').length, `seed ${seed}: nothing ever went, so nothing was tried`)
   }
-  t.diagnostic(`${seeds} orders: ${held} times one was seen held, ${released} sent now, ${gone} removed while held`)
-  assert.ok(ran && (seeds <= 5 || held && released && gone), 'commands were played, and the ones held were tried')
+  t.diagnostic(`${seeds} orders and the fixed one: ${held} times one was seen held, ${released} sent now, ${gone} removed while held, ${twice} asked again twice`)
+  assert.ok(ran && (seeds <= 5 || held && released && gone) && (seeds <= 20 || twice), 'commands were played, and the ones held and asked again twice were tried')
   for (const x of ['acted', 'handed', 'played']) fs.rmSync(path.join(home, x))
 })
 
@@ -2786,7 +2772,7 @@ async function quizzed(name) {
 }
 test('a finished quiz reaches First mate once, and a restart asks the conversation before it says so', { timeout: 60_000 }, async () => {
   const w = await quizzed('quiz-restart')
-  w.me.s.typed.keep('first-mate', { text: 'Half written' })
+  await w.me.s.typed.keep('first-mate', { text: 'Half written' })
   for (const i of [0, 1, 2]) await w.answer(i, 0)
   await w.until('sent')
   assert.deepEqual([w.mine(), w.me.s.typed.read('first-mate').text], [1, 'Half written'])
@@ -2967,7 +2953,7 @@ test('with every record on this Mac gone, it says how many answers may not have 
   assert.deepEqual(rulings.beside({}).told, [], 'none is offered to send again')
   await start('gone', { blank: false })
   assert.equal(gone(), 1, 'still said after a restart')
-  assert.equal(rulings.seenGone(), true)
+  assert.equal(await rulings.seenGone(), true)
   assert.equal(gone(), undefined)
   await start('gone', { blank: false })
   assert.equal(gone(), undefined)

@@ -14,7 +14,9 @@
 .development [data-own-code-head] > [data-own-act=halt] { color: var(--ink); }
 .development [data-own-code-head] > [data-own-act=run] { color: var(--primary); }
 .development [data-own-code-head] > [data-own-act=run][aria-disabled=true] { color: var(--muted); background: none; cursor: default; }
-.development [data-own-code-head] > [data-own-act=run]:not([aria-disabled=true]):hover { background: var(--primary); color: var(--on-primary); }
+.development [data-own-code-head] > [data-own-act=run]:not([aria-disabled=true]):not([data-starting]):hover { background: var(--primary); color: var(--on-primary); }
+/* The press waits for the disk. */
+.development [data-own-code-head] > [data-own-act=run][data-starting]:enabled { display: flex; align-items: center; gap: var(--talk-space-4); width: auto; padding-inline: var(--talk-space-4); color: var(--ink-2); background: none; cursor: default; }
 .development [data-own-code][data-own-code] pre { border: 0; border-radius: 0; background: none; white-space: pre-wrap; padding: var(--talk-space-4) var(--talk-space-12) var(--talk-space-10); }
 .development [data-own-code][data-own-code] pre:focus-visible { outline-offset: calc(-1 * var(--pref-ring)); }
 .development [data-own-code] mark { margin-inline: var(--talk-rule); padding-inline: var(--talk-space-4); border-radius: var(--r-sm); background: color-mix(in srgb, var(--attention) 26%, transparent); color: var(--ink); }
@@ -67,3 +69,4 @@
 .development [data-own]:has([data-own-run]:not([hidden])) [data-own-box] { padding-bottom: var(--talk-space-24); }
 .development [data-own-unread] { position: absolute; inset: auto var(--talk-space-14) var(--talk-space-4); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: max(.86em, var(--desk-min-type)); }
 .development [data-own-unread]:has(+ [data-own-feedback]:not(:empty)) { visibility: hidden; }
+.development [data-crew-quit-roles] code { min-width: 0; padding-inline-start: var(--talk-space-10); border-inline-start: var(--talk-rule) solid var(--divider); white-space: pre-wrap; overflow-wrap: anywhere; font: max(.91em, var(--desk-min-type))/1.5 var(--mono); }
