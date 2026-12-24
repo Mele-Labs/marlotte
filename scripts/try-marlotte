@@ -6,6 +6,7 @@
 //     scripts/try-marlotte stop              quit the window and stop that Engine, and nothing else
 //     scripts/try-marlotte copies            list the copies of what was written
 //     scripts/try-marlotte restore <copy>    go back to one. What is there now is copied first.
+//     scripts/try-marlotte bring <store>     add the Voyages of another Engine, from a copy of its store
 //
 // The first prepare needs D3_INPUTS, the verified offline packaging seed (scripts/d3-c2/README.md).
 // It needs macOS, Node, tsc, python3 and the crates in the Cargo cache. It uses no network.
@@ -38,13 +39,13 @@ process.emitWarning = quiet
 process.umask(0o077)
 
 const fail = message => { console.error(message); process.exit(1) }
-const usage = () => { console.error('usage: scripts/try-marlotte prepare | open | stop | copies | restore <copy>'); process.exit(64) }
+const usage = () => { console.error('usage: scripts/try-marlotte prepare | open | stop | copies | restore <copy> | bring <store>'); process.exit(64) }
 let given
 // Loaded by a test, it runs nothing.
 const running = require.main === module
 try { given = parseArgs({ ...(running ? {} : { args: ['copies'] }), allowPositionals: true, options: { name: { type: 'string', default: 'marlotte' }, hidden: { type: 'boolean', default: false } } }) } catch { usage() }
 const { values: { name, hidden }, positionals: [command, which, ...extra] } = given
-if (extra.length || !/^[a-z][a-z0-9]{0,20}$/.test(name) || (which !== undefined) !== (command === 'restore')) usage()
+if (extra.length || !/^[a-z][a-z0-9]{0,20}$/.test(name) || (which !== undefined) !== ['restore', 'bring'].includes(command)) usage()
 
 const SHIP = 'marlotte', EVERY = hidden ? 2000 : 60_000
 const root = path.join(__dirname, '..')
@@ -412,10 +413,48 @@ function settle() {
   return { last: put(inCopy(last), both(words(inCopy(last, '.')), words(base)), [inCopy(last, '.'), base]), usable: false, wrong }
 }
 
+// Adds the Voyage entries of the store at `file` after those that are here, in one transaction. Each keeps
+// all it has but `seq`, its place in the whole record, which nothing else in an entry names.
+function bring(file) {
+  const from = new DatabaseSync(file, { readOnly: true }), to = new DatabaseSync(store)
+  try {
+    const TABLE = 'voyage_entries', wanted = columns(to, TABLE).filter(name => name !== 'seq')
+    if (from.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw Error('That store is damaged.')
+    if (JSON.stringify(columns(from, TABLE).filter(name => name !== 'seq')) !== JSON.stringify(wanted)) throw Error('That store keeps Voyages in another way than this Marlotte does.')
+    const entries = db => db.prepare(`SELECT ${wanted.join()} FROM ${TABLE} ORDER BY seq`).all()
+    // The scope a Voyage starts with is its own for good.
+    const missions = list => new Set(list.filter((row, i) => row.kind === 'voyage' && list.findIndex(other => other.voyage === row.voyage) === i).map(row => JSON.parse(row.body).scope).filter(scope => scope?.startsWith('mission:')))
+    const everything = () => Object.fromEntries(tables(to).filter(name => name !== TABLE).map(name => [name, sha(JSON.stringify(rows(to, name, columns(to, name))))]))
+    to.exec('BEGIN IMMEDIATE')
+    const theirs = entries(from), mine = entries(to), before = everything(), had = rows(to, TABLE, ['seq', ...wanted])
+    const by = key => new Map(mine.map(row => [key(row), row])), ids = by(row => row.id), voyages = by(row => row.voyage)
+    const calls = by(row => JSON.stringify([row.caller_kind, row.caller_id, row.key]))
+    const added = theirs.filter(row => !ids.has(row.id)), slugs = new Set(added.map(row => row.voyage))
+    // A Voyage is brought whole, or is here already with every entry as it was. It can have more here since.
+    for (const row of theirs) {
+      const here = ids.get(row.id) ?? calls.get(JSON.stringify([row.caller_kind, row.caller_id, row.key]))
+      if (here ? JSON.stringify(here) !== JSON.stringify(row) : voyages.has(row.voyage)) throw Error(`The Voyage ${row.voyage} is here already, and is not the same (${here ? 'entry ' + here.id : 'entry ' + row.id + ' is not here'}).`)
+    }
+    const insert = to.prepare(`INSERT INTO ${TABLE} (${wanted.join()}) VALUES (${wanted.map(() => '?').join()})`)
+    for (const row of added) insert.run(...wanted.map(name => row[name]))
+    const check = () => {
+      const now = new Set(rows(to, TABLE, ['seq', ...wanted])), brought = new Set(theirs.map(row => row.id))
+      if (JSON.stringify(entries(to).filter(row => brought.has(row.id))) !== JSON.stringify(theirs)) throw Error('What was added is not what that store has.')
+      if (now.size !== had.length + added.length || !had.every(row => now.has(row)) || JSON.stringify(everything()) !== JSON.stringify(before)) throw Error('Something that was here changed.')
+    }
+    check()
+    to.exec('COMMIT')
+    try { check() } catch (error) { throw Object.assign(error, { written: true }) }
+    const old = missions(mine)
+    return { entries: added.length, voyages: slugs.size, missions: [...missions(added)].filter(scope => !old.has(scope)).length }
+  } finally { if (to.isTransaction) to.exec('ROLLBACK'); from.close(); to.close() }
+}
+
 const doing = {
   prepare: 'Marlotte is being built. That can take a few minutes. Wait for it to finish, then run this again.',
   restore: 'An earlier copy is being put back. Wait for it to finish, then run this again.',
   stop: 'Marlotte is closing. Wait a moment, then run this again.',
+  bring: 'Voyages are being added. Wait for it to finish, then run this again.',
   opening: 'Marlotte is already opening. Its window comes up when it is ready.',
   open: 'Marlotte is open. Quit it first, or run: scripts/try-marlotte stop',
 }
@@ -568,6 +607,7 @@ async function keep() {
   process.exit(code === 0 && !lost && !told ? 0 : 1)
 }
 
+const many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`
 const tally = copy => { const { revisions, drafts } = manifest(copy); return `${revisions} saved versions, ${drafts} drafts` }
 const commands = {
   async prepare() {
@@ -632,6 +672,19 @@ const commands = {
     const copy = put(inCopy(which), words(inCopy(which, '.')), [inCopy(which, '.')])
     await lay(copy)
     console.log('Put back: ' + tally(copy) + '. What was there before is still in copies.')
+  },
+  async bring() {
+    built()
+    // `alone` would end an Engine that outlived its window.
+    if (processes().some(({ command }) => [path.join(base, 'marlotte-fleetd'), ...apps.map(app => app + '/')].some(ours => command.startsWith(ours)))) fail(doing.open)
+    await alone('bring')
+    if (!fs.existsSync(which)) fail('There is no store at ' + which)
+    if (!fs.existsSync(ready) || !fs.existsSync(store)) fail('This Marlotte is not finished. Open it once, quit, then run this again.')
+    const copy = copyNow()
+    let done
+    try { done = bring(which) } catch (error) { fail(error.message + (error.written ? `\nTo go back to how it was: ${path.join(root, 'scripts/try-marlotte')} restore ${copy}` : '\nNo Voyage was added.')) }
+    console.log((done.entries ? `Added ${many(done.voyages, 'Voyage')} and ${many(done.missions, 'Mission')}, ${many(done.entries, 'entry', 'entries')} in all.` : 'Those Voyages are all here already. Nothing was added.')
+      + ` Every entry matches, and all that was here is as it was.\nTo undo it: ${path.join(root, 'scripts/try-marlotte')} restore ${copy}`)
   },
   keep() {
     if (fs.fstatSync(3, { throwIfNoEntry: false })?.ino !== fs.statSync(lock).ino) usage()
