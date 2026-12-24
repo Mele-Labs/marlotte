@@ -62,6 +62,13 @@ class Limits(unittest.TestCase):
         self.assertEqual(code, 0, out)
         return out
 
+    def caps(self):
+        return json.loads((self.root / "limits.json").read_text())["caps"]
+
+    def commit(self, message="work"):
+        self.git("add", "-A")
+        self.git("commit", "-qm", message)
+
     # New code
 
     def test_new_file_at_and_over_the_limit(self):
@@ -179,6 +186,94 @@ class Limits(unittest.TestCase):
         self.assertEqual(self.run_check("--record")[0], 1)
         self.assertEqual(json.loads((self.root / "limits.json").read_text())["caps"]["file-lines"], {"a.txt": {"": [25]}, "b.txt": {"": [30]}})
 
+    def test_record_keeps_the_cap_of_what_grew(self):
+        self.write("a.py", function("same", 15))
+        self.write("b.py", function("same", 12))
+        self.limits(None, {"a.py": {"same": [15]}, "b.py": {"same": [12]}})
+        self.land()
+        self.write("a.py", function("same", 16))
+        self.write("b.py", "y = 1\n")
+        self.write("c.py", function("same", 11))
+        self.run_check("--record")
+        self.assertEqual(self.caps()["function-lines"], {"a.py": {"same": [15]}, "c.py": {"same": [11]}})
+        self.assert_broken("same is 16 lines", "may not pass 15")
+
+    def test_record_gives_each_size_the_smallest_cap_that_covers_it(self):
+        self.write("a.py", function("same", 18))
+        self.write("b.py", function("same", 13))
+        self.limits(None, {"a.py": {"same": [18]}, "b.py": {"same": [13]}})
+        self.land()
+        self.write("a.py", "y = 1\n")
+        self.write("b.py", "y = 2\n")
+        self.write("c.py", function("same", 12))
+        self.write("d.py", function("same", 17))
+        self.assertEqual(self.run_check("--record")[0], 0)
+        self.assertEqual(self.caps()["function-lines"], {"c.py": {"same": [12]}, "d.py": {"same": [17]}})
+
+    def test_record_of_some_files_leaves_the_others_alone(self):
+        for name in ("a.txt", "b.txt"):
+            self.write(name, "x\n" * 30)
+        self.limits({"a.txt": {"": [30]}, "b.txt": {"": [30]}})
+        self.land()
+        for name in ("a.txt", "b.txt"):
+            self.write(name, "x\n" * 25)
+        self.assertEqual(self.run_check("--record", "a.txt")[0], 0)
+        self.assertEqual(self.caps()["file-lines"], {"a.txt": {"": [25]}, "b.txt": {"": [30]}})
+        self.assertEqual(self.run_check("--record", "nowhere.txt")[0], 2)
+
+    def test_a_renamed_file_keeps_its_cap_untracked_grown_or_replaced(self):
+        long = "".join(f"line {i} of a long file\n" for i in range(30))
+        self.write("a.txt", long)
+        self.limits({"a.txt": {"": [30]}})
+        self.land()
+        (self.root / "a.txt").rename(self.root / "b.txt")  # not staged
+        self.assert_broken("It was a.txt, which has a cap", "scripts/check-limits --record b.txt")
+        self.assertEqual(self.git("status", "--porcelain"), "D a.txt\n?? b.txt")
+        self.write("a.txt", "something else\n")
+        self.assertEqual(self.run_check("--record", "b.txt")[0], 0)
+        self.assertEqual(self.caps()["file-lines"], {"b.txt": {"": [30]}})
+        self.write("b.txt", long + "more\n")
+        self.assertIn("RAISED  b.txt, file-lines: 30 to 31", self.run_check("--raise", "both grew it", "b.txt")[1])
+        self.assertEqual(self.caps()["file-lines"], {"b.txt": {"": [31]}})
+
+    def test_a_stricter_limit_takes_caps_for_what_it_newly_covers(self):
+        self.write("a.txt", "x\n" * 19)
+        self.write("docs/b.txt", "x\n" * 30)
+        self.write("c.txt", "x\n" * 25)
+        self.limits({"c.txt": {"": [25]}})
+        self.land()
+        self.limits({"c.txt": {"": [25]}}, rules=[{**RULES[0], "limit": 15}, RULES[1]], leave_out=["*.json"])
+        self.assert_broken("a.txt", "docs/b.txt")
+        self.write("c.txt", "x\n" * 26)
+        self.run_check("--record")
+        self.assertEqual(self.caps()["file-lines"], {"a.txt": {"": [19]}, "c.txt": {"": [25]}, "docs/b.txt": {"": [30]}})
+        self.write("c.txt", "x\n" * 25)
+        self.assert_holds()
+
+    # What Lizard would skip
+
+    def test_nothing_hides_a_long_function(self):
+        self.write(".gitignore", "hidden.py\n")
+        self.limits()
+        self.land()
+        long = function("long_one", 11)
+        for name, text in (("a.mts", function("long_one", 11, "ts")), ("a.py", "# GENERATED " + "CODE\n" + long),
+                           ("b.py", "# #lizard " + "forgive global\n" + long), ("c.py", "# #lizard " + "forgives\n" + long),
+                           ("hidden.py", long), ("d.py", long), ("e.py", long)):
+            self.write(name, text)
+        self.git("add", "-Af")
+        out = self.run_check()[1]
+        self.assertEqual(out.count("long_one is 11 lines"), 7, out)
+
+    def test_a_file_lizard_can_not_read_is_not_a_pass(self):
+        self.limits()
+        self.land()
+        self.write("docs/lizard", '#!/bin/sh\n[ "$1" = --version ] && echo 1.26.2 || echo "Error: Fail to parse a file" >&2\n')
+        (self.root / "docs/lizard").chmod(0o755)
+        code, out = self.run_check(env={"LIZARD": str(self.root / "docs/lizard")})
+        self.assertEqual(code, 2, out)
+        self.assertIn("Fail to parse", out)
+
     # A commit, and what it is compared with
 
     def test_a_commit_is_checked_as_committed(self):
@@ -217,18 +312,66 @@ class Limits(unittest.TestCase):
         self.write("b.txt", "x\n" * 23)
         self.assert_broken("b.txt", "may not pass 22")
 
-    def test_a_raise_does_not_cover_a_new_file_or_more_than_is_there(self):
+    def test_a_raise_does_not_cover_what_is_new_or_more_than_it_says(self):
         self.write("a.txt", "x\n" * 30)
         self.limits({"a.txt": {"": [30]}})
         self.land()
         self.write("new.txt", "x\n" * 30)
         self.assertEqual(self.run_check("--raise", "why", "new.txt")[0], 2)
-        entry = {"rule": "file-lines", "name": "", "from": 30, "to": 40, "why": "room"}
+        entry = {"rule": "file-lines", "name": "", "from": 30, "to": 40, "why": "both grew it", "file": "a.txt"}
         self.write("a.txt", "x\n" * 35)
-        self.limits({"a.txt": {"": [40]}}, raised=[{**entry, "file": "a.txt"}])
+        self.limits({"a.txt": {"": [41]}}, raised=[entry])
+        self.assert_broken("The cap of 41 for a.txt is new or higher")
+        self.limits({"a.txt": {"": [40]}}, raised=[{**entry, "why": " "}])
         self.assert_broken("The cap of 40 for a.txt is new or higher")
-        self.limits({"a.txt": {"": [30]}, "new.txt": {"": [30]}}, raised=[{**entry, "file": "new.txt", "to": 30}])
-        self.assert_broken("The cap of 30 for new.txt is new or higher")
+
+    def test_a_raise_does_not_cover_a_new_function_in_an_old_file(self):
+        self.write("a.py", function("old", 9))
+        self.limits()
+        self.land()
+        self.write("a.py", function("old", 9) + function("new", 11))
+        code, out = self.run_check("--raise", "why", "a.py")
+        self.assertEqual(code, 2, out)
+        self.assertIn("New there: new in a.py", out)
+        self.assertEqual(self.caps(), {"file-lines": {}, "function-lines": {}})
+        self.write("a.py", function("old", 11))
+        self.assertIn("RAISED  a.py old, function-lines: 10 to 11", self.run_check("--raise", "both grew it", "a.py")[1])
+
+    def test_landings_that_hold_one_by_one_hold_against_an_older_published_base(self):
+        self.write("a.txt", "x\n" * 30)
+        self.limits({"a.txt": {"": [30]}})
+        self.land()
+        self.git("branch", "published", "main")
+
+        def next_landing(*args, code=0):
+            self.assertEqual(self.run_check(*args)[0], code) if args else None
+            self.commit()
+            self.assert_holds("--at", "HEAD", "--base", "main")
+            self.git("push", "-q", ".", "HEAD:main")
+            return self.assert_holds("--at", "HEAD", "--base", "published")
+
+        self.write("new.txt", "x\n" * 20)
+        self.write("a.txt", "x\n" * 33)
+        next_landing("--raise", "one and two", "a.txt")
+        self.write("a.txt", "x\n" * 35)
+        self.write("new.txt", "x\n" * 24)
+        out = next_landing("--raise", "three", "a.txt", "new.txt")
+        self.assertIn("RAISED  a.txt, file-lines: 30 to 35. one and two; three", out)
+        self.assertIn("RAISED  new.txt, file-lines: 20 to 24. three", out)
+        self.write("a.txt", "x\n" * 32)  # shrinking after a raise
+        self.assertIn("30 to 32", next_landing("--record", "a.txt"))
+        self.write("a.txt", "x\n" * 35)  # and the same size again
+        next_landing("--raise", "three", "a.txt")
+        self.git("mv", "a.txt", "b.txt")
+        self.assertIn("RAISED  b.txt, file-lines: 30 to 35", next_landing("--record", "b.txt"))
+
+    def test_a_raise_stays_on_record(self):
+        self.write("a.txt", "x\n" * 30)
+        entry = {"rule": "file-lines", "name": "", "from": 25, "to": 30, "why": "both grew it", "file": "a.txt"}
+        self.limits({"a.txt": {"": [30]}}, raised=[entry])
+        self.land()
+        self.limits({"a.txt": {"": [30]}})
+        self.assert_broken('gone from "raised"')
 
     # When it can't check, it never says that it holds
 
@@ -245,13 +388,17 @@ class Limits(unittest.TestCase):
         self.limits()
         self.assertEqual(self.run_check(env={"LIZARD": "/usr/bin/true"})[0], 2)
         self.assertEqual(self.run_check("--base", "nowhere")[0], 2)
+        self.assertEqual(self.run_check("--raise", " ", "short.py")[0], 2)
+        self.assertEqual(self.run_check("short.py")[0], 2)
+        (self.root / "limits.json").write_bytes(b"\xff")  # an error this script doesn't expect
+        self.assertEqual(self.run_check()[0], 2)
 
     def test_any_command_can_measure(self):
         size = {"id": "build-time", "unit": "seconds", "limit": 60, "new": "Make it quicker.", "grown": "Make it quicker."}
-        self.limits(rules=[{**size, "measure": ["echo", '{"file": "app", "value": 59}']}], caps={})
+        self.limits(rules=[{**size, "measure": ["echo", '{"file": "app", "value": 60}']}], caps={})
         self.land()
         self.assert_holds()
-        self.limits(rules=[{**size, "measure": ["echo", '{"file": "app", "value": 61}']}], caps={})
+        self.limits(rules=[{**size, "measure": ["echo", '{"file": "app", "value": 60.2}']}], caps={})
         self.assert_broken("app  [build-time]", "61 seconds. The limit is 60. Make it quicker.")
         found = json.loads(self.run_check("--json")[1])
         self.assertEqual((found["holds"], found["rules"][0]["largest"], found["broken"][0]["allowed"]), (False, 61, 60))
