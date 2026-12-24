@@ -3186,7 +3186,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz, steps: lastView.steps } : undefined,
       draw: () => render(lastView), read: () => observe(),
       open: () => go({ view: 'quiz' }), leave: () => void go({ view: 'overview' }),
-      converse: () => void crew?.start(),
+      converse: () => void crew?.start(), write: text => crew?.write(text),
       sending: words.sending, recorded: words.recorded, written: words.written,
       openIn: async (slug, there, plan) => {
         if (!(lastView?.state === 'ready' && lastView.voyage.slug === slug)) await choose(slug)
@@ -5070,7 +5070,13 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let was = side.host.hidden
     new MutationObserver(() => { if (was !== side.host.hidden) { was = side.host.hidden; journey?.crewChanged?.() } }).observe(side.host, { attributes: true, attributeFilter: ['hidden'] })
   }
-  return { message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { message: (role: string, id: string) => talks.get(role)?.message(id), beside: () => side?.toggle(),
+    // Words for First mate, in its message box where that shows here, or else beside this.
+    write: (text: string) => {
+      if (!ownRole(firstMate)) return
+      if (!talk(firstMate).el.getClientRects().length) side?.show()
+      talk(firstMate).write(text)
+    }, visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

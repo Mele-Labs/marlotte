@@ -36,10 +36,12 @@ export function attachBeside(root: HTMLElement, o: { talk(): Conversation | unde
     sync()
     o.talk()!.start()
   }
+  // Shown if it isn't, for words on their way to it.
+  const show = () => { if (host.hidden) { wanted = false; toggle() } }
   button.onclick = toggle
   new MutationObserver(sync).observe(main, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] })
   // A title is typed in a field, which changes nothing the observer sees.
   main.addEventListener('input', sync)
   sync()
-  return { host, toggle, sync }
+  return { host, toggle, show, sync }
 }

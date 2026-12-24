@@ -33,7 +33,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   // What they wrote about the plan and haven't sent.
   written?: (slug: string) => string
 }) {
-  let place: QuizPlace = {}, shown: string | undefined, listed: { entry: string; given: boolean }[] = [], sending = false, asked: { slug: string; now: Asking } | undefined
+  let place: QuizPlace = {}, shown: string | undefined, listed: { entry: string; given: boolean }[] = [], sending = false, saving = false, asked: { slug: string; now: Asking } | undefined
   const title = () => pane.querySelector<HTMLElement>('[id$=quiz-title]')
   const field = () => pane.querySelector<HTMLTextAreaElement>('[data-quiz-form] textarea')
   const boxes = () => [...pane.querySelectorAll<HTMLInputElement>('[data-quiz-form] input')]
@@ -45,25 +45,44 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     const quiz = pane.querySelector<HTMLElement>('[data-quiz]')
     if (quiz) quiz.dataset.step = step
     if (quiz) host.near ? host.near(quiz) : quiz.scrollIntoView({ block: 'start' })
-    title()?.focus({ preventScroll: true })
+    if (!early) title()?.focus({ preventScroll: true })
   }
   // The question they were at is gone, so in the conversation the next one comes into view, down to its buttons.
   const next = () => {
     const quiz = pane.querySelector<HTMLElement>('[data-question]')
     if (!quiz || !host.near) return
     host.near(quiz)
-    if (!pane.contains(document.activeElement)) title()?.focus({ preventScroll: true })
+    if (!early && !pane.contains(document.activeElement)) title()?.focus({ preventScroll: true })
   }
-  // What they typed while an answer was being saved and there was no box to type in. It goes in the next one.
-  let early = ''
+  // What they type while an answer is being saved, with no box to type in, goes in a field of its own out of sight: accents,
+  // other ways of writing and Return are the same there as in any other. Then it goes in the next question's box.
+  let early: HTMLTextAreaElement | undefined, midway = false, late = false
+  const catches = () => {
+    if (!early) {
+      const box = early = document.createElement('textarea')
+      box.dataset.quizEarly = ''
+      box.setAttribute('aria-label', 'Write on')
+      box.addEventListener('compositionstart', () => { midway = true })
+      // Half a letter waits for the rest of it.
+      box.addEventListener('compositionend', () => { midway = false; if (late) setTimeout(land) })
+      document.body.append(box)
+    }
+    early.focus({ preventScroll: true })
+  }
   const land = () => {
-    const box = field(), text = early
-    early = ''
-    if (!text) return
-    if (!box) return host.write?.(text)
-    box.focus()
-    box.setRangeText(text, box.value.length, box.value.length, 'end')
-    box.dispatchEvent(new Event('input', { bubbles: true }))
+    if (midway) return void (late = true)
+    late = false
+    const held = early, text = held?.value ?? '', on = !!held && document.activeElement === held
+    early = undefined
+    const box = field()
+    if (!text) { if (on) title()?.focus({ preventScroll: true }) }
+    else if (!box) host.write?.(text)
+    else {
+      box.focus()
+      box.setRangeText(text, box.value.length, box.value.length, 'end')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    held?.remove()
   }
   // Said in the place, so the pane drawn again still says it.
   const say = (text: string, problem = false) => {
@@ -84,12 +103,12 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       say(place.from === undefined && !z.answers[i] ? 'Choose one, write your own or skip.' : 'Choose one or write your own.')
       return boxes()[0]?.focus()
     }
-    sending = true
+    sending = saving = true
     const was = place
     let result: Awaited<ReturnType<Send>> = false
     try { result = await port.quiz({ action, voyage: now!.slug, question, ...(action === 'answer' ? { ...(pick === undefined ? {} : { pick: Number(pick) }), words } : {}) }) } catch {}
     if (result === true || result === 'changed') await host.read()
-    sending = false
+    sending = saving = false
     // The owner went elsewhere, or another quiz arrived meanwhile.
     if (place !== was || !pane.querySelector('[data-quiz]')) return land()
     if (result !== true) {
@@ -212,15 +231,14 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       return
     }
     const letter = ([...event.key].length === 1 || ['Dead', 'Process'].includes(event.key)) && event.key !== ' ' && !event.metaKey && !event.ctrlKey
-    // Nothing is asked here any more, and they write on.
-    if (letter && !sending && !field() && (at === pane || at === title())) return host.write?.('')
+    // Nothing is asked here any more, and they write on. On a Voyage's own page a letter is only for this on the quiz itself.
+    if (letter && !sending && !field() && (at === title() || (at === pane && host.near))) return host.write?.('')
+    // The page drawn again meanwhile may have left the keyboard on the pane. The key itself lands there too.
+    if (letter && saving && !(at instanceof HTMLTextAreaElement) && (at === pane || at.closest('[data-quiz]'))) return catches()
     if (!at.closest('[data-quiz]')) return
     if (event.key === 'Enter' && event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.repeat) {
       const go = pane.querySelector<HTMLButtonElement>('[data-quiz-answer]')
       if (go) { event.preventDefault(); if (settled(go, true)) void send('answer', go.dataset.quizOn!) }
-    } else if (sending && !(at instanceof HTMLTextAreaElement) && !event.metaKey && !event.ctrlKey && (early || event.key !== ' ') && ([...event.key].length === 1 || (early && event.key === 'Backspace'))) {
-      event.preventDefault()
-      early = event.key === 'Backspace' ? early.slice(0, -1) : early + event.key
     } else if (at.matches('[id$=quiz-title], [id$=quiz-said]') && field() && letter) {
       // They write on, so what they write goes where they can see it. The key itself lands there too.
       const box = field()!
