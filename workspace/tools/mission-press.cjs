@@ -147,7 +147,8 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   const page = await context.newPage()
   require('./patient.cjs')(page)
   page.setDefaultTimeout(4000)
-  await page.goto(ORIGIN + 'index.html')
+  // 200 Voyages took 3.4 s to open on a busy Mac. How long opening takes isn't what these checks say.
+  await page.goto(ORIGIN + 'index.html', { timeout: 20000 })
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
   await page.waitForFunction(() => document.querySelector('[data-home-brief]')?.childElementCount || document.querySelector('[data-home-pages]:not([hidden])'))
   return { page, context }
