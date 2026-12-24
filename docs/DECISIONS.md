@@ -356,4 +356,8 @@ This covers reading pull requests, their checks and their deployments. Merging, 
 - The org chart shows the whole crew, including anyone who hasn't started yet.
 - The way to the org chart is subtler than a row among the crew.
 
+**Leaving notes.** "I think it can be a more intuitive experience." Right clicking "is really nice" and stays. The shortcut, Command-Option-N, "doesn't feel as good. I should be able to drag across an area to leave a note". "I dont like the little stickies that take over the screen": a note already left must not cover the app.
+
+**Customize.** "customize sucks so far". It is redesigned, and the owner sees it before it is built.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
