@@ -15,6 +15,23 @@
 //
 // Something written since on the side that would be left out stops either one. It says where that is and how to get it.
 //
+// CHECK THE TRIAL ONCE, right after bringing it and before anything new is written in Marlotte.
+// Not proven: the packed app passes its real path to the lookup. The tests run a packed trial in /private/tmp and tell it which
+// path to look by, as it opens nowhere else but in the owner's own ~/.marlotte-trial. If the lookup fails, two First mates go
+// on with one conversation. Send no message in the trial for this: if it fails, a real First mate gets it.
+//
+//     Before   scripts/try-marlotte open, then open First mate's conversation. It says Starting, then Ready. If it never says
+//              Starting, First mate has no role there and the check below shows nothing. Quit the trial, and Marlotte.
+//     Bring    scripts/bring-work
+//     After    scripts/try-marlotte open. An alert says that the work has moved. scripts/try-marlotte shows that and not
+//              the app, so it proves nothing. Close it, and open First mate's conversation.
+//
+//     It works       Under First mate's name: Not running. In the conversation: "Your work has moved to the new Marlotte app",
+//                    and that messages aren't sent. What was said before is all there. Quit the trial. The move is done.
+//     It doesn't     Under First mate's name: Starting, then Ready, or anything else without that notice. Quit the trial at
+//                    once, with Marlotte closed too, and run scripts/bring-work --back. It says "Marlotte is as it was before
+//                    your work came. The trial can be used again."
+//
 //     --anyway          go on, and leave that where it is
 //     --name <name>     the other Marlotte, as for scripts/try-marlotte (default: marlotte)
 //     --app <app>       the installed app (default: /Applications/Marlotte.app)
