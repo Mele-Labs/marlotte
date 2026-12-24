@@ -107,6 +107,44 @@ async function open() {
   return me
 }
 
+// The words he left unsent above, sent and answered.
+async function outlives() {
+  let me
+  const words = 'Is the channel deep enough', box = '[data-own=first-mate] textarea[data-crew-composer]'
+  const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
+  const said = p => p.items.filter(i => ['you', 'role'].includes(i.kind)).map(i => [i.kind, i.text])
+  const talk = async () => {
+    await me.until(`document.querySelector('nav [data-journey-row]')?.getClientRects().length`, 'the sidebar')
+    await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
+    await me.click('[data-own-open=first-mate]')
+  }
+  const messages = async () => {
+    const { threads } = await owner('threads.list', { scope: { ship: 'fixture' } })
+    return (await Promise.all(threads.map(({ thread }) => owner('threads.read', { thread, limit: 200 })))).flatMap(r => r.messages.map(m => [m.from === 'owner', m.body]))
+  }
+  const both = [[true, words], [false, `You said **${words}**`]]
+  me = await open(); await talk()
+  await me.until(`document.querySelector('${box}')?.value === '${words}'`, 'the unsent words')
+  assert.deepEqual(await messages(), [], 'not sent by itself')
+  await me.run('folder', path.join(base, 'project'))
+  await me.click('[data-own-folder] [data-own-act=project]')
+  await me.until(`!document.querySelector('[data-own-folder] button')`, 'the folder')
+  await me.click(box); await me.key('Return')
+  await me.until(`/You said Is the channel/.test(document.querySelector('[data-own=first-mate]')?.innerText)`, 'the answer')
+  for (let i = 0; i < 100 && (await messages()).length < 2; i++) await wait(50)
+  assert.deepEqual(await messages(), both)
+  const before = said(await page())
+  assert.deepEqual(before, [['you', words], ['role', both[1][1]]])
+  await me.quit(); await stop(); await start()
+  me = await open(); await talk()
+  await me.until(`/Is the channel deep enough[^]*You said Is the channel/.test(document.querySelector('[data-own=first-mate]')?.innerText)`, 'what was said')
+  assert.deepEqual(said(await page()), before)
+  assert.equal(await me.evaluate(`document.querySelector('${box}').value`), '')
+  assert.deepEqual(await messages(), both, 'nothing was sent again')
+  await me.shoot('7-kept')
+  await me.quit()
+}
+
 test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async t => {
   // Each step starts from the one before, so the first failure is the only one that means anything.
   let failed = false, me, page, before
@@ -232,39 +270,5 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
     await me.quit()
   })
 
-  await step('what he wrote outlives a quit, and what was said outlives the app and the Engine, once', async () => {
-    const words = 'Is the channel deep enough', box = '[data-own=first-mate] textarea[data-crew-composer]'
-    const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`)
-    const said = p => p.items.filter(i => ['you', 'role'].includes(i.kind)).map(i => [i.kind, i.text])
-    const talk = async () => {
-      await me.until(`document.querySelector('nav [data-journey-row]')?.getClientRects().length`, 'the sidebar')
-      await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
-      await me.click('[data-own-open=first-mate]')
-    }
-    const messages = async () => {
-      const { threads } = await owner('threads.list', { scope: { ship: 'fixture' } })
-      return (await Promise.all(threads.map(({ thread }) => owner('threads.read', { thread, limit: 200 })))).flatMap(r => r.messages.map(m => [m.from === 'owner', m.body]))
-    }
-    const both = [[true, words], [false, `You said **${words}**`]]
-    me = await open(); await talk()
-    await me.until(`document.querySelector('${box}')?.value === '${words}'`, 'the unsent words')
-    assert.deepEqual(await messages(), [], 'not sent by itself')
-    await me.run('folder', path.join(base, 'project'))
-    await me.click('[data-own-folder] [data-own-act=project]')
-    await me.until(`!document.querySelector('[data-own-folder] button')`, 'the folder')
-    await me.click(box); await me.key('Return')
-    await me.until(`/You said Is the channel/.test(document.querySelector('[data-own=first-mate]')?.innerText)`, 'the answer')
-    for (let i = 0; i < 100 && (await messages()).length < 2; i++) await wait(50)
-    assert.deepEqual(await messages(), both)
-    const before = said(await page())
-    assert.deepEqual(before, [['you', words], ['role', both[1][1]]])
-    await me.quit(); await stop(); await start()
-    me = await open(); await talk()
-    await me.until(`/Is the channel deep enough[^]*You said Is the channel/.test(document.querySelector('[data-own=first-mate]')?.innerText)`, 'what was said')
-    assert.deepEqual(said(await page()), before)
-    assert.equal(await me.evaluate(`document.querySelector('${box}').value`), '')
-    assert.deepEqual(await messages(), both, 'nothing was sent again')
-    await me.shoot('7-kept')
-    await me.quit()
-  })
+  await step('what he wrote outlives a quit, and what was said outlives the app and the Engine, once', outlives)
 })
