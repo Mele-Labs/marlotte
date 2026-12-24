@@ -50,6 +50,11 @@ function sent(id, words) {
 }
 if (process.argv.includes('--reports')) for (const type of ['keydown', 'click']) window.addEventListener(type, sends, true)
 contextBridge.exposeInMainWorld('development', {
+  ...(process.argv.includes('--updates') ? { updates: {
+    read: () => ipc.invoke('updates-read'),
+    act: (verb, argument) => ipc.invoke('updates-act', verb, argument),
+    watch: (fn) => subscribe('updates-changed', fn),
+  } } : {}),
   read: () => ipc.invoke('preferences'),
   commit: (base, edit) => ipc.invoke('commit', base, edit),
   subscribe: (fn) => subscribe('changed', fn),

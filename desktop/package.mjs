@@ -25,7 +25,10 @@ const building = ['build-test', 'build'].includes(trial) && profile === 'test'
 const observing = ['operator', 'operator-test'].includes(trial) && profile === 'test'
 const reviewFixture = trial === 'review' && profile === 'test'
 const journaling = (trial === 'journal' || reviewFixture) && profile === 'test'
-const sourceOnly = voyage || building || observing || journaling
+// The app that is installed, by desktop/package-app.mjs, which seals what this leaves. No folder of a person's is opened
+// or made here: the app does that itself, at its first open (installed.cjs).
+const installed = trial === 'installed' && profile === 'dev' ? JSON.parse(process.argv[6]) : undefined
+const sourceOnly = voyage || building || observing || journaling || !!installed
 const silent = trial === 'operator-test' || trial === 'build-test' || voyage || (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
 assert(sourceOnly || assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
 const { STOCK_ZIP, PACK_TOOLS } = process.env
@@ -74,7 +77,26 @@ if (fixture) emit('exercise.cjs', read(desktop + '/tests/attended.cjs'))
 // Only a plain development build opens the persistent profile, resolved at
 // run time. Every trial and every preview or test build stays disposable,
 // in the folder this slot names under base.
-const kind = profile === 'dev' && !trial ? 'development' : profile === 'dev' ? 'test' : profile
+const kind = profile === 'dev' && (!trial || installed) ? 'development' : profile === 'dev' ? 'test' : profile
+// What a build with crew needs, and what every build with a journal needs.
+function crewFiles() {
+  for (const id of ['page', 'page-join', 'page-text']) emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
+  for (const name of ['crew-host', 'own-session', 'own-engine', 'own-role', 'own-transcript', 'tools-main', 'tools-server', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'report-store', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+}
+function journalFiles() {
+  emit('past-voyages.cjs', read(desktop + '/past-voyages.cjs'))
+  emit('decision-text.cjs', read(desktop + '/decision-text.cjs'))
+  emit('plan-hold.cjs', read(desktop + '/plan-hold.cjs'))
+  emit('presses.cjs', read(desktop + '/presses.cjs'))
+  emit('plan-approval.cjs', read(desktop + '/plan-approval.cjs'))
+  emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
+  emit('journal.cjs', read(desktop + '/journal.cjs'))
+  emit('sitting.cjs', read(desktop + '/sitting.cjs'))
+  emit('quiz.cjs', read(desktop + '/quiz.cjs'))
+  emit('voyage-drafts.cjs', read(desktop + '/voyage-drafts.cjs'))
+  emit('result-media.cjs', read(desktop + '/result-media.cjs'))
+  emit('evidence-files.cjs', read(desktop + '/evidence-files.cjs'))
+}
 let buildPlan, bridge
 if (observing) {
   const [directory, bin] = process.argv.slice(6)
@@ -205,8 +227,7 @@ if (journaling) {
       assert(checkBridge({ root: path.dirname(CREW_BRIDGE), digest: CREW_BRIDGE_SHA256 }).ok)
       bridge = { file: CREW_BRIDGE, digest: CREW_BRIDGE_SHA256, name: BRIDGE, checkBridge }
     }
-    for (const id of ['page', 'page-join', 'page-text']) emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-    for (const name of ['crew-host', 'own-session', 'own-engine', 'own-role', 'own-transcript', 'tools-main', 'tools-server', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'report-store', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+    crewFiles()
   } else {
     buildPlan.journal.state = path.join(out, 'sitting')
     fs.mkdirSync(buildPlan.journal.state, {mode: 0o700})
@@ -216,18 +237,12 @@ if (journaling) {
   // main reads this for every journal build. A bridge build writes its pins once the
   // bundle exists, so one that stops early has no file here and refuses to open.
   if (!bridge) emit('crew-pins.cjs', 'module.exports = null\n')
-  emit('past-voyages.cjs', read(desktop + '/past-voyages.cjs'))
-  emit('decision-text.cjs', read(desktop + '/decision-text.cjs'))
-  emit('plan-hold.cjs', read(desktop + '/plan-hold.cjs'))
-  emit('presses.cjs', read(desktop + '/presses.cjs'))
-  emit('plan-approval.cjs', read(desktop + '/plan-approval.cjs'))
-  emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
-  emit('journal.cjs', read(desktop + '/journal.cjs'))
-  emit('sitting.cjs', read(desktop + '/sitting.cjs'))
-  emit('quiz.cjs', read(desktop + '/quiz.cjs'))
-  emit('voyage-drafts.cjs', read(desktop + '/voyage-drafts.cjs'))
-  emit('result-media.cjs', read(desktop + '/result-media.cjs'))
-  emit('evidence-files.cjs', read(desktop + '/evidence-files.cjs'))
+  journalFiles()
+}
+if (installed) {
+  crewFiles()
+  journalFiles()
+  for (const name of ['installed', 'setup', 'keeper', 'keeper-main', 'updates']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
 }
 if (building) {
   const engine = process.argv[6]
@@ -277,17 +292,18 @@ const root = disposable ? base + '/' + profile : undefined
 emit(
   'package.json',
   JSON.stringify({
-    name: 'marlotte-development',
-    productName: name,
+    name: installed ? 'marlotte' : 'marlotte-development',
+    productName: installed ? 'Marlotte' : name,
+    installed,
     ...(messaging ? {dialogueBundle:1} : {}),
     ...(namedStatus ? {statusBundle:1} : {}),
-    version: '0.1.0',
+    version: installed?.version ?? '0.1.0',
     codex, assignment, development,
     voyage: voyage ? { version:1, node:process.execPath, digest:sha(read(process.execPath)), engine:process.argv[6] } : undefined,
     buildPlan,
     main: (building || observing) && silent ? 'build-test.cjs' : voyage ? 'journey-test.cjs' : assignment && !native ? 'assignment-test.cjs' : fixture ? 'exercise.cjs' : trial === 'exercise' ? 'launch.cjs' : 'main.cjs',
     silent,
-    profile: kind,
+    profile: installed ? 'installed' : kind,
     base: disposable ? base : undefined,
     folder: disposable ? profile : undefined,
     pin,
@@ -331,7 +347,7 @@ emit(
   'index.html',
   `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-${reportHash}'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'">
-<title>Marlotte Development</title><link rel="stylesheet" href="theme.css">
+<title>${installed ? 'Marlotte' : 'Marlotte Development'}</title><link rel="stylesheet" href="theme.css">
 <main-host class="development">
 <header></header>
 <div class="tools" data-rename-hint hidden><span></span><button data-done></button></div>

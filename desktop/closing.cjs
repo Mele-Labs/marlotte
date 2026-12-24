@@ -9,7 +9,7 @@
 // confirmation, and a sheet that shows what a quit would stop now asks again.
 // Pending journal work drains before that last look, and the crew starts to
 // stop in the same turn as it.
-function closer({ app, views, windowOf, crew, voyage, work, chat, why }) {
+function closer({ app, views, windowOf, crew, voyage, work, chat, why, end }) {
   let closing = false
   let asked = []
   let confirmed = false
@@ -50,6 +50,8 @@ function closer({ app, views, windowOf, crew, voyage, work, chat, why }) {
       if (quit || !views.size) {
         await work?.close?.()
         await chat?.close()
+        // Nothing writes any more, so the Engine goes and the last copy is made.
+        await end?.()
         exiting = true
         app.exit(0)
       }

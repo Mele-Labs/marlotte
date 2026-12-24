@@ -1,0 +1,194 @@
+'use strict'
+// The installed app from end to end, with a real Engine and crew bridge, in throwaway folders and with no window:
+// a first open, an update, going back, an update that does not start, and a kill.
+//
+//     scripts/heavy node desktop/tests/fixtures/installed-build.cjs <folder>     makes three builds, signed with a
+//                                                                                throwaway certificate
+//     INSTALLED_BUILDS=<folder> node --test desktop/tests/installed.cjs
+//
+// Without the builds nothing here runs, and it says so. It touches no installed app and no data of a person's.
+const assert = require('node:assert/strict')
+const fs = require('node:fs'), net = require('node:net'), path = require('node:path')
+const { test } = require('node:test')
+const { spawn, spawnSync, execFileSync } = require('node:child_process')
+const { DatabaseSync } = require('node:sqlite')
+const builds = process.env.INSTALLED_BUILDS
+if (!builds) return test('installed: NOT RUN', { skip: 'needs INSTALLED_BUILDS' })
+
+const { name, builds: made } = JSON.parse(fs.readFileSync(path.join(builds, 'builds.json')))
+const base = '/private/tmp/d21-crew-' + name, folder = '/private/tmp/d21-apps-' + name, app = path.join(folder, 'Marlotte.app')
+const store = path.join(base, 'fixture/fleet.sqlite')
+const wait = ms => new Promise(go => setTimeout(go, ms))
+const until = async (what, holds, seconds = 60) => { for (const end = Date.now() + seconds * 1000; Date.now() < end;) { try { const found = await holds(); if (found) return found } catch { /* not yet */ } await wait(100) } throw Error('never: ' + what) }
+const processes = () => spawnSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').map(line => /^\s*(\d+) (.*)$/.exec(line)).filter(Boolean).map(([, pid, command]) => ({ pid: Number(pid), command }))
+const ours = () => processes().filter(p => p.command.startsWith(folder + '/'))
+const engines = () => ours().filter(p => p.command.includes('marlotte-fleetd'))
+function sweep() { for (const { pid } of ours()) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+const pages = () => { const db = new DatabaseSync(store, { readOnly: true }); try { return db.prepare(`SELECT DISTINCT json_extract(content, '$.title') AS title FROM page_version`).all().map(row => row.title).sort() } finally { db.close() } }
+const log = () => { try { return fs.readFileSync(path.join(base, 'log'), 'utf8') } catch { return '' } }
+
+function talk(at) {
+  const socket = net.connect(at), asked = new Map()
+  let last = 0, rest = ''
+  socket.setEncoding('utf8').on('data', text => {
+    const lines = (rest + text).split('\n'); rest = lines.pop()
+    for (const line of lines) { const { id, result, error } = JSON.parse(line); error ? asked.get(id).reject(Error(error)) : asked.get(id).resolve(result) }
+  })
+  const over = () => { for (const { reject } of asked.values()) reject(Error('the app closed')) }
+  socket.on('error', over).on('close', over)
+  return (step, value) => new Promise((resolve, reject) => { asked.set(++last, { resolve, reject }); socket.write(JSON.stringify({ id: last, step, value }) + '\n') })
+}
+/** The app that is open now, once its window is up, however it was opened. */
+async function current(not) {
+  const found = await until('open ' + log().split('\n').slice(-8).join('\n'), async () => {
+    for (const file of fs.readdirSync(folder).filter(file => /^driver\d+$/.test(file))) {
+      const pid = Number(file.slice(6))
+      if (pid === not || !processes().some(p => p.pid === pid)) continue
+      const step = talk(path.join(folder, file)), state = await step('state')
+      return { step, ...state }
+    }
+  }, 120)
+  const evaluate = text => found.step('evaluate', text)
+  const me = {
+    ...found, evaluate,
+    until: (text, seconds) => until(text, () => evaluate(`Boolean(${text})`), seconds),
+    async click(selector) { await me.until(`document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`); await found.step('click', selector) },
+    view: () => evaluate('window.development.updates.read()'),
+    act: (verb, argument) => evaluate(`window.development.updates.act(${JSON.stringify(verb)}, ${JSON.stringify(argument)})`),
+    async quit() { await found.step('quit').catch(() => {}); await me.closed() },
+    closed: () => until('closed ' + log().slice(-1500), () => !processes().some(p => p.pid === found.pid), 60),
+  }
+  return me
+}
+function launch() {
+  const child = spawn(path.join(app, 'Contents/MacOS/Marlotte'), [], { cwd: '/', stdio: 'ignore', detached: true, env: { HOME: process.env.HOME, PATH: '/usr/bin:/bin' } })
+  child.unref()
+  return child
+}
+const start = () => { launch(); return current() }
+const pane = 'section.pages:not([hidden]) '
+async function write(me, title, text, save) {
+  await me.click('[data-ship-pages]')
+  if (await me.evaluate(`Boolean(document.querySelector('${pane}[data-back]')?.getClientRects().length)`)) await me.click(pane + '[data-back]')
+  await me.click(pane + '[data-new-page]')
+  await me.until(`document.activeElement?.getAttribute('aria-label') === 'Page title'`)
+  await me.step('type', title)
+  await me.evaluate(`document.querySelector('[data-page-text]').focus(); getSelection().selectAllChildren(document.querySelector('[data-words]')); getSelection().collapseToEnd()`)
+  await me.step('type', text)
+  await me.until(`document.querySelector('${pane}[data-page-editor]')?.dataset.draft === 'kept'`)
+  if (save) { await me.step('key', ['s', 'meta']); await until('saved', () => pages().includes(title)) }
+}
+const offer = build => {
+  const from = path.join(builds, build.tag)
+  const ran = spawnSync(path.join(from, 'Marlotte.app/Contents/MacOS/marlotte-update'), ['offer', '--data', base, '--from', from], { encoding: 'utf8' })
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr)
+}
+const [first, second, broken] = made
+function clean() { sweep(); fs.rmSync(base, { recursive: true, force: true }); fs.rmSync(folder, { recursive: true, force: true }) }
+
+test.before(() => {
+  clean()
+  fs.mkdirSync(folder)
+  execFileSync('/usr/bin/ditto', ['-x', '-k', path.join(builds, first.tag, `Marlotte-${first.tag}.zip`), folder])
+})
+test.after(() => { if (!process.env.INSTALLED_KEEP) clean() })
+
+const drafts = path.join(base, 'fixture.crew-hosts/marlotte/page-drafts-v1')
+let sitting
+
+test('a first open sets up its own folder, and what is written is there the next time', async () => {
+  const me = await start()
+  assert.equal(me.build, first.tag)
+  assert.equal(me.name, 'Marlotte')
+  assert.ok(!me.visible && !me.focused)
+  assert.equal(me.data, path.join(base, 'Profile'))
+  assert.deepEqual(me.asked, [])
+  await write(me, 'Kept words', 'Written in the first build.', true)
+  await me.quit()
+  assert.deepEqual(engines(), [], 'its Engine has ended')
+  assert.deepEqual(pages(), ['Kept words'])
+  assert.ok(fs.readdirSync(path.join(base, 'Copies')).some(copy => copy.startsWith('copy-')))
+  sitting = JSON.parse(fs.readFileSync(path.join(base, 'crew.json'))).sitting
+  assert.ok(sitting)
+})
+
+test('a second one, from here or from a copy, leaves the first alone', async () => {
+  const me = await start()
+  const code = await new Promise(go => launch().on('exit', go))
+  assert.equal(code, 0)
+  const copy = path.join(folder, 'Copy of Marlotte.app')
+  execFileSync('/usr/bin/ditto', [app, copy])
+  const other = spawn(path.join(copy, 'Contents/MacOS/Marlotte'), [], { stdio: 'ignore', env: { HOME: process.env.HOME, PATH: '/usr/bin:/bin' } })
+  assert.equal(await new Promise(go => other.on('exit', go)), 0)
+  assert.equal(engines().length, 1)
+  assert.equal((await me.step('state')).pid, me.pid)
+  await me.quit()
+  fs.rmSync(copy, { recursive: true })
+})
+
+test('killed, it opens again with its data, and the Engine that was left behind is replaced', async () => {
+  const me = await start(), [{ pid }] = engines()
+  process.kill(me.pid, 'SIGKILL')
+  await me.closed()
+  const next = await start()
+  assert.ok(!engines().some(engine => engine.pid === pid))
+  assert.equal(engines().length, 1)
+  await next.quit()
+  assert.deepEqual(pages(), ['Kept words'])
+})
+
+test('an update that is offered is installed with one press, and keeps everything', async () => {
+  const me = await start()
+  assert.equal((await me.act('check')).offer, null)
+  offer(second)
+  const view = await me.act('check')
+  assert.equal(view.offer.tag, second.tag)
+  assert.equal(view.build.tag, first.tag)
+  await write(me, 'Half written', 'Not saved yet.', false)
+  const [draft] = fs.readdirSync(drafts).filter(file => /^[0-9a-f-]{36}\.json$/.test(file)), words = fs.readFileSync(path.join(drafts, draft), 'utf8')
+  void me.act('update', second.tag).catch(() => {})
+  await me.closed()
+  const next = await current(me.pid)
+  assert.equal(next.build, second.tag)
+  assert.equal(next.app, app)
+  await until('confirmed', () => !fs.existsSync(path.join(base, 'Updates/launch-pending.json')))
+  assert.deepEqual(pages(), ['Kept words'])
+  assert.equal(fs.readFileSync(path.join(drafts, draft), 'utf8'), words)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(base, 'crew.json'))).sitting, sitting)
+  const after = await next.view()
+  assert.equal(after.previous.tag, first.tag)
+  assert.equal(after.finished.label, 'Build 2')
+  assert.equal(after.offer, null)
+  await write(next, 'Later words', 'Written in the second build.', true)
+  await next.quit()
+})
+
+test('one press goes back, and later words stay', async () => {
+  const me = await start()
+  assert.equal(me.build, second.tag)
+  const view = await me.act('count')
+  assert.equal(view.leaving.state, null, 'both builds have the same Engine, so nothing is left behind')
+  void me.act('back', null).catch(() => {})
+  await me.closed()
+  const next = await current(me.pid)
+  assert.equal(next.build, first.tag)
+  assert.deepEqual(pages(), ['Kept words', 'Later words'])
+  await next.quit()
+})
+
+test('a build that does not start is put back by itself, and says so', async () => {
+  offer(broken)
+  const me = await start()
+  await me.act('check')
+  void me.act('update', broken.tag).catch(() => {})
+  await me.closed()
+  const next = await current(me.pid)
+  assert.equal(next.build, first.tag)
+  const view = await next.view()
+  assert.match(view.recovery.message, /Build 3|did not|didn.t/)
+  assert.equal(view.offer?.tag === broken.tag, false, 'it is not offered again')
+  assert.deepEqual(pages(), ['Kept words', 'Later words'])
+  assert.equal((await next.act('dismiss')).recovery, null)
+  await next.quit()
+  assert.deepEqual(engines(), [])
+})
