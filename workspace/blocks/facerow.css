@@ -1,0 +1,17 @@
+/* A row with a face (components/face-row.ts). The list around it is a plain `ul`. */
+.development ul:has(> [data-face-row]) { margin: 0; padding: 0; list-style: none; }
+.development [data-face-row] { --face: 40px; margin: 0; padding: 0; border-top: var(--talk-rule) solid color-mix(in srgb, var(--ink-2) 22%, transparent); }
+.development button[data-face-press][data-face-press] { display: grid; grid-template-columns: var(--face) minmax(0, 1fr) auto; gap: var(--talk-space-12); align-items: center; width: 100%; height: auto; min-height: var(--desk-target); margin: 0; padding: var(--talk-space-12) 0; border: 0; border-radius: 0; background: none; color: var(--ink); font: inherit; text-align: start; text-decoration: none; white-space: normal; overflow-wrap: anywhere; }
+.development [data-face-press] > :is(img, picture, .face) { width: var(--face); height: var(--face); }
+.development [data-face-press] > [data-monogram] { display: grid; place-content: center; color: var(--ink-2); font-weight: 600; }
+.development [data-face-press] strong { display: block; font-weight: 600; line-height: 1.35; text-wrap: pretty; }
+.development [data-face-press] small { display: block; margin-top: var(--talk-space-2); color: var(--ink-2); font-size: .93em; line-height: 1.4; }
+.development [data-face-press] small[data-tone=primary] { color: var(--primary); }
+.development [data-face-press] small[data-tone=attention] { color: var(--attention); }
+.development [data-face-press] small[data-tone=failure] { color: var(--failure); }
+.development [data-face-side] { color: var(--ink-2); }
+.development button[data-face-press][data-face-press]:hover strong { text-decoration: underline; text-underline-offset: .2em; }
+/* The one that is open, in a sheet or beside the list. Its colour reaches a little past the words, so the rules stop at it. */
+.development [data-face-row]:is([data-face-row=on], :has(> [data-sheet-from])) { margin-inline: calc(-1 * var(--talk-space-10)); padding-inline: var(--talk-space-10); border-color: transparent; border-radius: var(--talk-space-10); background: var(--selection); }
+.development [data-face-row]:is([data-face-row=on], :has(> [data-sheet-from])) + [data-face-row] { border-color: transparent; }
+@media (max-width: 47.99em) { .development [data-face-side] { display: none; } }
