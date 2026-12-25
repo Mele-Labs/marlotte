@@ -246,7 +246,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(d1html, /data-proof-summary>.*1 check passed.*<ul data-checks>/s)
   assert.match(r1html, /<li>Commit <code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code><\/li>/)
   assert.equal(r1html.match(/Branch <code>engine\/r1-voyage-journal<\/code>/g).length, 1, 'The branch is listed once')
-  assert.doesNotMatch(html, /data-evidence/, 'The overview lists the plan; the evidence is in each step')
+  assert.doesNotMatch(html.replace('<details data-fold data-evidence="handoff">', ''), /data-evidence/, 'The overview lists the plan; the evidence is in each step')
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
   // A check flagged independent by its own holder is not verification.
   // Its handback waits on the owner, so its step reads Waiting on you, in attention.
@@ -265,7 +265,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   // The qualifier wraps as one unit, never as "(not" over "independent)".
   assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Not started</s)
-  assert.match(html, /<details data-evidence="handoff"><summary>First mate’s note to the crew<\/summary>\s*<p><strong>Next:<\/strong> Review D1 screenshots/)
+  assert.match(html, /<details data-fold data-evidence="handoff"><summary><span>First mate’s note to the crew<\/span>.*<p><strong>Next:<\/strong> Review D1 screenshots/s)
   // Only these two local discussion controls may accompany navigation and file comparisons. The one that asks First mate says so.
   const localControl = /<button type="button" id="talk-(discuss|more)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?: data-ask-mate| aria-haspopup="menu" aria-label="More" title="More") aria-describedby="need-\3">/g
   // The Sitting describes the action by the selected question, not the Overview row.

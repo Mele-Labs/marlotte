@@ -1101,11 +1101,11 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
   const list = (title: string, all: string[]) => all.length ? `<h3>${title}</h3><ul>${all.map(x => '<li>' + worded(x) + '</li>').join('')}</ul>` : ''
   const name = e(person(h.from)) + '’s note to the crew'
   return `<section data-handoff aria-label="${name}">
-    <details data-evidence="handoff"><summary>${name}</summary>
+    ${fold(`<span>${name}</span>`, `
       <p><strong>Next:</strong> ${worded(h.next)}</p>
       ${list('In flight', h.inFlight)}${list('Questions', h.questions)}
       <p class="journey-note">${when(h.at)}</p>
-    </details>
+    `, { key: 'handoff' })}
   </section>`
 }
 

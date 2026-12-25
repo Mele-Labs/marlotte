@@ -33,7 +33,7 @@ test('a pair is code, escaped first, and nothing else of Markdown is read', () =
 })
 test('the goal, the plan, the result and what the crew say are drawn as code on every page of a Voyage', () => {
   const handoff = { from: 'first-mate', at, next: say('Next'), inFlight: [say('Flight')], questions: [say('Asks')] }
-  assert.match(journalHTML(view({ handoff: { ...handoff, from: 'engineer' } })), /<details data-evidence="handoff"><summary>Engineer’s note to the crew<\/summary>/, 'closed, under the name of who wrote it')
+  assert.match(journalHTML(view({ handoff: { ...handoff, from: 'engineer' } })), /<details data-fold data-evidence="handoff"><summary><span>Engineer’s note to the crew<\/span>/, 'closed, under the name of who wrote it')
   all(journalHTML(view({ handoff })), ['Goal', 'Title s1', 'Outcome s1', 'Title s2', 'Outcome s2', 'Hold', 'Next', 'Flight', 'Asks'])
   all(resultsHTML(view()), ['Title s1', 'Outcome s1', 'Result', 'Bullet'], [`the work for ${plain('Title s1')}`])
   all(stepHTML(view(), 's1'), ['Title s1', 'Outcome s1', 'Result', 'Bullet', 'Claim'], ['What Engineer checked', `the work for ${plain('Title s1')}`])
