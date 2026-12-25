@@ -13,7 +13,7 @@ const { handHTML, moveHTML } = require('../../workspace/components/hand.ts')
 
 test('a second result that has all it was to be built on is said to have it, and shows only their own changes', async () => {
   const { project, copy, make } = repo('second'), w = world({ steps: [ONE, TWO], project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
-  make('b.txt'); const one = await keep(copy, project); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(one)]); w.mark('s1', 'done'); w.accept('s1', 'tides', true); git(project, 'merge', '-q', '--no-ff', '-m', 'in', one)
+  make('b.txt'); const one = await keep(copy, project); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(one)]); w.accept('s1', 'tides', true); git(project, 'merge', '-q', '--no-ff', '-m', 'in', one)
   fs.writeFileSync(join(project, 'a.txt'), 'owner\n'); git(project, 'commit', '-qam', 'owner'); w.crew.engineer.state = 'idle'; await w.go(); await until(() => w.told('engineer').length > 1)
   git(copy, 'merge', '-q', '-m', 'up', 'main'); make('c.txt'); const two = await keep(copy, project)
   assert.equal(git(project, 'diff', '--name-only', two + '^1', two), 'c.txt')
@@ -28,7 +28,7 @@ test('work he never accepted that lies under an accepted result keeps it out, an
     const { project, copy, make } = repo('under ' + how), w = world({ steps: [ONE, TWO], project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
     make('bad.txt'); const bad = await keep(copy, project); if (how !== 'unknown') w.report('s1', 'tides', [refTo(bad)]); if (how === 'sent back') w.back('No.')
     if (how === 'voyage closed') { w.all.shut = w.all.tides; w.all.tides = w.all.tides.map(x => x.kind === 'handback' ? { ...x, refs: [] } : x); w.gone.add('shut') }
-    make('c.txt'); const two = await keep(copy, project); w.put('tides', MATE, 'assignment', { step: 's2', holder: { role: 'engineer' } }); w.report('s2', 'tides', [refTo(two)]); w.mark('s2', 'done'); w.accept('s2')
+    make('c.txt'); const two = await keep(copy, project); w.put('tides', MATE, 'assignment', { step: 's2', holder: { role: 'engineer' } }); w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(two)]); w.accept('s2')
     await until(() => { w.h.follow(); return ['under', 'apart'].includes(w.hand('s2').hand?.state) })
     assert.match((await w.h.bring({ voyage: 'tides', step: 's2' })).wait, how === 'sent back' ? /“Send the reminder”/ : /isn’t in any open Voyage/, how)
     assert.ok(!fs.existsSync(join(project, 'c.txt')))
@@ -36,7 +36,7 @@ test('work he never accepted that lies under an accepted result keeps it out, an
     if (how !== 'sent back') assert.deepEqual(w.asks().filter(a => a[0] === 'apart'), [['apart', 'first-mate', 'Add snooze', undefined]], how)
     if (how !== 'sent back') continue
     // Put right and accepted, it takes the place of what was sent back, with everything under it.
-    fs.rmSync(join(copy, 'bad.txt')); const good = await keep(copy, project); w.report('s1', 'tides', [refTo(good)]); w.mark('s1', 'done'); w.accept('s1')
+    fs.rmSync(join(copy, 'bad.txt')); const good = await keep(copy, project); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(good)]); w.accept('s1')
     await until(() => { w.h.follow(); return w.hand('s1').hand?.placed && w.hand('s2').hand?.placed }); assert.ok(fs.existsSync(join(project, 'c.txt')) && !fs.existsSync(join(project, 'bad.txt')))
   }
 })
@@ -50,10 +50,10 @@ test('a step made on top of one he hasn’t accepted keeps out of the project un
     // The crew member's own commits no longer tell the two steps apart.
     make('c.txt'); if (rewritten) { git(copy, 'reset', '-q', '--soft', before); git(copy, 'commit', '-qm', 'All of it') }
     const two = await keep(copy, project); w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(two)]); assert.equal(git(project, 'diff', '--name-only', two + '^1', two), 'c.txt', how)
-    w.mark('s2', 'done'); w.accept('s2'); const held = async () => { await w.until(() => w.hand('s2').hand?.state === 'under'); await w.rest(); assert.deepEqual([w.hand('s2').hand.placed, w.hand('s2').hand.of, git(project, 'rev-parse', 'HEAD'), git(project, 'status', '--porcelain', '--untracked-files=no')], [false, ['“Send the reminder”'], before, ''], how) }
+    w.accept('s2'); const held = async () => { await w.until(() => w.hand('s2').hand?.state === 'under'); await w.rest(); assert.deepEqual([w.hand('s2').hand.placed, w.hand('s2').hand.of, git(project, 'rev-parse', 'HEAD'), git(project, 'status', '--porcelain', '--untracked-files=no')], [false, ['“Send the reminder”'], before, ''], how) }
     await held(); w.start(); await held()
     if (sentBack) { fs.writeFileSync(join(copy, 'b.txt'), 'put right\n'); w.report('s1', 'tides', [refTo(await keep(copy, project))]) }
-    w.mark('s1', 'done'); w.accept('s1'); await w.until(() => w.hand('s1').hand?.placed && w.hand('s2').hand?.placed)
+    w.accept('s1'); await w.until(() => w.hand('s1').hand?.placed && w.hand('s2').hand?.placed)
     assert.equal(fs.readFileSync(join(project, 'b.txt'), 'utf8') === 'put right\n', sentBack, how); assert.ok(fs.existsSync(join(project, 'c.txt')), how)
   }
 })
@@ -65,20 +65,20 @@ test('a step made in a new copy that has the branch of one he hasn’t accepted 
     await w.go(); await until(() => w.told('engineer').includes('To do: Add snooze')); if (sentBack) w.back('No.')
     const fresh = join(project, '.claude/worktrees/engineer-2'); git(project, 'worktree', 'add', '-q', '-b', 'engineer-2', fresh, 'main'); git(fresh, 'merge', '-q', 'engineer-1')
     fs.writeFileSync(join(fresh, 'c.txt'), 'c\n'); git(fresh, 'add', '.'); git(fresh, 'commit', '-qm', 'Mine'); const two = await keep(fresh, project)
-    w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(two)]); w.mark('s2', 'done'); w.accept('s2')
+    w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(two)]); w.accept('s2')
     await w.until(() => w.hand('s2').hand?.state === 'under'); await w.rest()
     assert.deepEqual([w.hand('s2').hand.of, git(project, 'rev-parse', 'HEAD'), there('b.txt')], [['“Send the reminder”'], before, false])
     // A result with no commit of its own since says nothing of what is under it.
     fs.writeFileSync(join(fresh, 'd.txt'), 'd\n'); const three = await keep(fresh, project)
     assert.deepEqual([await under(project, two), await under(project, three)], [[one], [two, one]])
     if (sentBack) w.report('s1', 'tides', [refTo(await keep(copy, project))])
-    w.mark('s1', 'done'); w.accept('s1'); await w.until(() => w.hand('s1').hand?.placed && w.hand('s2').hand?.placed)
+    w.accept('s1'); await w.until(() => w.hand('s1').hand?.placed && w.hand('s2').hand?.placed)
     assert.deepEqual([there('b.txt'), there('c.txt'), there('d.txt')], [true, true, false])
   }
 })
 test('it goes to the branch the project was on when the work was given out, and waits while the project is on another', async () => {
   const { project, copy, make } = repo('branches'), w = world({ project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
-  make('b.txt'); const sha = await keep(copy, project); w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done')
+  make('b.txt'); const sha = await keep(copy, project); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(sha)])
   git(project, 'checkout', '-q', '-b', 'spike'); w.accept(); const see = test => until(() => { w.h.follow(); return test(w.hand().hand) })
   await see(h => h?.why === 'branch'); assert.deepEqual([w.hand().hand.on, w.hand().hand.to, w.asks()], ['spike', 'main', [['apart', 'first-mate', 'Send the reminder', 'bring']]])
   git(project, 'merge', '-q', '--no-ff', '-m', 'in', sha); for (let i = 0; i < 15; i++) { w.h.follow(); await new Promise(go => setTimeout(go, 20)) }
@@ -93,7 +93,7 @@ test('a result with no files kept says so to First mate, and one made without hi
   // Accepted work that its copy never got, as when that was made in another copy.
   const other = join(project, '.claude/worktrees/other'); git(project, 'worktree', 'add', '-q', '-b', 'other', other); fs.writeFileSync(join(other, 'o.txt'), 'o\n')
   const y = world({ steps: [ONE, { ...TWO, needs: ['s1'] }], project }); y.approve(); await y.go(); await until(() => y.told('engineer').length)
-  y.report('s1', 'tides', [refTo(await keep(other, project))]); y.mark('s1', 'done'); y.accept(); y.crew.engineer.state = 'idle'; await y.go(); await until(() => y.told('engineer').length > 1)
+  y.mark('s1', 'running'); y.report('s1', 'tides', [refTo(await keep(other, project))]); y.accept(); y.crew.engineer.state = 'idle'; await y.go(); await until(() => y.told('engineer').length > 1)
   make('c.txt'); y.mark('s2', 'running'); y.crew['first-mate'].takes = 'sending'; y.report('s2', 'tides', [refTo(await keep(copy, project))]); y.crew.engineer.state = 'idle'; await y.go(); await until(() => y.hand('s2').lacks)
   assert.deepEqual(y.hand('s2').lacks, { of: ['Send the reminder'], told: false })
   const mate = y.crew['first-mate']; await until(() => y.told('first-mate').some(t => t.includes('Add snooze'))); for (const k in mate.how) mate.how[k] = 'sent'
@@ -101,7 +101,7 @@ test('a result with no files kept says so to First mate, and one made without hi
 })
 test('accepted work goes in by itself, once, with First mate gone and the crew’s copies untracked there, and not again when the owner takes it out', async () => {
   const { project, copy, make } = repo('alone'), w = world({ project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
-  make('b.txt'); const sha = await keep(copy, project); w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done'); w.crew.engineer.state = 'idle'
+  make('b.txt'); const sha = await keep(copy, project); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(sha)]); w.crew.engineer.state = 'idle'
   assert.match(git(project, 'status', '--short'), /\.claude\//)
   for (let i = 0; i < 10; i++) { w.h.follow(); await new Promise(go => setTimeout(go, 20)) } assert.ok(!fs.existsSync(join(project, 'b.txt')), 'not before it is accepted')
   w.accept(); await until(() => { w.h.follow(); return w.hand().hand?.placed })
@@ -112,13 +112,13 @@ test('accepted work goes in by itself, once, with First mate gone and the crew�
 })
 test('work accepted before the app put any in waits for a press', async () => {
   const { project, copy, make } = repo('before'), w = world({ project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
-  make('b.txt'); w.report('s1', 'tides', [refTo(await keep(copy, project))]); w.mark('s1', 'done'); w.accept('s1', 'tides', true)
+  make('b.txt'); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(await keep(copy, project))]); w.accept('s1', 'tides', true)
   await until(() => { w.h.follow(); return w.hand().hand?.state === 'apart' }); assert.ok(!fs.existsSync(join(project, 'b.txt')))
   assert.equal(w.h.again('another'), false); assert.equal(w.h.again(w.h.asking()[0].on), true); await until(() => { w.h.follow(); return w.hand().hand?.placed })
 })
 test('a clash leaves the project as it was, First mate is told once, and what it settled goes in once the owner accepts that', async () => {
   const { project, copy, make } = repo('clash'), w = world({ project }), mate = w.crew['first-mate']; w.approve(); await w.go(); await until(() => w.told('engineer').length)
-  fs.writeFileSync(join(copy, 'a.txt'), 'theirs\n'); make('b.txt'); const sha = await keep(copy, project); w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done'); w.crew.engineer.state = 'idle'
+  fs.writeFileSync(join(copy, 'a.txt'), 'theirs\n'); make('b.txt'); const sha = await keep(copy, project); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(sha)]); w.crew.engineer.state = 'idle'
   fs.writeFileSync(join(project, 'a.txt'), 'mine\n'); git(project, 'commit', '-qam', 'Mine'); const tip = git(project, 'rev-parse', 'HEAD')
   mate.busy = undefined; w.accept(); await until(() => { w.h.follow(); return w.told('first-mate').some(t => t.includes('clashes')) })
   const told = mate.thread.at(-1).text; assert.ok(told.includes(tip) && told.includes(sha) && /Files that both have changed, which the owner didn’t write:\n> a\.txt\n/.test(told) && told.includes('never in the project'), told)
@@ -139,7 +139,7 @@ test('two steps accepted right after each other go in one after the other', asyn
   const made = []
   for (const [step, file] of [['s1', 'x.txt'], ['s2', 'y.txt']]) {
     const at = join(project, '.claude/worktrees', step); git(project, 'worktree', 'add', '-q', '-b', step, at, 'main'); fs.writeFileSync(join(at, file), file); if (step === 's2') w.put('tides', MATE, 'assignment', { step, holder: { role: 'engineer' } })
-    made.push(await keep(at, project)); w.report(step, 'tides', [refTo(made.at(-1))]); w.mark(step, 'done')
+    made.push(await keep(at, project)); w.mark(step, 'running'); w.report(step, 'tides', [refTo(made.at(-1))])
   }
   w.accept('s1'); w.accept('s2'); await until(() => { w.h.follow(); return w.hand('s1').hand?.placed && w.hand('s2').hand?.placed })
   assert.deepEqual(git(project, 'log', '--first-parent', '--format=%P', 'main').split('\n').slice(0, 2).map(p => p.split(' ')[1]), made.toReversed())
@@ -228,7 +228,7 @@ test('what he leaves out stays out, over a restart too and beneath other work, u
   dirty(); w.accept(); await w.until(row)
   assert.equal(w.h.leave('another'), false); assert.equal(w.h.leave(row().apart.leave), true); tidy(); w.start(); await w.until(() => w.hand().hand?.state === 'left'); await w.rest()
   assert.deepEqual([put('b.txt'), row(), (await w.h.bring({ voyage: 'tides', step: 's1' })).left_out?.length > 0], [false, undefined, true])
-  await w.until(() => w.told('engineer').length > 1); make('c.txt'); w.report('s2', 'tides', [refTo(await keep(copy, project))]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'; w.accept('s2')
+  await w.until(() => w.told('engineer').length > 1); make('c.txt'); w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(await keep(copy, project))]); w.crew.engineer.state = 'idle'; w.accept('s2')
   await w.until(row); await w.rest()
   assert.deepEqual([put('b.txt'), put('c.txt'), row().title, row().apart.why, row().apart.of], [false, false, 'Add snooze', 'kept', ['“Send the reminder”']])
   assert.equal(w.h.again(w.hand().hand.bring), true); await w.until(() => put('b.txt') && put('c.txt'))
@@ -325,7 +325,7 @@ test('one put back from halfway is known never to have got there, with no histor
 })
 test('with two waiting, the one that is partly in is named, and the other waits for it', async () => {
   const { w, copy, project, make, put } = await ready_('half-of-two', [ONE, TWO]); await w.until(() => w.told('engineer').length > 1)
-  git(copy, 'checkout', '-q', '--detach', 'main'); make('c.txt'); w.report('s2', 'tides', [refTo(git(copy, 'rev-parse', 'HEAD'))]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'
+  git(copy, 'checkout', '-q', '--detach', 'main'); make('c.txt'); w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(git(copy, 'rev-parse', 'HEAD'))]); w.crew.engineer.state = 'idle'
   const well = halve('c.txt'), rows = () => w.h.asking().filter(a => a.kind === 'apart')
   try {
     w.accept('s2'); w.accept('s1'); await w.until(() => rows().length); await w.rest()
@@ -348,7 +348,7 @@ test('a project moved while a merge was halfway in is put right where it is now,
 })
 test('a press on one that is stuck halfway doesn’t let in work of a step the plan has dropped', async () => {
   const { w, copy, project, make, put, row } = await ready_('half-dropped', [ONE, TWO]), stage = join(project, '.git/marlotte-merge'), real = fs.unlinkSync, link = fs.linkSync
-  await w.until(() => w.told('engineer').length > 1); make('c.txt'); w.report('s2', 'tides', [refTo(await keep(copy, project))]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'
+  await w.until(() => w.told('engineer').length > 1); make('c.txt'); w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(await keep(copy, project))]); w.crew.engineer.state = 'idle'
   fs.linkSync = (a, b) => { if (String(b).endsWith('/b.txt')) { real(join(stage, 'index')); throw Object.assign(Error('first'), { code: 'EIO' }) } return link(a, b) }
   fs.unlinkSync = f => { if (String(f).endsWith('index.lock')) throw Object.assign(Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); return real(f) }
   try { w.accept('s1'); w.accept('s2'); await w.until(row); w.skip += 100_000; w.plan([{ ...ONE, status: 'done' }]); await w.until(() => w.h.dropped('tides').length) } finally { fs.linkSync = link; fs.unlinkSync = real }
@@ -375,7 +375,7 @@ test('what he says while others go in counts, up to the moment each does', async
   for (const how of ['nothing', 'reworded', 'left out']) {
     const { w, copy, project, make, put } = await ready_('meanwhile-' + how.replace(' ', '-'), [ONE, TWO]), at = join(project, '.git/first')
     await w.until(() => w.told('engineer').length > 1); make('c.txt')
-    w.report('s2', 'tides', [refTo(await keep(copy, project))]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'
+    w.mark('s2', 'running'); w.report('s2', 'tides', [refTo(await keep(copy, project))]); w.crew.engineer.state = 'idle'
     // The first one's hook says that it runs, so both are on the list by then, and waits until he has spoken.
     fs.writeFileSync(join(project, '.git/hooks/pre-merge-commit'), `#!/bin/sh\n[ -e '${at}' ] && exit 0\ntouch '${at}'\nwhile [ ! -e '${at}-said' ]; do sleep 0.05; done\n`, { mode: 0o755 })
     w.accept('s1'); const later = w.accept('s2'); await w.until(() => fs.existsSync(at))

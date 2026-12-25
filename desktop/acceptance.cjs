@@ -8,6 +8,7 @@
 //
 // It is the owner's only with the proof of a press. Any program on this Mac can record as person:owner.
 const { createHash } = require('node:crypto')
+const { begun } = require('./plan-approval.cjs')
 
 const OWNER = 'person:owner'
 const isOwner = name => name === 'owner' || String(name).startsWith('person:')
@@ -136,10 +137,15 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
   return { of, read, inHand, sentBack, newest, deciding, claimed, final, reworded, settled, again, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
 }
 
-// How many steps still say running from before their result was sent back.
-const returned = work => (work.plan?.body.steps ?? []).filter(s => {
-  const given = s?.status === 'running' && !work.again(s) && work.deciding(s.id), back = given && work.newest(given.id)
-  return back && work.sentBack(back)
-}).length
+// Whether a step's newest result was sent back, and how many of those still say running from before that.
+const wasSentBack = (work, s) => { const given = work.deciding(s.id), back = given && work.newest(given.id); return !!back && work.sentBack(back) }
+const returned = work => (work.plan?.body.steps ?? []).filter(s => s?.status === 'running' && !work.again(s) && wasSentBack(work, s)).length
 
-module.exports = { open, returned, asks, people, OWNER }
+// The steps of a plan that the owner hasn't approved as they are now: those that started all the same, by title, and those
+// whose result was sent back. These did start with their word, and only their new words wait.
+function unapproved(all, steps, pressed) {
+  const work = steps.length ? open(all, { pressed }) : undefined, redone = steps.filter(s => wasSentBack(work, s))
+  return { redone, early: steps.filter(s => begun(s) && !redone.includes(s)).map(s => s.title) }
+}
+
+module.exports = { open, returned, unapproved, asks, people, OWNER }

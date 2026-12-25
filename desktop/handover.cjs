@@ -17,7 +17,7 @@ const { named, same } = require('./plan-approval.cjs')
 const hold = require('./plan-hold.cjs')
 const { cite } = require('./marks.cjs')
 const { named: called } = require('./step-needs.cjs')
-const { workOf, git } = require('./work.cjs')
+const { workOf, git, trueOf, truly } = require('./work.cjs')
 const { branchOf } = require('./merge.cjs')
 const { Landing, SHUT } = require('./landing.cjs')
 const { planned, MATE, LIVE, line, name, who, when, keyOf, read } = require('./planned.cjs')
@@ -35,7 +35,16 @@ const shownAs = (row, v, s) => s && !v.shut && row.status === 'running' && (!s.r
 
 // The owner's press that has a step given out once more. After one, what another program sent back is to be done again.
 const anew = (lets, s) => lets.findLast(g => g.again && g.step === s.step.id && Date.parse(g.at) > when(s.lost ?? s.from))
-const resumed = (v, lets) => ({ ...v, steps: v.steps.map(s => s.lost && anew(lets(v), s) ? { ...s, lost: undefined, reported: undefined, runs: false, wanted: true } : s) })
+const resumed = (v, lets) => ({ ...v, steps: v.steps.map(s => s.lost && anew(lets(v), s) ? { ...s, lost: undefined, outside: true, reported: undefined, runs: false, wanted: true } : s) })
+
+// How a commit is named to the crew, who merge it: as the work should have been kept (work.cjs), or merging it would take
+// other work out of their copy.
+const toMerge = async (dir, sha) => (await truly(dir, sha).catch(() => sha)).slice(0, 12)
+// Whether a commit they were told to build on isn't in `sha`. One named before as it was kept wrongly counts as what it should have been.
+async function absent(dir, named, sha) {
+  const out = commit => git(dir, ['merge-base', '--is-ancestor', commit, sha]).then(() => false, error => error.code === 1)
+  return await out(named) && await out(await git(dir, ['rev-parse', named + '^{commit}']).then(full => truly(dir, full)).catch(() => named))
+}
 
 // `every` gives the open Voyages whose journals have been read, each { slug, title, all }, and `closed` says a Voyage
 // is no longer open, and `unread` that it may be and wasn't read. `pressed` and `saw` are the Sitting's. `changed` is told when what is shown changed.
@@ -206,8 +215,8 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   // Uncommitted files in the project, leaving out the crew's own copies.
   const uncommitted = dir => git(dir, ['status', '--porcelain', '--untracked-files=normal', '--', ':/', ':(top,exclude).claude/worktrees'])
   async function message(v, s, m) {
-    const { step, returned, from, wants } = s, { all, plan } = v, dir = crew.project(), out = [`To do: ${name(step.title)}`, '']
-    out.push(from === returned ? 'The owner sent this back to you.' : 'The owner approved this step, and it’s yours to do now.', '', `Voyage: ${name(v.title)}, id ${v.slug}`, `Step: ${s.n}, id ${name(step.id)}`, '',
+    const { step, returned, from, wants, result, outside } = s, { all, plan } = v, dir = crew.project(), out = [`To do: ${name(step.title)}`, '']
+    out.push(from === returned ? 'The owner sent this back to you.' : 'The owner approved this step, and it’s yours to do now.' + (outside ? ' Your last result for it was sent back, but not by the owner.' : ''), '', `Voyage: ${name(v.title)}, id ${v.slug}`, `Step: ${s.n}, id ${name(step.id)}`, '',
       cite('The step', `${line(step.title)}\nDone when: ${line(step.outcome ?? step.title)}`, 'approved'))
     if (wants) out.push('', cite('What the owner wants changed', wants.body.reason, 'owner'))
     const note = all.findLast(x => x.kind === 'handoff' && !all.some(y => y.supersedes === x.id) && who(x.caller) === MATE)
@@ -218,10 +227,10 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       // Just opened, the project may not have been looked at yet, and what they took out must not be built on.
       await landing.seen(dir, v.steps.filter(x => (step.needs ?? []).includes(x.step.id)).map(x => ({ v, s: x })))
       // Accepted, and perhaps not in the project yet.
-      const needs = (step.needs ?? []).flatMap(id => { const x = v.steps.find(x => x.step.id === id), sha = workOf(x?.back?.refs); return sha && !landing.keptOut(x) ? [`- ${sha.slice(0, 12)}, the accepted work on “${name(x.step.title)}”`] : [] })
+      const needs = await Promise.all((step.needs ?? []).map(id => v.steps.find(x => x.step.id === id)).filter(x => workOf(x?.back?.refs) && !landing.keptOut(x)).map(async x => `- ${await toMerge(dir, workOf(x.back.refs))}, the accepted work on “${name(x.step.title)}”`))
       // What came back may be someone else's, as when First mate settled a clash.
-      const back = from === returned && who(s.back?.caller) !== s.role && workOf(s.back?.refs)
-      if (back) needs.push(`- ${back.slice(0, 12)}, the result the owner sent back, which ${crew.member(who(s.back.caller))?.title ?? 'someone else'} made`)
+      const back = from === returned && who(result?.caller) !== s.role && workOf(result?.refs)
+      if (back) needs.push(`- ${await toMerge(dir, back)}, the result the owner sent back, which ${crew.member(who(result.caller))?.title ?? 'someone else'} made`)
       out.push('', BUILT, `- ${head}, the project as it is committed now`, ...needs, 'Merge what it lacks, in your copy only. If that conflicts, put the step on hold and say so.')
       const not = (step.needs ?? []).map(id => v.steps.find(x => x.step.id === id)).filter(x => x?.accepted && landing.keptOut(x))
       if (not.length) out.push('', 'The owner accepted these, and their work was left out of the project or taken out since. Don’t build on it or bring it back. If this step can’t be done without it, put it on hold and say so.', ...not.map(x => `- “${name(x.step.title)}”`))
@@ -278,7 +287,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   async function missing(m, k, sha) {
     const dir = crew.project(), lines = m.told(k)?.split('\n' + BUILT + '\n').at(-1).split('\n') ?? [], out = []
     for (const l of dir && sha ? lines.slice(0, lines.findIndex(l => !l.startsWith('- '))) : [])
-      if (await git(dir, ['merge-base', '--is-ancestor', l.split(/[ ,]/)[1], sha]).then(() => false, error => error.code === 1)) out.push(l)
+      if (await absent(dir, l.split(/[ ,]/)[1], sha)) out.push(l)
     return out
   }
   async function reported(v, s, m, k) {
@@ -302,7 +311,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (s.wanted && (how === 'dropped' || how === 'sent' && halted(m, v))) void tell(v, keyOf('owner', k), how === 'dropped' ? `The owner took “${name(s.step.title)}” back from ${m.title}` : `The owner stopped ${m.title} on “${name(s.step.title)}”`,
       `Leave the step as it is. Don’t put it on hold, set it waiting or give it to someone else. The owner lets it go on in the app, or tells you what they want instead.`)
     // What they were told to build on and was left out or taken out since. They are at work, so First mate decides what that means.
-    if (s.wanted && how === 'sent') for (const x of v.steps.filter(x => (s.step.needs ?? []).includes(x.step.id) && x.accepted && landing.keptOut(x) && m.told(k)?.includes(`- ${workOf(x.back.refs).slice(0, 12)}, the accepted work`)))
+    if (s.wanted && how === 'sent') for (const x of v.steps.filter(x => (s.step.needs ?? []).includes(x.step.id) && x.accepted && landing.keptOut(x) && [workOf(x.back.refs), trueOf(workOf(x.back.refs))].some(sha => m.told(k)?.includes(`- ${sha.slice(0, 12)}, the accepted work`))))
       void tell(v, keyOf('without', k, x.word.id), `“${name(x.step.title)}” was left out of the project or taken out since`,
         `${m.title} was told to build “${name(s.step.title)}” on it, and is on that step now. Don’t bring it back. If the step has to be done without it, put the step on hold with voyage_step and then set it waiting: Marlotte gives it to ${m.title} again, and says to leave that work out. If it makes no difference, do nothing.`)
     if (!s.bare && (!k || !m.delivered()?.[k])) return

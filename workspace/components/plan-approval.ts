@@ -9,9 +9,9 @@ type Told = 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent
 // `anyway` names it too, after they asked for changes, as they can still approve it as it is.
 // `from` is the plan they approved last, or else answered, when this one differs, and `revised` says they approved one.
 // `first` is the step an approval sets going, `undecided` the quiz's questions still open, and `skipped` those they skipped.
-// `begun` is any step that started without their word. `kept` is an answer the journal never got. `missed` is an answer
+// `begun` is any step that started without their word, and `redone` says that one they approved before was sent back. `kept` is an answer the journal never got. `missed` is an answer
 // to a plan that had just been replaced, `unheard` when it asked for changes. `told` and `unsent` are as the quiz's.
-export type Approval = { covers: string[]; said?: number; words?: string; asked?: true; open?: string; anyway?: string; refused?: true; kept?: { choice?: string; words?: string }; missed?: true; unheard?: true; from?: PlanStep[]; revised?: true; begun?: string[]; first?: { n: number; title: string; role?: string }; undecided?: string[]; skipped?: { question: string; recommended?: string }[]; told?: Told; unsent?: true
+export type Approval = { covers: string[]; said?: number; words?: string; asked?: true; open?: string; anyway?: string; refused?: true; kept?: { choice?: string; words?: string }; missed?: true; unheard?: true; from?: PlanStep[]; revised?: true; begun?: string[]; redone?: true; first?: { n: number; title: string; role?: string }; undecided?: string[]; skipped?: { question: string; recommended?: string }[]; told?: Told; unsent?: true
   answer?: { choice?: string; words?: string; state: 'waiting' | 'recorded'; at?: string; entry?: string; by?: string } }
 // What the page adds: the plan as it was last on show here when it differs from this one, whether Ask for changes is
 // open, and what to say above the buttons. `from` is that earlier one, once what changed has been opened.
@@ -116,7 +116,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
   const from = a.from ?? place.from, changed = !!a.revised && !!from
   // Everything there is to know before the press, then the press. Both stay at the foot of the page (theme.css).
   const more = `${from ? changedHTML(from, steps, a.revised) : ''}${missed ? note(missed) : ''}
-      ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(e).join(', ')}.</p>` : a.revised ? `<p class="journey-note">None of this has started.${from && steps.some(s => ['running', 'queued'].includes(s.status ?? '') && from.some(f => f.id === s.id && work(f) === work(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
+      ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(e).join(', ')}.</p>` : a.revised && !a.redone ? `<p class="journey-note">None of this has started.${from && steps.some(s => ['running', 'queued'].includes(s.status ?? '') && from.some(f => f.id === s.id && work(f) === work(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
       ${a.undecided ? `<p data-approve-undecided>Still open: ${a.undecided.map(q => `“${e(q)}”`).join(', ')} The plan was made without your answer${a.undecided.length > 1 ? 's' : ''}.</p>` : ''}
       ${a.skipped ? `<p data-approve-undecided>${a.skipped.map(q => `You skipped “${e(q.question)}”${q.recommended ? ` First mate recommended “${e(q.recommended)}”.` : ''}`).join(' ')}</p>` : ''}
       ${a.unsent ? `<p class="journey-note">First mate doesn’t have your last answer yet. <button type="button" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button></p>` : ''}${written}`.trim()

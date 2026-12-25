@@ -388,9 +388,9 @@ class Landing {
     if (!s.accepted) throw Error('The owner hasn’t accepted this result, so it stays where it is.')
     if (!sha || !dir) throw Error('No files were kept with this result, so there is nothing for Marlotte to bring in.')
     const there = await this.inside(dir, x), { state, why, on, of, branch } = this.hand(v, s) ?? {}
-    if (state === 'there') return { in_the_project: 'unknown', branch, commit: sha, owner_said: 'The owner said it is in the project. Marlotte can’t tell from Git. There is nothing to do for it.' }
+    if (state === 'there') return { in_the_project: 'unknown', branch, commit: trueOf(sha), owner_said: 'The owner said it is in the project. Marlotte can’t tell from Git. There is nothing to do for it.' }
     if (there) return { in_the_project: true, branch, ...(this.placed.get(sha)?.changed ? { since: 'Its files have changed since.' } : {}), ...(this.placed.get(sha)?.also ? { also_put_in: this.placed.get(sha).also } : {}) }
-    if (state === 'taken') return { in_the_project: false, branch, commit: sha, taken_out: `It was in the project, and it has been taken out since.${this.placed.get(sha)?.kept ? ` Merging the same commit brings nothing back. ${this.undo(sha)}` : ''} Leave it out unless the owner asks for it.` }
+    if (state === 'taken') return { in_the_project: false, branch, commit: trueOf(sha), taken_out: `It was in the project, and it has been taken out since.${this.placed.get(sha)?.kept ? ` Merging the same commit brings nothing back. ${this.undo(sha)}` : ''} Leave it out unless the owner asks for it.` }
     // After a squash or a rebase of theirs nobody can tell.
     const in_the_project = this.placed.get(sha)?.asks ? 'unknown' : false
     if (state === 'left') return { in_the_project, branch, commit: trueOf(sha), left_out: 'The owner said to leave this out. Leave it out unless they ask for it.' }

@@ -15,7 +15,8 @@ export type Replay = { outcomes?:string[][]; inputs?:ReplayInputs; labels?:strin
 // One result as it was reported. `returned` is the owner's send-back of it: no work is redone by it. `work` is
 // the files changed for it, as they were then (desktop/work.cjs): `first` when they are all the copy holds, and
 // `as` names those that an earlier step's result has just the same, with neither accepted.
-export type Reported = Source & { entry: string; seq?: number; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string }
+// `said` is set where what was sent back is said in full beside it.
+export type Reported = Source & { entry: string; seq?: number; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string; said?: true }
   work?: { missing?: true; files?: ChangedLines[]; pictures?: { name: string; ticket: string }[]; cut?: true; first?: true; as?: { title: string; files: string[] }[] }
   media?: { ticket: string; name: string; kind: 'image' | 'video'; state: string; reason?: string }[] }
 export type Assignment = Source & {
@@ -53,3 +54,5 @@ export const hashText = new Map([
   ['matches', 'Matches the record'], ['changed', 'Changed since recorded'],
   ['missing', 'Missing'], ['unchecked', 'Not checked'],
 ])
+// The newest result of a step, sent back and not accepted since.
+export const isBack = (a: Assignment, s: { again?: boolean }) => !!a.handback?.returned && !a.accepted && !s.again

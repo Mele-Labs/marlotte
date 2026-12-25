@@ -42,19 +42,20 @@ function planned(all, pressed, saw) {
         was = now
       }
       const given = work.deciding(s.id), back = given && work.newest(given.id)
-      const returned = back && all.findLast(x => x.kind === 'return' && x.body.handback === back.id && pressed(x))
+      // The owner's words with the step's newest result, whoever made it. They stay for as long as the step says the same and
+      // has no newer result, also once it was given out again for them, or put on hold and set waiting.
+      const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id).map(x => x.id), result = all.findLast(x => x.kind === 'handback' && works.includes(x.body.assignment))
+      const said = result && all.findLast(x => x.kind === 'return' && x.body.handback === result.id && pressed(x)), wants = said && one(stepIn(plans.findLast(p => p.seq < said.seq) ?? plan, s.id), s) ? said : undefined
+      const returned = back ? all.findLast(x => x.kind === 'return' && x.body.handback === back.id && pressed(x)) : wants
       if (returned && !(from?.seq > returned.seq)) from = returned
       // A report leaves the step running, so running from before the owner sent it back says nothing of now.
       const runs = s.status === 'running' && !(from === returned && returned && !(set?.seq > returned.seq))
-      // The owner's words with it stay for as long as the step says the same and has no newer result, even if it was held and given out again.
-      const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id).map(x => x.id), result = all.findLast(x => x.kind === 'handback' && works.includes(x.body.assignment))
-      const said = result && all.findLast(x => x.kind === 'return' && x.body.handback === result.id && pressed(x)), wants = said && one(stepIn(plans.findLast(p => p.seq < said.seq) ?? plan, s.id), s) ? said : undefined
       const reported = back && from && back.seq > from.seq ? back : undefined
       // Sent back by another program, which is no word of the owner's, and yet there is nothing left to accept.
       const lost = reported && all.findLast(x => x.kind === 'return' && x.body.handback === back.id && !pressed(x))
       // Marked done with nothing reported, since the owner approved the plan: they have been shown no result.
-      const bare = s.status === 'done' && !back && !!role && role !== MATE && set?.seq > (approved?.entry.seq ?? Infinity)
-      return { n: i + 1, step: s, role, from, set, runs, given, back, returned, wants, reported, lost, bare, accepted: !!back && work.step(s), word: back && work.of(given.id)?.record, ok: ok(s),
+      const bare = s.status === 'done' && !back && !(returned && returned === from && !(set?.seq > returned.seq)) && !!role && role !== MATE && set?.seq > (approved?.entry.seq ?? Infinity)
+      return { n: i + 1, step: s, role, from, set, runs, given, back, returned, result, wants, reported, lost, bare, accepted: !!back && work.step(s), word: back && work.of(given.id)?.record, ok: ok(s),
         // Whether they have it to do: it waits or is under way, or was sent back since it stopped.
         wanted: !!from && !reported && (LIVE.includes(s.status) || from === returned && returned.seq > (set?.seq ?? 0)) }
     })

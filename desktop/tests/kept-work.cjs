@@ -95,7 +95,7 @@ test('what the crew took out on top of its own commits is its doing', async () =
 // The way it was kept before: always after the last one, whatever the copy has.
 const wrongly = (r, last) => { git(r.copy, 'add', '-A'); const sha = git(r.copy, 'commit-tree', git(r.copy, 'write-tree'), '-p', last, '-p', git(r.copy, 'rev-parse', 'HEAD'), '-m', 'Work reported to Marlotte'); git(r.copy, 'update-ref', 'refs/marlotte/work/engineer-1', sha, last); return sha }
 async function two(name, second, files = {}) {
-  const r = setup(name), w = world({ steps: [ONE, TWO], project: r.project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
+  const r = setup(name), w = world({ steps: [ONE, TWO, ...files.more ?? []], project: r.project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
   r.commit({ ...A, ...files.a }); const one = await r.kept(); w.mark('s1', 'running'); w.report('s1', 'tides', [refTo(one)]); w.mark('s1', 'done')
   r.fresh('second'); r.commit({ ...B, ...files.b }); const other = second ? second(r, one) : await r.kept()
   w.put('tides', MATE, 'assignment', { step: 's2', holder: { role: 'engineer' } }); w.report('s2', 'tides', [refTo(other)]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'
@@ -131,4 +131,50 @@ test('accepted work that an earlier merge lost isn’t said to be in: First mate
   require('node:child_process').execSync(command, { cwd: own }); git(own, 'commit', '-qm', 'Back'); const settled = await keep(own, r.project)
   const given = w.put('tides', MATE, 'assignment', { step: 's1', holder: { role: 'first-mate' } }); w.put('tides', MATE, 'handback', { assignment: given.id, outcome: 'Back.' }, { refs: [refTo(settled)] }); w.accept('s1')
   await x.in('s1'); assert.deepEqual(x.there(), [true, true, true])
+})
+// What the crew is told to merge is what the work should have been kept as, or merging it takes others' work out of the copy.
+const THREE = { id: 's3', title: 'Add sounds', outcome: 'It rings.', role: 'engineer', needs: ['s2'] }
+const commitIn = (text, about) => new RegExp(`- ([0-9a-f]{12}), ${about}`).exec(text)?.[1]
+async function third(name) {
+  const x = await two(name, wrongly, { more: [THREE] }), { w, r } = x, right = await truly(r.project, x.other)
+  w.accept('s1'); await x.in('s1'); w.accept('s2'); await x.in('s2'); await w.until(() => w.told('engineer').at(-1) === 'To do: Add sounds')
+  return { ...x, right, given: w.crew.engineer.thread.at(-1) }
+}
+test('a step built on work that was kept wrongly is told the commit that has only that work', async () => {
+  const { r, w, other, right, given } = await third('told'), named = commitIn(given.text, 'the accepted work on “Add snooze”')
+  assert.equal(named, right.slice(0, 12)); assert.notEqual(named, other.slice(0, 12))
+  r.fresh('third'); git(r.copy, 'merge', '-q', '-m', 'What it lacks', named); assert.deepEqual(['a1.txt', 'b.txt'].map(f => !!read(r.copy, f)), [true, true])
+  r.commit({ 'c.txt': 'charlie\n' }); const mate = w.crew['first-mate']; w.does('s3', [refTo(await r.kept())]); await w.until(() => w.told('first-mate').some(t => t.includes('“Add sounds”')))
+  assert.doesNotMatch(mate.thread.at(-1).text, /aren’t in it/)
+})
+test('one that was told the commit as it was kept before is still known by it', async () => {
+  for (const kept of [true, false]) for (const again of [false, true]) {
+    const { r, w, other, right, given } = await third(`old ${kept} ${again}`), mate = w.crew['first-mate']
+    given.text = given.text.replace(right.slice(0, 12), other.slice(0, 12)); assert.ok(given.text.includes(other.slice(0, 12)))
+    if (kept) {
+      // Its own copy goes on from that work, which is now kept as it should have been.
+      r.commit({ 'c.txt': 'charlie\n' }); const now = await r.kept(); assert.deepEqual([r.has(now, right), r.has(now, other)], [true, false])
+      if (again) w.start()
+      git(r.copy, 'merge', '-q', '-m', 'up', 'main'); w.does('s3', [refTo(await r.kept())]); await w.until(() => w.told('first-mate').some(t => t.includes('reported “Add sounds”')))
+      assert.doesNotMatch(mate.thread.at(-1).text, /aren’t in it/)
+    } else {
+      // First mate, who asks where it is, gets the same commit.
+      const asked = async () => { const { in_the_project, commit } = await w.h.bring({ voyage: 'tides', step: 's2' }); return [in_the_project, commit] }
+      const by = git(r.project, 'log', '-1', '--merges', '--format=%H'); git(r.project, 'revert', '--no-edit', '-m', '1', by)
+      if (again) w.start()
+      await w.until(() => w.told('first-mate').some(t => t.startsWith('“Add snooze” was left out of the project or taken out since')))
+      assert.deepEqual(await asked(), [false, right])
+      // Their history written anew, nobody can tell, and the owner says that it is there.
+      git(r.project, 'reset', '-q', '--hard', 'HEAD~3'); fs.writeFileSync(join(r.project, 'his.txt'), 'his\n'); git(r.project, 'add', '.'); git(r.project, 'commit', '-qm', 'Anew')
+      w.theres.set(w.all.tides.findLast(e => e.kind === 'acceptance').key, new Date(w.now()).toISOString()); w.start()
+      assert.deepEqual(await asked(), ['unknown', right])
+    }
+  }
+})
+test('a result of someone else’s that the owner sent back is told as it should have been kept', async () => {
+  const x = await two('someone else’s', wrongly), { w, r } = x, right = await truly(r.project, x.other)
+  w.accept('s1'); await x.in('s1')
+  const work = w.put('tides', MATE, 'assignment', { step: 's2', holder: { role: 'first-mate' } }); w.put('tides', MATE, 'handback', { assignment: work.id, outcome: 'Settled.' }, { refs: [refTo(x.other)] })
+  w.back('Shorter.'); w.start(); await w.until(() => w.told('engineer').at(-1) === 'To do: Add snooze')
+  assert.equal(commitIn(w.crew.engineer.thread.at(-1).text, 'the result the owner sent back, which First mate made'), right.slice(0, 12))
 })

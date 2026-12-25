@@ -72,6 +72,18 @@ test('one they put on hold after the send-back is given with the answer and stil
   assert.equal(w.told('engineer').length, 3)
   assert.match(last(w), /Make it louder\.[\s\S]*Twice as loud\./)
 })
+test('a result that First mate made, sent back, goes to whoever has the step, once, as a real order leaves it', async () => {
+  for (const status of ['running', 'done']) {
+    const w = await reported(); w.crew['first-mate'].state = 'idle'
+    const work = w.put('tides', MATE, 'assignment', { step: 's1', holder: { role: 'first-mate' } }); w.put('tides', MATE, 'handback', { assignment: work.id, outcome: 'Settled.' })
+    if (status === 'done') w.mark('s1', 'done', MATE)
+    w.back('Make it louder.'); await w.go(); await w.go(); w.start(); await w.go(); await w.wait(31_000)
+    assert.deepEqual([w.told('engineer'), w.assigned.length, w.state(), w.asks()], [AGAIN, 2, ['running', 'working'], []], status)
+    assert.match(last(w), /The owner sent this back to you\.[\s\S]*Make it louder\./)
+    w.report(); w.crew.engineer.state = 'idle'; await w.go()
+    assert.deepEqual([w.told('engineer').length, w.asks()], [2, []], status)
+  }
+})
 test('sent back by another program, it is First mate’s at first, and then the owner can start it', async () => {
   const w = await reported()
   w.back('Make it louder.'); w.all.tides = w.all.tides.map(({ mine, ...x }) => x.kind === 'return' ? x : { ...x, ...(mine ? { mine } : {}) }); await w.go()
@@ -80,6 +92,7 @@ test('sent back by another program, it is First mate’s at first, and then the 
   assert.deepEqual([w.told('engineer').length, w.asks().map(a => [a[0], a[3]])], [1, [['still', 'start']]])
   assert.equal(w.h.start(w.hand().hand.start), true); await w.go(); await w.go(); w.start(); await w.go()
   assert.deepEqual([w.told('engineer'), w.state(), w.asks()], [AGAIN, ['running', 'working'], []])
+  assert.match(last(w), /Your last result for it was sent back, but not by the owner\./); assert.doesNotMatch(last(w), /The owner sent this back/)
   // Its next result waits for the owner like any other.
   w.does(); await w.go()
   assert.deepEqual([w.state(), w.told('engineer').length, w.asks()], [['running', undefined], 2, []])

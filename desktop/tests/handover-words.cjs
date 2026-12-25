@@ -27,18 +27,26 @@ test('a result he sent back stays on Results with his words, and its step never 
   const by = { entry: 'p', caller: 'agent:first-mate', at: '2026-12-16T21:30:00Z' }, returned = { ...by, by: 'owner', agent: false, own: true, reason: 'Say it <b>twice</b>.' }
   const sent = (more, a) => view({ assignment: { ...by, step: 's1', holder: { role: 'engineer' }, checks: [], handback: { ...by, entry: 'h', seq: 2, outcome: 'It is said.', claims: [], commits: [], refs: [], returned }, ...a }, ...more })
   const v = sent({ status: 'queued', hand: { role: 'engineer', state: 'giving' } }), html = drawn(page.resultsHTML)(v)
-  assert.match(plain(html), /Send it .*Asked for It arrives\. What came of it It is said\..*Say it &lt;b&gt;twice&lt;\/b&gt;\. Sent back\. The next result will show here\./)
-  assert.doesNotMatch(html, /data-sitting-action|data-return-open/)
+  assert.match(plain(html), /Send it .*Asked for It arrives\. What came of it It is said\..*Say it &lt;b&gt;twice&lt;\/b&gt;\. The next result will show here\./)
+  assert.doesNotMatch(html, /data-sitting-action|data-return-open|data-proof="bad"/); assert.equal(plain(html).match(/[Ss]ent (it )?back/g).length, 1)
+  assert.match(html, /data-proof data-open-step="s1"[^>]*>(?:(?!<\/button>)[\s\S])*No checks recorded<\/span>/)
+  // A check of it that failed is still marked.
+  assert.match(drawn(page.resultsHTML)(sent({ status: 'queued' }, { failed: { ...by, ranBy: 'engineer', other: false } })), /data-proof="bad"/)
   assert.ok(page.tabsIn(v).some(t => t.tab === 'results'))
   assert.match(plain(journalHTML(v)), /Starting/)
   const paused = plain(journalHTML(sent({ status: 'waiting' })).match(/<article[^>]*data-step="s1"[\s\S]*?<\/article>/)[0])
-  assert.match(paused, /Sent back/); assert.doesNotMatch(paused, /Not started|In progress/)
+  assert.equal(paused.match(/Sent back/g).length, 1); assert.match(journalHTML(sent({ status: 'waiting' })), /data-tone="quiet"[^>]*>(?:(?!<\/article>)[\s\S])*Sent back/); assert.doesNotMatch(paused, /Not started|In progress/)
   // Nor is the Voyage said to be running, on its card and in the sidebar, whether it is the one read whole or not.
   const listed = { slug: 'v', title: 'Tides', status: 'open', recorded: by.at, started: true, activity: { running: 1, done: 0, total: 2, held: 0 }, back: 1 }
   for (const read of [v, sent({ status: 'running' }), { ...v, voyage: { ...v.voyage, slug: 'other' } }]) {
     const card = plain(page.voyageCard(read, listed, true, '')) + plain(page.railVoyage(listed, false, read))
     assert.match(card, /Sent back.*Tides.*Sent back/); assert.doesNotMatch(card, /[Rr]unning|Activity unknown/)
   }
+  // With another step running it still says that one does.
+  assert.match(plain(page.voyageCard({ ...v, voyage: { ...v.voyage, slug: 'other' } }, { ...listed, activity: { ...listed.activity, running: 2 } }, true, '')), /Sent back 1 running/)
+  // Reworded since, it waits for his word on the new words, and did start with it.
+  const from = [{ id: 's1', title: 'Send it', outcome: 'It arrives soon.' }, { id: 's2', title: 'Other', outcome: 'Y' }], asked = more => plain(journalHTML({ ...sent({ status: 'waiting' }), sitting: {}, quiz: { approval: { covers: [], open: 'p', revised: true, from, ...more } } }))
+  assert.match(asked({}), /None of this has started\./); assert.match(asked({ redone: true }), /Approve these changes\?/); assert.doesNotMatch(asked({ redone: true }), /None of this has started|Already started/)
   // Sent back by another program, its row has Start.
   assert.match(page.planHTML ? page.planHTML(sent({ status: 'waiting', hand: { role: 'engineer', state: 'still', start: 'v ve_1 s1' } })) : journalHTML(sent({ status: 'waiting', hand: { role: 'engineer', state: 'still', start: 'v ve_1 s1' } })), /Nobody is working on this\.[\s\S]*data-quiz-press="start"/)
   // Under way again, it is theirs and no longer without anyone.
