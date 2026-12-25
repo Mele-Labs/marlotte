@@ -153,7 +153,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   const approvals = async () => (await entries(voyage)).filter(x => x.kind === 'decision' && x.body.question.split('\n')[0] === 'Approve this plan?')
   const openApproval = async () => { const all = await approvals(), open = all.filter(x => x.body.status === 'requested' && !all.some(y => y.supersedes === x.id)); assert.ok(open.length < 2, 'one question'); return open[0] }
   const recorded = () => me.until(`(t => t.includes('You approved this plan.') && !t.includes('Not recorded yet'))(document.querySelector('main').innerText)`, 'the approval recorded')
-  await me.says('Approve this plan?')
+  await me.click('[data-voyage-views] [data-view=plan]'); await me.says('Approve this plan?')
   await fm.refused('voyage_step', { voyage, step: 's1', state: 'running' }, /hasn’t approved/)
   await fm.refused('voyage_plan', { voyage, steps: [{ id: 's1', title: 'Choose how reminders arrive', outcome: 'One way is chosen.', status: 'running' }] }, /Use voyage_step|status/)
   const asked = await openApproval()
@@ -178,7 +178,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.shot('1b-approve-changes')
   await me.click('[data-approve-yes]')
   await recorded()
-  assert.equal((await approvals()).at(-1).caller, 'person:owner')
+  assert.equal((await approvals()).at(-1).caller, 'person:owner'); await me.click('[data-voyage-views] [data-view=overview]')
   // The same plan again asks nothing.
   await fm.use('voyage_plan', { voyage, steps: planned.steps.map(({ status: _, ...x }) => x) })
   assert.deepEqual([await asks(), await openApproval()], [was, undefined])
@@ -306,7 +306,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.use('voyage_plan', { voyage, steps: [...before.steps.map(({ status: _, ...s }) => s), { title: 'Tell the teachers', outcome: 'Each has a note.', role: 'first-mate' }] })
   assert.equal((await fm.use('voyage_read', { voyage })).plan.page, page)
   assert.deepEqual((await entries(voyage)).findLast(x => x.kind === 'plan').refs, [{ kind: 'url', id: 'marlotte:page/' + page }])
-  await me.until(`document.querySelector('.journey [data-in-app="marlotte:page/${page}"]')`, 'the plan’s link')
+  await me.click('[data-voyage-views] [data-view=plan]'); await me.until(`document.querySelector('.journey [data-in-app="marlotte:page/${page}"]')`, 'the plan’s link')
   await me.shot('6-plan-with-page')
   // The new step waits, and the rest of the plan goes on.
   await fm.refused('voyage_step', { voyage, step: 's4', state: 'running' }, /hasn’t approved/)
