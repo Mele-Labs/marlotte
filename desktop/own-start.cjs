@@ -25,13 +25,14 @@ module.exports = ({ begin, leave, state, event, save, changed, wait, presses }) 
   }
 
   // A version before this one kept no Stop on record (`unmarked`), so that is settled once the conversation has been read. It
-  // held while a cut was the last thing the owner did there, and until a press of a later time. Whether a quit ended that turn
-  // is on record: then its message is `unanswered` and not `stopped`.
+  // held while a cut was the last thing the owner did there, and until a press of a later time. Whether a quit made the cut is
+  // on record: then the last message they had before it is `unanswered`. Any other is over, and so is what came before it, even
+  // if a turn began by itself since. `became` says what became of a message that reached them.
   function earlier(r, carries, became) {
     if (!r.unmarked) return
     r.unmarked = undefined
-    const n = r.thread.findLastIndex(i => i.kind === 'event' && i.event === 'cut'), said = r.thread.slice(0, Math.max(n, 0)).findLast(i => i.kind === 'you' && ['stopped', 'unanswered'].includes(became(i)))
-    if (n >= 0 && !(said && became(said) === 'unanswered') && !r.thread.slice(n + 1).some(i => i.kind === 'you' && !carries(i).some(k => k.startsWith('stop:')))) r.stopped = { after: presses(r.thread[n].at), at: r.thread[n].at }
+    const n = r.thread.findLastIndex(i => i.kind === 'event' && i.event === 'cut'), had = r.thread.slice(0, Math.max(n, 0)).findLast(i => i.kind === 'you' && became(i))
+    if (n >= 0 && !(had && became(had) === 'unanswered') && !r.thread.slice(n + 1).some(i => i.kind === 'you' && !carries(i).some(k => k.startsWith('stop:')))) r.stopped = { after: presses(r.thread[n].at), at: r.thread[n].at }
     void save(r)
   }
 

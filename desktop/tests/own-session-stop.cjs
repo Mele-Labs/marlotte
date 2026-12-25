@@ -358,6 +358,23 @@ test('a turn that a quit ended before the update isn’t taken for his Stop', { 
   const o = await older('quit-older', 'first-mate', true)
   await o.open(); assert.equal(o.crew.stopped(), undefined); await o.close()
 })
+test('a Stop before the update of a turn that no message began still holds, though a quit had ended an older message', { timeout: 120_000, skip }, async () => {
+  const fs = require('node:fs'), path = require('node:path'), { randomUUID } = require('node:crypto'), o = await older('quit-older-woke', 'first-mate', true)
+  await o.open(); await o.me.say('Go on'); await o.me.idle(); await o.close(true)
+  const { session: id } = world.saved(path.join(o.me.dir, 'first-mate.own.json')), dir = path.join(world.home, '.claude'), log = path.join(dir, fs.readdirSync(dir, { recursive: true }).find(f => f.endsWith(id + '.jsonl')))
+  const last = fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l)).findLast(l => l.type === 'assistant'), from = Date.now()
+  // Something in the background is done, Claude Code goes on by itself, and the owner presses Stop.
+  const rows = [
+    { type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>\n<task-id>made-up</task-id>\n<status>completed</status>\n<summary>done</summary>\n</task-notification>' } },
+    { message: { ...last.message, id: 'msg_woke', content: [{ type: 'text', text: 'It is done, so I go on.' }] } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } },
+  ]
+  fs.appendFileSync(log, rows.map((row, i) => JSON.stringify({ ...last, ...row, uuid: randomUUID(), timestamp: new Date(from + i).toISOString() }) + '\n').join(''))
+  await o.open()
+  const said = o.crew.thread().filter(i => i.kind === 'you' || i.event === 'cut').map(i => i.event ?? i.text)
+  assert.deepEqual(said.slice(-2), ['Go on', 'cut'])
+  assert.ok(o.crew.stopped()); assert.equal(await o.look(), 'off'); await o.close()
+})
 
 test('a Stop the disk doesn’t take ends the program all the same, is answered soon, and says so once', { timeout: 60_000, skip }, async () => {
   for (const how of ['throws', 'hangs']) {
