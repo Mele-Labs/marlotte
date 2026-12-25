@@ -399,7 +399,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         }
       }
       w.failed = said?.state !== 'kept' && !w.sending && !w.tidying
-    }
+    } else w.failed = false
     if (!dirty(w) && w.filed && !w.sending && !w.failed) tidy(w)
     settled(w)
   }))
@@ -1572,7 +1572,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       pane.inert = true
       return (await flush()) && !stopped
     },
-    unkept: () => stopped || [...live.values()].some((w) => w.failed),
+    unkept: () => stopped || [...live.values()].some((w) => w.failed && !held(w)),
     lost() {
       stopped = true
       // There is no version left to choose, only his text to copy.

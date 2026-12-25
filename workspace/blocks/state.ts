@@ -257,9 +257,9 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
       p.done = same(now, p.now) ? done : [...done.slice(-49), { from: now, to: p.now, since: new Set(), followed: !own, follows: !p.own, n: latest.change() }]
       if (same(now, p.now)) p.undone = undone
     },
-    // Waits for what is on its way, and says whether the Engine now has everything.
+    // Waits for what is on its way, tries once more what didn't get there, and says whether the Engine now has everything.
     async close() {
-      if (places().some(p => p.sent)) await new Promise<void>(go => resting.push(go))
+      places().filter(p => !newer(p)).forEach(p => void go(p)); if (places().some(p => p.sent)) await new Promise<void>(go => resting.push(go))
       return places().every(settledAt)
     },
   }

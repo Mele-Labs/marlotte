@@ -42,9 +42,11 @@ exports.quits = async ({ start, check, width, theme, question }) => {
   for (const [answer, asks, left] of [['ok', 'true,false', ''], ['no', 'true,false', 'Neither, use UTC'], ['never', 'false,true', '']]) {
     s = await start({ width, theme }); await s.page.evaluate(() => { window.unsentHost = async (what, now) => { if (what === 'keep') { window.__kept = now?.text; return true } } })
     await s.add({ ...question, input: { questions: question.input.questions.slice(0, 1) } }); await s.state('waiting'); await s.ripe(); const words = s.box.locator('[data-own-words]'); await words.fill('Neither, use UTC'); await s.rest()
-    await s.page.evaluate(answer => { const own = window.offlineVoyage.crew.own, was = own.act; own.act = r => r.action !== 'answer' ? was(r) : new Promise(go => { window.__answered = true; answer === 'never' || setTimeout(go, 150, answer === 'ok' ? { ok: true } : { refused: 'unsaved' }) }) }, answer)
+    await s.page.evaluate(answer => { const own = window.offlineVoyage.crew.own, was = own.act; own.act = r => r.action !== 'answer' ? was(r) : new Promise(go => { window.__answered = true; window.__takes = () => go({ ok: true }); answer === 'never' || setTimeout(go, 150, answer === 'ok' ? { ok: true } : { refused: 'unsaved' }) }) }, answer)
     await words.press('Enter'); const said = await quits(), [sent, kept] = await s.page.evaluate(() => [window.__answered, window.__kept])
-    check(`an answer main ${answer === 'ok' ? 'takes' : answer === 'no' ? 'can’t write down is waited for, and its words are kept' : 'never answers is asked about'}, ${s.at}`, sent && said === asks && (kept ?? '') === left, [sent, said, kept]); await s.close()
+    check(`an answer main ${answer === 'ok' ? 'takes' : answer === 'no' ? 'can’t write down is waited for, and its words are kept' : 'never answers is asked about'}, ${s.at}`, sent && said === asks && (kept ?? '') === left, [sent, said, kept])
+    if (answer === 'never') { await s.page.evaluate(() => window.__takes()); await s.rest(); const next = await quits(); check(`and once main takes it, the next quit closes, ${s.at}`, next === 'true,false', next) }
+    await s.close()
   }
   s = await start({ width, theme }); await s.field.fill('Like this'); const still = await s.page.evaluate(() => window.prepareClose()); await s.page.keyboard.type(' one'); await s.page.keyboard.press('Enter'); await s.rest()
   check(`found safe, the box takes nothing more, ${s.at}`, still === true && await s.field.inputValue() === 'Like this' && !(await sends()).length, [still, await s.field.inputValue()])

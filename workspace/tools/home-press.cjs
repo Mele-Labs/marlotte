@@ -194,7 +194,8 @@ const parts = {
     check('it says so, and keeps what he did on screen', /couldn’t be saved on this Mac/.test(await s.toast().innerText()) && await s.order() === 'needs/missions', [await s.toast().innerText(), await s.order()])
     check('and the window says it is unsaved', await s.page.evaluate(() => window.unkept()) + '' === 'Home')
     await s.page.evaluate(() => { window.__press.unkept = false }); await s.toast().getByRole('button', { name: 'Try again' }).click(); await s.rest(); check('Try again keeps it', !await s.toast().count() && blocked(await s.kept()) && !await s.page.evaluate(() => window.unkept()))
-    await s.close()
+    const quit = () => s.page.evaluate(async () => { const said = [await window.prepareClose(), String(window.unkept())].join(); window.__press.menu('resume'); return said }); await s.page.evaluate(() => { window.__press.unkept = true }); await s.choose('missions', 'Hide'); await s.rest(); const first = await quit(); await s.page.evaluate(() => { window.__press.unkept = false }); const second = await quit()
+    check('a quit asks, and once it can be kept the next one keeps it and closes', first === 'false,Home' && second === 'true,false', [first, second]); await s.close()
   },
   async 'a file that can’t be read'({ visit, check, shoot }) {
     const s = await visit({ unread: true }), home = s.page.getByText('Marlotte couldn’t read how you arranged Home, so it is as it was made.'), rail = s.page.getByText('Marlotte couldn’t read how you arranged the sidebar, so it is as it was made.')
