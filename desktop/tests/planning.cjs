@@ -191,9 +191,11 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
     for (const i of [0, 1, 2]) {
       // Only the one that waits has a question open.
       const on = '[data-own-thread] [data-own-quiz] [data-question]', focus = x => me.evaluate(`document.querySelector('${on} ${x}').focus()`)
-      const press = async x => { await wait(700); if (!keys) return me.click(`${on} ${x}`); await focus(x); await me.run('key', ['Space']) }
+      // Next and Skip take no press until the last answer is saved and read back, and look it.
+      const ready = x => me.until(`document.querySelector('${on} ${x}:not([aria-disabled])')`, x + ' to take a press')
+      const press = async x => { await wait(700); await ready(x); if (!keys) return me.click(`${on} ${x}`); await focus(x); await me.run('key', ['Space']) }
       if (i === 2 && skips) await press('[data-quiz-skip]')
-      else if (keys) { await focus('[data-quiz-choice] input'); await me.run('key', ['Space']); await wait(700); await me.run('key', ['Return', 'meta']) }
+      else if (keys) { await focus('[data-quiz-choice] input'); await me.run('key', ['Space']); await wait(700); await ready('[data-quiz-answer]'); await me.run('key', ['Return', 'meta']) }
       else { await me.click(on + ' [data-quiz-choice]'); await press('[data-quiz-answer]') }
       if (i < 2) await heading(quiz[i + 1].question)
     }
