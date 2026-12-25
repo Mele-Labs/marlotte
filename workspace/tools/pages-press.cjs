@@ -825,8 +825,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.block.first().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' is Ana')
       await s.page.locator('[data-place=home] >> visible=true').click()
       check('Home puts Pages away', await s.pane.isHidden() && await s.page.locator('[data-home-brief]').isVisible())
-      await s.list(); await s.pane.locator('[data-page]').first().waitFor(); const told = async () => /^Watch bill Edited /.test((await s.rows()).join())
-      for (let n = 0; n < 100 && !(s.engine.pages.get(page).length === 2 && await told()); n++) await s.page.waitForTimeout(50) // The save he left lands meanwhile, and its row says so.
+      await s.list(); await s.pane.locator('[data-page]').first().waitFor(); const told = async () => /^Watch bill Edited /.test((await s.rows()).join()); for (let n = 0; n < 100 && !(s.engine.pages.get(page).length === 2 && await told()); n++) await s.page.waitForTimeout(50) // The save he left lands meanwhile, and its row says so.
       check('and saves what he wrote', await told() && s.engine.pages.get(page).length === 2 && s.engine.pages.get(page)[1].version.paragraphs[0].text === 'First watch is Ana', await s.rows())
       await s.pane.locator('[data-page]').click(); await s.told('Saved')
       check('the text is still there', await s.block.first().textContent() === 'First watch is Ana')
