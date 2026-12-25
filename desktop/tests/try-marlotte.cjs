@@ -1327,7 +1327,7 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
     assert.equal((await page()).project, work)
     await until('its words', async () => !(await page()).reading)
     await greet('Hello, early ' + early)
-    await until('its reply', async () => (await page()).items.findLast(i => i.kind === 'role')?.text === `You said **Hello, early ${early}**`)
+    await until('its reply, and the end of its turn, as a quit asks before that', async () => { const p = await page(); return p.state === 'idle' && p.items.findLast(i => i.kind === 'role')?.text === `You said **Hello, early ${early}**` })
     assert.deepEqual(await me.step('questions'), [])
     assert.equal(await me.quit(), 0)
     // Opened again as it is, it asks nothing.
@@ -1355,7 +1355,7 @@ it('First mate reads and answers a note, lists Voyages and writes a Page in the 
       assert.equal((await page()).items.filter(i => i.kind === 'role').length, were)
       assert.ok((await page()).items.some(i => i.text === 'You said **Hello, early true**'))
       assert.ok((await me.rows()).includes('From First mate'))
-    } else await until('its reply', async () => (await page()).items.some(i => i.kind === 'role' && i.text.includes('Hello, moved false')))
+    } else await until('its reply', async () => { const p = await page(); return p.state === 'idle' && p.items.some(i => i.kind === 'role' && i.text.includes('Hello, moved false')) })
     assert.equal(await me.quit(), 0)
   }
   fs.rmSync(shape)
