@@ -5120,7 +5120,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (still && text && field && !field.value.trim()) talk(firstMate).start({ text })
   }
   // Who a picture goes to that `name` made: them, or First mate if they can't be written to.
-  const maker = (name: string) => { const to = [name, firstMate].find(ownRole); return to ? { name: to, title: role(to)!.title, picture: talk(to).picture } : undefined }
+  const maker = (name: string) => { const to = [name, firstMate].find(ownRole); return to ? { name: to, title: role(to)!.title, picture: talk(to).picture, holds: talk(to).holds } : undefined }
   const unsaid = (slug: string) => ownRole(firstMate) ? talk(firstMate).unsaid(slug) : undefined
   const reader = port.own && commentReader(port.own, firstMate, (about, text) => side?.discuss(about, text))
   return { mate: () => ownRole(firstMate) ? reader : undefined, maker, message: (role: string, id: string) => talks.get(role)?.message(id), unkept: () => [...talks.values()].flatMap(t => t.unkept()), close: () => Promise.all([...talks.values()].map(t => t.close())), write, showWork: () => showWork(talk(firstMate), side), work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), toRun: (name: string, id: string) => visit(name).then(() => talk(name).toRun(id)), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }

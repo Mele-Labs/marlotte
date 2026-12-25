@@ -24,9 +24,10 @@ async function byFinger(browser, start) {
     // The first finger is down well before the other, and has moved.
     await to('touchStart', [.4, .4]); for (let n = 1; n < 4; n++) await to('touchMove', [.4 - n / 40, .4])
     await to('touchStart', [.33, .4], [.6, .6]); for (let n = 1; n < 10; n++) await to('touchMove', [.33 - n / 40, .4 - n / 40], [.6 + n / 40, .6 + n / 40])
-    const near = await s.canvas.evaluate(c => c.hasAttribute('data-mark-close'))
+    const said = await s.layer.locator('[data-mark-hint]').textContent(), near = await s.canvas.evaluate(c => c.hasAttribute('data-mark-close'))
     await to('touchEnd', [.1, .2]); for (let n = 1; n < 6; n++) await to('touchMove', [.1 + n / 20, .3]); await to('touchEnd'); await s.rest()
     check('a pinch brings it closer and leaves no mark, nor does the finger that is lifted last', near && await marks() === '1 mark' && await s.act('undo').isVisible(), [near, await marks()])
+    check('by finger it says how to move', said === 'Draw with one finger, move with two', said)
     await s.shot('7-close')
     await to('touchStart', [.3, .5]); for (let n = 1; n < 12; n++) await to('touchMove', [.3 + n / 30, .5]); await to('touchEnd'); await s.rest()
     check('one finger draws while it is close', await marks() === '2 marks')
@@ -79,14 +80,56 @@ async function besides(start, screen) {
     await a.context.close()
 
     const f = await start({ width: 390, theme: 'midnight' }), png = Buffer.from(screen.split(',')[1], 'base64')
-    await f.box.locator('input[type=file]').setInputFiles(Array.from({ length: 20 }, (_, n) => ({ name: `${n}.png`, mimeType: 'image/png', buffer: png }))); await f.thumbs.nth(19).waitFor()
+    await f.box.locator('input[type=file]').setInputFiles([0, 1].map(n => ({ name: `${n}.png`, mimeType: 'image/png', buffer: png }))); await f.thumbs.nth(1).waitFor(); await f.said.click(); await f.canvas.waitFor(); await f.rest()
+    check('what else goes with it is said', await f.layer.locator('[data-mark-others]').innerText() === '2 other pictures go with it')
+    await f.line.focus(); await f.rest(); await f.shot('12-others')
+    const ring = s => f.page.evaluate(s => getComputedStyle(document.querySelector(s)).borderTopColor, s), here = await ring('[data-mark-line]')
+    await f.page.keyboard.press('Escape'); await f.rest(); await f.box.locator('textarea[data-crew-composer]').focus()
+    check('the line has the message box’s own ring', here === await ring('[data-own=first-mate] [data-own-frame]'), here)
+    await f.box.locator('input[type=file]').setInputFiles(Array.from({ length: 18 }, (_, n) => ({ name: `${n}.png`, mimeType: 'image/png', buffer: png }))); await f.thumbs.nth(19).waitFor()
     await f.said.click(); await f.canvas.waitFor(); await f.rest(); await f.ring(.5, .5, .2, .1); await f.rest()
     check('with 20 things in the message it says why this one isn’t in it', /can carry 20/.test(await f.layer.locator('[data-mark-says]').innerText()) && await f.thumbs.count() === 20)
     await f.shot('10-full')
-    await f.layer.locator('[type=submit]').click(); await f.rest()
-    check('and it isn’t sent without the marks', await f.layer.count() === 1 && !(await f.sent()).length)
+    await f.line.fill('This.'); await f.line.press('Enter'); await f.rest()
+    check('and Send is dimmed, so it isn’t sent without the marks', await f.layer.locator('[type=submit]').isDisabled() && await f.layer.count() === 1 && !(await f.sent()).length)
     await f.context.close()
   } catch (e) { check('could not go on beside the drawing', false, e.message.split('\n').slice(0, 3)) }
+}
+// ---- Pictures of other shapes: the pen on the screen, how each opens, and the keyboard ----
+// How thick the line across the middle of what is in sight is, in points of the screen.
+const thick = s => s.canvas.evaluate(c => { const d = c.getContext('2d').getImageData(Math.round(c.width / 2), 0, 1, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] < 90 && d[i + 2] > 80 && d[i + 2] < 160) n++; return n / devicePixelRatio })
+const shape = (page, w, h, words) => page.evaluate(([w, h, words]) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#f4f4f0'; x.fillRect(0, 0, w, h); x.fillStyle = '#222'; x.font = '16px sans-serif'; if (h < 100) x.fillText('Save', 40, 26); else for (let y = 30, n = 1; y < h; y += 44) x.fillText(words + ' ' + n++, 24, y); return c.toDataURL('image/png') }, [w, h, words])
+async function shapes(browser, start) {
+  const blank = await browser.newPage(), tall = await shape(blank, 390, 6000, 'The weekly classes come first, part'), small = await shape(blank, 120, 40), wide = await shape(blank, 2400, 500, 'A long line of what the whole table says, from one side of it to the other, row')
+  await blank.close()
+  for (const [width, theme] of [[390, 'midnight'], [1440, 'fieldnotes']]) for (const [name, src] of [['tall', tall], ['small', small], ['wide', wide]]) try {
+    const s = await start({ width, theme, own: [{ kind: 'you', text: 'Look.', images: [src], pictures: [name + '.png'] }] }), at = `${name}, ${s.at}`, close = () => s.canvas.evaluate(c => c.hasAttribute('data-mark-close')), hint = () => s.layer.locator('[data-mark-hint]').innerText()
+    const across = async (y = .5) => { const b = await s.canvas.boundingBox(); await s.page.mouse.move(b.x + b.width * .3, b.y + b.height * y); await s.page.mouse.down(); for (let n = 1; n < 9; n++) await s.page.mouse.move(b.x + b.width * (.3 + n * .05), b.y + b.height * y); await s.page.mouse.up(); await s.rest(150) }
+    const mark = await s.said.locator('[data-mark-pencil]').boundingBox(), pic = await s.said.boundingBox()
+    check(`the picture has a pencil in its corner, ${at}`, mark.width === 24 && mark.x >= pic.x && mark.x + mark.width <= pic.x + pic.width && mark.y + mark.height <= pic.y + pic.height && mark.y >= pic.y, [mark, pic])
+    await s.shot(`11-${name}-talk`); await s.said.click(); await s.canvas.waitFor(); await s.rest()
+    if (name === 'tall') {
+      const b = await s.canvas.boundingBox()
+      check(`it opens at its full width, ${at}`, b.width >= Math.min(width - 30, 390), b)
+      check(`and says how to see more, ${at}`, await hint() === 'Draw on the picture. Scroll to see more', await hint())
+      const top = () => s.canvas.evaluate(c => c.getContext('2d').getImageData(0, 0, c.width, Math.min(400, c.height)).data.reduce((n, x, i) => (n * 31 + x + i) % 1000003, 7)), first = await top()
+      await s.page.keyboard.press('ArrowDown'); await s.rest(60); const second = await top(); await s.page.keyboard.press('ArrowUp'); await s.page.keyboard.press('ArrowUp'); await s.rest(60)
+      check(`from the top, and the arrow keys move along it, ${at}`, first !== second && await top() === first)
+      await s.shot('11-tall-open')
+    } else check(`all of it is in sight, ${at}`, !await close() && await hint() === 'Draw on the picture', await hint())
+    await across(); const one = await thick(s)
+    for (let n = 0; n < 4; n++) await s.page.keyboard.press('+')
+    await s.rest(100); await s.act('clear').click(); await s.rest(); await across()
+    const two = await thick(s)
+    check(`the pen is as thick on the screen however close it is, ${at}`, one >= 3 && one <= 5.5 && two >= 3 && two <= 5.5 && await close(), [one, two])
+    await s.shot(`11-${name}-close`)
+    await s.layer.focus(); await s.page.keyboard.press('0'); await s.rest(150)
+    check(`0 shows all of it, with the mark in sight, ${at}`, !await close() && await s.canvas.evaluate(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4) if (d[i] > 225 && d[i + 1] < 150 && d[i + 2] > 80) return true; return false }))
+    await s.shot(`11-${name}-whole`)
+    const sent = await s.page.evaluate(async src => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data, rows = new Set(); for (let k = 0; k < d.length; k += 4) if (d[k] > 235 && d[k + 1] < 90 && d[k + 2] > 80 && d[k + 2] < 160) rows.add(Math.floor(k / 4 / c.width)); return rows.size }, await s.page.evaluate(() => window.__press.files.at(-1)))
+    check(`in what is sent it is never a hair, nor thick enough to hide a line of words, ${at}`, sent >= 2 && sent <= 12, sent)
+    await s.context.close()
+  } catch (e) { check(`could not go on with ${name} at ${width}`, false, e.message.split('\n').slice(0, 3)) }
 }
 // ---- Closed with marks, and opened again: the app's own record of the box, on disk ----
 async function reopened(start) {
@@ -168,6 +211,7 @@ async function reopened(start) {
   await byFinger(browser, start)
   await besides(start, screen)
   await reopened(start)
+  await shapes(browser, start)
   await browser.close()
   ended(results.length, results.filter(ok => !ok).length)
 })()

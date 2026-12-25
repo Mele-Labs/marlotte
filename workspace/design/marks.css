@@ -1,5 +1,5 @@
 /* A picture opened large, to draw on (browser/picture-marks.ts). The picture has the screen, and one line stands under it. */
-.development [data-mark-picture] { --mark-pen: #ff2e74; --mark-edge: #ffffff; --mark-icon: 20px; --mark-sheet: 20px; --mark-type: 16px; --mark-line: 24px; --mark-pad: 10px; --mark-face: 8px; --mark-in: -2px; box-sizing: border-box; inset: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--canvas); color: var(--ink); outline: 0; -webkit-app-region: no-drag; }
+.development [data-mark-picture] { --mark-pen: #ff2e74; --mark-edge: #ffffff; --mark-icon: 20px; --mark-sheet: 20px; --mark-type: 16px; --mark-line: 24px; --mark-pad: 10px; --mark-face: 8px; --mark-in: -2px; --mark-gap: 6px; box-sizing: border-box; inset: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--canvas); color: var(--ink); outline: 0; -webkit-app-region: no-drag; }
 [data-theme=fieldnotes] .development [data-mark-picture], .development[data-theme=fieldnotes] [data-mark-picture] { background: color-mix(in srgb, var(--canvas) 82%, var(--ink)); }
 .development [data-mark-picture][open] { display: flex; flex-direction: column; }
 .development [data-mark-picture] header { flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: space-between; min-height: var(--desk-target); padding: var(--talk-space-4) var(--talk-space-8); padding-top: max(var(--talk-space-4), env(safe-area-inset-top)); }
@@ -13,20 +13,30 @@
 .development [data-mark-stage] { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; touch-action: none; padding: var(--talk-space-4) var(--talk-space-12) var(--talk-space-16); }
 .development [data-mark-stage] canvas { display: block; border-radius: var(--r-lg); cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .development [data-mark-picture] form { flex: none; margin: 0; padding: var(--talk-space-12) var(--talk-space-12) max(var(--talk-space-16), env(safe-area-inset-bottom)); border-radius: var(--mark-sheet) var(--mark-sheet) 0 0; background: var(--elevated); }
-.development [data-mark-line] { box-sizing: border-box; display: flex; align-items: flex-end; gap: var(--talk-space-8); width: 100%; max-width: 44em; margin: 0 auto; }
+.development [data-mark-line] { box-sizing: border-box; display: flex; align-items: flex-end; gap: var(--talk-space-8); width: 100%; max-width: 44em; margin: 0 auto; padding: 0 var(--mark-gap); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); }
+.development [data-mark-line]:has(textarea:focus) { border-color: var(--focus); }
 .development [data-mark-line] > :first-child { flex: none; align-self: flex-start; margin-top: var(--mark-face); }
 .development [data-mark-line] textarea { flex: 1; min-width: 0; box-sizing: border-box; min-height: var(--desk-target); max-height: 7.5em; padding: var(--mark-pad) var(--talk-space-4); border: 0; outline: 0; resize: none; background: none; color: var(--ink); font: inherit; font-size: max(var(--mark-type), 1em); line-height: var(--mark-line); }
 .development [data-mark-line] textarea::placeholder { color: var(--ink-2); }
 .development [data-mark-line] button { flex: none; display: grid; place-items: center; width: var(--desk-target); height: var(--desk-target); padding: 0; border: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); }
 .development [data-mark-line] button:disabled { background: none; color: var(--ink-2); }
 .development [data-mark-picture] button:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--mark-in); }
-.development [data-mark-says] { max-width: 44em; margin: 0 auto var(--talk-space-8); }
+.development :is([data-mark-says], [data-mark-others]) { max-width: 44em; margin: 0 auto var(--talk-space-8); }
+.development [data-mark-others] { color: var(--ink-2); }
+.development [data-mark-others][hidden] { display: none; }
 .development [data-mark-says]:empty { display: none; }
 .development [data-mark-picture] .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width: 48em) { .development [data-mark-picture] form { box-sizing: border-box; width: 100%; max-width: 46em; margin: 0 auto var(--talk-space-16); padding-bottom: var(--talk-space-12); border-radius: var(--mark-sheet); } }
 /* The way to it: the picture itself. */
-.development [data-own] button[data-own-picture-open] { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; cursor: zoom-in; }
-.development button[data-picture-open] { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; cursor: zoom-in; }
+.development [data-own] button[data-own-picture-open] { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; cursor: zoom-in; position: relative; }
+.development button[data-picture-open] { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; cursor: zoom-in; position: relative; }
+/* That it opens to be drawn on. Light on dark with a light edge in either theme, so it is seen on any picture. */
+.development [data-mark-pencil] { --mark-round: 24px; --mark-glyph: 14px; --mark-from: 6px; --mark-ring: 1.5px; --mark-ground: #18212e; --mark-edge: #ffffff; position: absolute; inset-inline-end: var(--mark-from); bottom: var(--mark-from); display: grid; place-items: center; box-sizing: border-box; width: var(--mark-round); height: var(--mark-round); border: var(--mark-ring) solid var(--mark-edge); border-radius: 50%; background: var(--mark-ground); color: var(--mark-edge); pointer-events: none; }
+.development [data-mark-pencil] svg { width: var(--mark-glyph); height: var(--mark-glyph); }
+.development [data-own-item=you] button[data-own-picture-open] img { margin-bottom: 0; }
+/* As wide as that mark needs, however narrow the picture. */
+.development [data-own-item=you] button[data-own-picture-open] { --mark-least: 36px; min-width: var(--mark-least); margin-bottom: var(--talk-space-6); }
+.development [data-own-item=you] button[data-own-picture-open] img { margin-inline: auto; }
 .development [data-picture-went] { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--talk-space-4); margin: 0; color: var(--ink-2); }
 .development :is(figure, [data-recording]) [data-picture-went] button { padding-inline: 0; text-decoration: underline; }
 .development [data-picture-went]:empty { display: none; }

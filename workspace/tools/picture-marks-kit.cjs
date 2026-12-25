@@ -15,7 +15,7 @@ const standIn = () => {
     if (r.action !== 'send') return { ok: true }
     const m = r.role === 'builder' ? builder : p.mate
     const id = 'n' + (m.items.length + 1)
-    m.items.push({ id, at: new Date().toISOString(), rev: ++m.rev, kind: 'you', text: r.text, pictures: r.pictures.map(x => x.name), images: r.pictures.map(x => p.files[+x.file - 1]) })
+    m.items.push({ id, at: new Date().toISOString(), rev: ++m.rev, kind: 'you', text: r.text, pictures: r.pictures.map(x => x.name), about: r.about, images: r.pictures.map(x => p.files[+x.file - 1]) })
     m.order.push(id); m.rev++; p.tell('own')
     return { ok: true, id }
   }

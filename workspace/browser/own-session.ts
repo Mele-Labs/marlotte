@@ -1,7 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import type { Unsaved } from './closing-waits'
 import { boxRecord, pictures, sentFrom } from './own-pictures'
-import { pictureMarks } from './picture-marks'
+import { CARRIES, pictureMarks } from './picture-marks'
 import { menuUnder } from './menu'
 import { restOn, ANSWER } from './command'
 import { ownPlays } from './own-plays'
@@ -20,7 +20,7 @@ import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import type { Message } from '../components/about'
 import { boxWith, ownAboutHTML, refusals } from '../components/own-said'
-import { ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
+import { ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPeekHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
@@ -869,13 +869,12 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // ---- Pictures, files, places in Marlotte and long text ----
   let peeked: OwnPiece | undefined
   // As many as one message can carry.
-  const room = (n: number) => { if (n >= 20) feedback.textContent = 'One message can carry 20. Send this one first, or remove something.'; return n < 20 }
+  const room = (n: number) => { if (n >= CARRIES) feedback.textContent = 'One message can carry 20. Send this one first, or remove something.'; return n < CARRIES }
   function paintPieces() {
     if (peeked && !pieces.includes(peeked)) peeked = undefined
-    pieceRow.innerHTML = images.map((p, n) => ownPictureHTML(p, n, !record.failed())).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
-    if (peeked) { const text = document.createElement('pre'); text.tabIndex = 0; text.textContent = peeked.text; pieceRow.append(text) }
+    pieceRow.innerHTML = images.map((p, n) => ownPictureHTML(p, n, !record.failed())).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('') + ownPeekHTML(peeked)
   }
-  const marks = pictureMarks({ how, awaits, room, file: src => port.draft.picture(src), write(words) { field.value = words; edited(words.length); controls() }, done: () => field.focus({ preventScroll: true }),
+  const marks = pictureMarks({ how, awaits, file: src => port.draft.picture(src), write(words) { field.value = words; edited(words.length); controls() }, done: () => field.focus({ preventScroll: true }),
     send(outside) { const press = now(); send({ ...press, beside: press.beside ?? outside?.about, stays: !!outside }) }, async settled() { while (presses.size) await Promise.allSettled([...presses]) },
     box: () => ({ to: { name, title: page!.title }, sending: { name: working() ? 'Add now' : 'Send', ready: !!page?.project }, words: field.value, pictures: images }),
     // Behind something that asks, the message has to be in sight again.
@@ -1087,6 +1086,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     },
     // One shown somewhere else, to draw on and send here. The words he hasn't sent are read first.
     async picture(...[picture, outside]: Parameters<typeof marks.open>) { await drafted; if (!page) await refresh(); return page && marks.open(picture, outside) },
+    holds: marks.holds,
     unsaid, showWork: () => void (work.show() || refresh().then(work.show)),
     // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnOpen) {
