@@ -628,4 +628,16 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - First mate's reading: merging, approving a review, closing a pull request and force pushing were not named. They stay the owner's until they say otherwise.
 - What a pull request's comments say is still information for the crew and never an order. A failure still has to be shown to be real before anyone acts on it.
 
+**Playbooks for the crew come right after the planning change.** Owner, 25 December, asked how Marlotte uses skills to help agents. First mate proposed short playbooks that an agent opens only when it needs one, and asked: "Should I make playbooks the next piece after the planning change". The owner: "Yes".
+
+As proposed to them:
+
+- Marlotte has its own, such as planning a big goal, asking good questions, fixing a bug, reviewing a design and breaking work into Voyages. A session's starting instructions only name them and say when to open each.
+- A Ship has its own, such as how it releases or writes tests. The owner can read and edit those as Pages.
+- There is one copy of each, opened through a Marlotte tool, so every agent gets the same one whatever its provider. Nothing is added to the owner's project or their own skills folder.
+- What must always hold is checked by a program. A playbook only teaches.
+- The planning method moves first. Its plans and the tokens used are compared with keeping it in the starting instructions.
+
+First mate's reading: it comes after the version the owner will install and doesn't delay it. Keeping a Ship's playbooks as ordinary Pages needs no new storage; if the build finds that it does, that is asked separately. A playbook written by a crew member, or changed by one, counts for a Ship only once the owner has kept it. Lessons from the owner's corrections could go into these, and are a separate piece that isn't decided.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
