@@ -178,3 +178,11 @@ test('a result of someone else’s that the owner sent back is told as it should
   w.back('Shorter.'); w.start(); await w.until(() => w.told('engineer').at(-1) === 'To do: Add snooze')
   assert.equal(commitIn(w.crew.engineer.thread.at(-1).text, 'the result the owner sent back, which First mate made'), right.slice(0, 12))
 })
+test('told the commit as it was kept before and built without it, First mate is told the one that has only that work', async () => {
+  const { r, w, other, right, given } = await third('without'), mate = w.crew['first-mate']
+  given.text = given.text.replace(right.slice(0, 12), other.slice(0, 12)); assert.ok(given.text.includes(other.slice(0, 12)))
+  git(r.copy, 'checkout', '-q', '-b', 'third', git(r.project, 'rev-list', '--max-parents=0', 'HEAD')); r.commit({ 'c.txt': 'charlie\n' })
+  w.does('s3', [refTo(await r.kept())]); await w.until(() => w.told('first-mate').some(t => t.includes('reported “Add sounds”')))
+  const { text } = mate.thread.at(-1)
+  assert.match(text, /aren’t in it/); assert.equal(commitIn(text, 'the accepted work on “Add snooze”'), right.slice(0, 12)); assert.ok(!text.includes(other.slice(0, 12)))
+})

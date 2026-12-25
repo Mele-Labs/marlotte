@@ -40,10 +40,13 @@ const resumed = (v, lets) => ({ ...v, steps: v.steps.map(s => s.lost && anew(let
 // How a commit is named to the crew, who merge it: as the work should have been kept (work.cjs), or merging it would take
 // other work out of their copy.
 const toMerge = async (dir, sha) => (await truly(dir, sha).catch(() => sha)).slice(0, 12)
-// Whether a commit they were told to build on isn't in `sha`. One named before as it was kept wrongly counts as what it should have been.
-async function absent(dir, named, sha) {
-  const out = commit => git(dir, ['merge-base', '--is-ancestor', commit, sha]).then(() => false, error => error.code === 1)
-  return await out(named) && await out(await git(dir, ['rev-parse', named + '^{commit}']).then(full => truly(dir, full)).catch(() => named))
+// The line that named a commit they were to build on, if that isn't in `sha`, or nothing. A commit named before as it was kept
+// wrongly counts as what it should have been, and the line then names that one.
+async function absent(dir, line, sha) {
+  const named = line.split(/[ ,]/)[1], out = commit => git(dir, ['merge-base', '--is-ancestor', commit, sha]).then(() => false, error => error.code === 1)
+  if (!await out(named)) return []
+  const right = await git(dir, ['rev-parse', named + '^{commit}']).then(full => truly(dir, full)).catch(() => named)
+  return !await out(right) ? [] : [right.startsWith(named) ? line : line.replace(named, right.slice(0, 12))]
 }
 
 // `every` gives the open Voyages whose journals have been read, each { slug, title, all }, and `closed` says a Voyage
@@ -287,7 +290,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   async function missing(m, k, sha) {
     const dir = crew.project(), lines = m.told(k)?.split('\n' + BUILT + '\n').at(-1).split('\n') ?? [], out = []
     for (const l of dir && sha ? lines.slice(0, lines.findIndex(l => !l.startsWith('- '))) : [])
-      if (await absent(dir, l.split(/[ ,]/)[1], sha)) out.push(l)
+      out.push(...await absent(dir, l, sha))
     return out
   }
   async function reported(v, s, m, k) {
