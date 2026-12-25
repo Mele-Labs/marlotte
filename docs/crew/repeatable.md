@@ -29,8 +29,6 @@ A command should exit unsuccessfully on an unmet expectation and retain enough c
 
 Evidence can be an interactive review, original file, trace, recording, screenshot, structured report or another useful format. Automated checks complement design review and human judgment. When a property needs observation, state the procedure and who reviewed it.
 
-See the [shared Voyage check](offline-work.md#repeatable-desktop-check) for an example that compares the desktop with Engine receipts, validates the evidence and reopens without modifying the original store.
-
 ## Wait for work in one Voyage
 
 In the [crew messaging pilot](../amendments/A-010-crew-messaging.md), a session already holding its own role can run `marlotte --json crew wait --ship marlotte --voyage review` with its binding file set. Substitute the assigned Ship and Voyage. With only `--ship`, the listener watches Ship-level conversations. With neither option it watches all the role’s conversations. Filtering changes which messages wake this listener. The role’s permissions stay the same.
@@ -78,28 +76,7 @@ An ordinary initial claim can include automatic Voyage edits. The test Engine de
 
 This exercise cannot prove atomicity across roster reads and writes. A matching roster also cannot establish who set a rule or its future expiry. Keep restriction controls out of the sealed desktop until these limits have been resolved. No live setup or agent session is authorized by this check.
 
-## Recover an open Voyage after the Engine stops
-
-Run `scripts/check-voyage-dialogue --socket /absolute/path/to/Electron` with the trusted local Electron binary and cached dependencies. This uses a test build with `crew_messaging` and `crew_rehearsal`. It creates a temporary Ship, scripted owner and messaging-only Engineer. No provider or installed Engine participates.
-
-The test starts a sandboxed Electron window. Its main process talks through a pipe to the Rust test adapter, which holds the synthetic identities. The adapter sends calls over the Engine's Unix socket and reports connection changes from its event stream. The test controls when the listener stops and starts.
-
-1. Send a request and wait for a reply in the open Voyage.
-2. Send a follow-up, type another draft, then stop the Engine. The window must show a lost connection and disable sending.
-3. Reopen the store and commit the answer before the stream returns. Check that the answer appears once and that the unsent draft returns unchanged.
-4. Stop and reopen again. Send the draft. Verify three distinct replies linked to the three original requests in order.
-
-The command prints the evidence folder. Compare `socket-down.png` and `socket-recovered.png`. The message IDs and counts are checked by the test. Screenshots alone cannot establish delivery. Use `--electron` separately for injected faults during dispatch, confirmation and replacement. Neither test verifies that a live Claude or Codex session receives a message.
-
-## Review message receipts on a phone
-
-Run `scripts/check-voyage-dialogue --record /absolute/path/to/Electron` with ffmpeg on PATH. The test captures only the hidden 390 × 844 Electron window and writes `voyage.mp4` in the printed evidence folder. It pauses at each verified state for readability. The recording shows the scripted fault cases with injected connection signals. Use the separate socket check above for transport evidence.
-
-**Sent** means the owner message is in the Engine. **Delivered** means the assigned session fetched it. **Marked read** means the role explicitly acknowledged through that message. **Replied** needs a direct link from an answer to that request. None proves acceptance of the task. Fetch and read markers refresh when history is checked, including on window focus. A reply notification also triggers a history check.
-
-## Resume after quitting during a send
-
-### Desktop enrollment
+## Desktop enrollment
 
 The desktop setup example in `crates/marlotte-crew-bridge/addon` uses the same compiled Ship, Engine home and checkout as the native addon. Build with `--example desktop-enrollment` and the local crew configuration. It has no runtime path selector. Choose a stable checkout before first setup.
 
@@ -107,62 +84,11 @@ The desktop setup example in `crates/marlotte-crew-bridge/addon` uses the same c
 - `--enroll` is a separate, authorized installation step. It rechecks eligibility and creates private recovery and worktree directories beside the Engine home. The marker pins their identities and the checkout. No credential, Engine operation or role grant is needed.
 - `--verify` independently reopens the enrolled checkout. After enrollment, use this check. First enrollment must refuse a second attempt. If an installation stops halfway, inspect the existing directories before recovery. The helper never repairs or replaces them.
 
-### Packaged inbox through restart
+## Desktop addon
 
-On the Mac, set `D3_INPUTS` to the verified offline development packaging seed and run `scripts/check-packaged-inbox`. The script prints a private test directory with `proof.log`, `first.png` and `second.png`. The debug bridge is compiled for this directory with a synthetic identity. A test-only hook includes a hidden input driver before signing. Both launches verify the same signed bundle. The driver clicks into the Voyage, checks the history disclosure, sends two three-file review requests and waits for both linked replies and an empty composer. After the app and Engine reopen, it verifies the replies before sending two more. The Engine counts four guarded receipts and one linked reply per request. The same private outbox must exist and be empty after each launch.
-
-This covers completed sends through the packaged composer, preload, main process, native bridge and Engine socket. The journal and reviewer are scripted. It does not exercise production credential loading, real crew, or a crash during a send. The separate native rehearsal below covers interruption.
-
-For the local messaging package, run `node --test desktop/tests/packaged-startup.cjs` and `MARLOTTE_DIALOGUE_STAGE=/absolute/path/to/stage/src node workspace/tools/inbox-press.cjs`. The first uses simulated Electron, signing, native service and journal inputs to exercise packaged startup. The second presses Return on Home for First mate and clicks Send in a Voyage for Engineer at desktop and phone widths. It uses the enrolled inbox projection and a simulated IPC receiver. Neither proves live delivery.
-
-The local packager’s `--messaging SHIP ROLE` selects one existing role for a fixed Voyage. It requires the reviewed bridge and digest, excludes the launcher, and cannot convert the read-only status build. A session can receive messages without reporting activity. On opening, the native host checks current standing rules as well as the holder. The roster omits one-time grants and delegation provenance. Posting pins the holder, without atomically rechecking permissions. Keep live activation separate.
-
-Run `scripts/check-dialogue-addon` on the Mac to verify the desktop addon separately. The check clears the Ship seal and builds in a private directory. Only the local pilot feature `messaging-dialogue` exposes recipient lookup and guarded conversation opening in this addon. Both default and pilot builds must refuse startup without a seal. Combining the pilot with disposable enrollment must fail to compile. This check never connects to a Ship. The packaged status viewer remains read-only.
-
-Run `scripts/check-voyage-dialogue --native /absolute/path/to/Electron` on the Mac for the same two desktop launches with the debug native addon. This creates a private test enrollment. The addon presents a synthetic credential to the temporary Engine directly. On both launches the supervisor sends only a readiness flag. Desktop main resolves the Engineer from the enrolled Ship through the native host. The test rejects an unknown role, an unoccupied role and a lookup after the project is replaced. The lookup identifies the recipient and does not establish messaging-only permissions. The test refuses an unguarded operation, a different Ship and a replaced project directory. Restoring that directory cannot revive a retired handle. An interrupted send leaves one draft for the reopened desktop. The desktop reports the lookup key and the Engine checks four successful guarded owner receipts, four stored requests and one linked reply per request. On the second launch the worker input waits until the fourth owner request is visible without a reply. The test requires a subsequent native thread hint on that same connection and the matching visible reply. Earlier replay alone cannot pass. The test does not count socket attempts. The journal, Engineer, decisions and selected files are scripted. This run uses `messaging-rehearsal`. A work change during lookup must stop the conversation before opening. This test cannot establish live readiness, packaged credential selection or installed build behavior.
-
-Run `scripts/check-voyage-dialogue --main /absolute/path/to/Electron` with the socket check prerequisites. Allow both hidden desktop launches to finish. The script prints the temporary evidence folder. It uses the desktop startup code, a fixed Voyage journal and a temporary Rust Engine. The Engineer reviews structured examples. This check gives no evidence about a live provider or an abrupt crash.
-
-1. Open `main.png` to see the Engineer flag a missing test and an outdated caller. The desktop sends the corrected example and quits while confirmation is withheld.
-2. Look for the pending second request in the test output. Its key must still be present in the outbox after the first desktop exits.
-3. The harness stops the Engine and reopens its store. The new desktop must match the original role and assignment, look up the pending key once and restore both exchanges without a second post.
-4. Open `resumed.png` to check the fresh review. The following proposal is the fourth exchange. The run must end with four distinct requests, four linked replies and an empty outbox. A missing `resumed-ok` or a nonzero exit means the run failed.
-
-#The two launches exercise a status journal with an external role. Main separately supplies verified private storage to pin the conversation to the Ship, Engine home, Voyage and work revision. The journal stays an observer. No crew process starts in the desktop. The test adapter passes requests to the pilot Engine client’s OwnerDialogue over a temporary Engine socket. It uses a synthetic owner credential. Only the pinned role, Voyage and thread may receive a guarded request. Rust and desktop main both check owner receipts. A missing result requires reconciliation by draft key. This does not exercise credential acquisition by a packaged desktop. The ordinary status window still has no sender.
-
-Run `node --test --test-name-pattern='messaging-only dialogue|status stage' desktop/tests/journal.cjs` to check that package data alone cannot enable a conversation. The test also replaces the private directory at the same path and checks that an existing pin loses access.
-
-## Inspect the private change after reopening
-
-In that window, the test pins the running Engineer assignment and three public sample files. It sends a fourth request through the composer. After the Engineer receives the request, the test joins its message ID to the desktop selection. A sandboxed scripted worker transforms only those three exact sources. The harness requires a clean exit, matching ID and expected output. A committed answer must match the same expected output before acknowledgement, without another worker run. The desktop obtains the proposed bytes from that reply. Only the exact public example is eligible for this offline behavior check. The test scripts each native decision. No project checkout or real consent is involved.
-
-- In `answer.png`, find the request and the proposed text. Main checks the exact sent request ID and body, the reply link, and the current Engineer binding and epoch. A correction, duplicate reply, different holder, changed selection or interrupted connection invalidates the review. Each consequential approval requires another read.
-
-- In `proposal.png`, inspect the proposed files before any decision. The test requires four pages of changes before staging private copies.
-- In `checked.png`, check the syntax results for all three files and the seven visibility cases. Syntax and behavior require separate decisions.
-- In `repeated.png`, inspect both runs. The test clicks **Run checks again**, reviews the saved files again and compares all seven rows. It verifies that the originals are unchanged after each run.
-
-The scripted worker has no project access. This proves the local path from a verified reply to a comparison for this fixed example. It does not establish live provider operation. After an interrupted send the desktop can recover history, but only a request successfully posted by this desktop session is eligible for a new proposal review.
-
-## Verify automatic pickup in a Voyage
-
-Run `scripts/check-voyage-dialogue --pickup /absolute/path/to/Electron` with the same local prerequisites as the socket check. The isolated Engineer watches the Engine with its own client. It reads structured facts about three files. The test sends no answer command and the Engineer never runs the message as code.
-
-1. The first case removes a name still in use and adds another with no test. Verify that the Engineer identifies both problems.
-2. The second case updates the caller and the test. Verify the clean reply, then stop the listener after the worker posts but before it checks the saved reply.
-3. Reopen the store. Expect two requests, two linked replies and no unread work. Inspect `review.png` in the printed folder.
-4. Replace the Engineer after the last roster check on a third send. Expect the Engine to refuse it, the original draft to stay read-only and the store to remain at two requests and two answers. Inspect `replaced.png`.
-
-This tests a deterministic worker. It does not establish that a live provider can pick up an assignment or review source.
-5. Select the replacement explicitly. Earlier answers must say “Earlier session” and the composer must be empty. Send fresh work and recreate the desktop conversation host. Expect three pairs with two earlier receipts and one current reply in `resumed.png`.
-
-Only this rehearsal opts into role history. The Ship, Voyage, role ID and work revision identify the shared thread. Each holder keeps a separate local outbox. Earlier pilot threads are left untouched. Recreating the host tests recovery from the Engine within a running desktop process.
+Run `scripts/check-dialogue-addon` on the Mac to verify the desktop addon separately. The check clears the Ship seal and builds in a private directory. Only the local pilot feature `messaging-dialogue` exposes recipient lookup and guarded conversation opening in this addon, and no build of the app asks for it. Both default and pilot builds must refuse startup without a seal. Combining the pilot with disposable enrollment must fail to compile. This check never connects to a Ship. The packaged status viewer remains read-only.
 
 ## Review the Voyage conversation
-
-In the local desktop rehearsal, the selected role and portrait identify incoming messages. Owner messages sit on the right. Keep author names available to screen readers, label earlier sessions visibly, and keep the history disclosure above the first send. Only redundant earlier “Replied” labels collapse visually. A role change must leave the original draft separate. Use the role’s own portrait or its initials when no artwork is assigned.
-
-Run the socket check above and compare `socket-phone.png` with `socket-recovered.png`. Both show the same conversation after the first outage. The API and restart answers are scripted. No product test was requested or executed by the chat.
 
 In Voyage, Home and the full crew chat, Send is an inline text action with no filled shape. Keep the recipient in the accessible name. At phone width its target measures at least 44 by 44 CSS pixels. Hover underlines the text and keyboard focus remains visible.
 

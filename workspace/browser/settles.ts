@@ -18,7 +18,28 @@ function shows(b: Element, soon: boolean) {
 const seen = (b: Element) => b.checkVisibility({ visibilityProperty: true })
 
 // Each by its own markup, as the page is drawn again around it: where it is, since when, and when it was drawn.
-type Spot = { x: number; y: number; at: number; drawn: number }
+type Spot = { x: number; y: number; top: number; shape: string; foot: boolean; at: number; drawn: number }
+// How far everything around a button is scrolled, and how large all of that is. A line that comes, goes or grows changes the size.
+function around(b: Element) {
+  let top = 0, shape = ''
+  for (let x = b.parentElement; x; x = x.parentElement) { top += x.scrollTop; shape += `${x.clientHeight}/${x.scrollHeight} ` }
+  return { top, shape }
+}
+// Whether its row is held at the foot of what scrolls, where it stays until its own place is reached.
+function atFoot(b: Element): boolean {
+  const row = b.closest('[data-quiz-foot], [data-approve-foot]')
+  if (!row || getComputedStyle(row).position !== 'sticky') return false
+  let x = row.parentElement
+  while (x && !/auto|scroll/.test(getComputedStyle(x).overflowY)) x = x.parentElement
+  return !!x && Math.abs(row.getBoundingClientRect().bottom - x.getBoundingClientRect().top - x.clientTop - x.clientHeight) <= 1
+}
+// It went as far as the page scrolled, or less when it came off the foot or onto it on the way.
+const byScroll = (from: Spot, x: number, y: number, top: number, foot: boolean) => {
+  const up = from.y - y, by = top - from.top
+  return !!by && Math.abs(from.x - x) <= NEAR && (Math.abs(up - by) <= NEAR || (from.foot !== foot && up * by >= 0 && Math.abs(up) <= Math.abs(by)))
+}
+// When their scroll began, and when anything around a button last changed its size, or the app itself scrolled it.
+let began = 0, stirred = 0
 let spots = new Map<string, Spot[]>(), changed = true, scrolled = false, reached = -Infinity, until = 0, soon = false, frame = 0
 // What he is writing in, from before a key's change to after everything it did.
 let form: Element | null = null
@@ -27,12 +48,17 @@ function look(pressing = false, wrote: Element | null = null) {
   soon = false
   for (const b of document.querySelectorAll<HTMLElement>(ANSWERS)) {
     if (!seen(b)) { shows(b, false); continue }
-    const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, key = named(b), was = spots.get(key) ?? []
-    const same = was.find(s => Math.hypot(s.x - x, s.y - y) <= NEAR), had = same ?? was[0]
+    const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, key = named(b), was = spots.get(key) ?? [], { top, shape } = around(b), foot = atFoot(b)
+    if (was.length && !was.some(s => s.shape === shape)) stirred = now
+    const same = was.find(s => Math.hypot(s.x - x, s.y - y) <= NEAR)
+    // Their own scrolling, whatever else it sets on the page, as long as nothing has come, gone or grown since it began. If
+    // something has, nobody can tell which of the two moved the button.
+    const went = same || stirred >= began || !(scrolled || byHand()) ? undefined : was.find(s => byScroll(s, x, y, top, foot)), had = same ?? went ?? was[0]
     // Moved with nothing drawn since, it was their own scrolling, or it slid there some time ago. Moved by what they write in
     // the same form, it is theirs too.
-    const theirs = wrote?.contains(b) || !changed && (scrolled || pressing)
-    const spot = same ?? { x, y, at: had && theirs ? had.at : now, drawn: had?.drawn ?? now }
+    const theirs = !!went || wrote?.contains(b) || !changed && (scrolled || pressing)
+    if (same) { same.shape = shape; if (Math.hypot(same.x - x, same.y - y) < .5) Object.assign(same, { top, foot }) }
+    const spot = same ?? { x, y, top, shape, foot, at: had && theirs ? had.at : now, drawn: had?.drawn ?? now }
     if (!same && spot.at === now) until = now + MOMENT
     next.set(key, [...next.get(key) ?? [], spot])
     const early = now - spot.at < MOMENT
@@ -44,11 +70,17 @@ function look(pressing = false, wrote: Element | null = null) {
 }
 // Whether they are scrolling now, and not the page as it is drawn.
 let dragging = false
-const reach = () => { reached = performance.now() }
+const reach = () => { if (!byHand()) began = performance.now(); reached = performance.now() }
 export const byHand = () => dragging || performance.now() - reached < 200
 // What was drawn may still slide into place, so it is followed for a moment.
 const follow = () => { frame = 0; look(); if (soon || performance.now() < until) watch() }
 const watch = () => { frame ||= requestAnimationFrame(follow) }
+/** Scrolls for the app, to follow news or to show something: not their own scrolling, even in the middle of it. */
+export function carry(scroller: Element, to: number) {
+  const was = scroller.scrollTop
+  scroller.scrollTop = to
+  if (Math.abs(scroller.scrollTop - was) > 1) { stirred = performance.now(); moved() }
+}
 const moved = () => { changed = true; until = performance.now() + MOMENT; watch() }
 
 // Around one change of his to a form: where things stood before it, so that what anything else moved is told apart, and after.
@@ -85,7 +117,7 @@ export function guardAnswers() {
   window.addEventListener('input', wrote)
   for (const type of ['beforeinput', 'click']) window.addEventListener(type, writes, true)
   // A scroll bar is held for as long as it is dragged.
-  window.addEventListener('pointerdown', event => { const at = event.target as HTMLElement; dragging = at.scrollHeight > at.clientHeight && event.offsetX >= at.clientWidth }, true)
+  window.addEventListener('pointerdown', event => { const at = event.target as HTMLElement; dragging = at.scrollHeight > at.clientHeight && event.offsetX >= at.clientWidth; if (dragging) began = performance.now() }, true)
   window.addEventListener('pointerup', () => { dragging = false }, true)
   for (const type of ['wheel', 'touchmove']) window.addEventListener(type, reach, { capture: true, passive: true })
   // A key that writes or presses something scrolls nothing.
