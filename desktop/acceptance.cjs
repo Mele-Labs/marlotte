@@ -29,16 +29,16 @@ const people = (pressed = () => false) => {
 // A step as a plan has it, with its lines.
 const at = (plan, id) => { const s = plan?.body.steps.find(x => x?.id === id); return s && on(plan, s) }
 
-// The plan that last set a step going again after `seq`, its words as they were. One that changed them sets it waiting for that alone.
+// The plan that last set a step going again after `seq`, its words as they were, until a later one marks it done. One that changed them sets it waiting for that alone.
 const going = (plans, id, seq) => plans.findLast((p, i) => {
   const was = at(plans[i - 1], id), now = at(p, id)
-  return p.seq > seq && was && now && alike(was, now) && was.status !== now.status && (now.status === 'waiting' || ['queued', 'running'].includes(now.status) && ['done', 'failed', 'held'].includes(was.status))
+  return !plans.slice(i + 1).some(p => at(p, id)?.status === 'done') && p.seq > seq && was && now && alike(was, now) && was.status !== now.status && (now.status === 'waiting' || ['queued', 'running'].includes(now.status) && ['done', 'failed', 'held'].includes(was.status))
 })
 // Whether a result made at `seq` for the words `was` answers for `now` too. A plan that gives the step other words and itself
-// leaves it done or under way hands its result on to them, for the owner to judge.
+// leaves it done or under way hands its result on to them, for the owner to judge. So does marking the step done for them with nothing newer reported.
 function answers(plans, id, seq, was, now) {
   const words = [was], said = x => words.some(y => alike(x, y))
-  plans.forEach((p, i) => { const had = at(plans[i - 1], id), has = at(p, id); if (p.seq > seq && had && begun(has) && said(had) && !said(has)) words.push(has) })
+  plans.forEach((p, i) => { const had = at(plans[i - 1], id), has = at(p, id); if (p.seq > seq && had && has && !said(has) && (begun(has) && said(had) || has.status === 'done' && had.status !== 'done')) words.push(has) })
   return said(now)
 }
 
@@ -122,14 +122,14 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
     return { ...got, title: then?.title, outcome: then?.outcome, ...(relined ? { lines: was.lines ?? [] } : {}) }
   }
   // Whether an accept pressed on this result, for these words of its step, would change nothing.
-  const settled = (id, words) => { const got = of(id), s = plan?.body.steps.find(s => asks(s) === words); return !!got?.own && got.covers && !(s && reworded(s, id)) }
+  const settled = (id, words) => { const got = of(id), s = plan?.body.steps.find(s => s.id === all.find(x => x.id === id)?.body.step && asks(s) === words); return !!got?.own && got.covers && !(s && reworded(s, id)) }
   // A step that is under way again, with no result since it was started again.
   const again = s => ['queued', 'running'].includes(s.status) && result(s).why === 'again'
 
   // Whether the owner accepted what this step of the plan ends in, and that still stands, and nothing has gone wrong since.
   function step(s) {
     const { work, back, why } = result(s), works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x))
-    return !!back && !why && !['failed', 'held'].includes(s.status) && settled(work.id, asks(s)) && !failing(works, work, back)
+    return !!back && !why && !['failed', 'held'].includes(s.status) && !!of(work.id)?.own && of(work.id).covers && !reworded(s, work.id) && !failing(works, work, back)
   }
 
   // The steps of the plan whose newest result waits for the owner. `was` is what was accepted before it, or for other words.
@@ -189,4 +189,4 @@ function restored(all, next, book) {
     ...(waiting.length ? { result_waits: names(waiting), as_reported: 'These are just as they were when their result was reported, so it waits for the owner again, without new work.' } : {}) } }
 }
 
-module.exports = { halted, restored, open, returned, unapproved, asks, people, OWNER }
+module.exports = { halted, sentBack: (all, id) => wasSentBack(open(all), { id }), restored, open, returned, unapproved, asks, people, OWNER }

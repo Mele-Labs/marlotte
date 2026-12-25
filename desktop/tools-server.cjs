@@ -328,7 +328,7 @@ const tools = [
       if (held && encodeURIComponent(why.trim()).length > 800) throw new Said('Say why in one short sentence. Nothing was recorded.')
       if (now.status === state && (!held || hold.why(v.plan, step) === why.trim())) return { voyage, step, state }
       const { steps: _, ...said } = await plan(v, steps.map(s => s === now ? { ...s, status: state } : s), held ? { reasons: { [step]: why } } : {})
-      return { ...said, step, state, ...(held ? { why: why.trim() } : {}) }
+      return { ...said, step, state, ...(state === 'done' && acceptance.sentBack(v.all, step) ? { needs_report: 'Its last result was sent back and nothing new is reported, so the owner has nothing to accept and the steps that need it wait. It needs a new result with voyage_report, from whoever did the work.' } : {}), ...(held ? { why: why.trim() } : {}) }
     } },
   { name: 'voyage_report', input: O({ voyage: VOYAGE, step: S('The step’s id.'), result: S('What they can now see or do, in two or three short sentences of plain language. The rest goes in more.'), more: L(S('One thing, in a sentence or two.'), 'What else they need to judge it, a few short parts: what you left out, what you decided, what to look at.'), checked: L(S('One thing you checked, and what you saw.'), 'Only what you really checked.'), commits: L(S('A commit.'), 'Commits that hold the work.') }, ['voyage', 'step', 'result']),
     description: 'Record the result of a step you worked on. It goes to the owner to accept or send back. The files you changed in your copy since your last result are shown with it, and pictures among them are shown as pictures. Report failures too.',
