@@ -27,10 +27,12 @@ const targetOf = x => x.kind + ' ' + (x.kind === 'decision' ? x.supersedes : x.b
 // What the file's text says. `add` takes one more of its lines, as the app writes it.
 function parse(text) {
   const lines = new Set(), told = new Set(), meant = new Map(), shown = new Map(), goes = new Map(), ins = new Map(), within = new Map(), outs = new Set(), there = new Map()
+  // Each `go` has its number, so what came after the owner's Stop is told by order and not by the clock (own-start.cjs).
+  let latest = 0
   function add(line) {
     const [kind, key, target, step, again] = line // `step` is the time in a `go` line
     if (kind === 'for') return void meant.set(key, target)
-    if (kind === 'go') return void goes.set(key, [...(goes.get(key) ?? []), { step: target ?? null, at: step, ...(again ? { again } : {}) }])
+    if (kind === 'go') return void goes.set(key, [...(goes.get(key) ?? []), { step: target ?? null, at: step, n: ++latest, ...(again ? { again } : {}) }])
     if (kind === 'in') { ins.set(key, target); outs.delete(key); there.delete(key); if (step) within.set(key, step); return }
     if (kind === 'out') { outs.add(key); return void there.delete(key) }
     if (kind === 'there') { there.set(key, target); return void outs.delete(key) }
@@ -42,7 +44,7 @@ function parse(text) {
   for (const line of text.split('\n')) if (line) try { add(JSON.parse(line)) } catch { /* cut off */ }
   return { lines, meant, add, telling: () => lines.has(JSON.stringify(TOLD)), told: entry => told.has(proof(entry)),
     pressed: entry => entry.caller === OWNER && lines.has(proof(entry)) && (!meant.has(entry.key) || meant.get(entry.key) === targetOf(entry)),
-    saw: entry => shown.get(entry.key) ?? [], goes: entry => goes.get(entry.key) ?? [], ins: entry => ins.get(entry.key), outs: entry => outs.has(entry.key), there: entry => there.get(entry.key), within: () => [...within] }
+    saw: entry => shown.get(entry.key) ?? [], goes: entry => goes.get(entry.key) ?? [], latest: () => latest, ins: entry => ins.get(entry.key), outs: entry => outs.has(entry.key), there: entry => there.get(entry.key), within: () => [...within] }
 }
 // Adds a line. One that failed may be there in part, which would spoil the next.
 function adds(file) {
@@ -53,7 +55,7 @@ function adds(file) {
 // does so before it counts, or throws.
 function lets(book, keep, first) {
   const now = () => new Date().toISOString()
-  return { goes: book.goes, ins: book.ins, outs: book.outs, there: book.there, within: book.within,
+  return { goes: book.goes, latest: book.latest, ins: book.ins, outs: book.outs, there: book.there, within: book.within,
     go: (key, step = null, again = false) => keep(['go', key, step, now(), ...(again ? [true] : [])]),
     letIn: (key, voyage) => keep(['in', key, now(), voyage]),
     keepOut: key => keep(['out', key, now()]),

@@ -185,6 +185,9 @@ const processes = async () => (await ps(['-A', '-o', 'pid=,ppid=,pgid=,tty=,stat
 // had their own say in going back, so this looks for itself, at which folder it is and not at its name. In
 // another one it ends the shell, and the command never starts.
 const THERE = `if [ "$(/usr/bin/stat -f %d:%i .)" = "$1" ]; then printf '\\033]7770;go\\007'; else printf '\\033]7770;no\\007'; kill -KILL $PPID; fi`
+// Bash with job control on has the child and itself both make the child's group, and says "child setpgid … not permitted" when
+// the two meet. Nobody moves jobs about here, so it has none.
+const ALONE = '\\builtin set +m; '
 const quoted = text => `'${text.replaceAll("'", `'\\''`)}'`
 
 // Closing its input is shown by the terminal as if it had been typed.
@@ -199,7 +202,7 @@ function run({ command, folder, env, shell }, o) {
   let place = ''
   try { const { dev, ino } = fs.statSync(folder, { bigint: true }); place = `${dev}:${ino}` } catch { /* it isn't there, and nothing starts in it */ }
   const from = Date.now(), child = spawn('/bin/bash', ['-c', HOLD, 'sh', '-q', '/dev/null',
-    '/bin/sh', '-c', `stty cols ${COLS} rows ${ROWS}; printf '\\033]7770;%s\\007' "$(tty)"; exec "$@"`, 'sh', shell, '-ilc', `\\builtin trap - DEBUG; \\builtin cd -- ${quoted(folder)}; export ${mark}; /bin/sh -c ${quoted(THERE)} sh ${place || 'none'}; ${command}`],
+    '/bin/sh', '-c', `stty cols ${COLS} rows ${ROWS}; printf '\\033]7770;%s\\007' "$(tty)"; exec "$@"`, 'sh', shell, '-ilc', `\\builtin trap - DEBUG; ${/\/(ba)?sh$/.test(shell) ? ALONE : ''}\\builtin cd -- ${quoted(folder)}; export ${mark}; /bin/sh -c ${quoted(THERE)} sh ${place || 'none'}; ${command}`],
   { cwd: folder, stdio: ['pipe', 'pipe', 'pipe'],
     // Nobody can turn a pager's pages here, so each prints all of it.
     env: { LANG: 'en_US.UTF-8', ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', PAGER: 'cat', GIT_PAGER: 'cat', GH_PAGER: 'cat', MANPAGER: 'cat' } })

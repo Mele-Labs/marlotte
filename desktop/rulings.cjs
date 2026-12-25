@@ -137,13 +137,13 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     try { return await talk.write(message(r, v.title, moved(v, r), pressed(r.entry)), { kind: 'Voyage', id: v.slug, name: v.title }, [r.key], sender) === true } catch { return false } finally { going.delete(r.key); changed() }
   }
   // Each goes by itself once it is recorded. One the owner took back, that didn't go, or that a crew member has since
-  // replaced waits for their press.
+  // replaced waits for their press, and all of them do after the owner's Stop.
   function follow() {
     if (!talk) return
     if (!talk.delivered()) return talk.load()
     const shown = now()
     for (const v of [shown, ...[...others].filter(([slug]) => slug !== shown?.slug).map(([, v]) => v)]) {
-      for (const r of standing(v)) if (r.how === 'no' && r.own && !r.over && !tried.has(r.key)) {
+      for (const r of standing(v)) if (r.how === 'no' && r.own && !r.over && !tried.has(r.key) && !talk.stopped?.()) {
         tried.add(r.key)
         void write(v, r)
       }
@@ -152,7 +152,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   // `again` is when the owner last pressed Send on one that still hasn't gone.
   const view = (v, why = talk?.trouble?.()) => standing(v).map(({ key, kind, target, name, how, own, words, over }) => ({ key, kind, target, name: line(name),
     // About to go by itself, or on its way.
-    how: how === 'no' && (going.has(key) || own && !over && !tried.has(key)) ? 'sending' : how, ...(pressedAt.has(key) ? { again: pressedAt.get(key) } : {}), ...(why ? { why } : {}), ...(own ? {} : { outside: words }), ...(over ? { over, words } : {}) }))
+    how: how === 'no' && (going.has(key) || own && !over && !tried.has(key) && !talk?.stopped?.()) ? 'sending' : how, ...(pressedAt.has(key) ? { again: pressedAt.get(key) } : {}), ...(why ? { why } : {}), ...(own ? {} : { outside: words }), ...(over ? { over, words } : {}) }))
   const every = () => [now(), ...[...others.values()].filter(v => v.slug !== now()?.slug)].filter(v => v?.all)
   // Every record of what First mate was given is missing. How many answers are from before then, that the Engine
   // doesn't show it was given.

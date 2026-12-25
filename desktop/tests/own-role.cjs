@@ -53,6 +53,15 @@ test('one press adds the role and gives it, and asks nothing', async () => {
   assert.equal(t.log.filter(x => x === 'finish').length, 1)
 })
 
+test('a start the owner stopped is never readied, and the next one is', async () => {
+  const t = setup()
+  assert.ok((await t.take({ off: () => true })).refused)
+  assert.ok(!t.log.includes('prepare'))
+  const seat = await t.take({ readying: t.marks.at(-1), off: () => false })
+  assert.ok(seat.claim); assert.ok(t.log.includes('prepare'))
+  await seat.started(null); await seat.end()
+})
+
 test('a start nobody pressed changes nothing', async () => {
   const t = setup()
   assert.deepEqual(await t.take({ win: undefined }), { refused: 'declined' })

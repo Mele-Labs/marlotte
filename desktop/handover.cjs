@@ -30,7 +30,7 @@ const WAIT = 30_000, TRY = 10_000
 
 // `every` gives the open Voyages whose journals have been read, each { slug, title, all }, and `closed` says a Voyage
 // is no longer open, and `unread` that it may be and wasn't read. `pressed` and `saw` are the Sitting's. `changed` is told when what is shown changed.
-function open({ every, closed, unread = slug => !closed(slug) && !every().some(v => v.slug === slug), pressed, saw, goes, go, ins = () => undefined, letIn, outs = () => false, keepOut, there = () => false, sayThere, within = () => [], row, read: readAll, log, mayMerge = () => true, changed, later = LATER, now = Date.now }) {
+function open({ every, closed, unread = slug => !closed(slug) && !every().some(v => v.slug === slug), pressed, saw, goes, latest = () => 0, go, ins = () => undefined, letIn, outs = () => false, keepOut, there = () => false, sayThere, within = () => [], row, read: readAll, log, mayMerge = () => true, changed, later = LATER, now = Date.now }) {
   // The crew's conversations, once there are any: names, who a step can be given to, member(role), assign({voyage, step, role, key}) and project().
   let crew, seen, timer
   // What is on its way, what couldn't be done and when, and what was sent again by itself since the app opened.
@@ -84,12 +84,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   const next = (m, list) => { const given = m.delivered() ?? {}; return list.find(({ v, s, k }) => !given[k] && !taken(s) && ready(v, s)) }
   const has = (m, list) => { const given = m.delivered() ?? {}; return list.find(({ k }) => given[k] && given[k] !== 'dropped' || going.has(k)) ?? own(m, m.role) }
 
-  // When the owner pressed Stop in a crew member's conversation, if that is the last thing they said there. Then nothing new
-  // goes to them until the owner writes to them, or lets a step of the Voyage go on.
-  function halted(m, v) {
-    const thread = m.thread(), n = thread.findLastIndex(i => i.kind === 'event' && i.event === 'cut'), at = Date.parse(thread[n]?.at) || 0
-    return n >= 0 && !thread.slice(n + 1).some(i => i.kind === 'you' && !m.carries(i).some(k => k.startsWith('stop:'))) && !lets(v).some(g => Date.parse(g.at) > at)
-  }
+  const { halted, deaf, opened, late } = require('./after-stop.cjs')({ member: name => crew.member(name), lets: v => lets(v), latest, tried })
   // ---- Who has it now ----
   // The one place that says who has a step now, so none can stand still unsaid. `has` is one of:
   //   over     nothing is left to do on it
@@ -124,7 +119,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (s.accepted) return landing.standing(v, s)
     if (!s.ok) return { has: 'owner' }
     if (s.lost) return mates(v, s, 'still', when(s.back))
-    if (s.reported) return { has: 'owner' }
+    if (s.reported) return { has: 'owner', ...(deaf(keyOf('report', s.reported.id)) && who(s.reported.caller) !== MATE && m?.delivered()?.[key(v, s)] ? { ask: 'unheard', hand: {} } : {}) }
     if (!s.wanted) {
       // First mate's own hold is its decision, and says why. What the crew held or failed is First mate's once it has heard.
       if (status === 'done' && !s.bare) return { has: 'over' }
@@ -132,6 +127,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       if (status === 'held' && (by !== role || role === MATE)) return { has: 'mate' }
       const mate = crew.member(MATE), told = !s.bare && (by !== role || role === MATE) ? 'sent' : mate?.delivered()?.[keyOf('held', s.set.id, s.step.id)]
       if (told === 'waiting' && mate.working()) return { has: 'mate' }
+      if (told !== 'sent' && deaf(keyOf('held', s.set.id, s.step.id))) return { has: 'nobody', ask: 'unheard', hand: { role, state: s.bare ? 'bare' : 'unheard', ...(s.bare ? { bare: true } : {}) } }
       return told === 'sent' ? mates(v, s, 'still', when(s.set), s.bare && { state: 'bare', bare: true }) : nobody('unheard' + s.set.id + s.step.id, when(s.set), 'unheard', { role, ...(s.bare ? { state: 'bare', bare: true } : {}) })
     }
     if (!role || role === MATE) return ready(v, s) || !comes(v, s) || status === 'running' ? mates(v, s, status === 'running' ? 'stopped' : 'nobody') : { has: 'earlier' }
@@ -183,7 +179,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       // Start on one lets those after it start too, so only the first is asked for. So does Try again for what kept the whole project shut.
       return asks.filter((x, i) => (x.ask !== 'ready' || i === asks.findIndex(y => y.ask === 'ready')) && (!SHUT.includes(x.hand.why) || x.ask !== 'apart' || i === asks.findIndex(y => y.ask === 'apart' && y.hand.why === x.hand.why))).map(({ s, ask, hand }) =>
         called({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
-          ...(s.step.status === 'failed' ? { failed: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring || hand.there) ? { press: hand.there ? 'there' : PRESS[ask], on: hand.start ?? hand.bring ?? hand.there ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}),
+          ...(s.step.status === 'failed' ? { failed: true } : {}), ...(ask === 'unheard' && s.reported ? { reported: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring || hand.there) ? { press: hand.there ? 'there' : PRESS[ask], on: hand.start ?? hand.bring ?? hand.there ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}),
           ...(s.from ? { message: key(v, s) } : {}), at: (s.accepted ? when(s.word) : turn(v, s)) || undefined, ...(hand.cut ? { cut: true } : {}), ...(crew.member(s.role)?.working() ? { busy: true } : {}) }))
     }), half = list.some(a => ['half', 'copied'].includes(a.apart?.why)) ? undefined : landing.loose()
     return half ? [...list, called({ role: MATE, kind: 'apart', of: MATE, ...half })] : list
@@ -247,23 +243,25 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
         const now_ = voyages().find(x => x.slug === v.slug), step = now_?.steps.find(x => x.step.id === s.step.id)
         if (!step || !mine(now_, step) || key(now_, step) !== k || halted(m, now_) || !ready(now_, step) || !may(now_, step)) return
         const { text, dirty } = await message(now_, step, m)
+        if (halted(m, now_)) return
         if (!await write(m, k, v, text, true)) why = 'not-sent'
         else if (dirty) await tell(v, keyOf('behind', v.slug, s.step.id), `${m.title} has started “${name(s.step.title)}”`,
-          `The project ${DIRTY}, and ${m.title}’s copy doesn’t have them. ${m.title} knows. If the step needs them, put it on hold and ask the owner to commit them. Never commit them yourself.`)
+          `The project ${DIRTY}, and ${m.title}’s copy doesn’t have them. ${m.title} knows. If the step needs them, put it on hold and ask the owner to commit them. Never commit them yourself.`, true)
       }
     } catch (error) { console.error('Step not handed over:', error.message); why = 'giving' } finally { going.delete(k) }
     if (!why) stopped.delete(k)
     if (why) { stopped.set(k, { why, at: now() }); setTimeout(follow, later).unref() }
     changed()
   }
-  // First mate is told once, by the key of what was recorded.
-  async function tell(v, k, title, text) {
+  // First mate is told once, by the key of what was recorded. After the owner's Stop that waits, and what is only told `once` is written down until then.
+  async function tell(v, k, title, text, once) {
     const mate = crew?.member(MATE), given = mate?.delivered()
     if (!mate || mate.trouble() === 'declined' && !mate.holds()) return false
     if (!given) { mate.load(); return false }
     // One that couldn't go is sent once more by itself.
-    if (given[k] === 'not-sent' && !tried.has(k)) { tried.add(k); return mate.again(k) }
-    if (given[k] || going.has(k)) return true
+    if (given[k] === 'not-sent' && !tried.has(k) && !mate.stopped()) { tried.add(k); return mate.again(k) }
+    if (given[k] || going.has(k)) return given[k] !== 'not-sent' || !mate.stopped()
+    if (mate.stopped() && !once) return false
     return write(mate, k, v, `${name(title)}\n\nVoyage: ${name(v.title)}, id ${v.slug}\n\n${text}`)
   }
 
@@ -353,6 +351,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     // One the plan gives to nobody is First mate's to do or to give out.
     for (const v of all) for (const s of v.steps) if (!s.role && s.ok && s.wanted && s.step.status !== 'running' && may(v, s) && ready(v, s))
       void tell(v, keyOf('open', v.slug, s.step.id, s.from.id), `“${name(s.step.title)}” is approved, and nobody has it`, 'The plan names nobody for this step. Do it now, or name who does it with voyage_plan.')
+    late()
     void landing.place()
   }
 
@@ -387,7 +386,8 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     follow, start: presses.start, retry: presses.retry, leave: presses.leave, again: presses.bring,
     takes: action => Object.hasOwn(presses, action),
     act: (action, shown) => presses[action](shown),
-    connect(conversations) { crew = conversations; changed(); follow() },
+    connect(conversations) { crew = conversations; opened(crew.names); changed(); follow() },
+    latest,
     bring: of => landing.bring(of),
     // Whether accepted work is being put into the project now, and the wait for that as the app closes.
     merging: () => landing.merging(), close: limit => landing.close(limit),
@@ -413,7 +413,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       const v = voyages().find(v => v.slug === voyage), m = crew?.member(role), s = v?.steps.find(s => s.step.id === step)
       if (!m || !s) return { told: false }
       return { told: await tell(v, keyOf('did', voyage, step, createHash('sha256').update(result).digest('hex').slice(0, 16)), `${m.title} did “${name(s.step.title)}” without being given it`,
-        `${cite(`What ${m.title} says it did`, result)}\n\nIt isn’t on the Voyage as a result, because the step wasn’t given to them. Look at what they did. If it should count, make it part of the plan. Otherwise tell the owner what you suggest.`) }
+        `${cite(`What ${m.title} says it did`, result)}\n\nIt isn’t on the Voyage as a result, because the step wasn’t given to them. Look at what they did. If it should count, make it part of the plan. Otherwise tell the owner what you suggest.`, true) && !crew.member(MATE).stopped() }
     },
   }
 }

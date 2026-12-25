@@ -266,6 +266,23 @@ test('a step nobody has is asked of him after half a minute, counted from the re
   await until(held, [['unheard', 'first-mate', 'Send the reminder', undefined]])
   assert.deepEqual([held.told('first-mate').length, held.crew['first-mate'].again.length], [1, 2], 'once more, each time the app opens')
 })
+test('news for a First mate he stopped waits, Home says so, and once he has written it goes once', async () => {
+  const { words } = require('../step-needs.cjs'), heard = w => w.told('first-mate').length, asks = w => w.asks().map(a => a[0])
+  for (const news of ['held', 'reported']) for (const again of [false, true]) {
+    const w = world(), mate = w.crew['first-mate']; w.approve(); await w.go(); w.mark('s1', 'running'); mate.stopped = { after: w.presses }
+    if (news === 'held') w.mark('s1', 'held', ENGINEER, 'tides', 'Which phone?'); else w.report()
+    w.crew.engineer.state = 'idle'; if (again) w.start(); await w.go(); await w.go()
+    assert.deepEqual([heard(w), mate.again, asks(w)], [0, [], ['unheard']], news)
+    assert.match(words(w.h.asking()[0], '“x”'), news === 'held' ? /hasn’t heard that “x” is on hold/ : /hasn’t heard that “x” was reported/)
+    mate.stopped = undefined; await w.go(); await w.go()
+    assert.deepEqual([heard(w), asks(w)], [1, []], news)
+  }
+  // What stands in no record is written down for them, and goes once too.
+  const w = world(), mate = w.crew['first-mate']; w.approve(); await w.go(); mate.stopped = { after: 0 }; mate.takes = 'not-sent'
+  assert.deepEqual(await w.h.untold({ role: 'engineer', voyage: 'tides', step: 's1', result: 'I did it.' }), { told: false })
+  await w.go(); assert.deepEqual([heard(w), mate.again.length], [1, 0])
+  mate.stopped = undefined; await w.go(); await w.go(); assert.deepEqual([heard(w), mate.again.length], [1, 1])
+})
 test('whatever a step’s record and the two conversations say, someone has it, it waits for his word, or he is asked', () => {
   const HOW = [undefined, 'waiting', 'sending', 'sent', 'not-sent', 'unsure', 'held', 'dropped'], seen = new Set()
   let n = 0
@@ -285,6 +302,7 @@ test('whatever a step’s record and the two conversations say, someone has it, 
       eng.how = how ? Object.fromEntries(from.map(id => ['step:' + JSON.stringify(['tides', 's1', id]), how])) : {}
       mate.how = heard ? { ['held:' + JSON.stringify([set, 's1'])]: heard } : {}
       eng.thread = [...(how ? [{ kind: 'you', id: 'g', from: 'Marlotte', text: 'To do', keys: Object.keys(eng.how) }] : []), ...(cut ? [{ kind: 'event', event: 'cut', at: new Date(w.now()).toISOString() }] : [])]
+      eng.stopped = cut ? { after: w.presses } : undefined
       w.start(); w.h.asking(); w.skip += 31_000
       const [ask] = w.h.asking(), row = w.hand(); w.skip -= 31_000
       n++
@@ -364,7 +382,7 @@ test('a step starts only for the role and after the steps he approved', async ()
   assert.deepEqual(named.told('engineer'), [])
 })
 test('his Stop holds: nothing new goes to them, over a restart too, until he writes or presses Carry on', async () => {
-  const w = world({ steps: [ONE, TWO] }), e = w.crew.engineer, cut = () => { w.skip += 1000; e.state = 'idle'; e.thread.push({ kind: 'event', event: 'cut', at: new Date(w.now()).toISOString() }); w.skip += 1000 }
+  const w = world({ steps: [ONE, TWO] }), e = w.crew.engineer, cut = () => { w.skip += 1000; e.state = 'idle'; e.thread.push({ kind: 'event', event: 'cut', at: new Date(w.now()).toISOString() }); e.stopped = { after: w.presses } }
   w.approve(); await w.go(); w.mark('s1', 'running'); w.report(); cut(); await w.go(); w.start(); await w.go()
   assert.deepEqual([w.told('engineer').length, w.asks()], [1, [['halted', 'engineer', 'Add snooze', 'start']]])
   assert.equal(w.h.start(w.hand('s2').hand.start), true); await w.go()
@@ -374,7 +392,7 @@ test('his Stop holds: nothing new goes to them, over a restart too, until he wri
   assert.equal(w.told('first-mate').filter(t => t === 'The owner stopped Engineer on “Add snooze”').length, 1)
   w.mark('s2', 'held', MATE, 'tides', 'Paused.'); await w.go(); w.mark('s2', 'waiting', MATE); await w.go()
   assert.deepEqual([w.told('engineer').length, w.state('s2')], [2, ['waiting', 'halted']])
-  e.thread.push({ kind: 'you', id: 'x', text: 'Go on.' }); await w.go()
+  e.thread.push({ kind: 'you', id: 'x', text: 'Go on.' }); e.stopped = undefined; await w.go()
   assert.deepEqual(w.told('engineer').slice(2), ['Go on.', 'To do: Add snooze'])
 })
 test('a step he took back waits for his Start, which gives it anew, and First mate is told once', async () => {
