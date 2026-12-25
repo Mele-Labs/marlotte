@@ -21,6 +21,27 @@ Two smaller ones: a check that finds nothing to look at hasn't passed; and what 
 
 **How far work goes by itself, by area.** Each part of a project has a level, from "ask at every step" to "put it in when every check passes". A higher level is first only watched: Marlotte shows what it would have done. Today accepting work is always the owner's, so this would change a ruling.
 
+## Asking so that the answer can't be misread
+
+The owner asked about this on 25 December, after a question of First mate's went wrong. It asked for approval to read pull requests "and nothing else". The "Yes" was then recorded as a limit the owner wanted.
+
+Deep plan has two kinds of question, and its strict wording rules are for the second:
+
+| Kind | Its rules |
+|---|---|
+| A choice to make | One question at a time. Two or more real choices. What each leads to. A picture or an example when it is about shape or flow. The choice is kept with its reason and what was turned down |
+| A check that the plan and the person agree | Ask what would happen, not what was chosen. A program refuses hints such as "recommended" or "obviously", "all of the above", a right answer that is the longest, choices of very different length, and a question that gives its answer away |
+
+Marlotte's quiz already has a reason for each question, what each choice means, a recommendation with its reason, and room for the owner's own words. To add:
+
+1. **One decision in each question.** A limit such as "only", "never" or "nothing else" is a decision of its own. It is asked, or left out.
+2. **Every choice says what it rules out**, when it rules something out.
+3. **Choices are told the same way**, at about the same length, so that the recommended one doesn't win by having more said for it.
+4. **The recommendation stays, in its own place.** A check of the plan never has one.
+5. **Only what was asked and answered is a decision.** What First mate reads into an answer is shown as its own assumption, where the owner can correct it.
+
+A program can catch a choice much longer than the others, "all of the above", and a limiting word in a question whose choices don't offer both sides. The rest is First mate's to get right.
+
 ## Decided since
 
 On 25 December the owner answered two points this page had left out. Both are in [product decisions](../../DECISIONS.md):
