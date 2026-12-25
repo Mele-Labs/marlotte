@@ -642,7 +642,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     // The whole journal, as the observer, for the check that an answer is still wanted.
     read: voyage => entries(cfg, voyage).catch(error => { throw error instanceof Unreachable ? new Sitting.Offline() : error }),
     // A new record is read back at once, and so is what made an answer stale; any other change only redraws.
-    changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
+    changed: (state, voyage) => { if (!closed) { broadcast('voyage-changed'); quiz.moved([voyage]); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
   // The journals a quiz can be in, other than the one on screen: each as it was at its row's `mark`.
@@ -941,7 +941,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (changed || replayChanged || withdrawn) broadcast('voyage-changed')
     sitting?.keep()
     // Once the Engine answers, held and unknown answers go again, each looked up first.
-    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow(); rulings.follow(); void rulings.sweep(rows)?.then(handover.follow); handover.follow() }
+    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow(); rulings.follow(); void rulings.sweep(rows)?.then(handover.look); handover.look() }
     if (quiz && changed) quiz.moved(moved)
     timer = setTimeout(refresh, poll)
     if (!next.lost && next.state === 'ready') { void peek(); void readOthers() }

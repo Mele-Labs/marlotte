@@ -55,3 +55,74 @@ test('a look at the journal says which Voyages it found otherwise', () => {
   assert.deepEqual(between(view('v0'), view('v1'), rows(1, 1), rows(1, 1)), ['v0', 'v1'])
   for (const [a, b] of [[null, view('v0')], [view('v0'), { state: 'empty' }], [view('v0'), view('v0', { lost: 'unreachable' })]]) assert.equal(between(a, b, [], []), undefined)
 })
+
+// ---- Joined with the journal ----
+// An Engine of two Voyages, over a file. In 'down' it isn't there, and in 'no' it records nothing.
+const { createHash } = require('node:crypto'), { write } = require('../decision-text.cjs')
+const ENGINE = `#!${process.execPath}
+const fs = require('node:fs'), { join } = require('node:path'), args = process.argv, at = f => args.includes(f) ? args[args.indexOf(f) + 1] : undefined
+const home = process.env.MARLOTTE_FLEET_HOME, file = join(home, 'all.json'), mode = fs.readFileSync(join(home, 'mode'), 'utf8')
+if (mode === 'down') { console.log('{"ok":false,"error":{"code":"unreachable"}}'); process.exit(2) }
+const op = at('call'), input = JSON.parse(at('--input')), [kind, id] = at('--caller').split(':'), all = JSON.parse(fs.readFileSync(file, 'utf8')), T = '2026-12-16T21:30:00Z'
+const say = (ok, more) => { console.log(JSON.stringify({ ok, ...more, receipt: { id: 'r', op, v: Number(at('--op-version')), caller: { kind, id, via: 'socket', uid: 501 }, at: 'now', outcome: 'ok' } })); process.exit(ok ? 0 : 1) }
+const of = slug => all.filter(x => x.voyage === slug), waits = slug => of(slug).filter(x => x.body.status === 'requested' && !all.some(y => y.supersedes === x.id))
+const row = slug => ({ voyage: slug, scope: 'ship', title: slug, goal: 'A goal', status: 'open', level: 'recorded', entries: of(slug).length, through: of(slug).at(-1).seq, waiting: waits(slug).length, last_recorded_at: T })
+if (op === 'voyage.list') say(true, { result: { voyages: ['reminders', 'a-day-off'].map(row) } })
+if (op === 'voyage.brief') say(true, { result: { voyage: row(input.voyage), assignments: [], handbacks: [], decisions: waits(input.voyage).map(x => ({ entry: x.id, question: x.body.question, waiting_on: 'owner' })), omitted: { steps: 0, assignments: 0, decisions: 0, handbacks: 0 } } })
+if (op === 'voyage.entries') say(true, { result: { entries: of(input.voyage).filter(x => input.key ? x.key === input.key : !(x.seq <= input.after)) } })
+if (op !== 'voyage.record' || mode === 'no') say(false, { error: { code: 'refused', reason: 'not_now', message: 'no' } })
+const n = all.length + 1, entry = { ...input, id: 've_' + n, seq: n, key: at('--idempotency-key'), caller: at('--caller'), recorded_at: T, occurred_at: T, trust: 'asserted' }
+fs.writeFileSync(file, JSON.stringify([...all, entry])); say(true, { result: { id: entry.id, seq: n } })
+`
+let engines = 0
+async function joined(t) {
+  const dir = join(base, 'engine' + engines++), home = join(dir, 'home'), state = join(dir, 'state'), cli = join(dir, 'cli')
+  for (const d of [dir, home, state]) fs.mkdirSync(d, { mode: 0o700 })
+  fs.writeFileSync(cli, ENGINE, { mode: 0o700 })
+  const mode = m => fs.writeFileSync(join(home, 'mode'), m), all = () => JSON.parse(fs.readFileSync(join(home, 'all.json'), 'utf8'))
+  const add = (...more) => fs.writeFileSync(join(home, 'all.json'), JSON.stringify(more.reduce((had, x) => [...had, { id: 've_' + (had.length + 1), seq: had.length + 1, key: 'k' + had.length, level: 'recorded', caller: 'agent:first-mate', trust: 'asserted', occurred_at: '2026-12-16T21:30:00Z', recorded_at: '2026-12-16T21:30:00Z', ...x }], fs.existsSync(join(home, 'all.json')) ? all() : [])))
+  mode('')
+  for (const voyage of [V, OTHER]) add({ voyage, kind: 'voyage', body: { title: voyage, goal: 'A goal', status: 'open', scope: 'ship' } }, ...quiz.map(q => ({ voyage, kind: 'decision', body: { ...write(q), status: 'requested', waiting_on: 'owner' } })))
+  const handlers = {}, worked = [], page = {}
+  const port = await require('../journal.cjs').open({ buildPlan: { journal: { cli, cliHash: createHash('sha256').update(ENGINE).digest('hex'), home, state, voyage: V, timeout: 20000 } } }, (n, fn) => { handlers[n] = fn }, () => {}, { poll: 3600e3 })
+  t.after(() => port.close())
+  const host = port.quiz, card = i => host.card(i).quiz?.answers.map(a => a && a.state)
+  const give = i => { page[i.id] = lines.given(i).card.quiz?.answers.map(a => a && a.state) }
+  const lines = shown(() => ({ card: i => { worked.push(i.id); return host.card(i) }, given: i => host.given(i) }), i => queueMicrotask(() => give(i)))
+  let talk
+  talk = conversation({ connect: c => host.connect({ ...c, changed: only => lines.changed(talk?.thread ?? [], only) }) })
+  for (const voyage of [V, OTHER]) talk.thread.push({ id: voyage, kind: 'tool', at: '2020-01-01T00:00:00Z', name: TOOL, input: { voyage, questions: quiz } })
+  const until = async (ok, what) => { for (let i = 0; i < 600; i++) { if (ok()) return; await new Promise(go => setTimeout(go, 25)) } assert.fail('waited for ' + what + ': ' + JSON.stringify([page, talk.thread.map(card)])) }
+  await port.refresh(); await until(() => talk.thread.every(i => card(i)?.length === 3), 'both to be read'); talk.thread.forEach(give); worked.length = 0
+  return { port, host, page, worked, mode, all, add, until, now: v => card(talk.thread.find(i => i.id === v)),
+    press: v => handlers['quiz-act'](null, { action: 'answer', voyage: v, question: host.card(talk.thread.find(i => i.id === v)).quiz.questions[0].entry, pick: 0, words: '' }) }
+}
+test('an answer the Engine turns away says so on its card, though nothing else moves', { timeout: 60_000 }, async t => {
+  const w = await joined(t)
+  for (const voyage of [V, OTHER]) {
+    w.mode('no'); w.worked.length = 0
+    assert.equal(await w.press(voyage), true)
+    await w.until(() => w.now(voyage)[0] === 'refused', 'the refusal'); await new Promise(go => setImmediate(go))
+    assert.deepEqual([w.page[voyage][0], [...new Set(w.worked)]], ['refused', [voyage]])
+  }
+})
+test('one that was settled while the Engine was away says so once it is back', { timeout: 60_000 }, async t => {
+  const w = await joined(t)
+  w.mode('down')
+  await w.press(OTHER); await w.port.sitting.idle(); await new Promise(go => setImmediate(go))
+  assert.deepEqual([w.page[OTHER][0], w.now(OTHER)[0]], ['waiting', 'waiting'])
+  const asked = w.all().find(x => x.voyage === OTHER && x.kind === 'decision')
+  w.add({ voyage: OTHER, kind: 'decision', supersedes: asked.id, body: { ...asked.body, status: 'withdrawn', waiting_on: undefined } })
+  w.mode(''); await w.port.refresh()
+  await w.until(() => w.now(OTHER).length === 2, 'the question to go'); await w.port.sitting.idle(); await new Promise(go => setImmediate(go))
+  assert.deepEqual(w.page[OTHER], w.now(OTHER))
+})
+test('what the journal finds new is told by the Voyage it is in', { timeout: 60_000 }, async t => {
+  const w = await joined(t)
+  for (const voyage of [V, OTHER]) {
+    await w.press(voyage); await w.until(() => w.page[voyage][0] === 'recorded', 'the answer'); await w.port.sitting.idle(); await w.port.refresh()
+    await new Promise(go => setTimeout(go, 300))
+    assert.deepEqual([w.page[voyage], [...new Set(w.worked)]], [w.now(voyage), [voyage]])
+    w.worked.length = 0
+  }
+})
