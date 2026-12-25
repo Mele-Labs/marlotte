@@ -1,4 +1,4 @@
-// Two parts of blocks-press.cjs, which runs them: handles beside headings, and what Now is with nobody at work.
+// Parts of blocks-press.cjs, which runs them: handles beside headings, what Now is with nobody at work, and First mate added while beside.
 if (require.main === module) { console.error('These are parts of blocks-press.cjs, which runs them.'); process.exit(1) }
 module.exports = ({ journal, keeping, lay, B, by }) => ({
   async 'a handle has its own room'({ visit, check }) {
@@ -52,5 +52,22 @@ module.exports = ({ journal, keeping, lay, B, by }) => ({
     const stood = await s.page.evaluate(() => { const now = [...document.querySelectorAll('[data-journal] [data-kind=now]')].find(x => x.offsetHeight).getBoundingClientRect(), said = document.querySelector('[data-board-toast]')?.getBoundingClientRect(); return { now: [now.top, now.bottom], said: said && [said.top, said.bottom] } })
     check('one just added stands clear of the line that says so at 1024', !!stood.said && stood.now[0] >= 0 && stood.now[1] <= stood.said[0], stood)
     await s.close()
+  },
+  async 'the conversation added while it is open beside'({ visit, check }) {
+    for (const width of [1440, 1000]) {
+      const s = await visit({ width }), at = ' at ' + width, says = () => s.block('conversation').innerText()
+      await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
+      check('the design’s own still leaves nothing behind' + at, (await says()).trim() === '', await says())
+      await s.add('First mate conversation'); await s.rest()
+      check('one he adds says where First mate is' + at, (await says()).includes('First mate is beside this Voyage.'), await says())
+      check('and that box has the keyboard' + at, await s.page.evaluate(() => !!document.activeElement?.matches('[data-beside] textarea')), await s.page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200)))
+      await s.page.waitForTimeout(3000); check('it stays while he looks at it' + at, (await says()).includes('First mate is beside'), await says())
+      if (process.env.SHOTS) await s.page.screenshot({ path: `${process.env.SHOTS}/beside-${width}.png` })
+      await s.page.keyboard.type('Half a'); await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
+      check('put away there, it is in his block with his words, and says nothing else' + at, await s.block('conversation').locator('textarea').inputValue() === 'Half a' && !(await says()).includes('is beside'), await says())
+      await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
+      check('opened beside again, there is nothing left to say' + at, (await says()).trim() === '', await says())
+      await s.close()
+    }
   },
 })

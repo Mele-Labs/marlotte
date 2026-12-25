@@ -113,3 +113,11 @@ export function nothing(inner: Element, was: Element | null, name: string, words
   el.innerHTML = `<h2>${name}</h2><p>${says}</p>`
   return el
 }
+// One he just added, with its conversation open somewhere else, says where, until that changes or he leaves. The box he
+// can write in there, when it is beside the page.
+export function addedAway(inner: HTMLElement, root: HTMLElement, mark: () => void) {
+  if (!inner.dataset.away) return null
+  inner.append(nothing(inner, null, '', ''))
+  mark()
+  return root.querySelector<HTMLElement>('[data-beside]:not([hidden]) textarea')
+}

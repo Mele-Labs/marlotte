@@ -3,6 +3,8 @@ import type { Kind } from '../block'
 export const said = {
   loading: 'Looking for First mate',
   none: 'First mate isn’t running in this Ship yet.',
+  beside: 'First mate is beside this Voyage.',
+  apart: 'First mate is in the title bar.',
   unreachable: 'The Engine isn’t answering, so this conversation can’t be shown.',
 }
 
@@ -18,9 +20,12 @@ export const conversation: Kind = {
     return {
       draw() {
         const now = host.conversation('first-mate', el)
-        el.toggleAttribute('data-away', now === 'beside' || now === 'apart')
-        // It is in plain sight there, or the window has room for one side and shows the other.
-        if (now === 'beside' || now === 'apart') return el.replaceChildren()
+        // It is in plain sight there, or the window has room for one side and shows the other. One he just added says so.
+        if (now === 'beside' || now === 'apart') {
+          el.dataset.away = said[now]
+          return el.querySelector(':scope > [data-board-empty]') ? undefined : el.replaceChildren()
+        }
+        delete el.dataset.away
         // One already here says for itself that the Engine has gone, and keeps the words in its box.
         if (now === 'here' || now === 'unreachable' && el.querySelector('[data-own]')) return
         // Nobody to talk to is nothing to show: it says so only where he put it himself.

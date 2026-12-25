@@ -113,6 +113,27 @@ async function open() {
   return me
 }
 
+// First mate added as a block, in a window wide enough to have them beside the Voyage already.
+async function inBlock(me) {
+  await me.click('[data-journal] [data-board-add]'); await me.press('First mate conversation')
+  const box = '[data-journal] [data-board-block][data-kind=conversation] textarea'
+  // First mate already stands beside the Voyage in a window this wide: the block says so, and that box has the keyboard.
+  await me.until(`document.querySelector('[data-journal] [data-board-block][data-kind=conversation]')?.innerText.includes('First mate is beside this Voyage.')`, 'where First mate is')
+  await me.until(`document.activeElement?.matches('[data-beside] textarea')`, 'the keyboard in the box beside')
+  await me.run('type', 'Is the channel deep enough')
+  await me.shoot('6-beside')
+  // Put away there, it is in the block, with what he wrote.
+  await me.click('[data-side=page]')
+  await me.until(`document.querySelector('${box}')?.value === 'Is the channel deep enough'`, 'the same words in the block')
+  await me.shoot('6-conversation')
+  await me.click('nav [data-place=home]')
+  await me.until(`[...document.querySelectorAll('textarea')].some(t => t.getClientRects().length && t.value === 'Is the channel deep enough')`, 'the same words in Home')
+  await me.voyage()
+  await me.until(`document.querySelector('${box}')?.value === 'Is the channel deep enough'`, 'and back in the block')
+  assert.equal(await me.evaluate(`[...document.querySelectorAll('textarea')].filter(t => t.value === 'Is the channel deep enough').length`), 1)
+  await me.quit()
+}
+
 // The words he left unsent above, sent and answered.
 async function outlives() {
   let me
@@ -261,18 +282,7 @@ test('A Voyage’s blocks in the packaged desktop', { timeout: 600_000 }, async 
     await me.shoot('5-archived')
   })
 
-  await step('the conversation in a block is Home’s own, on one unsent message', async () => {
-    await me.click('[data-journal] [data-board-add]'); await me.press('First mate conversation')
-    const box = '[data-journal] [data-board-block][data-kind=conversation] textarea'
-    await me.click(box); await me.run('type', 'Is the channel deep enough')
-    await me.shoot('6-conversation')
-    await me.click('nav [data-place=home]')
-    await me.until(`[...document.querySelectorAll('textarea')].some(t => t.getClientRects().length && t.value === 'Is the channel deep enough')`, 'the same words in Home')
-    await me.voyage()
-    await me.until(`document.querySelector('${box}')?.value === 'Is the channel deep enough'`, 'and back in the block')
-    assert.equal(await me.evaluate(`[...document.querySelectorAll('textarea')].filter(t => t.value === 'Is the channel deep enough').length`), 1)
-    await me.quit()
-  })
+  await step('the conversation in a block is Home’s own, on one unsent message', () => inBlock(me))
 
   await step('what he wrote outlives a quit, and what was said outlives the app and the Engine, once', outlives)
 })
