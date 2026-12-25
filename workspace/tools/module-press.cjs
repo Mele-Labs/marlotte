@@ -724,7 +724,7 @@ async function placing(browser,width,theme){
     await store.hear(); await page.evaluate(()=>window.__press.tell('reports-changed'))
     await page.locator('[data-note-replies]').waitFor()
     await page.waitForTimeout(200); await shoot('top-bar')
-    { const all=page.locator('[data-note-replies]'); assert.match(await all.innerText(),/^\d+\s+replies$/); assert.ok(await all.evaluate(b=>b.scrollWidth<=b.clientWidth+1)); assert.equal(await page.locator('main-host > header .current').isVisible(),width>=768) }
+    { const all=page.locator('[data-note-replies]'); assert.match(await all.innerText(),width>=768?/^\d+\s+replies$/:/^\d+$/); assert.match(await all.getAttribute('aria-label'),/^\d+ replies$/); if (width<768) assert.ok(await all.locator('svg').isVisible()); assert.ok(await all.evaluate(b=>b.scrollWidth<=b.clientWidth+1)); assert.equal(await page.locator('main-host > header .current').isVisible(),width>=768) }
     { const r=await page.locator('main-host > header > button:visible').evaluateAll(all=>all.map(b=>b.getBoundingClientRect()).map(b=>[b.left,b.right])); assert.ok(r.every(([a,b],i)=>a>=0 && b<=width && (!i || a>=r[i-1][1]-1)),JSON.stringify(r)) }
     // On a thing the menu ends with what is about it. What is about the app is on empty space.
     if (width>=768) { await page.locator('nav [data-place=home]').first().click({button:'right'})
