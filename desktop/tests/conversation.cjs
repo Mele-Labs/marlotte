@@ -7,7 +7,7 @@ const fs = require('node:fs'), path = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
 const { quiz } = require('./fixtures/quiz-journal.cjs')
 const { write } = require('../decision-text.cjs')
-const commands = require('./fixtures/conversation-commands.cjs'), turns = require('./fixtures/conversation-work.cjs')
+const commands = require('./fixtures/conversation-commands.cjs'), turns = require('./fixtures/conversation-work.cjs'), keeping = require('./box-keeping.cjs')
 if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that WALK=conversation scripts/check-conversation builds' })
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
@@ -311,8 +311,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.equal((await said()).filter(([, body]) => body === 'Are you there?').length, 1)
 
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.items.some(i => i.unrecorded))`, 'all of it kept')
-  const paste = async () => {
-    await me.evaluate(`{ const c = document.createElement('canvas'), x = c.getContext('2d'); x.fillStyle = '#d97757'; x.fillRect(0, 0, 300, 150); new Promise(go => c.toBlob(go)).then(b => { const d = new DataTransfer(); d.items.add(new File([b], 'sketch.png', { type: 'image/png' })); document.querySelector('${box}').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }) }`)
+  const paste = async (colour = '#d97757') => {
+    await me.evaluate(`{ const c = document.createElement('canvas'), x = c.getContext('2d'); x.fillStyle = '${colour}'; x.fillRect(0, 0, 300, 150); new Promise(go => c.toBlob(go)).then(b => { const d = new DataTransfer(); d.items.add(new File([b], 'sketch.png', { type: 'image/png' })); document.querySelector('${box}').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }) }`)
     await me.until(`document.querySelector('[data-own-picture-drop]')`, 'the picture')
   }
   // Words not sent are there when it opens again.
@@ -845,8 +845,12 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.ok((await said()).some(([, body]) => body === 'You said **Is this recorded?**'))
   assert.notEqual(await mate(), released)
 
-  // The app dies with words on their way to an Engine that isn't answering. They are there once, whichever had them.
   const [saved] = fs.globSync('**/own-drafts-v1/drafts.json', { cwd: base, exclude: n => ['Electron.app', 'worktrees', 'node_modules'].includes(n) }).map(f => path.join(base, f))
+
+  const kept = { get me() { return me }, get app() { return app }, box, saved, wait, gone, page, said, say, idle, emptied, paste, reopen }
+  await keeping.quits(kept)
+
+  // The app dies with words on their way to an Engine that isn't answering. They are there once, whichever had them.
   // Nothing of the last turn is still on its way, or each call would hold the line for ten seconds.
   await landed('And now?')
   engine.kill('SIGSTOP')
@@ -873,41 +877,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.says('You said Remind them on Monday')
   await idle()
   assert.equal((await said()).filter(([, body]) => body === 'Remind them on Monday').length, 1)
-  // Killed at any moment after Return, the words are in the box or in the conversation, never both and never neither.
-  const kills = process.env.EVERY_KILL ? Array.from({ length: 26 }, (_, n) => n * 2) : [4, 12, 24], found = []
-  for (const ms of kills) {
-    const words = `Killed after ${ms}.`, pictured = ms % 4 === 0
-    await me.write(box, words)
-    if (pictured) await paste()
-    // In the box means kept, however busy this Mac is.
-    for (let n = 0; ; n++) { const b = JSON.parse(fs.readFileSync(saved, 'utf8'))['first-mate']; if (b?.text === words && (b.pictures?.length ?? 0) === (pictured ? 1 : 0)) break; assert.ok(n < 200, 'the box to be kept: ' + JSON.stringify(b)); await wait(30) }
-    me.run('key', ['Return']).catch(() => {})
-    await wait(ms)
-    app.kill('SIGKILL')
-    await gone(app)
-    await reopen()
-    await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading && p.state === 'idle')`, 'what was said')
-    const inBox = await me.evaluate(`document.querySelector('${box}').value`), [line, ...more] = (await page()).items.filter(i => i.text === words)
-    assert.deepEqual([inBox === words, !!line, more.length], line ? [false, true, 0] : [true, false, 0], ms + ' ms: ' + inBox)
-    assert.equal(await me.evaluate(`document.querySelectorAll('[data-own-picture-drop]').length`), pictured && !line ? 1 : 0)
-    if (pictured && line && (line.stuck || line.unsent)) assert.deepEqual([line.images?.length, line.missing], [1, undefined])
-    // Claude Code had it, and was killed before it answered.
-    if (line && !line.stuck && !line.unsent) assert.equal(line.unanswered === 'no', !(await page()).items.some(i => i.kind === 'role' && i.text.includes(words)), ms + ' ms: ' + line.unanswered)
-    found.push(`${ms}: ${line ? line.stuck ?? (line.unsent ? 'unsent' : 'sent') : 'box'}`)
-    if (!line) { await me.evaluate(`document.querySelector('${box}').focus()`); await me.run('key', ['Return']); await emptied() }
-    if (line?.stuck) await me.click('[data-own-act=again]')
-    if (line?.stuck || !line) await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes(${JSON.stringify(words)}${pictured ? " + '** with '" : ''})))`, 'its answer')
-    await idle()
-  }
-  console.log('killed after Return,', found.join(', '))
-  await say('And that is all')
-  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes('And that is all**')))`, 'the last answer')
-  await idle()
-  const once = await said(), shownNow = (await page()).items
-  for (const ms of kills) {
-    assert.equal(once.filter(([yours, body]) => yours && body.startsWith(`Killed after ${ms}.`)).length, 1, 'in the Engine once, ' + ms)
-    assert.deepEqual(shownNow.filter(i => i.text === `Killed after ${ms}.`).map(i => [i.stuck, i.unsent]), [[undefined, undefined]], 'shown once, ' + ms)
-  }
+  await keeping.kills(kept)
 
   // Beside a Voyage the same conversation stands by itself where there is room. ⌘J puts it away and back, and it knows what is open.
   const beside = '[data-beside] ' + box, jay = () => me.run('key', ['j', 'meta'])

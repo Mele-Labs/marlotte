@@ -1,4 +1,5 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
+import { boxRecord, pictures } from './own-pictures'
 import { menuUnder } from './menu'
 import { restOn, ANSWER } from './command'
 import { ownPlays } from './own-plays'
@@ -378,29 +379,17 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   }
   const unfold = (what: string) => { unfolded.has(what) ? unfolded.delete(what) : unfolded.add(what); lists(page!.order.flatMap(id => items.get(id) ?? [])) }
   // ---- The message box ----
+  const incoming = pictures({ file: src => port.draft.picture(src), changed: () => controls(), room: () => room(images.length + incoming.coming().length), say: words => { feedback.textContent = words },
+    show(all) { images = [...images, ...all]; paintPieces(); controls(); follow() } })
   // Main keeps it as it is written, words and pictures, and only main knows what was sent. This shows it.
-  let kept = '', had = false, keeping = false, unkept = false, pressing = false, going: Pressed | undefined, pressed: Pressed[] = []
+  let pressing = false, going: Pressed | undefined, pressed: Pressed[] = []
   // What he has written to something that asks is his too. It ends with the app, so the words come back as his message.
   const halfSaid = () => [...replies.values()].filter(x => !x.sent || x.spare).flatMap(x => x.replies.map(q => q?.words ?? '')).filter(w => w.trim())
-  const draft = (): OwnDraft => ({ text: [field.value, ...halfSaid()].filter(w => w.trim()).join('\n') || field.value, ...(about?.id ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: about.passage } : {}) } } : {}), ...(pieces.length ? { pieces } : {}), ...(images.length ? { pictures: images.filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
-  async function keep() {
-    if (keeping || !had) return
-    keeping = true
-    // While Send is pressed main has it all, and says when the box is empty.
-    for (let now = draft(); !pressing && JSON.stringify(now) !== kept; now = draft()) {
-      if (await port.draft.keep(name, now).catch(() => false) !== true) {
-        if (!unkept) feedback.textContent = 'Marlotte can’t keep these words on this Mac. Copy them before you quit.'
-        unkept = true
-        break
-      }
-      kept = JSON.stringify(now)
-      unkept = false
-    }
-    keeping = false
-  }
+  const draft = (): OwnDraft => ({ text: [field.value, ...halfSaid()].filter(w => w.trim()).join('\n') || field.value, ...(about?.id ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: about.passage } : {}) } } : {}), ...(pieces.length ? { pieces } : {}), ...(images.length + incoming.coming().length ? { pictures: [...images, ...incoming.coming()].filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
+  const record = boxRecord({ draft: () => draft(), save: now => port.draft.keep(name, now), held: () => pressing, says: feedback, images: () => images, failing: () => paintPieces(), pictures: incoming }), keep = record.keep
   // Read once, before anything is kept, so what was there is never written over unread.
   void port.draft.read(name).then(was => {
-    had = true
+    record.read(true)
     images = [...was.pictures, ...images]
     pieces = [...was.pieces ?? [], ...pieces]
     if (was.about && !about) say(was.about)
@@ -409,11 +398,11 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (was.unread) feedback.textContent = 'Marlotte couldn’t read the words you hadn’t sent. The file is still on this Mac.'
     paintPieces()
     controls()
-  }, () => {})
+  }, () => { record.read(false); void keep() })
 
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state), working = () => page?.state === 'working' || page?.state === 'waiting'
   function controls() {
-    const words = !!field.value.trim() || images.length + pieces.length > 0, unsaid = onlyVoyageWords(field.value) && !images.length && !pieces.length
+    const more = images.length + pieces.length + incoming.arriving().length > 0, words = !!field.value.trim() || more, unsaid = onlyVoyageWords(field.value) && !more
     sendButton.disabled = laterButton.disabled = !words || unsaid || !page?.project
     // While it works, Stop is on the line above. What is written can go now, or wait until it's done.
     const name = working() ? 'Add now' : 'Send'
@@ -456,9 +445,9 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     rest(rows.get(row.dataset.id!) ?? (sent && rows.get(sent.id)) ?? row)
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
-  type Pressed = { text: string; images: OwnPicture[]; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
-  const says = (p: Pressed) => p.images.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
-  const now = (later?: boolean): Pressed => ({ text: field.value, images, pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
+  type Pressed = { text: string; images: OwnPicture[]; arriving: ReturnType<typeof incoming.arriving>; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
+  const says = (p: Pressed) => p.images.length + p.arriving.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
+  const now = (later?: boolean): Pressed => ({ text: field.value, images, arriving: incoming.arriving(), pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
   async function send(press: Pressed = now()) {
     if (!says(press) || !page) return
     if (!page.project) { feedback.textContent = refusals.project; return }
@@ -475,6 +464,11 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       feedback.textContent = press.beside ? '' : `Not sent: this Page couldn’t be saved, so ${page.title} can’t read it. Your words are still here.`
       if (!press.beside) { going = undefined; pressed = []; return }
     }
+    // What he pasted before the press goes with it, also when it doesn't show yet.
+    const waited = press.arriving, got = waited.length ? await Promise.all(waited) : []
+    if (got.includes(undefined)) { feedback.textContent = 'Not sent: a picture couldn’t be attached. Your words are still here.'; going = undefined; pressed = []; return }
+    press.arriving = []
+    press.images = [...press.images, ...images.filter(p => got.includes(p))]
     const { text, images: sent, pieces: given, beside, later } = press
     // All of it was taken out while the Page was saved.
     if (!says(press)) { going = undefined; pressed = []; return }
@@ -491,7 +485,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       sentFrom(field, off)
       images = images.filter(p => !sent.includes(p))
       pieces = pieces.filter(p => !given.includes(p))
-      kept = ''
+      record.forget()
       onto()
       if (el.dataset.view === 'box') then?.()
       // The next ones are about whatever is open then. What a command couldn’t take is still here.
@@ -507,7 +501,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     }
     controls()
     // What is left of each later press. Words he has changed since wait for him.
-    pressed = !ok ? [] : pressed.filter(p => p.there).map(p => ({ ...p, text: p.text.slice(off), images: p.images.filter(x => !sent.includes(x)), pieces: p.pieces.filter(x => !given.includes(x)) })).filter(says)
+    pressed = !ok ? [] : pressed.filter(p => p.there).map(p => ({ ...p, text: p.text.slice(off), images: p.images.filter(x => !sent.includes(x)), arriving: p.arriving.filter(x => !waited.includes(x)), pieces: p.pieces.filter(x => !given.includes(x)) })).filter(says)
     const next = pressed.shift()
     if (next) void send(next)
   }
@@ -872,7 +866,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const room = (n: number) => { if (n >= 20) feedback.textContent = 'One message can carry 20. Send this one first, or remove something.'; return n < 20 }
   function paintPieces() {
     if (peeked && !pieces.includes(peeked)) peeked = undefined
-    pieceRow.innerHTML = images.map(ownPictureHTML).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
+    pieceRow.innerHTML = images.map((p, n) => ownPictureHTML(p, n, !record.failed())).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
     if (peeked) { const text = document.createElement('pre'); text.tabIndex = 0; text.textContent = peeked.text; pieceRow.append(text) }
   }
   chooser.addEventListener('change', () => { add(chooser.files ?? []); chooser.value = ''; field.focus() })
@@ -880,18 +874,11 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     // It would go into a message that can't be seen now.
     if (asked && !writing) { feedback.textContent = 'Answer this first, then add it to your message.'; return }
     for (const f of files) if (/^image\/(png|jpeg|gif|webp)$/.test(f.type)) {
-      const r = new FileReader()
-      r.onload = async () => {
-        if (!room(images.length)) return
-        const src = String(r.result), file = await port.draft.picture(src).catch(() => false as const)
-        if (!room(images.length)) return
-        images = [...images, { src, name: f.name.slice(0, 200) || `Picture ${images.length + 1}`, ...(file ? { file } : {}) }]
-        paintPieces()
-        controls()
-        follow()
-      }
-      r.readAsDataURL(f)
+      const n = images.length + incoming.arriving().length
+      if (!room(n)) return
+      incoming.add(f, f.name.slice(0, 200) || `Picture ${n + 1}`)
     }
+    controls()
   }
 
   // Its own keys and presses: the crew page around it has others for the same names.
@@ -1072,6 +1059,9 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       fit()
       void show()
     },
+    // What is in the box and isn't on this Mac. Closing tries once more.
+    unkept() { const n = record.unkept(); return typeof n === 'number' && n ? { pictures: n, of: page?.title ?? name } : !!n },
+    async close() { await keep(); return !record.unkept() },
     // The Voyages moved, so their cards may have too.
     voyages: () => cards.redraw(),
     // What is being done for what stands beside it has changed.

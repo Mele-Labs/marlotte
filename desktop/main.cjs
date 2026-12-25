@@ -364,11 +364,11 @@ async function start(root) {
   async function leave(list) {
     const unkept = await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))
     if (!unkept.some(Boolean)) return false
-    // Only how something is arranged, when no words are at stake.
-    const words = unkept.some(u => u && !Array.isArray(u)), arranged = [...new Set(unkept.flatMap(u => Array.isArray(u) ? u : []))]
+    // Only pictures in a message box, or how something is arranged, when no words are at stake.
+    const words = unkept.includes(true), lost = !words && unkept.find(u => u?.pictures), one = lost?.pictures === 1, arranged = [...new Set(unkept.flatMap(u => Array.isArray(u) ? u : []))]
     const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
-      message: words ? 'Quit without your latest words?' : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
-      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'What isn’t saved opens as it was saved last.' })
+      message: words ? 'Quit without your latest words?' : lost ? `Quit without your ${one ? 'picture' : 'pictures'}?` : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
+      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : lost ? `${one ? 'It’s' : 'They’re'} in ${lost.of}’s message box and ${one ? 'wasn’t' : 'weren’t'} sent. Marlotte can’t save ${one ? 'it' : 'them'}.` : 'What isn’t saved opens as it was saved last.' })
     return response === 1
   }
   const closing = require('./closing.cjs').closer({
