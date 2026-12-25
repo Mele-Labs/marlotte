@@ -46,7 +46,7 @@ test('a Mission\'s page lists only its Voyages, on the cards Home uses, with onl
     v('e', 'mission:loop', { status: 'new-word' }), v('x', 'ship'), v('y', 'mission:loop-2'), v('z')]
   const html = missionHTML(ready(all, 'x'), 'loop'), cards = s => s.match(/<li><button[\s\S]*?<\/button><\/li>/g)
   assert.deepEqual(cards(html).map(words), ['Voyage a Running', 'Voyage b Not started', 'Voyage c Open', 'Voyage d On hold', 'Voyage e Unknown'])
-  const bare = s => s.replace(/ id="group-voyage-[^"]*"/, ''), home = cards(homeHTML(ready(all, 'x'))).map(bare)
+  const bare = s => s.replace(/ id="group-voyage-[^"]*"/, ''), home = [all, all.slice(3)].flatMap(some => cards(homeHTML(ready(some, 'x')))).map(bare) // Home has three at a time.
   for (const card of cards(html).map(bare).slice(0, 4)) assert(home.includes(card), card)
   assert.doesNotMatch(html, /aria-current/)
   assert.doesNotMatch(words(html), /next|progress|health|%|wait/i)
@@ -72,7 +72,7 @@ test('what a crew member asks in its conversation needs the owner on Home, the c
   assert.match(words(home), /^Needs you 1 First mate needs your permission Voyage a Open/)
   assert.match(home, /data-open-asker="first-mate" class="primary"/)
   assert.doesNotMatch(words(home), /Not started/)
-  assert.match(page, /<li data-need="first-mate">.*?First mate needs your permission.*?data-open-asker="first-mate"/s)
+  assert.match(page, /<li data-need="first-mate"[^>]*>.*?First mate needs your permission.*?data-open-asker="first-mate"/s)
   assert.match(page, /data-step="s1".*?<span>Waiting on you<\/span>.*?data-step="s2".*?<span>In progress<\/span>/s)
   // The Voyage's “1 needs you” names it once, and opens that conversation.
   assert.deepEqual(waitingIn(view), [{ key: 'ask:first-mate:permission', tab: 'overview', name: 'First mate needs your permission', asker: 'first-mate' }])
@@ -95,7 +95,7 @@ test('once the owner has accepted all of it, every place says so and the Voyage 
   assert.equal(voyageStands(view, view.voyages[0]).word, 'Accepted')
   assert.match(railVoyage(view.voyages[0]), /<small data-rail-work>Accepted<\/small>$/)
   assert.ok(page.indexOf('There are &lt;3&gt; notes.') < page.indexOf('id="journal-plan"'))
-  assert.match(words(page), /Accepted There are &lt;3&gt; notes\. Accepted by you · \S/)
+  assert.match(words(page), /You accepted everything 1 step, on \S.* What you accepted (?:\S+ )?Count them There are &lt;3&gt; notes\. \S/)
   assert.doesNotMatch(words(page + homeHTML(view)), /Running|In progress/)
   // Said by a crew member, or of work that has changed since, it isn't the owner's.
   for (const a of [work('first-mate'), work('owner'), work('owner', { changed: true })]) assert.doesNotMatch(journalHTML(one(a)), /data-accepted-work/)
@@ -147,6 +147,35 @@ test('Home shows the Voyage read and its Mission, and leaves out what isn\'t rec
   assert.match(html, /id="home-continue" data-home-continue/)
 })
 
+test('Home shows three Voyages of a Mission, those that wait or are worked on first, and a way to the rest', () => {
+  const list = ['a', 'b', 'c', 'd', 'e', 'f'].map(x => v(x, 'mission:sea')), shown = html => [...html.matchAll(/data-voyage-state/g)].length
+  const names = html => [...html.replace(/^[\s\S]*?data-home-work/, '').matchAll(/<strong>Voyage (.)<\/strong>/g)].map(m => m[1]).join('')
+  assert.equal(names(homeHTML(ready(list, 'a'))), 'abc')
+  const html = homeHTML(ready(list.map(x => x.slug === 'f' ? { ...x, started: true, waiting: 1 } : x.slug === 'e' ? { ...x, started: true } : x), 'a'))
+  assert.equal(names(html), 'fea'); assert.equal(shown(html), 3)
+  assert.match(html, /<button type="button" data-home-more data-mission="sea">3 more in Sea<svg/)
+  // Every one that waits is there, however many. One that begins to wait while Home is open moves nothing.
+  const five = homeHTML(ready(list.map(x => x.slug === 'b' ? x : { ...x, started: true, waiting: 1 }), 'b')); assert.equal(names(five), 'acdef'); assert.match(five, />1 more in Sea</)
+  const kept = {}, at = all => names(homeHTML(ready(all, 'a'), undefined, true, false, '', [], kept)); assert.equal(at(list), 'abc'); assert.equal(at(list.map(x => x.slug === 'e' ? { ...x, started: true, waiting: 1 } : x)), 'abc'); kept.kept = undefined; assert.equal(at(list.map(x => x.slug === 'e' ? { ...x, started: true, waiting: 1 } : x)), 'eab')
+  // Three are all there, in their own order, and so is every one that is in no Mission.
+  for (const all of [list.slice(0, 3), list.map(x => ({ ...x, scope: 'ship' }))]) { const h = homeHTML(ready(all, 'a')); assert.equal(names(h), all.map(x => x.slug).join('')); assert.doesNotMatch(h, /data-home-more/) }
+})
+
+test('Home puts a Mission where something waits or runs first, and keeps that order while it is looked at', () => {
+  const list = ['a', 'b', 'c', 'd'].map(x => v(x, 'mission:' + { a: 'sea', b: 'sea', c: 'tide', d: 'wind' }[x])), run = (...on) => list.map(x => on.includes(x.slug) ? { ...x, started: true } : x)
+  const order = html => [...html.matchAll(/id="home-mission-(\w+)"/g)].map(m => m[1]).join(' '), kept = {}, home = (all, more = {}) => order(homeHTML(ready(all, 'a', more), undefined, true, false, '', [], kept))
+  // The first list drawn is the order, however much of it was read by then.
+  for (const more of [{ checking: true }, { omitted: 4 }, { partial: true }, {}]) {
+    kept.kept = undefined
+    assert.equal(home(run('d'), more), 'wind sea tide')
+    for (const then of [{ checking: true }, { omitted: 4 }, {}]) assert.equal(home(run('c'), then), 'wind sea tide', 'it stays while Home is open')
+    assert.equal(home([...run('c')].reverse()), 'wind sea tide', 'also when they are listed another way')
+  }
+  assert.equal(home([...run('c'), { ...v('e', 'mission:new'), started: true }]), 'wind sea tide new', 'one that came since goes last')
+  kept.kept = undefined
+  assert.equal(home(run('c')), 'tide sea wind')
+})
+
 test('Home lists each question once with one primary action, and the Voyage says who works on what now', () => {
   const html = homeHTML(ready([v('a', 'ship')], 'a', {
     decisions: [{ entry: 'd1', question: 'Keep <b>it</b>?', recommendation: 'Yes', waiting: 'owner', options: [], at: early }, { entry: 'd2', question: 'And this?', waiting: 'owner', options: [], at: early }],
@@ -163,8 +192,9 @@ test('Home lists each question once with one primary action, and the Voyage says
 test('a Voyage stands the same on its card and in Search', () => {
   const view = ready([v('a', 'ship', { started: true }), v('b', 'ship', { started: true, waiting: 2 }), v('c', 'ship', { started: true })], 'a')
   assert.deepEqual(view.voyages.map(r => voyageStands(view, r).word), ['Running', 'Waiting on you', 'Running'])
-  const cards = [...homeHTML(view).matchAll(/data-voyage-state[^>]*>.*?<span>([^<]+)<\/span><\/small>/gs)].map(m => m[1])
-  assert.deepEqual(cards, ['Running', 'Waiting on you', 'Running'])
+  const cards = [...homeHTML(view).matchAll(/data-voyage-state[^>]*>.*?<span( class="visually-hidden")?>([^<]+)<\/span><\/small>/gs)].map(m => [m[2], !m[1]])
+  // Needs you above says in words what waits, so that card shows its lantern and keeps the words for VoiceOver.
+  assert.deepEqual(cards, [['Running', true], ['Waiting on you', false], ['Running', true]])
   assert.equal(voyageStands({ ...view, lost: true }, view.voyages[1]).word, 'Running')
 })
 

@@ -48,10 +48,10 @@ const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, b
     await s.page.keyboard.down('Alt'); await s.drag('plan', g.x + 60, g.y + g.height - 3); await s.page.keyboard.up('Alt'); await s.rest()
     check('a second Plan has the steps, and the asking stays in one place', await s.block('plan').count() === 2 && await s.page.locator('[data-journal] [data-board] article[data-step]').count() === 4 && await box.count() === 1, [await s.block('plan').count(), await box.count()])
     for (let n = await s.block('plan').count(); n; n--) { await s.grip('plan').first().focus(); await s.page.keyboard.press('Delete'); await s.rest() }
-    check('with no Plan on the page, Needs you has it, steps and all', await inside('needs-you') === 1 && await s.block('needs-you').locator('article[data-step]').count() === 2 && !await s.block('plan').count())
+    check('with no Plan on the page, Needs you has one row for it, with the way there', !await box.count() && !await s.block('needs-you').locator('article[data-step]').count() && await s.block('needs-you').locator('button', { hasText: 'Read the plan' }).count() === 1 && !await s.block('plan').count())
+    await s.add('Plan'); await s.rest(); check('a Plan put back asks it', await inside('plan') === 1 && await box.count() === 1)
     await box.locator('[data-approve-change]').click(); await box.locator('textarea').fill('Tiles last'); await s.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: 5 }) }); await s.page.waitForTimeout(400)
-    check('and words being written there outlast a read', await box.locator('textarea').inputValue() === 'Tiles last')
-    await s.add('Plan'); await s.rest(); check('a Plan put back takes it back', await inside('plan') === 1 && await box.count() === 1 && !await s.block('needs-you').locator('[data-plan]').count()); await s.close()
+    check('and words being written there outlast a read', await box.locator('textarea').inputValue() === 'Tiles last'); await s.close()
   },
   async 'lanterns in the blocks'({ visit, check }) {
     const engineer = (status, more = {}) => ({ state: 'ready', roles: [...crew.roles, crewRole('engineer', 'Engineer', status, { running: status === 'working', busy: status === 'working', ...more })] })
@@ -69,7 +69,7 @@ const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, b
       await box.fill('Keep'); await box.evaluate(el => { el.dataset.probe = 'same' }); await box.focus()
       await page.evaluate(c => window.__press.setCrew(c), engineer('lost', { notice: 'lost' })); await s.rest()
       check('a crash rests both, and says so', JSON.stringify(await now()) === all(false, true), await now())
-      check('with the caret, the words and the search where they were', await page.evaluate(() => document.activeElement?.dataset.probe + document.activeElement?.value) === 'sameKeep' && await block.locator('article[data-step]:visible').count() === 1)
+      check('with the caret, the words and the search where they were', await page.evaluate(() => document.activeElement?.dataset.probe + document.activeElement?.value) === 'sameKeep' && await block.locator('article[data-step]:visible').count() === 1, [i, await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 300)), await block.locator('article[data-step]:visible').evaluateAll(a => a.map(x => x.dataset.step))])
       await page.evaluate(c => window.__press.setCrew(c), engineer('working')); await s.rest()
       check('and they move again with the session', JSON.stringify(await now()) === all(true, false), await now())
       await box.evaluate(el => { el.dataset.probe = '' })

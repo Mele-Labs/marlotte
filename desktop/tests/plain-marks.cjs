@@ -115,7 +115,7 @@ test('a Mac notice has the words and not the marks, and a waiting row keeps its 
 })
 test('a result cut short in a waiting row ends in an ellipsis, never in a full stop and one', () => {
   const outcome = 'x'.repeat(155) + ' end. And then much more was said.', v = view({ steps: [step('s1', { status: 'done', assignment: work({ handback: back({ outcome }) }) }), step('s2')] })
-  assert.match(journalHTML(v), /x end…”/); assert.doesNotMatch(journalHTML(v), /\.…/)
+  assert.match(journalHTML(v), /<p data-step-outcome>x+ end…<\/p>/); assert.doesNotMatch(journalHTML(v), /\.…/)
 })
 
 test('a goal written where a name goes is drawn cut at a word, and kept whole', () => {

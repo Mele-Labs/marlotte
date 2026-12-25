@@ -51,3 +51,17 @@ test('who has First mate’s role began with their conversation, or with the rec
   const second = mate(); await me.close(); me = await session('since'); join(me); await me.read()
   assert.equal(mate(), second)
 })
+
+test('one at work on what Marlotte gave them asks from that Voyage, whatever else they have read', { timeout: 60_000, skip: process.env.OWN_REAL === '1' && 'the calls are the stand-in’s own' }, async () => {
+  const me = await session('handed-asks'), read = voyage => ['voyage_read', { voyage }], plan = voyage => ['voyage_plan', { voyage }]
+  let host, mate
+  me.s.join(undefined, { connect: talk => { host = talk }, look() {}, follow() {} }, { connect: crew => { mate = crew.member('first-mate') }, look() {}, asking: () => [] })
+  await me.act('project'); await me.say('Hello'); await me.idle()
+  const about = { kind: 'Voyage', id: 'a', name: 'A' }
+  for (const [n, [calls, on, where]] of [[[read('b')], about, { voyage: 'a' }], [[read('a'), read('b')], about, { voyage: 'a' }], [[plan('b')], about, {}], [[read('b')], undefined, {}]].entries()) {
+    assert.equal(await mate.write('Do this.\nwork through ' + JSON.stringify(calls), on, ['step:' + n], undefined, 'Marlotte'), true)
+    const i = await me.asks()
+    assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission', ...where }], JSON.stringify([calls, on]))
+    await me.act('answer', { id: i.id, behavior: 'allow' }); await me.idle()
+  }
+})

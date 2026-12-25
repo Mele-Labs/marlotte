@@ -181,14 +181,14 @@ test('notices', { timeout: 300_000 }, async t => {
   await me.click(`${panel} [data-notice][data-slug=harbor-map]`)
   await me.until(`document.querySelector('[data-sitting-card] h2')?.innerText === 'Should depths be in feet?'`, 'the question')
   await me.shot('5-question')
-  // The Voyage counts its quiz with the rest, first, and its Plan only says that it waits.
+  // The Voyage counts its quiz with the rest, first, and says so once.
   await me.click(mark); await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
   await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz again')
   await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
   await me.until(`document.querySelector('[data-need=quiz] #open-quiz')?.getClientRects().length`, 'the quiz’s row')
   assert.match(await me.text('[data-waiting]'), /^Needs you 1/)
   assert.equal(await me.evaluate(`document.querySelector('#voyage-waiting').innerText.trim()`), '1 needs you')
-  assert.match(await me.text('[data-now]'), /First mate has questions for you before it plans\./)
+  assert.doesNotMatch(await me.text('.journey[data-journal]'), /First mate has questions for you before it plans\./)
   await me.shot('5-voyage'); await wait(300); await me.shot('5-voyage')
   await me.click('#open-quiz')
   await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz, from its row')

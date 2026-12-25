@@ -187,7 +187,7 @@ if (require.main !== module) return
       check(at + 'once recorded, the Voyage takes its place', s.on() === NEW && await page.locator('#journal-title').innerText() === COOL, s.on())
       check(at + 'and with nothing in it yet it shows no tabs', !await page.locator('[data-voyage-views] button >> visible=true').count(), await page.locator('[data-voyage-views]').innerText().catch(() => ''))
       s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: quiz.map(q => q.question) }); await s.mate('idle'); await s.show()
-      if (one) check(at + 'on a narrow window the page says First mate waits, and what to press', await until(() => [...document.querySelectorAll('.journey button')].some(b => b.checkVisibility() && /^Answer 3 questions$/.test(b.innerText.trim())) && /needs you/.test(document.querySelector('#voyage-waiting')?.innerText ?? '')), await page.locator('.journey').first().innerText())
+      if (one) check(at + 'on a narrow window the page says First mate waits, and what to press', await until(() => [...document.querySelectorAll('.journey button')].some(b => b.checkVisibility() && /^Answer$/.test(b.innerText.trim())) && /needs you/.test(document.querySelector('#voyage-waiting')?.innerText ?? '')), await page.locator('.journey').first().innerText())
       await side('talk')
       const asked = page.locator('[data-own-quiz]').last()
       const askedInView = () => asked.locator('[data-quiz-choice]').first().evaluate(x => { const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!at && (x === at || x.contains(at) || !!at.closest('label')?.contains(x) || !!x.closest('li, label, fieldset')?.contains(at)) })
@@ -196,9 +196,9 @@ if (require.main !== module) return
       check(at + 'what First mate says after its questions leaves them in view', await askedInView(), await text(page.locator('[data-beside]')))
       await page.locator('[data-beside] [data-own-scroll]').evaluate(x => { x.scrollTop = 0; x.dispatchEvent(new Event('scroll')) }); await page.waitForTimeout(200)
       if (!one) {
-        await page.locator('.journey [data-unplanned] [data-open-quiz]').click(); await page.waitForTimeout(300)
-        check(at + 'and the page’s “Answer 3 questions” opens them in their own tab, with First mate still beside', await lit(page) === 'questions' && await page.locator('.journey [data-quiz] [data-quiz-answer]').isVisible() && await box.isVisible() && await page.evaluate(() => document.activeElement.id === 'quiz-title'), [await lit(page), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120))])
-        await page.locator('[data-voyage-views] [data-view=overview]').click(); await page.waitForTimeout(200)
+        await asked.locator('textarea').fill('Only in the mornings'); check(at + 'beside its own Voyage, the conversation says it started it, and doesn’t draw it again', /Started this Voyage/.test(await text(page.locator('[data-beside]'))) && !await page.locator('[data-beside] [data-ship-focus] >> visible=true').count(), await text(page.locator('[data-beside]'))); await page.locator('.journey [data-needs] #open-quiz').click(); await page.waitForTimeout(300)
+        check(at + 'and the page’s one “Answer” opens them in their own tab, with First mate still beside', await lit(page) === 'questions' && await page.locator('.journey [data-quiz] [data-quiz-answer]').isVisible() && await box.isVisible() && await page.evaluate(() => document.activeElement.id === 'quiz-title'), [await lit(page), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120))]); check(at + 'answered in one place at a time: the conversation has a line for them', /3 questions On the Questions tab/.test(await text(asked)) && await page.locator('[data-quiz-answer] >> visible=true').count() === 1, await text(asked)); check(at + 'and words begun there are here', await page.locator('.journey [data-quiz] textarea').inputValue() === 'Only in the mornings', await page.locator('.journey [data-quiz] textarea').inputValue())
+        await page.locator('[data-voyage-views] [data-view=overview]').click(); await page.waitForTimeout(200); check(at + 'back on Overview the conversation has them again, words and all', await asked.locator('textarea').inputValue() === 'Only in the mornings', await text(asked)); await asked.locator('textarea').fill('')
       }
       await asked.scrollIntoViewIfNeeded()
       for (let i = 0; i < 4; i++) s.lines.pop()
@@ -403,7 +403,7 @@ if (require.main !== module) return
         check(at + 'a plan that arrives leaves the line he writes where it was', Math.abs(await top() - was) <= 2, [was, await top()])
         const here = w.page.locator('[data-plan-here] button >> visible=true'), told = await here.count(); check(at + 'and says so, with a press that goes to it', told === 1)
         if (told) {
-          await w.mate('idle'); await w.page.locator('.journey [data-approve-yes] >> visible=true').first().click(); await w.page.waitForTimeout(500)
+          await w.mate('idle'); await here.click(); await w.page.waitForTimeout(500); check(at + 'and from Overview that press opens the plan in its tab', await lit(w.page) === 'plan' && await w.page.locator('.journey [data-approve-yes] >> visible=true').count() === 1, await lit(w.page)); await w.page.locator('.journey [data-approve-yes] >> visible=true').first().click(); await w.page.waitForTimeout(500)
           check(at + 'and goes once he has answered the plan', w.calls.some(c => c[1]?.action === 'approve') && !await here.count(), [await here.count(), w.calls.slice(-3), await w.page.locator('.journey [data-approve]').first().innerText().catch(() => '')])
           // With a plan, what he wrote is under it on the Plan tab.
           await w.page.locator('[data-voyage-views] [data-view=plan]').click(); await own.waitFor()

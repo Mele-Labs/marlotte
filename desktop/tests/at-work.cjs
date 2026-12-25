@@ -125,10 +125,12 @@ test('whoever stopped to ask the owner calls from their Voyage and its step', ()
   assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word, voyageStands(v, r).calls]), Array(2).fill(['lit', 'Engineer is waiting on you', false]))
   v = at('waiting', [step('a', ENGINEER)], [other('o', ENGINEER)], { on: { voyage: 'o' } })
   assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word]), [['lit', 'Not working'], ['wait', 'Waiting on you']])
-  // One question waits in one Voyage, and its page says so under its title as its row does.
+  // One question waits in one Voyage, and its page has it on the step's own card, with the way to answer, and no second time under Now.
   assert.match(journalHTML(at('waiting', [step('a', ENGINEER)], [], {})), /data-meta class="journey-note"><span>Read only/)
-  const page = at('waiting', [step('a', ENGINEER)]); page.sitting = {}
-  assert.match(journalHTML(page), /data-meta class="journey-note">[^\n]*Waiting on you/)
+  const page = at('waiting', [step('a', ENGINEER)]); page.sitting = {}; page.asking = [{ role: 'engineer', kind: 'question', voyage: page.voyage.slug }]
+  const html = journalHTML(page)
+  assert.match(html, /<ul data-needs><li data-need="engineer" data-need-card>(?:(?!<\/li>)[^])*Engineer can’t go on until you answer(?:(?!<\/li>)[^])*data-open-asker="engineer"[^>]*>Answer</)
+  assert.equal(html.split('data-now-card ').length, 2)
 })
 
 test('what a session says it is on decides, whatever else it holds', () => {
@@ -193,4 +195,35 @@ test('a crew member’s own row follows their session, wherever their steps are'
   const [, unread] = at({ title: 'Engineer', thread: [], ...role('engineer', 'unread') })
   assert.doesNotMatch(unread, /data-lamp=/)
   assert.match(unread, /Activity unknown/)
+})
+
+test('a step that is to be done again says so in Now and Next, and asks the owner for nothing', () => {
+  const again = (status, redo) => { const s = step('a', ENGINEER, status); s.outcome = 'It rings.'; Object.assign(s.assignment, { redo, handback: { entry: 'h', level: 'recorded', at, outcome: 'Done once.', refs: [], commits: [], claims: [] } }); return s }
+  for (const [status, redo, words] of [['queued', 'now', 'This will be done again, as the step changed.'], ['queued', 'again', 'This is to be done again.'], ['held', 'plan', 'Once you approve the plan, this will be done again.']]) {
+    const html = journalHTML(read([again(status, redo)], [], { sitting: {} }))
+    assert.ok(html.includes(words), redo)
+    assert.doesNotMatch(html, /finished this|Look at it|data-need=/, redo)
+  }
+})
+
+test('a step’s card says what its holder does only where that is this step', () => {
+  const thread = [{ kind: 'tool', name: 'Bash', running: true }], now = html => html.match(/<section data-now[^]*?<div data-session-readout>/)[0]
+  // Two steps are theirs, and their session hasn't said which it is on.
+  let html = now(journalHTML(show(crew(role('engineer', 'working', { thread })), read([step('a', ENGINEER), step('b', ENGINEER)], [other('o', ENGINEER)]))))
+  assert.equal(html.match(/Engineer is working, and hasn’t said on which step/g).length, 2)
+  assert.doesNotMatch(html, /running a command|data-doing|<time>|data-lamp="(?!lit)/)
+  html = now(journalHTML(show(crew(role('engineer', 'working', { thread, on: { voyage: 's', step: 'a' } })), read([step('a', ENGINEER), step('b', ENGINEER)]))))
+  assert.equal(html.match(/data-doing="engineer"/g).length, 1); assert.match(html, /Engineer is running a command/)
+})
+
+test('Now has its cards when the page was sent less than the journal holds, as long as it adds up', () => {
+  const steps = [step('a', ENGINEER), step('b', ENGINEER, 'failed'), { id: 'c', title: 'Step c', status: 'waiting', level: 'recorded', at }], cards = more => { show(crew(role('engineer', 'working', { on: { voyage: 's', step: 'a' } })), undefined); return journalHTML(read(steps, [], more)).split('<div data-now-card').length - 1 }
+  assert.deepEqual([cards({}), cards({ omitted: 4, reconciled: true }), cards({ omitted: 4 })], [2, 2, 0])
+})
+
+test('a question is on the one step it can be about, and not on one whose result waits', () => {
+  const done = step('b', ENGINEER); done.assignment.handback = { entry: 'h', level: 'recorded', at, outcome: 'Done.', refs: [], commits: [], claims: [] }
+  show(crew(role('engineer', 'waiting', { on: { voyage: 's' } })), undefined)
+  const html = journalHTML(read([step('a', ENGINEER), done], [], { sitting: {}, asking: [{ role: 'engineer', kind: 'question', voyage: 's' }] }))
+  assert.equal(html.match(/Engineer can’t go on until you answer/g).length, 1); assert.equal(html.split('<div data-now-card').length - 1, 2)
 })

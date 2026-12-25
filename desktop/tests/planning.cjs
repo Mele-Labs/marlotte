@@ -75,7 +75,7 @@ test('planning', { timeout: 240_000 }, async t => {
   // Its page says what waits, and one press opens the questions.
   await me.says('First mate has 3 questions')
   await me.shot('1b-asks')
-  await me.click('[data-unplanned] [data-open-quiz]')
+  await me.click('[data-needs] #open-quiz')
   await me.says('1 of 3')
   await idle()
   await both('2-asked')

@@ -104,7 +104,7 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   const role = d.dutyRole || d.crewPage || d.own || d.crewRail || d.homeRole || d.openAsker
   if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
   if (v && ('homeContinue' in d || 'journeyRow' in d)) return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
-  const id = d.routeStep || d.openStep || (el.matches('article') ? d.step : undefined) || (d.view === 'step' && !el.closest('nav') ? step : undefined) || (d.result && v?.steps.find(s => s.assignment?.entry === d.result)?.id)
+  const id = d.routeStep || d.openStep || (el.matches('article, [data-now-card]') ? d.step : undefined) || (d.view === 'step' && !el.closest('nav') ? step : undefined) || (d.result && v?.steps.find(s => s.assignment?.entry === d.result)?.id)
   if (v && id) return stepOf(v, id)
   const mission = d.railMission || d.mission
   if (mission) return { key: 'mission:' + mission, kind: 'mission', name: v?.voyages?.find(x => x.scope === 'mission:' + mission)?.missionTitle || short(wordsOf(el.querySelector('[data-row]') ?? el)) || mission }
@@ -171,7 +171,7 @@ export function find(at: Commented, root: HTMLElement, view: JournalView | null,
     const [slug, which] = rest
     if (v?.voyage.slug !== slug) return
     if (kind === 'step') return (step === which ? pick('main [data-view=step]') : undefined) ??
-      pick(`article[data-step="${id(which)}"],[data-route-step="${id(which)}"]:not([data-duty-role]),[data-open-step="${id(which)}"]`)
+      pick(`article[data-step="${id(which)}"],[data-now-card][data-step="${id(which)}"] > [data-now-says],[data-route-step="${id(which)}"]:not([data-duty-role]),[data-open-step="${id(which)}"]`)
     const ids = handbacks(v).find(x => x.ids.includes(which))?.ids ?? [which], any = (names: string[]) => names.flatMap(a => ids.map(x => `[data-${a}="${id(x)}"]`)).join()
     const row = pick(any(['decision', 'need', 'evidence'])) ?? pick(any(['open-sitting', 'open-handback']))
     return row?.closest<HTMLElement>('[data-home-needs] li') ?? row
@@ -253,7 +253,7 @@ export function standing(n: Commented & { kind: Kind; name: string; was: string 
   return same
 }
 
-const PARTS = 'button,a,summary,label,input,textarea,select,h1,h2,h3,p,li,dt,dd,pre,article,img,table,[role=treeitem],[role=menuitem],[role=tab],[role=group],[data-page-block],dialog,nav,header,footer,section,aside,main,[data-life]'
+const PARTS = 'button,a,summary,label,input,textarea,select,h1,h2,h3,p,li,dt,dd,pre,article,[data-now-card],img,table,[role=treeitem],[role=menuitem],[role=tab],[role=group],[data-page-block],dialog,nav,header,footer,section,aside,main,[data-life]'
 // The element a press is about, smaller than its thing where it can be, and how to find it again.
 export function partAt(hit: Element, root: HTMLElement): { el: Element; name: string; path: string } {
   const near = hit.closest(PARTS), el = near && near !== root && root.contains(near) ? near : hit
@@ -271,7 +271,7 @@ export function insideOf(root: HTMLElement, area: Box, top: (x: number, y: numbe
     // Behind a dialog, or scrolled out of its list, it is not what he sees there.
     if (!el.contains(top((left + right) / 2, (y + low) / 2))) continue
     // A row with no heading goes by its words.
-    const part = partAt(el, root), name = part.name || (el.matches('article') ? short(wordsOf(el)) : '')
+    const part = partAt(el, root), name = part.name || (el.matches('article, [data-now-card]') ? short(wordsOf(el)) : '')
     if (name) found.push({ ...part, name })
   }
   return found

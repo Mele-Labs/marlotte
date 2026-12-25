@@ -43,3 +43,20 @@ test('neither what waits, nor the owner’s words, nor a command they ran ends a
   assert.equal(turns.over({ type: 'system', subtype: 'turn_duration' }), true)
   assert.equal(tool.ends, true)
 })
+
+test('work Marlotte gave says which Voyage its own turn is on, and no later one', { timeout: 60_000, skip: real && 'the calls are the stand-in’s own' }, async () => {
+  const me = await session('given-voyage'), about = { about: { kind: 'Voyage', id: 'a', name: 'A' } }
+  let host
+  me.s.join(undefined, { connect: talk => { host = talk }, look() {}, follow() {} })
+  await me.act('project')
+  const answer = async () => { const i = await me.asks(); await me.act('answer', { id: i.id, behavior: 'allow' }); await me.idle() }
+  await me.say('Hello'); await me.idle()
+  // Work Marlotte gave says which Voyage that turn is on, whatever else it looked at, and nothing of a later turn.
+  const calls = 'work through ' + JSON.stringify([['voyage_read', { voyage: 'b' }]])
+  void host.write(calls, { kind: 'Voyage', id: 'a', name: 'A' }, ['k1'], true, 'Marlotte'); await me.asks()
+  assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission', voyage: 'a' }])
+  await answer()
+  await me.say(calls, about); await me.asks()
+  assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission' }])
+  await answer()
+})

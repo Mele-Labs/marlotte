@@ -122,9 +122,9 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     // Needs you names the handback, and its Open opens the step on its title.
     await part('Needs you', async () => {
       const { page, context } = await open(browser, { layouts: arranged })
-      const named = page.locator('[data-waiting] button[data-open-handback]')
+      const named = page.locator('[data-waiting] [data-now-foot] button[data-open-handback]')
       const said = await named.evaluate(b => document.getElementById(b.getAttribute('aria-describedby')).textContent)
-      check('Needs you names the handback', (await named.count()) === 1 && said === 'Review step 1, Decide in the desktop',
+      check('Needs you names the handback', (await named.count()) === 1 && said === 'Decide in the desktop' && /finished this\s*Look at it/.test(await page.locator('[data-waiting] [data-now-card]').innerText()),
         await page.locator('[data-waiting]').textContent())
       await named.focus()
       await page.keyboard.press('Enter')
@@ -237,7 +237,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     const push = (page, journal) => page.evaluate(j => { if (j) window.__press.journal = j; window.__press.fire() }, journal)
     const sent = page => page.evaluate(() => window.__press.sent.length)
     const questions = async page => { await tab(page, 'questions'); await page.waitForSelector('[data-sitting-card]') }
-    const sitting = async page => { await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: 'Go through them' }).click(); await page.waitForSelector('[data-view=sitting] [data-sitting-card]') }
+    const sitting = async page => { if (!await page.locator('#voyage-waiting').isVisible()) await tab(page, 'questions'); await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: 'Go through them' }).click(); await page.waitForSelector('[data-view=sitting] [data-sitting-card]') }
     // The question he is on: the card the focus is in, or the only one there is.
     const card = page => page.evaluate(() => { const all = document.querySelectorAll('[data-sitting-card]'); return (document.activeElement.closest('[data-sitting-card]') ?? (all.length === 1 ? all[0] : null))?.dataset.decision ?? null })
     const told = page => page.evaluate(() => { const a = document.activeElement; return a?.matches('[data-sitting-state]') && a.getClientRects().length ? a.textContent : 'focus: ' + (a?.id || a?.tagName) })

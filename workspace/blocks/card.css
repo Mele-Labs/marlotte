@@ -1,0 +1,55 @@
+/* One thing to act on (components/card.ts), in a page or over it (browser/sheet.ts). */
+.development { --card-wide: 420px; --card-pad: 20px; --card-face: 48px; --card-choice: 60px; --card-icon: 20px; --card-grab: 36px; }
+.development [data-card] { display: grid; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.development [data-card-who] { display: flex; align-items: center; gap: var(--talk-space-12); margin-bottom: var(--talk-space-16); color: var(--ink-2); }
+.development [data-card-who] > div { display: grid; min-width: 0; }
+.development [data-card-who] strong { color: var(--ink); font-weight: 600; }
+.development [data-card-who] > :is(img, picture, .face) { --face: var(--card-face); }
+.development .card-face:is(img, picture, .face), .development [data-card-who] > :is(img, picture, .face) { flex: none; width: var(--face); height: var(--face); border-radius: 50%; background: color-mix(in srgb, var(--ink-2) 16%, transparent); object-fit: cover; object-position: 50% 10%; }
+.development [data-card-who] > [data-monogram] { display: grid; place-content: center; color: var(--ink-2); font-weight: 600; }
+.development .journey [data-card] > [data-card-title], .development [data-card] > [data-card-title] { margin: 0 0 var(--talk-space-6); color: var(--ink); font-family: var(--font); font-size: 1.35em; font-weight: 650; line-height: 1.3; text-wrap: balance; }
+.development [data-card] > p { margin: 0 0 var(--talk-space-6); line-height: 1.5; }
+.development [data-card] > [data-card-quiet] { color: var(--ink-2); }
+.development [data-card-choices] { display: grid; gap: var(--talk-space-8); margin-top: var(--talk-space-14); }
+.development button[data-card-choice][data-card-choice] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-2) var(--talk-space-12); align-items: center; width: 100%; height: auto; min-height: var(--card-choice); padding: var(--talk-space-12) var(--talk-space-14); border: 0; border-radius: var(--talk-space-12); background: color-mix(in srgb, var(--ink-2) 13%, transparent); color: var(--ink); font: inherit; text-align: start; white-space: normal; }
+.development button[data-card-choice][data-card-choice]:has(> svg) { grid-template-columns: var(--card-icon) minmax(0, 1fr); }
+.development [data-card-choice] > svg { grid-row: span 2; width: var(--card-icon); height: var(--card-icon); }
+.development [data-card-choice] > svg:has(+ strong:last-child) { grid-row: auto; }
+.development [data-card-choice] > strong { font-weight: 600; }
+.development [data-card-choice] > small { color: var(--ink-2); font-size: .93em; }
+.development button[data-card-choice][data-card-choice]:hover { background: color-mix(in srgb, var(--ink-2) 22%, transparent); }
+.development button[data-card-choice][data-card-choice].primary { background: var(--primary); color: var(--on-primary); }
+.development [data-card-choice].primary > small { color: inherit; }
+.development button[data-card-choice][data-card-choice].primary:hover { background: color-mix(in srgb, var(--primary) 88%, var(--ink)); }
+[data-theme=fieldnotes] .development button[data-card-choice][data-card-choice]:not(.primary) { background: color-mix(in srgb, var(--divider) 45%, transparent); }
+[data-theme=fieldnotes] .development button[data-card-choice][data-card-choice]:not(.primary):hover { background: color-mix(in srgb, var(--divider) 75%, transparent); }
+/* In its first moment one takes no press, and it doesn't look as if it never will. */
+.development [data-card] button:is([data-settling][data-settling], :disabled) { opacity: 1; }
+.development [data-card-words] { display: flex; flex-wrap: wrap; justify-content: space-between; margin: var(--talk-space-10) calc(-1 * var(--talk-space-8)) 0; }
+.development [data-card-words] > button[type] { min-height: var(--desk-target); padding: 0 var(--talk-space-8); border: 0; background: none; color: var(--ink-2); font: inherit; }
+.development [data-card-words] > button[type]:hover { color: var(--ink); text-decoration: underline; }
+/* A form takes the place of the choices. */
+.development [data-card] form { display: grid; gap: var(--talk-space-6); margin-top: var(--talk-space-10); }
+.development [data-card] label { color: var(--ink-2); }
+.development [data-card] textarea { width: 100%; min-height: 3lh; field-sizing: content; padding: var(--talk-space-10) var(--talk-space-12); color: var(--ink); background: var(--canvas); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); resize: none; font: inherit; }
+.development [data-card] [aria-invalid=true] { border-color: var(--failure); }
+.development [data-card] form [role=alert] { margin: 0; color: var(--failure); }
+
+.development dialog[data-sheet] { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); overflow: auto; overscroll-behavior: contain; }
+.development dialog[data-sheet]::backdrop { background: transparent; }
+.development [data-sheet-box] { position: absolute; box-sizing: border-box; width: var(--card-wide); max-width: calc(100vw - 2 * var(--talk-space-12)); padding: var(--card-pad) var(--card-pad) var(--talk-space-10); background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--talk-space-14); box-shadow: var(--desk-shadow); outline: 0; }
+.development [data-sheet-grab] { display: none; }
+/* Escape and a press outside close it. This is for whoever has neither, and shows once the keyboard is on it. */
+.development [data-sheet-close]:not(:focus-visible) { position: absolute; width: var(--talk-rule); height: var(--talk-rule); min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+.development [data-sheet-close]:focus-visible { position: absolute; top: var(--talk-space-10); right: var(--talk-space-10); }
+@media (max-width: 47.99em) {
+  .development dialog[data-sheet]::backdrop { background: var(--pref-overlay); }
+  .development dialog[data-sheet][open] { display: flex; flex-direction: column; }
+  .development [data-sheet-box] { position: relative; flex: none; width: 100%; max-width: none; margin-top: auto; padding: 0 var(--card-pad) calc(var(--talk-space-24) + env(safe-area-inset-bottom)); border-width: var(--talk-rule) 0 0; border-radius: var(--card-pad) var(--card-pad) 0 0; box-shadow: none; }
+  .development [data-sheet-grab] { display: block; padding: var(--talk-space-10) 0 var(--talk-space-16); touch-action: none; }
+  .development [data-sheet-grab]::before { content: ""; display: block; width: var(--card-grab); height: var(--talk-space-5); margin: auto; border-radius: var(--talk-space-5); background: var(--ink-2); opacity: .5; }
+  .development [data-sheet-box] [data-card-who] { touch-action: none; }
+}
+/* It arrives as the app's other views do. */
+.development dialog[data-sheet][data-sheet] { animation: none; }
+@media (prefers-reduced-motion: no-preference) { .development:not([data-reduce=on]) [data-sheet-box] { animation: view-arrival var(--t-standard) var(--ease-enter); } }

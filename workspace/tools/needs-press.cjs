@@ -50,7 +50,7 @@ async function reverted(visit, step) {
     check(`None of the three is the filled one, each can be pressed, all are under the words and equally high, and the diamond is level with the first line, at ${width}`, well(home), home)
     await page.locator('nav [role=treeitem]', { hasText: 'Harbor map' }).evaluate(x => x.click())
     await page.waitForSelector('[data-needs] li button >> visible=true'); await page.waitForFunction(() => !document.querySelector('[data-settling]'))
-    const counts = await page.evaluate(() => ['nav', 'main'].map(x => /(\d+) needs? you/.exec(document.querySelector(x).innerText)?.[1] ?? 'none')); check(`and the sidebar and the Voyage say the same number, at ${width}`, new Set(counts).size === 1 && counts[0] !== 'none', counts)
+    const counts = await page.evaluate(() => [['nav', /(\d+) needs? you/], ['main', /Needs you\s+(\d+)/]].map(([x, how]) => how.exec(document.querySelector(x).innerText)?.[1] ?? 'none')); check(`and the sidebar and the Voyage say the same number, at ${width}`, new Set(counts).size === 1 && counts[0] !== 'none', counts)
     const inIt = await drawn('[data-needs] li:has([data-leave-out])')
     check(`and so in the Voyage, at ${width}`, well(inIt), inIt)
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reverted-voyage-${width}.png` })
@@ -120,7 +120,7 @@ async function reverted(visit, step) {
     }
     await reverted(visit, step)
 
-    // The sidebar opens a Voyage. What needs him there is one press on, in its head.
+    // The sidebar opens a Voyage. What needs him there is one press on, in its list.
     for (const n of [1, 2]) for (const [slug, name] of [['harbor', 'Harbor map'], ['tides', 'Tide tables']]) {
       const { page, context } = await visit({ needs: asked(slug, n), [slug]: { decisions: questions(n) } })
       const row = page.locator('nav [role=treeitem]', { hasText: name })
@@ -128,11 +128,11 @@ async function reverted(visit, step) {
       await row.focus(); await page.keyboard.press('Enter')
       await page.waitForFunction(() => document.activeElement?.id === 'journal-title').catch(() => {})
       const opened = await seen(page)
-      await page.locator('#voyage-waiting').focus(); await page.keyboard.press('Enter')
-      await page.locator('[data-module-menu]').getByRole('menuitem', { name: `Keep chart ${n + 6}?` }).click()
+      check('and its page counts them once, over the list', !await page.locator('#voyage-waiting').isVisible() && await page.locator('[data-kind=needs-you] [data-count], .journey [data-waiting] [data-count]').first().innerText() === String(n))
+      await page.locator(`.journey #open-ve_${n + 6}`).focus(); await page.keyboard.press('Enter')
       await page.waitForFunction(to => document.activeElement?.id === to, 'q-ve_' + (n + 6)).catch(() => {})
       const s = await seen(page)
-      check('and it opens the Voyage, whose head brings him to the question', opened.at === 'journal-title' && opened.voyage === name && s.at === 'q-ve_' + (n + 6), [opened, s])
+      check('and it opens the Voyage, whose list brings him to the question', opened.at === 'journal-title' && opened.voyage === name && s.at === 'q-ve_' + (n + 6), [opened, s])
       await context.close()
     }
 

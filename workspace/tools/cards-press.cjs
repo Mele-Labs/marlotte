@@ -121,7 +121,7 @@ async function fades(s, name, file) {
   await s.shot(file + '-7-scrolled')
 }
 
-;pieces(6, 1271, process.env.CARDS_ONLY, async takes => {
+;pieces(6, 1285, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
@@ -270,14 +270,14 @@ async function fades(s, name, file) {
         await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders], [data-place=voyage]').first().click()
         await page.waitForSelector('[data-journal] #journal-title')
         await seen('the Voyage', 'voyage')
-        check(`apart ${width}: with no plan, it says First mate has questions first, one press away`, /First mate has questions for you before it plans\. Answer 3 questions/.test(await text(page.locator('[data-now]'))), await text(page.locator('[data-now]')))
+        check(`apart ${width}: with no plan, First mate’s questions are said once, one press away`, /First mate has 3 questions.*Answer/.test(await text(page.locator('.journey [data-needs]'))) && !/before it plans/.test(await text(page.locator('.journey[data-journal]'))), await text(page.locator('.journey[data-journal]')))
         await tab(page, 'questions')
         await seen('its Questions', 'questions')
         await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: 'Go through them' }).click()
         for (const n of [1, 2]) { await seen(`the Sitting, ${n} of 2`, 'sitting-' + n); if (n < 2) await page.locator('[data-sit=later]').click() }
         await page.locator('[data-sit=close]').click()
         await tab(page, 'overview')
-        await page.locator('[data-now] [data-open-quiz]').click()
+        await page.locator('.journey [data-needs] #open-quiz').click()
         await page.waitForSelector('#quiz-title')
         await seen('the quiz', 'quiz')
         check(`apart ${width}: no errors`, !s.errors.length, s.errors)
@@ -291,7 +291,7 @@ async function fades(s, name, file) {
         await s.show()
         await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders], [data-place=voyage]').first().click()
         await page.waitForSelector('.journey [data-now]')
-        check(`no plan ${width}: it offers to plan with First mate`, /There’s no plan yet\. Plan it with First mate/.test(await text(plan)) && await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
+        check(`no plan ${width}: it offers to plan with First mate`, /There’s no plan yet\. .*Nothing starts until you approve them\. Plan it with First mate/.test(await text(plan)) && await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
         await s.shot(`no-plan-${width}-1-none`)
         const said = s.add({ kind: 'you', text: 'Please propose a plan for this Voyage.', about: { kind: 'Voyage', id: HERE, name: 'Remind students before class' } })
         s.t.working = true; s.t.on = [said.id]; s.app.host.look?.(); await s.show()
@@ -308,8 +308,8 @@ async function fades(s, name, file) {
         s.j.plan(HERE, steps); await s.show()
         check(`no plan ${width}: the plan opens in its own tab`, await page.locator('[data-voyage-views] [data-view=plan][aria-current=page]').count() === 1 && await page.locator('[data-approve-yes]').first().isVisible())
         await tab(page, 'overview')
-        check(`no plan ${width}: with one, none of it is left`, /First mate wrote a plan\. It waits for you\. Read the plan/.test(await text(plan)) && !/no plan yet/.test(await text(plan)), await text(plan))
-        await plan.locator('[data-voyage-tab=plan]').click(); check(`no plan ${width}: and it is one press away`, /Draw three versions/.test(await text(page.locator('[data-plan]'))))
+        check(`no plan ${width}: with one, none of it is left`, /The plan.*Read the plan/.test(await text(page.locator('.journey [data-needs]'))) && !/no plan yet|wrote a plan/.test(await text(page.locator('.journey[data-journal]'))), await text(page.locator('.journey[data-journal]')))
+        await page.locator('.journey [data-needs] button', { hasText: 'Read the plan' }).click(); check(`no plan ${width}: and it is one press away`, /Draw three versions/.test(await text(page.locator('[data-plan]'))))
         check(`no plan ${width}: no errors`, !s.errors.length && !!said, s.errors)
       } finally { await s.close() }
     })
@@ -475,7 +475,7 @@ async function fades(s, name, file) {
       const open = async () => { await s.go('home'); await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click(); await page.waitForSelector('[data-now]') }
       try {
         await s.show(); await open(); await page.waitForTimeout(400); await s.shot(`no-plan-${width}`)
-        check(`ask for a plan ${width}: what can be done starts under the heading`, await plan.locator('h2, [data-now-line], [data-ask-plan]').evaluateAll(a => a.length >= 3 && new Set(a.map(x => Math.round(x.getBoundingClientRect().left))).size === 1))
+        check(`ask for a plan ${width}: the words and what can be done stand under the heading, in one card`, await plan.locator('h2, [data-now-line], [data-ask-plan]').evaluateAll(a => { const [head, line, press] = a.map(x => x.getBoundingClientRect()); return a.length === 3 && line.top >= head.bottom && press.top >= line.bottom && press.left > head.left && press.right > line.right - 1 }))
         await plan.locator('[data-ask-plan]').click(); s.t.working = true; await s.show(); await page.waitForSelector('[data-own-item=you] >> visible=true')
         check(`ask for a plan ${width}: one press sends it, once`, s.lines.filter(x => x.kind === 'you').length === 1 && /Please propose a plan/.test(await text(page.locator('[data-own-item=you]'))) && await page.locator('[data-own-box] textarea').inputValue() === '', s.lines)
         await open()
@@ -496,7 +496,7 @@ async function fades(s, name, file) {
         await page.locator('[data-beside] >> visible=true').waitFor(); await page.waitForTimeout(400); await s.shot(`ask-quiz-${width}-${theme}`)
         check(`${name}: it is there with its line, and Discuss is not`, await ask.isVisible() && await plan.isVisible() && /First mate can ask what it needs to know before it plans/.test(await page.locator('[data-now]').innerText()) && !await page.locator('.journey [data-voyage-ask] >> visible=true').count(), await text(page.locator('[data-now]')))
         const [p, q, side, now] = [await box(plan), await box(ask), await box(page.locator('[data-beside]')), await box(page.locator('#journal-now'))], words = await page.locator('.journey [data-now-line], .journey [data-quiz-line] p').evaluateAll(a => a.map(x => Math.round(x.getBoundingClientRect().top)))
-        check(`${name}: next to the plan's button, or under it, and clear of First mate`, Math.abs(p.left - now.left) < 1 && (Math.abs(p.bottom - q.bottom) < 1 && Math.abs(p.top - q.top) < 1 && words[0] === words[1] && q.left >= p.right || q.top > p.bottom && Math.abs(q.left - p.left) < 1) && q.right < side.left, [p, q, side, now, words])
+        check(`${name}: under the plan's button, and clear of First mate`, p.left > now.left && q.top > p.bottom && Math.abs(q.left - p.left) < 1 && q.right < side.left, [p, q, side, now, words])
         check(`${name}: and the quieter of the two`, await plan.evaluate(x => x.classList.contains('primary')) && await ask.evaluate(x => getComputedStyle(x).borderStyle === 'solid' && !x.classList.contains('primary')))
         await ask.click(); s.t.working = true; await s.show(); await page.waitForSelector('[data-own-item=you] >> visible=true')
         check(`${name}: one press sends it, once`, s.lines.filter(x => x.kind === 'you').length === 1 && /Quiz me on/.test(await text(page.locator('[data-own-item=you]').last())), s.lines)

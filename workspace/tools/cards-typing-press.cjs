@@ -368,23 +368,28 @@ async function together({ part, start, check, steps, HERE, NEW }, browser) {
 async function both({ part, start, check, text, quiz, HERE }, browser) {
   for (const inCard of [false, true]) for (const fails of [false, true]) await part(`write on both ${inCard} ${fails}`, async () => {
     const theme = fails ? 'midnight' : 'fieldnotes', s = await start(browser, { width: 1440, theme }), { page } = s, name = `write on, side by side, answered ${inCard ? 'in the conversation' : 'on the page'}${fails ? ', not saved' : ''}`
-    const all = [page.locator('[data-quiz]:not([data-own-quiz] *)'), page.locator('[data-own-quiz]')], [here, there] = inCard ? all.toReversed() : all, given = () => s.j.entries().filter(x => x.body.status === 'resolved').length
-    const looks = async box => [await box.locator('[data-quiz-press]').evaluateAll(a => a.map(b => b.ariaDisabled === 'true' && +getComputedStyle(b).opacity < 1)), await text(box.locator('[id$=quiz-said]'))]
-    const hit = async b => { const r = await b.boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2) }, state = async () => [await looks(here), await looks(there), given(), await text(there)]
+    const here = page.locator('[data-quiz]:not([data-own-quiz] *)'), card = page.locator('[data-own-quiz]'), from = inCard ? card : here, given = () => s.j.entries().filter(x => x.body.status === 'resolved').length, tab = to => page.locator(`[data-voyage-views] [data-view=${to}]`).click()
+    const looks = async () => [await here.locator('[data-quiz-press]').evaluateAll(a => a.map(b => b.ariaDisabled === 'true' && +getComputedStyle(b).opacity < 1)), await text(here.locator('[id$=quiz-said]'))]
+    const hit = async b => { const r = await b.boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2) }
+    // On Questions they are answered there, whatever is on its way, and the conversation has its one line.
+    const once = async when => check(`${name}: ${when}, there is one Next, and the conversation has a line`, await page.locator('[data-quiz-answer] >> visible=true').count() === 1 && /On the Questions tab/.test(await text(card)), await text(card))
     try {
       s.j.ask(HERE); s.did('quiz_ask', { voyage: HERE, questions: quiz }, { voyage: HERE, asked: [] }); await s.show()
-      await s.go('home'); await page.locator(`[data-home-needs] [data-quiz-open="${HERE}"]`).first().click(); for (const box of all) await box.locator('[data-quiz-answer]').waitFor()
-      s.refuse(fails); const done = s.hold(); await here.locator('[data-quiz-choice]').first().click(); await here.locator('[data-quiz-answer]').click(); await page.waitForTimeout(900)
-      const was = await state(), unready = ([looks, line]) => looks.length === 2 && looks.every(Boolean) && /^Saving your (last )?answer…$/.test(line)
-      check(`${name}: Next and Skip look unready in both, and both say it is being saved`, unready(was[0]) && unready(was[1]), was)
-      await s.shot(`write-on-both-${inCard ? 'card' : 'page'}-${theme}`)
-      // What they choose and write in the other meanwhile is theirs, and goes nowhere yet.
-      await there.locator('[data-quiz-choice]').nth(1).click(); await there.locator('textarea').fill('And a note'); await page.waitForTimeout(700); await hit(there.locator('[data-quiz-answer]')); await page.waitForTimeout(200)
-      const now = await state()
-      check(`${name}: a press on the other's Next starts no second answer, and says why`, now[2] === was[2] && [now[0], now[1]].every(([looks, line]) => looks.every(Boolean) && /^Still saving your (last )?answer\.$/.test(line)), now)
-      done(); for (const box of all) await box.locator('[data-quiz-answer]:not([aria-disabled])').waitFor(); await page.waitForTimeout(300)
-      const then = await state()
-      check(`${name}: then both are ready, with one answer given or none, and what was written in the other is still there`, then[2] === (fails ? 0 : 1) && [then[0], then[1]].every(([looks]) => looks.every(x => !x)) && Object.values(s.kept()).includes('And a note'), [then, s.kept()])
+      await s.go('home'); await page.locator(`[data-home-needs] [data-quiz-open="${HERE}"]`).first().click(); await here.locator('[data-quiz-answer]').waitFor()
+      if (inCard) { await tab('overview'); await card.locator('[data-quiz-answer]').waitFor() }
+      s.refuse(fails); const done = s.hold(); await from.locator('[data-quiz-choice]').first().click(); await from.locator('[data-quiz-answer]').click(); if (inCard) await tab('questions'); await page.waitForTimeout(900)
+      const was = [await looks(), given()]
+      check(`${name}: Next and Skip look unready, and it says that it is being saved`, was[0][0].length === 2 && was[0][0].every(Boolean) && /^Saving your (last )?answer…$/.test(was[0][1]), was)
+      await once('while it is being saved'); await s.shot(`write-on-both-${inCard ? 'card' : 'page'}-${theme}`)
+      // What they choose and write meanwhile is theirs, and goes nowhere yet.
+      await here.locator('[data-quiz-choice]').nth(1).click(); await here.locator('textarea').fill('And a note'); await page.waitForTimeout(700); await hit(here.locator('[data-quiz-answer]')); await page.waitForTimeout(200)
+      const now = [await looks(), given()]
+      check(`${name}: a press on Next starts no second answer, and says why`, now[1] === was[1] && now[0][0].every(Boolean) && /^Still saving your (last )?answer\.$/.test(now[0][1]), now)
+      done(); await here.locator('[data-quiz-answer]:not([aria-disabled])').waitFor(); await page.waitForTimeout(300)
+      const then = [await looks(), given()]
+      check(`${name}: then it is ready, with one answer given or none, and what they wrote is still there`, then[1] === (fails ? 0 : 1) && then[0][0].every(x => !x) && Object.values(s.kept()).includes('And a note'), [then, s.kept()])
+      await once('after it'); if (fails) check(`${name}: and the page says that it wasn't saved`, (inCard ? /Not saved\. Your answer is still here\. Try again\./ : /wasn’t saved/).test(await text(here)), await text(here))
+      await tab('overview'); check(`${name}: on another tab the conversation has them again`, await card.locator('[data-quiz-answer]').isVisible(), await text(card))
       check(`${name}: no errors`, !s.errors.length, s.errors)
     } finally { await s.close() }
   })

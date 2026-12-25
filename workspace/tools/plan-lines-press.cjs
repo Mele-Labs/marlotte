@@ -124,7 +124,7 @@ async function accepted(browser, width, theme) {
     const all = await flat(page.locator('.journey[data-journal]')); check(w + `${name}: its page says so once, and offers no Accept either`, all.split(AGAIN).length === 2 && !await offers(), all)
     check(w + `${name}: and it fits`, await fits(page, '[data-reworded]') && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(name === 'line' ? 'step-changed' : 'step-retitled')
     await page.locator('[data-step-back]').click(); await page.locator('[data-voyage-views] [data-view=overview]').click(); await page.waitForTimeout(300); const over = await flat(page.locator('.journey[data-journal]'))
-    check(w + `${name}: the plan is the one thing that waits for them`, await page.locator('[data-need]').count() === 1 && /Needs you 1 (⌘⇧D )?A change to the plan Open/.test(over) && !/Review step/.test(over), over); if (name === 'line') await shot('overview-changed'); await context.close()
+    check(w + `${name}: the plan is the one thing that waits for them`, await page.locator('[data-need]').count() === 1 && /Needs you 1 (⌘⇧D )?First mate changed the plan You approved an earlier version\. Read the plan/.test(over) && !/finished this|Look at it/.test(over), over); if (name === 'line') await shot('overview-changed'); await context.close()
   }
 }
 

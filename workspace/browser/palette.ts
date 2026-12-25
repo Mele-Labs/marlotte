@@ -1,3 +1,4 @@
+import { released } from './released'
 import { groups, groupsHTML, paletteHTML, type Group, type Item } from '../components/palette'
 
 const LIMIT = 40
@@ -42,7 +43,7 @@ export function palette(root: HTMLElement, from: { items(): Item[]; texts(query:
   async function refresh() {
     const mine = ++reading
     waiting = true
-    await from.read().catch(() => {})
+    await from.read().catch(() => {}).finally(released)
     if (mine !== reading) return
     waiting = false
     if (box.open) draw(active)

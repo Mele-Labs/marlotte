@@ -25,7 +25,7 @@ type Row = MenuRow | MenuItem
 type At = { x: number; y: number }
 type Item = { el: HTMLElement; body: HTMLElement; inner: HTMLElement; handle: HTMLButtonElement; given: string; shows: ReturnType<Kind['show']> }
 
-export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again' | 'approve'> & { dress(): void }, port?: LayoutsPort, { kinds, usual, words, cover, was: stood, left, unread }: Place = overview) {
+export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'part' | 'again'> & { dress(): void }, port?: LayoutsPort, { kinds, usual, words, cover, was: stood, left, unread }: Place = overview) {
   const kindOf = (name: string) => kinds.find(k => k.kind === name)
   const least = (name: string) => kindOf(name)?.width ?? 3
   const shortest = (name: string) => kindOf(name)?.height.least ?? 80
@@ -61,8 +61,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
   let slug = '', parts: Element[] = [], came = '', page = '', pristine: Element[] | undefined, drawing = false, held: Drag | undefined, pulling: (() => void) | undefined, run = { id: '', at: 0 }, last = ''
   const named = (all: Element[], name: string) => all.find(el => el.hasAttribute('data-' + name))
   const sections = (html: string) => { const t = document.createElement('template'); t.innerHTML = html; return [...t.content.querySelector('[data-columns]')!.children] }
-  const host: Host = { ...lent, part: name => named(parts, name), again: name => named(pristine ??= sections(came), name),
-    approve: () => all(core.now()).some(b => b.kind === 'plan') ? undefined : parts.find(el => el.matches('[data-plan-column]') && el.querySelector('[data-approve]')) }
+  const host: Host = { ...lent, part: name => named(parts, name), again: name => named(pristine ??= sections(came), name) }
   const say = (words: string) => { said.textContent = words }
   // What a newer version arranged is shown as the default, and isn't arranged from here.
   const newer = () => core.newer() ? 'A newer version of Marlotte arranged this page. Update Marlotte to see it that way, or to change it.'

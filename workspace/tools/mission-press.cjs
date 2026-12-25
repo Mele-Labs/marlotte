@@ -167,7 +167,7 @@ const until = (page, id) => page.waitForFunction(id => document.activeElement?.i
 const texts = (page, sel) => page.locator(sel + ' >> visible=true').evaluateAll(a => a.map(x => x.innerText.replace(/\s+/g, ' ').trim()))
 const change = (page, next) => page.evaluate(n => window.__press.change(n), next)
 const pressed = page => page.evaluate(() => window.__press)
-const dismiss = async (page, key) => { await page.locator('#talk-more-' + key).click(); await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Dismiss' }).click() }
+const dismiss = async (page, key) => { const more = page.locator('#talk-more-' + key), now = await more.getAttribute('data-talk') === 'dismiss'; await more.click(); if (!now) await page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Dismiss' }).click() }
 const mission = id => `#rail-mission-${id} > [data-row]`
 const atHome = page => page.waitForSelector('[data-home-brief] >> visible=true')
 const goHome = async page => {
@@ -2522,8 +2522,8 @@ if (require.main === module) (async () => {
       const D = 'decision-ve_7', H = 'handback-ve_3'
       await toVoyage(page, width)
       const names = sel => page.locator(sel).evaluateAll(a => a.map(b => b.textContent.trim()).join())
-      check(`a decision and a handback each offer Discuss, and More ${at}`, (await names(`li[data-need=ve_7] [data-talk-actions] button`)) === 'Discuss,'
-        && (await names(`li[data-need=ve_3] [data-talk-actions] button`)) === 'Discuss,')
+      check(`a decision offers Discuss and More, and a result Discuss and Not now ${at}`, (await names(`li[data-need=ve_7] [data-talk-actions] button`)) === 'Discuss,'
+        && (await names(`li[data-need=ve_3] [data-now-words] button`)) === 'Discuss,Not now')
       check(`each action names its item ${at}`, (await page.locator(`#talk-discuss-${D}`).getAttribute('aria-describedby')) === 'need-ve_7')
 
       // Keyboard only: Open, then Discuss and More, in order.

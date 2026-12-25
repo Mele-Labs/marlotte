@@ -65,3 +65,5 @@ export const hashText = new Map([
 export const isBack = (a: Assignment, s: { again?: boolean }) => !!a.handback?.returned && !a.accepted && !s.again
 // An Accept on this very result holds again once the plan is approved, so nothing changed after it.
 export const counts = (a: Assignment) => a.redo === 'plan' && !!a.stays && !!a.acceptedBefore && a.acceptedBefore.handback === a.handback?.entry
+// What becomes of one that is to be done again (desktop/acceptance.cjs says which).
+export const redoText = (a: Assignment) => a.redo === 'plan' ? `Once you approve the plan, this ${!a.stays ? 'will be done again' : counts(a) ? 'result counts again' : 'result will wait for you again'}.` : a.redo === 'again' ? 'This is to be done again.' : 'This will be done again, as the step changed.'

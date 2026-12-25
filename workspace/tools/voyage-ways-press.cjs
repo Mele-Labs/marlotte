@@ -7,6 +7,25 @@
 const { pw, EXE, X, NEW, COOL, HERE, quiz, steps, start, text, lit, blends, check, results } = require('./voyage-press.cjs')
 const drawing = name => new RegExp(`^  ${name}: '(.*)',$`, 'm').exec(require('node:fs').readFileSync(require('node:path').join(__dirname, '../design/ui.ts'), 'utf8'))[1]
 
+// Home holds still while it is looked at: held on a Mission, then First mate begins on a Voyage of another.
+async function held(browser) {
+  const s = await start(browser), { page } = s, at = 'held on Home: ', of = (v, scope) => Object.assign(v, { scope: 'mission:' + scope })
+  try {
+    await s.show(); await s.list([of(s.here, 'sea'), of(s.third, 'tide'), of(s.there, 'wind')]); await s.go('home'); await page.waitForTimeout(500)
+    const order = () => page.locator('[data-home-work] [id^=home-mission-]').evaluateAll(all => all.map(x => x.id.slice(13)).join(' ')), was = await order(), tide = page.locator('#home-mission-tide'), box = await tide.boundingBox()
+    await tide.evaluate(x => { window.__held = x }); await page.mouse.move(box.x + 20, box.y + box.height / 2); await page.mouse.down(); const down = await tide.boundingBox(), words = () => page.locator('[data-home-work], nav [role=tree]').allInnerTexts().then(x => x.join()), said = await words()
+    s.add({ kind: 'you', text: 'Plan it', about: { kind: 'Voyage', id: NEW, name: COOL } }); await s.mate('working'); await s.show(); await page.waitForTimeout(500)
+    check(at + 'nothing is drawn again under the press', await order() === was && await words() === said && await page.evaluate(() => window.__held.isConnected) && (await tide.boundingBox()).y === down.y, [was, await order(), said, await words()])
+    await page.mouse.up(); await page.waitForTimeout(500)
+    check(at + 'and it lands on what was pressed', await page.locator('[data-journal=mission]').isVisible() && await page.locator('[data-journal=mission]').innerText().then(x => /Light the harbour/.test(x)), await page.locator('main').innerText())
+    await s.go('home'); await page.waitForTimeout(500)
+    check(at + 'opened again, the Mission First mate is on comes first', await order() === 'wind sea tide', await order())
+    await s.mate('idle'); await s.show(); await page.waitForTimeout(300)
+    check(at + 'and it stays first while Home is open', await order() === 'wind sea tide', await order())
+    check(at + 'nothing failed', !s.errors.length, s.errors)
+  } finally { await s.close() }
+}
+
 // The wait itself: left and come back to, cut off, answered on the page, and the plan it ends in.
 async function waiting(scene, at, one) {
   await scene('left and come back to', async ({ s, page, fresh, create, side, here }) => {
@@ -40,7 +59,7 @@ async function waiting(scene, at, one) {
     const card = page.locator('.journey [data-work]')
     await fresh('Build something really cool. Now.'); await s.mate('working'); await create()
     s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: quiz.map(q => q.question) }); await s.mate('idle'); await s.show(); await side('page')
-    await page.locator('.journey [data-open-quiz]').click(); await page.waitForTimeout(300)
+    await page.locator('.journey [data-needs] #open-quiz').click(); await page.waitForTimeout(300)
     for (let i = 0; i < 3; i++) { await page.locator('.journey [data-quiz-choice]').first().click(); await page.locator('.journey [data-quiz-answer]').click(); await page.waitForTimeout(350) }
     check(at + 'the last answer given in Questions, the same card is there, counting', await lit(page) === 'questions' && await card.count() === 1 && /Sending your answers to First mate/.test(await text(card)) && await card.locator('[data-work-time]').isVisible(), await here())
     const sent = await here(); check(at + 'nothing says First mate has them yet, and each answer is there once', !/First mate has them/.test(sent) && quiz.every(q => sent.split(q.question).length === 2), sent)
@@ -52,7 +71,9 @@ async function waiting(scene, at, one) {
     s.j.plan(NEW, steps); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1, steps }); await s.mate('idle'); await s.show(); await page.waitForTimeout(300)
     check(at + 'and the plan opens in its tab when it comes', await lit(page) === 'plan' && await page.locator('.journey [data-approve-yes]').isVisible(), [await lit(page), await here()])
     await s.shot(at.slice(0, -2) + '-plan-came')
-    await side('talk'); const way = await blends(page, '[data-beside] [data-own-quiz] [data-quiz-foot]'); check(at + '“Read the plan” in the conversation lies on the card’s own colour', way[0], way)
+    // Beside the Voyage it would only lead to what is there, so the conversation has it once it is alone.
+    const alone = page.locator('[data-side=talk]'); if (await alone.isVisible()) { await alone.click(); await page.waitForTimeout(300) } else await side('talk')
+    const way = await blends(page, '[data-beside] [data-own-quiz] [data-quiz-foot]'); check(at + '“Read the plan” in the conversation lies on the card’s own colour', way[0], way)
   })
   await scene('stopped before First mate has begun', async ({ s, page, fresh, side, here }) => {
     s.run.state = 'starting'; await fresh('Build something really cool. Now.'); const card = page.locator('.journey [data-work]'), stop = card.locator('[data-work-stop]')
@@ -212,6 +233,7 @@ async function counted(scene, at) {
       await waiting(scene, at, one)
       await counted(scene, at)
     }
+    await held(browser)
   } finally { await browser.close() }
   require('./ending.cjs').ended(results.length, results.filter(ok => !ok).length)
 })()
