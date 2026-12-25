@@ -95,7 +95,9 @@ async function run() {
     Object.assign(process.env,{STRUCTURE_SMOKE_BASE:base,STRUCTURE_SMOKE_OPEN:'replay'})
     const lib = {exports:{}}
     process.dlopen(lib,path.resolve(__dirname,'../../../target/structure-smoke/debug/libmarlotte_structure_smoke.dylib'))
-    main('crew-startup').checkAddon(lib.exports,true)
+    // The test addon is built with the owner's dialogue, which the app's own isn't.
+    const { NativeOwnerWatch: _, NativeDialogue: __, ...shipped } = lib.exports
+    main('crew-startup').checkAddon(shipped)
     const native = lib.exports.takeDesktop()
     const pinned = main('crew-state').stage({home,repo,ship})
     const window = () => Object.assign(new EventEmitter(),{isDestroyed:()=>false})

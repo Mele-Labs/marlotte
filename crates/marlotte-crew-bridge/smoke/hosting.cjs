@@ -89,8 +89,10 @@ function open(how) {
   Object.assign(process.env, { STRUCTURE_SMOKE_BASE: base, STRUCTURE_SMOKE_OPEN: how })
   const lib = { exports: {} }
   process.dlopen(lib, addon)
-  // The test addon is built with the owner's dialogue.
-  main('crew-startup.cjs').checkAddon(lib.exports, true)
+  // The test addon is built with the owner's dialogue, which the app's own isn't.
+  const { NativeOwnerWatch, NativeDialogue, ...shipped } = lib.exports
+  assert.ok(NativeOwnerWatch && NativeDialogue)
+  main('crew-startup.cjs').checkAddon(shipped)
   const native = lib.exports.takeDesktop()
   assert.throws(() => lib.exports.takeDesktop(), 'one opener, once')
 
