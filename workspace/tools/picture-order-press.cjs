@@ -54,6 +54,13 @@ exports.orders = async ({ start, check, pink, screen }) => {
       await open(); await left(); await s.line.fill('Look.'); await s.layer.locator('[type=submit]').click()
       await s.page.keyboard.press('Escape'); await s.page.keyboard.press('Escape'); await s.act('back').click(); await s.rest(100)
       check(`${name}: Escape and Back right after Send wait for the marks`, await s.layer.count() === 1 && !(await s.sent()).length)
+      // By the keyboard too, and once the page was drawn again: Send still has the keyboard, says that it is sending, and stays.
+      await s.layer.locator('[type=submit]').focus(); await s.rest(400)
+      const now = await s.layer.evaluate(x => ({ focus: document.activeElement?.type, name: document.activeElement?.ariaLabel, says: x.querySelector('[data-mark-says]').textContent }))
+      check(`${name}: while it waits, Send keeps the keyboard and says so`, now.focus === 'submit' && now.name === 'Sending' && now.says === 'Adding your marks first', now)
+      for (let n = 0; n < 4; n++) { await s.page.keyboard.press('Escape'); await s.rest(60) }
+      await s.page.keyboard.press('Enter'); await s.rest(100)
+      check(`${name}: and no number of Escapes closes it`, await s.layer.count() === 1 && !(await s.sent()).length)
       await made(); const all = await went()
       check(`${name}: and the words go with the marked picture, once`, await s.layer.count() === 0 && all.length === 1 && all[0].text === 'Look.' && all[0].pinks.length === 1 && all[0].pinks[0] > 100 && await box.inputValue() === '', all)
     })
