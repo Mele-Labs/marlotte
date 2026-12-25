@@ -207,7 +207,14 @@ test('after data is put back the owner is told what isn’t there, and not of wh
   const [first, ...more] = await opened(at)
   assert.deepEqual(more, [])
   assert.match(first.title, /put your data back/)
-  assert.match(first.message, /is damaged\. .*Damaged in that copy, .*: hurt\.txt\. Not in that copy, so not put back: gone\.key\.$/)
+  const aside = path.join(base, 'Set aside', fs.readdirSync(path.join(base, 'Set aside'))[0])
+  const paragraphs = first.message.split('\n\n')
+  assert.match(paragraphs.shift(), /^The copy is from today at \d+:\d\d\s[AP]M\. Anything you wrote after that isn’t in it\.$/)
+  assert.deepEqual(paragraphs, ['Marlotte couldn’t use the data it had, because it was damaged. It’s kept, not deleted.', 'Some files couldn’t be put back.',
+    'No copy has a file that holds a key or is named like one, so this wasn’t put back: gone.key.',
+    'You can go on working. If something you need is missing, ask First mate to look in the data that was set aside.',
+    `Kept in: ${aside}\nand in: ${path.join(base, 'Copies', copy)}\nFiles: hurt.txt`])
+  assert.deepEqual([first.folder, first.calm], [aside, true])
   assert.equal(read(path.join(base, name('fine.txt'))), 'fine')
   damage()
   const [second] = await opened(at)
@@ -223,8 +230,9 @@ test('a move that was cut off and can’t go on says that nothing was moved, and
   put(name('late.txt'), 'written since')
   const [told, ...more] = await opened(at)
   assert.deepEqual(more, [])
+  // This one came from a folder that is no trial, so where the work is isn't said.
   assert.equal(told.title, 'Your work was not moved')
-  assert.match(told.message, /in no copy.*nothing was changed.*late\.txt/s)
+  assert.match(told.message, /^It is where it was\. Nothing was lost or changed\. Moving it would have deleted something in this Marlotte that has no copy yet\.\n\n[^]*\n\nFiles: late\.txt$/)
   assert.equal(read(path.join(base, name('late.txt'))), 'written since')
   assert.deepEqual(await opened(at), [])
 })
@@ -238,6 +246,8 @@ test('one that is damaged in the copy as a cut-off move goes on is named', async
   bringer(spec, keep).back(from)
   assert.throws(() => bringer(spec, keep, step => { if (step === 'going') throw Error('killed') }).back(from), /killed/)
   fs.writeFileSync(path.join(base, 'Copies', keep.all().at(-1), 'others/files', name('one.txt')), 'other')
-  const [told] = await opened(at)
-  assert.match(told.title + told.message, /damaged.*one\.txt/s)
+  const [told] = await opened(at), copy = path.join(base, 'Copies', fs.readdirSync(path.join(base, 'Copies')).find(copy => told.message.includes(copy)))
+  assert.equal(told.message, `Everything else was moved. These files are damaged, so they weren’t put in place. They’re kept, not deleted.\n\nAsk First mate to look at them.\n\nKept in: ${copy}\nFiles: one.txt`)
+  assert.equal(told.folder, copy)
+  assert.ok(fs.existsSync(path.join(copy, 'brought')), 'no later copy takes its place')
 })

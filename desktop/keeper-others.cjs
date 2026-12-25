@@ -155,14 +155,15 @@ function putBack({ base, files, aside, strange, write }) {
   return { both, stuck }
 }
 
-/** What the note says of the files that weren't simply put back. `left` are those the copy didn't have, and one that is still
- *  in its place needs no word. */
+/** Which files weren't simply put back, and for the log why. `left` are those the copy didn't have, and one that is still in
+ *  its place needs no word. `keys` are those that no copy may have. */
 function noted({ base, both, stuck, damaged, left, copy }) {
   const there = file => { try { return Boolean(fs.lstatSync(path.join(base, file), { throwIfNoEntry: false })) } catch { return false } }
-  const gone = files => files.filter(file => !there(file))
-  return [[both, 'There too, as a newer one is in use or it couldn’t go back to its place'], [stuck, `Only in that copy, ${copy}, as it couldn’t be put back`],
-    [gone(damaged), `Damaged in that copy, ${copy}, so not put back`], [gone(left), 'Not in that copy, so not put back']]
-    .map(([files, why]) => files.length ? ` ${why}: ${files.map(file => path.basename(file)).join(', ')}.` : '').join('')
+  const hurt = damaged.filter(file => !there(file)), gone = Object.keys(left).filter(file => !there(file)), keys = gone.filter(file => left[file] === KEY)
+  const log = [[both, 'There too, as a newer one is in use or it couldn’t go back to its place'], [stuck, `Only in that copy, ${copy}, as it couldn’t be put back`],
+    [hurt, `Damaged in that copy, ${copy}, so not put back`], [gone, 'Not in that copy, so not put back']]
+    .flatMap(([files, why]) => files.length ? [`${why}: ${files.join(', ')}.`] : []).join('\n')
+  return { files: [...both, ...stuck, ...hurt, ...gone.filter(file => !keys.includes(file))], keys, only: stuck.length || hurt.length ? copy : undefined, log }
 }
 
 /** Of `left`, those the owner hasn't been told of. What they were told is kept in `file`, over a restart too. */

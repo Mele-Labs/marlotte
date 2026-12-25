@@ -206,7 +206,7 @@ const listed = copy => ({ ...own(copy), ...more.listed(copy) })
 // Numbered, so whatever the clock does the last is the newest.
 const all = () => names(copies).filter(copy => /^copy-\d{6}-/.test(copy))
 // When, for a person.
-const made = copy => new Date(copy.slice(12).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+Z)$/, 'T$1:$2:$3.$4')).toLocaleString()
+const at = copy => new Date(copy.slice(12).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+Z)$/, 'T$1:$2:$3.$4')), made = copy => at(copy).toLocaleString()
 function good(copy) {
   try {
     const { version, files, digest: whole } = manifest(copy), at = file => path.join(copies, copy, file)
@@ -407,7 +407,7 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     },
   }
 }
-return { rowsIn, whole, sha, wait, names, text, sync, tables, columns, rows, saved, recorded, lost, sittings, reads, wordFiles, words, unknown, strange, disposable, attached, digest, write, fill, manifest, inCopy, listed, record: more.record, damaged: more.damaged, made, BEFORE, BROUGHT, UNDONE, all, good, newest, trouble, format, moved, behind, put, copyNow, LACKING, answers, writing, asOwner, supervise }
+return { rowsIn, whole, sha, wait, names, text, sync, tables, columns, rows, saved, recorded, lost, sittings, reads, wordFiles, words, unknown, strange, disposable, attached, digest, write, fill, manifest, inCopy, listed, record: more.record, damaged: more.damaged, at, made, BEFORE, BROUGHT, UNDONE, all, good, newest, trouble, format, moved, behind, put, copyNow, LACKING, answers, writing, asOwner, supervise }
 }
 
 module.exports = { keeper }

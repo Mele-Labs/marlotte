@@ -75,7 +75,7 @@ try {
   for (const part of keep.names(at.copies)) if (/^\.partial-[0-9a-f-]{36}$/.test(part)) fs.rmSync(path.join(at.copies, part), { recursive: true, force: true })
   work = bringer(at, keep, step)
   const said = () => { const { count } = keep.saved(path.join(base, at.home, 'fleet.sqlite')); return `It has ${count} saved ${count === 1 ? 'version' : 'versions'} of your Pages` }
-  if (work.finish((...said) => console.error(said.join('\n')))) { console.log(`The last run was cut off, and is done now. ${said()}. Open Marlotte.`); process.exit(0) }
+  if (work.finish(({ title, message }) => console.error(title + '\n' + message))) { console.log(`The last run was cut off, and is done now. ${said()}. Open Marlotte.`); process.exit(0) }
   if (given.back) {
     const { before, holds, left } = work.back({ theirs, names, upgrade, anyway: given.anyway })
     console.log((holds === 'brought' ? `What was brought is in Marlotte again. ${said()}.` : 'Marlotte is as it was before your work came. The trial can be used again. What you write there from now on is only there.')

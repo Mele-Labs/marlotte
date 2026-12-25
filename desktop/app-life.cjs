@@ -1,7 +1,7 @@
 'use strict'
 // How Marlotte starts, says what went wrong, and closes, for main.cjs. As the installed app it also opens its folder and
 // its Engine here, behind a small window, and joins its updates to closing.
-const { app, BrowserWindow, dialog, utilityProcess } = require('electron')
+const { app, BrowserWindow, dialog, shell, utilityProcess } = require('electron')
 const { join } = require('node:path')
 const pkg = require('./package.json')
 const { silent } = pkg
@@ -50,7 +50,8 @@ function note(line) {
 async function open(views) {
   if (installed) mine = await installed.open(pkg, {
     fork: file => utilityProcess.fork(file, [], { serviceName: 'Marlotte Keeper', env: { PATH: '/usr/bin:/bin' }, stdio: 'ignore' }), say: note,
-    tell: ({ title, message }) => { note(title + ' ' + message); if (!silent && small.over) void dialog.showMessageBox({ type: 'error', buttons: ['OK'], message: title, detail: message }).catch(() => {}) },
+    // Nothing waits for the answer.
+    tell: (one) => { note(one.title + ' ' + one.message); if (!silent && small.over) void dialog.showMessageBox(installed.alert(one)).then(({ response }) => { if (response === 1) shell.showItemInFolder(one.folder) }).catch(() => {}) },
     gone: () => { for (const v of views) v.send('menu', 'lost') }, doing: small.waits,
   })
   return mine

@@ -7,6 +7,7 @@ const { execFile, spawnSync } = require('node:child_process')
 const { keeper } = require('./keeper.cjs')
 const { bringer } = require('./bring-work.cjs')
 const { putBack, noted } = require('./keeper-others.cjs')
+const { dataBack } = require('./keeper-words.cjs')
 
 process.umask(0o077)
 const port = process.parentPort
@@ -51,7 +52,7 @@ async function begin(spec) {
   const env = { HOME: spec.base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
   // Work that was being brought here when that was cut off (scripts/bring-work).
   // What the owner is to hear once the window is there (installed.cjs), and the log now.
-  const notes = [], note = (title, message) => { notes.push({ title, message }); say(title + '. ' + message) }
+  const notes = [], note = one => { notes.push(one); if (one.log) say(`${one.title}. ${one.log}`) }
   if (bringer(spec, keep).finish(note)) say('The other Marlotte’s work is here now.')
   const last = keep.newest(), moved = keep.moved(last, spec.aside), wrong = (last || fs.existsSync(store)) && keep.trouble(store, moved ? undefined : last)
   if (wrong) {
@@ -67,7 +68,10 @@ async function begin(spec) {
     keep.write(part, fs.readFileSync(keep.inCopy(last)))
     fs.renameSync(part, store)
     keep.sync(home)
-    note('Marlotte put your data back from its last copy', `It was made ${keep.made(last)}, and what you wrote after that isn’t in it. The data that was in use ${wrong}. What was there is in ${aside}.${noted({ base: spec.base, both, stuck, damaged: keep.damaged(last), left: Object.keys(keep.record(last).left), copy: keep.inCopy(last, '.') })}`)
+    const { log, ...more } = noted({ base: spec.base, both, stuck, damaged: keep.damaged(last), left: keep.record(last).left, copy: path.join(spec.copies, last) })
+    const kept = keep.names(aside).length > 0
+    if (!kept) fs.rmdirSync(aside)
+    note(dataBack({ at: keep.at(last), wrong, aside: kept ? aside : undefined, ...more, log: [`The data that was in use ${wrong}. The copy is ${last}.`, log].filter(Boolean).join('\n') }))
   }
   if (fs.existsSync(store)) {
     doing('copy')

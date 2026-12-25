@@ -263,6 +263,22 @@ test('cut off once the trial was told, the next open waits for the trial to be c
   }
 })
 
+test('cut off, and something is here by then that is in no copy: it doesn’t go on, and says where the work is', () => {
+  for (const back of [false, true]) {
+    const base = fresh(), at = spec(base), told = []
+    fs.rmSync(moved, { force: true })
+    if (back) well(run(base))
+    assert.equal(run(base, back ? ['--back'] : [], { BRING_STOP: back ? '4' : '5' }).signal, 'SIGKILL')
+    fs.writeFileSync(path.join(base, HOSTS, 'late.txt'), 'late', { mode: 0o600 })
+    assert.equal(bringer(at, keeper(at)).finish(one => told.push(one)), false)
+    assert.deepEqual(told.map(one => one.title), [back ? 'Your work is still in this Marlotte' : 'Your work is still in the trial Marlotte'])
+    assert.match(told[0].message, /Files: late\.txt$/)
+    // The trial can be used again only if it has the work.
+    assert.equal(fs.existsSync(moved), back)
+    fs.rmSync(moved, { force: true })
+  }
+})
+
 test('what was written since on the side that would be left out is named, with where it is and the way to it', t => {
   const base = fresh()
   fs.rmSync(moved, { force: true })

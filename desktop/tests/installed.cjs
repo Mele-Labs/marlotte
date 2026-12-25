@@ -271,7 +271,7 @@ test('damaged data is put back from the last copy, and the owner is told', async
   fs.rmSync(store + '-wal', { force: true }); fs.writeFileSync(store, 'no store at all')
   const me = await start()
   assert.deepEqual(pages(), had)
-  assert.match(log(), /Marlotte put your data back from its last copy It was made .*is damaged/)
+  assert.match(log(), /Marlotte put your data back from its last copy The copy is from today at .*\n\nMarlotte couldn’t use the data it had, because it was damaged\./)
   await me.quit()
 })
 

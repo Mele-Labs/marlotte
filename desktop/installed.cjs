@@ -187,4 +187,4 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
   }
 }
 
-module.exports = { begin, open, leave: () => stop(), goes: () => goes, inside }
+module.exports = { begin, open, alert: require('./keeper-words.cjs').alert, leave: () => stop(), goes: () => goes, inside }

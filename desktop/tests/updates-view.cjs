@@ -43,7 +43,7 @@ test('who is still working is named', () => {
   const merges = { crew: [], merging: true, words: false }
   assert.deepEqual(waitingFor(merges, x => x), ['Accepted work is going into your project. Marlotte restarts when it finishes.'])
   assert.deepEqual(waitingFor({ ...merges, runs: one }, x => x), ['A command you ran is still going. Accepted work is going into your project. Marlotte restarts when they finish.'])
-  assert.equal(strip({ ...calm, state: 'waiting', waitingFor: 'count', held: merges }).words, 'Waiting for your project')
+  assert.equal(strip({ ...calm, state: 'waiting', waitingFor: 'count', held: merges }).words, 'Waiting for accepted work')
 })
 test('every failure has a plain sentence, and the updater’s own text is never in it', () => {
   const details = 'sha256 mismatch at /Users/x/updates: 512000000 bytes (https://example.invalid)', on = { build: calm.build, offer: { label: 'Build 2' } }

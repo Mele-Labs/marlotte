@@ -102,7 +102,7 @@ export function strip(v: UpdateView): { mark: Icon; words: string; tone?: 'ready
   const to = v.offer?.label ?? 'a build'
   if (v.state === 'downloading') return { mark: 'running', words: `Getting ${to}` }
   if (v.state === 'preparing') return { mark: 'running', words: `Checking ${to}` }
-  if (v.state === 'waiting') return { mark: 'held', words: v.waitingFor === 'count' ? v.held?.crew.length ? 'Waiting for your crew' : v.held?.runs?.length ? 'Waiting for your command' : v.held?.merging ? 'Waiting for your project' : 'Waiting for your crew' : 'Waiting to restart' }
+  if (v.state === 'waiting') return { mark: 'held', words: v.waitingFor === 'count' ? v.held?.crew.length ? 'Waiting for your crew' : v.held?.runs?.length ? 'Waiting for your command' : v.held?.merging ? 'Waiting for accepted work' : 'Waiting for your crew' : 'Waiting to restart' }
   if (v.state === 'closing') return { mark: 'running', words: 'Restarting' }
   if (v.state === 'counting') return { mark: 'running', words: 'Checking your data' }
   if (v.leaving) return { mark: 'held', words: 'Waiting for your answer' }
