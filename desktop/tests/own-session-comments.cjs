@@ -173,6 +173,32 @@ test('Ask First mate now is that comment too when the Engine is late to say what
     await ended.say('And then?'); await ended.idle(); assert.equal(handed(), 'And then?', name)
   }
 })
+test('Ask First mate now is told once and tied when the list is an old one, when there is no room for it, and when the disk refuses the tie', only, async () => {
+  const tied = /also their (?:Comment \d+|comment) on (?:that Page|the Page it is about)/, times = () => lines('handed').map(l => l.text).filter(t => /Which ones\?/.test(t))
+  // With the Engine away the list is the one it last gave, from before this comment.
+  const c = comment(1, 'Which ones?'), me = await started('comments-ask-old-list', c), all = comments.get('comments-ask-old-list')
+  comments.set('comments-ask-old-list', () => ({ state: 'unavailable', reports: [] }))
+  await me.act('send', ask(c)); await me.idle()
+  comments.set('comments-ask-old-list', all); await me.say('And now?'); await me.idle()
+  assert.equal(handed(), 'And now?'); assert.equal(times().length, 1); assert.match(outside(times()[0]), tied)
+  // It waited while they were signed out, and then sixty others left no room.
+  const many = Array.from({ length: 60 }, (_, i) => comment(i + 1, `C${i + 1}. ` + 'y'.repeat(700))), d = comment(99, 'Which ones?'), out = path.join(home, 'signed-out'), full = await started('comments-ask-no-room', ...many, d)
+  fs.writeFileSync(out, '')
+  try { await full.act('send', ask(d)); await full.idle() } finally { fs.rmSync(out, { force: true }) }
+  fs.writeFileSync(path.join(home, 'handed'), '')
+  for (const words of ['And now?', 'Next', 'Last']) { await full.say(words); await full.idle() }
+  assert.equal(times().length, 1); assert.match(outside(times()[0]), /goes along here is also their Comment 99 on the Page it is about\. Give your answer there/)
+  const told = lines('handed').map(l => l.text).join('\n'); for (const x of many) assert.equal(told.split(x.note).length, 2, x.note.slice(0, 5))
+  // Every write of the book fails until the app is closed.
+  const e = comment(1, 'Which ones?'); let him = await started('comments-ask-refused', e), refused = 0
+  await him.settled()
+  world.hooks.beforeSaved = file => { if (file === world.bookOf(him)) { refused++; throw Error('Full') } }
+  try { await him.act('send', ask(e)); await him.settled(); await him.close() } finally { world.hooks.beforeSaved = undefined }
+  assert.ok(refused)
+  him = await session('comments-ask-refused'); await him.read(); await him.settled()
+  await him.say('And now?'); await him.idle(); await him.say('Last'); await him.idle()
+  assert.equal(times().length, 1); assert.match(outside(times()[0]), /which are also a message of theirs here|also their/); assert.equal(handed(), 'Last')
+})
 test('a session that is named and closed before it was handed anything has read no comment, and was told nothing', only, async () => {
   // Its id is only in rows before the first message, as Claude Code sends them. Then the same with the id kept, as if it had come sooner.
   for (const kept of [false, true]) {
