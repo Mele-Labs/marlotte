@@ -337,6 +337,15 @@ test('a file taken out by one step and written again by the next is there on pur
   // The last step has it on purpose, so nothing is left to settle.
   w.accept('s5'); await in_('s5'); await in_('s4'); assert.equal(read(r.project, 'tides.txt'), tides)
 })
+test('a file taken out by one step and only brought back by merging the project is told, until it is out again', async () => {
+  const [S3, S4, S5] = ['s3', 's4', 's5'].map((id, i) => ({ id, title: ['Show the tide', 'Add snooze', 'Warn'][i], outcome: 'It does.', role: 'engineer' }))
+  const r = setup('back by a merge'), w = world({ steps: [S3, S4, S5], project: r.project }), done = async id => { if (id !== 's3') w.put('tides', MATE, 'assignment', { step: id, holder: { role: 'engineer' } }); w.report(id, 'tides', [refTo(await r.kept())]); w.mark(id, 'done'); w.crew.engineer.state = 'idle' }
+  w.crew['first-mate'].busy = undefined; w.approve(); await w.go(); await until(() => w.told('engineer').length); const told = () => w.told('first-mate').filter(t => t.includes('removed is back in the project')).length
+  r.write(A); await done('s3'); w.accept('s3'); await w.until(() => w.hand('s3').hand?.placed)
+  r.write({ 'a1.txt': null, 'a2.txt': null }); r.commit(B); await done('s4'); git(r.copy, 'merge', '-q', '-m', 'Up', 'main'); r.commit({ 'c.txt': 'c\n' }); await done('s5')
+  w.accept('s4'); w.accept('s5'); await w.until(told); assert.deepEqual([w.hand('s4').hand.why, read(r.project, 'a1.txt')], ['back', A['a1.txt']])
+  git(r.project, 'rm', '-q', 'a1.txt', 'a2.txt'); git(r.project, 'commit', '-qm', 'Out'); await w.until(() => w.hand('s4').hand?.placed); assert.equal(told(), 1)
+})
 // Two steps that each tidied the same file in their own way before they added a command, and so wrote a few of the same lines.
 const SHOP = "import fs from 'node:fs'\nexport const shops = read('./shops.json')\nexport function list(name) {\n  const all = shops[name]\n  if (!all) throw Error('No shop ' + name)\n  return all.map(([item, price]) => item + ' ' + price)\n}\nif (main(import.meta)) console.log(list(process.argv[2]))\n"
 const HEAD = "import fs from 'node:fs'\nexport const shops = read('./shops.json')\nconst row = ([item, price]) => item + ' ' + price\n", MAIN = 'if (main(import.meta)) {\n'
@@ -416,6 +425,18 @@ test('ten lines over all its files are a real share too, with those taken out, a
   const r = setup('ten begin alike'), head = many.slice(0, 12).join(''); fs.writeFileSync(join(r.project, 'old.js'), head + 'old\n'); git(r.project, 'add', '.', ':!.claude'); git(r.project, 'commit', '-qm', 'Was'); git(r.copy, 'merge', '-q', 'main')
   const own = t => Array.from({ length: 20 }, (_, i) => `${t} ${i}\n`).join(''); r.commit({ 'one.js': head + own('alpha') }); await r.kept(); r.fresh('second'); r.commit({ 'two.js': head + own('bravo') }); const two = await r.kept()
   assert.deepEqual([await under(r.project, two), await few(r.project, two)], [[], []])
+})
+test('two steps that each wrote the same lines anew in their own way share nothing: neither waits, is named, or brings the other in', async () => {
+  const old = (t, n = 12) => Array.from({ length: n }, (_, i) => `  ${t} step ${i} of it\n`).join(''), at = t => START.replace('line 6\n', t)
+  for (const n of [1, 12]) {
+    const r = setup('anew each ' + n), w = world({ steps: [ONE, TWO], project: r.project }), mate = w.crew['first-mate']; mate.busy = undefined
+    fs.writeFileSync(join(r.project, 'main.txt'), at(old('old', n))); git(r.project, 'commit', '-qam', 'Old'); git(r.copy, 'merge', '-q', 'main'); w.approve(); await w.go(); await until(() => w.told('engineer').length)
+    r.commit({ 'main.txt': at(old('alpha', n)) + old('more alpha') }); const one = await r.kept(); w.does('s1', [refTo(one)]); await w.until(() => w.told('engineer').at(-1) === 'To do: Add snooze')
+    r.fresh('second'); r.commit({ 'main.txt': at(old('bravo', n)) + old('more bravo') }); const other = await r.kept(); w.does('s2', [refTo(other)])
+    assert.deepEqual([await under(r.project, other), await few(r.project, other)], [[], []]); await w.until(() => mate.thread.some(t => t.text.includes('reported “Add snooze”'))); assert.ok(!mate.thread.some(t => t.text.includes('A few lines')))
+    w.accept('s2'); await w.until(() => w.hand('s2').hand?.placed); assert.match(read(r.project, 'main.txt'), /bravo/); assert.doesNotMatch(read(r.project, 'main.txt'), /alpha/)
+    w.accept('s1'); await w.until(() => w.hand('s1').hand?.state === 'clash')
+  }
 })
 test('the owner’s page names a few common lines with work of another Voyage, also once that was done over, and no longer once it is accepted', async () => {
   const r = setup('elsewhere'), w = world({ steps: [ONE], project: r.project }), mate = w.crew['first-mate']; mate.busy = undefined; w.approve(); await w.go()

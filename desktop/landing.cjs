@@ -5,7 +5,7 @@
 // What they accepted is followed until it is in or they leave it out, also when its Voyage closes or the plan drops its step.
 const fs = require('node:fs')
 const { cite, unmarked } = require('./marks.cjs')
-const { few, workOf, git, holds, leftOut, lost, mergeTree, resultsOf, under, undone, stopGit, trueOf, truly } = require('./work.cjs')
+const { few, workOf, git, holds, leftOut, lost, mergeTree, resultsOf, under, undone, stopGit, trueOf, truly, without } = require('./work.cjs')
 const { merge, mend, halfway, skipped, branchOf, Held } = require('./merge.cjs')
 const { line, name, who, when, keyOf } = require('./planned.cjs')
 
@@ -284,6 +284,8 @@ class Landing {
         const there = made?.at === at && !this.back.has(made.commit) ? await reached(dir, first ?? here, made) : false
         if (there) { done('in'); this.placed.delete(sha); continue }
         if (there === undefined) { done('unsure'); continue }
+        const undid = await without(dir, sha)
+        if (undid.his.length || undid.own.length) throw Object.assign(new Held('clash', [...undid.his, ...undid.own]), { undid: { his: !!undid.his.length, own: !!undid.own.length } })
         const early = await this.unsettled(dir, sha)
         this.beneath.set(id, early)
         if (early.length) continue
@@ -304,7 +306,7 @@ class Landing {
         // Whatever failed as the app went is tried again at the next start.
         if (this.closing) return
         if (!error.why) console.error('Accepted work not brought in:', error.message)
-        done(error.why ?? 'other', { ...(error.why === 'clash' ? { files: error.on.slice(0, 20), tip: await git(dir, ['rev-parse', 'HEAD']).catch(() => undefined), ...(error.quiet ? { quiet: true } : {}) } : error.on ? { on: error.on } : {}), ...(error.why === 'branch' ? { to: this.log.on(v.slug) } : {}) })
+        done(error.why ?? 'other', { ...(error.why === 'clash' ? { files: error.on.slice(0, 20), tip: await git(dir, ['rev-parse', 'HEAD']).catch(() => undefined), ...(error.quiet ? { quiet: true } : {}), ...(error.undid ? { undid: error.undid } : {}) } : error.on ? { on: error.on } : {}), ...(error.why === 'branch' ? { to: this.log.on(v.slug) } : {}) })
       } finally {
         // Until the project has been looked at again it is still on its way.
         this.since = undefined
@@ -318,7 +320,7 @@ class Landing {
   clashes(v, s) {
     const last = s.accepted && this.log && this.came(s), sha = trueOf(workOf(s.back?.refs)), at = this.placed.get(workOf(s.back?.refs))
     if (last?.how === 'clash' && (at?.in === false || at?.lost) && !this.outs(s.word)) void this.tell(v, keyOf('clash', s.word.id, last.at), at.lost?.back ? `Something “${name(s.step.title)}” removed is back in the project` : at.lost ? `Some changes from “${name(s.step.title)}” are missing from the project` : `“${name(s.step.title)}” clashes with the project`,
-      `The owner accepted this step, and ${at.lost?.back ? 'it is in the project. In the crew’s copy it had taken out work of an earlier step, and that work came in with the earlier step' : at.lost ? 'Git has it in the project’s history, but files it changed came without what it did there' : 'Marlotte couldn’t put it into the project, which is as it was'}.\n\n${cite(at.lost?.back ? 'Files where that is back' : at.lost ? 'Files that it changed' : 'Files that both have changed', last.files.join('\n'))}\n\nStep: ${s.n ? s.n + ', ' : ''}id ${name(s.step.id)}\nThe project as it is committed: ${last.tip}\nThe accepted work: ${sha}\n\nSettle it in your own copy, never in the project: ${at.lost?.back ? 'bring your copy up to the project, see in the accepted work what those files were to be, take out what isn’t to stay, commit that,' : at.lost ? `bring your copy up to the project, put the work back with “git diff ${sha}^1 ${sha} | git apply --3way”, as merging it does nothing, keep what each was for, commit that,` : `merge both of these there, keep what each was for, ${last.quiet ? 'see that what one side did in the files above is where the other side moved them, as Git can leave it out and still call the merge clean, commit the merge,' : 'commit the merge,'}`} and run the project’s tests. ${v.shut ? 'The Voyage isn’t open any more, so open it again with voyage_brief first. ' : ''}${s.dropped ? 'The plan no longer has this step, so put it back with voyage_plan first. ' : ''}Then report this step with voyage_report: what you settled and how, and what you checked. The owner accepts that, and Marlotte puts it into the project. If only they can say which should win, ask them.`)
+      `The owner accepted this step, and ${at.lost?.back ? 'it is in the project. In the crew’s copy it had taken out work of an earlier step, and that work came in with the earlier step' : at.lost ? 'Git has it in the project’s history, but files it changed came without what it did there' : 'Marlotte couldn’t put it into the project, which is as it was'}.\n\n${cite(at.lost?.back ? 'Files where that is back' : at.lost ? 'Files that it changed' : last.undid ? 'Files where the crew’s copy lost a change, as Git left it out when the project was taken in' : 'Files that both have changed', last.files.join('\n'))}\n\nStep: ${s.n ? s.n + ', ' : ''}id ${name(s.step.id)}\nThe project as it is committed: ${last.tip}\nThe accepted work: ${sha}\n\nSettle it in your own copy, never in the project: ${at.lost?.back ? 'bring your copy up to the project, see in the accepted work what those files were to be, take out what isn’t to stay, commit that,' : at.lost ? `bring your copy up to the project, put the work back with “git diff ${sha}^1 ${sha} | git apply --3way”, as merging it does nothing, keep what each was for, commit that,`  : last.undid ? `bring your copy up to the project, merge the accepted work, and put back what was done in those files, where they are now: ${[last.undid.his && `what the owner did, which “git show ${last.tip}:<file>” has`, last.undid.own && 'what the crew did, which is in its commits from before that'].filter(Boolean).join(', and ')}. Commit that,` : `merge both of these there, keep what each was for, ${last.quiet ? 'see that what one side did in the files above is where the other side moved them, as Git can leave it out and still call the merge clean, commit the merge,' : 'commit the merge,'}`} and run the project’s tests. ${v.shut ? 'The Voyage isn’t open any more, so open it again with voyage_brief first. ' : ''}${s.dropped ? 'The plan no longer has this step, so put it back with voyage_plan first. ' : ''}Then report this step with voyage_report: what you settled and how, and what you checked. The owner accepts that, and Marlotte puts it into the project. If only they can say which should win, ask them.`)
   }
   // The unaccepted work that a result has a few of the same lines as, by name, in whatever Voyage it is.
   common = new Map()
