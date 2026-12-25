@@ -48,7 +48,7 @@ const FORMS = [
   [/\/own-drafts-v1\/drafts\.json$/, bytes => { const { at, ...boxes } = JSON.parse(bytes); return entries(boxes, ([role, box]) => {
     const { since, sent = [], carried = [], ...now } = known(box, 'text pictures about pieces later since sent carried')
     return [...blank(now) ? [] : [same([role, now])],
-      ...sent.map(one => { const { kept, asked, went, held, later, ...press } = known(one, 'id at text pictures about pieces later kept asked repeats went held'); return same([role, press]) }),
+      ...sent.map(one => { const { kept, asked, went, held, later, ...press } = known(one, 'id at text pictures about pieces later kept asked repeats went held from comment local'); return same([role, press]) }),
       ...carried.map(one => { const { message, ...took } = known(one, 'key press message dropped'); return same([role, took]) })]
   }) }],
   [/\/voyage-drafts-v1\/drafts\.json$/, bytes => { const { fields = {}, talk = {} } = known(JSON.parse(bytes), 'at fields talk'); return [...entries(fields, one => blank(one[1], true) ? [] : [same(one)]), ...blank(talk, true) ? [] : [same(talk)]] }],
@@ -73,6 +73,9 @@ function things(file, bytes) {
 const apps = (file, { profile, crew }) => file.startsWith(profile + '/') || file === crew + '/own-project.json'
 const called = file => PRESSES.test(file) ? 'answers you gave' : talk(file) ? 'a conversation' : `words that aren’t sent or saved yet (${path.basename(path.dirname(file))})`
 const read = bytes => { try { return JSON.parse(bytes) } catch { return 'something' } }
+
+/** Whether it is one of the files in FORMS, in a form that isn't known there: a field was added to it, and not here. */
+const unknown = (file, bytes) => !!things(file, bytes).strange
 
 /** What it has, in words, or undefined. `at` names this app's own folders. */
 function wrote(file, bytes, at) {
@@ -115,4 +118,4 @@ function stored(keep, file, copy) {
   return keep.rowsIn(file).filter(name => !NOT.test(name) && has(name)).map(name => NAMES[name] ?? `something in ${name}`)
 }
 
-module.exports = { wrote, since, stored, unsent }
+module.exports = { wrote, since, unknown, stored, unsent }

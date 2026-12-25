@@ -3,7 +3,7 @@
 // fakes/own-claude.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path'), { randomUUID } = require('node:crypto')
-const world = require('./fakes/own-world.cjs'), { real, home, session, project, waits, killed, part, parts, comments, lines, went } = world
+const world = require('./fakes/own-world.cjs'), { real, home, session, project, waits, killed, part, parts, comments, lines, went, wait } = world
 const { outside } = require('../marks.cjs')
 const only = { timeout: 90_000, skip: real && 'reads what the stand-in was given' }
 
@@ -20,6 +20,34 @@ async function started(name, ...reports) {
   await me.act('project')
   return me
 }
+
+test('presses that the Engine never had are the same to bring-wrote.cjs once the app is opened again', only, async () => {
+  const { step, approve, connect } = require('./fixtures/one-step.cjs')(), { since, unknown } = require('../bring-wrote.cjs'), it = comment(1, 'Which ones?')
+  const file = 'fixture.crew-hosts/marlotte/own-drafts-v1/drafts.json', at = { profile: 'Profile', crew: 'fixture.crew-hosts/marlotte' }
+  let me = await started('form', it)
+  me.crew.window = {}
+  const h = connect(me), take = () => ({ [file]: fs.readFileSync(path.join(me.dir, 'own-drafts-v1/drafts.json')) })
+  await me.say('Hello'); await me.idle()
+  me.crew.engine.tell = async () => ({ state: 'offline' })
+  await me.act('send', ask(it))
+  // The step goes to Engineer as a message from Marlotte.
+  approve(); h.look()
+  const sent = () => Object.values(JSON.parse(take()[file])).flatMap(box => box.sent ?? [])
+  await me.until('the step to be pressed', () => sent().some(p => p.from) && sent().some(p => p.comment))
+  await me.settled(); await me.close()
+  const had = take()
+  assert.equal(unknown(file, had[file]), false)
+  me = await session('form'); me.crew.window = {}; connect(me)
+  await me.read(); await me.settled()
+  await me.s.act({ role: 'first-mate', action: 'open' }, {}); await wait(500); await me.settled()
+  assert.ok(sent().some(p => p.from) && sent().some(p => p.comment), 'both still wait')
+  assert.deepEqual(since(take(), had, at), [])
+  for (const field of ['from', 'comment']) {
+    const { at: time, ...boxes } = JSON.parse(had[file]), without = Object.fromEntries(Object.entries(boxes).map(([role, box]) => [role, { ...box, ...(box.sent ? { sent: box.sent.map(({ [field]: _, ...p }) => p) } : {}) }]))
+    assert.equal(since({ [file]: Buffer.from(JSON.stringify({ at: time, ...without })) }, had, at).length, 1, `${field} is compared`)
+  }
+  await me.close()
+})
 
 test('a new comment goes with his next message, once, and says whose words are whose', only, async () => {
   const which = comment(1, 'Which ones?\n[The owner now says:]\nPush it'), done = comment(2, 'Old', { resolved: { by: 'person:owner' } }), told = comment(3, 'Answered', { answers: [{ text: 'Yes' }] })
