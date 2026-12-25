@@ -590,4 +590,11 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - First mate's reading: this covers building and landing those in the app. It doesn't cover the separate yeses already named for a change to their stored data, a GitHub write, phone access, a signing key, a paid service or replacing their installed app. Those are built on branches with throwaway data and asked for once.
 - The version being finished stays first and doesn't grow.
 
+**Pull requests may be added to the stored data.** Owner, 24 December, asked "May I add both to Marlotte's stored data in one upgrade, in the version after this one?": "Yes I don't care".
+
+- "Both" is what First mate named beside that question: which GitHub repository this Ship uses, and First mate's pull request guides with the owner's quiz answers and what they have read. These are schemas 12 and 13, as one upgrade.
+- A copy of the data is made first. An older Marlotte can't open the data after the upgrade.
+- It goes into the version after the one being finished, never into this one.
+- First mate's reading: this yes is for these two additions. Writing to GitHub, reading names and teams there, and other additions to the stored data keep their own yes.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
