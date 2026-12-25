@@ -1,0 +1,18 @@
+/* The ways through a long conversation (browser/talk-jumps.ts). What waits further down has an edge; the rest is only words. */
+.development [data-own-below] { position: relative; flex: none; display: flex; justify-content: center; gap: var(--talk-space-8); padding-block: var(--talk-space-6); }
+.development [data-own-below][hidden], .development [data-own][data-view=box] [data-own-below], .development [data-own-back][hidden] { display: none; }
+.development :is([data-own-below] button, [data-own] [data-own-back][data-own-back]) { display: flex; align-items: center; justify-content: center; gap: var(--talk-space-6); min-width: var(--desk-target); min-height: var(--desk-target); background: var(--elevated); }
+.development :is([data-own-below] [data-quiet], [data-own] [data-own-back][data-own-back]) { border-color: transparent; background: none; color: var(--ink-2); }
+.development :is([data-own-below] [data-quiet], [data-own] [data-own-back][data-own-back]):hover { background: var(--selection); color: var(--ink); }
+@media (min-width: 48em) { .development :is([data-own-below] button, [data-own] [data-own-back][data-own-back]) { min-height: var(--desk-row); } }
+/* Always in view in the strip, so the keyboard coming to it scrolls nothing. */
+.development [data-own-head] button { scroll-margin-top: calc(-1 * (var(--crew-face-sheet) + 3 * var(--talk-space-16))); }
+/* No line is cut in half over it. */
+.development [data-own-below]::before { content: ''; position: absolute; inset: auto 0 100%; height: var(--talk-space-16); background: linear-gradient(transparent, var(--canvas)); pointer-events: none; }
+/* Beside something, or on a phone, the strip has room for the arrow alone. */
+.development [data-view=beside] [data-own-head] [data-own-back] span { display: none; }
+/* A finger's size there, in a strip that is no taller for it, so nothing under it moves. */
+@media (max-width: 47.99em) {
+  .development [data-own-head] [data-own-back] span { display: none; }
+  .development [data-own] [data-own-head] [data-own-back] { margin-block: calc((var(--crew-face-sheet) - var(--desk-target)) / 2); }
+}
