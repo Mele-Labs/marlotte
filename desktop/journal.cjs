@@ -931,7 +931,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       !isDeepStrictEqual(eligibility(view), eligibility(next))
     // What was read of the Voyage that leaves the screen still stands until its row changes.
     if (view?.state === 'ready' && next.state === 'ready' && view.voyage.slug !== next.voyage.slug && journals.get(view.steps))
-      others.set(view.voyage.slug, { mark: mark(view.voyage), at: Date.now(), all: journals.get(view.steps) })
+      others.set(view.voyage.slug, { mark: mark(view.voyage), at: Date.now(), all: journals.get(view.steps) }), missions.read(view.voyage, journals.get(view.steps))
     const moved = between(view, next, listing, rows); view = next
     const withdrawn = !!lastFiles && !isDeepStrictEqual(locateFiles(lastFiles.ticket)?.hashes,lastFiles.hashes)
     if (withdrawn) lastFiles = undefined

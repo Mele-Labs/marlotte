@@ -66,7 +66,7 @@ if (mode === 'down') { console.log('{"ok":false,"error":{"code":"unreachable"}}'
 const op = at('call'), input = JSON.parse(at('--input')), [kind, id] = at('--caller').split(':'), all = JSON.parse(fs.readFileSync(file, 'utf8')), T = '2026-12-16T21:30:00Z'
 const say = (ok, more) => { console.log(JSON.stringify({ ok, ...more, receipt: { id: 'r', op, v: Number(at('--op-version')), caller: { kind, id, via: 'socket', uid: 501 }, at: 'now', outcome: 'ok' } })); process.exit(ok ? 0 : 1) }
 const of = slug => all.filter(x => x.voyage === slug), waits = slug => of(slug).filter(x => x.body.status === 'requested' && !all.some(y => y.supersedes === x.id))
-const row = slug => ({ voyage: slug, scope: 'ship', title: slug, goal: 'A goal', status: 'open', level: 'recorded', entries: of(slug).length, through: of(slug).at(-1).seq, waiting: waits(slug).length, last_recorded_at: T })
+const row = slug => ({ voyage: slug, scope: of(slug).findLast(x => x.kind === 'voyage').body.scope, title: slug, goal: 'A goal', status: 'open', level: 'recorded', entries: of(slug).length, through: of(slug).at(-1).seq, waiting: waits(slug).length, last_recorded_at: T })
 if (op === 'voyage.list') say(true, { result: { voyages: ['reminders', 'a-day-off'].map(row) } })
 if (op === 'voyage.brief') say(true, { result: { voyage: row(input.voyage), assignments: [], handbacks: [], decisions: waits(input.voyage).map(x => ({ entry: x.id, question: x.body.question, waiting_on: 'owner' })), omitted: { steps: 0, assignments: 0, decisions: 0, handbacks: 0 } } })
 if (op === 'voyage.entries') say(true, { result: { entries: of(input.voyage).filter(x => input.key ? x.key === input.key : !(x.seq <= input.after)) } })
@@ -105,6 +105,15 @@ async function joined(t) {
   return { port, host, handlers, talk, page, plan, approval, worked, mode, all, add, until, now: v => card(talk.thread.find(i => i.id === v)),
     press: (v, words = '') => handlers['quiz-act'](null, { action: 'answer', voyage: v, question: host.card(talk.thread.find(i => i.id === v)).quiz.questions[0].entry, pick: 0, words }) }
 }
+test('a Mission keeps the name a Voyage gave it while that Voyage was on screen only between two draws of the page', { timeout: 60_000 }, async t => {
+  const w = await joined(t), names = () => w.handlers['operator-read']().journal.voyages.map(v => v.missionTitle)
+  for (const voyage of [V, OTHER]) w.add({ voyage, kind: 'voyage', supersedes: w.all().find(x => x.voyage === voyage).id, body: { title: voyage, goal: 'A goal', status: 'open', scope: 'mission:studio' }, ...(voyage === OTHER ? require('../mission-names.cjs').write('STUDIO', 'studio') : {}) })
+  // First mate starts one and then the next, and the page is given only the second.
+  for (const voyage of [OTHER, V]) assert.equal(await w.handlers['journal-choose'](null, voyage), true)
+  // Every look after that finds nothing new.
+  for (let i = 0; i < 3; i++) { await w.port.refresh(); await new Promise(go => setTimeout(go, 300)) }
+  assert.deepEqual(names(), ['STUDIO', 'STUDIO'])
+})
 test('an answer to First mate, in a quiz or to a decision, ends an earlier Stop, and one that isn’t taken doesn’t', { timeout: 60_000 }, async t => {
   const w = await joined(t)
   for (const [what, act] of [['quiz', () => w.press(V)], ['decision', () => w.handlers['sitting-act'](null, { action: 'answer', target: w.handlers['operator-read']().journal.decisions[0].entry, answer: 'Yes' })]]) {
