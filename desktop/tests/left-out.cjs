@@ -143,4 +143,8 @@ test('what one step’s result was left without is not said of the next step, un
   // The next step, begun from the project in the same copy.
   g('checkout', '-q', '-b', 'second', 'main'); put(copy, { 'b.txt': 'b\n' }); g('add', '-A'); g('commit', '-qm', 'Next')
   assert.deepEqual(await without(project, await keep(copy, project)), { his: [], own: [] })
+  // One that loses the same file again, in a merge of its own that it then squashes. Git's times are whole seconds.
+  await new Promise(go => setTimeout(go, 1100)); g('checkout', '-q', '-b', 'third', 'main~1')
+  put(copy, { 'one.js': NEW, 'moved.js': OLD, 'c.txt': 'c\n' }); g('add', '-A'); g('commit', '-qm', 'Third'); g('merge', '-q', '--no-edit', 'main'); g('reset', '-q', '--soft', 'main'); g('commit', '-qm', 'All')
+  assert.deepEqual(await own(await keep(copy, project)), ['one.js'])
 })

@@ -183,8 +183,8 @@ async function leftOut(dir, sha, tip, files) {
 // The files with a change that Git left out, without a word, as the crew merged the project into its copy or put its commits on it, and
 // that `tree` still lacks: the project's own change, or the crew's. The last places the copy was at count too: a merge can be squashed since.
 async function undid(dir, { own, tree, from, tip, others = [] }) {
-  // What another step's result said already isn't this one's, unless this copy still has that merge.
-  const told = new Set(); for (const one of others) for (const path of (await without(dir, one)).own) told.add(path)
+  // What another step's result said already isn't this one's, unless this copy still has that merge or made it since.
+  const told = new Map(), when = async one => parseInt((await about(dir, one)).at); for (const one of others) for (const path of (await without(dir, one)).own) told.set(path, Math.max(told.get(path) ?? 0, await when(one)))
   const out = { his: new Set(), own: new Set() }, seen = new Map(), FORM = ['log', '-z', '--format=%x01%H%x01%P%x01%an %ae %at']
   const log = async (...of) => (await git(dir, [...FORM, ...of])).split('\0').map(x => x.replace(/^\n/, '')), lost = ['--diff-merges=separate', '--diff-filter=D', '--name-only', '--no-renames']
   const read = x => { const [, sha, parents, who] = x.split('\x01'); return { sha, parents: parents.split(' ').filter(Boolean), who, files: new Set() } }
@@ -200,7 +200,7 @@ async function undid(dir, { own, tree, from, tip, others = [] }) {
       for (const [path, { to, side }] of base && by?.size ? [] : quiet) if (!now.has(path) && !by.has(path) && !by.has(to) && (await dropped(dir, a, b, tree, base)).has(path)) {
         // What the project itself has given up since is no loss.
         const change = (await changes(dir, base ?? await git(dir, ['merge-base', a, b]), from)).get(path)
-        if (change && !NONE.test(change.id)) out.his.add(path); else if (!await holds(dir, side ? b : a, tip) && (!told.has(path) || await holds(dir, sha, own))) out.own.add(path)
+        if (change && !NONE.test(change.id)) out.his.add(path); else if (!await holds(dir, side ? b : a, tip) && (!told.has(path) || await when(sha) > told.get(path) || await holds(dir, sha, own))) out.own.add(path)
       }
     }
   }
