@@ -133,7 +133,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   // Its mode comes from his settings, so none is claimed before Claude Code says it.
   assert.equal(await me.evaluate(`document.querySelector('[data-own-pick=mode]').ariaLabel`), 'As Claude Code is set')
   // A script's Send, just after he pressed something else, gives nobody a role.
-  await me.evaluate(`window.offlineVoyage.crew.own.act({ role: 'first-mate', action: 'send', text: 'From a script' })`)
+  // The folder is shown a moment before the crew has moved to it, and until then a message is refused.
+  for (let n = 0; (await me.evaluate(`window.offlineVoyage.crew.own.act({ role: 'first-mate', action: 'send', text: 'From a script' })`)).refused === 'busy'; n++) { assert.ok(n < 200, 'the crew in the folder'); await wait(50) }
   await me.says('First mate hasn’t started')
   await me.shot('1b-not-started')
   assert.equal((await owner('crew.roles', { scope: { ship: 'marlotte' } })).roles.length, 0)
