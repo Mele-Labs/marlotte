@@ -9,7 +9,7 @@ const { parentPort, workerData } = require('node:worker_threads')
 const { execFile } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const decision = require('./decision-text.cjs')
-const hold = require('./plan-hold.cjs')
+const hold = require('./plan-hold.cjs'), missionNames = require('./mission-names.cjs')
 const approval = require('./plan-approval.cjs')
 const presses = require('./presses.cjs')
 const acceptance = require('./acceptance.cjs')
@@ -277,7 +277,7 @@ const tools = [
         decided: v.of('decision').filter(d => d.body.status === 'resolved').map(d => ({ id: d.id, question: questionOf(d.body), ...answerOf(v, d), by: by(d), on: d.recorded_at })),
         handoff: v.of('handoff').at(-1)?.body, ...(unchecked ? UNCHECKED : {}) }
     } },
-  { name: 'voyage_create', input: O({ title: S('A few plain words.'), brief: S('What the owner wants and why, in plain language.'), mission: S('The Mission it belongs to, as voyages names it, or a short name for a new one. Leave out for none.'),
+  { name: 'voyage_create', input: O({ title: S('A few plain words.'), brief: S('What the owner wants and why, in plain language.'), mission: S('The Mission it belongs to, as voyages names it, or a short name for a new one, written as the owner should read it. Leave out for none.'),
     steps: L(STEP, 'The plan, if you have one: a few short steps.') }, ['title', 'brief']),
     description: 'Start a Voyage when the owner gives you a goal that takes more than a quick reply. The brief and plan then live there, where the owner can see and change them, and not in the chat.',
     async call({ title, brief, mission: m, steps }) {
@@ -286,7 +286,7 @@ const tools = [
       const scope = m && slug(m, 48)
       if (m && !scope) throw new Said('Give the Mission a name with letters or digits. Nothing was recorded.')
       const voyage = taken.has(name) ? name + '-' + randomUUID().slice(0, 6) : name
-      await record({ voyage, kind: 'voyage', body: { title, goal: brief, status: 'open', scope: scope ? 'mission:' + scope : 'ship' } })
+      await record({ voyage, kind: 'voyage', body: { title, goal: brief, status: 'open', scope: scope ? 'mission:' + scope : 'ship' }, ...(scope ? missionNames.write(m, scope) : {}) })
       if (!made) return { voyage, title }
       try { return { title, ...await plan(await read(voyage), made) } }
       catch (error) { return { voyage, title, plan_not_saved: error.message + ' The Voyage was created. Use voyage_plan for its plan.' } }

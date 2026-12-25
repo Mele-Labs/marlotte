@@ -664,7 +664,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   const handover = rulings && require('./handover.cjs').open({ ...sitting.lets, every: rulings.every, closed: rulings.closed, unread: rulings.unread, row: rulings.row, read: rulings.read, pressed: sitting.pressed, saw: sitting.saw, log: require('./merge.cjs').log(cfg.crew?.hostDir ?? cfg.state), mayMerge: () => view?.state === 'ready' && !view.lost, changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
   // Reads those that are new here or changed, one at a time and never in the way of the one on screen. The ones
   // the conversation names go first, open or not. One that couldn't be read waits for the next recheck.
-  let looking = false, mate
+  let looking = false, mate; const missions = require('./mission-names.cjs').open({ mark, recheck })
   async function readOthers() {
     if (!quiz?.joined() || looking || closed) return
     looking = true
@@ -673,18 +673,18 @@ async function open(pkg, handle, broadcast, options = {}) {
       const named = quiz.named(), first = v => named.has(v.slug) ? 0 : v.waiting ? 1 : 2
       const wanted = rows.filter(v => v.slug !== view.voyage.slug && (v.status === 'open' || named.has(v.slug)))
       for (const slug of others.keys()) if (slug !== view.voyage.slug && !wanted.some(v => v.slug === slug)) others.delete(slug)
-      return wanted.filter(v => { const kept = others.get(v.slug); return kept?.mark !== mark(v) || (kept.failed && Date.now() - kept.at >= recheck) }).sort((a, b) => first(a) - first(b))[0]
+      return wanted.filter(v => { const kept = others.get(v.slug); return kept?.mark !== mark(v) || (kept.failed && Date.now() - kept.at >= recheck) }).sort((a, b) => first(a) - first(b))[0] ?? missions.due(rows, view.voyage.slug)
     }
-    const read = []
+    const read = []; let named = false
     try {
       for (let v; (v = due());) {
         const kept = { mark: mark(v), at: Date.now(), all: others.get(v.slug)?.all }
-        try { const { all, partial } = await entries(cfg, v.slug); kept.all = partial ? undefined : all } catch { kept.failed = true }
-        others.set(v.slug, kept)
-        read.push(v.slug)
+        try { const { all, partial } = await entries(cfg, v.slug); kept.all = partial ? undefined : all; missions.read(v, all) } catch { kept.failed = true; missions.read(v) }
+        if (v.status !== 'open' && !quiz.named().has(v.slug)) { named = true; continue }
+        others.set(v.slug, kept); read.push(v.slug)
       }
     } finally { looking = false }
-    if (read.length && !closed) { broadcast('voyage-changed'); quiz.follow(read); quiz.moved(read) }
+    if ((named || read.length) && !closed) { broadcast('voyage-changed'); if (read.length) { quiz.follow(read); quiz.moved(read) } }
   }
   // A listed Voyage as Home and the sidebar show it. A quiz there counts once, however many questions it has.
   // One is running as soon as any of its steps is, whether or not the Engine has given that step to anyone.
@@ -1079,7 +1079,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       return false
     } finally { pin?.release() }
   })
-  const projected = () => sitting && view?.state === 'ready' ? { ...view, voyages: rulings.listed(view.voyages)?.map(going).map(v => v.started === false && handover.begun(v.slug) ? { ...v, started: true } : v).map(quizzed), ...rulings.beside(sitting.view(view)), steps: handover.steps(view.voyage.slug, view.steps), dropped: handover.dropped(view.voyage.slug), quiz: quiz.view(view.voyage.slug) } : view
+  const projected = () => sitting && view?.state === 'ready' ? { ...view, voyages: missions.on(rulings.listed(view.voyages), view.voyage.slug, journals.get(view.steps))?.map(going).map(v => v.started === false && handover.begun(v.slug) ? { ...v, started: true } : v).map(quizzed), ...rulings.beside(sitting.view(view)), steps: handover.steps(view.voyage.slug, view.steps), dropped: handover.dropped(view.voyage.slug), quiz: quiz.view(view.voyage.slug) } : view
   let handed // the Voyage the page was last given
   handle('operator-read', sender => {
     handed = view?.voyage?.slug
