@@ -8,7 +8,7 @@
 //
 // It is the owner's only with the proof of a press. Any program on this Mac can record as person:owner.
 const { createHash } = require('node:crypto')
-const { begun } = require('./plan-approval.cjs'), { moved, on } = require('./plan-lines.cjs')
+const { approvalOf, approves, begun, dropped, same: alike } = require('./plan-approval.cjs'), { moved, on } = require('./plan-lines.cjs')
 
 const OWNER = 'person:owner'
 const isOwner = name => name === 'owner' || String(name).startsWith('person:')
@@ -30,6 +30,14 @@ const people = (pressed = () => false) => {
 function relined(was, plan, s) {
   const had = was?.body.steps.find(x => x?.id === s.id), then = had && on(was, had)
   if (then && plan && moved(then, on(plan, s))) return { title: then.title, outcome: then.outcome, lines: then.lines ?? [] }
+}
+
+// Whether a step says something else in `plan` than in `then`, the plan its result came under, or was dropped since, and hasn't
+// started again. It is done again, so nobody accepts that result or sends it back. 'plan' while the owner has yet to approve it.
+function redoing(all, pressed, plan, then, s) {
+  if (!then || begun(s) || !approvalOf(all, pressed)) return
+  const was = then.body.steps.find(x => x?.id === s.id)
+  if (was && (dropped(all, then).has(s.id) || !alike(on(then, was), on(plan, s)))) return approves(all, pressed)(s) ? 'now' : 'plan'
 }
 
 // `pressed(entry)` says whether it is a press made in this app, and `saw(entry)` what was on show at it, as [{ handback, step }].
@@ -79,7 +87,7 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
     return (s && works.findLast(x => same(s, x))) ?? works.at(-1)
   }
   const sentBack = h => all.some(r => r.kind === 'return' && r.body.handback === h.id && (stands(r) || pressed(r)))
-
+  const redo = s => { const work = deciding(s.id), back = work && newest(work.id); return back && !sentBack(back) ? redoing(all, pressed, plan, planAt(back.seq), s) : undefined }
   // Whether a check that failed still counts against a result: any since it, or of what it handed over, until an
   // independent one of the same work passes.
   function failing(works, work, back) {
@@ -125,7 +133,7 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
 
   // The steps of the plan whose newest result waits for the owner. `was` is what was accepted before it, or for other words.
   const waiting = () => (plan?.body.steps ?? []).flatMap((s, i) => {
-    if (again(s)) return []
+    if (again(s) || redo(s)) return []
     const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x)), work = deciding(s.id), back = work && newest(work.id)
     if (!back || sentBack(back)) return []
     const got = of(work.id), was = got ? got.covers && !reworded(s, work.id) ? undefined : got : works.filter(a => a.seq < work.seq).map(a => of(a.id)).findLast(g => g?.on)
@@ -140,7 +148,7 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
     return [{ role: holder.role, ...(holder.alias === undefined ? {} : { alias: holder.alias }), ...(holder.provider === undefined ? {} : { provider: holder.provider }) }]
   })
 
-  return { of, read, inHand, sentBack, newest, deciding, claimed, final, reworded, settled, again, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
+  return { of, read, inHand, sentBack, newest, deciding, claimed, final, reworded, settled, again, redo, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
 }
 
 // Whether a step's newest result was sent back, and how many of those still say running from before that.
@@ -148,21 +156,34 @@ const wasSentBack = (work, s) => { const given = work.deciding(s.id), back = giv
 const returned = work => (work.plan?.body.steps ?? []).filter(s => s?.status === 'running' && !work.again(s) && wasSentBack(work, s)).length
 
 // The steps of a plan that the owner hasn't approved as they are now: those that started all the same, by title, and those
-// whose result was sent back. These did start with their word, and only their new words wait. `again` are the others that
+// whose result was sent back. One they accepted just as it is now is neither. Those sent back did start with their word, and only their new words wait. `again` are the others that
 // were started before, or have a result, and are done again for their new words.
-function unapproved(all, steps, pressed) {
-  const work = steps.length ? open(all, { pressed }) : undefined, redone = steps.filter(s => wasSentBack(work, s)), early = steps.filter(s => begun(s) && !redone.includes(s))
+function unapproved(all, given, book) {
+  const work = given.length ? open(all, book) : undefined, steps = given.filter(s => !work.step(s)), redone = steps.filter(s => wasSentBack(work, s)), early = steps.filter(s => begun(s) && !redone.includes(s))
   const did = s => !!work.deciding(s.id) || all.some(x => x.kind === 'plan' && x.body.steps?.some(y => y?.id === s.id && begun(y)))
   return { redone, early: early.map(s => s.title), again: steps.filter(s => !redone.includes(s) && !early.includes(s) && did(s)).map(s => s.title) }
 }
 
 // What First mate is told of started steps, as they are in a new plan that sends them back to wait for the owner. `all` is
 // from before it.
-function halted(all, steps, pressed) {
+function halted(all, steps, book) {
   if (!steps.length) return {}
-  const work = open(all, { pressed }), done = steps.filter(s => work.plan.body.steps.some(x => x.id === s.id && work.step(x))).map(s => s.title)
+  const work = open(all, book), done = steps.filter(s => work.plan.body.steps.some(x => x.id === s.id && work.step(x))).map(s => s.title)
   return { stopped: steps.map(s => s.title), stop: 'These had started. Their words or lines changed, so they wait for the owner again. Stop any work on them.',
     ...(done.length ? { accepted_before: done, again: 'The owner had accepted these. Once they approve the change, they are done again. If the change needs no new work, put these back as they were and give the line to a step still to come.' } : {}) }
 }
 
-module.exports = { halted, open, returned, unapproved, asks, people, OWNER }
+// The steps of `next`, a plan about to be recorded, that a plan before it sent back to wait for their new words or lines and
+// that it puts back just as the owner accepted them, each with the state it had then. Its work is done, so it starts nothing
+// and asks for nothing. One set waiting with its words as they were is to be done again, and stays so.
+function restored(all, next, book) {
+  const plans = all.filter(x => x.kind === 'plan' && Array.isArray(x.body.steps)), at = (p, id) => { const s = p?.body.steps.find(x => x?.id === id); return s && on(p, s) }
+  const had = s => { const n = plans.findLastIndex(p => begun(at(p, s.id)) && alike(at(p, s.id), on(next, s))), after = n < 0 ? undefined : n + 1 < plans.length ? at(plans[n + 1], s.id) : on(next, s); return after && !alike(at(plans[n], s.id), after) ? { ...s, status: at(plans[n], s.id).status } : undefined }
+  const back = next.body.steps.filter(s => s.status === 'waiting').flatMap(s => had(s) ?? [])
+  if (!back.length) return []
+  const steps = next.body.steps.map(s => back.find(b => b.id === s.id) ?? s), last = plans.at(-1)
+  const work = open([...all, { ...next, id: 'next', kind: 'plan', seq: all.at(-1).seq + 1, supersedes: last.id, body: { revision: Infinity, steps } }], book)
+  return back.filter(work.step)
+}
+
+module.exports = { halted, restored, open, returned, unapproved, asks, people, OWNER }

@@ -212,7 +212,7 @@ function fold(voyage, brief, journal, check) {
     const got = work.of(id), back = work.newest(id)
     if (got) need(text(got.record.body.accepted_by, 128) && text(got.record.body.judgment))
     // Accepted for what the step no longer says, so it waits for them again.
-    const old = step && !journal.partial ? work.reworded(step, id) : undefined, claim = work.claimed(id)
+    const old = step && !journal.partial ? work.reworded(step, id) : undefined, claim = work.claimed(id), redo = step && !journal.partial ? work.redo(step) : undefined
     // What was accepted before this: an earlier result of the same work, even one corrected since, or of the step's work before it.
     const prior = got || !step ? undefined : live.filter(a => a.body.step === b.step && a.seq < x.seq).map(a => work.of(a.id)).findLast(g => g?.on)
     const past = got ? got.covers && !old ? undefined : got : prior
@@ -240,7 +240,7 @@ function fold(voyage, brief, journal, check) {
       // Who says the owner accepted this, with no press of theirs here.
       ...(claim && !(got?.own && got.covers) ? { claimed: source(claim) } : {}),
       // The Engine takes no send-back of this work any more.
-      ...(back && work.final(id) ? { final: true } : {}),
+      ...(back && work.final(id) ? { final: true } : {}), ...(redo ? { redo } : {}),
       // Accepted, and reported again since, or its step reworded: `asked` is what it was accepted for.
       ...(back && past ? { acceptedBefore: { ...taken(past), ...(past.on ? { handback: past.on.id } : {}), ...(old ? { asked: { title: old.title, outcome: old.outcome, ...(old.lines ? { lines: old.lines } : {}) } } : {}) } } : {}),
     }
@@ -1159,7 +1159,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     try { act(); mate?.spoke?.(); return true } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
-      if (error instanceof Sitting.Moved) return 'changed'
+      if (error instanceof Sitting.Moved) return error.message || 'changed'
       throw error
     }
   }

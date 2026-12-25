@@ -286,7 +286,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
     const read = said => { const { choice, words } = decision.readAnswer(a.options, said); return { choice, words } }
     const settled = a.answer && same(at.all, a.answer.plan, a.current), answer = p && !gone ? { ...read(p.said), state: 'waiting' } : settled ? { choice: a.answer.choice, words: a.answer.words, state: 'recorded', at: a.now.recorded_at, entry: a.now.id, ...whose(a.now) } : undefined
     const z = reply(voyage), stands = z && standing(z), pending = answer?.state === 'waiting', how = settled && !pending && stands, late = z && !pending && stuck(z, stands)
-    const from = (a.approved ?? a.answers.at(-1))?.plan, ok = approves(at.all, sitting.pressed), { early, redone, again } = unapproved(at.all, a.current.body.steps.filter(s => !ok(s)), sitting.pressed)
+    const from = (a.approved ?? a.answers.at(-1))?.plan, ok = approves(at.all, sitting.pressed), { early, redone, again } = unapproved(at.all, a.current.body.steps.filter(s => !ok(s)), sitting)
     // A step that was dropped and is there again is new to them.
     const left = from ? dropped(at.all, from) : new Set(), back = new Set(a.current.body.steps.map(s => s.id).filter(id => left.has(id)))
     // What an approval would set going first, and the questions the plan was made without.

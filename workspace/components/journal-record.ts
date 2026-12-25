@@ -46,6 +46,8 @@ export type Assignment = Source & {
   // A crew member's word that the owner accepted it. It still waits for them.
   claimed?: Source
   final?: true
+  // Its step says something else since, so it is done again and this result isn't judged: once they approve the `plan`, or `now`.
+  redo?: 'plan' | 'now'
   // Its step has newer work, so this is history: read, and never accepted or sent back. `at` is when that was given out.
   replaced?: { at?: string }
 }

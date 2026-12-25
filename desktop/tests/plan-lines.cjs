@@ -148,6 +148,14 @@ test('what changed names each line and its list, and the order only where that c
     assert.deepEqual(next({ wrong: [LATE], wont: [NO, { step: 's2', what: 'Send texts', then: 'They cost money.' }] }), ['New in “What this won’t do” Send texts | They cost money.'])
     assert.deepEqual(next({ wrong: [LATE] }), ['Dropped in “What this won’t do” Send it by post | Email only for now.'])
     assert.deepEqual(next({ wrong: [{ ...LATE, step: 's1' }], wont: [NO] }), ['Which step a line belongs to'])
+    // Another line above it, or one that takes its place, is never said to have been it.
+    const SLEEPS = { step: 's2', what: 'The Mac sleeps', then: 'It goes on later.' }, NEW = 'New in “If something goes wrong” The Mac sleeps | It goes on later.', CHANGED = 'Changed in “If something goes wrong” It fails halfway | Nothing is kept. | Was: Those already sent stay sent.'
+    assert.deepEqual(next({ wrong: [SLEEPS, { ...LATE, then: 'Nothing is kept.' }], wont: [NO] }), [NEW, CHANGED])
+    assert.deepEqual(next({ wrong: [SLEEPS], wont: [NO] }), [NEW, 'Dropped in “If something goes wrong” It fails halfway | Those already sent stay sent.'])
+    // The same thing on two steps: each is compared with its own.
+    const both = (a, b) => of({ wrong: [{ ...LATE, step: 's1', then: a }, { ...LATE, then: b }] })
+    assert.deepEqual(rows(both('One.', 'Two.'), both('Three.', 'Two.')), ['Changed in “If something goes wrong” It fails halfway | Three. | Was: One.'])
+    assert.deepEqual(rows(both('One.', 'Two.'), both('Three.', 'Four.')), ['Changed in “If something goes wrong” It fails halfway | Three. | Was: One.', 'Changed in “If something goes wrong” It fails halfway | Four. | Was: Two.'])
     const two = of({ wrong: [LATE, { ...LATE, what: 'It is slow' }] }), turned = two.map(s => ({ ...s, ...(s.lines ? { lines: [...s.lines].reverse() } : {}) }))
     assert.equal(samePlan(two, turned), true); assert.equal(lines.moved(two[1], turned[1]), false); assert.equal(lines.moved(two[1], base[1]), true)
     assert.deepEqual(rows(base, [...base].reverse()), ['The order of the steps'])

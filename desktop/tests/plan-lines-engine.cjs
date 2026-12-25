@@ -47,7 +47,12 @@ function app() {
   const quiz = require('../quiz.cjs').open({ sitting, now: v => shown.get(v), voyages: () => [...shown.keys()], changed() {} })
   require('./fixtures/quiz-journal.cjs').conversation(quiz)
   const approval = voyage => { look(voyage); return quiz.view(voyage)?.approval }
-  return { approval, async approve(voyage) { const { open } = approval(voyage); assert.ok(open); quiz.act({ action: 'approve', question: open }, voyage); await sitting.idle(); look(voyage); quiz.follow(); await wait(5); assert.equal(approval(voyage).open, undefined) } }
+  // Accept on the newest result of a step, as its page has it.
+  async function accept(voyage, step, more) {
+    look(voyage); const { all, view } = shown.get(voyage), work = all.findLast(x => x.kind === 'assignment' && x.body.step === step), back = all.findLast(x => x.kind === 'handback' && x.body.assignment === work.id)
+    sitting.act({ action: 'accept', target: work.id, judgment: 'Accepted.', handback: back.id }, { ...view, steps: view.steps.map(s => s.id === step ? { ...s, assignment: { entry: work.id, handback: { entry: back.id }, ...more } } : s) }); await sitting.idle(); look(voyage); return sitting.view(shown.get(voyage).view)[work.id]?.state
+  }
+  return { approval, accept, async approve(voyage) { const { open } = approval(voyage); assert.ok(open); quiz.act({ action: 'approve', question: open }, voyage); await sitting.idle(); look(voyage); quiz.follow(); await wait(5); assert.equal(approval(voyage).open, undefined) } }
 }
 
 async function handedBack({ fm, me, voyage, write }) {
@@ -67,6 +72,26 @@ async function handedBack({ fm, me, voyage, write }) {
   // Work under way whose title changes stops, as it does without its status.
   const [a, b] = await back(), stopped = await fm.use('voyage_plan', { voyage: v, steps: [{ ...a, title: 'Write it anew' }, b] })
   assert.deepEqual([stopped.stopped, plan(v).body.steps.map(s => s.status), kept(v).length], [['Write it anew'], ['waiting', 'held'], 2])
+}
+
+// A result whose step has changed since, accepted from a page drawn before that.
+async function tooLate({ fm, me, voyage, write }) {
+  const v = await voyage(); await write(v, { wrong: [LATE] }); await me.approve(v)
+  for (const [step, state] of [['s1', 'done'], ['s2', 'running']]) await fm.use('voyage_step', { voyage: v, step, state })
+  await fm.use('voyage_report', { voyage: v, step: 's2', result: 'It arrived.' }); await fm.use('voyage_plan', { voyage: v, wrong: [] })
+  const all = journal(v).length; assert.equal(await me.accept(v, 's2'), 'stale'); assert.equal(journal(v).length, all)
+}
+async function putBack({ fm, me, voyage, write }) {
+  const v = await voyage(); await write(v, { wrong: [LATE] }); await me.approve(v)
+  await fm.use('voyage_step', { voyage: v, step: 's1', state: 'done' }); await fm.use('voyage_step', { voyage: v, step: 's2', state: 'running' }); await fm.use('voyage_report', { voyage: v, step: 's2', result: 'It arrived.' }); await me.accept(v, 's2'); await fm.use('voyage_step', { voyage: v, step: 's2', state: 'done' })
+  const read = () => require('../acceptance.cjs').open(journal(v), require('../presses.cjs').book(host)).step(plan(v).body.steps[1]), was = plan(v).body.steps; assert.equal(read(), true)
+  const changed = await fm.use('voyage_plan', { voyage: v, wrong: [{ ...LATE, then: 'Nothing is kept.' }] }); assert.deepEqual([changed.accepted_before, plan(v).body.steps[1].status, read()], [['Send it'], 'waiting', false])
+  // Its result isn't theirs to accept then.
+  await assert.rejects(me.accept(v, 's2', { redo: 'plan' }), { message: 'again' })
+  const count = journal(v).filter(x => x.kind === 'plan').length, put = await fm.use('voyage_plan', { voyage: v, wrong: [LATE] })
+  assert.deepEqual([put.accepted_again, put.stopped, plan(v).body.steps, read(), journal(v).filter(x => x.kind === 'plan').length], [['Send it'], undefined, was, true, count + 1])
+  // Again, with the steps given too, and nobody says that it started without them.
+  await fm.use('voyage_plan', { voyage: v, wrong: [{ ...LATE, then: 'Nothing is kept.' }] }); assert.deepEqual((await fm.use('voyage_plan', { voyage: v, steps: STEPS, wrong: [LATE] })).accepted_again, ['Send it']); assert.equal(me.approval(v).begun, undefined)
 }
 
 test('plan lines against the Engine', { timeout: 300_000 }, async t => {
@@ -128,6 +153,8 @@ test('plan lines against the Engine', { timeout: 300_000 }, async t => {
     const stopped = await fm.use('voyage_plan', { voyage: v, wrong: [] })
     assert.deepEqual([stopped.stopped, plan(v).body.steps[1].status, kept(v)], [['Send it'], 'waiting', [as('wont', NO)]])
   })
+  await t.test('an accepted step that is changed and put back is done again in that same entry', () => putBack({ fm, me, voyage, write }))
+  await t.test('an accept of a result whose step changed first records nothing', () => tooLate({ fm, me, voyage, write }))
   await t.test('the steps voyage_read gives can be handed back, with one line or one title changed', () => handedBack({ fm, me, voyage, write }))
   await t.test('a line goes with its step or its list, and First mate is told', async () => {
     const v = await voyage(); await write(v, { wrong: [LATE], wont: [NO] })

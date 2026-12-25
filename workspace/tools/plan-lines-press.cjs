@@ -106,20 +106,25 @@ async function accepted(browser, width, theme) {
   const at = '2026-12-25T07:20:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }, [, two] = DELETE.steps, w = `${width} ${theme}, accepted and changed: `, flat = async l => (await l.innerText()).replace(/\s+/g, ' ').trim()
   const list = (list, of) => of.map(({ what, then }) => ({ list, what, then })), wont = list('wont', DELETE.lines.wont), was = [...list('wrong', DELETE.lines.wrong), ...wont], now = [{ ...was[0], then: 'The Page comes back whole, and you delete it again.' }, ...wont]
   for (const [name, step] of [['line', {}], ['title', { title: 'Delete a Page for ever' }]]) {
-    const row = { ...by, id: 's1', role: 'engineer', status: 'done', title: two.title, outcome: two.outcome, ...step, lines: now, assignment: { entry: 'as1', seq: 11, step: 's1', holder: { role: 'engineer', agent: true }, ...by, checks: [],
+    const row = { ...by, id: 's1', role: 'engineer', status: 'waiting', title: two.title, outcome: two.outcome, ...step, lines: now, assignment: { redo: 'plan', entry: 'as1', seq: 11, step: 's1', holder: { role: 'engineer', agent: true }, ...by, checks: [],
       handback: { entry: 'hb1', seq: 21, ...by, by: 'engineer', outcome: 'You can delete an archived Page for good, and see which copies stay.', refs: [], commits: [], claims: ['Deleted a Page and searched for its words'] },
       acceptedBefore: { ...by, by: 'owner', agent: false, own: true, judgment: 'Accepted.', acceptedBy: 'owner', asked: { title: two.title, outcome: two.outcome, lines: was } } } }
     const { page, context } = await open(browser, { width, height: 1100, theme, crew: { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }, own: [{ kind: 'you', text: 'Hello' }],
-      journal: { state: 'ready', read: at, voyages: [v('delete', DELETE.title, 'ship', { started: true })], voyage: { slug: 'delete', title: DELETE.title, status: 'open', recorded: at, goal: '' }, revision: 4, omitted: 0, partial: false, sitting: {}, steps: [row], decisions: [], decided: [] } })
+      journal: { state: 'ready', read: at, voyages: [v('delete', DELETE.title, 'ship', { started: true })], voyage: { slug: 'delete', title: DELETE.title, status: 'open', recorded: at, goal: '' }, revision: 4, omitted: 0, partial: false, sitting: {}, steps: [row], decisions: [], decided: [],
+        quiz: { approval: { covers: ['ve_p'], asked: true, open: 've_p', revised: true, again: [step.title ?? two.title], from: [{ id: 's1', role: 'engineer', title: two.title, outcome: two.outcome, lines: was }], first: { n: 1, title: step.title ?? two.title, role: 'engineer' } } } } })
     const shot = async what => { if (process.argv[3]) { fs.mkdirSync(process.argv[3], { recursive: true }); await page.mouse.move(0, 0); await page.waitForTimeout(300); await page.screenshot({ path: path.join(process.argv[3], `${what}-${width}-${theme}.png`) }) } }
     const ROW = 'Changed in “If something goes wrong” Marlotte closes while a Page is being deleted The Page comes back whole, and you delete it again. Was: The Page stays hidden, and deleting finishes when you open Marlotte again.'
     if (width < 1024) await page.locator('[data-rail-toggle]').click()
     await page.locator('nav [data-journey-row]').click(); await until(page, 'journal-title'); await page.locator('[data-voyage-views] [data-view=results]').click()
     const card = page.locator('[data-result]'); await card.waitFor({ timeout: 5000 }); const said = await flat(card)
-    check(w + `${name}: the card names the changed line, above Accept`, said.includes(ROW) && said.indexOf(ROW) < said.lastIndexOf('Accept') && said.split(ROW).length === 2, said); if (name === 'line') await shot('results-changed')
+    const AGAIN = 'Once you approve the plan, this will be done again.', offers = () => page.locator('.journey').getByRole('button', { name: /^(Accept|Send back)$/ }).count()
+    check(w + `${name}: the card names the changed line, says the step is done again, and offers no Accept`, said.split(ROW).length === 2 && said.endsWith(AGAIN) && !await offers(), said); if (name === 'line') await shot('results-changed')
     await card.locator('[data-proof]').click(); const box = page.locator('[data-reworded]'); await box.waitFor({ timeout: 5000 }); const both = await flat(box)
     check(w + `${name}: its page has ${name === 'line' ? 'the changed line alone' : 'both titles, and the line below'}`, both === (name === 'line' ? ROW : `When you accepted it ${two.title} Now ${step.title} ${ROW}`), both)
-    check(w + `${name}: and it fits`, await fits(page, '[data-reworded]') && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(name === 'line' ? 'step-changed' : 'step-retitled'); await context.close()
+    const all = await flat(page.locator('.journey')); check(w + `${name}: its page says so once, and offers no Accept either`, all.split(AGAIN).length === 2 && !await offers(), all)
+    check(w + `${name}: and it fits`, await fits(page, '[data-reworded]') && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(name === 'line' ? 'step-changed' : 'step-retitled')
+    await page.locator('[data-step-back]').click(); await page.locator('[data-voyage-views] [data-view=overview]').click(); await page.waitForTimeout(300); const over = await flat(page.locator('.journey'))
+    check(w + `${name}: the plan is the one thing that waits for them`, await page.locator('[data-need]').count() + await page.locator('[data-approve-yes]').count() <= 1 && !/Review step/.test(over) && /approve/i.test(over), over); if (name === 'line') await shot('overview-changed'); await context.close()
   }
 }
 
