@@ -3,7 +3,7 @@ import type { OwnAbout, OwnItem, OwnPicture } from '../components/own-session'
 import { hintOf, markedName, namesOf, othersOf, pictureHTML, plainName } from '../components/picture-marks'
 import { CARRIES } from './own-pictures'
 import { board } from './picture-board'
-import { FULL, keeper, type Keeper, type Place } from './picture-keeper'
+import { atBox, FULL, keeper, type Keeper, type Place } from './picture-keeper'
 
 // A picture opened large, to draw on and send back. What is drawn is never in the picture it is drawn on: the marked one is
 // a new picture in the message box, and is kept there as any other (own-pictures.ts), from the first line drawn. The words
@@ -77,6 +77,7 @@ function show(host: Host, kept: Keeper, from: HTMLElement | From): Promise<boole
   async function go() {
     if (send.disabled || going) return
     if (words.value.trim()) kept.along()
+    kept.retry()
     going = true
     stands()
     // Never without the marks that are in sight. It isn't put away before that is known.
@@ -134,7 +135,7 @@ export function pictureMarks(host: Host) {
     if (open) return
     open = true
     try {
-      works = works.filter(w => w.holds() || w.making())
+      works = works.filter(w => w.holds() || w.making() || w.lost())
       let kept = works.find(w => own ? w.had(picture) : !w.own && w.src === picture.src)
       if (!kept) {
         const image = await loaded(picture.src).catch(() => undefined)
@@ -143,7 +144,7 @@ export function pictureMarks(host: Host) {
       }
       const sent = await show(host, kept, from), was = kept
       // Put away with marks that couldn't be added, the box says why.
-      if (!sent) void was.safe().then(safe => { if (!safe) host.say(was.why()) })
+      if (!sent) void was.safe().then(safe => { if (!safe) host.say(atBox(was.why())) })
       return { kept, sent }
     } finally { open = false }
   }

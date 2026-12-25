@@ -18,7 +18,9 @@ export type Place = {
 const MOST = 5_000_000
 // The thinnest a mark is in what is sent, in the picture's own points.
 const THIN = 3
-export const FULL = `One message can carry ${CARRIES} things. Take one out first.`
+export const FULL = `One message can carry ${CARRIES} things. Go back and take one out of your message first.`
+// The same under the box, where there is nothing to go back to.
+export const atBox = (why: string) => why.replace('Go back and take', 'Take')
 const read = (b: Blob) => new Promise<string>((go, no) => { const r = new FileReader(); r.onload = () => go(String(r.result)); r.onerror = no; r.readAsDataURL(b) })
 
 // The picture with its marks, looked at for size once they are on it. Smaller rather than not at all.
@@ -47,12 +49,12 @@ export function keeper(place: Place, { src, name, came }: { src: string; name: s
   // Each state of the drawing, for Undo, and every one of it that the box has had.
   const all: Line[][] = [[]], had = new Set(came ? [came] : [])
   let now = came, on: Promise<void> | undefined, again = false, out = false, lost = false, along = false, why = '', inks: Inks = { pen: '', edge: '' }, view: ((why: string) => void) | undefined
-  const says = (words: string) => { why = words; view ? view(why) : place.say(why) }
+  const says = (words: string) => { why = words; view ? view(why) : place.say(atBox(why)) }
   // One after another, and only the newest of what was drawn meanwhile.
   async function one() {
+    lost = true
     const lines = all.at(-1)!, next = lines.length || along && src.length > MOST ? await marked(image, src, lines, inks) : along ? src : came?.src
     if (again || out) return
-    lost = true
     if (lines.length && !next) return says('This picture is too large to send with marks on it.')
     const file = next && await place.file(next).catch(() => false as const)
     if (again || out) return
@@ -65,7 +67,16 @@ export function keeper(place: Place, { src, name, came }: { src: string; name: s
     place.put(at < 0 ? [...there, ...(p ? [p] : [])] : there.flatMap((x, n) => n !== at ? [x] : p ? [p] : []))
     says(!p || file ? '' : 'This can’t be kept on this Mac. Send it before you quit.')
   }
-  async function write() { while (again && !out) { again = false; await one() } }
+  // What goes wrong on the way is said, and the marks stay here to be tried again.
+  async function write() {
+    while (again && !out) {
+      again = false
+      try { await one() } catch (error) {
+        console.error('Marks not added:', error)
+        if (!again && !out) says(`${all.at(-1)!.length ? 'Your marks' : 'This picture'} couldn’t be added. Press Send in the picture to try again.`)
+      }
+    }
+  }
   function keep() { again = true; if (!on) { on = write().finally(() => { on = undefined }); place.awaits(on) } }
   return {
     src, name, image, all, had: (p: OwnPicture) => had.has(p),
@@ -80,10 +91,13 @@ export function keeper(place: Place, { src, name, came }: { src: string; name: s
     along() { if (now || along || all.at(-1)!.length) return; along = true; keep() },
     // The owner took it out of the box. What is being made of it isn't put back.
     drop() { out = true; now = undefined },
-    making: () => !!on,
+    making: () => !!on && !out,
+    // What is drawn isn't in the box, though nothing is being made.
+    lost: () => lost && !on && !out,
+    retry() { if (lost && !on) keep() },
     holds: () => !!now && place.pictures().includes(now),
-    // Once nothing is being made: whether the box has the marks as they are drawn.
-    async safe() { while (on) await on; return !lost },
+    // Once nothing is being made: whether the box has the marks as they are drawn, or the owner took the picture out of it.
+    async safe() { while (on) await on; return out || !lost },
   }
 }
 export type Keeper = ReturnType<typeof keeper>
