@@ -1,6 +1,6 @@
 /* The ways through a long conversation (browser/talk-jumps.ts). What waits further down has an edge; the rest is only words. */
 .development [data-own-below] { position: relative; flex: none; display: flex; justify-content: center; gap: var(--talk-space-8); padding-block: var(--talk-space-6); }
-.development [data-own-below][hidden], .development [data-own][data-view=box] [data-own-below], .development [data-own-back][hidden] { display: none; }
+.development [data-own-below] button[hidden], .development [data-own-below][hidden], .development [data-own][data-view=box] [data-own-below], .development [data-own-back][hidden] { display: none; }
 .development :is([data-own-below] button, [data-own] [data-own-back][data-own-back]) { display: flex; align-items: center; justify-content: center; gap: var(--talk-space-6); min-width: var(--desk-target); min-height: var(--desk-target); background: var(--elevated); }
 .development :is([data-own-below] [data-quiet], [data-own] [data-own-back][data-own-back]) { border-color: transparent; background: none; color: var(--ink-2); }
 /* Filled only while it is held down: the pointer, or the last touch, is still over it when they have gone on reading. */
@@ -13,6 +13,10 @@
 .development [data-own-below][data-over] { --row: calc(var(--desk-target) + 2 * var(--talk-space-6)); box-sizing: border-box; height: var(--row); margin: calc(-1 * var(--row)) calc(-1 * var(--talk-space-16)) 0; background: var(--canvas); }
 @media (min-width: 48em) { .development [data-own-below][data-over] { --row: calc(var(--desk-row) + 2 * var(--talk-space-6)); } }
 .development [data-own-scroll]:has(+ [data-own-below][data-over]:not([hidden])) { scroll-padding-bottom: calc(var(--desk-target) + 2 * var(--talk-space-16)); }
+.development [data-own-back][data-gone] { visibility: hidden; }
+/* Only the buttons take a press. */
+.development [data-own-below] { pointer-events: none; }
+.development [data-own-below] button { pointer-events: auto; }
 /* No line is cut in half over it. */
 .development [data-own-below]::before { content: ''; position: absolute; inset: auto 0 100%; height: var(--talk-space-16); background: linear-gradient(transparent, var(--canvas)); pointer-events: none; }
 /* In the strip each button's own space keeps it from the next, and its name opens under it, where there is room for it. */

@@ -76,13 +76,13 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const watch = (block?: HTMLElement) => { watched = block; if (block) { held = undefined; pinned = false; noted() } }
   const jumps = talkJumps({ el, scroller, thread, head, edge, move, on: toBelow, letGo() { watched = held = undefined; pinned = false } })
   const onto = () => { watched = held = undefined; pinned = true; noted() }
+  const asksFor = (id: string) => { /* a plan in an agent's own form too */ const i = items.get(id); return cards.waits(id) ?? (ownAsks(i) && !ownInBox(i) ? 'plan' : undefined) }
   const paintBelow = () => {
-    const row = unseen && rows.get(unseen)
-    if (!row || row.getBoundingClientRect().top < edge().foot - 24) unseen = undefined
+    if (!((rows.get(unseen ?? '')?.getBoundingClientRect().top ?? -Infinity) >= edge().foot - 24)) unseen = undefined
     // At something that asks, they are where they need to be. One they scrolled up from is what is below.
-    const foot = get('[data-own-box]').getBoundingClientRect().top, away = !pinned && !held && !watched, asking = [...waiting].flatMap(id => rows.has(id) ? [{ id, at: rows.get(id)!.getBoundingClientRect() }] : [])
-    due = unseen ?? (away ? asking.filter(x => x.at.top >= foot).at(-1)?.id : undefined)
-    jumps.paint(due ? cards.waits(due) ?? 'new' : undefined, away && !asking.some(x => x.at.top < foot && x.at.bottom > edge().top))
+    const foot = get('[data-own-box]').getBoundingClientRect().top, away = !pinned && !held && !watched, asking = (away && page?.order || []).flatMap(id => asksFor(id) && rows.has(id) ? [{ id, at: rows.get(id)!.getBoundingClientRect() }] : [])
+    due = asking.filter(x => x.at.top >= foot).at(-1)?.id ?? unseen
+    jumps.paint(due ? asksFor(due) ?? 'new' : undefined, away && !asking.some(x => x.at.top < foot && x.at.bottom > edge().top))
   }
   // Whether they moved the page since it was last looked at, and so let go of what it follows. It is also moved with no
   // word of theirs: what got shorter leaves it at its end. How they moved it doesn't matter, as assistive technology and
@@ -164,7 +164,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // On to what waits below, or to the end.
   function toBelow() {
     const id = due
-    if (id && cards.waits(id)) { bring(id); asks(id)?.querySelector<HTMLElement>(':is([id$=quiz-title], [id$=approve-title])')?.focus({ preventScroll: true }) }
+    if (id && asksFor(id)) { bring(id); const at = asks(id)!, title = at.querySelector<HTMLElement>(':is([id$=quiz-title], [id$=approve-title])') ?? at; if (title === at) at.tabIndex = -1; title.focus({ preventScroll: true }) }
     else { field.focus({ preventScroll: true }); jumps.glide(() => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop, () => { onto(); follow(); paintBelow() }) }
     paintBelow()
   }
@@ -317,7 +317,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         if (row) rest(row)
         })
         arrive(next.order.filter(id => !known.has(id)))
-        put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.order.flatMap(id => items.get(id) ?? []), next.state === 'idle' && within() && host()?.work?.() ? 'Sending' : ''))
+        jumps.around(() => put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.order.flatMap(id => items.get(id) ?? []), next.state === 'idle' && within() && host()?.work?.() ? 'Sending' : '')))
         get('[data-lamp-load]').hidden = !next.reading
         put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)

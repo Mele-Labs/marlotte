@@ -88,7 +88,7 @@ const BELOW: Record<Below, string> = { quiz: 'First mate has questions', plan: '
 // As many of its words as there is room for.
 export const BACK = ['Your previous message', 'Previous', ''] as const
 export const backHTML = (words: string) => icon('chevu') + (words && `<span>${words}</span>`)
-export const belowHTML = (what: Below) => `<button type="button"${what === 'end' ? ' data-tip="⌥⌘↓" data-quiet' : ''}>${BELOW[what]}${icon('chevd')}</button>`
+export const belowHTML = (what: Below) => BELOW[what] + icon('chevd')
 
 export type CardPlace = { at: string; voyage?: string; quiz: QuizPlace; plan?: ApprovalPlace; on?: 'beside' | 'said'; page?: string; kept?: KeptWords[] }
 // `voyage` is Home's own card of it.

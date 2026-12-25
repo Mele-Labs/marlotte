@@ -33,7 +33,7 @@ const part = async (what, run) => { try { await run() } catch (e) { check(what +
 
 async function look(browser, width, theme) {
   const at = `${width} ${theme}`, s = await talk(browser, { width, theme }), { page, back, below } = s
-  check(`${at}: at the end there is nothing to press`, await back.isHidden() && await below.count() === 0)
+  check(`${at}: at the end there is nothing to press`, await back.isHidden() && await below.isHidden())
   await s.shot(`${width}-${theme}-1-end`)
   await s.wheel(-60)
   const size = await s.scroller.evaluate(x => x.clientHeight), words = await page.evaluate(() => [...document.querySelectorAll('[data-own-item=role]')].at(-1).getBoundingClientRect().top)
@@ -57,7 +57,7 @@ async function look(browser, width, theme) {
   for (let i = 0; i < 9 && await back.isVisible(); i++) { await back.click(); await page.waitForTimeout(550); const l = await s.lands(); seen.push(l); if (i === 0) await s.shot(`${width}-${theme}-3-previous`) }
   check(`${at}: each press goes one message further back, to its start, until the first`, seen.length >= 4 && seen.at(-1).n === 0 && seen.every((x, i) => (!i || x.n === seen[i - 1].n - 1) && (x.n === 0 || Math.abs(x.by) <= 2)), seen)
   await below.click(); await page.waitForTimeout(600)
-  check(`${at}: and one press goes back to the end, where both are gone`, await s.left() <= 1 && await back.isHidden() && await below.count() === 0, await s.left())
+  check(`${at}: and one press goes back to the end, where both are gone`, await s.left() <= 1 && await back.isHidden() && await below.isHidden(), await s.left())
   await s.context.close()
 }
 
@@ -67,7 +67,7 @@ async function rest(browser) {
     await s.wheel(-120, 3); await back.click(); await page.waitForTimeout(500)
     const was = await s.lands(); await s.adds({ kind: 'role', text: more.repeat(6) }); await page.waitForTimeout(300)
     const now = await s.lands()
-    check('what comes meanwhile moves nothing, and the one button says it is new', now.n === was.n && now.by === was.by && await below.count() === 1 && await below.innerText() === 'New below', [was, now, await below.allInnerTexts()])
+    check('what comes meanwhile moves nothing, and the one button says it is new', now.n === was.n && now.by === was.by && await below.isVisible() && await below.innerText() === 'New below', [was, now, await below.allInnerTexts()])
     await s.shot('new-below')
     await below.click(); await page.waitForTimeout(60); await s.adds({ kind: 'role', text: more.repeat(6) }); await page.waitForTimeout(700)
     check('more that comes on the way to the end is reached too', await s.left() <= 1, await s.left())
@@ -102,7 +102,7 @@ async function rest(browser) {
     for (let i = 0; i < 8 && await back.isVisible(); i++) { await page.keyboard.press('Enter'); await page.waitForTimeout(450) }
     check('at the first of them the keyboard is on that message', await on() === 'you', await on())
     await page.keyboard.press('Alt+Meta+ArrowDown'); await page.waitForTimeout(600)
-    check('⌥⌘↓ goes to the end, with the keyboard in the message box', await s.left() <= 1 && await on() === 'TEXTAREA' && await below.count() === 0, [await s.left(), await on()])
+    check('⌥⌘↓ goes to the end, with the keyboard in the message box', await s.left() <= 1 && await on() === 'TEXTAREA' && await below.isHidden(), [await s.left(), await on()])
     check('both have names a screen reader says', await back.getAttribute('aria-label') === 'Your previous message')
     await s.context.close()
   })
@@ -122,6 +122,65 @@ async function rest(browser) {
     check(`${where} ${width}: both ways are there and work`, strip === (where !== 'Home') && wide && says === (where === 'Home' ? 'Your previous message' : 'Previous') && top <= 2 && await s.left() <= 1, [strip, wide, top, await s.left(), says])
     await s.context.close()
   })
+}
+
+async function presses(browser) {
+  await part('the strip at the foot', async () => {
+    const s = await talk(browser), { page, below } = s
+    await s.wheel(-120, 4); const was = await s.top(), row = await page.locator('[data-own-below]').boundingBox(), b = await below.boundingBox()
+    await page.mouse.click(row.x + 60, row.y + row.height / 2); await page.mouse.click(b.x - 40, b.y + b.height / 2); await page.waitForTimeout(500)
+    check('a press beside the button goes nowhere', await s.top() === was, [was, await s.top()])
+    // Nothing new is drawn while a press is down, but the page can still move, and the words with it.
+    await s.adds({ kind: 'role', text: more.repeat(12) }); await page.waitForTimeout(300); const first = await below.innerText()
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await s.scroller.evaluate(x => { x.scrollTop = x.scrollHeight - x.clientHeight - 150 }); await page.waitForTimeout(300)
+    const then = await below.innerText(), left = await s.left(); await page.mouse.up(); await page.waitForTimeout(600)
+    check('a press begun on one thing it says ends on the same button when that changes meanwhile', first === 'New below' && then === 'Latest' && left > 100 && await s.left() <= 1, [first, then, left, await s.left()])
+    await s.context.close()
+  })
+  for (const apart of [60, 120, 200]) await part(`two quick presses, ${apart} ms`, async () => {
+    const s = await talk(browser), { page, back } = s; await s.wheel(-120, 4)
+    await back.click(); await page.waitForTimeout(500); const one = (await s.lands()).n, b = await back.boundingBox(), press = () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+    await press(); await page.waitForTimeout(apart); await press(); await page.waitForTimeout(600)
+    const two = await s.lands(); check(`two presses ${apart} ms apart go two messages back`, two.n === one - 2 && Math.abs(two.by) <= 2, [one, two])
+    await page.keyboard.press('Alt+Meta+ArrowDown'); await page.waitForTimeout(600)
+    await page.keyboard.press('Alt+Meta+ArrowUp'); await page.waitForTimeout(500); const from = (await s.lands()).n
+    await page.keyboard.press('Alt+Meta+ArrowUp'); await page.waitForTimeout(apart); await page.keyboard.press('Alt+Meta+ArrowUp'); await page.waitForTimeout(600)
+    check(`and so do the keys, ${apart} ms apart`, (await s.lands()).n === from - 2, [from, await s.lands()])
+    await s.context.close()
+  })
+  await part('the first message, on Home', async () => {
+    const s = await talk(browser), { page, back, below } = s
+    await page.locator('nav [data-place=home]').click(); await page.locator('[data-home-mate] > button[aria-expanded]').first().click(); await page.waitForTimeout(700)
+    const b = await s.scroller.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await s.wheel(-120, 4)
+    const at = await back.boundingBox(), latest = (await below.boundingBox()).x, press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+    let n = 0; for (; n < 9 && await back.isVisible(); n++) { await press(); await page.waitForTimeout(500) }
+    await press(); await page.waitForTimeout(500)
+    check('on Home the arrow goes at the first message, nothing takes its place, and one press more does nothing', n > 3 && n < 9 && await back.isHidden() && (await below.boundingBox()).x === latest && await s.top() <= 1, [n, latest, (await below.boundingBox()).x, await s.top()])
+    await s.context.close()
+  })
+  await part('pressed, then on to the end', async () => {
+    const s = await talk(browser), { page, back } = s
+    await s.wheel(-120, 3); await back.click(); await page.waitForTimeout(500); const b = await s.scroller.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await s.wheel(300, 10)
+    check('pressed, then scrolled to the end, the keyboard goes to no old message', await s.left() <= 1 && await page.evaluate(() => !document.activeElement.closest('[data-own-item]')), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 90)))
+    await s.context.close()
+  })
+  await part('a plan in the agent’s own form', async () => {
+    const s = await talk(browser), { page, below } = s
+    await s.wheel(-300, 6); await s.adds({ kind: 'role', text: 'Here is how I would do it.' }, { kind: 'tool', use: 'plan', name: 'ExitPlanMode', running: true, input: { plan: '1. Count the notes' }, ask: { state: 'waiting', request: 'r1' } }); await page.waitForTimeout(400)
+    const says = await below.innerText(); await below.click(); await page.waitForTimeout(500)
+    check('a plan in the agent’s own form below is what the button says, and where it goes', says === 'Your plan is ready' && await page.locator('[data-own-thread] section[data-waiting]').evaluate(x => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight - 200 }) && await below.isHidden(), says)
+    await s.context.close()
+  })
+  await part('the strip drawn again', async () => {
+    const s = await talk(browser), { page, back } = s
+    await s.wheel(-120, 3); await back.focus(); const was = await s.top()
+    await page.evaluate(() => { const m = window.__press.mate; m.rev++; m.state = 'working'; window.__press.tell('own') }); await page.locator('[data-own][data-state=working]').waitFor(); await page.waitForTimeout(300)
+    check('drawn again as First mate starts, the arrow is still there with the keyboard on it', await back.isVisible() && await back.evaluate(x => x === document.activeElement) && await s.top() === was, [await back.isVisible(), was, await s.top()])
+    await s.context.close()
+  })
+}
+
+async function odds(browser) {
   await part('320', async () => {
     const s = await talk(browser, { width: 320 }), { page, back } = s
     const h = () => page.locator('[data-own-head]').evaluate(x => x.offsetHeight), was = await h(); await s.wheel(-120, 3); await s.shot('320')
@@ -157,7 +216,7 @@ async function clip(browser, width) {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try {
     for (const width of [390, 1200]) for (const theme of ['fieldnotes', 'midnight']) await part(`${width} ${theme}`, () => look(browser, width, theme))
-    await rest(browser)
+    await rest(browser); await presses(browser); await odds(browser)
     if (shots) for (const width of [390, 1200]) await part('clip', () => clip(browser, width))
   } finally { await browser.close() }
   ended(results.length, results.filter(ok => !ok).length)
