@@ -100,7 +100,7 @@ const size = (voyage, { refs = [], body: { steps } }) => Buffer.byteLength(JSON.
 // Why a plan has no room left to put a step on hold, or nothing. One that was that long before can stay so, but not grow.
 function crowded(voyage, plan, old) {
   const over = size(voyage, plan) - (ENTRY - ROOM)
-  if (over > 0 && !(old && size(voyage, old) >= size(voyage, plan))) return `This plan is ${over} bytes too long. Marlotte keeps room in it to say why a step is on hold. Use fewer words in its steps and lines, and put the rest on its Page. Nothing was recorded.`
+  if (over > 0 && !(old && size(voyage, old) >= size(voyage, plan))) return `This plan is ${over} bytes too long. Marlotte keeps room in it to say why a step is on hold. Use fewer words in its steps and lines, and put the rest on its Page, or in voyage_handoff if whoever does the step needs it. Nothing was recorded.`
 }
 
 // The first of these questions that a plan waiting for approval doesn't show, in the same words. `asked` are the quiz's.

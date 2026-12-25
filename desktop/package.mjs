@@ -90,7 +90,7 @@ function journalFiles() {
   emit('mission-names.cjs', read(desktop + '/mission-names.cjs'))
   emit('presses.cjs', read(desktop + '/presses.cjs'))
   emit('plan-approval.cjs', read(desktop + '/plan-approval.cjs'))
-  for (const name of ['plan-lines', 'playbooks']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+  emit('plan-lines.cjs', read(desktop + '/plan-lines.cjs')); emit('playbooks.cjs', read(desktop + '/playbooks.cjs'))
   emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))

@@ -11,7 +11,7 @@ test('a playbook is listed with when to open it, and opened by its name however 
   assert.match(fs.readFileSync(require.resolve('../tools-server.cjs'), 'utf8'), /name: 'voyage_plan'/); assert.match(text, /voyage_plan/)
 })
 test('one that isn’t there is said to be missing, with those there are, and the work goes on', () => {
-  for (const name of ['Bake bread', '']) { const said = open(name); assert.match(said.none, /There is no playbook .*Go on without it\./); assert.deepEqual([said.playbooks, 'text' in said], [open().playbooks, false]) }
+  for (const name of ['Bake bread', '']) { const said = open(name); assert.match(said.none, /There is no playbook .*Open one of these if it fits, or go on without\./); assert.deepEqual([said.playbooks, 'text' in said], [open().playbooks, false]) }
 })
 test('it opens with no Engine there, for whoever asks', async t => {
   const { session } = require('../tools-main.cjs'), s = session({ cli: '/nonexistent/marlotte', home: '/nonexistent', state: '/nonexistent' }, '/nonexistent/token'); t.after(() => s.close())

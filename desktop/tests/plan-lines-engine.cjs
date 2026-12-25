@@ -121,7 +121,7 @@ test('plan lines against the Engine', { timeout: 300_000 }, async t => {
   await t.test('whoever the Engine refuses a Page is told whom to ask, and First mate opens it', async () => {
     const { page } = await fm.use('page_make', { title: 'Why', paragraphs: ['So.'] }); await fm.use('page_read', { page })
     for (const [tool, input] of [['pages', {}], ['page_read', { page }], ['page_read', { page, revision: 1 }], ['page_save', { page, revision: 1, title: 'Mine', paragraphs: [{ text: 'x' }] }]]) await eng.refused(tool, input, /Only First mate can open.*put the step on hold with voyage_step/)
-    await fm.refused('page_read', { page: 'pg_nowhere' }, /unavailable/); assert.match((await eng.use('playbook', { name: 'plan a big goal' })).text, /A line is a promise/)
+    await fm.refused('page_read', { page: 'pg_nowhere' }, /unavailable/); assert.match((await eng.use('playbook', { name: 'plan a big goal' })).text, /Keep the lines under the steps few/)
   })
   await t.test('a plan with nothing to say is the same call as before, and keeps nothing more', async () => {
     const v = await voyage(); await write(v)
