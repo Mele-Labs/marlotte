@@ -470,13 +470,16 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await voyage()
   await me.says('You changed your answer from “By phone”, so this may not be needed.')
   await wait(600)
-  await me.evaluate(`[...document.querySelectorAll('[data-hold-why]')].find(x => x.getClientRects().length).scrollIntoView({ block: 'center' })`)
+  // Why, and who comes back to it, on the step's own card.
+  const held = `[...document.querySelectorAll('[data-now] [data-now-card][data-status=held]')].find(x => x.checkVisibility())`
+  assert.match(await me.evaluate(held + '.innerText'), /Send it By phone[^]*On hold[^]*You changed your answer from “By phone”, so this may not be needed\.[^]*First mate comes back to it/)
+  await me.evaluate(held + `.scrollIntoView({ block: 'center' })`)
   await me.shot('13c-step-on-hold')
   // On the Voyage, what was chosen is told from what was written.
   await voyage()
-  await me.says('Chose Everyone with a class')
-  await me.says('Note Not in August')
-  await me.says('Chose ' + quiz[1].choices[0].choice)
+  // What was chosen leads, in bold, and what was written has a line of its own under what was asked.
+  const ruled = q => me.evaluate(`(() => { const r = [...document.querySelectorAll('[data-decided] [data-ruling]')].find(x => x.checkVisibility() && x.querySelector('[data-asked]')?.innerText === ${JSON.stringify(q.question)}); return r && ['strong', '[data-resolution]'].map(s => r.querySelector(s)?.innerText) })()`)
+  assert.deepEqual([await ruled(quiz[0]), await ruled(quiz[1])], [['Everyone with a class', 'Not in August'], [quiz[1].choices[0].choice, null]])
   await me.evaluate(`document.querySelector('[data-decided]').scrollIntoView({ block: 'center' })`)
   await me.shot('14-decided')
   // A link to a Mission opens it, and one to a decision outside the quiz opens it where it is answered.
@@ -557,8 +560,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await linkTo('voyage/' + N)
   await journey('Count them')
   await me.shot('17-goal-plan'); await narrow('17-goal-plan')
-  // The plan's step comes before its Page, which is listed by name.
-  assert.ok(await me.evaluate(`document.querySelector('.journey [data-step=s1]').compareDocumentPosition(document.querySelector('.journey [data-place-pages]')) & Node.DOCUMENT_POSITION_FOLLOWING`))
+  // The plan, with its step by name, comes before its Page, which is listed by name.
+  assert.match(await me.evaluate(`document.querySelector('.journey li[data-need=plan]').innerText`), /The plan is ready[^]*“Count them”/)
+  assert.ok(await me.evaluate(`document.querySelector('.journey li[data-need=plan]').compareDocumentPosition(document.querySelector('.journey [data-place-pages]')) & Node.DOCUMENT_POSITION_FOLLOWING`))
   await me.evaluate(`[...document.querySelectorAll('[data-place-pages] button')].find(b => b.innerText.includes('How I’d count them')).click()`)
   await me.until(`document.querySelector('.pages [aria-label="Page title"]')?.value === 'How I’d count them'`, 'the Page behind the plan')
   await me.click('.pages [data-back]')
@@ -572,10 +576,15 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   // An answer to a question is no yes to the plan.
   assert.deepEqual([fs.existsSync(path.join(folder, 'count.txt')), notes().findLast(x => x.kind === 'plan').body.steps[0].status], [false, 'waiting'])
   await overview()
+  await me.click('[data-needs] #open-plan')
+  await me.until(`document.querySelector('.journey[data-view=plan] article[data-step=s1]')?.innerText.includes('Count them')`, 'the plan and its step')
   await me.click('[data-approve-yes]')
   // It stops to ask before it writes a file, and the Voyage, its step, the sidebar and Home all say so.
   await overview()
-  await me.until(`document.querySelector('[data-needs] [data-open-asker=first-mate]') && [...document.querySelectorAll('article[data-step=s1]')].some(x => x.innerText.includes('Waiting on you'))`, 'the Voyage and its step need him')
+  await me.until(`document.querySelector('[data-needs] [data-step=s1] [data-open-asker=first-mate]')?.closest('[data-step]').innerText.includes('First mate can’t go on until you answer')`, 'the Voyage to need him')
+  await me.click('[data-voyage-views] [data-view=plan]')
+  await me.until(`document.querySelector('article[data-step=s1]')?.innerText.includes('Waiting on you')`, 'its step to need him')
+  await overview()
   assert.match(await me.evaluate(`[...document.querySelectorAll('[role=treeitem]')].find(x => x.innerText.includes('Count the notes')).innerText`), /1 needs you/)
   await both('17a-asks'); await narrow('17a-asks')
   // The conversation as a block on the page, which is there once he adds it and closes the one beside it.
@@ -698,11 +707,11 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await idle()
   await heard('I accepted a result.\n\nVoyage: Count the notes\nStep: Count them')
   await overview()
-  await me.until(`/^Accepted\\s+count.txt now says[^]*Accepted by you/.test(document.querySelector('[data-accepted-work]')?.innerText ?? '')`, 'the accepted result on the Voyage')
+  await me.until(`/^You accepted everything[^]*What you accepted\\s+Count them\\s+count.txt now says/.test(document.querySelector('[data-accepted-work]')?.innerText ?? '')`, 'the accepted result on the Voyage')
   assert.equal(await me.evaluate(`/Running|In progress|Not started/.test(document.querySelector('.journey').innerText)`), false)
   await both('21a-voyage'); await narrow('21a-voyage')
   // What he accepted says so on the tabs too, and the plan counts it.
-  for (const [tab, count] of [['results', ''], ['plan', '1 of 1 accepted']]) {
+  for (const [tab, count] of [['results', 'count.txt now says'], ['plan', '1 of 1 accepted']]) {
     await me.click(`[data-voyage-views] [data-view=${tab}]`)
     await me.until(`/Accepted by you/.test(document.querySelector('.journey [data-step=s1]')?.innerText ?? '') && document.querySelector('.journey').innerText.replace(/\\s+/g, ' ').includes('${count}')`, 'what he accepted, in ' + tab)
     await both('21b-' + tab); await narrow('21b-' + tab)
