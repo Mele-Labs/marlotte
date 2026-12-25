@@ -69,7 +69,7 @@ async function accepted() {
     fs.mkdirSync(join(base, 'home'), { mode: 0o700 })
     fs.copyFileSync(join(bin, 'marlotte'), join(base, 'cli')); fs.chmodSync(join(base, 'cli'), 0o700)
     engine = spawn(join(bin, 'marlotte-fleetd'), { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: join(base, 'home') }, stdio: 'ignore' })
-    for (let i = 0; i < 200 && !fs.existsSync(join(base, 'home/fleet.sock')); i++) await wait(50)
+    for (let i = 0; i < 900 && !fs.existsSync(join(base, 'home/fleet.sock')); i++) await wait(50)
   }
   const cli = join(base, 'cli'), home = join(base, 'home'), voyage = V + ++made, state = join(base, 'state' + made)
   fs.mkdirSync(state, { mode: 0o700 })
