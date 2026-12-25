@@ -270,6 +270,7 @@ real('above Accept, a step with other words than its result was made for says so
   }
   const w = await accepted(); w.plan({ status: 'waiting' }); const v = await w.see(), as = more => words(screens.resultsHTML({ ...v, steps: [{ ...v.steps[0], assignment: { ...v.steps[0].assignment, ...more } }] }))
   assert.equal(v.steps[0].assignment.redo, 'again'); assert.match(as({}), /This is to be done again\./); assert.match(as({ redo: 'plan', stays: true }), /Once you approve the plan, this result counts again\./)
+  assert.match(as({ redo: 'plan', stays: true, acceptedBefore: undefined }), /Once you approve the plan, this result will wait for you again\./)
 })
 
 for (const [name, change] of [

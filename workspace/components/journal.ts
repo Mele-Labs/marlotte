@@ -568,7 +568,7 @@ function earlierResults(v: Ready, s: Step): string {
   return (older.length ? fold(`<span>${older.length} earlier result${older.length === 1 ? '' : 's'}</span>`, older.map(r => r.html).join(''), { key: 'earlier-' + s.id, attrs: 'data-earlier-results' }) : '') +
     rows.filter(r => !r.folds).map(r => r.html).join('')
 }
-const redoText = (a: Assignment) => a.redo === 'plan' ? `Once you approve the plan, this ${a.stays ? 'result counts again' : 'will be done again'}.` : a.redo === 'again' ? 'This is to be done again.' : 'This will be done again, as the step changed.'
+const redoText = (a: Assignment) => a.redo === 'plan' ? `Once you approve the plan, this ${!a.stays ? 'will be done again' : a.acceptedBefore?.handback === a.handback?.entry ? 'result counts again' : 'result will wait for you again'}.` : a.redo === 'again' ? 'This is to be done again.' : 'This will be done again, as the step changed.'
 const givenOut = (a: Assignment) => a.replaced?.at ? `The step was given out again after this, ${when(a.replaced.at)}.` : 'The step was given out again after this.'
 
 function evidence(a: Assignment, then = '', again = false, recorded = false): string {

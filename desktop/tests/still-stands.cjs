@@ -93,6 +93,12 @@ const ROWS = [
   ['reworded while it is done, and accepted for that', [taken, w => w.state('done'), PAST('done'), w => w.accept()], ['done', 'accepted', 1, true]],
   ['reworded while it is done, accepted for that, and put back', [taken, w => w.state('done'), PAST('done'), w => w.accept(), w => w.to()], ['done', 'waits', 1, false]],
   ['reworded while it is under way', [reported, PAST('running')], ['running', 'waits', 1, false]],
+  // Being told to do it again ends when it is marked done, with nothing newer reported.
+  ['begun again and marked done', [reported, w => w.state('done'), w => w.mark('s1', 'running'), w => w.mark('s1', 'done')], ['done', 'waits', 1, false]],
+  ['accepted, begun again and marked done', [taken, w => w.state('done'), w => w.mark('s1', 'running'), w => w.mark('s1', 'done')], ['done', 'accepted', 1, true]],
+  ['begun again, marked done, and begun once more', [taken, w => w.state('done'), w => w.mark('s1', 'running'), w => w.mark('s1', 'done'), w => w.mark('s1', 'running')], ['running', 'again', 1, false]],
+  // They said no to that result, so nothing but a new one ends that, and whoever marks it done is told.
+  ['sent back, and marked done with nothing new', [reported, w => w.back('Shorter'), async w => assert.match((await w.state('done')).needs_report, /was sent back.*voyage_report/)], ['done', 'none', 1, false]],
   // They approved the change, so putting it back is theirs to approve, and then the old result stands.
   ['a change they approved that nobody had begun, put back', [taken, w => w.to({ title: 'Post it' }), w => w.approve(), w => w.to()], ['waiting', 'plan', 1, false], ['waiting', 'accepted', 1, true]],
   ['the same of a result that waits', [reported, w => w.to({ title: 'Post it' }), w => w.approve(), w => w.to()], ['waiting', 'plan', 1, false], ['waiting', 'waits', 1, false]],
@@ -100,7 +106,7 @@ const ROWS = [
   ['by mail, then by text, then by mail', [taken, w => w.to({ outcome: 'By text.' }), w => w.yes(), taken, w => w.to()], ['waiting', 'plan', 2, false], ['waiting', 'none', 3, false]],
   ['First mate’s own, being done again', [w => w.own(), w => w.accept(), w => w.state('done'), w => w.state('running'), there(CHANGES.title)], ['running', 'again', 0, false], undefined, OWN],
   ['First mate’s own, begun again for new words they approved', [w => w.own(), w => w.state('done'), w => w.to({ title: 'Post it' }), w => w.approve(), w => w.state('running')], ['running', 'now', 0, false], undefined, OWN],
-  ['the same, and done with nothing reported', [w => w.own(), w => w.state('done'), w => w.to({ title: 'Post it' }), w => w.approve(), w => w.state('running'), w => w.state('done')], ['done', 'now', 0, false], undefined, OWN],
+  ['the same, and done with nothing reported', [w => w.own(), w => w.accept(), w => w.state('done'), w => w.to({ title: 'Post it' }), w => w.approve(), w => w.state('running'), w => w.state('done')], ['done', 'waits', 0, false], undefined, OWN],
   ['First mate’s own, reported', [w => w.own(), there(CHANGES.outcome)], ['running', 'waits', 0, false], undefined, OWN],
   ['First mate’s own, under way with nothing reported', [w => w.state('running'), w => w.to({ title: 'Post it' }), w => w.to()], ['running', 'none', 0, false], undefined, OWN],
 ]
@@ -109,4 +115,14 @@ for (const [name, does, now, after, one = ONE] of ROWS) test(name, async t => {
   for (const act of does) await act(w)
   assert.deepEqual(await w.stands(), now)
   if (after) { await w.yes(); assert.deepEqual(await w.stands(), after, 'once they approve it') }
+})
+// Two steps that say the same. What happens to one is nothing to the other, whichever comes first.
+for (const first of [true, false]) test(`the Accept on one of two steps that say the same stands when the ${first ? 'first' : 'second'} changes`, async () => {
+  const s = { title: 'Post it', outcome: 'It arrives.', role: 'first-mate' }, a = { ...s, id: 's1' }, b = { ...s, id: 's2' }, w = world({ steps: [a, b] }), [kept, other] = first ? [b, a] : [a, b]
+  w.approve()
+  for (const { id } of [a, b]) { const work = w.put('tides', MATE, 'assignment', { step: id, holder: { role: 'first-mate' } }); w.mark(id, 'running', MATE); w.put('tides', MATE, 'handback', { assignment: work.id, outcome: 'It arrived.' }); w.accept(id) }
+  const lines = [{ kind: 'url', id: `marlotte:wrong/${other.id}/${encodeURIComponent('It fails\nIt is lost.')}` }]
+  w.plan([a, b].map(s => ({ ...s, status: s === kept ? 'running' : 'waiting' })), MATE, 'tides', lines)
+  const work = acceptance.open(w.all.tides, mine), of = ({ id }) => work.plan.body.steps.find(s => s.id === id)
+  assert.deepEqual([work.step(of(kept)), work.step(of(other)), work.settled(work.deciding(kept.id).id, acceptance.asks(kept)), work.settled(work.deciding(other.id).id, acceptance.asks(other))], [true, false, true, false])
 })
