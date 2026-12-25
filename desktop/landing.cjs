@@ -5,7 +5,7 @@
 // What they accepted is followed until it is in or they leave it out, also when its Voyage closes or the plan drops its step.
 const fs = require('node:fs')
 const { cite } = require('./marks.cjs')
-const { workOf, git, holds, under, stopGit } = require('./work.cjs')
+const { workOf, git, holds, lost, under, stopGit, trueOf, truly } = require('./work.cjs')
 const { merge, mend, halfway, skipped, branchOf, Held } = require('./merge.cjs')
 const { line, name, who, when, keyOf } = require('./planned.cjs')
 
@@ -77,7 +77,7 @@ async function reached(dir, branch, { at, commit }) {
 class Landing {
   // By the commit a result is kept in: whether it is `in` the project, with the branch it goes to, `on`, `at` which commit.
   // `changed` says the files it came with have changed since. `out` is one that was in and was taken out, `asks` one that
-  // was in and nobody can tell of now, `kept` the commit that reverted it where the history still has it, so that putting it in again would do nothing, `also` what else its merge brought back, and `look` why nobody can tell.
+  // was in and nobody can tell of now, `lost` one that Git has as in while its files never came, `kept` the commit that reverted it where the history still has it, so that putting it in again would do nothing, `also` what else its merge brought back, and `look` why nobody can tell.
   placed = new Map()
   // What lies under others that the owner hasn't accepted.
   beneath = new Map()
@@ -137,7 +137,7 @@ class Landing {
       return kept.length ? ask('kept', { of: of(kept), ...leave }) : early.every(x => x.waits) ? { has: 'owner', hand: { ...hand, state: 'under', of: of(loose.length ? loose : asked.length ? asked : early), ...(loose.length ? { why: 'dropped' } : asked.length ? { why: 'asked' } : {}) } } : ask('under', { of: of(early), ...leave })
     }
     if (!last || last.how === 'in') return ask(undefined, { ...bring, ...leave })
-    return ask(last.how, { ...(PLAIN.includes(last.how) ? {} : bring), ...leave, ...(last.on ? { on: last.on } : {}), ...(last.to ? { to: last.to } : {}), ...([...PLAIN, 'refused', 'other'].includes(last.how) ? { command: `git merge --no-ff ${sha.slice(0, 12)}` } : {}) })
+    return ask(last.how, { ...(PLAIN.includes(last.how) ? {} : bring), ...leave, ...(last.on ? { on: last.on } : {}), ...(last.to ? { to: last.to } : {}), ...([...PLAIN, 'refused', 'other'].includes(last.how) ? { command: `git merge --no-ff ${trueOf(sha).slice(0, 12)}` } : {}) })
   }
   // Whose merge was stopped halfway, by the acceptance that let it in. The step may be under way again since.
   half() {
@@ -166,11 +166,16 @@ class Landing {
     // Git can tell, so their word has ended, also when the next commit takes away what it says that by.
     const tells = found => { if (this.word(s)) this.log.ends(key, this.word(s)); return set(found) }
     if (!await git(dir, ['cat-file', '-e', sha + '^{commit}']).then(() => true, () => false)) return set({ look: 'gone' })
-    if (await holds(dir, sha, tip)) {
-      const by = await broughtBy(dir, sha, tip), came = by ?? sha, made = this.log?.made(key), mine = by && by === made?.commit
+    // One that wasn't kept right goes in as it should have been (work.cjs), unless it is there as it is.
+    const real = await truly(dir, sha), its = await holds(dir, sha, tip) ? sha : real
+    if (await holds(dir, its, tip)) {
+      const by = await broughtBy(dir, its, tip), came = by ?? its, made = this.log?.made(key), mine = by && by === made?.commit
       // The merge of another step's work, or one that brought nothing new after a squash that had it all, doesn't say which files are this one's.
       const brought = mine ? await changedIn(dir, by + '^1', by) : [], files = brought.length ? brought : await this.own(dir, x)
-      const there = await alike(dir, came, tip, files) || await alike(dir, sha, tip, files), gone = there ? undefined : await takenOut(dir, sha, tip, came, made?.commit, files)
+      const whole = await alike(dir, its, tip, files)
+      // Git has it in the history, and its files never came with it.
+      if (!whole && by && !mine && await lost(dir, its, by)) return set({ lost: { files, tip } })
+      const there = whole || await alike(dir, came, tip, files), gone = there ? undefined : await takenOut(dir, its, tip, came, made?.commit, files)
       if (gone) return gone.unsure ? set({ asks: true, kept: gone.by }) : tells({ out: true, kept: gone.by })
       return tells({ in: true, ...(there ? {} : { changed: true }), ...(mine && made.also ? { also: made.also } : {}) })
     }
@@ -183,18 +188,21 @@ class Landing {
   }
   // The files that a step's own work changed, over every time it was reported.
   async own(dir, { v, s, sha }) {
+    sha = await truly(dir, sha)
     const ours = new Set(v.all.filter(a => a.kind === 'assignment' && a.body.step === s.step.id).map(a => a.id)), files = new Set(await changedIn(dir, sha + '^1', sha))
-    for (const one of new Set(v.all.filter(h => h.kind === 'handback' && ours.has(h.body.assignment)).map(h => workOf(h.refs)).filter(Boolean)))
+    for (const kept of new Set(v.all.filter(h => h.kind === 'handback' && ours.has(h.body.assignment)).map(h => workOf(h.refs)).filter(Boolean))) {
+      const one = await truly(dir, kept).catch(() => kept)
       if (one !== sha && await holds(dir, one, sha)) for (const f of await changedIn(dir, one + '^1', one)) files.add(f)
+    }
     return [...files]
   }
   // Which work the owner had said was there comes back into the project with this merge, in part or whole: by itself it would
   // change a file there that the merge changes too. One that clashes was settled in the result they accepted.
   async also(dir, x, commit) {
-    const names = [], from = commit + '^1', brings = await under(dir, x.sha)
+    const names = [], from = commit + '^1', brings = await under(dir, await truly(dir, x.sha))
     for (const y of this.results().filter(y => brings.includes(y.sha) && this.saidThere(y.s))) {
       const read = out => out.split('\0').filter(Boolean)
-      const [tree, ...clash] = await git(dir, ['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', from, y.sha]).then(read, error => { if (error.code !== 1 || !error.stdout) throw error; return read(error.stdout) })
+      const [tree, ...clash] = await git(dir, ['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', from, await truly(dir, y.sha)]).then(read, error => { if (error.code !== 1 || !error.stdout) throw error; return read(error.stdout) })
       const back = new Set(await changedIn(dir, from, tree)), now_ = new Set(await changedIn(dir, from, commit))
       if ((await this.own(dir, y)).some(f => back.has(f) && now_.has(f) && !clash.includes(f))) names.push(`“${name(y.s.step.title)}”`)
     }
@@ -222,11 +230,17 @@ class Landing {
       const all = this.results().filter(x => x.sha)
       if (all.length) {
         // However it got there it is in, which is on record from then on.
-        for (const x of all) if (!this.closing) try { if (await this.inside(dir, x) && this.log && this.came(x.s)?.how !== 'in') this.log.done(x.s.word.key, this.ins(x.s.word), 'in') } catch { this.placed.set(x.sha, { look: 'unseen' }) }
+        for (const x of all) if (!this.closing) try { if (await this.inside(dir, x) && this.log && this.came(x.s)?.how !== 'in') this.log.done(x.s.word.key, this.ins(x.s.word), 'in'); else this.gone(x) } catch { this.placed.set(x.sha, { look: 'unseen' }) }
         if (!this.stuck && this.allowed()) await this.enter(dir)
       }
       if (state() !== was) this.changed()
     })().catch(error => console.error('The project not looked at:', error.message)).finally(() => { this.looking = undefined })
+  }
+  // Work that Git says is in while its files aren't: putting it in once more would do nothing, so it is First mate's to settle, as a clash is.
+  gone({ s, sha }) {
+    const { files, tip } = this.placed.get(sha)?.lost ?? {}, at = this.ins(s.word)
+    if (tip && at && this.log && this.came(s)?.how !== 'clash' && !this.outs(s.word) && !this.word(s)) this.log.done(s.word.key, at, 'clash', { files: files.slice(0, 20), tip })
+    return !!tip
   }
   // Nothing is begun in the project once the app is closing, or while the Engine can't be reached.
   allowed() { return !this.closing && this.mayMerge() }
@@ -260,6 +274,7 @@ class Landing {
       if (!still() || this.placed.get(sha)?.look) continue
       try {
         if (await this.inside(dir, x)) { done('in'); continue }
+        if (this.gone(x)) continue
         const first = this.log.on(v.slug), here = await branchOf(dir), made = this.log.made(key)
         // The branch it was meant for is gone, so where it goes is theirs to say.
         if (first && !await tipOf(dir, first)) { done('lost', { to: first, ...(here ? { on: here } : {}) }); continue }
@@ -278,7 +293,7 @@ class Landing {
         this.changed()
         const path = await this.crew().path?.(), hook = await skipped(dir)
         if (!still()) continue
-        await merge(dir, sha, { branch: to, words: `Merge “${name(s.step.title)}” from the Voyage “${name(v.title)}”`, path, making: async commit => { const also = await this.also(dir, x, commit); if (!still()) throw new Held('changed'); this.log.making(key, at, commit, also) } })
+        await merge(dir, await truly(dir, sha), { branch: to, words: `Merge “${name(s.step.title)}” from the Voyage “${name(v.title)}”`, path, making: async commit => { const also = await this.also(dir, x, commit); if (!still()) throw new Held('changed'); this.log.making(key, at, commit, also) } })
         done('in', hook ? { skipped: hook } : {})
       } catch (error) {
         this.coming = undefined
@@ -299,14 +314,14 @@ class Landing {
   }
   // What clashes is First mate's to settle, and never in the project.
   clashes(v, s) {
-    const last = s.accepted && this.log && this.came(s), sha = workOf(s.back?.refs)
-    if (last?.how === 'clash' && this.placed.get(sha)?.in === false && !this.outs(s.word)) void this.tell(v, keyOf('clash', s.word.id, last.at), `“${name(s.step.title)}” clashes with the project`,
-      `The owner accepted this step, and Marlotte couldn’t put it into the project, which is as it was.\n\n${cite('Files that both have changed', last.files.join('\n'))}\n\nStep: ${s.n ? s.n + ', ' : ''}id ${name(s.step.id)}\nThe project as it is committed: ${last.tip}\nThe accepted work: ${sha}\n\nSettle it in your own copy, never in the project: merge both of these there, keep what each was for, commit the merge, and run the project’s tests. ${v.shut ? 'The Voyage isn’t open any more, so open it again with voyage_brief first. ' : ''}${s.dropped ? 'The plan no longer has this step, so put it back with voyage_plan first. ' : ''}Then report this step with voyage_report: what you settled and how, and what you checked. The owner accepts that, and Marlotte puts it into the project. If only they can say which should win, ask them.`)
+    const last = s.accepted && this.log && this.came(s), sha = trueOf(workOf(s.back?.refs)), at = this.placed.get(workOf(s.back?.refs))
+    if (last?.how === 'clash' && (at?.in === false || at?.lost) && !this.outs(s.word)) void this.tell(v, keyOf('clash', s.word.id, last.at), `“${name(s.step.title)}” ${at.lost ? 'isn’t whole in' : 'clashes with'} the project`,
+      `The owner accepted this step, and ${at.lost ? 'Git has it in the project’s history, but files it changed came without what it did there' : 'Marlotte couldn’t put it into the project, which is as it was'}.\n\n${cite(at.lost ? 'Files that it changed' : 'Files that both have changed', last.files.join('\n'))}\n\nStep: ${s.n ? s.n + ', ' : ''}id ${name(s.step.id)}\nThe project as it is committed: ${last.tip}\nThe accepted work: ${sha}\n\nSettle it in your own copy, never in the project: ${at.lost ? `bring your copy up to the project, put the work back with “git diff ${sha}^1 ${sha} | git apply --3way”, as merging it does nothing, keep what each was for, commit that,` : 'merge both of these there, keep what each was for, commit the merge,'} and run the project’s tests. ${v.shut ? 'The Voyage isn’t open any more, so open it again with voyage_brief first. ' : ''}${s.dropped ? 'The plan no longer has this step, so put it back with voyage_plan first. ' : ''}Then report this step with voyage_report: what you settled and how, and what you checked. The owner accepts that, and Marlotte puts it into the project. If only they can say which should win, ask them.`)
   }
   // What a commit would bring in besides its own that the owner hasn't accepted, by name. An earlier result of a step is
   // settled by the accepted one that took its place, when that is brought in with it.
   async unsettled(dir, sha) {
-    const kept = await under(dir, sha), open = this.voyages(), names = []
+    const kept = await under(dir, await truly(dir, sha)), open = this.voyages(), names = []
     const all = [...open.flatMap(v => v.steps.map(s => ({ v, s }))), ...this.results().filter(x => x.v.shut || x.s.dropped)]
     const accepted = x => x.accepted && [sha, ...kept].includes(workOf(x.back.refs))
     for (const one of kept) {
@@ -378,9 +393,9 @@ class Landing {
     if (state === 'taken') return { in_the_project: false, branch, commit: sha, taken_out: `It was in the project, and it has been taken out since.${this.placed.get(sha)?.kept ? ` Merging the same commit brings nothing back. ${this.undo(sha)}` : ''} Leave it out unless the owner asks for it.` }
     // After a squash or a rebase of theirs nobody can tell.
     const in_the_project = this.placed.get(sha)?.asks ? 'unknown' : false
-    if (state === 'left') return { in_the_project, branch, commit: sha, left_out: 'The owner said to leave this out. Leave it out unless they ask for it.' }
-    return { in_the_project, branch, commit: sha, ...(this.placed.get(sha)?.kept ? { reverted: this.undo(sha) } : {}), ...(state === 'coming' ? { next: 'Marlotte is putting it in now.' }
-      : state === 'clash' ? { next: 'It clashes with the project. Settle that in your own copy, as Marlotte’s message says, and report the step again.' }
+    if (state === 'left') return { in_the_project, branch, commit: trueOf(sha), left_out: 'The owner said to leave this out. Leave it out unless they ask for it.' }
+    return { in_the_project, branch, commit: trueOf(sha), ...(this.placed.get(sha)?.kept ? { reverted: this.undo(sha) } : {}), ...(state === 'coming' ? { next: 'Marlotte is putting it in now.' }
+      : state === 'clash' ? { next: 'It clashes with the project, or came into it without all of its files. Settle that in your own copy, as Marlotte’s message says, and report the step again.' }
       : { wait: state === 'under' && why === 'half' ? `The merge of ${of[0]} is only partly in the project. The owner sees that under Needs you, and this goes in after it.` : why === 'asked' ? `It goes in once the owner has said about ${of.join(', ')}.` : of ? `It would also bring in work the owner hasn’t accepted: ${of.join(', ')}. It goes in by itself once they have.` : 'It waits for the owner, who sees why under Needs you and presses there when it can go.', ...(why ? { why } : {}), ...(on ? { on } : {}) }) }
   }
 }
