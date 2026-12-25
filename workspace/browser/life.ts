@@ -36,6 +36,9 @@ const LIT = '[data-lamp-of], [data-lamp-load], picture[data-act]'
 const FRAMES = 60, drawn: Record<string, Keyframe[]> = {}
 const frames = (name: string) => drawn[name] ??= Array.from({ length: FRAMES + 1 }, (_, i) => loops[name][1](i / FRAMES))
 
+// A card's picture is left out until it is in the window (blocks/board.css), a frame after the card is. One within a window's height is drawn ahead of it.
+const ahead = () => new IntersectionObserver(all => { for (const x of all) (x.target as HTMLElement).style.contentVisibility = x.isIntersecting ? 'visible' : '' }, { scrollMargin: '100%' })
+
 export function life(root: HTMLElement) {
   const page = document.documentElement
   const theme = () => page.dataset.theme === 'fieldnotes' ? 'fieldnotes' as const : 'midnight' as const
@@ -82,7 +85,7 @@ export function life(root: HTMLElement) {
       [{ transform: 'scaleX(0)', transformOrigin: 'left' }, { transform: 'none', transformOrigin: 'left' }], { duration: 480, easing: 'ease-out' })
   }
 
-  const hosts = root.getElementsByClassName('life'), moving = new Set<Element>()
+  const hosts = root.getElementsByClassName('life'), moving = new Set<Element>(), near = ahead()
   const seen = new IntersectionObserver(all => {
     for (const x of all) if (x.isIntersecting) moving.add(x.target); else moving.delete(x.target)
     wind()
@@ -106,7 +109,7 @@ export function life(root: HTMLElement) {
       }
       if (k!.el.parentElement !== host) host.replaceChildren(k!.el)
       sail(k!, host, way)
-      if (!watched.has(host) && k!.el.querySelector('[data-loop]')) fresh.push(host)
+      if (!watched.has(host)) { if (kind === 'mark') near.observe(host); if (k!.el.querySelector('[data-loop]')) fresh.push(host) }
       watched.set(host, now)
     }
     let spare = kept.length - KEEP

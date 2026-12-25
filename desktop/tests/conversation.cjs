@@ -7,8 +7,8 @@ const fs = require('node:fs'), path = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
 const { quiz } = require('./fixtures/quiz-journal.cjs')
 const { write } = require('../decision-text.cjs')
-const commands = require('./fixtures/conversation-commands.cjs')
-if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that scripts/check-conversation builds' })
+const commands = require('./fixtures/conversation-commands.cjs'), turns = require('./fixtures/conversation-work.cjs'), keeping = require('./box-keeping.cjs')
+if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that WALK=conversation scripts/check-conversation builds' })
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
@@ -195,7 +195,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.evaluate(`{ const x = document.querySelector('${typed}'); x.value = ''; x.dispatchEvent(new Event('input', { bubbles: true })) }`)
   await me.click('[data-own-thread] > li:nth-last-child(2) summary')
   await me.until(`document.querySelectorAll('[data-own-inner] > li').length === 2`, 'what the helper did')
-  await me.says('A helper finished:')
+  await me.says('Helper finished:')
   await me.shot('9-helper')
   await say('list the work')
   await me.says('1 of 3 done')
@@ -292,6 +292,10 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.evaluate(`document.querySelector('${box}').value = ''`)
   await me.run('size', [1280, 900])
 
+  // A long turn, and again below once the app was closed.
+  await turns.works({ ...walk, home: base })
+  const worked = await turns.kept(me)
+
   // The app opened again has all of it, and First mate remembers.
   // Unless the Engine has the words, they aren't sent, and the conversation says so.
   engine.kill('SIGKILL')
@@ -342,6 +346,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.says('what have I said?')
   const told = (await idle()).items.at(-1).text
   for (const words of ['Hello', 'change notes', 'ask me']) assert.match(told, new RegExp('^- ' + words + '$', 'm'))
+  await turns.kept(me, worked)
   await me.shot('7-again')
   assert.deepEqual(await me.run('questions'), []) // the role is still its own
 
@@ -640,8 +645,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.click('[data-own-item=result] button')
   await me.until(`document.querySelector('.journey [data-view=step], .journey[data-view=step]')?.getClientRects().length`, 'the step')
   await journey(`count.txt now says “${plain}”.`)
-  // Settings keeps its place on a phone, on the Voyage and on its steps.
-  const settings = async () => { await me.run('size', [390, 844]); await wait(200); const at = await me.evaluate(`(() => { const all = [...document.querySelectorAll('header button')].filter(b => b.getClientRects().length); return Math.round(Math.max(...all.map(b => b.getBoundingClientRect().right))) })()`); await me.run('size', [1280, 900]); return at }
+  // Settings keeps its place on a phone, on the Voyage and on its steps. There is no Both there, once the page has seen its new width.
+  const settings = async () => { await me.run('size', [390, 844]); await me.until(`!document.querySelector('header [data-side=both]').getClientRects().length`, 'the phone’s title bar'); const at = await me.evaluate(`(() => { const all = [...document.querySelectorAll('header button')].filter(b => b.getClientRects().length); return Math.round(Math.max(...all.map(b => b.getBoundingClientRect().right))) })()`); await me.run('size', [1280, 900]); return at }
   const onStep = await settings()
   await narrow('18-first-result')
   await overview()
@@ -842,39 +847,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
 
   const [saved] = fs.globSync('**/own-drafts-v1/drafts.json', { cwd: base, exclude: n => ['Electron.app', 'worktrees', 'node_modules'].includes(n) }).map(f => path.join(base, f))
 
-  // A box that can't be written down holds the quit, and says so. Once it can be, the quit's own try keeps it.
-  const records = path.dirname(saved), asks = await me.run('questions')
-  fs.chmodSync(records, 0o500)
-  try {
-    await me.write(box, 'Not on this Mac yet')
-    await me.says('Marlotte can’t keep these words on this Mac.')
-    await me.run('answer', 0)
-    me.quit().catch(() => {})
-    for (let n = 0; (await me.run('questions')).length === asks.length; n++) { assert.ok(n < 100, 'the quit to ask'); await wait(100) }
-    assert.equal((await me.run('questions')).at(-1), 'Quit without your latest words?')
-    assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Not on this Mac yet')
-  } finally { fs.chmodSync(records, 0o700) }
-  await me.quit()
-  assert.equal(JSON.parse(fs.readFileSync(saved))['first-mate'].text, 'Not on this Mac yet')
-  await reopen()
-  await me.until(`document.querySelector('${box}').value === 'Not on this Mac yet'`, 'the words to be back in the box')
-  // Only a picture can't be kept: the words are safe, and the question is about the picture.
-  const shotsKept = path.join(records, '..', 'own-pictures-v1'), others = (await me.run('questions')).length
-  fs.chmodSync(shotsKept, 0o500)
-  try {
-    // Not one this Mac has already.
-    await paste('#2f6f8f')
-    await me.says('This one can’t be kept. Send it before you quit.')
-    await me.run('answer', 0)
-    me.quit().catch(() => {})
-    for (let n = 0; (await me.run('questions')).length === others; n++) { assert.ok(n < 100, 'the quit to ask'); await wait(100) }
-    assert.equal((await me.run('questions')).at(-1), 'Quit without your picture?')
-  } finally { fs.chmodSync(shotsKept, 0o700) }
-  // Sent, there is nothing left to ask about.
-  await me.evaluate(`document.querySelector('${box}').focus()`)
-  await me.run('key', ['Return'])
-  await emptied()
-  await idle()
+  const kept = { get me() { return me }, get app() { return app }, box, saved, wait, gone, page, said, say, idle, emptied, paste, reopen }
+  await keeping.quits(kept)
 
   // The app dies with words on their way to an Engine that isn't answering. They are there once, whichever had them.
   // Nothing of the last turn is still on its way, or each call would hold the line for ten seconds.
@@ -903,44 +877,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   await me.says('You said Remind them on Monday')
   await idle()
   assert.equal((await said()).filter(([, body]) => body === 'Remind them on Monday').length, 1)
-  // Killed at any moment after Return, the words are in the box or in the conversation, never both and never neither.
-  // The same for a Return pressed as soon as the picture shows: it shows once the box's record names it, and the words with it.
-  const kills = [...(process.env.EVERY_KILL ? Array.from({ length: 26 }, (_, n) => n * 2) : [4, 12, 24]).map(ms => ({ ms, words: `Killed after ${ms}.`, pictured: ms % 4 === 0 })),
-    ...[0, 5, 20, 60, 200].map(ms => ({ ms, words: `Killed at once, after ${ms}.`, pictured: true, once: true }))], found = []
-  for (const { ms, words, pictured, once } of kills) {
-    await me.write(box, words)
-    if (pictured) await paste()
-    // In the box means kept, however busy this Mac is.
-    for (let n = 0; !once; n++) { const b = JSON.parse(fs.readFileSync(saved, 'utf8'))['first-mate']; if (b?.text === words && (b.pictures?.length ?? 0) === (pictured ? 1 : 0)) break; assert.ok(n < 200, 'the box to be kept: ' + JSON.stringify(b)); await wait(30) }
-    me.run('key', ['Return']).catch(() => {})
-    await wait(ms)
-    app.kill('SIGKILL')
-    await gone(app)
-    await reopen()
-    await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.reading && p.state === 'idle')`, 'what was said')
-    const inBox = await me.evaluate(`document.querySelector('${box}').value`), [line, ...more] = (await page()).items.filter(i => i.text === words)
-    assert.deepEqual([inBox === words, !!line, more.length], line ? [false, true, 0] : [true, false, 0], ms + ' ms: ' + inBox)
-    assert.equal(await me.evaluate(`document.querySelectorAll('[data-own-picture-drop]').length`), pictured && !line ? 1 : 0)
-    // Handed over and never confirmed, it says so and can be sent again. It is never passed off as sent.
-    const owes = line && (line.stuck || line.unsent || line.unsure)
-    if (pictured && owes) assert.deepEqual([line.images?.length, line.missing], [1, undefined])
-    // Claude Code had it, and was killed before it answered.
-    if (line && !owes) assert.equal(line.unanswered === 'no', !(await page()).items.some(i => i.kind === 'role' && i.text.includes(words)), ms + ' ms: ' + JSON.stringify({ ...line, images: line.images?.length }))
-    found.push(`${once ? 'at once ' : ''}${ms}: ${line ? line.stuck ?? (line.unsent ? 'unsent' : line.unsure ? 'unsure' : 'sent') : 'box'}`)
-    if (!line) { await me.evaluate(`document.querySelector('${box}').focus()`); await me.run('key', ['Return']); await emptied() }
-    if (owes) await me.click('[data-own-act=again]')
-    if (owes || !line) await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes(${JSON.stringify(words)}${pictured ? " + '** with '" : ''})))`, 'its answer')
-    await idle()
-  }
-  console.log('killed after Return,', found.join(', '))
-  await say('And that is all')
-  await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes('And that is all**')))`, 'the last answer')
-  await idle()
-  const all = await said(), shownNow = (await page()).items
-  for (const { ms, words } of kills) {
-    assert.equal(all.filter(([yours, body]) => yours && body.startsWith(words)).length, 1, 'in the Engine once, ' + ms)
-    assert.deepEqual(shownNow.filter(i => i.text === words).map(i => [i.stuck, i.unsent]), [[undefined, undefined]], 'shown once, ' + ms)
-  }
+  await keeping.kills(kept)
 
   // Beside a Voyage the same conversation stands by itself where there is room. ⌘J puts it away and back, and it knows what is open.
   const beside = '[data-beside] ' + box, jay = () => me.run('key', ['j', 'meta'])

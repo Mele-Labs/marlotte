@@ -12,8 +12,9 @@ const press = (t, body, env = {}) => {
     for (const name of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) { if (!await takes(name)) continue; await new Promise(go => setTimeout(go, 30)); ${body} }
     return results
   })`)
+  // Without the Mac's browser slots, as no browser is opened here. press-slots.cjs is about those.
   const { PRESS_PIECE, ...rest } = process.env
-  const { status, stdout, stderr } = spawnSync(process.execPath, [file], { encoding: 'utf8', env: { ...rest, ...env }, timeout: 30_000 })
+  const { status, stdout, stderr } = spawnSync(process.execPath, [file], { encoding: 'utf8', env: { ...rest, CI: '1', ...env }, timeout: 30_000 })
   return { status, lines: stdout.trim().split('\n'), stderr }
 }
 

@@ -33,7 +33,7 @@ export function apartWords({ why, on, to, of, branch, command, bring }: Apart): 
     case 'submodule': return `It changes ${on}, which is a repository of its own, ${yours}`
     case 'capitals': return `It changes only the capitals in the name ${on}, which a Mac can take for the same file, ${yours}`
     case 'filter': return `Merging ${on} would run a program from your project, so Marlotte leaves it to you.${run}`
-    case 'rewritten': return `${branch ?? 'The project'} no longer has its merge in its history, as after a rebase or a squash.`
+    case 'rewritten': return 'The project’s history was rewritten, so Marlotte can’t find the merge that brought this in.'
     case 'reverted': return 'The merge that brought this in was reverted.'
     case 'unsure': return 'Marlotte was stopped while putting it there, and Git no longer has the history that says whether it got in.'
     case 'dropped': return 'You accepted this, and the plan has dropped its step since.'
@@ -52,7 +52,10 @@ const leaveHTML = (a: Apart, title = '') => a.leave ? `<button type="button" dat
 const commandHTML = (a: Apart, title = '') => a.command ? `<p data-merge-command><code>${e(a.command)}</code>${!title && copies(a) ? '' : `<button type="button" data-copy-command="${e(a.command)}"${title ? ` aria-label="Copy the command for ${e(title)}"` : ''}>Copy</button>`}</p>` : ''
 // Opens their message to First mate with this in it. Nothing is sent until they send it.
 const discussHTML = (a: Apart, title = '') => a.discuss ? `<button type="button" data-ask-mate data-discuss-step="${e(a.discuss)}"${title ? ` aria-label="Discuss with First mate: ${e(title)}"` : ''}>Discuss with First mate</button>` : ''
-export const restHTML = (a: Apart) => commandHTML(a) + (a.leave ? `<p data-leave-out>${discussHTML(a)}${a.there && a.bring ? `<button type="button" data-quiz-press="bring" data-quiz-on="${e(a.bring)}">${bringWord(a)}</button>` : ''}${leaveHTML(a)}</p>` : '')
+// The row's own button, `first`, stands with the others where all of them answer one question.
+export const together = (a?: Apart) => !!a?.leave && !!(a.there || a.discuss)
+// `note` stands under the command, which follows the words that name it, and above the buttons.
+export const restHTML = (a: Apart, first = '', note = '') => commandHTML(a) + note + (a.leave ? `<p data-leave-out>${first}${discussHTML(a)}${a.there && a.bring ? `<button type="button" data-quiz-press="bring" data-quiz-on="${e(a.bring)}">${bringWord(a)}</button>` : ''}${leaveHTML(a)}</p>` : '')
 const bringWord = (a?: Apart) => a?.why === 'lost' && a.on ? `Put it in ${a.on}` : a?.why && !['dropped', 'unsure', 'rewritten'].includes(a.why) ? 'Try again' : 'Put it in'
 function handWords(h: Hand): string {
   const who = person(h.role), why = TROUBLE[h.why ?? '']

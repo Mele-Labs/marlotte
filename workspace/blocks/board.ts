@@ -2,7 +2,7 @@ import { itemOf, popMenu, type MenuItem, type MenuRow } from '../browser/menu'
 import { lights, relight } from '../browser/patch'
 import { icon } from '../design/ui'
 import { all, find, home, move, MOST, newId, put, reach, remove, reorder, restore, roomBeside, roomIn, showing, stacked, step, tall, TWELFTHS, widen, widths, type Arrangement, type Column, type Placed, type Spot } from './arrangement'
-import { nothing, type Host, type Kind } from './block'
+import { addedAway, nothing, type Host, type Kind } from './block'
 import { drag, type Drag } from './drag'
 import { overview, type Place } from './kinds'
 import { arranging, type LayoutsPort } from './state'
@@ -78,7 +78,7 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
       const kind = kindOf(el.dataset.kind!), none = inner.querySelector(':scope > [data-board-empty]')
       none?.remove()
       // One he put there himself says that it is empty.
-      if (kind?.empty && !inner.offsetHeight && !inner.hasAttribute('data-away') && !find(usual, id)) inner.append(nothing(inner, none, kind.name, kind.empty))
+      if (kind?.empty && !inner.offsetHeight && (inner.dataset.away ? none : !find(usual, id))) inner.append(nothing(inner, none, kind.name, inner.dataset.away || kind.empty))
       el.toggleAttribute('data-unseen', !inner.offsetHeight)
       cut(body)
       whole(id)
@@ -635,8 +635,8 @@ export function board(root: HTMLElement, pane: HTMLElement, lent: Omit<Host, 'pa
     change(next, `${title} added`, { undo: `Added “${title}”` })
     const it = items.get(id)
     if (!it) return plus.focus({ preventScroll: true })
+    ;(addedAway(it.inner, root, mark) ?? it.handle).focus({ preventScroll: true })
     into(it.el)
-    it.handle.focus({ preventScroll: true })
   }
   // The block he is looking at, in the middle of what shows of the page or where he pointed, and which side of it is
   // nearer. Nothing when the end of the page is in sight, which is where a new one goes then.

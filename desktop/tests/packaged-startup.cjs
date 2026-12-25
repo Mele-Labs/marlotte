@@ -104,6 +104,7 @@ const electron = {
   app, BrowserWindow, protocol: { registerSchemesAsPrivileged() {} }, session: { fromPartition() { if (process.env.FAKE_START) throw Error(process.env.FAKE_START); return isolated } },
   ipcMain: { handle: key => record.handlers.push(key), on() {} },
   Menu: { setApplicationMenu(menu) { record.menus = menu }, buildFromTemplate: t => t.map(x => x.label ?? x.role) },
+  screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1512, height: 900 } }) },
   shell: { openPath: async () => '' },
   dialog: { showMessageBox: async (...args) => { record.notices.push(args.at(-1).message); record.detail = args.at(-1).detail; return { response: 0 } } },
 }

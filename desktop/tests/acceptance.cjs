@@ -57,7 +57,7 @@ test('a step is in the hands of whoever was given it, until they hand it back, a
   for (const status of ['waiting', 'queued', 'held', 'failed', 'done']) assert.deepEqual(of(plan(1, status), given), [], status)
 })
 
-const bin = process.env.MARLOTTE_BIN, real = (name, fn) => test(name, { skip: !bin && 'not run: needs MARLOTTE_BIN', timeout: 60_000 }, fn)
+const bin = process.env.MARLOTTE_BIN, real = (name, fn) => test(name, { skip: !bin && 'not run: needs MARLOTTE_BIN, the Engine that WALK=acceptance scripts/check-conversation builds', timeout: 60_000 }, fn)
 let engine, base
 after(() => { engine?.kill('SIGKILL'); if (base) fs.rmSync(base, { recursive: true, force: true }) })
 const wait = ms => new Promise(go => setTimeout(go, ms))
@@ -69,7 +69,10 @@ async function accepted() {
     fs.mkdirSync(join(base, 'home'), { mode: 0o700 })
     fs.copyFileSync(join(bin, 'marlotte'), join(base, 'cli')); fs.chmodSync(join(base, 'cli'), 0o700)
     engine = spawn(join(bin, 'marlotte-fleetd'), { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: join(base, 'home') }, stdio: 'ignore' })
-    for (let i = 0; i < 200 && !fs.existsSync(join(base, 'home/fleet.sock')); i++) await wait(50)
+    // A freshly copied one can take long to start on a busy Mac. One that ended is said to have.
+    const up = () => fs.existsSync(join(base, 'home/fleet.sock'))
+    for (let i = 0; i < 900 && !up() && (engine.exitCode ?? engine.signalCode) === null; i++) await wait(50)
+    if (!up()) { const { exitCode, signalCode } = engine; engine.kill(); engine = undefined; throw Error('The Engine didn’t start: ' + (exitCode ?? signalCode ?? 'no answer in 45 s')) }
   }
   const cli = join(base, 'cli'), home = join(base, 'home'), voyage = V + ++made, state = join(base, 'state' + made)
   fs.mkdirSync(state, { mode: 0o700 })

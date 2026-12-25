@@ -1,5 +1,5 @@
 'use strict'
-// scripts/heavy env WALK=landing-walk scripts/check-conversation /path/to/Electron.app [new folder for pictures]
+// WALK=landing-walk scripts/check-conversation /path/to/Electron.app [new folder for pictures]
 // What the owner accepted on its way into the project, in the real desktop beside a real Engine: held up by their own
 // changes, theirs to merge, stopped halfway, left out, and taken out again. Every state is made with Git and the disk, none is drawn from made-up data.
 const test = require('node:test'), assert = require('node:assert/strict')
@@ -174,7 +174,10 @@ async function leftOut() {
 }
 async function rewritten() {
   // His own squash drops the merge from the history, so he is asked.
-  git('reset', '-q', '--soft', 'HEAD^'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`); await wide(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`, '6-rewritten')
+  git('reset', '-q', '--soft', 'HEAD^'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`)
+  // The sidebar and the Voyage count from one list.
+  assert.deepEqual(await me.evaluate(`['nav', 'main'].map(x => [...document.querySelectorAll(x)].map(x => /(\\d+) needs? you/.exec(x.innerText)?.[1]).find(Boolean))`), ['2', '2'])
+  await wide(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`, '6-rewritten')
   const tip = git('rev-parse', 'HEAD'); await me.click('[data-needs] [data-quiz-press=there]'); await tab('plan'); await row('s4', 'You said the work is in the project.', 'Put it in'); await bothOf('s4', '6-his-word'); assert.equal(git('rev-parse', 'HEAD'), tip)
   await me.click('article[data-step=s4] [data-quiz-press=bring]'); await row('s4', 'The work is in the project, on ')
   git('mv', 's4.txt', 'moved.txt'); git('commit', '-qm', 'Moved'); await row('s4', 'Its files have changed since.'); await bothOf('s4', '7-changed')

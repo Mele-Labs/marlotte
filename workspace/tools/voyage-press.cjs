@@ -10,7 +10,7 @@ const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
 const { quiz, journal, conversation } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
-const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
+const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs'), acted = require('./acted.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: voyage-press.cjs <staged src> [folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
@@ -65,7 +65,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced, lis
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.waiting ? 'waiting' : t.working ? 'working' : 'idle', since: at, stopping: false, ...run, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
-    items: lines.map(i => { const card = host.card(i), given = host.given?.(i); return { ...i, rev, ...given, ...(i.kind === 'you' && !i.heard && !i.stuck && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
+    items: lines.map(i => { const card = host.card(i), given = host.given?.(i); return { ...acted(i), rev, ...given, ...(i.kind === 'you' && !i.heard && !i.stuck && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   // Send, as own-session.cjs answers it: the message is in the conversation at once.
   await context.exposeFunction('__act', r => {
     calls.push(['own', r])
@@ -176,6 +176,13 @@ if (require.main !== module) return
       await s.mate('working'); s.did('=Read', { file_path: '/example/harbor/docs/plan.md' }, '', { running: true }); await s.mate('working')
       check(at + 'and what First mate is reading, from its own tool', await until(() => /docs\/plan\.md|plan\.md/.test(document.querySelector('.journey [data-work-doing]')?.textContent ?? '')), await text(work))
       s.lines.at(-1).running = undefined
+      // However much it does, the card says the last three and how many, and keeps its height.
+      const tall = []
+      for (let i = 0; i < 150; i++) { s.did('=Bash', { command: `node tools/measure.cjs ${i} ` + '--check a/long/path/to/one/of/the/files.json '.repeat(15) }, 'ok', { running: i === 149 || undefined }); if ([3, 40, 149].includes(i)) { if (i < 149) s.lines.at(-1).running = true; await s.mate('working'); tall.push(await work.evaluate(x => x.getBoundingClientRect().height)); if (i < 149) s.lines.at(-1).running = undefined } }
+      check(at + 'at 151 actions the card is as tall as at 5', tall.every(h => Math.abs(h - tall[0]) < 1), tall)
+      check(at + 'with the last three and how many', await work.locator('[data-work-did] li').count() === 3 && /151 actions/.test(await text(work)), await text(work))
+      if (shots) await s.shot(width + '-long')
+      for (let i = 0; i < 150; i++) s.lines.pop()
       await s.list([s.here, s.there]); s.did('voyage_create', { title: COOL, brief: 'Something nobody has seen.' }, { voyage: NEW, title: COOL }); await s.show(); await page.waitForTimeout(400)
       check(at + 'once recorded, the Voyage takes its place', s.on() === NEW && await page.locator('#journal-title').innerText() === COOL, s.on())
       check(at + 'and with nothing in it yet it shows no tabs', !await page.locator('[data-voyage-views] button >> visible=true').count(), await page.locator('[data-voyage-views]').innerText().catch(() => ''))

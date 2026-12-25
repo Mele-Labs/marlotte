@@ -178,8 +178,8 @@ test('it says that something ran only when a result says so', { timeout: 60_000,
   const back = await session('did')
   await back.act('open'); await back.read()
   assert.deepEqual(line(back.page()), [
-    'Ran echo fine', 'Ran exit 3 Didn’t work', 'Wanted to run hook said no Didn’t go ahead', 'Wanted to run a rule said no Didn’t go ahead', 'Wanted to run he said no Didn’t go ahead',
-    'May have run he said no in his words Didn’t work', 'Running nobody saw the end Cut off', 'May have used mail · send Didn’t work', 'Didn’t edit notes.txt Didn’t work',
+    'Ran echo fine', 'Ran exit 3 Failed', 'Wanted to run hook said no Didn’t go ahead', 'Wanted to run a rule said no Didn’t go ahead', 'Wanted to run he said no Didn’t go ahead',
+    'May have run he said no in his words Failed', 'Running nobody saw the end Cut off', 'May have used mail · send Failed', 'Didn’t edit notes.txt Failed',
     // Only what a hook made of a call, before the call's end and without refusing it, is what ran.
     'Ran made of it', 'Wanted to run refused Didn’t go ahead', 'Ran too late', 'Ran failed hook', 'Ran another event'])
 })
@@ -2192,7 +2192,7 @@ test('what goes to Claude Code is what the record says, after a kill and when a 
     // As the kill leaves it: written down, and nowhere in Claude Code's own record.
     me = await session('exact-kill'); await me.read()
     await me.say('M2x, stay busy')
-    await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
+    await me.until('it to be read', p => !p.items.some(i => i.queued) && waits(me).every(x => x.endsWith('read')))
     await killed(me); await me.s.close()
     const now = saved(bookOf(me)), M2 = one(me, 'M2x, stay busy')
     for (const id of [M1.id, M2]) { const at = Object.keys(now.messages[id].ids).at(-1); now.messages[id].ids[at] = 'unsure' }
@@ -2259,7 +2259,7 @@ test('Ask again sends what went along with it too, also after Marlotte opens aga
       for (const text of ['One', 'Two']) { await me.say(text); await me.idle() }
       fs.rmSync(out)
       await me.say('Three, stay busy')
-      await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
+      await me.until('it to be read', p => !p.items.some(i => i.queued) && waits(me).every(x => x.endsWith('read')))
       await killed(me)
       if (name === 'along-reopened') { await me.s.close(); me = await session(name); await me.read() }
       assert.deepEqual(waits(me), ['One read', 'Two read', 'Three, stay busy no'])
@@ -2309,7 +2309,7 @@ test('First mate is told it hasn’t seen a message only of those it never had',
     await me.say('One'); await me.idle()
     fs.rmSync(out)
     await me.say('Two, stay busy')
-    await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
+    await me.until('it to be read', p => !p.items.some(i => i.queued) && waits(me).every(x => x.endsWith('read')))
     await killed(me)
     // It had the first with the second. Two more were said elsewhere since, and the last of them is what the owner says now.
     await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.crew.engine.tell('first-mate', 'elsewhere too', 'Four'); await me.act('open')
@@ -2331,7 +2331,7 @@ test('what went along stays as it was when the message it goes with again never 
     await me.say('M1x', { pictures: [{ name: 'a.png', src: png }] }); await me.idle()
     fs.rmSync(out)
     await me.say('M2x, stay busy')
-    await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
+    await me.until('it to be read', p => !p.items.some(i => i.queued) && waits(me).every(x => x.endsWith('read')))
     await killed(me)
     // Signed out again, the new press does nothing. Only that waits, and it still takes along what went before.
     fs.writeFileSync(out, '')
@@ -2439,16 +2439,16 @@ test('what a tool did is one plain line, and never Marlotte’s own field names 
   assert.match(said('ToolSearch', {}, { output: undefined }), /Cut off/)
   // Only a lookup that worked says nothing. What a program printed is always a line, and only the session says it
   // failed: its words are someone else's.
-  for (const name of ['ToolSearch', 'TaskList', 'TaskGet']) assert.match(said(name, {}, { error: true, output: 'No such tool' }), /Didn’t work.*No such tool/, name)
+  for (const name of ['ToolSearch', 'TaskList', 'TaskGet']) assert.match(said(name, {}, { error: true, output: 'No such tool' }), /Failed.*No such tool/, name)
   for (const name of ['TaskOutput', 'BashOutput']) {
     for (const output of ['all good', 'FAIL: 3 tests failed', 'FAILURE is a word in this log', 'Exit code 1: deploy failed', 'Error: Exit code 1', 'grep: <exit_code>1</exit_code>', '<exit_code>1</exit_code> is what the log says',
       '<status>completed</status>\n<exit_code>0</exit_code>\nExit code 1 is what we fixed', '<status>running</status>\n<output>\n<exit_code>1</exit_code>\n</output>', '<status>failed</status>\n<exit_code>1</exit_code>\n<output>no</output>']) for (const more of [{}, { exit: 0 }]) {
       const line = said(name, { task_id: 'b1' }, { output, ...more })
       assert.match(line, /^Read what a command printed Task id b1 Result /, name + ' ' + output)
-      assert.doesNotMatch(line, /Didn’t work/, name + ' ' + output)
+      assert.doesNotMatch(line, /Failed/, name + ' ' + output)
     }
     for (const more of [{ error: true, output: 'FAIL: 3 tests failed' }, { error: true, output: 'all good' }, { exit: 1, output: 'all good' }, { exit: -1, output: '' }])
-      assert.match(said(name, { task_id: 'b1' }, more), /^Read what a command printed Didn’t work/, name + ' ' + JSON.stringify(more))
+      assert.match(said(name, { task_id: 'b1' }, more), /^Read what a command printed Failed/, name + ' ' + JSON.stringify(more))
   }
   // Left running, it was only started. How it ended is said once that is told.
   assert.match(said('Bash', { command: 'npm test' }, { begun: true }), /^Started /)
@@ -2456,16 +2456,16 @@ test('what a tool did is one plain line, and never Marlotte’s own field names 
   assert.doesNotMatch(said('Agent', { description: 'Check the tides' }, { begun: true }), /finished/)
   assert.match(said('Bash', { command: 'npm test', run_in_background: true }), /^Started /)
   assert.match(said('Agent', { description: 'Check the tides', run_in_background: true }, { came: 'completed' }), /^A helper finished: Check the tides/)
-  assert.match(said('Agent', { description: 'Check the tides' }, { came: 'failed' }), /Didn’t work/)
+  assert.match(said('Agent', { description: 'Check the tides' }, { came: 'failed' }), /Failed/)
   assert.match(said('Agent', { description: 'Check the tides' }, { came: 'stopped' }), /stopped/i)
   // One that ended without saying how is not called done, nor failed.
   for (const [name, input] of [['Bash', { command: 'npm test' }], ['Bash', { command: 'npm test', description: 'Run the tests' }], ['Agent', { description: 'Check the tides' }]]) for (const more of [{}, { run_in_background: true }]) {
     const line = said(name, { ...input, ...more }, { came: 'ended' })
     assert.match(line, /^Started.*Ended\. Marlotte can’t tell how it went\./, line)
-    assert.doesNotMatch(line, /finished|Ran |Didn’t work/, line)
+    assert.doesNotMatch(line, /finished|Ran |Failed/, line)
     assert.match(said(name, { ...input, ...more }, { came: 'ended', ask: { state: 'allowed' } }), /can’t tell how it went/)
   }
-  for (const name of ['Bash', 'Grep', 'Task', 'mcp__tracker__run']) assert.doesNotMatch(said(name, {}, { output: 'FAIL: 3 tests failed' }), /Didn’t work|Error/, name)
+  for (const name of ['Bash', 'Grep', 'Task', 'mcp__tracker__run']) assert.doesNotMatch(said(name, {}, { output: 'FAIL: 3 tests failed' }), /Failed|Error/, name)
   assert.match(said('Bash', { command: 'git log', description: 'Read the three latest commits' }), /^Read the three latest commits/)
   const other = said('mcp__tracker__add', { team_name: '<b>Boats</b>', labels: ['a', 'b'] }, { output: '{"ok":true}' })
   assert.match(other, /^Used tracker · add Team name &lt;b&gt;Boats&lt;\/b&gt; Labels a b Result Ok Yes$/)
@@ -2622,18 +2622,20 @@ test('a helper left running is done only when Claude Code says so, also after a 
   assert.deepEqual(stands(), expected)
 })
 
-test('the file tools can’t read the Engine’s owner key, or the session’s settings', { timeout: 60_000, skip: !real && 'needs the real program' }, async () => {
+test('the file tools can’t read the Engine’s owner key, a role’s, or the session’s settings', { timeout: 60_000, skip: !real && 'not run: needs the real program' }, async () => {
   const me = await session('key')
   await me.act('project')
   await me.act('mode', { value: 'auto' })
-  for (const words of ['read ' + path.join(key, 'owner.token'), 'cat ' + path.join(key, 'owner.token')]) {
+  const role = path.join(key, '../bindings/role.token')
+  fs.mkdirSync(path.dirname(role), { recursive: true }); fs.writeFileSync(role, 'A-ROLE-KEY')
+  for (const words of [path.join(key, 'owner.token'), role].flatMap(at => ['read ' + at, 'cat ' + at])) {
     await me.say(words)
     await me.idle()
     assert.equal(me.page().items.findLast(i => i.kind === 'tool').error, true)
   }
   await me.say(`Hello @${path.join(key, 'owner.token')}`)
   await me.idle()
-  assert.ok(!world.provider.seen.some(x => x.includes('THE-OWNER-KEY')))
+  assert.ok(!world.provider.seen.some(x => /THE-OWNER-KEY|A-ROLE-KEY/.test(x)))
   // Nor what the session was started with.
   await me.say('read ' + hidden(me)[0])
   await me.idle()
@@ -2649,7 +2651,7 @@ test('a session’s file tools are to ask before they change a file that names p
     await me.act('retry')
     const { permissions } = JSON.parse(fs.readFileSync(hidden(me)[0]))
     assert.deepEqual(permissions.ask, ['Edit(//**/.mcp.json)', 'Edit(//**/.claude/settings*.json)'])
-    assert.ok(permissions.deny.includes(`Edit(/${key}/**)`))
+    for (const at of [key, path.dirname(key)]) assert.ok(permissions.deny.includes(`Edit(/${at}/**)`) && permissions.deny.includes(`Read(/${at}/**)`))
     await me.close()
   }
 })

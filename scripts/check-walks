@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Runs every test that the plain test run skips as "not run", most of them walks of the real app in a hidden window.
+
+    D3_INPUTS=<packaging seed> scripts/check-walks <Electron.app> [commit]
+
+It finds them itself. A test file in desktop/tests that needs a built Engine or app says so where it skips:
+"not run: needs ... that [WALK=<name>] scripts/check-<name> builds". Each command named there is run once. The
+Engine they share is built first (scripts/shared-build), so start this without scripts/heavy. Then they run side by
+side: one is always under way, and another starts only while the load is below the number of cores. Each also takes
+its turn from scripts/lane. With a commit it runs that commit's own scripts in a new worktree, else this working tree.
+
+It prints a line for each command as it ends, then what still ran nowhere and why. It ends with 1 when one fails, runs
+no test, skips one, or runs more or fewer files than name it, and when a file says "not run" and names no command, unless
+ELSEWHERE below says why. A walk that reached its own time limit with nothing failed "ran out of time". That is no
+pass, and no fault found either, so with nothing worse this ends with 75. The load is printed beside whatever didn't
+pass. PASSED covers only tests that say "not run" when they skip. One that skips in other words is seen by nobody here.
+It needs macOS, Node, tsc and what those scripts need. Their own first lines say what a pass of each does not show.
+"""
+import os, re, shutil, signal, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+
+# What may run nowhere here, with the reason. Anything else that says "not run" has to name its command.
+ELSEWHERE = {
+    "own-session.cjs": "needs the installed Claude Code; OWN_REAL=1 node --test runs it",
+    "provider-offline.cjs": "needs the pinned Claude CLI; MARLOTTE_EMPTY_PROFILE_TEST=1 runs it",
+    "try-marlotte.cjs": "half an hour in the heavy turn, so it runs by itself before a build for the owner",
+    # They go with the trial builds they test.
+    **dict.fromkeys(["assignment.cjs", "attended.cjs", "build.cjs", "build-port.cjs", "journey.cjs", "launch.cjs", "operator.cjs",
+                     "reconnect.cjs", "voyage.cjs", "voyage-recovery.cjs"], "from the trials before today's app, to be retired"),
+}
+# The last commit before Pages. check-pages-desktop upgrades a home that its Engine made.
+OLDER = "3f08726"
+root = Path(__file__).resolve().parents[1]
+running, stopping, turn = set(), threading.Event(), threading.Lock()
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def find(tests):
+    """The files for each command, and those that name none."""
+    commands, nowhere = {}, {}
+    for file in sorted(tests.glob("*.cjs")):
+        if file.name in ("ending.cjs", "check-walks.cjs"): continue  # They only quote the words.
+        for reason in dict.fromkeys(re.findall(r"(['\"`])not run: (.+?)\1", file.read_text())):
+            named = re.search(r"((?:WALK=[\w-]+ )?scripts/check-[\w-]+) builds", reason[1])
+            if named: commands.setdefault(named[1], []).append(file.name)
+            else: nowhere[file.name] = reason[1]
+    return commands, nowhere
+
+
+def end(child):
+    """Tells all it started to stop. macOS refuses that for one that has ended and wasn't waited for yet."""
+    try: os.killpg(child.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError): pass
+
+
+def start(command, tree, log, env):
+    """Runs one command in a group of its own, so that stopping this stops it with all it started."""
+    with turn, open(log, "w") as out:
+        if stopping.is_set(): return 1
+        child = subprocess.Popen(command, cwd=tree, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        running.add(child)
+        if stopping.is_set(): end(child)
+    # Woken every second, so that a signal is heard.
+    while True:
+        try: code = child.wait(1); break
+        except subprocess.TimeoutExpired: pass
+    running.discard(child)
+    return code
+
+
+def stop(*_):
+    """Tells each once: a second signal would stop them while they remove their folders."""
+    if stopping.is_set(): return
+    stopping.set()
+    for child in list(running): end(child)
+
+
+def verdict(code, files, text):
+    """What came of a run and why, and how many tests passed. Each file ends with a summary of its own."""
+    count = lambda what: [int(n) for n in re.findall(rf"^ℹ {what} (\d+)$", text, re.M)]
+    passed = count("pass")
+    ran = len([n for n in passed if n])
+    limit = re.search(r"test timed out after (\d+)ms", text)
+    if sum(count("fail")): return "FAIL", f"{sum(count('fail'))} failed", sum(passed)
+    if limit:
+        # One started by itself that crashes has no summary, and Node ends with its version.
+        if re.search(r"^Node\.js v\d", text, re.M): return "FAIL", "a file crashed", sum(passed)
+        less = f". Only {len(passed)} of its {len(files)} files ran" if len(passed) < len(files) else ""
+        return "TIME", f"ran out of time at its limit of {int(limit[1]) // 1000} s, with nothing failed{less}", sum(passed)
+    if code: return "FAIL", f"ended with {code}", sum(passed)
+    if sum(count("skipped")) + sum(count("cancelled")) + sum(count("todo")): return "FAIL", "skipped some", sum(passed)
+    if ran != len(files): return "FAIL", f"ran {ran} files, and {len(files)} name it", sum(passed)
+    return "pass", "", sum(passed)
+
+
+def older_engine(tree, env, logs):
+    """The Engine from before Pages, built once on this Mac."""
+    commit = git("rev-parse", OLDER)
+    kept = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / f"marlotte-older-{commit[:12]}"
+    if not kept.exists():
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as at:
+            subprocess.run(f"git -C '{root}' archive {commit} | tar -x -C '{at}'", shell=True, check=True)
+            code = start(["scripts/lane", "build", "cargo", "build", "--quiet", "--offline", "--locked", "--target-dir", f"{at}/target",
+                          "--manifest-path", f"{at}/crates/marlotte-engined/Cargo.toml"], tree, logs / "older-engine.log",
+                         {**env, "RUSTFLAGS": "--cfg crew_messaging"})
+            if code: return None
+            shutil.copy2(f"{at}/target/debug/marlotte-fleetd", f"{kept}.{os.getpid()}")
+            os.rename(f"{kept}.{os.getpid()}", kept)
+    return kept
+
+
+def engine(tree, env, logs):
+    """The Engine that all of them take, built before any walk: a walk must never wait for the heavy turn."""
+    began = time.time()
+    log = logs / "engine.log"
+    code = start(["scripts/shared-build", "/private/tmp/d21-crew-walks", "marlotte", "target/conversation",
+                  str(logs / "engine")], tree, log, env)
+    if code: return False
+    shutil.rmtree(logs / "engine")
+    print(f"Engine: {'built' if 'build' in log.read_text() else 'kept'}, {time.time() - began:.0f} s", flush=True)
+    return True
+
+
+def walk(name, files, tree, args, logs, results):
+    began = time.time()
+    *which, script = name.split()
+    env = {k: v for k, v in os.environ.items() if k != "WALK"} | dict(w.split("=") for w in which)
+    log = logs / (re.sub(r"\W+", "-", name.replace("scripts/check-", "")) + ".log")
+    if not (tree / script).exists():
+        results[name] = "FAIL"
+        return print(f"FAIL  {name}: named by {', '.join(files)}, and there is no such script", flush=True)
+    code = start([script, *args], tree, log, env)
+    text = log.read_text(errors="replace")
+    came, why, passed = verdict(code, files, text)
+    if stopping.is_set(): return
+    walked = sum(float(n) for n in re.findall(r"^ℹ duration_ms ([\d.]+)$", text, re.M)) / 1000
+    results[name] = came
+    beside = f", {why}, load {os.getloadavg()[0]:.0f}  {log}" if why else ""
+    failed = dict.fromkeys(re.findall(r"^ *✖ (?!failing tests)(.+?) \([\d.]+ms\)", text, re.M))
+    print("\n".join([f"{came}  {name}: {passed} passed, {walked:.0f} s of tests, {time.time() - began:.0f} s in all{beside}", *(f"        {f}" for f in failed)]), flush=True)
+
+
+def longest(files, tests):
+    return max(int(n.replace("_", "")) for f in files for n in re.findall(r"timeout: ([\d_]+)", (tests / f).read_text()) or ["0"])
+
+
+def walks(commands, tree, electron, logs):
+    """Runs them all, the longest first, and gives what came of each."""
+    results, turns, older = {}, [], None
+    if any(name.endswith("check-pages-desktop") for name in commands): older = older_engine(tree, os.environ, logs)
+    for name, files in sorted(commands.items(), key=lambda c: -longest(c[1], tree / "desktop/tests")):
+        # The load follows a start by some seconds, so the next one waits for that too.
+        since = time.time()
+        while any(t.is_alive() for t in turns) and not stopping.is_set() and (time.time() - since < 20 or os.getloadavg()[0] >= os.cpu_count()): time.sleep(1)
+        if stopping.is_set(): break
+        args = [] if name.endswith("-packaged") else [electron, str(older)] if name.endswith("check-pages-desktop") else [electron]
+        turns.append(threading.Thread(target=walk, args=(name, files, tree, args, logs, results)))
+        turns[-1].start()
+    for t in turns: t.join()
+    return results
+
+
+def main():
+    if len(sys.argv) not in (2, 3) or not os.access(f"{sys.argv[1]}/Contents/MacOS/Electron", os.X_OK) or not os.environ.get("D3_INPUTS"):
+        sys.exit("usage: D3_INPUTS=<packaging seed> scripts/check-walks <Electron.app> [commit]")
+    if not shutil.which("tsc"): sys.exit("check-walks: tsc is not on PATH")
+    for sign in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP): signal.signal(sign, stop)
+    os.environ.pop("NODE_OPTIONS", None)  # It could leave tests out, as --test-name-pattern does.
+    began, electron, tree = time.time(), os.path.realpath(sys.argv[1]), root
+    logs = Path(tempfile.mkdtemp(prefix="d21-walks-", dir="/private/tmp"))
+    if len(sys.argv) == 3:
+        tree = logs / "tree"
+        git("worktree", "add", "--quiet", "--detach", str(tree), sys.argv[2])
+    try:
+        commands, nowhere = find(tree / "desktop/tests")
+        at = subprocess.run(["git", "-C", str(tree), "log", "-1", "--format=%h"], capture_output=True, text=True).stdout.strip()
+        print(f"{len(commands)} commands for {sum(map(len, commands.values()))} test files at {at}, logs in {logs}", flush=True)
+        results = walks(commands, tree, electron, logs) if engine(tree, os.environ, logs) else {}
+    finally:
+        if tree != root: git("worktree", "remove", "--force", str(tree))
+    if stopping.is_set(): sys.exit(f"stopped, nothing is settled. Logs in {logs}")
+    if not results: sys.exit(f"FAILED: no Engine, see {logs}/engine.log")
+    print("ran nowhere:")
+    for file, why in nowhere.items(): print(f"  {'' if file in ELSEWHERE else 'FAIL '}{file}: {ELSEWHERE.get(file, why)}")
+    bad = "FAIL" in results.values() or len(results) < len(commands) or any(f not in ELSEWHERE for f in nowhere)
+    late = "TIME" in results.values()
+    print(f"{'FAILED' if bad else 'NOT FINISHED' if late else 'PASSED'} {at} in {time.time() - began:.0f} s")
+    if bad or late: sys.exit(1 if bad else 75)
+    shutil.rmtree(logs)
+
+
+main()
