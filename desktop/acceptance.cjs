@@ -8,7 +8,7 @@
 //
 // It is the owner's only with the proof of a press. Any program on this Mac can record as person:owner.
 const { createHash } = require('node:crypto')
-const { begun } = require('./plan-approval.cjs')
+const { begun } = require('./plan-approval.cjs'), { moved, on } = require('./plan-lines.cjs')
 
 const OWNER = 'person:owner'
 const isOwner = name => name === 'owner' || String(name).startsWith('person:')
@@ -24,6 +24,12 @@ const people = (pressed = () => false) => {
   return { own: x => pressed(x), outside, by, named: (name, x) => isOwner(name) && !pressed(x) ? by(x) : name,
     // A crew member's word that the owner did this.
     claims: (name, x) => isOwner(name) && !isOwner(x.caller) }
+}
+
+// What a step was when the plan `was` stood, if it promised other things about it then (plan-lines.cjs).
+function relined(was, plan, s) {
+  const had = was?.body.steps.find(x => x?.id === s.id), then = had && on(was, had)
+  if (then && plan && moved(then, on(plan, s))) return { title: then.title, outcome: then.outcome, lines: then.lines ?? [] }
 }
 
 // `pressed(entry)` says whether it is a press made in this app, and `saw(entry)` what was on show at it, as [{ handback, step }].
@@ -63,7 +69,7 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
 
   const plans = all.filter(x => x.kind === 'plan' && Array.isArray(x.body.steps))
   const highest = list => list.reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined)
-  const stepAt = (id, seq) => highest(plans.filter(p => stood(p, seq)))?.body.steps.find(s => s?.id === id)
+  const planAt = seq => highest(plans.filter(p => stood(p, seq))), stepAt = (id, seq) => planAt(seq)?.body.steps.find(s => s?.id === id)
   const plan = highest(plans.filter(stands))
   // The work a step stands on: the newest given out for what the step asks for now, or the newest of all. What was
   // reported before that is history, which nobody accepts or sends back any more.
@@ -85,10 +91,10 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
       !checks.some(c => clears(c, f)))
   }
 
-  // What the owner accepted this work for, when the step has other words now. Those on show at the press, where kept.
+  // What the owner accepted this work for, when the step has other words or lines now. Those on show at the press, where kept.
   function reworded(s, work) {
-    const got = of(work)
-    if (!got?.own || !got.covers || !got.back) return undefined
+    const got = of(work), taken = got?.own && got.covers && got.back, other = taken && relined(planAt(got.record.seq), plan, s)
+    if (!taken || other) return other ? { ...got, ...other } : undefined
     const kept = got.shown.findLast(x => x.handback === got.back.id)?.step, was = stepAt(s.id, all.find(x => x.id === work).seq)
     if (kept ? kept === asks(s) : was && (s.outcome ? was.outcome === s.outcome : !was.outcome && was.title === s.title) && asks(stepAt(s.id, got.record.seq) ?? {}) === asks(s)) return undefined
     const then = kept ? plans.flatMap(p => p.body.steps).find(x => x?.id === s.id && asks(x) === kept) : [stepAt(s.id, got.record.seq), was].find(x => x && asks(x) !== asks(s))

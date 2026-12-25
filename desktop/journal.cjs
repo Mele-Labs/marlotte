@@ -242,7 +242,7 @@ function fold(voyage, brief, journal, check) {
       // The Engine takes no send-back of this work any more.
       ...(back && work.final(id) ? { final: true } : {}),
       // Accepted, and reported again since, or its step reworded: `asked` is what it was accepted for.
-      ...(back && past ? { acceptedBefore: { ...taken(past), ...(past.on ? { handback: past.on.id } : {}), ...(old ? { asked: { title: old.title, outcome: old.outcome } } : {}) } } : {}),
+      ...(back && past ? { acceptedBefore: { ...taken(past), ...(past.on ? { handback: past.on.id } : {}), ...(old ? { asked: { title: old.title, outcome: old.outcome, ...(old.lines ? { lines: old.lines } : {}) } } : {}) } } : {}),
     }
   }
 

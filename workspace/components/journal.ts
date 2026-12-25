@@ -1806,8 +1806,8 @@ function contact(v: Ready, step?: Step): string {
 }
 
 // What the step said when the owner accepted its result, beside what it says now.
-const reworded = (was: { title?: string; outcome?: string }, now: Step) => `<section data-reworded aria-label="What changed">
-  ${([['When you accepted it', was], ['Now', now]] as const).map(([name, x]) => `<div><small>${name}</small><p><strong>${x.title ? worded(x.title) : 'Its words weren’t kept.'}</strong></p>${x.outcome ? `<p>${worded(x.outcome)}</p>` : ''}</div>`).join('')}</section>`
+const reworded = (was: { title?: string; outcome?: string; lines?: PlanLine[] }, now: Step) => `<section data-reworded aria-label="What changed">
+  ${([['When you accepted it', was], ['Now', now]] as const).map(([name, x]) => `<div><small>${name}</small><p><strong>${x.title ? worded(x.title) : 'Its words weren’t kept.'}</strong></p>${x.outcome ? `<p>${worded(x.outcome)}</p>` : ''}${was.lines ? x.lines?.map(l => `<p>${worded(l.what)}</p><small>${worded(l.then)}</small>`).join('') ?? '' : ''}</div>`).join('')}</section>`
 
 export function stepHTML(v: JournalView | null, id: string, reassigned = false, back = tabNames.overview): string {
   if (v?.state !== 'ready') return journalHTML(v)

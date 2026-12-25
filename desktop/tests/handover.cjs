@@ -6,7 +6,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), { join } = require('node:path'), { execFileSync } = require('node:child_process')
 const { open } = require('../handover.cjs')
 const { QUESTION } = require('../plan-approval.cjs')
-const { keep, refTo } = require('../work.cjs'), { carry } = require('../plan-lines.cjs')
+const { keep, refTo } = require('../work.cjs'), { carry } = require('../plan-lines.cjs'), acceptance = require('../acceptance.cjs')
 const { world, until, settle, git, base, MATE, ENGINEER, OWNER, ONE, TWO } = require('./fixtures/handing-over.cjs')
 
 test('nothing is handed over before the owner’s own Approve, and then the step goes once, as First mate gives it out', async () => {
@@ -29,6 +29,12 @@ test('a step goes with its lines, and one whose line changed waits for the owner
   assert.equal(w.told('engineer').filter(x => x.startsWith('To do')).length, 1, 'not before they approve it')
   w.approve(); await w.go(); await w.go()
   const last = w.crew.engineer.thread.findLast(i => i.text.startsWith('To do')); assert.match(last.text, /It fails\. It is sent again\./)
+  // Accepted, and then its line changes: what they accepted isn't this any more, and it is done again.
+  w.does(); w.plan([{ ...ONE, status: 'running' }], ENGINEER, 'tides', lines('It is sent again.')); w.accept(); await w.go()
+  const one = () => acceptance.open(w.all.tides, { pressed: x => !!x.mine }).step(w.planOf('tides').body.steps[0])
+  assert.equal(one(), true); w.plan([ONE], MATE, 'tides', lines('It is lost.')); w.approve(); await w.go(); await w.go()
+  w.plan([{ ...ONE, status: 'running' }], ENGINEER, 'tides', lines('It is lost.')); await w.go()
+  assert.deepEqual([w.told('engineer').filter(x => x.startsWith('To do')).length, one(), w.state()], [3, false, ['running', 'working']])
 })
 test('a plan approved before this waits for Start, which counts for that step and those after it', async () => {
   const THREE = { id: 's3', title: 'Pick a sound', outcome: 'It rings.', role: 'engineer' }
