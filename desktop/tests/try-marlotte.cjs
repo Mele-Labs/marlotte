@@ -28,7 +28,7 @@ const HOME = fs.mkdtempSync('/private/tmp/try-test-'), kept = path.join(HOME, 'M
 const env = { CARGO_HOME: path.join(user, '.cargo'), RUSTUP_HOME: path.join(user, '.rustup'), ...process.env, HOME }
 const store = path.join(base, 'fixture/fleet.sqlite'), drafts = path.join(base, 'fixture.crew-hosts/marlotte/page-drafts-v1'), ready = path.join(base, 'ready')
 const wait = ms => new Promise(go => setTimeout(go, ms))
-// What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
+// What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts), nor once it is scrolled, nor until the answer before it is saved. So it is pressed once it stood still.
 const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|sitting-action|own-act=(allow|always|answers|deny))/
 const names = dir => fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []
 const good = () => names(copies).filter(copy => !copy.startsWith('.'))
@@ -70,7 +70,7 @@ async function open() {
     child, evaluate, step,
     until: text => until(text, () => evaluate(`Boolean(${text})`)),
     status: () => evaluate(`document.querySelector('${pane}[role=status]').textContent`),
-    async click(selector) { await me.until(shown(selector)); if (ANSWERS.test(selector)) await wait(700); await step('click', selector) },
+    async click(selector) { await me.until(shown(selector)); if (ANSWERS.test(selector)) for (let was, n = 0; n < 7;) { const is = await evaluate(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); b?.scrollIntoView({ block: 'nearest' }); const r = b?.getBoundingClientRect(); return b && b.ariaDisabled !== 'true' ? [b.outerHTML, Math.round(r.x), Math.round(r.y)].join() : '' })()`); n = is && is === was ? n + 1 : 0; was = is; await wait(100) } await step('click', selector) },
     kept: () => me.until(`document.querySelector('${pane}[data-page-editor]')?.dataset.draft === 'kept'`),
     async told(text) { try { await me.until(`document.querySelector('${pane}[role=status]')?.textContent.includes(${JSON.stringify(text)})`) } catch (error) { throw Error(`not told ${text} but ${await me.status()}\n${error.message}`) } },
     async list() {
@@ -89,7 +89,7 @@ async function open() {
       await me.type(text); await me.kept()
     },
     async save() { await step('key', ['s', 'meta']); await me.told('Saved') },
-    async quit() { step('quit').catch(() => {}); return child.ended },
+    async quit() { step('quit').catch(() => {}); const code = await child.ended; if (code) console.error(`it closed with ${code}\n${child.out}${child.err}`); return code },
     // Its Engine and window are left behind, as when the process is killed.
     async kill() { child.kill('SIGKILL'); await until('killed', () => child.exitCode !== null || child.signalCode !== null) },
   }
@@ -1369,10 +1369,10 @@ it('First mate asks, plans, and starts only what was approved, in the packaged a
   env.TRY_OWN = stand
   try { await does('prepare') } finally { delete env.TRY_OWN }
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
-  fs.writeFileSync(path.join(base, 'plan.json'), JSON.stringify({ first: [{ title: 'Write the message', outcome: 'You can read the words.' }, { title: 'Send it', outcome: 'It arrives.' }], next: [] }))
+  fs.writeFileSync(path.join(base, 'plan.json'), JSON.stringify({ first: [{ title: 'Write the message', outcome: 'You can read the words.', role: 'first-mate' }, { title: 'Send it', outcome: 'It arrives.', role: 'first-mate' }], next: [] }))
   const me = await open(); await me.list()
   await me.step('size', [1280, 900])
-  const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`), act = async more => assert.deepEqual(await me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`), { ok: true })
+  const page = () => me.evaluate(`window.offlineVoyage.crew.own.page('first-mate')`), act = async more => assert.equal((await me.evaluate(`window.offlineVoyage.crew.own.act(${JSON.stringify({ role: 'first-mate', ...more })})`)).ok, true)
   const said = words => until(words, async () => { const p = await page(); return p.state === 'idle' && !p.items.some(i => i.queued || i.sending) && p.items.some(i => i.kind === 'role' && i.text.includes(words)) }).catch(async error => { throw Error(error.message + ' | ' + JSON.stringify((await page()).items).slice(-1500)) })
   const heading = words => me.until(`document.querySelector('#quiz-title')?.textContent === ${JSON.stringify(words)}`)
   const states = () => JSON.parse(execFileSync(path.join(base, 'marlotte'), ['--json', '--caller', 'app:observer', 'call', 'voyage.entries', '--op-version', '2', '--input', '{"voyage":"remind-students-before-class"}'],
