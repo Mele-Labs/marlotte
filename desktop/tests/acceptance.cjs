@@ -71,8 +71,8 @@ async function accepted() {
     engine = spawn(join(bin, 'marlotte-fleetd'), { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: join(base, 'home') }, stdio: 'ignore' })
     // A freshly copied one can take long to start on a busy Mac. One that ended is said to have.
     const up = () => fs.existsSync(join(base, 'home/fleet.sock'))
-    for (let i = 0; i < 900 && !up() && engine.exitCode === null; i++) await wait(50)
-    if (!up()) { const { exitCode } = engine; engine.kill(); engine = undefined; throw Error('The Engine didn’t start: ' + (exitCode ?? 'no answer in 45 s')) }
+    for (let i = 0; i < 900 && !up() && (engine.exitCode ?? engine.signalCode) === null; i++) await wait(50)
+    if (!up()) { const { exitCode, signalCode } = engine; engine.kill(); engine = undefined; throw Error('The Engine didn’t start: ' + (exitCode ?? signalCode ?? 'no answer in 45 s')) }
   }
   const cli = join(base, 'cli'), home = join(base, 'home'), voyage = V + ++made, state = join(base, 'state' + made)
   fs.mkdirSync(state, { mode: 0o700 })

@@ -11,7 +11,7 @@ const shortened = text => text.length <= 2 * ENDS + 200 ? { text, left: 0 } : { 
 // A command the owner ran, as the crew member reads it. `cut` makes what it printed shorter.
 function runWords(i, cut = text => text) {
   const printed = cut(plain(i.output ?? '').trim())
-  const left = i.left ? ` ${i.left === 1 ? 'One process' : i.left + ' processes'} it started couldn’t be ended and may still be running.` : ''
+  const left = !i.left ? '' : i.closed ? ' It may still be running.' : ` ${i.left === 1 ? 'One process' : i.left + ' processes'} it started couldn’t be ended and may still be running.`
   if (!i.running && i.code === undefined) return `In ${i.folder} the owner pressed play on:\n${i.command}\n${{ press: 'It didn’t run: Marlotte never started it.', unknown: 'Nobody can tell whether it ran: Marlotte lost its own record of that.' }[i.unrun] ?? 'Marlotte closed while it ran, or just before. What it printed was lost, and something it started may still be running.'}`
   if (i.unrun === 'closing') return `In ${i.folder} the owner pressed play on:\n${i.command}\nIt may not have run: Marlotte closed as it was starting.${left}`
   if (i.unrun) return `In ${i.folder} the owner pressed play on:\n${i.command}\nIt didn’t run: ${i.unrun === 'folder' ? 'the login shell couldn’t get to that folder' : 'the shell ended before it started'}.${printed ? ' The shell printed:\n' + printed : ''}`

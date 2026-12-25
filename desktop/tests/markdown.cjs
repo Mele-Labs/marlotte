@@ -115,7 +115,7 @@ messageBody(steps, (text, language, closed) => { if (/^(bash|sh|zsh|shell)$/i.te
 assert.deepEqual(drawn, ['npm test', 'a\n  b'])
 assert.deepEqual(commands(steps), drawn)
 assert.equal(commands(malformed).length, 0)
-const { shownCode, codeHTML, outputHTML, runState } = require(path.join(temp,'components/command.js'))
+const { shownCode, codeHTML, outputHTML, runState, leftWords } = require(path.join(temp,'components/command.js'))
 assert.equal(shownCode('git  status\n\tls'), 'git  status\n\tls')
 assert.equal(shownCode('caf\u00e9 \u041c\u0438\u0440'), 'caf\u00e9 \u041c\u0438\u0440')
 for (const [text, name] of [['rm\u00a0x','U+00A0'],['a\u202eb','U+202E'],['a\u200bb','U+200B'],['a\u001bb','U+001B'],['g\u0456t','U+0456'],['a\u{e0041}','U+E0041'],['\u2800','U+2800']]) assert(shownCode(text).includes(name+'</mark>'), name)
@@ -131,6 +131,9 @@ assert(codeHTML('x'.repeat(9000) + '; rm last', 'sh', play).split('data-own-act=
 assert(!codeHTML('npm test', 'sh', play).includes('data-own-lines'))
 assert(codeHTML('gh run --dry-run', 'sh', play).includes('<span data-own-word>--dry-run</span>'))
 // Only what is known: nothing says it ended.
+// One that Marlotte closed on and couldn't see end: neither line says that it ended, or that only a part of it goes on.
+assert.deepEqual([runState({ code: 137, closed: true, left: 1 }).words, leftWords({ closed: true, left: 1 })], ['Marlotte closed while it ran', 'It may still be running'])
+assert.deepEqual([runState({ code: 137, closed: true }).words, leftWords({ left: 1 }), leftWords({ left: 2 })], ['Ended when Marlotte closed', 'One thing it started couldn’t be ended', '2 things it started couldn’t be ended'])
 assert(!/ended/i.test(runState({}).words) && /lost.*may still be running/.test(runState({}).words))
 assert(/^It didn’t run/.test(runState({ code: 1, unrun: 'shell' }).words) && !/login files/.test(runState({ code: 1, unrun: 'shell' }).words))
 // Words with a line break of an odd kind take no longer than others.

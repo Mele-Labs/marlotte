@@ -117,7 +117,7 @@ test('a command that Marlotte can’t see end before it closes keeps what it pri
   const [run, ...more] = runsOf(back)
   assert.deepEqual([more.length, run.running, run.closed, run.output, run.left], [0, undefined, true, 'start', 1])
   await back.act('open'); await back.say('what have I said?'); await back.idle()
-  assert.match(back.last(), /Marlotte closed while it ran\. One process it started couldn’t be ended and may still be running\. It had printed:\nstart/)
+  assert.match(back.last(), /Marlotte closed while it ran\. It may still be running\. It had printed:\nstart/)
   // How it ended in the end is told once.
   await wait(3000)
   assert.equal(back.crew.messages.filter(m => m.reply_to === run.id).length, 1)

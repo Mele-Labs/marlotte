@@ -91,13 +91,14 @@ export function runState(run: OwnRun): { state: 'running' | 'done' | 'failed' | 
   if (run.running) return { state: 'running', words: 'Running' }
   if (run.code === undefined) return run.unrun === 'press' ? { state: 'failed', words: 'It didn’t run' } : { state: 'closed', words: run.unrun ? 'Nobody can tell whether it ran' : 'Marlotte closed while it ran, or just before. What it printed was lost, and it may still be running' }
   if (run.unrun === 'closing') return { state: 'closed', words: 'Marlotte closed as it was starting, so it may not have run' }
-  if (run.closed) return { state: 'closed', words: 'Ended when Marlotte closed' }
+  if (run.closed) return { state: 'closed', words: run.left ? 'Marlotte closed while it ran' : 'Ended when Marlotte closed' }
   if (run.unrun) return { state: 'failed', words: run.unrun === 'folder' ? 'It didn’t run: your login shell couldn’t get to this folder' : 'It didn’t run: the shell ended before it started' }
   if (run.stopped) return { state: 'stopped', words: 'Stopped after' }
   return run.code ? { state: 'failed', words: `Failed with exit code ${run.code} after` } : { state: 'done', words: 'Finished in' }
 }
 export const runIcon = { running: 'running', done: 'done', failed: 'refused', stopped: 'stop', closed: 'unknown' } as const
-export const leftWords = (n: number) => `${n === 1 ? 'One thing' : n + ' things'} it started couldn’t be ended`
+// What may go on. Where Marlotte closed first, that can be the command itself.
+export const leftWords = ({ left, closed }: Pick<OwnRun, 'left' | 'closed'>) => !left ? '' : closed ? 'It may still be running' : `${left === 1 ? 'One thing' : left + ' things'} it started couldn’t be ended`
 export const askWords = { line: 'Type an answer', maybe: 'If it’s waiting for you, type an answer', secret: 'Type it here. It stays hidden and isn’t recorded', keys: 'Press keys here' }
 
 // What quitting stops, as the quit sheet says it: those of the crew at work, and the commands he ran that still go on.

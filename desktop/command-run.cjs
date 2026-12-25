@@ -187,6 +187,9 @@ const processes = async () => (await ps(['-A', '-o', 'pid=,ppid=,pgid=,tty=,stat
 const THERE = `if [ "$(/usr/bin/stat -f %d:%i .)" = "$1" ]; then printf '\\033]7770;go\\007'; else printf '\\033]7770;no\\007'; kill -KILL $PPID; fi`
 const quoted = text => `'${text.replaceAll("'", `'\\''`)}'`
 
+// Closing its input is shown by the terminal as if it had been typed.
+const unclosed = text => text.replace('^D\b\b', '')
+
 // `o.changed()` when there is more to show; `o.ended({ code, ms, stopped, left, unrun })` once, after its
 // last output. `left` is how many processes it started are known to be there still after Stop. `unrun` says
 // that the command never started: its `folder` couldn't be reached, or the `shell` ended first, by the login files or by a command it can't read.
@@ -268,7 +271,7 @@ function run({ command, folder, env, shell }, o) {
     if (child.exitCode === null) child.stdin.end()
     return left
   })()
-  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', heard)
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => heard(sweeping ? unclosed(text) : text))
   child.stdin.on('error', () => {})
   const end = Promise.withResolvers()
   const done = async code => {
