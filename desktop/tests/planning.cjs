@@ -159,8 +159,7 @@ test('planning', { timeout: 240_000 }, async t => {
   assert.deepEqual(statuses(), ['held', 'running'])
   await voyage()
   await both('16-voyage')
-  await mate(); await both('17-conversation')
-  walked = true
+  await mate(); await both('17-conversation'); walked = true
 })
 // The same, all in the conversation, with nobody scrolling: each question and then the plan are in view when they come.
 // A button that answers takes no press in the first moment it is there (browser/settles.ts), so each is waited for.
@@ -212,7 +211,6 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
     check(name + ': what was answered is counted', said.split(' | ').at(-1) === (skips ? 'You answered 2 questions, 1 skipped' : 'You answered 3 questions'), said)
     const plan = await me.evaluate(`${last('[data-own-plan]')}.innerText`)
     if (skips) check(name + ': the plan names what was skipped', /You skipped “Which classes should send one first\?” First mate recommended “Weekly classes”\./.test(plan), plan)
-    // This round's own Voyage, whatever else waits here.
     const mine = await me.evaluate(`window.offlineVoyage.crew.own.page('first-mate').then(p => { const i = p.items.findLast(i => i.card?.plan); return { id: i.id, voyage: i.card.voyage, plan: i.card.plan.approval?.open } })`)
     assert.ok(mine.plan && !approved.includes(mine.voyage), name + ': its own plan waits for Approve ' + JSON.stringify(mine))
     approved.push(mine.voyage); await me.click(`[data-own-thread] [data-id="${mine.id}"] [data-approve-yes][data-quiz-on="${mine.plan}"]`); await wait(300)

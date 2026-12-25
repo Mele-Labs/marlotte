@@ -13,7 +13,7 @@ import { latest } from '../blocks/latest'
 import { sidebar } from '../blocks/sidebar'
 import { menuUnder, type MenuItem } from './menu'
 import { short, voyageIn } from './things'
-import { openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
+import { onPage, openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
@@ -1201,16 +1201,6 @@ function withNotices<C>(root: HTMLElement, list: AttentionPort | undefined, crew
   return crew
 }
 
-// What is asked of a Page in a list is done once it is open, and only on the one asked for: it may not have opened, if they went elsewhere.
-function onPage(root: HTMLElement, own: ReturnType<typeof attachPages>) {
-  const there = (r: { draft?: string; page?: string }) => { const at = own.at(); return !!at && (r.page ? at.page === r.page : at.id === r.draft) }
-  return {
-    rename: (r: { draft?: string; page?: string }) => void Promise.resolve(openRow(own, r)).then(() => there(r) && root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select()),
-    // The draft opens, and its own Discard draft asks first.
-    discard: (id: string) => void own.openDraft(id).then(() => there({ draft: id }) && root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click()),
-  }
-}
-
 async function start() {
   const stop = port.follow(hydrate)
   const [r] = await Promise.all([port.draft(), p.reload()])
@@ -1295,8 +1285,7 @@ async function start() {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
     root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return false
-    // Another place may have been pressed while that was saved. This one then moves nothing.
-    if (!wanted()) return false
+    if (!wanted()) return false // Another place was pressed while that was saved.
     journey?.leave()
     crew?.leave()
     return true
@@ -2420,9 +2409,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const opened = openListed(record.slug, record)
       void opened.then(async () => {
         if (found === record && lastView?.state === 'ready' && lastView.past?.rows.some(r => r.seq === record.seq)) await go({ view: 'results' })
-        // They went elsewhere since.
-        if (found !== record) return
-        if (pane.hidden || shownSlug() !== record.slug) return say('Couldn’t open that record. Try again.', { failed: true })
+        if (found !== record || pane.hidden || shownSlug() !== record.slug) return found === record ? say('Couldn’t open that record. Try again.', { failed: true }) : undefined
         const target = document.getElementById('past-entry-' + record.seq) ?? document.getElementById('found-title')
         const fold = target?.closest('details')
         if (fold) fold.open = true

@@ -1,3 +1,4 @@
+import { lastPressed } from './going'
 import { loading } from '../components/lamp'
 import {
   insertBlock,
@@ -294,13 +295,6 @@ const SOON = 1_000
 // First mate is the only one but the owner who may save a Page.
 const WHO = (by?: string) => by?.startsWith('agent:first-mate@') ? 'First mate' : undefined
 const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
-
-// The place he goes to last wins: a Page still opening doesn't, once he pressed another or went anywhere else.
-// He goes there when he presses it, so a Voyage still opening from before doesn't come up either.
-function lastPressed(gone: () => () => boolean) {
-  let presses = 0
-  return { elsewhere() { presses++ }, pressed() { const mine = ++presses, still = gone(); return () => mine === presses && still() } }
-}
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
@@ -1309,9 +1303,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     let held = live.get(id)
     const said = held ? undefined : await port.draft(id).catch(() => ({ state: 'failed' as const }))
     // A row can outlast its draft: one just saved opens as its Page.
-    if (!wanted()) return
-    if (said?.state === 'gone' && made.has(id)) return openPage(made.get(id)!, from, wanted)
-    if (!(await enter(wanted))) return
+    if (said?.state === 'gone' && made.has(id) && wanted()) return openPage(made.get(id)!, from, wanted)
+    if (!wanted() || !(await enter(wanted))) return
     back = from
     held ??= live.get(id)
     if (held) {
@@ -1334,8 +1327,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     await keeping
     const now = await port.list().catch(() => undefined)
     const draft = now?.drafts.find((d) => d.page === page)
-    if (!wanted()) return
-    if (draft) return openDraft(draft.id, from, wanted)
+    if (draft || !wanted()) return draft && openDraft(draft.id, from, wanted)
     const said = await port.read(page).catch(() => ({ state: 'unavailable' as const }))
     if (!wanted() || !(await enter(wanted))) return
     back = from
