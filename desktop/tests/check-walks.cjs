@@ -66,6 +66,12 @@ test('a test that is not run and names no command fails it, and one it knows of 
   const [code, said] = run(made(t, { one: ok }, { files: { ...known, 'desktop/tests/new.cjs': no('needs a boat') } }))
   assert.equal(code, 1, said); assert.match(said, / {2}FAIL new\.cjs: needs a boat/); assert.match(said, / {2}try-marlotte\.cjs: half an hour/)
 })
+test('a command that names no script fails it, and the others still run', mac, t => {
+  const lost = "return require('node:test')('b', { skip: 'not run: needs the Engine that scripts/check-gone builds' })"
+  const m = made(t, { one: ok }, { files: { 'desktop/tests/b.cjs': lost } }), [code, said] = run(m)
+  assert.equal(code, 1, said); assert.match(said, /FAIL {2}scripts\/check-gone: named by b\.cjs, and there is no such script/)
+  assert.match(said, /pass {2}scripts\/check-one/)
+})
 test('without its Engine it walks nothing', mac, t => {
   const m = made(t, { one: ok }, { engine: '#!/bin/sh\nexit 1\n' }), [code, said] = run(m)
   assert.equal(code, 1, said); assert.match(said, /no Engine/); assert.ok(!fs.existsSync(path.join(m.at, 'ran')))

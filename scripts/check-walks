@@ -41,10 +41,11 @@ def find(tests):
     """The files for each command, and those that name none."""
     commands, nowhere = {}, {}
     for file in sorted(tests.glob("*.cjs")):
+        if file.name in ("ending.cjs", "check-walks.cjs"): continue  # They only quote the words.
         for reason in dict.fromkeys(re.findall(r"(['\"`])not run: (.+?)\1", file.read_text())):
             named = re.search(r"((?:WALK=[\w-]+ )?scripts/check-[\w-]+) builds", reason[1])
             if named: commands.setdefault(named[1], []).append(file.name)
-            elif file.name != "ending.cjs": nowhere[file.name] = reason[1]
+            else: nowhere[file.name] = reason[1]
     return commands, nowhere
 
 
@@ -119,6 +120,9 @@ def walk(name, files, tree, args, logs, results):
     *which, script = name.split()
     env = {k: v for k, v in os.environ.items() if k != "WALK"} | dict(w.split("=") for w in which)
     log = logs / (re.sub(r"\W+", "-", name.replace("scripts/check-", "")) + ".log")
+    if not (tree / script).exists():
+        results[name] = "FAIL"
+        return print(f"FAIL  {name}: named by {', '.join(files)}, and there is no such script", flush=True)
     code = start([script, *args], tree, log, env)
     text = log.read_text(errors="replace")
     came, why, passed = verdict(code, files, text)
