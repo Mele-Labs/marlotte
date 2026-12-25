@@ -52,6 +52,8 @@ function approvalOf(all, pressed) {
 // With their lines where they were read with them, as stepsOf gives them.
 const same = (a, b) => a.id === b.id && a.title === b.title && (a.outcome ?? '') === (b.outcome ?? '') && bare(a.lines).join() === bare(b.lines).join()
 const named = role => String(role ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+// The same work for the same crew member. Given to somebody else, a step hasn't started.
+const alike = (a, b) => same(a, b) && named(a.role) === named(b.role)
 // Whether the owner approved a step as it is worded now, for whoever does it now. One that no longer waits for a step it
 // needed would start before they expect it, so it is theirs to approve again. One that waits for more isn't. Its lines are
 // those of the plan in force, or of `next`, which is about to be recorded.
@@ -59,13 +61,13 @@ function approves(all, pressed, next) {
   const { approved, current } = approvalOf(all, pressed) ?? {}, plan = approved?.plan
   if (!plan) return () => false
   const gone = dropped(all, plan), agreed = stepsOf(plan)
-  return step => !gone.has(step.id) && agreed.some(s => same(s, on(next ?? current, step)) && named(s.role) === named(step.role) && (s.needs ?? []).every(id => step.needs?.includes(id)))
+  return step => !gone.has(step.id) && agreed.some(s => alike(s, on(next ?? current, step)) && (s.needs ?? []).every(id => step.needs?.includes(id)))
 }
 
 // Whether the last thing the owner said to the plan is to change it. What was started goes on, and nothing new starts.
 const paused = (all, pressed) => approvalOf(all, pressed)?.answers.at(-1)?.choice === CHANGES
 const begun = s => ['queued', 'running', 'done', 'failed'].includes(s?.status)
 // Whether recording `step` in the place of `was` starts it. Reporting how started work ended starts nothing.
-const starts = (was, step) => begun(step) && !(begun(was) && same(was, step) && (was.status === step.status || ['done', 'failed'].includes(step.status)))
+const starts = (was, step) => begun(step) && !(begun(was) && alike(was, step) && (was.status === step.status || ['done', 'failed'].includes(step.status)))
 
-module.exports = { asks, ofPlan, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, named, paused, same, starts, still }
+module.exports = { alike, asks, ofPlan, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, named, paused, same, starts, still }

@@ -103,7 +103,8 @@ test('and only First mate writes the plan, so nobody else changes whose a step i
   const ways = [[said(a), said(b)], [{ ...said(a), state: 'waiting' }, said(b)], [said(b)], [said(a)], [said(a), { ...said(b), role: 'engineer' }], [said(a), { ...said(b), title: 'Other words' }]]
   for (const steps of ways) refused(await calls(t, 'engineer', [a, b], 'voyage_plan', { steps }), PLAN)
   refused(await calls(t, 'engineer', [a, b], 'voyage_create', { title: 'More', brief: 'More of it.', steps: [said(b)] }), PLAN)
-  goes(await calls(t, 'first-mate', [a, b], 'voyage_plan', { steps: [{ ...said(a), why: WHY }, { ...said(b), role: 'engineer' }] }), { a: 'held', b: 'running' })
+  // First mate may, and what had started waits for the owner's approval of who does it now.
+  goes(await calls(t, 'first-mate', [a, b], 'voyage_plan', { steps: [{ ...said(a), why: WHY }, { ...said(b), role: 'engineer' }] }), { a: 'held', b: 'waiting' })
 })
 
 test('a crew member marks its own step: given to it, for its role, or begun by it', async t => {

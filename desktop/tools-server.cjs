@@ -148,8 +148,8 @@ function answerOf(v, d) {
 }
 const changed = error => error.reason === 'already_superseded' ? new Said('Someone changed this Voyage since it was read, and nothing was recorded. Read it again, then make your change.') : error
 
-// A started step with other words or lines is other work, which hasn't started.
-const reworded = (was, now) => approval.begun(was) && !approval.same(was, now)
+// A started step with other words, lines or crew member is other work, which hasn't started.
+const reworded = (was, now) => approval.begun(was) && !approval.alike(was, now)
 // `past` is every plan before this one, so that the id of a step that was dropped is never another step's.
 function outline(steps, was = [], past = []) {
   const had = new Map(past.flatMap(p => p.body.steps).map(s => [s.id, s])), kept = new Map(was.map(s => [s.id, s])), ids = new Set(steps.map(s => s.id).filter(Boolean))
@@ -161,7 +161,7 @@ function outline(steps, was = [], past = []) {
   const unsaid = steps.find(s => !s.id), gone = was.filter(s => !ids.has(s.id))
   const next = () => { let id; do id = 's' + ++n; while (ids.has(id) || had.has(id)); return id }
   const made = steps.map(({ id = next(), title, outcome, role, needs, state }) => ({ id, title, ...(outcome ? { outcome } : {}), ...(role ? { role } : {}),
-    ...(needs?.length ? { needs } : {}), status: state ?? (reworded(kept.get(id), { id, title, outcome }) ? 'waiting' : kept.get(id)?.status) ?? 'waiting' }))
+    ...(needs?.length ? { needs } : {}), status: state ?? (reworded(kept.get(id), { id, title, outcome, role }) ? 'waiting' : kept.get(id)?.status) ?? 'waiting' }))
   const all = new Set(made.map(s => s.id))
   if (all.size !== made.length) throw new Said('Two steps have the same id. Nothing was recorded.')
   const taken = made.find(s => !kept.has(s.id) && had.has(s.id) && !approval.same(had.get(s.id), s))

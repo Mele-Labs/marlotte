@@ -1,7 +1,7 @@
 'use strict'
 // Where each step of a Voyage's plan stands in its journal, for handing steps over (handover.cjs) and for putting what
 // was accepted into the project (landing.cjs).
-const { approvalOf, approves, named, paused, same } = require('./plan-approval.cjs')
+const { alike, approvalOf, approves, named, paused } = require('./plan-approval.cjs')
 const acceptance = require('./acceptance.cjs'), { stepsOf } = require('./plan-lines.cjs')
 
 const MATE = 'first-mate'
@@ -22,7 +22,7 @@ function planned(all, pressed, saw) {
   const work = acceptance.open(all, { pressed, saw }), ok = approves(all, pressed), { plan } = work
   const approved = approvalOf(all, pressed)?.approved, agreed = approved?.plan.body.steps ?? []
   const stepIn = (p, id) => stepsOf(p).find(s => s.id === id)
-  const one = (a, b) => !!a && !!b && same(a, b) && named(a.role) === named(b.role)
+  const one = (a, b) => !!a && !!b && alike(a, b)
   // When each of them last recorded anything here.
   const acts = {}
   for (const x of all) { const at = when(x); if (!(acts[who(x.caller)] >= at)) acts[who(x.caller)] = at }
