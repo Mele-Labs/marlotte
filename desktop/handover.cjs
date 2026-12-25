@@ -295,10 +295,10 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   }
   async function reported(v, s, m, k) {
     const { id, body, refs } = s.reported
-    if (!without.has(id)) { without.set(id, undefined); without.set(id, await missing(m, k, workOf(refs)).catch(() => [])); changed() }
+    if (!without.has(id)) { without.set(id, undefined); await landing.alike(id, workOf(refs)).catch(() => {}); without.set(id, await missing(m, k, workOf(refs)).catch(() => [])); changed() }
     const lacks = without.get(id), none = !workOf(refs) && !!crew.project() && !m.direct()
     if (lacks) return tell(v, keyOf('report', id), `${m.title} reported “${name(s.step.title)}”`,
-      `${cite(`What ${m.title} reported`, body.outcome)}${lacks.length ? `\n\nIt was to be built on these, and they aren’t in it:\n${lacks.join('\n')}\nFind out what that means for the result, and say so.` : ''}${none ? `\n\nNo files were kept with it, so there is nothing of it to bring into the project. If it should have changed files, find out where they are.` : ''}\n\nThe owner has it to accept or send back. Check it against the goal, then tell them in one sentence what they can look at, and anything that’s wrong with it.`)
+      `${cite(`What ${m.title} reported`, body.outcome)}${lacks.length ? `\n\nIt was to be built on these, and they aren’t in it:\n${lacks.join('\n')}\nFind out what that means for the result, and say so.` : ''}${none ? `\n\nNo files were kept with it, so there is nothing of it to bring into the project. If it should have changed files, find out where they are.` : ''}${landing.common.get(id)?.length ? `\n\nA few lines in it are also in ${landing.common.get(id).join(', ')}, which the owner hasn’t accepted. That holds nothing back, but say so if it’s more than chance.` : ''}\n\nThe owner has it to accept or send back. Check it against the goal, then tell them in one sentence what they can look at, and anything that’s wrong with it.`)
   }
 
   // What a result was made without, for the owner to read before they accept it: the accepted steps by title, and
@@ -419,7 +419,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     // whether anyone is on it, so where Marlotte knows, that is what is shown.
     steps(slug, rows) {
       const v = voyages().find(v => v.slug === slug) ?? results().find(x => x.v.slug === slug)?.v
-      return !v ? rows : rows.map(row_ => {
+      return !v ? rows : rows.map(r => landing.noted(v, r)).map(row_ => {
         const s = v.steps.find(s => s.step.id === row_.id && (!v.shut || s.accepted && ins(s.word))), hand = s && stands(v, s), without = s && lacks(s), row = shownAs(row_, v, s)
         if (!hand) return without ? { ...row, lacks: without } : row
         const status = { working: 'running', queued: 'queued', giving: 'queued' }[hand.state] ?? (['accepted', 'coming', 'under', 'clash', 'apart', 'left', 'taken', 'there', 'bare', 'still', 'unheard'].includes(hand.state) || !hand.state ? row.status : 'waiting')
