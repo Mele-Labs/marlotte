@@ -220,7 +220,6 @@ main-host.development { --home-portrait: 84px; --home-title: 30px; --home-gap: 2
 .development [data-journal] .plan-more li { margin: 0px; padding: 0px; border: 0px; display: block; }
 .development [data-journal] .plan-more li p { margin: 0px; overflow-wrap: anywhere; color: var(--ink); }
 .development [data-journal] .plan-more li p + p { margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--ink-2); }
-.development [data-journal] .plan-more li span { color: var(--muted); white-space: nowrap; }
 html, body { height: auto; }
 body { display: block; overflow: auto; background: var(--canvas); }
 main-host.development { display: block; min-height: 100vh; }
@@ -269,7 +268,7 @@ main-host main { overflow: visible; }
     <div><button type="button" data-open-step="s2"><span class="visually-hidden">Step 2, </span><span>Design a new component</span></button>
       
       <div data-holder=""><img class="face" data-face="" alt="" src=""><span class="face" data-face="" data-monogram="" aria-hidden="true">E</span><p data-assignment="">Engineer</p></div>
-      <p data-step-outcome="">You press New component, describe it, and the crew’s takes open in the lab, one at a time or side by side, where you can leave notes and ask for another round. Earlier rounds stay.</p>
+      <p data-step-outcome="">Engineer first checks that Marlotte can keep takes, and asks you before changing how it stores things. Then you press New component, describe it, and the crew’s takes open in the lab, one at a time or side by side, where you can leave notes and ask for another round. Earlier rounds stay.</p>
       <p data-step-needs="">After step 1</p>
       
       
@@ -284,7 +283,7 @@ main-host main { overflow: visible; }
     <div><button type="button" data-open-step="s3"><span class="visually-hidden">Step 3, </span><span>Build the one you pick</span></button>
       
       <div data-holder=""><img class="face" data-face="" alt="" src=""><span class="face" data-face="" data-monogram="" aria-hidden="true">E</span><p data-assignment="">Engineer</p></div>
-      <p data-step-outcome="">Build this on a take starts a Voyage with its own plan to approve, made from the take and your notes. Its result shows the component beside the take.</p>
+      <p data-step-outcome="">Build this on a take starts a Voyage with its own plan to approve, made from the take and your notes. Its result shows the component beside the take. It joins the catalogue the next time Marlotte updates.</p>
       <p data-step-needs="">After step 2</p>
       
       
@@ -294,8 +293,7 @@ main-host main { overflow: visible; }
       
     </div>
     
-  </article><section class="plan-more" aria-labelledby="plan-wrong"><h3 id="plan-wrong">If something goes wrong</h3><ul><li><p>A take fails, or Marlotte closes partway</p><p>Finished takes stay, and you can start the rest again. <span>Step 2</span></p></li><li><p>Keeping takes needs a new kind of stored data</p><p>The work stops and you’re asked first. <span>Step 2</span></p></li></ul></section>
-<section class="plan-more" aria-labelledby="plan-not"><h3 id="plan-not">Not in this Voyage</h3><ul><li><p>Showing the lab outside development builds</p><p>When to do that isn’t decided.</p></li><li><p>Seeing new work without an update</p><p>A finished component joins the catalogue when Marlotte is next updated.</p></li></ul></section>
+  </article><section class="plan-more" aria-labelledby="plan-wrong"><h3 id="plan-wrong">If something goes wrong</h3><ul><li><p>A take fails, or Marlotte closes while takes are being made</p><p>Finished takes stay. You can start the others again.</p></li></ul></section><section class="plan-more" aria-labelledby="plan-wont"><h3 id="plan-wont">What this won’t do</h3><ul><li><p>Show Design Lab to other people</p><p>Only your own Marlotte has it for now.</p></li></ul></section>
           
           <div data-plan-dock=""><section data-approve="" data-open="" aria-label="Approval"><div data-approve-says=""><p id="approve-title" tabindex="-1"><strong>Approve this plan?</strong></p>
       <p data-approve-first="">3 steps. Engineer starts step 1, “The lab and its catalogue”, when you approve.</p></div>

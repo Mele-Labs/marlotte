@@ -1,16 +1,16 @@
 # Paper test of the planning proposal
 
-25 December. Three goals, each planned twice: as First mate is told to plan at `53e345c28`, and under [the proposal](README.md) as it stood before this test. The code was read for each, so the situations are real.
+25 December. Three goals, each planned twice: as First mate is told to plan at `53e345c28`, and under [the proposal](README.md) as it stood before this test. The plans under the proposal are shown as they read now, after the corrections and a UX review. The code was read for each, so the situations are real.
 
 **This is a weak comparison.** One agent wrote both plans and had read the proposal first. The first goal's "today" plan is the real one from the owner's practice Voyage, written by First mate. The other two "today" plans are this agent's. No live First mate was tested, nothing was timed, and no plan was carried out. Paths below are at `53e345c28`.
 
 | Goal | Caught, and missed by today's plan | Noise | Words the owner reads before approving |
 |---|---|---|---|
-| Design lab | 5 | 6 | 109, then 177 |
+| Design lab | 5 | 6 | 109, then 176 |
 | Say the number of steps once | 0 as proposed. 1 once corrected, by the crew | 0, as nothing was asked | 21, then 21 |
-| Delete a Page for good | 7 | 3 | 49, then 172, and one more question |
+| Delete a Page for good | 7 | 3 | 49, then 162, and one more question |
 
-The words count step titles, results and the two lists, after the corrections. The first draft of the design lab lists doubled its length. Two of its four "goes wrong" lines repeated a step, and were cut.
+The words count step titles, results and the two lists, after the corrections. The first draft of the design lab lists nearly doubled its length. Two lines are left of six: two repeated a step, one was an unanswered question, and one changed what a step gives.
 
 ## 1. Design lab
 
@@ -20,15 +20,15 @@ The words count step titles, results and the two lists, after the corrections. T
 2. *Design a new component.* You press New component, describe it, and the crew's takes open in the lab, where you can leave notes and ask for another round.
 3. *Build the one you pick.* Build this on a take starts a Voyage to build it, and the finished component shows up in the catalogue.
 
-**Under the proposal:** the same three questions and steps, with a corrected third result and two lists. [The prototype](plan.html) shows it whole.
+**Under the proposal:** the same three questions and steps, with a corrected second and third result and two lists of one line each. [The prototype](plan.html) shows it whole.
 
 | Caught | How it is known | Where it ended |
 |---|---|---|
-| Step 3 promises something that can't be true when it is accepted. The app carries its components inside its own bundle, so a new one appears only after an update | Read: `desktop/package.mjs:59`, `:329` | Step 3's result reworded. A known limit |
+| Step 3 promises something that can't be true when it is accepted. The app carries its components inside its own bundle, so a new one appears only after an update | Read: `desktop/package.mjs:59`, `:329` | Step 3's result |
 | Build this starts a Voyage that needs an approval of its own | Read: `desktop/plan-approval.cjs:2-4` | Step 3's result |
-| Nowhere is agreed for keeping the takes. A result's evidence takes pictures and videos, not interactive pages | Read: `desktop/result-media.cjs:16` | The crew find out first, and stop if it needs new stored data |
-| Showing the lab outside development builds was put off, and only the crew were told | Seen in the practice Voyage | A known limit |
-| A take fails, or Marlotte closes partway | Inferred | Step 2 |
+| Nowhere is agreed for keeping the takes. A result's evidence takes pictures and videos, not interactive pages | Read: `desktop/result-media.cjs:16` | The first part of step 2 |
+| Showing the lab outside development builds was put off, and only the crew were told | Seen in the practice Voyage | What this won't do |
+| A take fails, or Marlotte closes partway | Inferred | If something goes wrong |
 
 For the crew, on the Page: a phone-width sample needs a frame of its own, because the stylesheet has 70 rules that follow the window's width and not the sample's. `desktop/artifact.cjs` shuts a take off from the app's own styles, so it carries a copy that can go stale.
 
@@ -54,17 +54,18 @@ The owner pasted a password into a Page and wants it gone.
 **Under the proposal:** a third question, "What has to be gone: the Page and its versions, or every copy Marlotte keeps, backups too?" Then:
 
 1. *Find every copy.* You get a short list of each place a Page's words are kept, and which of them can be cleared.
-2. *Delete a Page for good.* On an archived Page you press Delete for good, see what goes and what stays, and confirm. The Page is then gone from everywhere the list says.
+2. *Delete a Page for good.* Marlotte asks you before it changes how it stores Pages, and makes a copy of your data first. Then, on an archived Page, you press Delete for good, see which copies will stay, and confirm. Every other copy is then gone.
 3. *Nothing brings it back by accident.* Links say the Page was deleted, and an unsent draft of it can't quietly become a new Page.
 
 > **If something goes wrong**
-> - You delete the wrong Page: it can't be undone. Only archived Pages offer it, and you confirm by its title. *Step 2*
-> - Marlotte closes partway: it finishes when you open it again, and says so until then. *Step 2*
-> - Your stored data has to change first: you're asked before it runs. A copy is made, and older versions of Marlotte can't open the data afterwards. *Step 2*
+> - Marlotte closes while a Page is being deleted. The Page stays hidden, and deleting finishes when you open Marlotte again.
 >
-> **Not in this Voyage**
-> - Taking back what the crew already read. It went to the agent's service. Change any password that was in it.
-> - Deleting one version or one paragraph. Only a whole Page can go.
+> **What this won't do**
+> - Bring back a deleted Page. Deleting is permanent. Only archived Pages can be deleted.
+> - Take back what the crew already read. It went to the agent's service. Change any password that was in it.
+> - Open your data in an older Marlotte. Older versions can't read it after this change.
+
+[How it looks](renders/plan-delete-1200-midnight.png).
 
 | Caught | How it is known |
 |---|---|
