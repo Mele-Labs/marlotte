@@ -134,6 +134,8 @@ The lists use the card's own text sizes, with no box or rule of their own. Pictu
 
 First mate says so when it treats a goal as large. The owner can ask it to go deeper on any goal.
 
+First mate opens the method when it needs it, as the playbook "Plan a big goal" (`desktop/playbooks.cjs`). What must always hold stays in its starting instructions (`desktop/goal.cjs`) and in the tools below.
+
 ## What a program can hold
 
 - `voyage_plan` takes the situations with where each one ended, and refuses a plan with one that ended nowhere or that names a step it doesn't have.

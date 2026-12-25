@@ -8,9 +8,8 @@
 const { parentPort, workerData } = require('node:worker_threads')
 const { execFile } = require('node:child_process')
 const { randomUUID } = require('node:crypto'), decision = require('./decision-text.cjs')
-const hold = require('./plan-hold.cjs'), lines = require('./plan-lines.cjs')
-const approval = require('./plan-approval.cjs'), presses = require('./presses.cjs')
-const acceptance = require('./acceptance.cjs')
+const hold = require('./plan-hold.cjs'), lines = require('./plan-lines.cjs'), playbooks = require('./playbooks.cjs')
+const approval = require('./plan-approval.cjs'), presses = require('./presses.cjs'), acceptance = require('./acceptance.cjs')
 const { earlier, refTo } = require('./work.cjs'), { planPage } = require('./ship-search.cjs')
 const reportFiles = require('./report-files.cjs'), goal = require('./goal.cjs'), { CREW, unmanned } = goal
 
@@ -43,7 +42,7 @@ async function run(op, input, key) {
     if (reply.ok === true && reply.receipt?.op === op && reply.receipt.caller?.binding) return resolve(reply)
     // The command says itself when it can't tell whether a change was made.
     if (key && ['internal', 'outcome_unknown'].includes(reply.error?.code)) return reject(Error('unknown'))
-    if (reply.ok === false && reply.error) return reject(new Said(String(reply.error.message), reply.error.reason ?? reply.error.code))
+    if (reply.ok === false && reply.error) return reject(new Said(['forbidden', 'not_found'].includes(reply.error.code) && goal.noPage(op, reply.receipt?.caller?.id) || String(reply.error.message), reply.error.reason ?? reply.error.code))
     reject(Error('unknown'))
   }))
 }
@@ -455,6 +454,7 @@ const tools = [
       const { title, arrangement } = await shownPage(page)
       return { page, title, arrangement: await arrange(page, arrangement.number, to) }
     } },
+  { name: 'playbook', reads: true, input: O({ name: S('Leave it out to see which there are.') }), description: 'Open a playbook: how to do one kind of work well here. Open it when that work comes up, and not before.', call: async ({ name }) => playbooks.open(name) },
   { name: 'reports', reads: true, also: { op: 'reports.resolve', input: { resolved: { type: 'boolean', description: 'true for only the resolved ones.' } }, says: ' The open ones come first, then a few resolved lately.' }, input: O({ before: { type: 'integer', description: 'For older ones: next_before from the last answer.' } }),
     description: 'List the notes and issues the owner left while using the app, newest first: each one’s number and first line.',
     async call({ before, resolved }) {

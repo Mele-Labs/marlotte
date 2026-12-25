@@ -114,7 +114,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual([takes('pages'), takes('page_make'), takes('reports'), takes('report_reply')], places
     ? [['place', 'archived'], ['title', 'paragraphs', 'place'], ['before', 'resolved'], ['report', 'reply', 'resolve']] : [[], ['title', 'paragraphs'], ['before'], ['report', 'reply']])
   assert.deepEqual(names.filter(n => n !== 'page_move'), ['voyages', 'voyage_read', 'voyage_create', 'voyage_brief', 'voyage_plan', 'voyage_step', 'voyage_report', 'work_ready', 'voyage_handoff', 'quiz_ask', 'quiz_answers',
-    'pages', 'page_read', 'page_make', 'page_save', 'reports', 'report_read', 'report_reply'])
+    'pages', 'page_read', 'page_make', 'page_save', 'playbook', 'reports', 'report_read', 'report_reply'])
 
   // A Voyage with its brief and plan shows at once, without a restart or a press.
   assert.deepEqual(await fm.use('voyages', {}), { missions: {}, voyages_without_a_mission: [] })

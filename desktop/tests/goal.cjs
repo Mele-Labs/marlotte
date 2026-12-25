@@ -1,14 +1,17 @@
 'use strict'
 // node --test desktop/tests/goal.cjs
 const test = require('node:test'), assert = require('node:assert/strict')
-const { instructions } = require('../goal.cjs')
+const { instructions, noPage } = require('../goal.cjs')
 
 test('First mate asks a quiz with its tool, never in a reply', () => {
   const told = instructions('first-mate', 'First mate')
   assert.match(told, /mcp__marlotte__quiz_ask/)
   assert.doesNotMatch(told, /```|AskUserQuestion/)
   assert.match(told, /names bash as its language/)
-  assert.match(told, /A line is a promise/); assert.match(told, /What you read into an answer is your assumption/)
+  // How to plan is in its playbook, and what must always be so is here too, for a session that never opens it.
+  const { PLAN, open } = require('../playbooks.cjs')
+  assert.ok(told.includes(`open the playbook “${PLAN}” with Marlotte's playbook tool`)); assert.doesNotMatch(told, /A line is a promise|two things at once/); assert.match(open(PLAN).text, /A line is a promise/)
+  for (const always of [/never put off/, /What you read into an answer is your assumption/, /Only their press on Approve counts/, /start nothing until they do/, /only with the words they approved/, /Never write a quiz into a reply/]) assert.match(told, always)
   // Every tool it is told to use is one the server has.
   const server = require('node:fs').readFileSync(require.resolve('../tools-server.cjs'), 'utf8')
   for (const [, name] of told.matchAll(/mcp__marlotte__(\w+)/g)) assert.match(server, new RegExp(`name: '${name}'`))
@@ -24,6 +27,9 @@ test('the rest of the crew do only what they are given, and ask First mate', () 
   for (const [, name] of told.matchAll(/mcp__marlotte__(\w+)/g)) assert.match(server, new RegExp(`name: '${name}'`))
   assert.match(told, /First mate/)
   assert.doesNotMatch(told, /work_ready/)
+  // The Engine refuses them every Page, so nobody is told to rely on one.
+  assert.doesNotMatch(told, /\bPage\b.*if it has one/); assert.match(instructions('first-mate', 'First mate'), /The rest of the crew can't open Pages\. Whoever does a step reads its words and your last voyage_handoff/)
+  assert.match(noPage('pages.read', 'engineer@demo'), /put the step on hold with voyage_step/); assert.equal(noPage('pages.read', 'first-mate@demo'), undefined); assert.equal(noPage('voyage.entries', 'engineer@demo'), undefined)
   assert.match(instructions('first-mate', 'First mate'), /puts it into the project by itself/)
 })
 

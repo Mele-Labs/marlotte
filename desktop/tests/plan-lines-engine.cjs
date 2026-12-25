@@ -93,6 +93,11 @@ test('plan lines against the Engine', { timeout: 300_000 }, async t => {
     const { plan: p } = await eng.use('voyage_read', { voyage: v })
     assert.deepEqual(p.steps.map(s => [s.wrong, s.wont]), [[undefined, [{ what: NO.what, then: NO.then }]], [[{ what: LATE.what, then: LATE.then }], undefined]])
   })
+  await t.test('whoever the Engine refuses a Page is told whom to ask, and First mate opens it', async () => {
+    const { page } = await fm.use('page_make', { title: 'Why', paragraphs: ['So.'] }); await fm.use('page_read', { page })
+    for (const [tool, input] of [['pages', {}], ['page_read', { page }], ['page_read', { page, revision: 1 }], ['page_save', { page, revision: 1, title: 'Mine', paragraphs: [{ text: 'x' }] }]]) await eng.refused(tool, input, /Only First mate can open.*put the step on hold with voyage_step/)
+    await fm.refused('page_read', { page: 'pg_nowhere' }, /unavailable/); assert.match((await eng.use('playbook', { name: 'plan a big goal' })).text, /A line is a promise/)
+  })
   await t.test('a plan with nothing to say is the same call as before, and keeps nothing more', async () => {
     const v = await voyage(); await write(v)
     assert.equal(plan(v).refs?.length ?? 0, 0); assert.ok(!JSON.stringify((await eng.use('voyage_read', { voyage: v })).plan).includes('lines'))

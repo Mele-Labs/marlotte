@@ -290,7 +290,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
       voyage_report: (v, now) => ({ voyage: v, step: pick(now)?.id ?? 's1', result: 'Done.' }), work_ready: (v, now) => ({ voyage: v, step: pick(now)?.id ?? 's1' }), voyage_handoff: v => ({ voyage: v, next: 'Go on.' }),
       quiz_ask: v => ({ voyage: v, questions: [{ question: 'Approve this plan?', choices: [{ choice: 'Approve' }, { choice: 'Ask for changes' }] }] }), quiz_answers: v => ({ voyage: v }),
       pages: () => ({}), page_read: () => ({ page }), page_make: v => ({ title: 'More', paragraphs: ['x'], place: { kind: 'voyage', id: v } }), page_save: () => ({ page, revision: 1, paragraphs: ['y'] }), page_move: v => ({ page, place: { kind: 'voyage', id: v } }),
-      reports: () => ({}), report_read: () => ({ report: 1 }), report_reply: () => ({ report: 1, reply: 'x' }) }
+      playbook: () => ({ name: 'Plan a big goal' }), reports: () => ({}), report_read: () => ({ report: 1 }), report_reply: () => ({ report: 1, reply: 'x' }) }
     const names = (await fm.rpc('tools/list')).result.tools.map(x => x.name)
     for (const x of new Set([...names, ...(await eng.rpc('tools/list')).result.tools.map(y => y.name)])) assert.ok(make[x], 'a new tool to try: ' + x)
     for (const v of voyages) { await fm.use('voyage_plan', { voyage: v, steps: [send, { title: 'Write it', outcome: 'You can read it.', role: 'first-mate' }] }); ever.set(v, new Set()); latest.set(v, new Map()); before.set(v, []) }
