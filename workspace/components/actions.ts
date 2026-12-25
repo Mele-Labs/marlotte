@@ -63,15 +63,10 @@ const SAY: Record<string, Said> = {
   open: ['Opening', 'Opened', 'Wanted to open', 'May have opened', 'Couldn’t open'], ask: ['Searching the web for', 'Searched the web for', 'Wanted to search the web for', 'May have searched the web for'],
   update: ['Editing', 'Edited', 'Wanted to edit', 'May have edited', 'Didn’t edit'], add: ['Writing', 'Wrote', 'Wanted to write', 'May have written', 'Didn’t write'], delete: ['Deleting', 'Deleted', 'Wanted to delete', 'May have deleted', 'Didn’t delete'],
 }
-// A command on one line: without what only sets the scene for it or passes its output on, and shortened in its middle.
+// A command on one line: without what only sets the scene for it or passes its output on. The row cuts it once, at its end.
 const TAIL = /(?: 2>&1| 2>\/dev\/null| \| (?:tee|tail|head)(?: [^|]*)?)+$/
 export function commandHTML(command: string): string {
-  const s = gist(command).split('\n')[0].trim().replace(TAIL, '') || command
-  if (s.length < 34) return `<code>${e(s)}</code>`
-  let at = s.length - 20
-  const next = s.slice(at, at + 9).search(/[ /]/)
-  if (next > 0) at += next
-  return `<code data-cmd><i>${e(s.slice(0, at))}</i><i>${e(s.slice(at))}</i></code>`
+  return code(gist(command).split('\n')[0].trim().replace(TAIL, '') || command)
 }
 const code = (s: string) => `<code>${e(s)}</code>`
 function commanded(i: OwnTool, command: string, about: string | undefined, s: State): string {

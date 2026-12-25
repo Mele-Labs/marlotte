@@ -301,7 +301,7 @@ const tools = [
     } },
   { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(STEP, 'The whole plan in order, a few short steps. A step you leave out is dropped. Leave steps out only to link the Page.'), minItems: 1 },
     page: S('The id of the Page with the reasoning behind this plan. The plan and the Page then link to each other. It stays until you name another.') }, ['voyage']),
-    description: 'Write or change a Voyage’s plan, which only First mate does. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. A step starts only as they approved it, so changing its words means asking again. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
+    description: 'Write or change a Voyage’s plan, which only First mate does. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. If the Voyage’s title is a sentence or more, first give it a name of a few words with voyage_brief. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. A step starts only as they approved it, so changing its words means asking again. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
     async call({ voyage, steps, page }) {
       const v = await read(voyage)
       hold.writes(v.me, Said)

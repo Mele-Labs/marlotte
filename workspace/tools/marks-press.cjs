@@ -1,12 +1,14 @@
 // Development only. The crew write `code` in almost everything. A Voyage whose every word has some, pressed in headless
 // Chromium against a staged renderer whose bridges are stubs and whose records are invented. Not the packaged Electron build.
+// With it, what real words did to the page: a goal for a name, a long command, and news in another Voyage.
 //
-//   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/marks-press.cjs [render folder]
+//   node workspace/tools/marks-press.cjs <staged src> [folder for pictures]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path'), { ended } = require('./ending.cjs')
-const { open, v, crewRole, until, pw, EXE } = require('./mission-press.cjs')
-const shots = process.argv[2]
+process.env.MARLOTTE_DIALOGUE_STAGE = process.argv[2]
+const { open, v, crewRole, until, pw, EXE } = require('./mission-press.cjs'), { start: start2 } = require('./voyage-press.cjs')
+const shots = process.argv[3]
 if (shots) fs.mkdirSync(shots, { recursive: true })
 const at = '2026-12-23T17:20:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }
 const crew = { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }
@@ -16,6 +18,8 @@ const title = 'Add `tides next <harbor>` to the command', steps = [
     assignment: { entry: 'as1', seq: 11, step: 's1', holder: { role: 'engineer', agent: true }, ...by, checks: [],
       handback: { entry: 'hb1', seq: 21, ...by, by: 'engineer', outcome: LONG, refs: [], commits: [], claims: ['`npm test` passes, 14 tests', '`tides next Rockport` prints one line', '`tides next <harbor>` with a name that isn’t there exits with 1', 'The file `tides.json` is as it was'] } } },
   { id: 's2', title: 'Write `tides next` into the README', outcome: 'The README says what `tides next` prints.', role: 'engineer', status: 'waiting', ...by, needs: ['s1'] }]
+const LONGNAME = 'Add a week view: tides week <harbor> prints seven days worked out from today, with each tide 50 minutes later per day, plus a --json option for every command, a README covering all commands with real output, and thorough tests for each command so that nothing breaks later'
+const COMMANDS = ['git log --oneline -4 $B; git diff --stat main...$B; d=$(mktemp -d) && git worktree add $d $B && npm test --prefix $d; git worktree remove --force "$d"', 'node bin/tides.js week Rockport --json && node bin/tides.js next Camden && node bin/tides.js Rockport --json']
 const goal = 'See the next high tide for one harbor with `tides next <harbor>`.'
 const ask = { ...by, entry: 've_7', seq: 7, question: 'What should `tides next` print for a harbor it doesn’t know?', options: ['`Unknown harbor: <harbor>`\nThe same words `tides list` has', 'Nothing'], recommendation: '`Unknown harbor: <harbor>`\nIt matches `tides list`', waiting: 'owner' }
 const ruled = { ...by, by: 'owner', agent: false, entry: 've_5', seq: 5, question: 'Which file has the times?', resolution: '`tides.json`' }
@@ -72,6 +76,63 @@ const sits = page => page.evaluate(() => [...document.querySelectorAll('code[dat
         const words = await codes(q.page, '[data-quiz]')
         check(w + 'a question has its code in why, the choices, the reason and So far', ['tides next Rockport', 'tides --next', 'tides list', 'tides.js', 'next'].every(x => words.includes(x)), words)
         await plain(q.page, 'Questions'); await shot(q.page, 'quiz'); await q.context.close()
+        const c = await start(planned); await inside(c.page); await tab(c.page, 'plan'); await c.page.locator('[data-approve-change]').click()
+        const look = x => { const s = getComputedStyle(x), r = x.getBoundingClientRect(); return [s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.backgroundColor, s.borderRadius, s.paddingLeft, r.height] }
+        const asks = await c.page.locator('[data-approve-form] textarea').evaluate(look); await shot(c.page, 'change'); await c.context.close()
+        const b = await start(base); await inside(b.page); await tab(b.page, 'results'); await b.page.locator('[data-return-open]').first().click()
+        const sends = await b.page.locator('[data-send-back] textarea').first().evaluate(look); await b.context.close()
+        check(w + 'What should change? is the same box on a plan as on a result', asks[1] === 'solid' && parseFloat(asks[0]) >= 1 && JSON.stringify(asks) === JSON.stringify(sends), [asks, sends])
+        const l = await start({ ...base, voyage: { ...base.voyage, title: LONGNAME }, voyages: [{ ...listed, title: LONGNAME }] }), brief = LONGNAME.slice(0, 40)
+        const tall = await l.page.locator('[data-home-work] li > button strong').evaluate(x => x.getBoundingClientRect().height / parseFloat(getComputedStyle(x).lineHeight)); check(w + 'on its card it takes two lines at most', tall < 2.1, tall)
+        const names = await l.page.locator('main').innerText(); await l.page.locator('[data-home-work]').scrollIntoViewIfNeeded(); await shot(l.page, 'home-long')
+        check(w + 'a goal kept as a name is short on Home, wherever it is', names.split(brief).length > 2 && !names.includes(LONGNAME.slice(0, 90)), names)
+        await inside(l.page); const head = await l.page.locator('#journal-title').evaluate(x => ({ text: x.textContent, whole: x.title, lines: x.getBoundingClientRect().height / parseFloat(getComputedStyle(x).lineHeight) }))
+        check(w + 'and over its page, with all of it a hover away', head.text.length <= 81 && head.text.endsWith('…') && head.whole === LONGNAME && head.lines < 3.1, head); await shot(l.page, 'long')
+        await l.context.close()
+        const lines = [{ kind: 'you', text: 'Show me the next tide.' }, ...COMMANDS.map((command, n) => ({ kind: 'tool', use: 'c' + n, name: 'Bash', input: { command }, output: 'ok' }))]
+        const r = await open(browser, { width, height: width < 500 ? 844 : 900, theme, journal: base, crew, own: lines }); await inside(r.page)
+        if (width < 1024) await r.page.locator('[data-beside-toggle]').click()
+        const rows = r.page.locator('[data-beside] [data-did-mark]:visible'); await rows.first().waitFor({ timeout: 5000 }).catch(() => {})
+        const cut2 = await rows.evaluateAll(all => all.map(m => { const words = m.parentElement.querySelector('[data-did-words]'), code = words.querySelector('code'), g = m.querySelector('svg').getBoundingClientRect(); return { icon: [m.getBoundingClientRect().width, g.width, g.height], says: words.textContent, parts: code?.children.length, over: words.scrollWidth > words.clientWidth, end: getComputedStyle(words).textOverflow } }))
+        check(w + 'a long command is cut once, at its end, and its icon keeps its size', cut2.length >= COMMANDS.length && cut2.every(x => x.icon.every(n => n >= 14) && x.icon[1] === x.icon[2]) && COMMANDS.every(c => cut2.some(x => x.says === c && x.parts === 0 && x.over && x.end === 'ellipsis')), cut2); await shot(r.page, 'commands'); await r.context.close()
+      } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
+    }
+    // The host shows whichever Voyage has the newest record until it is told which to keep, as journal.cjs does.
+    const other = v('warn', 'Tide warnings', 'ship', { started: true }), two = { ...base, voyages: [listed, other] }
+    const ways = { 'its row in the sidebar': 'nav [data-journey-row]', 'its card on Home': '[data-home-continue]', 'a result on Home': '[data-home-needs] li:has-text("Review step") button', 'a question on Home': '[data-home-needs] li:has-text("What should") button' }
+    for (const [name, way] of Object.entries(ways)) for (const kept of [true, false]) {
+      const w = `news elsewhere, in by ${name}${kept ? '' : ', with a first try that fails'}: `
+      try {
+        const { page, context } = await open(browser, { journal: two, crew, own: [{ kind: 'you', text: 'Hello' }] })
+        await page.evaluate(([warn, kept]) => { const p = window.__press; let wanted, tries = 0
+          window.offlineVoyage.stay = async () => { if (!kept && !tries++) return false; wanted = p.journal.voyage.slug; p.stays = (p.stays ?? 0) + 1; return true }
+          p.news = () => { if (!wanted) p.journal = { ...p.journal, voyage: { slug: warn.slug, title: warn.title, status: 'open', recorded: warn.recorded } }; p.tell('voyage-changed') } }, [other, kept])
+        await page.locator(way).first().click(); await until(page, 'journal-title').catch(() => {}); await page.waitForTimeout(150)
+        const on = () => page.locator('[data-voyage-head] h1').textContent()
+        if (!kept) await page.locator('[data-voyage-views] [data-view=plan]').click()
+        const was = await on(); await page.waitForTimeout(150); await page.evaluate(() => window.__press.news()); await page.waitForTimeout(400)
+        check(w + 'the page stays', was === 'Next high tide' && await on() === was, [was, await on()])
+        for (const t of ['results', 'overview']) await page.locator(`[data-voyage-views] [data-view=${t}]`).click()
+        check(w + 'and Marlotte is told once, not at every tab', await page.evaluate(() => window.__press.stays) === 1, await page.evaluate(() => window.__press.stays)); await context.close()
+      } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
+    }
+    // A goal written where the name goes.
+    for (const [width, theme] of [[1440, 'midnight'], [390, 'fieldnotes']]) for (const by of width > 500 ? ['Return', 'the message box', 'words already there'] : ['Return', 'the message box']) {
+      const w = `${theme} ${width}, a goal in the title, on by ${by}: `
+      try {
+        const s = await start2(browser, { width, theme }), { page } = s, side = async n => { if (width < 950) { await page.locator(`[data-side=${n}]`).click(); await page.waitForTimeout(200) } }
+        const box = page.locator('[data-beside] textarea[data-crew-composer]'), title = page.locator('[data-new-title]')
+        await s.show(); await page.evaluate(() => document.querySelector('[data-new-voyage]').click()); await page.waitForTimeout(400)
+        if (by === 'words already there') await box.fill('And it must be quick.')
+        await side('page'); await title.click(); await title.fill(LONGNAME)
+        check(w + 'the title takes all of it', await title.inputValue() === LONGNAME)
+        if (by === 'Return') await title.press('Enter'); else { await side('talk'); await box.click(); if (width < 950) await page.keyboard.type('!') }
+        await page.waitForTimeout(200); const said = await box.inputValue()
+        check(w + 'every word is in the message', said.includes(LONGNAME) && (by !== 'words already there' || said.includes('And it must be quick.')), said)
+        if (shots && by === 'Return') { await page.mouse.move(0, 0); await page.screenshot({ path: path.join(shots, `new-${width}-${theme}.png`) }) }
+        await side('page'); const called = await title.inputValue(); check(w + 'and the title is a short one', called && called.length <= 80 && LONGNAME.startsWith(called), called)
+        await side('talk'); await box.click(); await box.press('Enter'); await page.waitForTimeout(200); const sent = s.calls.filter(c => c[1]?.action === 'send').at(-1)?.[1]
+        check(w + 'and First mate gets it all, with no name to keep', sent?.text?.includes(LONGNAME) && (sent.beside ?? sent.about)?.name === 'Untitled', sent); await s.close()
       } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
     }
   } finally { await browser.close() }

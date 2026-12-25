@@ -96,6 +96,13 @@ export function icon(name: Icon) {
 // A backtick with no partner stays as it was written. `unmarked` is for where only plain text can go.
 export const worded = (text: string) => escape(text).replace(/`([^`\n]+)`/g, '<code data-coded>$1</code>')
 export const unmarked = (text: string) => text.replace(/`([^`\n]+)`/g, '$1')
+// A name longer than this is a goal somebody wrote where a name goes. It is drawn cut at a word.
+export const NAME = 80
+export function shortName(text: string, end = '…'): string {
+  if (text.length <= NAME) return text
+  const cut = text.slice(0, NAME), at = cut.lastIndexOf(' ')
+  return cut.slice(0, at > NAME / 2 ? at : NAME).replace(/[\s.,;:]+$/, '') + end
+}
 export function escape(s: string) {
   return s
     .replaceAll('&', '&amp;')

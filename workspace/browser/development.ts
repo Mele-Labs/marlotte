@@ -48,12 +48,12 @@ import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journe
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
-import { ownListHTML, UNNAMED, type OwnAbout, type OwnOpen, type OwnPort } from '../components/own-session'
+import { ownListHTML, type OwnAbout, type OwnOpen, type OwnPort } from '../components/own-session'
 import { ownConversation, sentFrom, showWork } from './own-session'
 import type { CardHost } from './own-cards'
 import { attachBeside, besideBounds } from './beside'
 import { footRoom } from './foot-room'
-import { newVoyages, startsAt, type Desk, type Place as VoyagePlace, type Spot, type Starts } from './new-voyage'
+import { givenName, newVoyages, startsAt, type Desk, type Place as VoyagePlace, type Spot, type Starts } from './new-voyage'
 import { earlierWords, planArrives } from './plan-arrives'
 import { voyageTabs } from './voyage-tabs'
 import { watchWork } from './waits'
@@ -2011,7 +2011,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     player?.close()
   }
   let forgetReading: (() => void) | undefined
-  const going = goings(() => void port.stay?.())
+  const going = goings(() => port.stay?.())
   function leave() {
     going.to(true)
     forgetReading?.()
@@ -2451,7 +2451,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const goes = going.voyage(slug, [tree, home, pane].flatMap(el => [...el.querySelectorAll<HTMLElement>('button[data-slug]')]))
       const ok = await port.choose(slug).catch(() => false)
       await observe()
-      if (!goes() || !ok) return
+      if (!goes(ok) || !ok) return
       // A list count authorizes no answer. Recheck the destination's current
       // journal before opening the Sitting. It may have changed in transit.
       await (decisions && lastView?.state === 'ready' && !lastView.lost && lastView.voyage.slug === slug ? showWaits() : go({ view: 'overview' }))
@@ -2915,7 +2915,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (next.view !== from.view || next.step !== from.step || next.view === 'mission')
         scroll = head && next.view !== 'mission' && next.view !== 'new' ? Math.min(main.scrollTop, main.scrollTop + head.bottom - main.getBoundingClientRect().top) : 0
       if (next.view !== from.view || !shown) asked = []
-      going.to(next.view === 'mission')
+      going.to(next.view === 'mission', next.view === 'new' ? '' : shownSlug())
       place = next
       render(lastView)
       holding = field
@@ -3479,7 +3479,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // What of the Ship is open here, for the conversation beside it.
     const open = (): OwnAbout | undefined => {
       if (pane.hidden) return
-      if (place.view === 'new') return { kind: 'New Voyage', id: starts.starting?.mission?.id ?? 'ship', name: starts.starting?.title.slice(0, 200) || UNNAMED }
+      if (place.view === 'new') return { kind: 'New Voyage', id: starts.starting?.mission?.id ?? 'ship', name: givenName(starts.starting) }
       if (lastView?.state !== 'ready') return
       if (place.view === 'mission') return { kind: 'Mission', id: place.mission, name: viewTitle }
       return { kind: 'Voyage', id: lastView.voyage.slug, name: lastView.voyage.title }

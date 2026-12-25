@@ -91,3 +91,33 @@ test('a result cut short in a waiting row ends in an ellipsis, never in a full s
   const outcome = 'x'.repeat(155) + ' end. And then much more was said.', v = view({ steps: [step('s1', { status: 'done', assignment: work({ handback: back({ outcome }) }) }), step('s2')] })
   assert.match(journalHTML(v), /x end…”/); assert.doesNotMatch(journalHTML(v), /\.…/)
 })
+
+test('a goal written where a name goes is drawn cut at a word, and kept whole', () => {
+  const { shortName } = require('../../workspace/design/ui.ts'), title = 'Add a week view: tides week <harbor> prints seven days worked out from today, with each tide 50 minutes later'
+  assert.equal(shortName(title), 'Add a week view: tides week <harbor> prints seven days worked out from today…')
+  assert.equal(shortName('x'.repeat(80)), 'x'.repeat(80))
+  assert.equal(shortName('x'.repeat(90)), 'x'.repeat(80) + '…')
+  const html = journalHTML(view({ voyages: [{ ...listed, title }], voyage: { ...listed, title } })), head = /<h1 id="journal-title"[^>]*>[^<]*<\/h1>/.exec(html)[0]
+  assert.match(head, /title="[^"]*50 minutes later">Add a week view: .* from today…</)
+})
+
+test('a command’s row has the whole command in one piece', () => {
+  const { commandHTML } = require('../../workspace/components/actions.ts')
+  assert.equal(commandHTML('git log --oneline -4 $B; git worktree remove --force "$d" 2>&1 | tail -4'), '<code>git log --oneline -4 $B; git worktree remove --force &quot;$d&quot;</code>')
+})
+
+test('the host is told to keep a Voyage as the owner goes into it, once, and again if it couldn’t', async () => {
+  const { goings } = require('../../workspace/browser/going.ts'), settle = () => new Promise(setImmediate)
+  let told = 0, can = true
+  const going = goings(() => { told++; return can }), at = async (out, on) => { going.to(out, on); await settle(); return told }
+  assert.deepEqual([await at(false, 'a'), await at(false, 'a'), await at(true, ''), await at(false, 'a')], [1, 1, 1, 1])
+  // One pressed is kept by the press. Pressed and not opened, the one on show is told again.
+  going.voyage('b', [])(true)
+  assert.equal(await at(false, 'b'), 1)
+  going.voyage('a', [])(false)
+  assert.equal(await at(false, 'b'), 2)
+  can = false
+  assert.deepEqual([await at(false, 'c'), await at(false, 'c')], [3, 4])
+  // Starting a new one is in none.
+  assert.equal(await at(false, ''), 4)
+})

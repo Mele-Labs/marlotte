@@ -1,6 +1,6 @@
 // A Voyage that isn't one yet: its Page while the owner tells First mate the goal, beside the conversation.
 // Nothing here is recorded. Once First mate has recorded the Voyage, its own page (journal.ts) takes this one's place.
-import { escape as e, icon } from '../design/ui'
+import { escape as e, icon, NAME, shortName } from '../design/ui'
 import { pressOf, type Work, working } from './waits'
 import type { OwnItem, OwnTool } from './own-session'
 
@@ -20,12 +20,10 @@ export type NewVoyage = {
   shut?: true
 }
 // What it is about, as the start of the message says it: the first sentence, cut at a word.
+export { NAME }
 export function goalTitle(words: string): string {
   const line = words.trim().split('\n')[0].replace(/^[-*#>\s]+/, ''), first = /^.*?[.!?](?=\s)/.exec(line)?.[0] ?? line
-  const plain = first.replace(/[.\s]+$/, '')
-  if (plain.length <= 80) return plain
-  const cut = plain.slice(0, 80)
-  return cut.slice(0, cut.lastIndexOf(' ') > 40 ? cut.lastIndexOf(' ') : 80)
+  return shortName(first.replace(/[.\s]+$/, ''), '')
 }
 // `more` is a message of it that wasn't sent after one that was.
 export type Stands = 'sending' | 'next' | 'not-sent' | 'more' | 'unsure' | 'read'
@@ -150,7 +148,7 @@ export function goalNeeds(v: NewVoyage, w: Work | undefined): string {
 export const NAMED = 'To change the name, tell First mate.'
 export const newVoyageHTML = (v: NewVoyage) => `<section class="journey" data-journal="ready" data-view="new" data-starting tabindex="-1" aria-label="New Voyage">
     ${v.mission ? `<button type="button" data-back data-mission="${e(v.mission.id)}">${icon('back')}<span>${e(v.mission.name)}</span></button>` : ''}
-    <textarea rows="1" maxlength="200" aria-label="Voyage title" placeholder="New Voyage" aria-describedby="new-voyage-name" data-new-title${v.sent ? ' readonly' : ''}>${e(v.title || v.follows || '')}</textarea>
+    <textarea rows="1" aria-label="Voyage title" placeholder="New Voyage" aria-describedby="new-voyage-name" data-new-title${v.sent ? ' readonly' : ''}>${e(v.title || v.follows || '')}</textarea>
     <p id="new-voyage-name" data-new-name>${v.sent ? NAMED : ''}</p>
     <div data-work-at="goal"></div><div data-work-else><p data-new-says></p></div><div data-new-acts></div>
   </section>`

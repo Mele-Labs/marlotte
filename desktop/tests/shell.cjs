@@ -510,7 +510,7 @@ test('plan rows open their step; the step holds the evidence, the handback and A
   const s = handback('s1', 'Build the rail', 5)
   const v = view({ sitting: {}, steps: [s] })
   const html = planHTML(v)
-  assert.match(html, /<button type="button" data-open-step="s1"><span class="visually-hidden">Step 1, <\/span>Build the rail<\/button>/)
+  assert.match(html, /<button type="button" data-open-step="s1"><span class="visually-hidden">Step 1, <\/span><span>Build the rail<\/span><\/button>/)
   const plan = html.slice(html.indexOf('data-plan-column'))
   assert.doesNotMatch(plan, /data-evidence|data-accept|data-sitting-action/)
   const step = stepHTML(v, 's1')

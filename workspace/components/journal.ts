@@ -14,7 +14,7 @@ import { attention, type Need as ListedNeed } from '../application/attention'
 import { homeNeeds, inListOrder, needNote, stale } from './needs'
 import { diamond } from './diamond'
 import { ago, clock, when } from './when'
-import { escape as e, icon, roleFace, unmarked, worded, type Icon } from '../design/ui'
+import { escape as e, icon, NAME, roleFace, shortName, unmarked, worded, type Icon } from '../design/ui'
 
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
 // answers: a decision resolved and a handback accepted. The host validates every
@@ -1386,7 +1386,7 @@ function voyagePage(v: Ready, view: Tab | 'step' | 'sitting', body: string, attr
   const n = needsHim(v).length
   return `<section class="journey" data-journal="ready"${view === 'overview' ? '' : ` data-view="${view}"`}${attributes} tabindex="-1" aria-labelledby="journal-title">
     ${sceneOf(v)}
-    <div data-voyage-head><h1 id="journal-title" tabindex="-1"${view === 'overview' ? '' : ` title="${e(v.voyage.title)}"`}>${e(v.voyage.title)}</h1>
+    <div data-voyage-head><h1 id="journal-title" tabindex="-1"${view === 'overview' && v.voyage.title.length <= NAME ? '' : ` title="${e(v.voyage.title)}"`}>${e(shortName(v.voyage.title))}</h1>
       ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting${stale() ? '="then"' : ''} aria-haspopup="menu">${diamond}<span>${needing(v, n)}</span>${icon('chevd')}</button>` : ''}</div>
     ${lostLine(v)}
     ${body}
@@ -2411,7 +2411,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
       <div data-focus-copy>
         ${where}
         <p>Voyage <span>·</span> ${state}</p>
-        <h2 id="home-voyage">${e(selection ? named(selection) : v.voyage.title)}</h2>
+        <h2 id="home-voyage">${e(named(selection ?? v.voyage))}</h2>
         <button type="button" id="home-continue" data-home-continue>Open Voyage</button>
       </div>
     </section>${needsYou}${attention.now() ? attention.current() ? waitsHTML(v, [], [], true, true) : '' : waitsHTML(v, open, others, true, true)}`
@@ -2421,7 +2421,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
 }
 
 // Home names a Voyage as the owner would when the browser bridge supplies such a name.
-const named = (r: { title: string; displayTitle?: string }) => r.displayTitle?.trim() || r.title
+const named = (r: { title: string; displayTitle?: string }) => shortName(r.displayTitle?.trim() || r.title)
 // Mission membership exactly as missions.ts groups it, kept here because missions.ts imports this file.
 const missionId = (scope?: string) => /^mission:([a-z0-9][a-z0-9-]{0,63})$/.exec(scope ?? '')?.[1]
 const memberOf = (r: Listed) => r.scope === 'ship' && r.indexMission ? missionId('mission:' + r.indexMission) : missionId(r.scope)
