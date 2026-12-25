@@ -234,7 +234,7 @@ test('his own message that only went along with another goes with it again in a 
     let me = await started(name)
     // Said elsewhere, so Claude Code never had it under an id of its own.
     await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.act('open')
-    await me.say('Four, stay busy'); await me.until('it to be read', () => waits(me).every(x => x.endsWith('read'))); await named(me)
+    await me.say('Four, stay busy'); await me.until('it to be read', p => !p.items.some(i => i.queued) && waits(me).every(x => x.endsWith('read'))); await named(me)
     await killed(me)
     assert.deepEqual(waits(me), ['Three read', 'Four, stay busy no'])
     if (name === 'comments-none') assert.deepEqual(await me.act('new'), { ok: true })

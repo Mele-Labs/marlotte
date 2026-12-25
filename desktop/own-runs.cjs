@@ -46,7 +46,7 @@ function afterMessages(items, turn) {
 }
 
 function commandsOf(o) {
-  const running = new Map(), { inLine, changed, keep, save, push, touch, restate, owe, paid } = o
+  const running = new Map(), cut = new Map(), { inLine, changed, keep, save, push, touch, restate, owe, paid } = o
   // Where a crew member works, and so where its commands run.
   const where = r => [r.folder, r.project].find(dir => dir && fs.existsSync(dir))
   // The owner pressed play. The text is the message's own, read here again. The Engine has it before it starts.
@@ -83,15 +83,20 @@ function commandsOf(o) {
         return moved ? elsewhere() : { refused: 'unwritten' }
       }
       const item = push(r, { id: out.messages[0], last: out.messages.at(-1), seq: out.seq, kind: 'run', of, block, folder, command, output: '', running: true, unsent: true })
-      const base = shellOf({ ...process.env, HOME: o.home })
-      running.set(item, runCommand({ command, folder, env: base, shell: base.SHELL }, { changed: () => touch(r, item), ended: how => commandOver(r, item, how) }))
+      const base = shellOf({ ...process.env, HOME: o.home }), over = how => commandOver(r, item, how), from = Date.now()
+      const live = runCommand({ command, folder, env: base, shell: base.SHELL }, { changed: () => touch(r, item), ended: over })
+      running.set(item, live)
+      // One that Marlotte closes on and can't see end in time: what it printed so far is kept, and that it may still run.
+      cut.set(item, () => over({ code: 137, ms: Date.now() - from, left: 1, ...(live.went ? {} : { unrun: 'shell' }) }))
       touch(r, item)
       return { ok: true }
     } finally { r.starts.delete(id + block) }
   }
   function commandOver(r, item, { code, ms, stopped, left, unrun }) {
+    if (!running.has(item)) return
     const end = { code, ms, ...running.get(item).kept, ...(left ? { left } : {}), ...(unrun ? { unrun: o.closed() ? 'closing' : unrun } : {}), ...(stopped ? { stopped } : {}), ...(o.closed() ? { closed: true } : {}) }
     running.delete(item)
+    cut.delete(item)
     delete item.running
     // A message on its way has it still running, so how it ended goes with the next.
     touch(r, Object.assign(item, end))
@@ -129,7 +134,7 @@ function commandsOf(o) {
     const out = await one?.type(request.text, request.key, request.asks)
     return out === true ? { ok: true } : { refused: out === 'gone' ? 'prompt-gone' : 'state' }
   }
-  const close = () => Promise.all([...running.values()].map(live => Promise.race([live.close(), new Promise(go => setTimeout(go, 3000).unref())])))
+  const close = () => Promise.all([...running].map(async ([item, live]) => { await Promise.race([live.close(), new Promise(go => setTimeout(go, 3000).unref())]); cut.get(item)?.() }))
   return { began, act, pay, lived, now: shown, where, close }
 }
 
