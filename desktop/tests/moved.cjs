@@ -130,7 +130,7 @@ test('an Approve kept while the Engine is away, for a plan replaced meanwhile, l
 test('a step queued behind another Voyage’s says which one, when that Voyage goes on to its next', { timeout: 60_000 }, async t => {
   for (const [first, then] of [[V, OTHER], [OTHER, V]]) {
     const w = await joined(t), how = {}, thread = [], steps = (...at) => [{ id: 's1', title: 'One', role: 'engineer', status: at[0] }, { id: 's2', title: 'Two', role: 'engineer', status: at[1] }], ENGINEER = 'agent:engineer'
-    const m = { title: 'Engineer', role: 'engineer', thread: () => thread, trouble() {}, carries: i => i.keys ?? [], waiting: () => false, working: () => thread.length > 0, holds: () => true, direct: () => false, delivered: () => ({ ...how }), load() {}, told() {}, current: () => [],
+    const m = { title: 'Engineer', role: 'engineer', thread: () => thread, trouble() {}, stopped: () => undefined, carries: i => i.keys ?? [], waiting: () => false, working: () => thread.length > 0, holds: () => true, direct: () => false, delivered: () => ({ ...how }), load() {}, told() {}, current: () => [],
       async write(text, about, [key]) { how[key] = 'sent'; thread.push({ kind: 'you', id: key, keys: [key], text, at: new Date().toISOString() }); return true } }
     w.port.handover.connect({ names: ['engineer'], member: name => name === 'engineer' ? m : undefined, project: () => undefined, async assign({ voyage, step, role }) { w.add({ voyage, kind: 'assignment', body: { step, holder: { role } } }); return 'ok' } })
     w.plan(first, steps('waiting', 'waiting')); await (await w.approval(first)).press(); await w.port.sitting.idle(); await w.port.refresh(); await w.until(() => thread.length === 1, 'the first step to go')
