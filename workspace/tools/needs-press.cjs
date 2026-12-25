@@ -54,7 +54,7 @@ async function reverted(visit, step) {
     const inIt = await drawn('[data-needs] li:has([data-leave-out])')
     check(`and so in the Voyage, at ${width}`, well(inIt), inIt)
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reverted-voyage-${width}.png` })
-    if (process.env.SHOTS) { await page.evaluate(() => { document.documentElement.dataset.theme = 'midnight' }); await page.screenshot({ path: `${process.env.SHOTS}/reverted-voyage-${width}-midnight.png` }) }
+    if (process.env.SHOTS) { await page.evaluate(async () => { document.documentElement.dataset.theme = 'midnight'; document.body.offsetWidth; await Promise.allSettled(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished)) }); await page.screenshot({ path: `${process.env.SHOTS}/reverted-voyage-${width}-midnight.png` }) }
     const order = await page.evaluate(() => { const all = [...document.querySelectorAll('[data-needs] [data-leave-out] button')].filter(b => b.getClientRects().length); return all.every(b => b.tabIndex === 0) && all.map(b => b.innerText).join() })
     check(`Tab reaches them in the order they stand in, at ${width}`, order === 'It’s there,Discuss with First mate,Leave it out', order)
     await context.close()
