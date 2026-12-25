@@ -127,14 +127,39 @@ async function rest(browser) {
 async function presses(browser) {
   await part('the strip at the foot', async () => {
     const s = await talk(browser), { page, below } = s
-    await s.wheel(-120, 4); const was = await s.top(), row = await page.locator('[data-own-below]').boundingBox(), b = await below.boundingBox()
-    await page.mouse.click(row.x + 60, row.y + row.height / 2); await page.mouse.click(b.x - 40, b.y + b.height / 2); await page.waitForTimeout(500)
-    check('a press beside the button goes nowhere', await s.top() === was, [was, await s.top()])
+    await s.wheel(-120, 4); const b = await below.boundingBox()
     // Nothing new is drawn while a press is down, but the page can still move, and the words with it.
     await s.adds({ kind: 'role', text: more.repeat(12) }); await page.waitForTimeout(300); const first = await below.innerText()
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await s.scroller.evaluate(x => { x.scrollTop = x.scrollHeight - x.clientHeight - 150 }); await page.waitForTimeout(300)
     const then = await below.innerText(), left = await s.left(); await page.mouse.up(); await page.waitForTimeout(600)
     check('a press begun on one thing it says ends on the same button when that changes meanwhile', first === 'New below' && then === 'Latest' && left > 100 && await s.left() <= 1, [first, then, left, await s.left()])
+    await s.context.close()
+  })
+  for (const where of ['the conversation', 'Home']) await part('under the strip, ' + where, async () => {
+    const s = await talk(browser, { own: [...said, { kind: 'you', text: 'How do I check it?' }, { kind: 'role', commands: ['npm test'], text: 'Run this:\n\n```sh\nnpm test\n```\n\n' + `${more.repeat(4)}\n\n`.repeat(4) }] }), { page, below } = s
+    if (where === 'Home') { await page.locator('nav [data-place=home]').click(); await page.locator('[data-home-mate] > button[aria-expanded]').first().click(); await page.waitForTimeout(700) }
+    const box = await s.scroller.boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await s.wheel(-120, 3)
+    const row = await page.locator('[data-own-below]').boundingBox(), middle = row.y + row.height / 2
+    for (const act of ['run', 'copy']) {
+      const button = page.locator(`[data-own-scroll] [data-own-act=${act}]`).last(), at = async () => { const r = await button.boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await s.wheel((await at()).y - middle)
+      await page.evaluate(() => { window.__on = []; document.addEventListener('click', e => window.__on.push(e.target.closest('button')?.outerHTML.slice(0, 60) ?? 'none'), true) })
+      const under = await at(), was = await s.top(); await page.waitForTimeout(700); await page.mouse.click(under.x, under.y); await page.waitForTimeout(500)
+      const on = await page.evaluate(() => window.__on)
+      check(`${where}: a press beside the button goes nowhere, nor to ${act}, which is hidden under it`, Math.abs(under.y - middle) <= 2 && await below.isVisible() && await s.top() === was && on.length > 0 && on.every(x => x === 'none'), [under, middle, was, await s.top(), on])
+    }
+    const was = await s.top(); await page.mouse.move(row.x + 40, middle); await s.wheel(-90); const wheeled = await s.top()
+    const cdp = await s.context.newCDPSession(page), touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: row.x + 40, y }] })
+    await touch('touchStart', middle); for (let i = 1; i <= 6; i++) { await touch('touchMove', middle + i * 15); await page.waitForTimeout(20) } await touch('touchEnd'); await page.waitForTimeout(200)
+    const dragged = await s.top(); check(`${where}: a wheel and a finger on the strip scroll the conversation`, was - wheeled === 90 && Math.abs(wheeled - dragged - 90) <= 20, [was, wheeled, dragged])
+    await s.context.close()
+  })
+  await part('one quick press too many', async () => {
+    const s = await talk(browser), { page, back } = s; await s.wheel(-120, 4)
+    const b = await back.boundingBox(); let n = 0
+    for (; n < 12; n++) { await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(80) }
+    await page.waitForTimeout(600); const l = await s.lands()
+    check('quick presses past the first message still end at it, and then the arrow goes', l.n === 0 && (Math.abs(l.by) <= 2 || await s.top() <= 1) && await back.isHidden(), [l, await s.top(), await back.isHidden()])
     await s.context.close()
   })
   for (const apart of [60, 120, 200]) await part(`two quick presses, ${apart} ms`, async () => {
@@ -154,8 +179,9 @@ async function presses(browser) {
     const b = await s.scroller.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await s.wheel(-120, 4)
     const at = await back.boundingBox(), latest = (await below.boundingBox()).x, press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
     let n = 0; for (; n < 9 && await back.isVisible(); n++) { await press(); await page.waitForTimeout(500) }
+    const empty = await page.evaluate(([x, y]) => document.elementFromPoint(x, y).matches('[data-own-below]'), [at.x + at.width / 2, at.y + at.height / 2])
     await press(); await page.waitForTimeout(500)
-    check('on Home the arrow goes at the first message, nothing takes its place, and one press more does nothing', n > 3 && n < 9 && await back.isHidden() && (await below.boundingBox()).x === latest && await s.top() <= 1, [n, latest, (await below.boundingBox()).x, await s.top()])
+    check('on Home the arrow goes at the first message, nothing takes its place, and one press more does nothing', n > 3 && n < 9 && empty && await back.isHidden() && (await below.boundingBox()).x === latest && await s.top() <= 1, [n, latest, (await below.boundingBox()).x, await s.top()])
     await s.context.close()
   })
   await part('pressed, then on to the end', async () => {

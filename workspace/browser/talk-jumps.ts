@@ -10,8 +10,8 @@ type Lent = {
   el: HTMLElement; scroller: HTMLElement; thread: HTMLElement; head: HTMLElement
   // Where their words can be read, moving by so much, and letting go of what the page follows.
   edge(): { top: number }; move(by: number): void; letGo(): void
-  // Pressed at the foot: to what waits there, or the end.
-  on(): void
+  // Pressed at the foot: to what waits there, or the end. And a slide to a message is over.
+  on(): void; there(): void
 }
 function sliding(move: (by: number) => void) {
   let going = 0
@@ -34,7 +34,21 @@ function sliding(move: (by: number) => void) {
   return { glide, stop, on: () => !!going }
 }
 
-export function talkJumps({ el, scroller, thread, head, edge, move, letGo, on }: Lent) {
+// The row lies over what scrolls and isn't in it, so a wheel or a finger on it is passed on.
+function over(row: HTMLElement, scroller: HTMLElement) {
+  row.addEventListener('wheel', event => {
+    if (!event.ctrlKey) scroller.scrollTop += event.deltaY * [1, 16, scroller.clientHeight][event.deltaMode]!
+  }, { passive: true })
+  let y = 0
+  row.addEventListener('touchstart', event => { y = event.touches[0]!.clientY }, { passive: true })
+  row.addEventListener('touchmove', event => {
+    const now = event.touches[0]!.clientY
+    if (event.touches.length === 1) scroller.scrollTop += y - now
+    y = now
+  }, { passive: true })
+}
+
+export function talkJumps({ el, scroller, thread, head, edge, move, letGo, on, there: arrived }: Lent) {
   const below = document.createElement('div'), back = document.createElement('button'), next = document.createElement('button'), aloud = document.createElement('p')
   below.dataset.ownBelow = ''
   back.type = next.type = 'button'
@@ -52,9 +66,12 @@ export function talkJumps({ el, scroller, thread, head, edge, move, letGo, on }:
   for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) el.addEventListener(type, event => {
     const { key, altKey, metaKey } = event as KeyboardEvent
     if (['Alt', 'Meta', 'Shift', 'Control'].includes(key) || altKey && metaKey && key === 'ArrowUp') return
+    // Pressed again on the way: on from there, or with no more above, all the way there.
+    if (back.contains(event.target as Node) && (type === 'pointerdown' || key === 'Enter' || key === ' ')) return
     slide.stop()
-    if (type === 'wheel' || type === 'touchmove' || !back.contains(event.target as Node)) to = undefined
+    to = undefined
   }, { capture: true, passive: true })
+  over(below, scroller)
 
   // Its words, down to the arrow alone, by what the name beside it leaves.
   function fits(strip: HTMLElement) {
@@ -83,7 +100,7 @@ export function talkJumps({ el, scroller, thread, head, edge, move, letGo, on }:
     if (!its) return
     letGo()
     to = its
-    slide.glide(() => its.isConnected ? its.getBoundingClientRect().top - edge().top : 0, () => { to = undefined })
+    slide.glide(() => its.isConnected ? its.getBoundingClientRect().top - edge().top : 0, () => { to = undefined; arrived() })
     aloud.textContent = `Your message: ${its.innerText.trim().slice(0, 160)}`
   }
   back.onclick = toBefore
@@ -112,7 +129,7 @@ export function talkJumps({ el, scroller, thread, head, edge, move, letGo, on }:
         next.toggleAttribute('data-quiet', says === 'end')
         if (says === 'end') next.dataset.tip = '⌥⌘↓'; else delete next.dataset.tip
       }
-      const strip = head.checkVisibility() ? head : below, there = (end || away && slide.on()) && !!before()
+      const strip = head.checkVisibility() ? head : below, there = away && !!to || (end || away && slide.on()) && !!before()
       // Beside the other it leaves its place empty, or a second press would land on what moved there.
       const gone = !there && strip === below && !back.hidden && !!says
       back.hidden = !there && !gone

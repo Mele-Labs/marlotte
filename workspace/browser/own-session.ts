@@ -74,7 +74,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // Once a command is played it follows that command instead, so its output and its Stop stay in view.
   let watched: HTMLElement | undefined
   const watch = (block?: HTMLElement) => { watched = block; if (block) { held = undefined; pinned = false; noted() } }
-  const jumps = talkJumps({ el, scroller, thread, head, edge, move, on: toBelow, letGo() { watched = held = undefined; pinned = false } })
+  const jumps = talkJumps({ el, scroller, thread, head, edge, move, on: toBelow, there: () => paintBelow(), letGo() { watched = held = undefined; pinned = false } })
   const onto = () => { watched = held = undefined; pinned = true; noted() }
   const asksFor = (id: string) => { /* a plan in an agent's own form too */ const i = items.get(id); return cards.waits(id) ?? (ownAsks(i) && !ownInBox(i) ? 'plan' : undefined) }
   const paintBelow = () => {

@@ -14,9 +14,8 @@
 @media (min-width: 48em) { .development [data-own-below][data-over] { --row: calc(var(--desk-row) + 2 * var(--talk-space-6)); } }
 .development [data-own-scroll]:has(+ [data-own-below][data-over]:not([hidden])) { scroll-padding-bottom: calc(var(--desk-target) + 2 * var(--talk-space-16)); }
 .development [data-own-back][data-gone] { visibility: hidden; }
-/* Only the buttons take a press. */
-.development [data-own-below] { pointer-events: none; }
-.development [data-own-below] button { pointer-events: auto; }
+/* It hides what lies under it, so it takes the press meant for nothing. A finger on it scrolls (browser/talk-jumps.ts). */
+.development [data-own-below] { touch-action: pinch-zoom; }
 /* No line is cut in half over it. */
 .development [data-own-below]::before { content: ''; position: absolute; inset: auto 0 100%; height: var(--talk-space-16); background: linear-gradient(transparent, var(--canvas)); pointer-events: none; }
 /* In the strip each button's own space keeps it from the next, and its name opens under it, where there is room for it. */
