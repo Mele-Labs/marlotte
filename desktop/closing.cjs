@@ -127,7 +127,7 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
     try {
       if (last && !confirmed && busy().length && (quiet() || !(await ask()))) return false
       began = true
-      const ready = await Promise.all(list.map((v) => gone.has(v) ? SILENT : answer(v, 'window.prepareClose()')))
+      const ready = await Promise.all(list.map((v) => gone.has(v) ? SILENT : answer(v, `window.prepareClose(${Date.now() + PATIENCE})`)))
       const silent = ready.includes(SILENT); if (silent) held = ': the window doesn’t answer'
       if (!ready.every((x) => x && x !== SILENT) && quiet()) return false
       if (silent && !left && !(await force(last))) return false

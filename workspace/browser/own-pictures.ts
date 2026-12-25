@@ -42,9 +42,11 @@ const MESSAGE = 'Marlotte can’t keep this message on this Mac. Copy it somewhe
 // The box's record on this Mac, written as the box changes, and never before what was there is read.
 // Nothing is written while `held`: main has it all then. `says` is the line under the box, and `failing` is told when the
 // record stops or starts being kept: a picture speaks for itself only while the words are safe.
-export function boxRecord(o: { draft(): OwnDraft; save(now: OwnDraft): Promise<boolean>; held(): boolean; says: { textContent: string | null }; images(): OwnPicture[]; failing(): void; pictures: Pick<ReturnType<typeof pictures>, 'coming' | 'written'> }) {
+export function boxRecord(o: { draft(): OwnDraft; save(now: OwnDraft): Promise<boolean>; held(): boolean; presses(): Promise<unknown>[]; file(src: string): Promise<string | false>; says: { textContent: string | null }; images(): OwnPicture[]; failing(): void; pictures: Pick<ReturnType<typeof pictures>, 'coming' | 'written' | 'arriving'> }) {
   let kept = '', read: boolean | undefined, keeping: Promise<void> | undefined, failed = false, told = false
-  const { coming, written } = o.pictures, ours = () => [WORDS, MESSAGE].includes(o.says.textContent ?? '')
+  let settle = () => {}
+  const loaded = new Promise<void>(go => { settle = go })
+  const { coming, written, arriving } = o.pictures, ours = () => [WORDS, MESSAGE].includes(o.says.textContent ?? '')
   const same = () => JSON.stringify(o.draft()) === kept
   const holds = () => { const now = o.draft(); return !!now.text.trim() || !!now.pieces?.length || o.images().length > 0 }
   // Said once, and again only over itself. What else is said there meanwhile stays.
@@ -72,9 +74,28 @@ export function boxRecord(o: { draft(): OwnDraft; save(now: OwnDraft): Promise<b
     if (read) await (keeping ??= write().finally(() => { keeping = undefined }))
   }
   return {
-    keep, read(ok: boolean) { read = ok }, forget() { kept = '' },
+    keep, read(ok: boolean) { read = ok; settle() }, forget() { kept = '' },
     failed: () => failed,
-    // What in the box would be gone if the app closed now: words and all, or only this many pictures.
-    unkept: (): boolean | number => !holds() || o.held() ? false : !same() || o.images().filter(p => !p.file).length,
+    // Everything on its way into the box, or out of it with a Return, is waited for. What didn't get there is in the box
+    // again, and tried once more, as is a picture whose file wasn't written.
+    async close() {
+      await loaded
+      for (;;) {
+        await keep()
+        const on = [...arriving(), ...o.presses()]
+        if (!on.length) break
+        await Promise.allSettled(on)
+      }
+      for (const p of o.images()) if (!p.file) p.file = await o.file(p.src).catch(() => false as const) || undefined
+      await keep()
+      o.failing()
+    },
+    // What in the box would be gone if the app closed now: words, and this many pictures. Until main has
+    // answered a press, nothing says that it has it.
+    unkept() {
+      const now = o.draft(), was: Partial<OwnDraft> = kept ? JSON.parse(kept) : {}, words = (d: Partial<OwnDraft>) => JSON.stringify({ ...d, pictures: undefined })
+      return { words: !!(now.text.trim() || now.pieces?.length) && (o.held() || words(now) !== words(was)),
+        pictures: arriving().length + o.images().filter(p => o.held() || !p.file || !was.pictures?.some(x => x.file === p.file)).length }
+    },
   }
 }

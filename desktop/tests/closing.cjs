@@ -23,7 +23,7 @@ function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, rev
       send: (channel, what) => { if (channel === 'menu') v.menu.push(what) },
       executeJavaScript: async (code) => {
         if (code === 'true') return true
-        assert.equal(code, 'window.prepareClose()')
+        assert.match(code, /^window\.prepareClose\(\d+\)$/)
         log.push(`prepare ${name}`)
         return ready(name, crew)
       },

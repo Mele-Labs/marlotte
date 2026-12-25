@@ -1,4 +1,5 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
+import type { Unsaved } from './closing-waits'
 import { boxRecord, pictures } from './own-pictures'
 import { menuUnder } from './menu'
 import { restOn, ANSWER } from './command'
@@ -384,10 +385,12 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     show(all) { images = [...images, ...all]; paintPieces(); controls(); follow() } })
   // Main keeps it as it is written, words and pictures, and only main knows what was sent. This shows it.
   let pressing = false, going: Pressed | undefined, pressed: Pressed[] = []
+  const presses = new Set<Promise<void>>()
   // What he has written to something that asks is his too. It ends with the app, so the words come back as his message.
+  const wordy = (x: Asked) => x.replies.some(q => q?.words.trim())
   const halfSaid = () => [...replies.values()].filter(x => !x.sent || x.spare).flatMap(x => x.replies.map(q => q?.words ?? '')).filter(w => w.trim())
   const draft = (): OwnDraft => ({ text: [field.value, ...halfSaid()].filter(w => w.trim()).join('\n') || field.value, ...(about?.id ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: about.passage } : {}) } } : {}), ...(pieces.length ? { pieces } : {}), ...(images.length + incoming.coming().length ? { pictures: [...images, ...incoming.coming()].filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
-  const record = boxRecord({ draft: () => draft(), save: now => port.draft.keep(name, now), held: () => pressing, says: feedback, images: () => images, failing: () => paintPieces(), pictures: incoming }), keep = record.keep
+  const record = boxRecord({ draft: () => draft(), save: now => port.draft.keep(name, now), held: () => pressing, presses: () => [...presses], file: src => port.draft.picture(src), says: feedback, images: () => images, failing: () => paintPieces(), pictures: incoming }), keep = record.keep
   // Read once, before anything is kept, so what was there is never written over unread.
   void port.draft.read(name).then(was => {
     record.read(true)
@@ -449,7 +452,11 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   type Pressed = { text: string; images: OwnPicture[]; arriving: ReturnType<typeof incoming.arriving>; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
   const says = (p: Pressed) => p.images.length + p.arriving.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
   const now = (later?: boolean): Pressed => ({ text: field.value, images, arriving: incoming.arriving(), pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
-  async function send(press: Pressed = now()) {
+  function send(press: Pressed = now()) {
+    awaits(goes(press))
+  }
+  const awaits = (on: Promise<void>) => { const one = on.finally(() => presses.delete(one)); presses.add(one) }
+  async function goes(press: Pressed) {
     if (!says(press) || !page) return
     if (!page.project) { feedback.textContent = refusals.project; return }
     // First mate reads a Page from the Engine, so what is written there goes first. Asked for in the press itself.
@@ -504,7 +511,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     // What is left of each later press. Words he has changed since wait for him.
     pressed = !ok ? [] : pressed.filter(p => p.there).map(p => ({ ...p, text: p.text.slice(off), images: p.images.filter(x => !sent.includes(x)), arriving: p.arriving.filter(x => !waited.includes(x)), pieces: p.pieces.filter(x => !given.includes(x)) })).filter(says)
     const next = pressed.shift()
-    if (next) void send(next)
+    if (next) send(next)
   }
   // The box changed from here on, so a press whose words reach past that is no longer what is there.
   function edited(from: number) {
@@ -532,7 +539,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // `spare` is that the answer went without his words, so they go to the message box.
   // `key` is the one request it is for: the same call can be asked about again, with something else in it.
   type Asked = { key: string; id: string; request?: string; n: number; replies: Reply[]; sent?: boolean; spare?: boolean }
-  const replies = new Map<string, Asked>()
+  // Those whose words went with a press that main hasn't answered.
+  const replies = new Map<string, Asked>(), answering = new Set<Asked>()
   let asked: Asked | undefined, stepped = false, writing = false
   function writes(on: boolean) {
     if (writing === on) return
@@ -720,10 +728,12 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   }
   // One press is one answer. It can be pressed again only if the answer didn't go.
   // `spare` is that what he has written isn't part of it.
-  async function settle(request: { action: string; [more: string]: unknown }, spare = false) {
-    const mine = asked!
-    if (mine.sent) return
+  function settle(request: { action: string; [more: string]: unknown }, spare = false) {
+    if (!asked!.sent) awaits(replied(asked!, request, spare))
+  }
+  async function replied(mine: Asked, request: { action: string; [more: string]: unknown }, spare: boolean) {
     mine.sent = true
+    if (!spare) answering.add(mine)
     mine.spare = spare
     const on = askBox.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
     const parts = [...askBox.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button:not([data-own-act=stop]), textarea')].filter(x => !x.disabled)
@@ -731,7 +741,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     const gone = act({ ...request, request: mine.request })
     for (const x of parts) x.disabled = true
     if (on) askBox.focus({ preventScroll: true })
-    if (await gone) return
+    const went = await gone.finally(() => answering.delete(mine))
+    if (went) return
     mine.sent = false
     // Gone meanwhile. Spare words went to the message box when it did.
     if (!replies.has(mine.key)) return void (spare || giveBack(mine))
@@ -929,7 +940,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (ev.key === 'Escape' && busy()) { ev.preventDefault(); return void act({ action: 'stop' }) }
     if (!sends(ev, how())) return
     ev.preventDefault()
-    if (!ev.repeat && !left()) void send(now(ev.altKey && working()))
+    if (!ev.repeat && !left()) send(now(ev.altKey && working()))
   })
   el.addEventListener('input', ev => {
     if (ev.target === field) edited(field.value.length)
@@ -977,7 +988,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (plays.press(ev, b, id)) return
     if (action === 'about') { if (!about?.passage && !about?.gone) removed = open ? key(open) : ''; say(undefined); return field.focus() }
     if (action === 'leave') return then?.()
-    if (action === 'send' || action === 'later') return void send(now(action === 'later'))
+    if (action === 'send' || action === 'later') return send(now(action === 'later'))
     if (action === 'add') {
       if (asked && !writing) return
       const at = field.selectionStart
@@ -1018,7 +1029,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // What the owner has written that First mate hasn't got, or was stopped before it did. It is asked about before a plan
   // is approved, whatever the words are about.
   function unsaid(slug: string): { what: Unsent; go(): unknown } | undefined {
-    if (field.value.trim() || images.length || pieces.length) return { what: 'typed', go: () => { field.focus(); void send(now()) } }
+    if (field.value.trim() || images.length || pieces.length) return { what: 'typed', go: () => { field.focus(); send(now()) } }
     const { page: at, items: all } = known() ?? { page, items: page?.order.flatMap(id => items.get(id) ?? []) ?? [] }, owes = owedTo(at, all, slug)
     if (!owes) return
     if ('waits' in owes) return { what: owes.on ? 'on' : 'waiting', go: () => { field.focus(); (rows.get(owes.waits) ?? el.querySelector(`[data-own-later] [data-id="${CSS.escape(owes.waits)}"]`))?.scrollIntoView({ block: 'nearest' }) } }
@@ -1061,8 +1072,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       void show()
     },
     // What is in the box and isn't on this Mac. Closing tries once more.
-    unkept() { const n = record.unkept(); return typeof n === 'number' && n ? { pictures: n, of: page?.title ?? name } : !!n },
-    async close() { await keep(); return !record.unkept() },
+    unkept(): Unsaved[] { const { words, pictures } = record.unkept(); return [...(words || [...answering].some(wordy) ? [true as const] : []), ...(pictures ? [{ pictures, of: page?.title ?? name }] : [])] },
+    close: record.close,
     // The Voyages moved, so their cards may have too.
     voyages: () => cards.redraw(), toRun: async (id: string) => { await read(); plays.to(id) },
     // What is being done for what stands beside it has changed.

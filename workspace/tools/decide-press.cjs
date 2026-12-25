@@ -59,7 +59,7 @@ async function open(browser, journal, { dir = folder(), width = 1180, height = 8
       ipcRenderer: { invoke: (...args) => window.ipcHost(...args), send() {}, on: (name, fn) => { (on[name] ??= []).push(fn) }, removeListener() {} },
     }), { argv: ['--operator-view', '--journal-view', '--journal-only'] })
     window.offlineVoyage = api
-    window.__changed = () => on['voyage-changed']?.forEach(f => f())
+    window.__changed = () => on['voyage-changed']?.forEach(f => f()); window.__resume = () => on.menu.forEach(f => f('resume'))
     window.development = {
       read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub('changed'),
       draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
@@ -348,7 +348,7 @@ const complaint = 'Ask a second pilot.'
       const told = await s.page.locator('[data-shortcut-said]').innerText()
       check('it says they will be lost', /couldn’t save/i.test(told), told)
       check('and a quit asks first', await s.page.evaluate(async () => await window.prepareClose() === false && window.unkept()))
-      s.failing = false
+      s.failing = false; await s.page.evaluate(() => window.__resume())
       await s.page.locator(answer).pressSequentially('!')
       await s.page.waitForTimeout(120)
       check('until they can be', await s.page.evaluate(() => window.prepareClose()))

@@ -16,7 +16,7 @@ const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts).
-const ANSWERS = /data-(quiz-|approve-|sitting-action|crew-action=answer|own-act=(allow|always|answers|deny|run))/
+const ANSWERS = /data-(quiz-|approve-|sitting-action|crew-action=answer|own-act=(about|allow|always|answers|deny|run))/
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 let engine, app
 // Up once it answers, however busy the Mac is.
@@ -313,9 +313,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.equal((await said()).filter(([, body]) => body === 'Are you there?').length, 1)
 
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.items.some(i => i.unrecorded))`, 'all of it kept')
-  const paste = async (colour = '#d97757') => {
+  const paste = async (colour = '#d97757', shows = true) => {
     await me.evaluate(`{ const c = document.createElement('canvas'), x = c.getContext('2d'); x.fillStyle = '${colour}'; x.fillRect(0, 0, 300, 150); new Promise(go => c.toBlob(go)).then(b => { const d = new DataTransfer(); d.items.add(new File([b], 'sketch.png', { type: 'image/png' })); document.querySelector('${box}').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }) }`)
-    await me.until(`document.querySelector('[data-own-picture-drop]')`, 'the picture')
+    if (shows) await me.until(`document.querySelector('[data-own-picture-drop]')`, 'the picture')
   }
   // Words not sent are there when it opens again.
   await me.write(box, 'And one more thing')
@@ -854,7 +854,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
 
   // The app dies with words on their way to an Engine that isn't answering. They are there once, whichever had them.
   // Nothing of the last turn is still on its way, or each call would hold the line for ten seconds.
-  await landed('And now?')
+  await landed('With a new one, and more')
   engine.kill('SIGSTOP')
   await say('Keep this one')
   // A look at the Engine already on its way can hold the line for ten seconds first.
@@ -902,6 +902,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   // Still open, so still what the next words are about, until the tag is removed.
   assert.match(await about(), /Remind students/)
   await me.click('[data-beside] [data-own-act=about]')
+  await me.until("!document.querySelector('[data-beside] [data-own-about]').innerText.trim()", 'the tag to go')
   assert.equal(await about(), '')
   await me.write(beside, 'And this is about nothing')
   await me.run('key', ['Return'])

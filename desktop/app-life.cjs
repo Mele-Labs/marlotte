@@ -4,6 +4,7 @@
 const { app, BrowserWindow, dialog, shell, utilityProcess } = require('electron')
 const { join } = require('node:path')
 const pkg = require('./package.json')
+const leaveAsks = require('./leave-asks.cjs')
 const { silent } = pkg
 
 // Opened from the Dock, with a folder, an Engine and updates of its own. `mine` is what that gave once it is open.
@@ -70,12 +71,8 @@ function closes({ views, crew, attention, voyage, work, chat, reveal, handle, br
     const left = await unkept(list)
     // It answered a moment ago.
     if (left.includes(SILENT)) return lost(closing.still())
-    if (!left.length) return false
-    // Only pictures in a message box, or how something is arranged, when no words are at stake.
-    const words = left.includes(true), shots = !words && left.find(u => u.pictures), one = shots?.pictures === 1, arranged = [...new Set(left.flatMap(u => Array.isArray(u) ? u : []))]
-    return ask({
-      message: words ? 'Quit without your latest words?' : shots ? `Quit without your ${one ? 'picture' : 'pictures'}?` : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
-      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : shots ? `${one ? 'It’s' : 'They’re'} in ${shots.of}’s message box and ${one ? 'wasn’t' : 'weren’t'} sent. Marlotte can’t save ${one ? 'it' : 'them'}.` : 'What isn’t saved opens as it was saved last.' })
+    const said = leaveAsks(left)
+    return !!said && ask(said)
   }
   // The page is gone or hangs, so nothing can be asked in the window, or read from it.
   const lost = ({ crew: at, runs, merging }) => ask({ message: 'Marlotte isn’t answering. Quit anyway?', detail: 'Something you just wrote may not be saved.' + (at.length || runs.length || merging ? ' What’s still running will stop.' : '') })

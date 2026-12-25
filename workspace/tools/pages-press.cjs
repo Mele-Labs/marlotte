@@ -892,7 +892,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await again.write(0, 'Nowhere to keep this')
       check('a draft that can’t be kept says so', await again.told('couldn’t keep a draft on this Mac'))
       check('and stops the quit', await again.page.evaluate(() => window.prepareClose()) === false)
-      await again.close()
+      await again.close(); await require('./pages-called-off.cjs')({ check, visit })
     })
 
     await part('unknown', async () => {

@@ -1072,7 +1072,7 @@ async function unsent(browser,width,theme){
     assert.deepEqual([at.crew.reports.length,await at.host.drafts()],[0,{}])
   })
   await part('Quitting keeps a half-written note and report, and says so when this Mac can’t',async at=>{
-    const kept=()=>at.page.evaluate(async()=>[await window.prepareClose(),window.unkept()])
+    const kept=()=>at.page.evaluate(async()=>{const said=[await window.prepareClose(),window.unkept()];window.__press.menu('resume');return said})
     await at.box(); await at.page.keyboard.type('Half a note')
     assert.deepEqual(await kept(),[true,false])
     await at.visit()
