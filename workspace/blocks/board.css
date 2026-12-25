@@ -193,3 +193,5 @@
 @property --foot-room { syntax: '<length>'; inherits: false; initial-value: 0; }
 /* A card's picture is some six hundred pieces, styled and drawn only near the window (life.ts). Its height is the card's, drawn or not. */
 .development [data-voyage-row] [data-life] { content-visibility: auto; background: var(--divider); }
+/* Against a white card the divider is heavy, and after a long jump the pictures can take a moment. */
+[data-theme=fieldnotes] .development [data-voyage-row] [data-life] { background: var(--canvas); }

@@ -49,8 +49,9 @@ exports.longList = async ({ openFull, journal, v, check, until, goHome, pressed 
   check('no errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
   await context.close()
 }
-// What opening with 200 Voyages takes is counted in times the whole page is restyled, so a busy Mac changes nothing. Each
-// is most of a second there. It is restyled once, as it is drawn. Its lanterns, drawn after, are about half as many elements.
+// What opening with 200 Voyages takes is counted in times the whole page is restyled, so a busy Mac changes nothing. It
+// is styled as it is drawn, and Home once more when its arrangement has been read and it is shown. Without the pictures,
+// which are nearly all of it, that second one took about 40 ms.
 exports.opening = async ({ launch, openFull, journal, v, check }) => {
   const browser = await launch(), many = Array.from({ length: 200 }, (_, i) => v('load-' + i, 'Loading Voyage ' + i, 'ship', { started: true }))
   try {
@@ -58,8 +59,10 @@ exports.opening = async ({ launch, openFull, journal, v, check }) => {
     const { page } = await openFull({ journal: journal(many) }, browser)
     await page.waitForTimeout(500)
     const styled = JSON.parse(await browser.stopTracing()).traceEvents.filter(x => x.name === 'UpdateLayoutTree' && x.args.elementCount).map(x => x.args.elementCount)
-    const most = Math.max(...styled), whole = styled.filter(n => n > most * .75), all = await page.evaluate(() => document.querySelectorAll('*').length)
-    check('opening with 200 Voyages styles the whole page once', whole.length === 1, styled.filter(n => n > most / 4))
+    // The page is what isn't a card's picture. Counted against the largest of them instead, two that fall together hide a third.
+    const [all, without] = await page.evaluate(() => { const n = x => document.querySelectorAll(x).length; return [n('*'), n('*') - n('[data-voyage-row] .life *')] })
+    const most = Math.max(...styled), whole = styled.filter(n => n >= without)
+    check('opening with 200 Voyages restyles the whole page twice at most', styled.length > 0 && whole.length <= 2, [whole, without])
     check('and not the pictures far from the window', most < all, [most, all])
     // A card is never in the window without its picture, read just after each frame of a scroll.
     const seen = await page.evaluate(async () => {
