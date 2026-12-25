@@ -23,8 +23,8 @@ const COMMANDS = ['git log --oneline -4 $B; git diff --stat main...$B; d=$(mktem
 const goal = 'See the next high tide for one harbor with `tides next <harbor>`.'
 const ask = { ...by, entry: 've_7', seq: 7, question: 'What should `tides next` print for a harbor it doesn’t know?', options: ['`Unknown harbor: <harbor>`\nThe same words `tides list` has', 'Nothing'], recommendation: '`Unknown harbor: <harbor>`\nIt matches `tides list`', waiting: 'owner' }
 const ruled = { ...by, by: 'owner', agent: false, entry: 've_5', seq: 5, question: 'Which file has the times?', resolution: '`tides.json`' }
-const listed = v('tides', 'Next high tide', 'ship', { started: true })
-const base = { state: 'ready', read: at, voyages: [listed], voyage: { slug: 'tides', title: 'Next high tide', status: 'open', recorded: at, goal }, revision: 4, omitted: 0, partial: false, sitting: {}, steps, decisions: [ask], decided: [ruled],
+const listed = v('tides', 'Next high `tide`', 'ship', { started: true })
+const base = { state: 'ready', read: at, voyages: [listed], voyage: { slug: 'tides', title: 'Next high `tide`', status: 'open', recorded: at, goal }, revision: 4, omitted: 0, partial: false, sitting: {}, steps, decisions: [ask], decided: [ruled],
   handoff: { ...by, from: 'first-mate', next: 'Accept the `next` command, then the README.', inFlight: ['`tides.json` is being read'], questions: [] } }
 const unstarted = steps.map(({ assignment, ...s }) => ({ ...s, status: 'waiting' }))
 const planned = { ...base, steps: unstarted, decisions: [], handoff: undefined, quiz: { approval: { covers: ['ve_30'], asked: true, open: 've_30', first: { n: 1, title, role: 'engineer' } } } }
@@ -60,6 +60,27 @@ const news = async browser => {
       for (const t of ['results', 'overview']) await page.locator(`[data-voyage-views] [data-view=${t}]`).click()
       check(w + 'and Marlotte is told once, not at every tab', await page.evaluate(() => window.__press.stays) === 1, await page.evaluate(() => window.__press.stays)); await context.close()
     } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
+  }
+}
+// A result he sent back, with checks of the Engineer's own or none, says so once and waits for the next.
+const sent = async browser => {
+  for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) for (const claims of [true, false]) {
+    const w = `${theme} ${width}, sent back with ${claims ? 'checks reported' : 'none'}: `, was = steps[0].assignment
+    const returned = { ...by, by: 'owner', agent: false, reason: 'Say which harbors there are.' }, journal = { ...base, steps: [{ ...steps[0], status: 'running', assignment: { ...was, handback: { ...was.handback, claims: claims ? was.handback.claims : [], returned } } }, steps[1]] }
+    const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, journal, crew, own: [{ kind: 'you', text: 'Hello' }] })
+    try {
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('nav [data-journey-row]').click(); await until(page, 'journal-title'); await page.locator('[data-voyage-views] [data-view=results]').click()
+      const card = page.locator('[data-result]'), proof = card.locator('[data-proof]'); await card.waitFor({ timeout: 5000 })
+      const all = (await card.innerText()).replace(/\s+/g, ' ').trim(), says = (await proof.innerText()).replace(/\s+/g, ' ').trim()
+      check(w + 'the button says what was checked and no more', says === (claims ? 'Engineer reported 4 checks' : 'No checks recorded'), says)
+      check(w + 'with a plain ring and no red', await proof.getAttribute('data-proof') === '' && await proof.locator('svg').first().evaluate(x => !!x.querySelector('circle') && x.querySelectorAll('path').length === 0), await proof.innerHTML())
+      check(w + 'his words are there once, with when', /You sent it back · [^“]*\d/.test(all) && all.split(returned.reason).length === 2 && all.split('sent it back').length === 2, all)
+      check(w + 'and it ends on what comes next', all.endsWith('The next result will show here.'), all)
+      check(w + 'with nothing left to press for it', !await card.locator('[data-sitting-action]').count())
+      if (shots) { await card.scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, `sent-${claims ? 'checks' : 'none'}-${width}-${theme}.png`) }) }
+    } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
+    await context.close()
   }
 }
 // A goal written where the name goes.
@@ -146,7 +167,7 @@ const named = async browser => {
         check(w + 'a long command is cut once, at its end, and its icon keeps its size', cut2.length >= COMMANDS.length && cut2.every(x => x.icon.every(n => n >= 14) && x.icon[1] === x.icon[2]) && COMMANDS.every(c => cut2.some(x => x.says === c && x.parts === 0 && x.over && x.end === 'ellipsis')), cut2); await shot(r.page, 'commands'); await r.context.close()
       } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
     }
-    await news(browser); await named(browser)
+    await news(browser); await named(browser); await sent(browser)
   } finally { await browser.close() }
   ended(results.length, results.filter(ok => !ok).length)
 })()

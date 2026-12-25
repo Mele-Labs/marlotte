@@ -1,6 +1,6 @@
 // A Voyage that isn't one yet: its Page while the owner tells First mate the goal, beside the conversation.
 // Nothing here is recorded. Once First mate has recorded the Voyage, its own page (journal.ts) takes this one's place.
-import { escape as e, icon, NAME, shortName } from '../design/ui'
+import { escape as e, icon, NAME, shortName, unmarked } from '../design/ui'
 import { pressOf, type Work, working } from './waits'
 import type { OwnItem, OwnTool } from './own-session'
 
@@ -109,7 +109,7 @@ export function goalsStand(goals: NewVoyage[], all: readonly OwnItem[], kept: (i
   for (const v of whole) v.settled = true
 }
 
-const started = (v: Started[]) => new Intl.ListFormat('en').format(v.map(x => `“${x.title}”`))
+const started = (v: Started[]) => new Intl.ListFormat('en').format(v.map(x => `“${unmarked(x.title)}”`))
 // Where it stands, and only what is so.
 export function newVoyageSays(v: NewVoyage, w: Work | undefined, off = false): string {
   if (!v.sent) return 'Say what you want in the conversation. Your answers and the plan are kept here.'
@@ -128,7 +128,7 @@ export function newVoyageSays(v: NewVoyage, w: Work | undefined, off = false): s
 // The ways on that the conversation's own card doesn't have.
 export function newVoyageActs(v: NewVoyage, w: Work | undefined): string {
   if (!v.sent) return ''
-  const open = (x: Started, main: boolean) => `<button type="button"${main ? ' class="primary"' : ''} data-goal-open="${e(x.slug)}">Open “${e(x.title)}”</button>`
+  const open = (x: Started, main: boolean) => `<button type="button"${main ? ' class="primary"' : ''} data-goal-open="${e(x.slug)}">Open “${e(unmarked(x.title))}”</button>`
   if (v.slug) return v.shut ? open({ slug: v.slug, title: v.called ?? v.slug }, true) : ''
   const off = '<button type="button" data-goal-off>Remove this goal</button>'
   if (v.maybe) return v.maybe.map((x, n) => open(x, !n)).join('') + (working(w) || v.stands !== 'read' ? '' : off)

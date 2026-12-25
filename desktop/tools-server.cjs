@@ -210,7 +210,7 @@ const L = (items, description) => ({ type: 'array', items, description })
 const O = (properties, required = [], description) => ({ type: 'object', ...(description ? { description } : {}), properties, required, additionalProperties: false })
 const VOYAGE = S('The Voyage’s id, from voyages.')
 const STEP = O({ id: S('Keep the id of a step that is already in the plan. For a new one leave it out, or give one that no step has had when you drop another step.'), title: S('Short and plain.'), outcome: S('What the owner will be able to see or try when it is done, in a sentence. Every step needs one.'),
-  role: S(`Who does it: ${Object.keys(CREW).join(' or ')}. They see this before they approve.`), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }), why: S('For a step that is on hold in this version: why it still waits, now that the plan is as it is.') }, ['title'])
+  role: S(`Who does it: ${Object.keys(CREW).join(' or ')}. They see this before they approve.`), needs: L(S('A step’s id.'), 'Steps that must finish first. One that changes the same files as an earlier step needs that step, so it builds on it.'), state: S('A new step waits.', { enum: STATES }), why: S('For a step that is on hold in this version: why it still waits, now that the plan is as it is.') }, ['title'])
 
 const PAGE = S('The Page’s id, from pages.')
 const BLOCK = 'One paragraph. Start it with ## for a heading, - for a bullet, 1. for a number, - [ ] for a to-do or > for a quote. **bold**, *italic*, ~~struck~~, `code` and [links](https://…) work in it.'

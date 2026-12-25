@@ -1,5 +1,5 @@
 // A message the owner sent, with nobody else's words among theirs. Main tells the parts apart (desktop/marks.cjs).
-import { escape as e, icon } from '../design/ui'
+import { escape as e, icon, unmarked } from '../design/ui'
 import { face, onlyVoyageWords, type CrewRole } from './crew-conversation'
 import { ownWords, plainWords } from './markdown'
 
@@ -33,7 +33,7 @@ function read(text: string, apart = false): string {
 
 const many = (p?: OwnPassage) => { const n = p && !p.words ? p.count ?? p.blocks.length : 0; return n > 1 ? `<span>· ${n} blocks</span>` : '' }
 // `alone` is a command, which takes nothing with it.
-export const ownAboutHTML = (a: OwnOpen, remove = false, alone = '') => `<span data-about${a.passage || a.gone || alone ? ' data-passage' : ''}><span>${e(a.kind)}${a.kind === 'New Voyage' && a.name === UNNAMED ? '' : ` <b>${e(a.name)}</b>`}${many(a.passage)}</span>${a.passage ? `<q>${e(read(a.passage.text))}</q>` : a.gone ? '<small>What you selected is gone</small>' : ''}${alone ? `<small>${e(alone)} goes without this</small>` : ''}${remove ? `<button type="button" data-own-act="about" aria-label="${a.passage || a.gone ? 'Remove what you selected' : `Don’t mention ${e(a.name)}`}">${icon('close')}</button>` : ''}</span>`
+export const ownAboutHTML = (a: OwnOpen, remove = false, alone = '') => `<span data-about${a.passage || a.gone || alone ? ' data-passage' : ''}><span>${e(a.kind)}${a.kind === 'New Voyage' && a.name === UNNAMED ? '' : ` <b>${e(unmarked(a.name))}</b>`}${many(a.passage)}</span>${a.passage ? `<q>${e(read(a.passage.text))}</q>` : a.gone ? '<small>What you selected is gone</small>' : ''}${alone ? `<small>${e(alone)} goes without this</small>` : ''}${remove ? `<button type="button" data-own-act="about" aria-label="${a.passage || a.gone ? 'Remove what you selected' : `Don’t mention ${e(unmarked(a.name))}`}">${icon('close')}</button>` : ''}</span>`
 // What it was about, and the way there. What was selected in it stands with the owner's words.
 export function aboutHTML(about?: OwnAbout): string {
   if (!about) return ''

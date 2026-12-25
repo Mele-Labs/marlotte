@@ -862,9 +862,9 @@ test('a send-back is written down with its key, recorded once as the owner, and 
   const html = pages(v)
   assert.match(html, /<strong>Recorded\.<\/strong><\/p>/)
   assert.match(html, /You sent it back[^<]*<\/small><p data-outcome>Tests are missing\.<\/p>/)
-  assert.equal(html.split('Tests are missing.').length - 1, 1, 'The reason once, from the journal')
+  assert.deepEqual([journalHTML(v), resultsHTML(v), ...v.steps.filter(x => x.assignment).map(x => stepHTML(v, x.id))].map(h => h.split('Tests are missing.').length - 1), [0, 1, 1], 'The reason once on Results and once on the step, from the journal')
   // Sent back is no longer waiting to be verified, nor on the owner.
-  assert.match(html, /<p data-verification data-problem="returned"><span>Sent back<\/span><\/p>/)
+  assert.equal(journalHTML(v).match(/<article data-step[^]*?<\/article>/)[0].split('<span>Sent back</span>').length, 2, 'Its row says so once, as its state'); assert.doesNotMatch(html, /data-problem="returned"/)
   assert.doesNotMatch(html, /data-waiting-handback/)
   assert.doesNotMatch(html, /data-sitting-action="(accept|return)"/, 'Neither is offered again for this handback')
   // In the words shown, never a claim the work was redone, nor an internal code.

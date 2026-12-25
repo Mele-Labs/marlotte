@@ -4,7 +4,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict')
 require('node:module').registerHooks({ resolve: (id, context, next) =>
   next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
-const { homeHTML, journalHTML, questionsHTML, resultsHTML, sittingHTML, stepHTML, voyageWide, waitingIn } = require('../../workspace/components/journal.ts')
+const { homeHTML, journalHTML, journalTitle, journalWaiting, railVoyage, voyageRow, questionsHTML, resultsHTML, sittingHTML, stepHTML, voyageWide, waitingIn } = require('../../workspace/components/journal.ts')
 const { unmarked, worded } = require('../../workspace/design/ui.ts'), { approvalHTML } = require('../../workspace/components/plan-approval.ts')
 const { ownCardHTML } = require('../../workspace/components/own-cards.ts'), { quizHTML } = require('../../workspace/components/quiz.ts')
 const { words } = require('../attention.cjs'), marks = require('../marks.cjs')
@@ -15,7 +15,7 @@ const plain = name => `${name} tides next &lt;harbor&gt; now`
 const back = (more = {}) => ({ entry: 'h1', outcome: `${say('Result')}\n\n${say('Bullet')}`, claims: [say('Claim')], commits: [], refs: [], ...by, by: 'engineer', ...more })
 const work = (more = {}) => ({ entry: 'as1', step: 's1', holder: { role: 'engineer', provider: 'claude' }, ...by, handback: back(), checks: [], ...more })
 const step = (id, more = {}) => ({ id, title: say('Title ' + id), outcome: say('Outcome ' + id), role: 'engineer', status: 'waiting', ...by, ...more })
-const listed = { slug: 'tides', title: 'Tides', status: 'open', recorded: at }
+const listed = { slug: 'tides', title: say('Tides'), status: 'open', recorded: at }
 const view = (more = {}) => ({ state: 'ready', read: at, revision: 1, omitted: 0, partial: false, sitting: {}, decisions: [], decided: [], voyages: [listed],
   voyage: { ...listed, goal: say('Goal') }, steps: [step('s1', { status: 'done', assignment: work() }), step('s2', { status: 'held', hold: say('Hold'), requires: ['s1'] })], ...more })
 // Every one is there as code, and no backtick is left anywhere, in a name for a screen reader or in the text.
@@ -43,6 +43,13 @@ test('the goal, the plan, the result and what the crew say are drawn as code on 
   all(journalHTML(view({ steps: [step('s1', { status: 'done', accepted: true, assignment: accepted })] })), ['Result'])
   all(voyageWide(view(), listed, true), ['Goal'])
 })
+test('a Voyage’s name is drawn without its marks, wherever it stands', () => {
+  const name = plain('Tides'), other = { ...listed, slug: 'warn', title: say('Warnings'), started: true, waiting: 1, oldest: { entry: 'd9', question: say('Which') } }
+  const v = view({ voyages: [listed, other] }), home = homeHTML(v)
+  for (const html of [journalHTML(v), home, railVoyage(listed), voyageRow(listed), journalWaiting(v)]) all(html, [], [name])
+  all(home, ['Which'], [plain('Warnings')])
+  assert.equal(journalTitle(v), 'Tides tides next <harbor> now', 'the title bar'); assert.equal(v.voyage.title, say('Tides'), 'as it is stored')
+})
 test('one backtick alone is shown as it was written', () => {
   const v = view({ voyage: { ...listed, goal: 'Run `tides <harbor>' }, steps: [step('s1', { title: 'Fix `tides', outcome: 'One ` more', status: 'done', assignment: work({ handback: back({ outcome: 'Ran `it', claims: ['Saw `it'] }) }) })] })
   for (const [html, as] of [[journalHTML(v), ['Run `tides &lt;harbor&gt;', 'Fix `tides', 'One ` more']], [resultsHTML(v), ['Fix `tides', 'One ` more', 'Ran `it']], [stepHTML(v, 's1'), ['Saw `it']]])
@@ -53,12 +60,12 @@ test('a plan to approve, what changed in it and its card in the conversation', (
   all(approvalHTML(a, steps, 'tides'), ['Title s1'], ['Approve this plan?'])
   all(approvalHTML({ ...a, revised: true, begun: [say('Begun')], undecided: [say('Open')], skipped: [{ question: say('Skipped'), recommended: say('Best') }],
     from: [step('s1', { title: say('Old'), outcome: say('Before') })] }, steps, 'tides'), ['Title s1', 'Old', 'Before', 'Outcome s1', 'Title s2', 'Begun', 'Open', 'Skipped', 'Best'])
-  const card = { voyage: 'tides', title: 'Tides', state: 'open', plan: { steps, approval: a } }
+  const card = { voyage: 'tides', title: say('Tides'), state: 'open', plan: { steps, approval: a } }
   all(ownCardHTML({ id: 'c1', kind: 'tool', name: 'mcp__marlotte__voyage_plan', at: 1, input: {}, card }, ['plan'], { at: '', quiz: {} }), ['Title s1', 'Outcome s1', 'Title s2', 'Outcome s2'])
 })
 test('a question, its choices, why, what is recommended and the answers so far', () => {
   const ask = (n, more) => ({ entry: 'q' + n, question: say('Question ' + n), why: say('Why ' + n), reason: say('Reason ' + n), choices: [{ choice: say('Choice ' + n), about: say('About ' + n), recommended: true }], ...more })
-  const quiz = { id: 'z', questions: [ask(1), ask(2)], answers: [{ pick: 0, words: say('Mine'), state: 'recorded' }, null] }, of = { slug: 'tides', title: 'Tides' }
+  const quiz = { id: 'z', questions: [ask(1), ask(2)], answers: [{ pick: 0, words: say('Mine'), state: 'recorded' }, null] }, of = { slug: 'tides', title: say('Tides') }
   all(quizHTML(quiz, {}, of), ['Question 1', 'Choice 1', 'Mine', 'Question 2', 'Why 2', 'Reason 2', 'Choice 2', 'About 2'], [`Change: ${plain('Question 1')}`])
   all(quizHTML({ ...quiz, answers: [quiz.answers[0], { skipped: true }] }, {}, of), ['Question 1', 'Mine', 'Question 2', 'Choice 2'])
   // What they typed is theirs, and is there to be changed as they typed it.
@@ -77,7 +84,7 @@ test('checks the crew member reported are said to be theirs alone, and never loo
   const run = { command: 'npm test', exit: 0, candidate: 'c'.repeat(40), ranBy: 'inspector', independent: true, refs: [], ...by }
   const claims = button({ handback: back({ claims: ['a', 'b', 'c', 'd'] }) }), one = button({}), none = button({ handback: back({ claims: [] }) })
   assert.equal(text(claims), 'Engineer reported 4 checks · No separate check is recorded'); assert.equal(text(one), 'Engineer reported 1 check · No separate check is recorded')
-  assert.equal(text(none), 'No checks recorded · Awaiting verification')
+  assert.equal(text(none), 'No checks recorded')
   for (const html of [claims, one, none]) assert.doesNotMatch(html, /data-proof="|passed/)
   const passed = button({ handback: back({ commits: ['c'.repeat(40)] }), checks: [run] })
   assert.match(text(passed), /^1 check passed/); assert.match(passed, /data-proof="good"/); assert.doesNotMatch(passed, /reported 1|Nobody else/)
@@ -98,6 +105,7 @@ test('a goal written where a name goes is drawn cut at a word, and kept whole', 
   assert.equal(shortName(title), 'Add a week view: tides week <harbor> prints seven days worked out from today…')
   assert.equal(shortName('x'.repeat(80)), 'x'.repeat(80))
   assert.equal(shortName('x'.repeat(90)), 'x'.repeat(80) + '…')
+  assert.equal(shortName('Takes the first high tide', '…', 22), 'Takes the first high…')
   const html = journalHTML(view({ voyages: [{ ...listed, title }], voyage: { ...listed, title } })), head = /<h1 id="journal-title"[^>]*>[^<]*<\/h1>/.exec(html)[0]
   assert.match(head, /title="[^"]*50 minutes later">Add a week view: .* from today…</)
 })

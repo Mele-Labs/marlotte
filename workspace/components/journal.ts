@@ -1316,7 +1316,7 @@ export function needsYouShortcut(v: JournalView | null): { open: 'overview' | 's
   if (waits.some(w => w.asker || w.ask) || waits.some(w => w.focus) && waits.every(w => w.focus || w.sent)) return { open: 'overview' }
   if (waits.some(w => !w.sent)) return { open: v.sitting ? 'sitting' : 'overview' }
   if (waits.length) return { say: 'Your last answers aren’t recorded yet' }
-  return freshRead(v) ? { say: `Nothing needs you in ${v.voyage.title}` } : { open: 'overview' }
+  return freshRead(v) ? { say: `Nothing needs you in ${unmarked(v.voyage.title)}` } : { open: 'overview' }
 }
 
 // What became of an answer, for the page to say when focus moves on from its card.
@@ -1381,10 +1381,10 @@ function lostLine(v: Ready): string {
 // A Voyage's page: its ship, its name and what waits, then the tabs, which browser/development.ts puts after the head,
 // then the tab, a step or the Sitting.
 function voyagePage(v: Ready, view: Tab | 'step' | 'sitting', body: string, attributes = ''): string {
-  const n = needsHim(v).length
+  const n = needsHim(v).length, name = unmarked(v.voyage.title)
   return `<section class="journey" data-journal="ready"${view === 'overview' ? '' : ` data-view="${view}"`}${attributes} tabindex="-1" aria-labelledby="journal-title">
     ${sceneOf(v)}
-    <div data-voyage-head><h1 id="journal-title" tabindex="-1"${view === 'overview' && v.voyage.title.length <= NAME ? '' : ` title="${e(v.voyage.title)}"`}>${e(shortName(v.voyage.title))}</h1>
+    <div data-voyage-head><h1 id="journal-title" tabindex="-1"${view === 'overview' && name.length <= NAME ? '' : ` title="${e(name)}"`}>${e(shortName(name))}</h1>
       ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting${stale() ? '="then"' : ''} aria-haspopup="menu">${diamond}<span>${needing(v, n)}</span>${icon('chevd')}</button>` : ''}</div>
     ${lostLine(v)}
     ${body}
@@ -1436,7 +1436,7 @@ function resultCard(v: Ready, x: Handback): string {
     <p data-source>${meta([resultBy(a), when(h.at)])}</p>
     ${claimLine(a, v.sitting) || redone(a) ? `<p data-stands data-waits>${diamond}<span>${claimLine(a, v.sitting) || redone(a) + '.'}</span></p>` : ''}
     <dl><dt>Asked for</dt><dd>${x.step.outcome ? worded(x.step.outcome) : 'The plan doesn’t say'}</dd><dt>What came of it</dt><dd>${says}</dd></dl>
-    <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || own || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification(a, own ? 'No separate check is recorded' : undefined)])}</span>${icon('chev')}</button>
+    <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || own || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification(a, own ? 'No separate check is recorded' : p.result ? undefined : '')])}</span>${icon('chev')}</button>
     ${accept(a, handbackTitle(x), v.sitting, x.earlier ? 'Earlier result' : '')}
   </article>`
 }
@@ -1890,9 +1890,7 @@ const handbackName = (x: Handback) => `Review ${x.earlier ? 'earlier work for ' 
 function reportPreview(x: Handback, shared: string): string {
   const h = x.a.handback
   if (!h?.outcome) return ''
-  const chars = Array.from(unmarked(h.outcome.trim()))
-  const summary = chars.length > 160 ? chars.slice(0,160).join('').replace(/[\s.]+$/, '') + '…' : chars.join('')
-  return (shared && source(h) === shared ? '' : source(h) + ' · ') + '“' + e(summary) + '”'
+  return (shared && source(h) === shared ? '' : source(h) + ' · ') + '“' + e(shortName(unmarked(h.outcome.trim()), '…', 160)) + '”'
 }
 // How the plan stands, for the plan itself and for Now.
 function planStanding(v: Ready) {
@@ -2084,7 +2082,7 @@ function acceptedHTML(v: Ready): string {
 
 // Home's entry, in the same row pattern as Conversations above it.
 export function journalTitle(v: JournalView | null): string {
-  return v?.state === 'ready' ? v.voyage.title : 'Voyage'
+  return v?.state === 'ready' ? unmarked(v.voyage.title) : 'Voyage'
 }
 
 export function journalRow(v: JournalView | null): string {
@@ -2104,14 +2102,14 @@ export function journalWaiting(v: JournalView | null): string {
   const { open } = needs(v)
   const n = open.filter(x => 'decision' in x).length, h = open.length - n
   const said = [n ? `${n} question${n === 1 ? '' : 's'}` : '', h ? `${h} review${h === 1 ? '' : 's'}` : ''].filter(Boolean)
-  if (!said.length) return v.quiz?.unsent ? `Your answers in ${e(v.voyage.title)} haven’t reached First mate` : ''
-  return `${said.join(' and ')} ${n + h === 1 ? 'waits' : 'wait'} on you in ${e(v.voyage.title)}`
+  if (!said.length) return v.quiz?.unsent ? `Your answers in ${e(unmarked(v.voyage.title))} haven’t reached First mate` : ''
+  return `${said.join(' and ')} ${n + h === 1 ? 'waits' : 'wait'} on you in ${e(unmarked(v.voyage.title))}`
 }
 
 // The other Voyages on Home, in the list's order, each a row like the chosen one.
 export function voyageRow(v: Listed, state?: string): string {
   const info = v.missionTitle ? state : listedLine(v.status, v.recorded, state)
-  return icon('voyage') + `<span><strong>${e(v.title)}</strong>${info ? '<small>'+e(info)+'</small>' : ''}</span>`
+  return icon('voyage') + `<span><strong>${e(unmarked(v.title))}</strong>${info ? '<small>'+e(info)+'</small>' : ''}</span>`
 }
 
 // A Voyage's state in words. An open one says Running or Not started only once the Engine says which.
@@ -2180,7 +2178,7 @@ export function railVoyage(v: Marked & { title: string; waiting?: number; quiz?:
   const prior = typeof waits === 'object' ? `<small data-rail-work>${waits.said}</small>` : waits === 'approve' ? '<small data-rail-work>Plan to approve</small>' : waits === 'asked' ? `<small data-rail-work>${doingText.wait}</small>` : waits === 'listed' ? `<small data-rail-work>${v.quiz?.plan === 'approve' ? 'Plan to approve' : v.quiz && v.waiting === 1 ? v.quiz.plan ? 'Answer not sent' : v.quiz.unsent ? 'Answers not sent' : 'Quiz' : decisionCount(v.waiting!)}</small>` : waits === 'previous' ? '<small data-rail-work>Needed you when last viewed</small>' : !waits && v.accepted && v.status === 'open' ? '<small data-rail-work>Accepted</small>'
     : v.status === 'held' && !waits && view?.state !== 'ready' ? '<small data-rail-work aria-hidden="true">On hold</small>'
     : !waits && !view && light?.word && (light.lamp === 'lit' || light.lamp === 'wait') ? `<small data-rail-work aria-hidden="true">${e(status)}</small>` : ''
-  return voyageMark(v, !!waits, view) + `<span>${e(v.title)}</span>` + prior + (words ? `<span class="visually-hidden">, ${e(words)}</span>` : '')
+  return voyageMark(v, !!waits, view) + `<span>${e(unmarked(v.title))}</span>` + prior + (words ? `<span class="visually-hidden">, ${e(words)}</span>` : '')
 }
 
 export const decisionCount = (n: number) => n + (n === 1 ? ' decision' : ' decisions')
@@ -2323,7 +2321,7 @@ const withGoals = (needs: string, rows: string) => !rows ? needs : needs ? needs
   : `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>No Voyage yet</span></h2><ul>${rows}</ul></section>`
 export type GoalNeed = { key: string; title: string; words: string }
 export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false, start = '', goals: readonly GoalNeed[] = []): string {
-  const goalRows = goals.map((g, i) => `<li>${attention.now() ? voyageLamp('off') : diamond}<div><p id="home-goal-${i}">${worded(g.words)}</p><p data-home-note>${e(g.title)}</p></div>
+  const goalRows = goals.map((g, i) => `<li>${attention.now() ? voyageLamp('off') : diamond}<div><p id="home-goal-${i}">${worded(g.words)}</p><p data-home-note>${e(unmarked(g.title))}</p></div>
       <button type="button" id="open-home-goal-${i}" data-open-goal="${e(g.key)}" aria-describedby="home-goal-${i}">Open</button></li>`).join('')
   const first = attention.now() ? withGoals(homeNeeds(v?.state === 'ready' ? v.voyage.slug : undefined), goalRows) : ''
   if (v?.state !== 'ready' && goals.length && !attention.now()) return `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${goals.length}</span></h2><ul>${goalRows}</ul></section>` + homeHTML(v, mission, ownerActions, shipHome, start)
@@ -2420,7 +2418,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
 }
 
 // Home names a Voyage as the owner would when the browser bridge supplies such a name.
-const named = (r: { title: string; displayTitle?: string }) => shortName(r.displayTitle?.trim() || r.title)
+const named = (r: { title: string; displayTitle?: string }) => shortName(unmarked(r.displayTitle?.trim() || r.title))
 // Mission membership exactly as missions.ts groups it, kept here because missions.ts imports this file.
 const missionId = (scope?: string) => /^mission:([a-z0-9][a-z0-9-]{0,63})$/.exec(scope ?? '')?.[1]
 const memberOf = (r: Listed) => r.scope === 'ship' && r.indexMission ? missionId('mission:' + r.indexMission) : missionId(r.scope)

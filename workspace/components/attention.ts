@@ -1,5 +1,5 @@
 import { attention } from '../application/attention'
-import { escape as e } from '../design/ui'
+import { escape as e, unmarked } from '../design/ui'
 
 // The rows in Settings, in its own look. browser/notices.ts makes each change, so Settings only gives them a place.
 // `altered` is one that isn't as it first was.
@@ -16,8 +16,8 @@ export function noticeRows(): NoticeRow[] {
     flip('stuck', 'Mac notification when work is stuck', s.stuck, true, none),
     flip('review', 'Mac notification when work is ready to review', s.review, false, none),
     flip('badge', 'Count in the Dock', s.badge, true),
-    ...(loud.length ? [row('quiet', 'Voyages that send none', 'mute silence quiet', `<select data-k="c" data-told="quiet" aria-label="Add a Voyage that sends none"${none || !(s.stuck || s.review) ? ' disabled' : ''}><option value="">Add a Voyage</option>${loud.map(v => `<option value="${e(v.slug)}">${e(v.name)}</option>`).join('')}</select>`)] : []),
-    ...off.map(v => row('quiet.' + v.slug, v.name, 'voyages that send none mute quiet', `<button type="button" data-k="c" data-told="loud" data-value="${e(v.slug)}" aria-label="Let ${e(v.name)} send notifications again">Remove</button>`, true)),
+    ...(loud.length ? [row('quiet', 'Voyages that send none', 'mute silence quiet', `<select data-k="c" data-told="quiet" aria-label="Add a Voyage that sends none"${none || !(s.stuck || s.review) ? ' disabled' : ''}><option value="">Add a Voyage</option>${loud.map(v => `<option value="${e(v.slug)}">${e(unmarked(v.name))}</option>`).join('')}</select>`)] : []),
+    ...off.map(v => row('quiet.' + v.slug, unmarked(v.name), 'voyages that send none mute quiet', `<button type="button" data-k="c" data-told="loud" data-value="${e(v.slug)}" aria-label="Let ${e(unmarked(v.name))} send notifications again">Remove</button>`, true)),
   ]
 }
 export const macButton = (mac: 'on' | 'unasked' | 'blocked') => `<button type="button" data-k="c" data-allow-notifications>${mac === 'blocked' ? 'Open System Settings' : 'Allow notifications'}</button>`

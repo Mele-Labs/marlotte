@@ -135,7 +135,7 @@ function scopeOf(view: JournalView | null): Scope | undefined {
   if (view?.state !== 'ready' || !view.workKey || view.lost || view.partial || (view.omitted && !view.reconciled) ||
     view.voyage.status !== 'open') return
   const one = view.steps.length === 1 ? view.steps[0] : undefined
-  const title = view.voyages?.find(x => x.slug === view.voyage.slug)?.displayTitle?.trim() || view.voyage.title
+  const title = unmarked(view.voyages?.find(x => x.slug === view.voyage.slug)?.displayTitle?.trim() || view.voyage.title)
   return { slug: view.voyage.slug, workKey: one?.messageKey ?? view.workKey, step: one?.id ?? '', title }
 }
 
@@ -1128,7 +1128,7 @@ function openVoyage(slug: string) {
 // Everywhere a Page can belong: the Ship, each Mission followed by its Voyages, then the rest.
 function shipPlaces(ship: string): Item[] {
   const all = grouped(journey?.voyages() ?? [])
-  const voyage = (v: ReturnType<NonNullable<typeof journey>['voyages']>[number], note = 'Voyage'): Item => ({ id: 'voyage ' + v.slug, title: v.displayTitle?.trim() || v.title, icon: 'voyage', mark: voyageStands(journey!.view(), v).mark, also: v.missionTitle, note, run() {} })
+  const voyage = (v: ReturnType<NonNullable<typeof journey>['voyages']>[number], note = 'Voyage'): Item => ({ id: 'voyage ' + v.slug, title: unmarked(v.displayTitle?.trim() || v.title), icon: 'voyage', mark: voyageStands(journey!.view(), v).mark, also: v.missionTitle, note, run() {} })
   return [{ id: 'ship', title: ship, icon: 'home', note: 'Ship', run() {} },
     ...[...all.missions].flatMap(([id, list]) => {
       const title = list.find(v => v.missionTitle)?.missionTitle || missionName(id)
@@ -1173,7 +1173,7 @@ function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefine
     const press = (selector: string) => () => root.querySelector<HTMLElement>(selector)?.click()
     return [
       ...[...groups.missions].map(([id, all]): Item => ({ id: 'mission ' + id, title: all.find(v => v.missionTitle)?.missionTitle || missionName(id), icon: 'folder', note: 'Mission', at: Math.max(...all.map(v => Date.parse(v.recorded) || 0)), run: go('mission ' + id, () => journey?.openMission(id)) })),
-      ...voyages.map((v): Item => ({ id: 'voyage ' + v.slug, title: v.displayTitle?.trim() || v.title, icon: 'voyage', mark: stands(v).mark, voyage: v.slug, also: v.missionTitle, at: Date.parse(v.recorded) || 0,
+      ...voyages.map((v): Item => ({ id: 'voyage ' + v.slug, title: unmarked(v.displayTitle?.trim() || v.title), icon: 'voyage', mark: stands(v).mark, voyage: v.slug, also: v.missionTitle, at: Date.parse(v.recorded) || 0,
         note: [v.missionTitle || 'Voyage', stands(v).word].filter(Boolean).join(' · '), run: go('voyage ' + v.slug, () => openVoyage(v.slug)) })),
       ...(store?.rows() ?? []).map((r): Item => ({ id: 'page ' + pageName(r), title: r.title, icon: 'page', page: r, at: r.at, run: () => openPage(r, 'page ' + pageName(r)) })),
       ...roles.map((r): Item => ({ id: 'crew ' + r.name, title: r.title, icon: 'conversation', also: 'conversation crew talk message', note: 'Conversation', run: go('crew ' + r.name, () => void startConversation(r.name)) })),
@@ -2364,7 +2364,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const link = (event.target as Element).closest<HTMLElement>('button[data-in-app]')
       if (link) void openLinked(link.dataset.inApp!, link.closest<HTMLElement>('[data-own]')?.dataset.own, link.closest('.journey') && lastView?.state === 'ready' ? shipVoyages().find(v => v.slug === shownSlug()) : undefined)
     }, true)
-    shipVoyages = () => (lastView?.state === 'ready' ? lastView.voyages ?? [] : []).map(v => ({ slug: v.slug, title: v.displayTitle?.trim() || v.title }))
+    shipVoyages = () => (lastView?.state === 'ready' ? lastView.voyages ?? [] : []).map(v => ({ slug: v.slug, title: unmarked(v.displayTitle?.trim() || v.title) }))
     toVoyage = slug => {
       const known = shipVoyages().some(v => v.slug === slug)
       if (known) void openListed(slug)
