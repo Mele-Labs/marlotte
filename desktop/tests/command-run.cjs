@@ -72,6 +72,13 @@ test('it runs in the folder that was shown, whatever the login files do, or not 
   assert.equal(unrun, 'shell')
   assert.match(said, /unmatched/)
 })
+test('a shell that groups what it starts says nothing of its own among the output', { ...mac, timeout: 60_000 }, async () => {
+  // Bash and its child both put the child in a group of its own, and now and then one is refused and says so.
+  for (const shell of ['/bin/bash', '/bin/sh']) {
+    const { output, code } = await go('i=0; while [ $i -lt 2000 ]; do /usr/bin/true; i=$((i+1)); done; echo done', undefined, undefined, undefined, shell).over
+    assert.deepEqual([output, code], ['done', 0], shell)
+  }
+})
 test('it can be answered: a line, one that stays hidden, and single keys', mac, async () => {
   const line = await go('printf "Name: "; read n; echo "hi $n"', once(h => h.asks === 'line' && h.type('Sam'))).over
   assert.equal(line.output, 'Name: Sam\nhi Sam')
