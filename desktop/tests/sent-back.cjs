@@ -171,6 +171,20 @@ test('set waiting by First mate and begun again, or sent back by another program
   assert.equal(o.h.start(o.hand().hand.start), true); await o.go(); await o.go()
   assert.deepEqual(o.h.redone({ slug: 'tides', back: 1 }), { slug: 'tides', inHand: [{ role: 'engineer' }] })
 })
+test('two sent back, and one given out again by First mate: the other is still said to be sent back', async () => {
+  const acceptance = require('../acceptance.cjs')
+  // Set waiting for its crew member to begin again, or given to them anew.
+  for (const again of [w => { w.mark('s1', 'waiting', MATE) }, w => { w.put('tides', MATE, 'assignment', { step: 's1', holder: { role: 'engineer' } }) }]) {
+    const w = await reported([ONE, TWO])
+    w.mark('s2', 'running'); w.does('s2'); await w.go()
+    for (const x of w.all.tides.filter(x => x.kind === 'handback')) w.put('tides', 'person:owner', 'return', { handback: x.id, assignment: x.body.assignment, reason: 'Make it louder.' }, { mine: true })
+    // The list's own count, from the journal, and the row as the page has it.
+    const count = () => acceptance.returned(acceptance.open(w.all.tides, { pressed: x => !!x.mine })), row = () => w.h.redone({ slug: 'tides', ...(count() ? { back: count() } : {}) }).back
+    assert.equal(count(), 2)
+    again(w); await w.go(); await w.go(); w.mark('s1', 'running'); await w.go()
+    assert.deepEqual([count(), w.state('s1'), w.state('s2')[0], row()], [1, ['running', 'working'], 'queued', 1])
+  }
+})
 test('the list the page is given has it', () => {
   assert.match(require('node:fs').readFileSync(require.resolve('../journal.cjs'), 'utf8'), /missions\.on\(rulings\.listed\(view\.voyages\)[^\n]*handover\.redone\(r, view\.voyage\.slug\)/)
 })

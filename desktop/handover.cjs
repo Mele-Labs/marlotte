@@ -20,6 +20,7 @@ const { named: called } = require('./step-needs.cjs')
 const { workOf, git, trueOf, truly, without: left } = require('./work.cjs')
 const { branchOf } = require('./merge.cjs')
 const { Landing, SHUT } = require('./landing.cjs')
+const { comeBack, open: judged } = require('./acceptance.cjs')
 const { planned, MATE, LIVE, line, name, who, when, keyOf, read } = require('./planned.cjs')
 
 // How long before something that couldn't be tried is tried again, and before the project is looked at again.
@@ -38,11 +39,11 @@ const anew = (lets, s) => lets.findLast(g => g.again && g.step === s.step.id && 
 const resumed = (v, lets) => ({ ...v, steps: v.steps.map(s => s.lost && anew(lets(v), s) ? { ...s, lost: undefined, outside: true, reported: undefined, runs: false, wanted: true } : s) })
 
 // A Voyage's row in the list, whose journal says only that a result was sent back. Where its crew member is on that step again,
-// they have it in hand, as on the Voyage itself. `shown` is the Voyage read whole, whose own steps say who has them.
-function redone(row, v, stands, shown) {
-  const on = (v?.steps ?? []).filter(s => s.back && !s.accepted && (s.returned || s.outside)).flatMap(s => { const hand = stands(v, s); return hand?.state === 'working' ? [{ s, role: hand.role }] : [] })
+// they have it in hand, as on the Voyage itself. `counted` are the steps its journal says that of: one given out anew is none. `shown` is the Voyage read whole, whose own steps say who has them.
+function redone(row, v, stands, shown, counted) {
+  const on = (v?.steps ?? []).filter(s => !s.accepted && (s.returned || s.outside)).flatMap(s => { const hand = stands(v, s); return hand?.state === 'working' ? [{ s, role: hand.role }] : [] })
   if (!on.length) return row
-  const { back = 0, inHand = [], ...rest } = row, left = back - on.filter(x => x.s.step.status === 'running').length
+  const { back = 0, inHand = [], ...rest } = row, still = on.length ? counted(v.all) : [], left = back - on.filter(x => still.includes(x.s.step.id)).length
   const hands = row.slug === shown ? inHand : [...inHand, ...[...new Set(on.map(x => x.role))].filter(role => !inHand.some(h => h.role === role)).map(role => ({ role }))]
   return { ...rest, ...(left > 0 ? { back: left } : {}), ...(hands.length ? { inHand: hands } : {}) }
 }
@@ -426,7 +427,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     takes: action => Object.hasOwn(presses, action),
     act: (action, shown) => presses[action](shown),
     connect(conversations) { crew = conversations; opened(crew.names); changed(); follow() },
-    latest, redone: (row, shown) => redone(row, voyages().find(v => v.slug === row.slug), stands, shown),
+    latest, redone: (row, shown) => redone(row, voyages().find(v => v.slug === row.slug), stands, shown, all => comeBack(judged(all, { pressed, saw }))),
     bring: of => landing.bring(of),
     // Whether accepted work is being put into the project now, and the wait for that as the app closes.
     merging: () => landing.merging(), close: limit => landing.close(limit),
