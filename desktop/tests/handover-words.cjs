@@ -178,6 +178,11 @@ test('what a result was made without is said where it is accepted, and First mat
   assert.doesNotMatch(said({ of: ['Pick a sound'], told: false }), /has been told/)
   assert.match(said({ lost: true, told: true }), /Part of this result went missing when the project’s newest work was merged in\. First mate has been told\. Wait for its answer before you accept this\./); assert.doesNotMatch(said({ lost: true, told: true }), /made without/)
   assert.match(said({ of: [], lost: true, told: false }), /made without the newest work in the project\. Part of this result went missing when the project’s newest work was merged in\. Wait for First mate before you accept this\./)
+  // Only said, as the crew may have meant it.
+  assert.match(said({ aside: true, told: true }), /Some lines were set aside before a merge and aren’t in this result\. First mate has been told\./); assert.doesNotMatch(said({ aside: true, told: true }), /Wait|missing|made without/)
+  assert.match(said({ away: ['src/helper.js'], told: true }), /src\/helper\.js was set aside before a merge and isn’t in this result under that name\. First mate has been told\./); assert.doesNotMatch(said({ away: ['src/helper.js'], told: true }), /lines|Wait|missing/)
+  assert.match(said({ away: ['a.js', 'b.js', 'c.js'], told: true }), /a\.js and 2 other files were set aside before a merge and aren’t in this result under those names\./)
+  assert.match(said({ unsure: true, told: false }), /Whether a merge left anything out of this couldn’t be checked\./)
 })
 test('a result leads with its first paragraph, and the rest stands as separate parts', () => {
   const { stepHTML } = require(join(out, 'components/journal.js')), v = view({ status: 'done' })

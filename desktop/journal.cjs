@@ -1078,7 +1078,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       return false
     } finally { pin?.release() }
   })
-  const projected = () => sitting && view?.state === 'ready' ? { ...view, voyages: missions.on(rulings.listed(view.voyages), view.voyage.slug, journals.get(view.steps))?.map(going).map(v => v.started === false && handover.begun(v.slug) ? { ...v, started: true } : v).map(quizzed), ...rulings.beside(sitting.view(view)), steps: handover.steps(view.voyage.slug, view.steps), dropped: handover.dropped(view.voyage.slug), quiz: quiz.view(view.voyage.slug) } : view
+  const projected = () => sitting && view?.state === 'ready' ? { ...view, voyages: missions.on(rulings.listed(view.voyages), view.voyage.slug, journals.get(view.steps))?.map(r => handover.redone(r, view.voyage.slug)).map(going).map(v => v.started === false && handover.begun(v.slug) ? { ...v, started: true } : v).map(quizzed), ...rulings.beside(sitting.view(view)), steps: handover.steps(view.voyage.slug, view.steps), dropped: handover.dropped(view.voyage.slug), quiz: quiz.view(view.voyage.slug) } : view
   let handed // the Voyage the page was last given
   handle('operator-read', sender => {
     handed = view?.voyage?.slug; revalidate()

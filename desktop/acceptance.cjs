@@ -153,7 +153,7 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
 
 // Whether a step's newest result was sent back, and how many of those still say running from before that.
 const wasSentBack = (work, s) => { const given = work.deciding(s.id), back = given && work.newest(given.id); return !!back && work.sentBack(back) }
-const returned = work => (work.plan?.body.steps ?? []).filter(s => s?.status === 'running' && !work.again(s) && wasSentBack(work, s)).length
+const comeBack = work => (work.plan?.body.steps ?? []).filter(s => s?.status === 'running' && !work.again(s) && wasSentBack(work, s)).map(s => s.id), returned = work => comeBack(work).length
 
 // The steps of a plan that the owner hasn't approved as they are now: those that started all the same, by title, and those
 // whose result was sent back. One they accepted just as it is now is neither. Those sent back did start with their word, and only their new words wait. `again` are the others that
@@ -189,4 +189,4 @@ function restored(all, next, book) {
     ...(waiting.length ? { result_waits: names(waiting), as_reported: 'These are just as they were when their result was reported, so it waits for the owner again, without new work.' } : {}) } }
 }
 
-module.exports = { halted, sentBack: (all, id) => wasSentBack(open(all), { id }), restored, open, returned, unapproved, asks, people, OWNER }
+module.exports = { comeBack, halted, sentBack: (all, id) => wasSentBack(open(all), { id }), restored, open, returned, unapproved, asks, people, OWNER }

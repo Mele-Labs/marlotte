@@ -12,7 +12,7 @@ const AS_NAMED = { GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null',
 
 // Those under way, so the app can stop what hangs before it goes.
 const running = new Set(), stopGit = () => { for (const child of running) child.kill() }
-function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024, at, set = [] } = {}) {
+function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024, at, input, set = [] } = {}) {
   return new Promise((resolve, reject) => { const child = execFile('/usr/bin/git', ['-c', 'advice.graftFileDeprecated=false', '-C', dir, ...args], {
     encoding, timeout: 60_000, maxBuffer: limit,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.userInfo().homedir, LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1',
@@ -21,7 +21,7 @@ function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024, at
       ...(at ? { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } : {}),
       ...(index ? { GIT_INDEX_FILE: index } : { GIT_OPTIONAL_LOCKS: '0' }) },
     // A list between NULs is left as it is: a file's name may begin with a space.
-  }, (error, out) => { running.delete(child); if (error) reject(Object.assign(error, { stdout: out })); else resolve(encoding !== 'utf8' || out.includes('\0') ? out : out.trim()) }); running.add(child) })
+  }, (error, out) => { running.delete(child); if (error) reject(Object.assign(error, { stdout: out })); else resolve(encoding !== 'utf8' || out.includes('\0') ? out : out.trim()) }); running.add(child); if (input !== undefined) child.stdin.on('error', () => {}).end(input) })
 }
 
 // Whether `commit` is in the history of `tip`. Neither when one of them isn't there.

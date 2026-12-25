@@ -20,6 +20,7 @@ const { named: called } = require('./step-needs.cjs'), { shutOrOpen } = require(
 const { workOf, git, trueOf, truly, without: left } = require('./work.cjs')
 const { branchOf } = require('./merge.cjs')
 const { Landing, SHUT } = require('./landing.cjs')
+const { comeBack, open: judged } = require('./acceptance.cjs')
 const { planned, MATE, LIVE, line, name, who, when, keyOf, read } = require('./planned.cjs')
 
 // How long before something that couldn't be tried is tried again, and before the project is looked at again.
@@ -37,6 +38,16 @@ const shownAs = (row, v, s) => s && !v.shut && row.status === 'running' && (!s.r
 const anew = (lets, s) => lets.findLast(g => g.again && g.step === s.step.id && Date.parse(g.at) > when(s.lost ?? s.from))
 const resumed = (v, lets) => ({ ...v, steps: v.steps.map(s => s.lost && anew(lets(v), s) ? { ...s, lost: undefined, outside: true, reported: undefined, runs: false, wanted: true } : s) })
 
+// A Voyage's row in the list, whose journal says only that a result was sent back. Where its crew member is on that step again,
+// they have it in hand, as on the Voyage itself. `counted` are the steps its journal says that of: one given out anew is none. `shown` is the Voyage read whole, whose own steps say who has them.
+function redone(row, v, stands, shown, counted) {
+  const on = (v?.steps ?? []).filter(s => !s.accepted && (s.returned || s.outside)).flatMap(s => { const hand = stands(v, s); return hand?.state === 'working' ? [{ s, role: hand.role }] : [] })
+  if (!on.length) return row
+  const { back = 0, inHand = [], ...rest } = row, still = on.length ? counted(v.all) : [], left = back - on.filter(x => still.includes(x.s.step.id)).length
+  const hands = row.slug === shown ? inHand : [...inHand, ...[...new Set(on.map(x => x.role))].filter(role => !inHand.some(h => h.role === role)).map(role => ({ role }))]
+  return { ...rest, ...(left > 0 ? { back: left } : {}), ...(hands.length ? { inHand: hands } : {}) }
+}
+
 // How a commit is named to the crew, who merge it: as the work should have been kept (work.cjs), or merging it would take
 // other work out of their copy.
 const toMerge = async (dir, sha) => (await truly(dir, sha).catch(() => sha)).slice(0, 12)
@@ -49,11 +60,12 @@ async function absent(dir, line, sha) {
   return !await out(right) ? [] : [right.startsWith(named) ? line : line.replace(named, right.slice(0, 12))]
 }
 
-// The same for what Git left out of it as the crew took the project into its copy: the owner's change, or the crew's own.
-const LOST = '- What the crew did in '
+// The same for what Git left out of it as the crew took the project into its copy: the owner's change, or the crew's own. What was set
+// aside before a merge is only said, as the crew may have meant to leave it, and so is a merge that couldn't be checked.
+const LOST = '- What the crew did in ', SET = ', to read with git show ', AWAY = ', not under that name', UNSURE = 'unsure', only = l => l.endsWith(':<file>') && l.includes(SET) || l === UNSURE
 async function leftOut(dir, sha) {
-  const { his, own } = await left(dir, sha)
-  return [...his.map(f => `- What the owner did in ${name(f)}, which Git left out as the crew took the project into its copy`), ...own.map(f => LOST + name(f))]
+  const { his, own, aside = [], unsure } = await left(dir, sha)
+  return [...his.map(f => `- What the owner did in ${name(f)}, which Git left out as the crew took the project into its copy`), ...own.map(f => LOST + name(f)), ...aside.map(x => `- ${name(x.path)}${x.gone ? '' : AWAY}${SET}${x.at.slice(0, 12)}:<file>`), ...(unsure ? [UNSURE] : [])]
 }
 
 // `every` gives the open Voyages whose journals have been read, each { slug, title, all }, and `closed` says a Voyage
@@ -241,7 +253,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       // What came back may be someone else's, as when First mate settled a clash.
       const back = from === returned && who(result?.caller) !== s.role && workOf(result?.refs)
       if (back) needs.push(`- ${await toMerge(dir, back)}, the result the owner sent back, which ${crew.member(who(result.caller))?.title ?? 'someone else'} made`)
-      out.push('', BUILT, `- ${head}, the project as it is committed now`, ...needs, 'Merge what it lacks, in your copy only. If that conflicts, put the step on hold and say so.')
+      out.push('', BUILT, `- ${head}, the project as it is committed now`, ...needs, 'Commit your work, then merge what it lacks, in your copy only. If that conflicts, put the step on hold and say so.')
       const not = (step.needs ?? []).map(id => v.steps.find(x => x.step.id === id)).filter(x => x?.accepted && landing.keptOut(x))
       if (not.length) out.push('', 'The owner accepted these, and their work was left out of the project or taken out since. Don’t build on it or bring it back. If this step can’t be done without it, put it on hold and say so.', ...not.map(x => `- “${name(x.step.title)}”`))
       dirty = !!await uncommitted(dir)
@@ -303,16 +315,16 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   async function reported(v, s, m, k) {
     const { id, body, refs } = s.reported
     if (!without.has(id)) { without.set(id, undefined); await landing.alike(id, workOf(refs)).catch(() => {}); without.set(id, await missing(m, k, workOf(refs)).catch(() => [])); changed() }
-    const all = without.get(id), own = all?.filter(l => l.startsWith(LOST)), lacks = all?.filter(l => !l.startsWith(LOST)), none = !workOf(refs) && !!crew.project() && !m.direct()
+    const all = without.get(id), own = all?.filter(l => l.startsWith(LOST)), set = all?.filter(l => only(l) && l !== UNSURE && !l.includes(AWAY + SET)), away = all?.filter(l => l.includes(AWAY + SET)), lacks = all?.filter(l => !l.startsWith(LOST) && !only(l)), none = !workOf(refs) && !!crew.project() && !m.direct()
     if (lacks) return tell(v, keyOf('report', id), `${m.title} reported “${name(s.step.title)}”`,
-      `${cite(`What ${m.title} reported`, body.outcome)}${lacks.length ? `\n\nIt was to be built on these, and they aren’t in it:\n${lacks.join('\n')}\nFind out what that means for the result, and say so.` : ''}${own?.length ? `\n\nThe crew’s own change is missing from these files, as Git left it out when the project was taken in:\n${own.join('\n')}\nHave it put back, or say why it isn’t needed.` : ''}${none ? `\n\nNo files were kept with it, so there is nothing of it to bring into the project. If it should have changed files, find out where they are.` : ''}${landing.common.get(id)?.length ? `\n\nA few lines in it are also in ${landing.common.get(id).join(', ')}, which the owner hasn’t accepted. That holds nothing back, but say so if it’s more than chance.` : ''}\n\nThe owner has it to accept or send back. Check it against the goal, then tell them in one sentence what they can look at, and anything that’s wrong with it.`)
+      `${cite(`What ${m.title} reported`, body.outcome)}${lacks.length ? `\n\nIt was to be built on these, and they aren’t in it:\n${lacks.join('\n')}\nFind out what that means for the result, and say so.` : ''}${own?.length ? `\n\nThe crew’s own change is missing from these files, as Git left it out when the project was taken in:\n${own.join('\n')}\nHave it put back, or say why it isn’t needed.` : ''}${set?.length ? `\n\nThese lines were set aside before a merge and aren’t in the result:\n${set.join('\n')}\nFind out whether they were meant to be left out, and say so.` : ''}${away?.length ? `\n\nThese files were set aside before a merge and aren’t in the result under those names. Their lines may be in another file:\n${away.map(l => l.replace(AWAY, '')).join('\n')}\nFind out whether anything of them is missing, and say so.` : ''}${all.includes(UNSURE) ? '\n\nWhether a merge in the crew’s copy left anything out couldn’t be checked, as Git’s record of that copy doesn’t reach back far enough. Ask them, and look at the files yourself.' : ''}${none ? `\n\nNo files were kept with it, so there is nothing of it to bring into the project. If it should have changed files, find out where they are.` : ''}${landing.common.get(id)?.length ? `\n\nA few lines in it are also in ${landing.common.get(id).join(', ')}, which the owner hasn’t accepted. That holds nothing back, but say so if it’s more than chance.` : ''}\n\nThe owner has it to accept or send back. Check it against the goal, then tell them in one sentence what they can look at, and anything that’s wrong with it.`)
   }
 
   // What a result was made without, for the owner to read before they accept it: the accepted steps by title, and
   // whether First mate has been told. Without a title it is what was committed in the project.
   function lacks({ reported: r, accepted }) {
     const lines = !accepted && without.get(r?.id)
-    return lines?.length ? { ...(lines.some(l => l.startsWith(LOST)) ? { lost: true } : {}), ...(lines.every(l => l.startsWith(LOST)) ? {} : { of: lines.map(l => /, the accepted work on “(.*)”$/.exec(l)?.[1]).filter(Boolean) }), told: crew.member(MATE)?.delivered()?.[keyOf('report', r.id)] === 'sent' } : undefined
+    return lines?.length ? { ...(lines.some(l => l.startsWith(LOST)) ? { lost: true } : {}), ...(lines.some(l => only(l) && l !== UNSURE && !l.includes(AWAY + SET)) ? { aside: true } : {}), ...(lines.some(l => l.includes(AWAY + SET)) ? { away: lines.filter(l => l.includes(AWAY + SET)).map(l => l.slice(2, l.lastIndexOf(AWAY + SET))) } : {}), ...(lines.includes(UNSURE) ? { unsure: true } : {}), ...(lines.every(l => l.startsWith(LOST) || only(l)) ? {} : { of: lines.map(l => /, the accepted work on “(.*)”$/.exec(l)?.[1]).filter(Boolean) }), told: crew.member(MATE)?.delivered()?.[keyOf('report', r.id)] === 'sent' } : undefined
   }
   // What the crew did with a step since they were given it, for First mate.
   function news(v, s, m) {
@@ -415,7 +427,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     takes: action => Object.hasOwn(presses, action),
     act: (action, shown) => presses[action](shown),
     connect(conversations) { crew = conversations; opened(crew.names); changed(); follow() },
-    latest,
+    latest, redone: (row, shown) => redone(row, voyages().find(v => v.slug === row.slug), stands, shown, all => comeBack(judged(all, { pressed, saw }))),
     bring: of => landing.bring(of),
     // Whether accepted work is being put into the project now, and the wait for that as the app closes.
     merging: () => landing.merging(), close: limit => landing.close(limit),
