@@ -81,7 +81,7 @@ const handed = (id, title, role) => ({ id, title, status: 'running', ...by, assi
   } catch (e) { check('could not go on with First mate', false, e.message.split('\n').slice(0, 3)) }
   // ---- Put away in the message, and what became of that there ----
   try {
-    const s = await start({ width: 1440, theme: 'midnight' }), back = async () => { await s.page.locator('[role=treeitem][data-slug=alpha-one] >> visible=true').first().click(); await s.step('s1'); await s.rest() }
+    const s = await start({ width: 1440, theme: 'midnight' }), back = async () => { await s.page.locator('text="Home on the phone" >> visible=true').first().click(); await s.step('s1'); await s.rest() }
     await s.step('s1'); await s.shown('s1').locator('[data-picture-open]').click(); await s.canvas.waitFor(); await s.rest(); await s.ring(.5, .4, .3, .06); await s.page.keyboard.press('Escape'); await s.rest()
     const thumb = s.page.locator('[data-own=builder] [data-own-box] [data-own-piece=picture]')
     await s.went('s1').locator('button').click(); await thumb.waitFor(); await back()
@@ -90,6 +90,14 @@ const handed = (id, title, role) => ({ id, title, status: 'running', ...by, assi
     check('taken out of the message, that isn’t said any more', !await s.went('s1').count())
     await s.context.close()
   } catch (e) { check('could not go on with one put away', false, e.message.split('\n').slice(0, 3)) }
+  try {
+    const s = await start({ width: 1440, theme: 'midnight' })
+    await s.step('s2'); await s.page.locator('[data-own=first-mate] [data-about] >> visible=true').first().waitFor()
+    await s.shown('s2').locator('[data-picture-open]').click(); await s.canvas.waitFor(); await s.rest(); await s.ring(.5, .4, .3, .06); await s.layer.locator('[type=submit]').click(); await s.rest(500)
+    const all = await s.sent()
+    check('a picture of a result goes as about that result, whatever the message box was about', all.length === 1 && all[0].about?.kind === 'Result' && all[0].about.id.endsWith('in Voyage alpha-one'), all)
+    await s.context.close()
+  } catch (e) { check('could not go on with First mate beside', false, e.message.split('\n').slice(0, 3)) }
   // ---- Among the evidence of the Voyage ----
   for (const theme of ['midnight', 'fieldnotes']) try {
     const s = await start({ width: 390, theme, journal: { ...journal, visuals: [{ ticket: 'v1', title: 'Home on the phone', seq: 3, journal: 7, kind: 'image' }, { ticket: 'v2', title: 'Gone', seq: 2, journal: 6, kind: 'image' }] } }), shot = n => s.page.locator(`[data-visual=v${n}] >> visible=true`)

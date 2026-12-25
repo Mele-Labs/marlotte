@@ -1,5 +1,8 @@
 import type { OwnDraft, OwnPicture } from '../components/own-session'
 
+// How many one message carries.
+export const CARRIES = 20
+
 // Pictures on their way into the message box. One shows once the box's record names it, so one that is seen is kept.
 export function pictures(o: { file(src: string): Promise<string | false>; changed(): void; room(): boolean; say(words: string): void; show(all: OwnPicture[]): void }) {
   let coming: OwnPicture[] = []

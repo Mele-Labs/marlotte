@@ -105,6 +105,7 @@ async function shapes(browser, start) {
   for (const [width, theme] of [[390, 'midnight'], [1440, 'fieldnotes']]) for (const [name, src] of [['tall', tall], ['small', small], ['wide', wide]]) try {
     const s = await start({ width, theme, own: [{ kind: 'you', text: 'Look.', images: [src], pictures: [name + '.png'] }] }), at = `${name}, ${s.at}`, close = () => s.canvas.evaluate(c => c.hasAttribute('data-mark-close')), hint = () => s.layer.locator('[data-mark-hint]').innerText()
     const across = async (y = .5) => { const b = await s.canvas.boundingBox(); await s.page.mouse.move(b.x + b.width * .3, b.y + b.height * y); await s.page.mouse.down(); for (let n = 1; n < 9; n++) await s.page.mouse.move(b.x + b.width * (.3 + n * .05), b.y + b.height * y); await s.page.mouse.up(); await s.rest(150) }
+    await s.said.locator('[data-mark-pencil]').waitFor(); await s.rest()
     const mark = await s.said.locator('[data-mark-pencil]').boundingBox(), pic = await s.said.boundingBox()
     check(`the picture has a pencil in its corner, ${at}`, mark.width === 24 && mark.x >= pic.x && mark.x + mark.width <= pic.x + pic.width && mark.y + mark.height <= pic.y + pic.height && mark.y >= pic.y, [mark, pic])
     await s.shot(`11-${name}-talk`); await s.said.click(); await s.canvas.waitFor(); await s.rest()
@@ -212,6 +213,7 @@ async function reopened(start) {
   await besides(start, screen)
   await reopened(start)
   await shapes(browser, start)
+  await require('./picture-order-press.cjs').orders({ start, check, pink, screen })
   await browser.close()
   ended(results.length, results.filter(ok => !ok).length)
 })()

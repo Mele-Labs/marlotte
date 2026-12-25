@@ -3,7 +3,8 @@
 // picture in the app (workspace/browser/picture-marks.ts), and where the marks are is in the marked one's name and
 // nowhere else. A model that sees only a picture can't tell the owner's marks from what was in it, so it is told.
 const { within } = require('./marks.cjs')
-const MARKED = /, marked ([a-z, ]+)$/
+// Only where a mark can be is Marlotte's own word. A file can be named anything (workspace/components/picture-marks.ts has the same).
+const PLACE = '(?:top left|top right|top|left|middle|right|bottom left|bottom right|bottom)', MARKED = new RegExp(`, marked (${PLACE}(?:, ${PLACE})*)$`)
 
 /** `all`: the owner's messages, oldest first. `images` are those there are, and `missing` names those that are lost. */
 function attached(all) {

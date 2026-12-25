@@ -12,7 +12,8 @@ export function placesOf(lines: readonly Line[]): string[] {
   const third = (n: number) => Math.min(2, Math.max(0, Math.floor(n * 3))), mid = (all: number[]) => (Math.min(...all) + Math.max(...all)) / 2
   return [...new Set(lines.map(l => NAMED[third(mid(l.at.map(p => p[1])))][third(mid(l.at.map(p => p[0])))]))]
 }
-const SAID = /, marked ([a-z, ]+)$/
+// Only these words are Marlotte's own. A file can be named anything (desktop/marked-pictures.cjs has the same).
+const PLACES = NAMED.flat().join('|'), SAID = new RegExp(`, marked ((?:${PLACES})(?:, (?:${PLACES}))*)$`)
 export const isMarked = (name: string) => SAID.test(name)
 export const plainName = (name: string) => name.replace(SAID, '')
 // The marked picture's name. One that was marked before keeps the places it had.
@@ -21,13 +22,16 @@ export function markedName(name: string, lines: readonly Line[]): string {
   return `${plainName(name).slice(0, 160)}, marked ${[...all].join(', ')}`
 }
 
-// How many pictures one message carries.
-export const CARRIES = 20
 // On a picture that opens to be drawn on. The whole picture is the button.
 export const pencilHTML = `<span data-mark-pencil aria-hidden="true">${icon('pencil')}</span>`
 // What drawing is done with, and how to come to the rest of a picture that has more than is in sight.
 export const hintOf = (more: boolean, finger: boolean) => !more ? 'Draw on the picture' : finger ? 'Draw with one finger, move with two' : 'Draw on the picture. Scroll to see more'
 export const othersOf = (n: number) => n === 1 ? '1 other picture goes with it' : `${n} other pictures go with it`
+// The names of a message's pictures that are there, in their order. Those of lost ones are left out.
+export function namesOf({ pictures = [], missing = [] }: { pictures?: string[]; missing?: string[] }): string[] {
+  const gone = [...missing]
+  return pictures.filter(n => { const at = gone.indexOf(n); if (at >= 0) gone.splice(at, 1); return at < 0 })
+}
 const tool = (what: string, words: string) => `<button type="button" data-mark-act="${what}">${words}</button>`
 // One picture, large, with a line to whoever it goes to. Undo and Clear take the place of the hint once there is a mark.
 export const pictureHTML = (to: { name: string; title: string }, send: string) => `<header><button type="button" data-mark-act="back" aria-label="Back" title="Back">${icon('back')}</button>`

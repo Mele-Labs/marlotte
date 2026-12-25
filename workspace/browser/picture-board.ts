@@ -1,11 +1,13 @@
 import type { Line, Point } from '../components/picture-marks'
 
+// The colors of the pen, and of the edge around it.
+export type Inks = { pen: string; edge: string }
 // Drawn over what is there, the same on the screen and in the picture that is sent: one color with an edge around it, so
 // it is seen on light, on dark and on that color. None is thinner than `least`.
-export function draw(pen: CanvasRenderingContext2D, lines: readonly Line[], w: number, h: number, look: CSSStyleDeclaration, least: number) {
+export function draw(pen: CanvasRenderingContext2D, lines: readonly Line[], w: number, h: number, inks: Inks, least: number) {
   pen.lineCap = pen.lineJoin = 'round'
-  for (const [color, by] of [['--mark-edge', 1.9], ['--mark-pen', 1]] as const) for (const { at: line, wide } of lines) {
-    pen.strokeStyle = look.getPropertyValue(color)
+  for (const [color, by] of [[inks.edge, 1.9], [inks.pen, 1]] as const) for (const { at: line, wide } of lines) {
+    pen.strokeStyle = color
     pen.lineWidth = Math.max(wide * w, least) * by
     pen.beginPath()
     pen.moveTo(line[0][0] * w, line[0][1] * h)
@@ -68,7 +70,7 @@ function sight(canvas: HTMLCanvasElement, image: HTMLImageElement, paint: () => 
 
 // The picture and the pen on it. One finger, a pencil or the mouse draws, and `drew` is told of each line once it is drawn.
 // Two fingers move it and bring it closer, as does a trackpad, and two taps show all of it again.
-export function board(canvas: HTMLCanvasElement, image: HTMLImageElement, lines: () => readonly Line[], drew: (line: Line) => void, moved: () => void) {
+export function board(canvas: HTMLCanvasElement, image: HTMLImageElement, inks: Inks, lines: () => readonly Line[], drew: (line: Line) => void, moved: () => void) {
   const stage = canvas.parentElement!, layer = canvas.closest('dialog')!, pen = canvas.getContext('2d')!, touches = new Map<number, Touch>()
   let line: Line | undefined, by: number | undefined, moving = false, tapped: Touch & { at: number } | undefined
   function paint() {
@@ -78,7 +80,7 @@ export function board(canvas: HTMLCanvasElement, image: HTMLImageElement, lines:
     pen.clearRect(0, 0, v.wide, v.high)
     pen.translate(v.x, v.y)
     pen.drawImage(image, 0, 0, v.w, v.h)
-    draw(pen, line ? [...lines(), line] : lines(), v.w, v.h, getComputedStyle(canvas), THIN)
+    draw(pen, line ? [...lines(), line] : lines(), v.w, v.h, inks, THIN)
   }
   const seen = sight(canvas, image, () => { paint(); moved() })
   const at = (ev: PointerEvent): Point => { const r = canvas.getBoundingClientRect(), { v } = seen; return [between((ev.clientX - r.x - v.x) / v.w, 0, 1), between((ev.clientY - r.y - v.y) / v.h, 0, 1)] }

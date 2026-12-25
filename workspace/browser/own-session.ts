@@ -1,7 +1,8 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import type { Unsaved } from './closing-waits'
-import { boxRecord, pictures, sentFrom } from './own-pictures'
-import { CARRIES, pictureMarks } from './picture-marks'
+import { CARRIES, boxRecord, pictures, sentFrom } from './own-pictures'
+import { pictureMarks } from './picture-marks'
+import { picturesOf, type Coming } from './picture-keeper'
 import { menuUnder } from './menu'
 import { restOn, ANSWER } from './command'
 import { ownPlays } from './own-plays'
@@ -401,7 +402,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
 
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state), working = () => page?.state === 'working' || page?.state === 'waiting'
   function controls() {
-    const more = images.length + pieces.length + incoming.arriving().length > 0, words = !!field.value.trim() || more, unsaid = onlyVoyageWords(field.value) && !more
+    const more = images.length + pieces.length + incoming.arriving().length + marks.making().length > 0, words = !!field.value.trim() || more, unsaid = onlyVoyageWords(field.value) && !more
     sendButton.disabled = laterButton.disabled = !words || unsaid || !page?.project
     // While it works, Stop is on the line above. What is written can go now, or wait until it's done.
     const name = working() ? 'Add now' : 'Send'
@@ -443,9 +444,9 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     rest(rows.get(row.dataset.id!) ?? (sent && rows.get(sent.id)) ?? row)
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
-  type Pressed = { text: string; images: OwnPicture[]; arriving: ReturnType<typeof incoming.arriving>; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; stays?: boolean; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
-  const says = (p: Pressed) => p.images.length + p.arriving.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
-  const now = (later?: boolean): Pressed => ({ text: field.value, images, arriving: incoming.arriving(), pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
+  type Pressed = Coming & { text: string; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; stays?: boolean; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
+  const says = (p: Pressed) => p.images.length + p.arriving.length + p.making.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
+  const now = (later?: boolean): Pressed => ({ text: field.value, images, arriving: incoming.arriving(), making: marks.making(), pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
   function send(press: Pressed = now()) {
     awaits(goes(press))
   }
@@ -466,11 +467,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       feedback.textContent = press.beside ? '' : `Not sent: this Page couldn’t be saved, so ${page.title} can’t read it. Your words are still here.`
       if (!press.beside) { going = undefined; pressed = []; return }
     }
-    // What he pasted before the press goes with it, also when it doesn't show yet.
-    const waited = press.arriving, got = waited.length ? await Promise.all(waited) : []
-    if (got.includes(undefined)) { feedback.textContent = 'Not sent: a picture couldn’t be attached. Your words are still here.'; going = undefined; pressed = []; return }
-    press.arriving = []
-    press.images = [...press.images, ...images.filter(p => got.includes(p))]
+    const left = await picturesOf(press, () => images, feedback)
+    if (!left) { going = undefined; pressed = []; return }
     const { text, images: sent, pieces: given, beside, later } = press
     // All of it was taken out while the Page was saved.
     if (!says(press)) { going = undefined; pressed = []; return }
@@ -503,7 +501,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     }
     controls()
     // What is left of each later press. Words he has changed since wait for him.
-    pressed = !ok ? [] : pressed.filter(p => p.there).map(p => ({ ...p, text: p.text.slice(off), images: p.images.filter(x => !sent.includes(x)), arriving: p.arriving.filter(x => !waited.includes(x)), pieces: p.pieces.filter(x => !given.includes(x)) })).filter(says)
+    pressed = !ok ? [] : pressed.filter(p => p.there).map(p => ({ ...p, text: p.text.slice(off), ...left(p), pieces: p.pieces.filter(x => !given.includes(x)) })).filter(says)
     const next = pressed.shift()
     if (next) send(next)
   }
@@ -515,6 +513,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   field.addEventListener('beforeinput', () => { if (!field.readOnly) edited(field.selectionStart) })
   // Taken out of the box, and of every press that hasn't gone.
   function takeOut(x: OwnPicture | OwnPiece) {
+    marks.drop(x)
     images = images.filter(p => p !== x)
     pieces = pieces.filter(p => p !== x)
     for (const p of [...(pressing ? [] : [going]), ...pressed]) if (p) { p.images = p.images.filter(i => i !== x); p.pieces = p.pieces.filter(i => i !== x) }
@@ -874,9 +873,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (peeked && !pieces.includes(peeked)) peeked = undefined
     pieceRow.innerHTML = images.map((p, n) => ownPictureHTML(p, n, !record.failed())).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('') + ownPeekHTML(peeked)
   }
-  const marks = pictureMarks({ how, awaits, file: src => port.draft.picture(src), write(words) { field.value = words; edited(words.length); controls() }, done: () => field.focus({ preventScroll: true }),
-    send(outside) { const press = now(); send({ ...press, beside: press.beside ?? outside?.about, stays: !!outside }) }, async settled() { while (presses.size) await Promise.allSettled([...presses]) },
-    box: () => ({ to: { name, title: page!.title }, sending: { name: working() ? 'Add now' : 'Send', ready: !!page?.project }, words: field.value, pictures: images }),
+  const marks = pictureMarks({ how, awaits, file: src => port.draft.picture(src), write(words, was) { field.value = field.value.slice(0, field.value.length - was.length) + words; edited(field.value.length); controls() }, done: () => field.focus({ preventScroll: true }),
+    send(outside) { const press = now(); send({ ...press, beside: outside?.about ?? press.beside, stays: !!outside }) }, async settled() { while (presses.size) await Promise.allSettled([...presses]) },
+    box: () => ({ to: { name, title: page!.title }, sending: { name: working() ? 'Add now' : 'Send', ready: !!page?.project }, words: field.value.slice(Math.max(0, ...[going, ...pressed].map(p => p?.there ? p.text.length : 0))), going: going?.images ?? [] }),
+    pictures: () => images, say: words => { feedback.textContent = words },
     // Behind something that asks, the message has to be in sight again.
     put(all) { if (asked) writes(true); images = all; paintPieces(); controls() } })
   chooser.addEventListener('change', () => { add(chooser.files ?? []); chooser.value = ''; field.focus() })
