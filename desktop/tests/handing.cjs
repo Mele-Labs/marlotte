@@ -13,6 +13,8 @@ const { wait, start, open, stop } = require('./fixtures/desktop-walk.cjs')({ ele
 const V = 'tide-reminders', work = path.join(base, 'work')
 const git = (...args) => execFileSync('/usr/bin/git', ['-C', work, '-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
 
+// A step's card on the Overview, under Now, or under Needs you once whoever does it asks.
+const cardOf = me => (id, words, under = 'main') => me.until(`${JSON.stringify(words)}.every(w => document.querySelector('${under} [data-now-card][data-step=${id}]')?.innerText.includes(w))`, id + ' on the Overview: ' + words.join(' + '))
 test('handing', { timeout: 300_000 }, async t => {
   t.after(stop)
   fs.writeFileSync(path.join(base, 'handing.json'), JSON.stringify({ ask: 's1', busy: 's2' }))
@@ -61,11 +63,12 @@ test('handing', { timeout: 300_000 }, async t => {
   assert.deepEqual(all('assignment'), [])
   await me.click('[data-approve-yes]')
   await voyage()
-  await me.until(`document.querySelector('[data-now] article[data-step=s1]')?.innerText.includes('Engineer')`, 'the Voyage to say who is on it')
+  await cardOf(me)('s1', ['Send the reminder', 'Engineer'])
   // Engineer starts by itself, asks First mate, and is given the step again with the answer. Then it asks the owner before it writes a file.
   await said('first-mate', 'I answered Engineer.')
   await me.until(`document.querySelector('[data-needs] [data-open-asker=engineer]')`, 'Engineer to need the owner')
-  await row('s1', ['Waiting on you', 'without your uncommitted changes'])
+  await cardOf(me)('s1', ['Engineer asks to write s1.txt', 'Engineer can’t go on until you answer', 'without your uncommitted changes'], '[data-needs]')
+  await plan(); await row('s1', ['Waiting on you', 'without your uncommitted changes']); await voyage()
   assert.deepEqual(await me.run('questions'), [], 'the press was the agreement')
   assert.deepEqual(await got('engineer'), ['To do: Send the reminder', 'To do: Send the reminder'])
   assert.deepEqual(all('assignment').map(x => [x.caller, x.body.holder.role]), [['agent:first-mate@marlotte', 'engineer'], ['agent:first-mate@marlotte', 'engineer']])
@@ -91,6 +94,8 @@ test('handing', { timeout: 300_000 }, async t => {
   await said('first-mate', 'Marlotte puts it in.')
   await plan()
   await row('s1', ['Accepted', 'The project has changes that aren’t committed. Commit them first.', 'Try again']); await row('s2', ['In progress'])
+  // With nothing of this step's waiting, Now has who is at work on it.
+  await voyage(); await cardOf(me)('s2', ['Add snooze', 'Engineer is '], '[data-now]'); await both('4-at-work'); await plan()
   assert.deepEqual((await got('engineer')).at(-1), 'To do: Add snooze')
   assert.match(await me.evaluate(`window.offlineVoyage.crew.own.page('engineer').then(p => p.items.findLast(i => i.from).text)`), /- [0-9a-f]{12}, the accepted work on “Send the reminder”/)
   await both('4-accepted')
@@ -113,10 +118,17 @@ test('handing', { timeout: 300_000 }, async t => {
 
   // The app gone while Engineer is on it. It isn't said to be running, nor given it again, and the owner is told.
   await me.crash(); me = await open('own'); await me.run('size', [1280, 900])
+  await stopped({ me, goHome, plan, voyage, row, both, got, all })
+
+  await oldPlan({ now: () => me, talk, say, said, tab, row, both, close: () => me.crash(), reopen: async () => { me = await open('own'); await me.run('size', [1280, 900]) } })
+})
+// Home, the Voyage and its step all say that Engineer stopped, and it isn't given the step again.
+async function stopped({ me, goHome, plan, voyage, row, both, got, all }) {
   await goHome()
   await me.until(`document.querySelector('[data-home-needs]')?.innerText.includes('Engineer stopped before finishing “Add snooze”')`, 'Home says it')
   await both('6-home-stopped')
-  await voyage(); await row('s2', ['Waiting on you', 'Engineer stopped before it finished.'])
+  await plan(); await row('s2', ['Waiting on you', 'Engineer stopped before it finished.'])
+  await voyage(); await cardOf(me)('s2', ['Engineer stopped before it finished.'], '[data-needs]')
   await both('7-stopped')
   await wait(3000)
   assert.equal((await got('engineer')).length, 4)
@@ -125,9 +137,7 @@ test('handing', { timeout: 300_000 }, async t => {
   await goHome(); await me.click('[data-home-needs] [data-notice^="still:"]')
   await me.until(`document.querySelector('[data-own=engineer] [data-own-act=repeat]')?.getClientRects().length`, 'Ask again')
   await both('8-ask-again')
-
-  await oldPlan({ now: () => me, talk, say, said, tab, row, both, close: () => me.crash(), reopen: async () => { me = await open('own'); await me.run('size', [1280, 900]) } })
-})
+}
 // The plan, with the reasoning on a Page, which Engineer isn't let into.
 async function makePlan(me, say, said) {
   await say('first-mate', 'use voyage_create ' + JSON.stringify({ title: 'Tide reminders', brief: 'You never miss the tide.', steps: [{ title: 'Send the reminder', outcome: 'It shows on your phone.', role: 'engineer' }, { title: 'Add snooze', outcome: 'It comes back an hour later.', role: 'engineer', needs: ['s1'] }] }))

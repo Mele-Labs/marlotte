@@ -7,6 +7,12 @@ const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
 const { quiz } = require('./fixtures/quiz-journal.cjs')
 if (!process.argv[2]) return test('planning', { skip: 'not run: needs the desktop and Engine that WALK=planning scripts/check-conversation builds' })
+// From the Voyage's Overview, by the button on the plan that waits there.
+const toPlan = async (me, voyage) => {
+  await voyage()
+  await me.click('[data-needs] #open-plan')
+  await me.until(`document.querySelector('.journey[data-view=plan]')?.getClientRects().length`, 'the plan')
+}
 // Nothing is left to say in the plan, and the overview has it among what he decided.
 const decided = async (me, voyage) => {
   await voyage()
@@ -120,20 +126,20 @@ test('planning', { timeout: 240_000 }, async t => {
   assert.deepEqual(statuses(), ['waiting', 'waiting'])
 
   // What to change, in his words. The plan changes and asks again, saying what changed.
-  await voyage()
+  await toPlan(me, voyage)
   await me.click('[data-approve-change]')
   await me.write('[data-approve-form] textarea', 'Write it in both languages.')
   await me.shot('10-ask-for-changes')
   await me.click('[data-approve-send]')
   await said('I changed the plan as you asked.'); await idle()
-  await me.says('Write the message in both languages')
-  await again(); await voyage()
+  await toPlan(me, voyage); await me.says('Write the message in both languages')
+  await again(); await toPlan(me, voyage)
   await me.says('Approve this plan?')
   await see('[data-approve]')
   await both('11-changed')
 
   // He changes an answer first. Only the step it affects waits, and says why, and the one question is still there.
-  await me.click('[data-ruling] [data-open-quiz="1"]')
+  await voyage(); await me.click('[data-ruling] [data-open-quiz="1"]')
   await heading(quiz[1].question)
   await me.click('[data-quiz-choice]:nth-of-type(2)')
   await me.shot('12-change-answer')

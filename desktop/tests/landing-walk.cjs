@@ -179,8 +179,10 @@ async function leftOut() {
 async function rewritten() {
   // His own squash drops the merge from the history, so he is asked. It takes in the commit on top of the merge too.
   git('reset', '-q', '--soft', 'HEAD~2'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`)
-  // The sidebar and the Voyage count from one list.
-  assert.deepEqual(await me.evaluate(`['nav', 'main'].map(x => [...document.querySelectorAll(x)].map(x => /(\\d+) needs? you/.exec(x.innerText)?.[1]).find(Boolean))`), ['2', '2'])
+  // The sidebar, the Voyage's Overview and the head of its other tabs count from one list.
+  const count = (at, words) => `[...document.querySelectorAll('${at}')].filter(x => x.checkVisibility()).map(x => ${words}.exec(x.innerText)?.[1]).find(Boolean)`, ofIt = '/(\\d+) needs? you/'
+  assert.deepEqual([await me.evaluate(count('nav', ofIt)), await me.evaluate(count('main [data-needs-you] [data-count]', '/^(\\d+)$/'))], ['2', '2'])
+  await tab('plan'); assert.equal(await me.evaluate(count('main [data-voyage-waiting]', ofIt)), '2'); await tab('overview')
   await wide(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`, '6-rewritten')
   const tip = git('rev-parse', 'HEAD'); await me.click('[data-needs] [data-quiz-press=there]'); await tab('plan'); await row('s4', 'You said the work is in the project.', 'Put it in'); await bothOf('s4', '6-his-word'); assert.equal(git('rev-parse', 'HEAD'), tip)
   await me.click('article[data-step=s4] [data-quiz-press=bring]'); await row('s4', 'The work is in the project, on ')

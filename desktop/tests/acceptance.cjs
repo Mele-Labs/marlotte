@@ -166,7 +166,7 @@ for (const [name, change] of [['newer', w => w.report('There are 4.')], ['edited
     assert.equal(await w.press('accept', { judgment: 'Accepted.', handback: now }), true)
     const after = await lookAt(w)
     assert.equal(said(after.v), true)
-    assert.match(after.page, /Accepted There are 4\. Accepted by you/)
+    assert.match(after.page, /Accepted 1 Step 1, Count E Engineer There are 4\. Accepted by you/)
   })
 real('new work for a step they accepted, as First mate reports it, waits as changed and can be sent back', async () => {
   const w = await accepted()
@@ -380,8 +380,8 @@ for (const by of [ENGINEER, 'agent:first-mate@marlotte', OWNER, 'person:sam'])
     // Their own accept of the other step is said to be theirs, so it is left out of what is looked for.
     const did = page => page.replaceAll(/Not by you|You accepted it|(Accepted|Checked) by you/g, '').match(/.{0,60}\b(You (sent|accepted|answered|chose|checked)|[Yy]ou, |by You|Your reason|(by|Verified by) Owner|(by|Accepted by) you)\b.{0,40}/g)
     const own = (await step()).page.match(/Accepted by you/g).length
-    // On the Plan tab and in Results, each on the row of the step they accepted.
-    for (const tab of [screens.planHTML, screens.resultsHTML]) assert.match(words(tab((await step()).v)), /Step 1, Count E Engineer A number Accepted by you Accepted/)
+    // On the Plan tab and in Results, each on the row of the step they accepted: what it was to give there, and what it gave here.
+    for (const [tab, gave] of [[screens.planHTML, 'A number'], [screens.resultsHTML, 'There are 3\\.']]) assert.match(words(tab((await step()).v)), RegExp(`Step 1, Count E Engineer ${gave} Accepted by you Accepted`))
     const claims = [
       () => w.record('verification', { assignment: work, run_by: 'owner', candidate: 'abc1234', command: 'npm test', exit_code: 0, independent: true }, { by, refs: LOG }),
       () => w.record('acceptance', { assignment: work, accepted_by: 'owner', judgment: 'I accept this.' }, { by }),

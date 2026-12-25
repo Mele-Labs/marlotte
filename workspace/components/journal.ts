@@ -1435,7 +1435,7 @@ function resultCard(v: Ready, x: Handback): string {
   </article>`
 }
 
-// What came back: results waiting on him, what he sent back until there is a new result, what he accepted, work no longer
+// What came back: results waiting on him, what he sent back until there is a new result, what he accepted in the result's own words, work no longer
 // in the plan, then the recordings, the crew's exchanges and a past Voyage's history.
 function cameBack(v: Ready): { waiting: Handback[]; redo: Handback[]; returned: Handback[]; accepted: number[]; gone: Earlier[]; rest: string } | undefined {
   const { open, settled } = needs(v), waiting = oldestFirst([...open, ...settled]).filter((x): x is Handback => !('decision' in x))
@@ -1450,7 +1450,7 @@ export function resultsHTML(v: JournalView | null): string {
   if (v?.state !== 'ready') return journalHTML(v)
   const r = cameBack(v), shared = sharedSource(records(v)), act = !!v.sitting && freshRead(v)
   return voyagePage(v, 'results', !r ? '' : `${readOnly(v)}${[...r.waiting, ...r.redo].map(x => resultCard(v, x)).join('')}${r.returned.map(x => resultCard(v, x)).join('')}
-    ${r.accepted.length ? `<section data-accepted aria-labelledby="results-accepted"><h2 id="results-accepted">Accepted</h2>${r.accepted.map(i => row(v.steps[i], i, shared, '', act)).join('')}</section>` : ''}
+    ${r.accepted.length ? `<section data-accepted aria-labelledby="results-accepted"><h2 id="results-accepted">Accepted</h2>${r.accepted.map(i => { const s = v.steps[i]; return row({ ...s, outcome: firstLine(s.assignment!.handback?.outcome ?? '') }, i, shared, '', act) }).join('')}</section>` : ''}
     ${r.gone.length ? `<section data-earlier-work aria-labelledby="results-earlier"><h2 id="results-earlier">Earlier work</h2>${r.gone.map(({ assignment: a, title, retired }) => `<article data-review="${e(a.entry)}">
       <div data-review-head>${face(a.holder.role)}<div><h3>${worded(title)}</h3><p data-assignment>${holder(a.holder)}</p></div>${retired ? '<span class="phase" data-tone="quiet">Not in the current plan</span>' : ''}</div>
       ${a.handback || a.accepted ? `<p data-stands>${a.replaced && !a.accepted && !a.handback?.returned ? givenOut(a) + ' ' : ''}${standsLine(a, v.sitting)}</p>` : ''}<div data-receipts>${receipts(a)}</div></article>`).join('')}</section>` : ''}
