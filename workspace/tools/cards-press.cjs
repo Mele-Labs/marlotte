@@ -121,7 +121,7 @@ async function fades(s, name, file) {
   await s.shot(file + '-7-scrolled')
 }
 
-;pieces(6, 1172, process.env.CARDS_ONLY, async takes => {
+;pieces(6, 1193, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
@@ -591,13 +591,14 @@ async function fades(s, name, file) {
       } finally { await s.close() }
     })
     // The second click of a double-click falls on whatever took the place of the button.
-    for (const gap of [60, 250, 450]) await part(`double skip ${gap}`, async () => {
-      const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]')
+    for (const width of [1440, 390]) for (const gap of [60, 250, 450]) await part(`double skip ${gap} ${width}`, async () => {
+      const s = await start(browser, { width }), { page } = s, box = page.locator('[data-own-quiz]')
       try {
         await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show(); await page.waitForTimeout(700)
-        const b = await box.locator('[data-quiz-skip]').boundingBox(), xy = [b.x + b.width / 2, b.y + b.height / 2]
+        await box.locator('[data-quiz-skip]').scrollIntoViewIfNeeded(); await page.waitForTimeout(700); const b = await box.locator('[data-quiz-skip]').boundingBox(), xy = [b.x + b.width / 2, b.y + b.height / 2]
         await page.mouse.click(...xy); await page.waitForTimeout(gap); await page.mouse.click(...xy); await page.waitForTimeout(400)
-        check(`double skip, ${gap} ms: one question is skipped, and it stays on the next`, await box.locator('[id$=quiz-title]').textContent() === quiz[1].question && (await text(box)).split('Skipped').length === 2, await text(box))
+        check(`double skip, ${gap} ms, ${width}: one question is skipped, and it stays on the next`, await box.locator('[id$=quiz-title]').textContent() === quiz[1].question && (await text(box)).split('Skipped').length === 2, await text(box))
+        if (gap === 60) { await page.waitForTimeout(300); await box.locator('[data-quiz-back]').click({ force: true }); await page.waitForTimeout(200); check(`double skip, ${width}: Back pressed on purpose 0.7 s later goes back`, await box.locator('[id$=quiz-title]').textContent() === quiz[0].question, await text(box)) }
       } finally { await s.close() }
     })
     await saving(tools, browser); await apart(tools, browser); await writingOn(tools, browser); await scrolling(tools, browser); await places(tools, browser)
